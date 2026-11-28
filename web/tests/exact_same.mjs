@@ -130,9 +130,12 @@ try {
     await sleep(150);
     return js("(() => { const m = window.__marcam.state.machining.exact.mesh.matrixWorld.elements; return [...m]; })()");
   };
-  for (let f = 1; f < 40 && !stills.length; f++) {
-    const k = Math.floor((n * (40 - f)) / 40), a = await pose(k), b = await pose(k + 30), d = await pose(k + 100);
-    if (a.every((x, i) => Math.abs(x - b[i]) < 1e-9 && Math.abs(x - d[i]) < 1e-9)) stills.push(["where the part is still, sought to", k], ["played on 30 there", k + 30], ["played on 70 more there", k + 100]);
+  // (from the end, in a few moves: an indexed program may have no more)
+  const tries = [...[26, 22, 18, 14, 10].map((x) => [n - x, 3, 8]), ...Array.from({ length: 39 }, (_, f) => [Math.floor((n * (39 - f)) / 40), 30, 100])];
+  for (const [k, p, q] of tries) {
+    if (stills.length || k < 0) continue;
+    const a = await pose(k), b = await pose(k + p), d = await pose(k + q);
+    if (a.every((x, i) => Math.abs(x - b[i]) < 1e-9 && Math.abs(x - d[i]) < 1e-9)) stills.push(["where the part is still, sought to", k], [`played on ${p} there`, k + p], [`played on ${q - p} more there`, k + q]);
   }
   for (const [what, to] of [["sought to", at], ["played on 20 moves", at + 20], ["played on 300 more", at + 320], ["played on much", Math.floor(n * 0.6)], ["sought back", back4], ["played on 50", back4 + 50], ...stills]) {
     await js(`await window.__marcam.machining.seek(${to}); true`);
@@ -141,7 +144,7 @@ try {
     const r = await same(`the playback, ${what}`);
     if (r.copied) copies++;
   }
-  if (stills.length) check("played on with the part still: what was not cut copied, the rest cast", copies > 0, { copies, stills });
+  if (project !== "knob") check("played on with the part still: what was not cut copied, the rest cast", copies > 0, { copies, stills });
 } catch (e) {
   fails.push(e.message);
   console.log("FAIL ", e.message);
