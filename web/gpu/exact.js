@@ -1170,13 +1170,18 @@ void main() {
       // the view moved: the samples shown moved on and lit again, cast where none lands (a frame
       // being cast for the view before dropped); whatever cannot be moved on cast whole
       const sizeSame = fixed === this.fixed;
-      this.job = null;
-      this.castPose = null;
+      // (a frame being cast for a later playhead, or the first there is, goes on by the pose it
+      // was begun with: its points are the stock's, moved on to this view once it is whole)
+      if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
+        this.job = null;
+        this.castPose = null;
+      }
       this.vals = vals;
       this.fixed = fixed;
       this.changedAt = now;
       this.complete = false;
       this.key = (this.key || 0) + 1;
+      if (this.job) this.runJob(renderer, camera, size, now, work);
       if (this.prev && sizeSame && cut >= this.prev.cut && !globalThis.__marcam?.exactNoReuse) {
         // (played on meanwhile: what the new moves cut cast again; much of the view, the stock as
         // it was while the view moves, exact, and on with it once the view is still)
@@ -1185,6 +1190,7 @@ void main() {
         if (this.screenShare(...box, camera, work, size) > 0.1) {
           at = this.prev.cut;
           box = [[1, 1, 1], [-1, -1, -1]];
+          if (!this.job) this.job = { cut, copy: false, keep: true, vals, rect: [0, 0, size.x, size.y], cursor: 0, from: now };
         }
         this.setDirty(...box);
         const keep = this.uniforms.exCut.value;
@@ -1200,8 +1206,14 @@ void main() {
       this.prev = null;
       this.showing = false;
       this.rtCut = null;
+      if (this.job) return true;
     }
     // the view still
+    if (this.job && this.job.vals !== this.vals && this.prev && now - this.changedAt >= 120) {
+      // (begun for a view gone by, and the view at rest with something shown: cast for this one)
+      this.job = null;
+      this.castPose = null;
+    }
     if (this.job) {
       this.runJob(renderer, camera, size, now, work);
       return true;
@@ -1223,11 +1235,11 @@ void main() {
         this.complete = true;
         return false;
       }
-      this.job = { cut, copy: true, rect, cursor: 0, from: now };
+      this.job = { cut, copy: true, vals: this.vals, rect, cursor: 0, from: now };
     } else {
       // (moved and come to rest, sought back, or the first: whole, after a moment's rest)
       if (this.prev && now - this.changedAt < 120) return true;
-      this.job = { cut, copy: false, rect: [0, 0, size.x, size.y], cursor: 0, from: now };
+      this.job = { cut, copy: false, keep: !this.prev, vals: this.vals, rect: [0, 0, size.x, size.y], cursor: 0, from: now };
     }
     this.key = (this.key || 0) + 1;
     this.runJob(renderer, camera, size, now, work);
@@ -1316,12 +1328,22 @@ void main() {
     this.progress = jb.cursor / (cols * rows);
     if (jb.cursor >= cols * rows) {
       this.prev = { rt: this.rt, cut: jb.cut };
-      this.prevExact = true;
-      this.rtCut = jb.cut;
       this.job = null;
-      this.relight(renderer, camera, size);
+      if (jb.vals === this.vals) {
+        this.prevExact = true;
+        this.rtCut = jb.cut;
+        this.relight(renderer, camera, size);
+        this.complete = keep === jb.cut;
+      } else {
+        // (the view has moved on since: its points moved on to it, cast where none lands)
+        this.prevExact = false;
+        this.castPose = null;
+        this.setDirty([1, 1, 1], [-1, -1, -1]);
+        this.reproject(renderer, camera, size, { cut: jb.cut });
+        this.rtCut = jb.cut;
+        this.complete = false;
+      }
       this.showing = true;
-      this.complete = keep === jb.cut;
       this.swaps = (this.swaps || 0) + 1;
       this.lastJob = { copy: jb.copy, rect: jb.rect };
       this.settleMs = now - (this.changedAt ?? jb.from);

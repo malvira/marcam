@@ -24,6 +24,9 @@ const snap = async (file) => {
 };
 try {
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
+  // (the plan the app starts with, so it is not taken for the one asked for)
+  await waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result"), "started", 120000);
+  await js("window.__r0 = window.__marcam.state.result; true");
   if (existsSync(project)) {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
@@ -36,7 +39,7 @@ try {
     await js(`document.getElementById('example').value = '${project}'; document.getElementById('loadExample').click(); true`);
     await sleep(500);
   }
-  await waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result"), "planned", 600000);
+  await waitFor(() => js(`document.body.dataset.state === 'done' && !!window.__marcam.state.result && (window.__marcam.state.result !== window.__r0 || ${project === "knob"})`), "planned", 600000);
   await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "the exact stock at rest", 300000);
   if (cam) {
     const [px, py, pz, tx, ty, tz] = cam.split(",").map(Number);
@@ -91,7 +94,7 @@ try {
     await js("(() => { const m = window.__marcam.state.machining; for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
     report.play = {};
     for (const sp of ["0", "1", "3"]) {
-      await js("window.__marcam.machining.seek(0).then(() => true)");
+      await js("await window.__marcam.machining.seek(0); true");
       await waitFor(() => js("!window.__marcam.state.machining.busy"), "start", 120000);
       await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "drawn at the start", 60000).catch(() => {});
       await js(`(() => { const s = document.getElementById('simSpeed'); s.value = '${sp}'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()`);
@@ -104,17 +107,21 @@ try {
         ex.slowestBatch = 0;
         const t0 = performance.now();
         const dts = [];
+        // (the playhead whose stock is on the screen: how often it moves on, how far it lags)
+        const shown = new Set(), lag = [];
         let last = await frame(), exact = 0, frames = 0;
         for (let i = 0; i < 120; i++) {
           const t = await frame();
           dts.push(t - last);
+          shown.add(ex.rtCut);
+          lag.push(ex.uniforms.exCut.value - (ex.rtCut ?? 0));
           last = t;
           if (!m.playing) break;
           frames++;
           if (ex.quad.visible && !(m.stockMesh?.visible)) exact++;
         }
         const sorted = [...dts].sort((a, b) => a - b);
-        return JSON.stringify({ frames, exact, castFrames: (ex.swaps || 0) - swaps0, movedFrames: (ex.reprojFrames || 0) - moved0, perS: +(((ex.swaps || 0) - swaps0) / ((performance.now() - t0) / 1000)).toFixed(1), slowestBatchMs: +(ex.slowestBatch || 0).toFixed(0), maxMs: +sorted[sorted.length - 1].toFixed(0), medianMs: +sorted[sorted.length >> 1].toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1) });
+        return JSON.stringify({ frames, exact, playheads: shown.size, playheadsPerS: +(shown.size / ((performance.now() - t0) / 1000)).toFixed(1), maxLagMoves: Math.max(...lag), endLagMoves: lag[lag.length - 1], castFrames: (ex.swaps || 0) - swaps0, movedFrames: (ex.reprojFrames || 0) - moved0, perS: +(((ex.swaps || 0) - swaps0) / ((performance.now() - t0) / 1000)).toFixed(1), slowestBatchMs: +(ex.slowestBatch || 0).toFixed(0), maxMs: +sorted[sorted.length - 1].toFixed(0), medianMs: +sorted[sorted.length >> 1].toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1) });
       })()`).then(JSON.parse);
       await snap(`${name}_play_x${10 ** sp}.png`);
       await js("document.getElementById('simPlay').click(); true");
