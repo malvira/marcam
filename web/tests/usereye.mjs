@@ -222,6 +222,20 @@ function bladesStl() {
 }
 
 const { S, B, read, events, url } = await start();
+/** The app up after a navigation (its engine answered: version, profiles, the knob loaded);
+ *  if not in 2 minutes, what it was waiting on said before failing: its engine calls not
+ *  answered, the page's console and exceptions since, its workers, the wasm and worker fetches
+ *  and the memory (a fresh load once sat at "Loading engine..." on :8000). */
+const appUp = async () => {
+  const from = events.length;
+  const ok = await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000).then(() => true, () => false);
+  if (ok) return;
+  const page = await read(`JSON.stringify({ status: document.getElementById('status')?.textContent, state: document.body.dataset.state, inFlight: window.__marcam?.inFlight?.() ?? 'no __marcam', mem: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + ' MB' : null, res: performance.getEntriesByType('resource').filter((e) => /wasm|worker|marcam\.js/.test(e.name)).map((e) => [e.name.split('/').pop(), Math.round(e.startTime), Math.round(e.responseEnd), e.transferSize]) })`).catch((e) => `read failed: ${e.message}`);
+  const said = events.slice(from).filter((e) => /consoleAPICalled|exceptionThrown|Inspector\.|crash/i.test(e.method || "")).slice(-20).map((e) => e.method === "Runtime.consoleAPICalled" ? `${e.params.type}: ${(e.params.args || []).map((a) => a.value ?? a.description).join(" ").slice(0, 300)}` : e.method === "Runtime.exceptionThrown" ? `exception: ${e.params.exceptionDetails?.exception?.description?.slice(0, 300) || e.params.exceptionDetails?.text}` : e.method);
+  const targets = await S("Target.getTargets").then((r) => r.targetInfos.map((t) => `${t.type}:${t.url.split('/').pop()}`)).catch(() => []);
+  console.log(`      (the app not up in 2 min: ${page}; console: ${JSON.stringify(said)}; targets: ${JSON.stringify(targets)})`);
+  throw new Error("timed out waiting for the app (false)");
+};
 const fails = [];
 let step = 0;
 const shot = async (name) => {
@@ -301,7 +315,7 @@ function handleColours(img, [x0, y0, w, h]) {
 const partDrawn = () => read(`(() => { const v = window.__marcam.state.three; const T = v.THREE; const shown = (o) => { for (let x = o; x; x = x.parent) { if (!x.visible) return false; if (x === v.scene) return true; } return false; }; const box = new T.Box3(); const add = (root) => root?.traverse((o) => { if ((o.isMesh) && shown(o) && o.geometry?.attributes?.position?.count) { o.updateMatrixWorld(true); if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); } }); add(v.groups.part); v.groups.work?.children.forEach((c) => c.userData.shared && add(c)); if (box.isEmpty()) return null; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) { const p = new T.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return { cx: (lo[0] + hi[0]) / 2, cy: (lo[1] + hi[1]) / 2, w: Math.round(hi[0] - lo[0]), h: Math.round(hi[1] - lo[1]) }; })()`);
 try {
   // ---------------------------------------------------------------- a fresh page
-  await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+  await appUp();
   await sleep(1500);
   // New project (File > New)
   await click("#menuFile > summary");
@@ -1266,7 +1280,7 @@ try {
   const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
   const indexedRun = async (what) => {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await click("#menuFile > summary");
     await sleep(200);
@@ -1389,7 +1403,7 @@ try {
   // 4 axis setup and then knurl the OD.") all of it as a person does it, in a fresh page
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await click("#menuFile > summary");
     await sleep(200);
@@ -1705,7 +1719,7 @@ try {
   // added")
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -1889,7 +1903,7 @@ try {
     const py = spawnSync(process.env.PYTHON || "python", [join(dirname(fileURLToPath(import.meta.url)), "fixtures", "custom_slot.py"), nc], { encoding: "utf8" });
     if (py.status !== 0) throw new Error(`the custom toolpath's Python fixture: ${py.stderr || py.error}`);
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -1992,7 +2006,7 @@ try {
   // them; its path reaches out to the block's corners, round the dome, nothing cut into it
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -2126,7 +2140,7 @@ try {
   // the gap under a ledge, and a cut beside it is no gouge: none said, none in red
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2180,7 +2194,7 @@ try {
   // X only where stock is left (the 3D in-process stock), clean
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2254,7 +2268,7 @@ try {
   // planned, clean (no verifier issue, no gouge, no red)
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2338,7 +2352,7 @@ try {
   // channel, clean (no verifier issue, no gouge, no red)
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2384,7 +2398,7 @@ try {
   // verifier issue, no gouge, no red)
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2429,7 +2443,7 @@ try {
   // (X and A together), clean (no verifier issue, no red; the edges it takes off are the part's on purpose)
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2485,7 +2499,7 @@ try {
   // through it, nothing overloaded
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2537,7 +2551,7 @@ try {
   // ball finish straight into the bar, its stock simulated: the finish said to be overloaded
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -2636,7 +2650,7 @@ try {
   // form: its grooves along X (no A in them), the view changing; back to Diamond, helices again
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -2691,7 +2705,7 @@ try {
   // what is shown
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     // (the stock shown before the project is loaded, as it is left from one day to the next:
     // the simulation was asked for while the plan was still under way, and dropped)
@@ -2732,7 +2746,7 @@ try {
   // and nothing moved) the plate's third operation clicked, Alt+Up: one place up; Ctrl+Z back
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -2759,7 +2773,7 @@ try {
   // finish it is round (the knob is turned: the same radius all round at each X, no fins)
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -2975,7 +2989,7 @@ try {
   // check in yellow, a near miss, no collision; typed back (4.5): clear again
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     {
@@ -3023,7 +3037,7 @@ try {
     const dense = join(mkdtempSync(join(tmpdir(), "marcam-dense-")), "dense_hub.stl");
     writeFileSync(dense, denserStl(readFileSync(join(root, "tests", "fixtures", "finned_hub.stl")), 4));
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -3103,7 +3117,7 @@ try {
     const star = join(mkdtempSync(join(tmpdir(), "marcam-star-")), "star5.stl");
     writeFileSync(star, starStl(0.7, -0.45));
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -3169,7 +3183,7 @@ try {
   // on its words): what it is for shown
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -3216,7 +3230,7 @@ try {
   // from there; paused, the stock drawn is the one a fresh seek to that place draws
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");
@@ -3303,7 +3317,7 @@ try {
   // to the sim's colours
   {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     const stockBtn = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === 'true' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()");
     if (stockBtn) await drag(stockBtn, stockBtn, 1);
