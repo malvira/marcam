@@ -226,10 +226,19 @@ const { S, B, read, events, url } = await start();
  *  if not in 2 minutes, what it was waiting on said before failing: its engine calls not
  *  answered, the page's console and exceptions since, its workers, the wasm and worker fetches
  *  and the memory (a fresh load once sat at "Loading engine..." on :8000). */
+let appLoads = 0;
 const appUp = async () => {
   const from = events.length;
   const ok = await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000).then(() => true, () => false);
-  if (ok) return;
+  if (ok) {
+    // (what builds up over a long run, said at each load: the browser's workers and pages, the
+    // page's heap)
+    appLoads++;
+    const t = await S("Target.getTargets").then((r) => r.targetInfos).catch(() => []);
+    const heap = await read("performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : -1").catch(() => -1);
+    console.log(`      (load ${appLoads}: ${t.filter((x) => /worker/.test(x.type)).length} workers, ${t.filter((x) => x.type === "page").length} pages, heap ${heap} MB)`);
+    return;
+  }
   const page = await read(`JSON.stringify({ status: document.getElementById('status')?.textContent, state: document.body.dataset.state, inFlight: window.__marcam?.inFlight?.() ?? 'no __marcam', mem: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + ' MB' : null, res: performance.getEntriesByType('resource').filter((e) => /wasm|worker|marcam\.js/.test(e.name)).map((e) => [e.name.split('/').pop(), Math.round(e.startTime), Math.round(e.responseEnd), e.transferSize]) })`).catch((e) => `read failed: ${e.message}`);
   const said = events.slice(from).filter((e) => /consoleAPICalled|exceptionThrown|Inspector\.|crash/i.test(e.method || "")).slice(-20).map((e) => e.method === "Runtime.consoleAPICalled" ? `${e.params.type}: ${(e.params.args || []).map((a) => a.value ?? a.description).join(" ").slice(0, 300)}` : e.method === "Runtime.exceptionThrown" ? `exception: ${e.params.exceptionDetails?.exception?.description?.slice(0, 300) || e.params.exceptionDetails?.text}` : e.method);
   const targets = await S("Target.getTargets").then((r) => r.targetInfos.map((t) => `${t.type}:${t.url.split('/').pop()}`)).catch(() => []);
