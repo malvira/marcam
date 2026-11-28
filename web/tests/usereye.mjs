@@ -2915,7 +2915,68 @@ try {
           const why = { vis: document.visibilityState, focus: document.hasFocus(), raf, ready: !!m.exact?.ready, progress: m.exact?.progress, open: m.open, solid: m.solid, size: [v.renderer.domElement.width, v.renderer.domElement.height] };
           return JSON.stringify({ moving, again: !!m.exact?.complete && !!m.exact?.quad.visible, ms: Math.round(performance.now() - t0), why });
         })()`).then(JSON.parse);
-        check("the view turned: the tiles at once, the stock drawn exact again once it rests (within 2 s)", !back.moving.exact && back.moving.tiles && back.again && back.ms < 2000 * SLACK, JSON.stringify(back));
+        check("the view turned: the exact stock at once (drawn coarser while it moves, never the grid's tiles), drawn pixel for pixel again once it rests (within 2 s)", back.moving.exact && !back.moving.tiles && back.again && back.ms < 2000 * SLACK, JSON.stringify(back));
+        // (Mar: "It still goes fuzzy during a view move or a zoom and then clears up. ... Always
+        // display the clear view") turning and zooming the view, frame after frame: every frame
+        // the stock the exact one (never the grid's tiles), drawn anew for each new view
+        {
+          const ev = await read(`(async () => {
+            const v = window.__marcam.state.three, m = window.__marcam.machining.state;
+            const T = v.controls.target.clone(), ax = new v.THREE.Vector3(0, 0, 1);
+            const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
+            let frames = 0, exact = 0, fresh = 0, last = await frame();
+            const dts = [];
+            for (let i = 0; i < 90; i++) {
+              const key0 = m.exact?.key;
+              if (i < 45) v.camera.position.sub(T).applyAxisAngle(ax, 0.02).add(T);
+              else v.camera.position.sub(T).multiplyScalar(0.985).add(T);
+              v.controls.update();
+              window.__marcam.kickView?.();
+              const t = await frame();
+              dts.push(t - last);
+              last = t;
+              frames++;
+              if (m.exact?.quad.visible && !m.stockMesh?.visible) exact++;
+              if (m.exact?.key !== key0) fresh++;
+            }
+            dts.sort((a, b) => a - b);
+            return JSON.stringify({ frames, exact, fresh, medianMs: +dts[dts.length >> 1].toFixed(1), p95Ms: +dts[Math.floor(dts.length * 0.95)].toFixed(1), scale: +(m.exact?.scale || 0).toFixed(2) });
+          })()`).then(JSON.parse);
+          check("turning and zooming the view: every frame the exact stock (never the grid's tiles), drawn anew each frame", ev.frames === 90 && ev.exact === 90 && ev.fresh >= 88, JSON.stringify(ev));
+          console.log(`      (orbit and zoom: median frame ${ev.medianMs} ms, 95% ${ev.p95Ms} ms, live scale ${ev.scale})`);
+        }
+        // (Mar: "the clear view should also be displayed during playback while the tool is
+        // removing material") played at x1 and x10: every frame the exact stock, cut to the
+        // playhead (never the grid's tiles)
+        {
+          await read("window.__marcam.machining.seek(0).then(() => true)");
+          await waitFor(() => read("!window.__marcam.state.machining.busy"), "the playback at its start", 60000 * SLACK).catch(() => {});
+          for (const sp of ["0", "1"]) {
+            await read(`(() => { const s = document.getElementById('simSpeed'); s.value = '${sp}'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()`);
+            if (!(await read("window.__marcam.state.machining.playing"))) await click("#simPlay");
+            await sleep(500);
+            const pl = await read(`(async () => {
+              const m = window.__marcam.machining.state;
+              const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
+              let frames = 0, exact = 0, moved = 0, last = await frame(), cut0 = m.exact?.uniforms.exCut.value;
+              const dts = [];
+              for (let i = 0; i < 60; i++) {
+                const t = await frame();
+                dts.push(t - last);
+                last = t;
+                if (!m.playing) break;
+                frames++;
+                if (m.exact?.quad.visible && !m.stockMesh?.visible) exact++;
+              }
+              moved = (m.exact?.uniforms.exCut.value ?? 0) - (cut0 ?? 0);
+              dts.sort((a, b) => a - b);
+              return JSON.stringify({ frames, exact, moved, medianMs: +dts[dts.length >> 1].toFixed(1), p95Ms: +dts[Math.floor(dts.length * 0.95)].toFixed(1) });
+            })()`).then(JSON.parse);
+            check(`played at x${sp === "0" ? 1 : 10}: every frame the exact stock, cut to the playhead (never the grid's tiles)`, pl.frames >= 50 && pl.exact === pl.frames && pl.moved > 0, JSON.stringify(pl));
+            console.log(`      (playing at x${sp === "0" ? 1 : 10}: median frame ${pl.medianMs} ms, 95% ${pl.p95Ms} ms)`);
+          }
+          if (await read("window.__marcam.state.machining.playing")) await click("#simPlay");
+        }
         // close in 16 and 64 times on the stock's surface (at the view's middle, as a person
         // zooms on a feature): the exact stock still whole surfaces and clean edges there, no
         // speckle (the camera's nearness once left its cut stock salt and pepper): few pixels

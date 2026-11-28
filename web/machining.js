@@ -518,7 +518,7 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     ex.setCut(m.expanded ? Math.max(0, Math.min(Math.floor(head()), m.session.segments)) : m.session.segments);
     ex.setLeft(!m.expanded && view.left);
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
-    if (ex.quad.visible !== !!ex.complete) applyLayers();
+    if (ex.quad.visible !== !!ex.showing) applyLayers();
     return busy;
   }
 
@@ -720,7 +720,7 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // (the exact stock, once there, instead of the tri-dexel's tiles: see ensureExact)
     // (the exact stock once drawn whole for the view as it is; the tiles meanwhile, or at rest
     // the background simulation's stock)
-    const exact = exactWanted() && !!m.exact.complete;
+    const exact = exactWanted() && !!m.exact.showing;
     if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact;
     if (m.exact) m.exact.quad.visible = exact;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;

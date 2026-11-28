@@ -60,6 +60,14 @@ uniform highp sampler2D exPartTris;
 uniform vec2 exPartX;
 uniform float exPartSign;
 uniform int exPartCount;
+// (the view moving: the samples of the frame before, splatted into this one; a pixel that has
+// one, not on an edge, not this frame's share to cast afresh, takes it)
+uniform int exReuse;
+uniform int exFrame;
+uniform highp sampler2D exReuseColor;
+uniform highp sampler2D exReuseDepth;
+bool exReused;
+vec3 exReuseCol;
 
 vec3 exNormalView;
 vec3 exColor;
@@ -559,6 +567,28 @@ vec3 exRamp(float t) {
 
 // The visible point on the stock: sets exNormalView, exColor, exViewPos, exDepth (or discards).
 void exactCast() {
+  exReused = false;
+  if (exReuse == 1) {
+    ivec2 q = ivec2(gl_FragCoord.xy);
+    ivec2 lim = textureSize(exReuseDepth, 0) - 1;
+    float z = texelFetch(exReuseDepth, q, 0).x;
+    bool edge = false;
+    for (int k = 0; k < 4; k++) {
+      ivec2 d = k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : k == 2 ? ivec2(0, 1) : ivec2(0, -1);
+      float zn = texelFetch(exReuseDepth, clamp(q + d, ivec2(0), lim), 0).x;
+      if (abs(zn - z) > 5e-5 + 0.02 * (1.0 - z)) edge = true;
+    }
+    bool share = ((q.x + 3 * q.y + exFrame) & 7) == 0;
+    if (z < 1.0 && !edge && !share) {
+      exReused = true;
+      exReuseCol = texelFetch(exReuseColor, q, 0).rgb;
+      exDepth = z;
+      exColor = exReuseCol;
+      exNormalView = vec3(0.0, 0.0, 1.0);
+      exViewPos = vec3(0.0, 0.0, 1.0);
+      return;
+    }
+  }
   vec2 ndc = ((gl_FragCoord.xy - exViewport.xy) / exViewport.zw) * 2.0 - 1.0;
   vec4 fp = exInvMVP * vec4(ndc, 1.0, 1.0);
   vec3 o = exCam;
@@ -700,6 +730,8 @@ export class ExactStock {
     const nodes = floats(data.nodes);
     const prims = floats(data.prims);
     this.textures = [dataTexture(THREE, pieces), dataTexture(THREE, nodes), dataTexture(THREE, prims)];
+    // (each segment's box: where playing it changes the stock)
+    this.segBoxes = data.seg_boxes ? floats(data.seg_boxes) : null;
     // (what it was made from, for whoever looks: the tests)
     this.data = { pieces, nodes, prims, tools: data.tools, radius: data.radius, length: data.length, count: data.count };
     this.maxTag = 0;
@@ -719,6 +751,10 @@ export class ExactStock {
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
       exPartSign: { value: data.part_sign ?? 1 },
       exPartCount: { value: data.part_x ? partCount : 0 },
+      exReuse: { value: 0 },
+      exFrame: { value: 0 },
+      exReuseColor: { value: null },
+      exReuseDepth: { value: null },
       exPieces: { value: this.textures[0] },
       exNodes: { value: this.textures[1] },
       exPrims: { value: this.textures[2] },
@@ -746,7 +782,7 @@ export class ExactStock {
         .replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.rgb = exColor;")
         .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n\tnormal = exNormalView;\n\tnonPerturbedNormal = exNormalView;")
         .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replaceAll("vViewPosition", "exViewPos"))
-        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragDepth = exDepth;");
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tif (exReused) gl_FragColor = vec4(exReuseCol, 1.0);\n\tgl_FragDepth = exDepth;");
     };
     // (its own program: three keys programs by the material's source)
     mat.customProgramCacheKey = () => "marcam-exact-stock";
@@ -759,16 +795,38 @@ export class ExactStock {
     // the exact view, once drawn whole, in the main scene: its colour and depth as drawn
     this.quadMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { tColor: { value: null }, tDepth: { value: null } },
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) } },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      // (a coarser drawing, while the view moves: its depth the nearest sample's, its colour
+      // blended from the samples round the pixel that drew the stock)
       fragmentShader: `uniform sampler2D tColor;
 uniform sampler2D tDepth;
+uniform vec2 uScale;
+uniform vec2 uSize;
 layout(location = 0) out highp vec4 pcOut;
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 p = ivec2(gl_FragCoord.xy * uScale);
   float z = texelFetch(tDepth, p, 0).x;
   if (z >= 1.0) discard;
   vec4 c = texelFetch(tColor, p, 0);
+  if (uScale.x < 0.999) {
+    // (its colour from the four samples round it at the nearest one's depth only: an outline or
+    // an edge between operations stays where the nearest sample puts it, not blurred over)
+    vec2 f = gl_FragCoord.xy * uScale - 0.5;
+    ivec2 b0 = ivec2(floor(f));
+    vec2 w = f - floor(f);
+    ivec2 lim = textureSize(tDepth, 0) - 1;
+    vec3 sum = vec3(0.0);
+    float ws = 0.0;
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+      ivec2 q = clamp(b0 + ivec2(i, j), ivec2(0), lim);
+      float zq = texelFetch(tDepth, q, 0).x;
+      vec4 cq = texelFetch(tColor, q, 0);
+      float wq = (i == 0 ? 1.0 - w.x : w.x) * (j == 0 ? 1.0 - w.y : w.y);
+      if (zq < 1.0 && abs(zq - z) < 2e-4 && cq.a > 0.5) { sum += cq.rgb * wq; ws += wq; }
+    }
+    if (ws > 0.0) c = vec4(sum / ws, 1.0);
+  }
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
@@ -827,11 +885,14 @@ void main() {
     this.scene.add(this.mesh);
   }
 
-  /** The view drawn exact, a share of its pixels a frame (in tiles, as many as `budget` says:
-   *  the GPU is never asked for a whole frame of it at once), started again whenever the view
-   *  changes (the camera, the playback's place, the work's turn, the colours) and only once it
-   *  has stayed so a moment. `work`: the part's frame. Returns whether it is still at it; its
-   *  `complete`: the view drawn whole, to be shown (`quad`) instead of the tiles. */
+  /** The view drawn exact (Mar: "always display the clear view"), every frame. While it moves
+   *  (the camera, the playback's place, the work's turn, the colours) the whole view is cast
+   *  each frame at a coarser scale, as fine as keeps the frames coming (the exact surface,
+   *  sampled coarser; never the grid's tiles); once it has stayed so a moment, drawn again
+   *  pixel for pixel, a share a frame (in tiles, as many as `budget` says: the GPU is never
+   *  asked for a whole frame of it at once), shown when whole. `work`: the part's frame.
+   *  Returns whether it is still at it; `showing`: something drawn for the view as it is (the
+   *  `quad` to show); `complete`: drawn pixel for pixel. */
   step(renderer, camera, main, work) {
     const THREE = this.THREE;
     this.lights(main);
@@ -840,30 +901,52 @@ void main() {
     work.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
     // (the view as it was when this drawing started, within 1e-7 of each value's size: the
-    // camera's controls compute it afresh each frame, its last bits jittering, and a view that
-    // never stayed the same was never drawn exact)
+    // camera's controls compute it afresh each frame, its last bits jittering)
     const vals = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...work.matrixWorld.elements];
-    const fixed = [size.x, size.y, this.uniforms.exCut.value, this.colorGen || 0].join();
-    const same = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
+    const fixed = [size.x, size.y, this.colorGen || 0].join();
+    const cut = this.uniforms.exCut.value;
+    const camSame = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
+    const same = camSame && cut === this.rtCut;
     const now = performance.now();
+    this.mesh.matrix.copy(work.matrixWorld);
+    this.mesh.matrixWorld.copy(work.matrixWorld);
+    // (played on, the view still: only where the new moves cut, cast again, pixel for pixel)
+    if (camSame && this.complete && cut > this.rtCut && this.more(renderer, camera, work, size, this.rtCut, cut)) {
+      this.rtCut = cut;
+      this.key = (this.key || 0) + 1;
+      return false;
+    }
     if (!same) {
+      // (the camera moved, the stock the same: the frame before's samples splatted into this
+      // one, only the rest cast, pixel for pixel)
+      const reuse = !camSame && cut === this.rtCut && fixed === this.fixed && this.prev && this.prev.cut === cut && !globalThis.__marcam?.exactNoReuse;
       this.vals = vals;
       this.fixed = fixed;
+      this.rtCut = cut;
+      if (reuse) {
+        this.key = (this.key || 0) + 1;
+        this.changedAt = now;
+        this.cursor = 0;
+        this.complete = false;
+        this.reproject(renderer, camera, size, now);
+        this.showing = true;
+        return true;
+      }
       // (a new view: a new key, for whoever waits on it to be drawn)
       this.key = (this.key || 0) + 1;
       this.changedAt = now;
       this.cursor = 0;
       this.complete = false;
+      this.live(renderer, camera, size, now);
+      this.showing = true;
       return true;
     }
     if (this.complete) return false;
-    // (a moment's rest first: orbiting, scrubbing or playing, the tiles show)
-    if (now - this.changedAt < 150) return true;
+    // (a moment's rest first: the live drawing shows meanwhile; a test's hold: it alone)
+    if (now - this.changedAt < 120 || globalThis.__marcam?.exactNoRefine) return true;
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
       this.rt?.dispose();
       this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(size.x, size.y) });
-      this.quadMat.uniforms.tColor.value = this.rt.texture;
-      this.quadMat.uniforms.tDepth.value = this.rt.depthTexture;
     }
     // (the budget follows the frames: fewer pixels when they come slow)
     if (this.lastStep) {
@@ -871,13 +954,10 @@ void main() {
       this.budget = dt > 34 ? Math.max(8192, this.budget * 0.6) : dt < 22 ? Math.min(1 << 22, this.budget * 1.4) : this.budget;
     }
     this.lastStep = now;
-    this.mesh.matrix.copy(work.matrixWorld);
-    this.mesh.matrixWorld.copy(work.matrixWorld);
     const T = 128;
     const cols = Math.ceil(size.x / T), rows = Math.ceil(size.y / T);
     const prev = renderer.getRenderTarget(), auto = renderer.autoClear;
     const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
-    renderer.setRenderTarget(this.rt);
     renderer.autoClear = false;
     if (this.cursor === 0) {
       this.rt.scissorTest = false;
@@ -903,15 +983,213 @@ void main() {
     renderer.autoClear = auto;
     renderer.setClearColor(cc, ca);
     this.progress = this.cursor / (cols * rows);
-    if (this.log) this.log.push([Math.round(now - this.changedAt), this.cursor, Math.round(this.budget), Math.round(performance.now() - now)]);
     if (this.cursor >= cols * rows) {
       this.complete = true;
       this.lastMs = performance.now() - this.t0;
       this.settleMs = performance.now() - this.changedAt;
       this.lastStep = 0;
+      this.show(this.rt, 1, size);
       return false;
     }
     return true;
+  }
+
+  /** The pixels the moves from segment `a` to `b` can change (their tools' sweeps' boxes, on
+   *  the screen) cast again into the whole drawing, if they are not too many of them: true when
+   *  done. */
+  more(renderer, camera, work, size, a, b) {
+    const THREE = this.THREE;
+    const bx = this.segBoxes;
+    if (!bx || !this.rt) return false;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let k = a; k < b && 6 * k + 5 < bx.length; k++) {
+      if (!(bx[6 * k] <= bx[6 * k + 3])) continue;
+      for (let c = 0; c < 3; c++) {
+        lo[c] = Math.min(lo[c], bx[6 * k + c]);
+        hi[c] = Math.max(hi[c], bx[6 * k + 3 + c]);
+      }
+    }
+    this.incFrames = (this.incFrames || 0) + 1;
+    // (nothing cut: the drawing as it is)
+    if (lo[0] > hi[0]) return true;
+    const v = this._v || (this._v = new THREE.Vector3());
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]).applyMatrix4(work.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      // (a corner behind the camera: the whole view)
+      if (v.z > -camera.near) return false;
+      v.applyMatrix4(camera.projectionMatrix);
+      const px = ((v.x + 1) / 2) * size.x, py = ((v.y + 1) / 2) * size.y;
+      x0 = Math.min(x0, px);
+      y0 = Math.min(y0, py);
+      x1 = Math.max(x1, px);
+      y1 = Math.max(y1, py);
+    }
+    x0 = Math.max(0, Math.floor(x0) - 2);
+    y0 = Math.max(0, Math.floor(y0) - 2);
+    x1 = Math.min(size.x, Math.ceil(x1) + 2);
+    y1 = Math.min(size.y, Math.ceil(y1) + 2);
+    if (x1 <= x0 || y1 <= y0) return true;
+    // (too much of the view: drawn the live way instead)
+    if ((x1 - x0) * (y1 - y0) > 0.3 * size.x * size.y) return false;
+    const prev = renderer.getRenderTarget(), auto = renderer.autoClear;
+    const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
+    this.rt.scissorTest = true;
+    this.rt.scissor.set(x0, y0, x1 - x0, y1 - y0);
+    renderer.setRenderTarget(this.rt);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear(true, true, false);
+    renderer.autoClear = false;
+    renderer.render(this.scene, camera);
+    renderer.autoClear = auto;
+    this.rt.scissorTest = false;
+    renderer.setRenderTarget(prev);
+    renderer.setClearColor(cc, ca);
+    this.incPixels = (x1 - x0) * (y1 - y0);
+    this.show(this.rt, 1, size);
+    return true;
+  }
+
+  /** The frame before's samples splatted into this view (points, depth-tested) and the view
+   *  cast pixel for pixel where they give nothing: holes, edges, and a rolling eighth of the
+   *  pixels each frame (a stale or hidden sample is cast afresh within eight frames). */
+  reproject(renderer, camera, size, now) {
+    const THREE = this.THREE;
+    if (this.lastLive && now - this.lastLive < 250) this.frameMs = now - this.lastLive;
+    this.lastLive = now;
+    const prev = this.prev;
+    const pw = prev.rt.width, ph = prev.rt.height;
+    // the splat: one point a sample of the frame before
+    if (!this.splat || this.splatN !== pw * ph) {
+      this.splat?.geometry.dispose();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * pw * ph), 3));
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: { tC: { value: null }, tZ: { value: null }, uInv: { value: new THREE.Matrix4() }, uMVP: { value: new THREE.Matrix4() }, uW: { value: 1 }, uPt: { value: 1.5 } },
+        vertexShader: `uniform highp sampler2D tZ;
+uniform mat4 uInv;
+uniform mat4 uMVP;
+uniform int uW;
+uniform float uPt;
+flat out ivec2 vQ;
+void main() {
+  ivec2 q = ivec2(gl_VertexID % uW, gl_VertexID / uW);
+  vQ = q;
+  float z = texelFetch(tZ, q, 0).x;
+  if (z >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
+  vec2 ndc = (vec2(q) + 0.5) / vec2(textureSize(tZ, 0)) * 2.0 - 1.0;
+  vec4 w = uInv * vec4(ndc, z * 2.0 - 1.0, 1.0);
+  gl_Position = uMVP * vec4(w.xyz / w.w, 1.0);
+  gl_PointSize = uPt;
+}`,
+        fragmentShader: `uniform highp sampler2D tC;
+flat in ivec2 vQ;
+layout(location = 0) out highp vec4 pcOut;
+void main() { pcOut = vec4(texelFetch(tC, vQ, 0).rgb, 1.0); }`,
+      });
+      this.splat = new THREE.Points(g, mat);
+      this.splat.frustumCulled = false;
+      this.splatScene = new THREE.Scene();
+      this.splatScene.add(this.splat);
+      this.splatN = pw * ph;
+    }
+    const su = this.splat.material.uniforms;
+    su.tC.value = prev.rt.texture;
+    su.tZ.value = prev.rt.depthTexture;
+    su.uInv.value.copy(prev.mvp).invert();
+    // (this view's matrix: the exact mesh's, as its own drawing sets it)
+    this.mesh.updateMatrixWorld();
+    const mv = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, this.mesh.matrixWorld);
+    su.uMVP.value.multiplyMatrices(camera.projectionMatrix, mv);
+    su.uW.value = pw;
+    su.uPt.value = Math.max(1, 1.5 * size.x / pw);
+    const mk = () => new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(size.x, size.y) });
+    if (!this.splatRt || this.splatRt.width !== size.x || this.splatRt.height !== size.y) {
+      this.splatRt?.dispose();
+      this.splatRt = mk();
+      for (const r of this.moveRts || []) r?.dispose();
+      this.moveRts = [mk(), mk()];
+    }
+    const pr = renderer.getRenderTarget(), auto = renderer.autoClear;
+    const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
+    renderer.setClearColor(0x000000, 0);
+    this.splatRt.scissorTest = false;
+    renderer.setRenderTarget(this.splatRt);
+    renderer.clear(true, true, false);
+    renderer.autoClear = false;
+    renderer.render(this.splatScene, camera);
+    // the cast, taking the splatted samples where it may
+    this.moveAt = (this.moveAt || 0) ^ 1;
+    const rt = this.moveRts[this.moveAt];
+    rt.scissorTest = false;
+    renderer.setRenderTarget(rt);
+    renderer.clear(true, true, false);
+    const u = this.uniforms;
+    u.exReuse.value = 1;
+    u.exFrame.value = (u.exFrame.value + 1) & 1023;
+    u.exReuseColor.value = this.splatRt.texture;
+    u.exReuseDepth.value = this.splatRt.depthTexture;
+    renderer.render(this.scene, camera);
+    u.exReuse.value = 0;
+    renderer.autoClear = auto;
+    renderer.setRenderTarget(pr);
+    renderer.setClearColor(cc, ca);
+    this.reprojFrames = (this.reprojFrames || 0) + 1;
+    this.scaleLog ||= [];
+    if (this.scaleLog.length < 4096) this.scaleLog.push(1);
+    this.show(rt, 1, size);
+  }
+
+  /** The whole view cast now at the live scale (the finest that keeps the frames within
+   *  their time: coarser when they come slow, finer when fast), shown at once. */
+  live(renderer, camera, size, now) {
+    const THREE = this.THREE;
+    if (this.lastLive && now - this.lastLive < 250) {
+      const dt = now - this.lastLive;
+      this.frameMs = dt;
+      this.scale = dt > 30 ? Math.max(0.5, this.scale * 0.9) : dt < 20 ? Math.min(1, this.scale * 1.08) : this.scale;
+    }
+    this.lastLive = now;
+    this.scale ||= 0.75;
+    // (how often, and how far, it went under full: for whoever measures)
+    this.scaleLog ||= [];
+    if (this.scaleLog.length < 4096) this.scaleLog.push(this.scale);
+    const w = Math.max(1, Math.round(size.x * this.scale)), h = Math.max(1, Math.round(size.y * this.scale));
+    // (two targets, one shown while the other is drawn)
+    this.liveRts ||= [null, null];
+    this.liveAt = (this.liveAt || 0) ^ 1;
+    let rt = this.liveRts[this.liveAt];
+    if (!rt || rt.width !== w || rt.height !== h) {
+      rt?.dispose();
+      rt = this.liveRts[this.liveAt] = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(w, h) });
+    }
+    const prev = renderer.getRenderTarget();
+    const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
+    rt.scissorTest = false;
+    renderer.setRenderTarget(rt);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear(true, true, false);
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this.scene, camera);
+    renderer.autoClear = auto;
+    renderer.setRenderTarget(prev);
+    renderer.setClearColor(cc, ca);
+    this.liveFrames = (this.liveFrames || 0) + 1;
+    this.show(rt, w / size.x, size);
+  }
+
+  /** The quad shows `rt`, drawn at `scale` of the view's `size` (and it is kept, with the
+   *  view it was drawn for, for the next frame's splat). */
+  show(rt, scale, size) {
+    const u = this.quadMat.uniforms;
+    this.prev = { rt, cut: this.uniforms.exCut.value, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
+    u.tColor.value = rt.texture;
+    u.tDepth.value = rt.depthTexture;
+    u.uScale.value.set(rt.width / size.x, rt.height / size.y);
+    u.uSize.value.set(size.x, size.y);
+    this.shownScale = scale;
   }
 
   /** The program built ahead, before any playback needs it (a small stand-in, kept: three
@@ -962,6 +1240,11 @@ void main() {
     this.quad.geometry.dispose();
     this.quadMat.dispose();
     this.rt?.dispose();
+    for (const r of this.liveRts || []) r?.dispose();
+    for (const r of this.moveRts || []) r?.dispose();
+    this.splatRt?.dispose();
+    this.splat?.geometry.dispose();
+    this.splat?.material.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     for (const t of this.textures) t.dispose();
