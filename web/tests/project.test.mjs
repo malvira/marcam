@@ -105,5 +105,15 @@ console.log("project.js OK");
   assert.ok(Math.abs(t) < 5, `fitted at ${t}`);
   assert.deepEqual(s.operations[0].x_range, [t, t - 10]);
   assert.deepEqual(s.operations[2].x_range, [t - 2, t]);
-  console.log("X ranges with Fit to part OK");
+  // a parting's groove, a knurl's ends, holes and outlines too; a custom toolpath's G-code not
+  s.operations = [{ type: "parting", x: t - 10 }, { type: "helical_knurl", body_back: [t - 8, 9], body_front: [t - 1, 9] }, { type: "drill", points: [[t - 3, 1]] }, { type: "contour", path: [[t, 0], [t - 2, 0], [t, 3]] }, { type: "pocket", rect: [t - 4, -1, t - 2, 1], paths: [[[t, 0], [t - 1, 1]]] }, { type: "custom", x_range: [0, 1] }];
+  applyPartField(doc, s, "ptTX", String(t - 2));
+  const u = Math.round((t - 2) * 1000) / 1000;
+  assert.equal(s.operations[0].x, u - 10);
+  assert.deepEqual([s.operations[1].body_back, s.operations[1].body_front], [[u - 8, 9], [u - 1, 9]]);
+  assert.deepEqual(s.operations[2].points, [[u - 3, 1]]);
+  assert.deepEqual(s.operations[3].path, [[u, 0], [u - 2, 0], [u, 3]]);
+  assert.deepEqual([s.operations[4].rect, s.operations[4].paths], [[u - 4, -1, u - 2, 1], [[[u, 0], [u - 1, 1]]]]);
+  assert.deepEqual(s.operations[5].x_range, [0, 1]);
+  console.log("what is placed on the part follows it OK");
 }

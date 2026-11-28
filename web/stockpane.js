@@ -373,11 +373,25 @@ export function applyStockField(doc, s, id, val, frameBox) {
   return null;
 }
 
-/** (the impeller) On the rotary axis the operations' X ranges go along with the part, moved
- *  `dx` along X (by the handles, a typed X, a placement): they stay on it. */
+/** (the impeller) On the rotary axis everything of the operations placed along the bar goes with
+ *  the part, moved `dx` along X (by the handles, a typed X, a placement, Fit to part): their X
+ *  ranges, a parting's groove (left where the part's back had been, it cut 2 mm into it), a
+ *  knurl's ends, a chamfer's edge, picked holes and outlines, a text's start. Not a custom
+ *  toolpath's own G-code. */
 export function rangesFollow(s, dx) {
   if (!dx || kindOf(s) === "vise") return;
-  for (const o of s.operations || []) if (Array.isArray(o.x_range) && o.x_range.length === 2) o.x_range = o.x_range.map((v) => r3(v + dx));
+  const x = (v) => (typeof v === "number" ? r3(v + dx) : v);
+  const pt = (q) => (Array.isArray(q) && q.length >= 2 ? [x(q[0]), ...q.slice(1)] : q);
+  const list = (a) => (Array.isArray(a) ? a.map(pt) : a);
+  for (const o of s.operations || []) {
+    if (o.type === "custom") continue;
+    if (Array.isArray(o.x_range) && o.x_range.length === 2) o.x_range = o.x_range.map(x);
+    if (o.type === "parting") o.x = x(o.x);
+    for (const k of ["body_back", "body_front", "edge", "text_at"]) if (Array.isArray(o[k])) o[k] = pt(o[k]);
+    for (const k of ["points", "holes", "path"]) if (Array.isArray(o[k])) o[k] = list(o[k]);
+    if (Array.isArray(o.paths)) o.paths = o.paths.map(list);
+    if (Array.isArray(o.rect) && o.rect.length === 4) o.rect = [x(o.rect[0]), o.rect[1], x(o.rect[2]), o.rect[3]];
+  }
 }
 
 /** A Part pane field (`ptTX` ..., `ptRZ`): the setup's model moved or turned. */
