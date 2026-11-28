@@ -3463,6 +3463,12 @@ try {
         check("the colour bar's top typed 0.2: it reads 0.2, the stock coloured again (the picture changed)", !!ranged && /\b0\.2\b/.test(bar2) && !/0\.5/.test(bar2) && differ(b, b2) > 0.002, JSON.stringify({ bar2, differ: +differ(b, b2).toFixed(4) }));
         // (Mar: "while orbiting in material left mode the op cut colors show on top") a real drag
         // in the view, the mouse held: the frame mid-move against the same view drawn at rest
+        // (the camera kept, put back after: the comparisons below are at this view)
+        const cam0 = await read("JSON.stringify((() => { const v = window.__marcam.state.three; return [...v.camera.position.toArray(), ...v.controls.target.toArray()]; })())").then(JSON.parse);
+        const camBack = async () => {
+          await read(`(() => { const v = window.__marcam.state.three; v.camera.position.set(${cam0.slice(0, 3)}); v.controls.target.set(${cam0.slice(3)}); v.controls.update(); window.__marcam.kickView?.(); return true; })()`);
+          await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && m.exact.quad.visible; })()"), "drawn at the first view", 30000 * SLACK).catch(() => {});
+        };
         const vr0 = await viewRect();
         const c0 = [vr0[0] + vr0[2] * 0.5, vr0[1] + vr0[3] * 0.55];
         await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c0[0], y: c0[1] });
@@ -3530,8 +3536,7 @@ try {
         await key("m");
         await waitFor(() => read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value === 1"), "material left again", 10000).catch(() => {});
         // (the view back where it was, its home button, for the comparisons below)
-        await click("#viewHome");
-        await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && m.exact.quad.visible; })()"), "drawn at home", 30000 * SLACK).catch(() => {});
+        await camBack();
         // (the extents back to 0 to 0.5: its reset)
         await click("#leftBar [data-lb=reset]");
         await sleep(300);
@@ -3573,8 +3578,7 @@ try {
         check("no WebGL error while it orbited, zoomed and played", glErrs.length === 0, JSON.stringify(glErrs.slice(0, 10)));
         if (await where("#simClose")) await click("#simClose");
         await settled();
-        await click("#viewHome");
-        await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && m.exact.quad.visible; })()"), "drawn at home", 30000 * SLACK).catch(() => {});
+        await camBack();
         // (the button looked for again where it is now, as a person's eye would: and said if it
         // moved, the view's toolbar shifting under the pointer being the app's fault)
         const leftBtn2 = (await where(".view-toggles button", "Material left")) || leftBtn;

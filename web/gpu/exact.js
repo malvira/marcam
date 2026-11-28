@@ -83,8 +83,6 @@ layout(location = 1) out highp vec4 exPosOut;
 // sample lit again for the view it is in, not kept as lit for the one it was cast in)
 vec4 exNrmV;
 layout(location = 2) out highp vec4 exNrmOut;
-float exPack(vec3 c) { vec3 q = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5); return q.r * 65536.0 + q.g * 256.0 + q.b; }
-vec3 exUnpack(float w) { float r = floor(w / 65536.0); float g = floor((w - r * 65536.0) / 256.0); return vec3(r, g, w - r * 65536.0 - g * 256.0) / 255.0; }
 vec3 exReuseCol;
 
 vec3 exNormalView;
@@ -584,6 +582,20 @@ vec3 exRamp(float t) {
   return mix(s2, s3, f - 2.0);
 }
 
+// A moved sample's colour as shown: its operation's (tag; 0 uncut), or, in material left, its
+// ramp colour by its distance to the part (kept in its point's w, past the flag 1, 1.25 or
+// 1.375, over 512 mm; 15: past the part's ends, the uncut stock's colour).
+vec3 exSampleColor(float tag, float w) {
+  vec3 c = texelFetch(exOps, ivec2(int(tag), 0), 0).rgb;
+  if (exLeftMode == 1 && exPartCount > 0) {
+    float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : 1.375;
+    float d = (w - base) * 512.0;
+    if (d >= 14.5) c = texelFetch(exOps, ivec2(0, 0), 0).rgb;
+    else c = exRamp((d - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
+  }
+  return c;
+}
+
 // The visible point on the stock: sets exNormalView, exColor, exViewPos, exDepth (or discards).
 void exactCast() {
   exReused = false;
@@ -603,7 +615,7 @@ void exactCast() {
     if (z < 1.0 && pos.w > 0.5 && pos.w < 1.5 && !dirty) {
       exPosV = pos;
       exNrmV = texelFetch(exReuseColor, q, 0);
-      exColor = exUnpack(exNrmV.w);
+      exColor = exSampleColor(exNrmV.w, pos.w);
       exNormalView = normalize(mat3(exMV) * exNrmV.xyz);
       exViewPos = -(exMV * vec4(pos.xyz, 1.0)).xyz;
       vec4 clip = exMVP * vec4(pos.xyz, 1.0);
@@ -646,9 +658,11 @@ void exactCast() {
         vec4 nn = texelFetch(exReuseColor, qn, 0);
         if (nn.w != bn.w || dot(nn.xyz, bn.xyz) < 0.996 || distance(pn.xyz, bp.xyz) > 0.5) one = false;
       }
-    exPosV = vec4(bp.xyz, one ? 1.25 : 1.375);
+    // (its flag, and its sample's distance to the part kept)
+    float bb = bp.w < 1.125 ? 1.0 : bp.w < 1.3125 ? 1.25 : 1.375;
+    exPosV = vec4(bp.xyz, (one ? 1.25 : 1.375) + (bp.w - bb));
     exNrmV = bn;
-    exColor = exUnpack(bn.w);
+    exColor = exSampleColor(bn.w, bp.w);
     exNormalView = normalize(mat3(exMV) * bn.xyz);
     exViewPos = -(exMV * vec4(bp.xyz, 1.0)).xyz;
     vec4 clipF = exMVP * vec4(bp.xyz, 1.0);
@@ -800,7 +814,6 @@ void exactCast() {
   }
   vec3 hitObj = o + d * t;
   // (w 2 on the near plane's cap: where the camera cuts the stock, its points the camera's own)
-  exPosV = vec4(hitObj, capped && hitPiece < 0 ? 2.0 : 1.0);
   exT = tb + t;
   exOp = 0.0;
   if (colourPiece >= 0) {
@@ -815,7 +828,12 @@ void exactCast() {
     if (hitObj.x >= exPartX.x - 0.25 && hitObj.x <= exPartX.y + 0.25) exColor = exRamp((exLeftAt(hitObj) - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
-  exNrmV = vec4(n, exPack(exColor));
+  // (its operation's tag, and its distance to the part: what its colour is worked out from as
+  // it is drawn, by whichever is shown; the distance kept in the point's w, past its flag)
+  float leftD = 15.0;
+  if (exPartCount > 0 && hitObj.x >= exPartX.x - 0.25 && hitObj.x <= exPartX.y + 0.25) leftD = min(exLeftAt(hitObj), 14.0);
+  exNrmV = vec4(n, exOp);
+  exPosV = vec4(hitObj, (capped && hitPiece < 0 ? 2.0 : 1.0) + leftD / 512.0);
   exNormalView = normalize(mat3(exMV) * n);
   exViewPos = -(exMV * vec4(hitObj, 1.0)).xyz;
   vec4 clip = exMVP * vec4(hitObj, 1.0);
@@ -1085,10 +1103,29 @@ void main() {
     // (the view as it was when this drawing started, within 1e-7 of each value's size: the
     // camera's controls compute it afresh each frame, its last bits jittering)
     const vals = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...work.matrixWorld.elements];
-    const fixed = [size.x, size.y, this.colorGen || 0].join();
+    const fixed = [size.x, size.y].join();
     const cut = this.uniforms.exCut.value;
     const camSame = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
     const same = camSame && cut === this.rtCut;
+    const now = performance.now();
+    // (the colours changed, by what is shown or by the operation: every sample coloured again
+    // as it is drawn, so the samples shown are lit again in the view as it is, at once, whole
+    // frame by frame while it moves, once at rest)
+    const gen = this.colorGen || 0;
+    const recolor = gen !== (this.colorSeen || 0);
+    if (recolor) this.colorSeen = gen;
+    if (recolor && same && this.complete && this.prev && this.prev.cut === cut && !this.pending) {
+      this.mesh.matrix.copy(work.matrixWorld);
+      this.mesh.matrixWorld.copy(work.matrixWorld);
+      this.vals = vals;
+      this.fixed = fixed;
+      this.key = (this.key || 0) + 1;
+      this.reproject(renderer, camera, size, now);
+      this.showing = true;
+      return true;
+    }
+    if (recolor && !this.complete) this.cursor = 0;
+    if (recolor && this.pending) this.pending.cursor = 0;
     // (a frame being cast over several ticks, the one before shown meanwhile: on with it; the
     // view moved, dropped)
     if (this.pending) {
@@ -1100,7 +1137,6 @@ void main() {
       }
       this.pending = null;
     }
-    const now = performance.now();
     this.mesh.matrix.copy(work.matrixWorld);
     this.mesh.matrixWorld.copy(work.matrixWorld);
     // (played on, the view still: only where the new moves cut, cast again, pixel for pixel)
@@ -1137,7 +1173,9 @@ void main() {
       // (played on so fast this frame's cut is too much for a frame: the frame before stays on
       // the screen, exact, while this one is cast a share a tick; swapped in when whole, the
       // playback on from wherever it is by then)
-      if (tooMuch && this.motionExact !== false) {
+      // (and whatever cannot be moved on, as the playback started from its end's stock or sought
+      // back: the same, the frame before shown meanwhile)
+      if ((tooMuch || !reuse) && this.motionExact !== false) {
         this.vals = vals;
         this.fixed = fixed;
         this.pending = { cut, cursor: 0 };
