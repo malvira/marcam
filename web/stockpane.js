@@ -424,6 +424,9 @@ export function fitStock(doc, s, tris, margin) {
   const spec = { shape: sp.shape, mode: "fit", margin, dims: { angle: sp.dims?.angle ?? 0 }, ...(vise && sp.shape === "block" ? { margins: { xl: margin, xh: margin, yl: margin, yh: margin } } : {}), ...(s.holding?.chuck ? { chuck: s.holding.chuck } : {}) };
   const place = placePart(tris, { kind, axis, up: axis, margin, stock: spec, rotate: m.rotate, along: s.holding?.along });
   s.stock = place.stock;
+  const was = m.translate?.[0] ?? 0;
+  // (an impeller put back in its bar by Fit to part: its X ranges were left 70 mm off it)
+  if ((m.axis ?? "x") === place.axis) rangesFollow(s, r3(place.translate[0] - was));
   m.axis = place.axis;
   m.translate = place.translate.map(r3);
   return `Setup "${s.name || s.id}": the stock fitted to the part.`;

@@ -87,3 +87,23 @@ console.log("project.js OK");
   assert.deepEqual(STARTERS.indexed.map((s) => s[2]), [0, 180, 0, 180]);
   console.log("setup kinds OK");
 }
+
+// Fit to part moves the part along the bar: the operations' X ranges go with it (an impeller put
+// back in its bar from 71.6 mm off, its ranges left out there)
+{
+  globalThis.window ??= globalThis;
+  globalThis.document ??= { getElementById: () => null, addEventListener() {} };
+  const { applyPartField, fitStock } = await import("../stockpane.js");
+  const tri = (a, b, c) => [...a, ...b, ...c];
+  const tris = new Float32Array([...tri([-10, 10, 0], [0, 10, 0], [0, -10, 5]), ...tri([-10, 0, 10], [0, 0, -10], [-10, -10, 0])]);
+  const s = { id: "s", kind: "rotary", part: ["p"], stock: { shape: "cylinder", radius: 12.5, length: 60 }, holding: { kind: "rotary_chuck" }, operations: [{ x_range: [0, -10] }, { type: "parting", x: -10 }, { x_range: [-2, 0] }] };
+  const doc = { setups: [s], models: [{ id: "p", kind: "mesh", axis: "x", translate: [0, 0, 0] }] };
+  applyPartField(doc, s, "ptTX", "71.6");
+  assert.deepEqual(s.operations[0].x_range, [71.6, 61.6]);
+  fitStock(doc, s, tris, 0.5);
+  const t = doc.models[0].translate[0];
+  assert.ok(Math.abs(t) < 5, `fitted at ${t}`);
+  assert.deepEqual(s.operations[0].x_range, [t, t - 10]);
+  assert.deepEqual(s.operations[2].x_range, [t - 2, t]);
+  console.log("X ranges with Fit to part OK");
+}

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### An X range off the part is said so (2026-11-28)
+
+An operation on the 4th axis whose X range is not over the part (or not over the bar) is refused
+with where each is ("op 2 rotary_parallel: its X range 59.6 to 69.6 is off the part, at -12 to
+-2"): its tool had nothing under it, went down to the axis and was refused for its flutes' length
+instead. Fit to part takes the operations' X ranges along with the part, as moving it does; a
+quarter turn, which keeps the part's front where it is, leaves them. A rotary finish, parallel,
+flowline or wall finish whose range runs past the part's end with bar beyond it, and with no
+minimum radius, stops half the tool's radius past the end, with a warning, rather than going down
+the end face into the bar. The flute-length error names the operation and the X and A of its
+path's deepest point.
+
 ### NC exports plan nothing (2026-11-28)
 
 Adding, deleting, renaming an NC export or ticking its operations no longer generates the

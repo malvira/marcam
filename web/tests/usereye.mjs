@@ -3091,6 +3091,41 @@ try {
       !seen.some((m) => /too fine/i.test(m)) && seen.length === 0 && /-12/.test(end.x) && /OK|issue/.test(end.tab) && /planned/.test(end.badge) && px > 400,
       JSON.stringify({ seen, end, px }));
     await clean("a dense model typed in");
+    // (Mar's impeller: "T2: radial depth 11.025 mm exceeds usable flute length", op2's X range 70
+    // mm off the part) the part moved along X by typing, then put back by Fit to part: the X
+    // range goes along both times, the roughing planned; the range typed off the part: said so,
+    // on the screen, where each is, and nothing of flutes
+    const rangeAt = () => read("(() => { const j = JSON.parse(document.getElementById('job').value); const st = j.setups.find((q) => q.operations?.some((o) => o.x_range)); const m = j.models.find((q) => st.part.includes(q.id)); return { x: st.operations.find((o) => o.x_range).x_range, t: (m.translate || [0])[0] }; })()");
+    const r0 = await rangeAt();
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    await openMore("partPane");
+    await typeInto("#ptTX", String(Math.round((r0.t - 3) * 1000) / 1000));
+    await settled();
+    const r1 = await rangeAt();
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    await click("#stFit", "Fit to part");
+    await settled();
+    const r2 = await rangeAt();
+    const goes = (r) => Math.abs(r.x[0] - r.t - (r0.x[0] - r0.t)) < 0.01 && Math.abs(r.x[1] - r.t - (r0.x[1] - r0.t)) < 0.01;
+    check("the part moved along X, then put back by Fit to part: its roughing's X range goes with it both times", Math.abs(r1.t - r0.t + 3) < 0.01 && Math.abs(r2.t - r1.t) > 1 && goes(r1) && goes(r2), JSON.stringify({ r0, r1, r2 }));
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned in place", 300000 * SLACK).catch(() => {});
+    const onIt = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return { error: e && vis(e) ? e.textContent : '', tab: [...document.querySelectorAll('#tabs button')].find((b) => vis(b))?.textContent || '' }; })()`);
+    check("and it is planned there, nothing in red", !onIt.error && /OK|issue/.test(onIt.tab), JSON.stringify(onIt));
+    await click("#tree .tree-op");
+    await settled();
+    if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
+      await click("#opAdvanced > summary");
+      await sleep(300);
+    }
+    await typeInto("#opForm [name=x_range]", "59.6 69.6");
+    const offPart = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; for (const e of document.querySelectorAll('body *')) if (!e.children.length && vis(e) && /is off the part, at/.test(e.textContent)) return e.textContent.trim(); return null; })()`), "said to be off the part", 60000).catch(() => null);
+    check("its X range typed off the part: \"its X range 59.6 to 69.6 is off the part, at ... to ...\" on the screen, nothing of flutes", !!offPart && /X range 59\.6 to 69\.6 is off the part, at -?[0-9.]+ to -?[0-9.]+/.test(offPart) && !/flute/.test(offPart), offPart || "nothing said");
+    await typeInto("#opForm [name=x_range]", r2.x.join(" "));
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned again", 300000 * SLACK).catch(() => {});
+    await settled();
+    await clean("an X range off the part");
   }
   // ---------------------------------------------------------------- an odd count centred
   // (Mar's 5-blade impeller from OpenSCAD: made along Z, put on across the bar, turned by hand;
