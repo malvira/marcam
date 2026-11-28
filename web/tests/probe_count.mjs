@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
-import { sleep, startApp, waitFor } from "./harness.mjs";
+import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
+const T0 = new Date();
 const app = await startApp();
 const { js, S } = app;
 try {
@@ -10,7 +11,7 @@ try {
   await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "rest", 300000);
   await js(`(() => { const v = window.__marcam.state.three; v.camera.position.set(-45, -50, 28); v.controls.target.set(-14, 0, 0); v.controls.update(); return true; })()`);
   await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "rest", 300000);
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 10; i++) {
     const r = await js(`await (async () => {
       const v = window.__marcam.state.three, ex = window.__marcam.state.machining.exact, R = v.renderer;
       const T = v.controls.target.clone();
@@ -25,5 +26,6 @@ try {
       return JSON.stringify({ at: ex.moveAt, stockPx: any, recast: mag, frac: +(mag / Math.max(1, any)).toFixed(3), readMs: Math.round(performance.now() - t0) });
     })()`);
     console.log(r);
+    if (gpuResets(T0)) { console.log("GPU reset: stopped"); break; }
   }
 } catch (e) { console.log("error", e.message); } finally { await app.close(); process.exit(0); }

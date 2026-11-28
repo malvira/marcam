@@ -582,6 +582,11 @@ vec3 exRamp(float t) {
 // The visible point on the stock: sets exNormalView, exColor, exViewPos, exDepth (or discards).
 void exactCast() {
   exReused = false;
+  // (a pixel no sample landed in, its neighbours' samples on one surface: its ray started just
+  // short of them, past the bar's entry and the tools' overlapping sweeps in front, where the
+  // cast spends its time; started in solid, it is cast from the bar's entry after all)
+  vec3 seedP[8];
+  int nSeed = 0;
   if (exReuse == 1) {
     ivec2 q = ivec2(gl_FragCoord.xy);
     float z = texelFetch(exReuseDepth, q, 0).x;
@@ -598,6 +603,15 @@ void exactCast() {
       vec4 clip = exMVP * vec4(pos.xyz, 1.0);
       exDepth = 0.5 * clip.z / clip.w + 0.5;
       return;
+    }
+    if (pos.w < 0.5) {
+      ivec2 lim = textureSize(exReusePos, 0) - 1;
+      for (int k = 0; k < 8; k++) {
+        ivec2 dq = k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : k == 2 ? ivec2(0, 1) : k == 3 ? ivec2(0, -1) : k == 4 ? ivec2(1, 1) : k == 5 ? ivec2(-1, -1) : k == 6 ? ivec2(1, -1) : ivec2(-1, 1);
+        vec4 pn = texelFetch(exReusePos, clamp(q + dq, ivec2(0), lim), 0);
+        bool dn = all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi));
+        if (pn.w > 0.5 && pn.w < 1.5 && !dn) { seedP[nSeed] = pn.xyz; nSeed++; }
+      }
     }
   }
   vec2 ndc = ((gl_FragCoord.xy - exViewport.xy) / exViewport.zw) * 2.0 - 1.0;
@@ -638,6 +652,20 @@ void exactCast() {
   if (tNear > t0) { t0 = tNear; n0 = -d; capped = true; }
   if (t0 >= t1) discard;
   float t = t0;
+  bool seeded = false;
+  if (nSeed >= 3) {
+    float lo = EX_INF, hi = -EX_INF;
+    for (int k = 0; k < 8; k++) {
+      if (k >= nSeed) break;
+      float tn = dot(seedP[k] - o, d);
+      lo = min(lo, tn);
+      hi = max(hi, tn);
+    }
+    // (the neighbours on one surface, near each other along the ray: started short of the
+    // nearest by twice their spread and 50 microns more)
+    float start = lo - 2.0 * (hi - lo) - 0.05;
+    if (hi - lo < 0.5 + 0.02 * abs(lo) && start > t0 && start < t1) { t = start; seeded = true; }
+  }
   int hitPiece = -1;
   vec3 n = n0;
   float eps = 3e-5 + 2e-7 * abs(t);
@@ -698,6 +726,12 @@ void exactCast() {
       if (exExit(cand[c], candF[c], o, d, ex, nn) && ex > best) { best = ex; found = cand[c]; fn = nn; }
     }
     if (colourPass) break;
+    if (found < 0 && seeded && hitPiece < 0) {
+      // (its start in solid: the surface nearer; cast from the bar's entry)
+      seeded = false;
+      t = t0;
+      continue;
+    }
     if (found < 0) {
       if (hitPiece < 0) break;
       colourPass = true;
@@ -1033,6 +1067,24 @@ void main() {
     return true;
   }
 
+  /** The cast drawn into `rt` over the rectangle (x, y, w, h) in 128-pixel tiles, one draw
+   *  each: however slow a frame's cast, no single draw holds the GPU long (a whole view in one
+   *  draw took up to a second, and Windows reset the GPU over it again and again). The target
+   *  is left bound, its scissor off. */
+  castTiled(renderer, camera, rt, x, y, w, h) {
+    const T = 128;
+    rt.scissorTest = true;
+    for (let ty = y; ty < y + h; ty += T)
+      for (let tx = x; tx < x + w; tx += T) {
+        rt.scissor.set(tx, ty, Math.min(T, x + w - tx), Math.min(T, y + h - ty));
+        // (three takes a target's scissor as it is set as the target)
+        renderer.setRenderTarget(rt);
+        renderer.render(this.scene, camera);
+      }
+    rt.scissorTest = false;
+    renderer.setRenderTarget(rt);
+  }
+
   /** The pixels the moves from segment `a` to `b` can change (their tools' sweeps' boxes, on
    *  the screen) cast again into the whole drawing, if they are not too many of them: true when
    *  done. */
@@ -1087,7 +1139,7 @@ void main() {
     renderer.setClearColor(0x000000, 0);
     renderer.clear(true, true, false);
     renderer.autoClear = false;
-    renderer.render(this.scene, camera);
+    this.castTiled(renderer, camera, this.rt, x0, y0, x1 - x0, y1 - y0);
     renderer.autoClear = auto;
     this.rt.scissorTest = false;
     renderer.setRenderTarget(prev);
@@ -1132,7 +1184,9 @@ uniform highp sampler2D tP;
 flat in ivec2 vQ;
 layout(location = 0) out highp vec4 pcOut;
 layout(location = 1) out highp vec4 pcPos;
-void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); }`,
+// (every target the cast draws into has three: one output each, or the browser refuses the draw)
+layout(location = 2) out highp vec4 pcSpare;
+void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSpare = vec4(0.0); }`,
       });
       this.splat = new THREE.Points(g, mat);
       this.splat.frustumCulled = false;
@@ -1165,7 +1219,7 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); }`,
     renderer.setRenderTarget(this.splatRt);
     renderer.clear(true, true, false);
     renderer.autoClear = false;
-    if (globalThis.__dbgSkip !== "splat") renderer.render(this.splatScene, camera);
+    renderer.render(this.splatScene, camera);
     // the cast, taking the splatted samples where it may
     this.moveAt = (this.moveAt || 0) ^ 1;
     const rt = this.moveRts[this.moveAt];
@@ -1178,7 +1232,7 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); }`,
     u.exReuseColor.value = colorOf(this.splatRt);
     u.exReuseDepth.value = this.splatRt.depthTexture;
     u.exReusePos.value = this.splatRt.texture[1];
-    if (globalThis.__dbgSkip !== "cast") renderer.render(this.scene, camera);
+    this.castTiled(renderer, camera, rt, 0, 0, size.x, size.y);
     u.exReuse.value = 0;
     renderer.autoClear = auto;
     renderer.setRenderTarget(pr);
@@ -1220,7 +1274,7 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); }`,
     renderer.clear(true, true, false);
     const auto = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.render(this.scene, camera);
+    this.castTiled(renderer, camera, rt, 0, 0, w, h);
     renderer.autoClear = auto;
     renderer.setRenderTarget(prev);
     renderer.setClearColor(cc, ca);
