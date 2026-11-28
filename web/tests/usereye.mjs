@@ -3438,6 +3438,93 @@ try {
         const b = await shot("rest_material_left");
         const pressed = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Material left/.test(b.title))?.getAttribute('aria-pressed')");
         check("material left clicked: its button pressed, the stock coloured by what is left on the part (the picture changed)", !!on && pressed === "true" && differ(a, b) > 0.005, JSON.stringify({ on: !!on, pressed, differ: +differ(a, b).toFixed(4) }));
+        // (Mar: "the material left view needs a color bar showing what the colors mean. there
+        // should be a way to adjust the extents") its bar in the view; its top value typed
+        const barSeen = await read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('leftBar'); return !!b && vis(b) ? b.innerText.replace(/\s+/g, ' ').trim() : ''; })()`);
+        check("material left on: its colour bar in the view (mm, 0 to 0.5, a reset)", /mm/.test(barSeen) && /0\.5/.test(barSeen) && /↺/.test(barSeen), barSeen);
+        await click("#leftBar [data-lb=hi]");
+        await key("a", 2);
+        for (const ch of "0.2") await type(ch);
+        await key("Enter");
+        const ranged = await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftHi.value === 0.2 && !!m.exact.complete && m.exact.quad.visible; })()"), "drawn to 0.2 mm", 30000 * SLACK).catch(() => false);
+        await sleep(300);
+        const b2 = await shot("rest_material_left_02");
+        const bar2 = await read("document.getElementById('leftBar')?.innerText.replace(/\s+/g, ' ').trim() || ''");
+        check("the colour bar's top typed 0.2: it reads 0.2, the stock coloured again (the picture changed)", !!ranged && /\b0\.2\b/.test(bar2) && !/0\.5/.test(bar2) && differ(b, b2) > 0.002, JSON.stringify({ bar2, differ: +differ(b, b2).toFixed(4) }));
+        // (Mar: "while orbiting in material left mode the op cut colors show on top") a real drag
+        // in the view, the mouse held: the frame mid-move against the same view drawn at rest
+        const vr0 = await viewRect();
+        const c0 = [vr0[0] + vr0[2] * 0.5, vr0[1] + vr0[3] * 0.55];
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c0[0], y: c0[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c0[0], y: c0[1], button: "left", clickCount: 1 });
+        for (let i = 1; i <= 12; i++) {
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c0[0] + 6 * i, y: c0[1] + 2 * i, button: "left", buttons: 1 });
+          await sleep(30);
+        }
+        const moving = await shot("material_left_mid_orbit");
+        const movingExact = await read("(() => { const m = window.__marcam.machining.state; return !!m.exact?.quad.visible && !m.stockMesh?.visible; })()");
+        await waitFor(() => read("!!window.__marcam.machining.state.exact?.complete"), "drawn at rest, the mouse still held", 30000 * SLACK).catch(() => {});
+        await sleep(300);
+        const resting = await shot("material_left_rest_same_view");
+        check("material left, orbiting by a drag: the frame mid-move the same colours as the view at rest (no operation colours over it), the exact stock drawn", movingExact && differ(moving, resting) < 0.01, JSON.stringify({ movingExact, differ: +differ(moving, resting).toFixed(4) }));
+        // M pressed mid-orbit: the next frames in the operations' colours, every pixel
+        for (let i = 13; i <= 18; i++) {
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c0[0] + 6 * i, y: c0[1] + 2 * i, button: "left", buttons: 1 });
+          await sleep(30);
+        }
+        await key("m");
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c0[0] + 6 * 19, y: c0[1] + 2 * 19, button: "left", buttons: 1 });
+        await sleep(60);
+        const movingOff = await shot("material_left_off_mid_orbit");
+        await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 0 && !!m.exact.complete; })()"), "drawn at rest in the operations' colours", 30000 * SLACK).catch(() => {});
+        await sleep(300);
+        const restingOff = await shot("material_left_off_rest_same_view");
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c0[0] + 6 * 19, y: c0[1] + 2 * 19, button: "left", clickCount: 1 });
+        check("M pressed mid-orbit: the next frame in the operations' colours, as the same view at rest (no material-left colours left over)", differ(movingOff, restingOff) < 0.01 && differ(movingOff, resting) > 0.005, JSON.stringify({ toRestOff: +differ(movingOff, restingOff).toFixed(4), toLeft: +differ(movingOff, resting).toFixed(4) }));
+        // (back on, for the press below that turns it off)
+        await key("m");
+        await waitFor(() => read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value === 1"), "material left again", 10000).catch(() => {});
+        // (the extents back to 0 to 0.5: its reset)
+        await click("#leftBar [data-lb=reset]");
+        await sleep(300);
+        check("the colour bar's reset: 0 to 0.5 mm again", /0\.5/.test(await read("document.getElementById('leftBar')?.innerText || ''")), await read("document.getElementById('leftBar')?.innerText || ''"));
+        // (Mar: "Always display the clear view", "also during playback") every frame while the
+        // view orbits (a drag), zooms (the wheel) and plays (x1, x10): the exact stock the one
+        // shown, at the view's own resolution, and no WebGL error (a draw the browser refused
+        // went unnoticed once, until the GPU was reset over it). Recorded by the page as it draws
+        // (it reads; it draws nothing).
+        await read(`(() => { const m = window.__marcam.machining.state; const R = window.__everyRec = { frames: 0, exact: 0, coarse: 0, tiles: 0 }; window.__marcam.glErrors = []; window.__marcam.watchGl = true;
+          const tick = () => { if (!window.__everyRec) return; const ex = m.exact; R.frames++; if (ex?.quad.visible && !(m.stockMesh?.visible)) R.exact++; if (m.stockMesh?.visible) R.tiles++; if ((ex?.shownScale ?? 1) < 0.999) R.coarse++; requestAnimationFrame(tick); }; requestAnimationFrame(tick); return true; })()`);
+        const vr1 = await viewRect();
+        const c1 = [vr1[0] + vr1[2] * 0.5, vr1[1] + vr1[3] * 0.55];
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c1[0], y: c1[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c1[0], y: c1[1], button: "left", clickCount: 1 });
+        for (let i = 1; i <= 30; i++) {
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c1[0] + 5 * i, y: c1[1] + 1 * i, button: "left", buttons: 1 });
+          await sleep(16);
+        }
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c1[0] + 150, y: c1[1] + 30, button: "left", clickCount: 1 });
+        for (let i = 0; i < 12; i++) {
+          await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: c1[0], y: c1[1], deltaX: 0, deltaY: i < 6 ? -120 : 120 });
+          await sleep(30);
+        }
+        const moveRec = await read("JSON.stringify(window.__everyRec)").then(JSON.parse);
+        check("orbiting by a drag and zooming by the wheel: every frame the exact stock, at the view's resolution (none coarser, no tiles)", moveRec.frames > 20 && moveRec.exact === moveRec.frames && moveRec.coarse === 0 && moveRec.tiles === 0, JSON.stringify(moveRec));
+        // playing, x1 then x10, from the start
+        await read("(() => { window.__everyRec = { frames: 0, exact: 0, coarse: 0, tiles: 0 }; const m = window.__marcam.machining.state; const R = window.__everyRec; const tick = () => { if (window.__everyRec !== R) return; const ex = m.exact; if (m.playing) { R.frames++; if (ex?.quad.visible && !(m.stockMesh?.visible)) R.exact++; if (m.stockMesh?.visible) R.tiles++; if ((ex?.shownScale ?? 1) < 0.999) R.coarse++; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); return true; })()");
+        await read("(() => { const s = document.getElementById('simSpeed'); if (s) { s.value = '0'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); } return true; })()");
+        await click("#vtPlay");
+        await waitFor(() => read("!!window.__marcam.machining.state.playing"), "playing", 60000).catch(() => {});
+        await sleep(2500);
+        await read("(() => { const s = document.getElementById('simSpeed'); if (s) { s.value = '1'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); } return true; })()");
+        await sleep(2500);
+        if (await read("!!window.__marcam.machining.state.playing")) await click("#vtPlay").catch(() => {});
+        const playRec = await read("JSON.stringify(window.__everyRec)").then(JSON.parse);
+        check("playing (x1, then x10): every frame the exact stock, at the view's resolution", playRec.frames > 20 && playRec.exact === playRec.frames && playRec.coarse === 0 && playRec.tiles === 0, JSON.stringify(playRec));
+        const glErrs = await read("(() => { window.__marcam.watchGl = false; window.__everyRec = null; return JSON.stringify(window.__marcam.glErrors || []); })()").then(JSON.parse);
+        check("no WebGL error while it orbited, zoomed and played", glErrs.length === 0, JSON.stringify(glErrs.slice(0, 10)));
+        if (await where("#simClose")) await click("#simClose");
+        await settled();
         // (the button looked for again where it is now, as a person's eye would: and said if it
         // moved, the view's toolbar shifting under the pointer being the app's fault)
         const leftBtn2 = (await where(".view-toggles button", "Material left")) || leftBtn;
@@ -3448,6 +3535,7 @@ try {
         const pressed2 = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Material left/.test(b.title))?.getAttribute('aria-pressed')");
         check("material left clicked again: the sim's stock in its operations' colours, as before", !!off && pressed2 === "false" && differ(a, c) < 0.01, JSON.stringify({ off: !!off, pressed: pressed2, differ: +differ(a, c).toFixed(4), at: leftBtn, now: leftBtn2, leftMode: await read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value") }));
         check("the view's toolbar where it was between the two presses (nothing above it grew a line)", Math.abs(leftBtn2[1] - leftBtn[1]) < 1, JSON.stringify({ at: leftBtn, now: leftBtn2 }));
+        check("material left off: its colour bar gone", !(await read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('leftBar'); return !!b && vis(b); })()`)));
       }
       // (the toolpaths back on, all, for the sections after: the toggles are remembered)
       for (let i = 0; i < 3 && (await pathsMode()) !== "all"; i++) {
@@ -3485,7 +3573,7 @@ try {
     const dl = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
     await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#loadExample");

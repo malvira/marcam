@@ -1671,6 +1671,12 @@ async function makeThree() {
       lastDraw = t;
       renderer.render(scene, camera);
       cube.render();
+      // (a test's watch: any WebGL error of the frame kept, a draw the browser refused said;
+      // one went unnoticed until the GPU was reset over the whole view cast it caused instead)
+      if (window.__marcam.watchGl) {
+        const e = renderer.getContext().getError();
+        if (e) (window.__marcam.glErrors ||= []).push([Math.round(t), e]);
+      }
     };
     requestAnimationFrame(loop);
     state.three = { THREE, renderer, scene, camera, controls, groups, axes, fitted: null, cube };

@@ -55,6 +55,7 @@ uniform int exMaxSteps;
 uniform int exLoop;
 // (material left: the stock coloured by its distance to the part, as left3d measures it)
 uniform int exLeftMode;
+uniform int exNoFill;
 // (the material-left colour bar's extents, mm: the ramp from lo to hi)
 uniform float exLeftLo;
 uniform float exLeftHi;
@@ -91,6 +92,7 @@ vec3 exColor;
 vec3 exViewPos;
 float exDepth;
 float exSteps;
+
 // (for tests: the operation seen, 0 the bar's own; the ray's t from the camera)
 float exOp;
 float exT;
@@ -597,6 +599,7 @@ void exactCast() {
     // (a sample moved here: an exact hit point of the stock, which does not move while the
     // view does; only where none landed, the ray cast)
     bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
+#ifndef EX_HOLES
     if (z < 1.0 && pos.w > 0.5 && pos.w < 1.5 && !dirty) {
       exPosV = pos;
       exNrmV = texelFetch(exReuseColor, q, 0);
@@ -607,6 +610,54 @@ void exactCast() {
       exDepth = 0.5 * clip.z / clip.w + 0.5;
       return;
     }
+#endif
+#ifdef EX_REUSE_ONLY
+    // (Mar: "Always display the clear view") a pixel no sample landed in, while the view moves:
+    // the moved sample nearest its centre, within 2 pixels, stands for it (an exact point of
+    // the stock, lit and coloured for this view; no ray: one takes up to a fifth of a second
+    // here). Marked in w: 1.25 where its neighbours are of one surface, 1.375 where not; none
+    // near: the background. The view at rest is cast again whole, every such pixel with it.
+    if (exNoFill == 1) discard;
+    ivec2 lim = textureSize(exReusePos, 0) - 1;
+    float best = 1e9;
+    vec4 bp = vec4(0.0), bn = vec4(0.0);
+    for (int j = -2; j <= 2; j++)
+      for (int i = -2; i <= 2; i++) {
+        if (i == 0 && j == 0) continue;
+        ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
+        vec4 pn = texelFetch(exReusePos, qn, 0);
+        if (!(pn.w > 0.5 && pn.w < 1.5) || texelFetch(exReuseDepth, qn, 0).x >= 1.0) continue;
+        if (all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi))) continue;
+        vec4 cn = exMVP * vec4(pn.xyz, 1.0);
+        vec2 sp = (cn.xy / cn.w * 0.5 + 0.5) * exViewport.zw + exViewport.xy;
+        float dd = distance(sp, gl_FragCoord.xy);
+        if (dd < best) { best = dd; bp = pn; bn = texelFetch(exReuseColor, qn, 0); }
+      }
+    if (best > 2.5) discard;
+    // (of one surface round it: its near neighbours' colours the same, their normals within 5
+    // degrees, their depths close)
+    bool one = true;
+    for (int j = -1; j <= 1; j++)
+      for (int i = -1; i <= 1; i++) {
+        if (i == 0 && j == 0) continue;
+        ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
+        vec4 pn = texelFetch(exReusePos, qn, 0);
+        if (!(pn.w > 0.5 && pn.w < 1.5)) continue;
+        vec4 nn = texelFetch(exReuseColor, qn, 0);
+        if (nn.w != bn.w || dot(nn.xyz, bn.xyz) < 0.996 || distance(pn.xyz, bp.xyz) > 0.5) one = false;
+      }
+    exPosV = vec4(bp.xyz, one ? 1.25 : 1.375);
+    exNrmV = bn;
+    exColor = exUnpack(bn.w);
+    exNormalView = normalize(mat3(exMV) * bn.xyz);
+    exViewPos = -(exMV * vec4(bp.xyz, 1.0)).xyz;
+    vec4 clipF = exMVP * vec4(bp.xyz, 1.0);
+    exDepth = 0.5 * clipF.z / clipF.w + 0.5;
+    return;
+  }
+  discard;
+}
+#else
     if (pos.w < 0.5) {
       ivec2 lim = textureSize(exReusePos, 0) - 1;
       for (int k = 0; k < 8; k++) {
@@ -770,6 +821,7 @@ void exactCast() {
   vec4 clip = exMVP * vec4(hitObj, 1.0);
   exDepth = 0.5 * clip.z / clip.w + 0.5;
 }
+#endif
 `;
 
 /** The exact stock: a three.js mesh (a box round the bar, its pixels ray-cast) in the part's
@@ -808,6 +860,7 @@ export class ExactStock {
     const partCount = pt.length / 12;
     const u = (this.uniforms = {
       exLeftMode: { value: 0 },
+      exNoFill: { value: 0 },
       exLeftLo: { value: 0 },
       exLeftHi: { value: 0.5 },
       exPartNodes: { value: this.partTextures[0] },
@@ -840,9 +893,52 @@ export class ExactStock {
       exLoop: { value: 1 },
     });
     this.recolor(opColor);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15, side: THREE.BackSide });
-    mat.onBeforeCompile = (sh) => {
+    // three programs of one shader: the cast (a whole view, at rest), the moved samples' (no ray
+    // in it: relit, the rest discarded) and the holes' (drawn as points at the pixels no sample
+    // landed in, a ray each): a branch round the ray in one program was not taken on this GPU,
+    // every pixel paying for the ray
+    const variant = (kind) => {
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15, side: THREE.BackSide });
+      m.onBeforeCompile = (sh) => build(sh, kind);
+      if (kind) m.defines = { [kind]: 1 };
+      m.customProgramCacheKey = () => `marcam-exact-stock${kind ? "-" + kind : ""}`;
+      return m;
+    };
+    const HOLES_VERTEX = `uniform highp sampler2D exReuseDepth;
+uniform highp sampler2D exReusePos;
+uniform vec3 exDirtyLo;
+uniform vec3 exDirtyHi;
+uniform vec4 exViewport;
+uniform int exNoFill;
+`;
+    const build = (sh, kind) => {
       Object.assign(sh.uniforms, u);
+      if (kind === "EX_HOLES")
+        sh.vertexShader = sh.vertexShader.replace("void main() {", HOLES_VERTEX + `void main() {
+  {
+    // (a point at each pixel no sample landed in: the others off the view)
+    int W = int(exViewport.z);
+    ivec2 q = ivec2(gl_VertexID % W, gl_VertexID / W);
+    float z = texelFetch(exReuseDepth, q, 0).x;
+    vec4 pos = texelFetch(exReusePos, q, 0);
+    bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
+    gl_PointSize = 1.0;
+    bool near = z < 1.0 && pos.w > 0.5 && pos.w < 1.5 && !dirty;
+    // (a moved sample within 2 pixels: the pixel is filled from it, see EX_REUSE_ONLY; only
+    // where none is, a ray: the view's edges coming in, the gaps zooming in opens, the cap)
+    if (!near && exNoFill == 0) {
+      ivec2 lim = textureSize(exReusePos, 0) - 1;
+      for (int j = -2; j <= 2 && !near; j++)
+        for (int i = -2; i <= 2; i++) {
+          ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
+          vec4 pn = texelFetch(exReusePos, qn, 0);
+          if (pn.w > 0.5 && pn.w < 1.5 && texelFetch(exReuseDepth, qn, 0).x < 1.0 && !(all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi)))) { near = true; break; }
+        }
+    }
+    if (near) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    else gl_Position = vec4((vec2(q) + 0.5) / exViewport.zw * 2.0 - 1.0, 0.0, 1.0);
+    return;
+  }`);
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\n" + CAST)
         .replace("void main() {", "void main() {\n\texactCast();")
@@ -851,8 +947,9 @@ export class ExactStock {
         .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replaceAll("vViewPosition", "exViewPos"))
         .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tif (exReused) gl_FragColor = vec4(exReuseCol, 1.0);\n\texPosOut = exPosV;\n\texNrmOut = exNrmV;\n\tgl_FragDepth = exDepth;");
     };
-    // (its own program: three keys programs by the material's source)
-    mat.customProgramCacheKey = () => "marcam-exact-stock";
+    const mat = variant(null);
+    this.matReuse = variant("EX_REUSE_ONLY");
+    this.matHoles = variant("EX_HOLES");
     const r = data.radius + 1, len = data.length + 2;
     const geo = new THREE.BoxGeometry(len, 2 * r, 2 * r).translate(-data.length / 2, 0, 0);
     const mesh = (this.mesh = new THREE.Mesh(geo, mat));
@@ -928,7 +1025,7 @@ void main() {
     const rt = castTarget(THREE, 1, 1);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
-    const p = renderer.compileAsync(this.scene, camera);
+    const p = Promise.all([this.scene, this.reuseScene, this.holeScene].map((sc) => renderer.compileAsync(sc, camera)));
     renderer.setRenderTarget(prev);
     return p.then((x) => {
       rt.dispose();
@@ -940,16 +1037,34 @@ void main() {
   lights(main) {
     if (this.scene) return;
     const THREE = this.THREE;
-    this.scene = new THREE.Scene();
     main.updateMatrixWorld();
-    main.traverse((o) => {
-      if (!o.isLight) return;
-      const l = o.clone();
-      o.matrixWorld.decompose(l.position, l.quaternion, l.scale);
-      this.scene.add(l);
-    });
+    const lit = () => {
+      const sc = new THREE.Scene();
+      main.traverse((o) => {
+        if (!o.isLight) return;
+        const l = o.clone();
+        o.matrixWorld.decompose(l.position, l.quaternion, l.scale);
+        sc.add(l);
+      });
+      return sc;
+    };
+    this.scene = lit();
     this.mesh.matrixAutoUpdate = false;
     this.scene.add(this.mesh);
+    // (the moved samples relit: the box again, their program; the holes: a point a pixel, theirs)
+    this.reuseScene = lit();
+    this.reuseMesh = new THREE.Mesh(this.mesh.geometry, this.matReuse);
+    this.reuseMesh.matrixAutoUpdate = false;
+    this.reuseMesh.frustumCulled = false;
+    this.reuseMesh.onBeforeRender = this.mesh.onBeforeRender;
+    this.reuseScene.add(this.reuseMesh);
+    this.holeScene = lit();
+    this.holeGeo = new THREE.BufferGeometry();
+    this.holeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3));
+    this.holePts = new THREE.Points(this.holeGeo, this.matHoles);
+    this.holePts.frustumCulled = false;
+    this.holePts.onBeforeRender = this.mesh.onBeforeRender;
+    this.holeScene.add(this.holePts);
   }
 
   /** The view drawn exact (Mar: "always display the clear view"), every frame. While it moves
@@ -1076,6 +1191,25 @@ void main() {
    *  each: however slow a frame's cast, no single draw holds the GPU long (a whole view in one
    *  draw took up to a second, and Windows reset the GPU over it again and again). The target
    *  is left bound, its scissor off. */
+  /** The pixels of `rt` no moved sample covers, cast: a point each (the others' points off the
+   *  view), in bands of 64 rows, one draw a band (never one long draw). */
+  castHoles(renderer, camera, rt, size) {
+    const n = size.x * size.y;
+    if (this.holeGeo.attributes.position.count !== n) {
+      this.holeGeo.setAttribute("position", new this.THREE.BufferAttribute(new Float32Array(3 * n), 3));
+      this.holeGeo.attributes.position.needsUpdate = true;
+    }
+    this.holePts.matrix.copy(this.mesh.matrix);
+    this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
+    const band = 64;
+    for (let y = 0; y < size.y; y += band) {
+      this.holeGeo.setDrawRange(y * size.x, Math.min(band, size.y - y) * size.x);
+      renderer.setRenderTarget(rt);
+      renderer.render(this.holeScene, camera);
+    }
+    this.holeGeo.setDrawRange(0, Infinity);
+  }
+
   castTiled(renderer, camera, rt, x, y, w, h) {
     const T = 128;
     rt.scissorTest = true;
@@ -1170,28 +1304,45 @@ void main() {
       g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * pw * ph), 3));
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { tC: { value: null }, tP: { value: null }, uMVP: { value: new THREE.Matrix4() }, uW: { value: 1 }, uPt: { value: 1.5 } },
+        uniforms: { tC: { value: null }, tP: { value: null }, uMVP: { value: new THREE.Matrix4() }, uW: { value: 1 }, uPt: { value: 3 }, uSize: { value: new THREE.Vector2(1, 1) } },
         vertexShader: `uniform highp sampler2D tP;
 uniform mat4 uMVP;
 uniform int uW;
 uniform float uPt;
+uniform vec2 uSize;
 flat out ivec2 vQ;
+flat out vec2 vScr;
 void main() {
   ivec2 q = ivec2(gl_VertexID % uW, gl_VertexID / uW);
   vQ = q;
   vec4 p = texelFetch(tP, q, 0);
-  if (p.w < 0.5 || p.w > 1.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
+  if (p.w < 0.5 || p.w > 1.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vScr = vec2(-1e6); return; }
   gl_Position = uMVP * vec4(p.xyz, 1.0);
+  // (where its hit point lands on the screen, in pixels)
+  vScr = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uSize;
   gl_PointSize = uPt;
 }`,
         fragmentShader: `uniform highp sampler2D tC;
 uniform highp sampler2D tP;
 flat in ivec2 vQ;
+flat in vec2 vScr;
 layout(location = 0) out highp vec4 pcOut;
 layout(location = 1) out highp vec4 pcPos;
 // (every target the cast draws into has three: one output each, or the browser refuses the draw)
 layout(location = 2) out highp vec4 pcSpare;
-void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSpare = vec4(0.0); }`,
+void main() {
+  // (a sample stands for the pixels whose centres are within 0.75 pixel of its hit point: its
+  // own, and a neighbour none landed in as the view turns; never further, so zooming in leaves
+  // the pixels between samples to be cast, none spread over; of the samples of one surface at a
+  // pixel, the one nearest its centre kept, by a hair of depth)
+  vec2 dd = gl_FragCoord.xy - vScr;
+  float d2 = dot(dd, dd);
+  if (d2 > 0.5625) discard;
+  gl_FragDepth = gl_FragCoord.z + 2e-6 * d2;
+  pcOut = texelFetch(tC, vQ, 0);
+  pcPos = texelFetch(tP, vQ, 0);
+  pcSpare = vec4(0.0);
+}`,
       });
       this.splat = new THREE.Points(g, mat);
       this.splat.frustumCulled = false;
@@ -1207,9 +1358,10 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSp
     const mv = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, this.mesh.matrixWorld);
     su.uMVP.value.multiplyMatrices(camera.projectionMatrix, mv);
     su.uW.value = pw;
-    // (one pixel each, the one it lands in: never one sample spread over several, zooming in;
-    // the pixels none lands in are cast)
-    su.uPt.value = 1;
+    // (drawn 3 pixels wide, each pixel kept only within 0.75 pixel of the hit point: see the
+    // splat's fragment shader)
+    su.uPt.value = 3;
+    su.uSize.value.set(size.x, size.y);
     const mk = () => castTarget(THREE, size.x, size.y);
     if (!this.splatRt || this.splatRt.width !== size.x || this.splatRt.height !== size.y) {
       this.splatRt?.dispose();
@@ -1237,7 +1389,15 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSp
     u.exReuseColor.value = colorOf(this.splatRt);
     u.exReuseDepth.value = this.splatRt.depthTexture;
     u.exReusePos.value = this.splatRt.texture[1];
-    this.castTiled(renderer, camera, rt, 0, 0, size.x, size.y);
+    this.reuseMesh.matrix.copy(this.mesh.matrix);
+    this.reuseMesh.matrixWorld.copy(this.mesh.matrixWorld);
+    renderer.setRenderTarget(rt);
+    // (a debug: every hole cast, none filled, globalThis.__marcam.exactHoleRays)
+    const rays = !!globalThis.__marcam?.exactHoleRays;
+    this.uniforms.exNoFill.value = rays ? 1 : 0;
+    renderer.render(this.reuseScene, camera);
+    this.castHoles(renderer, camera, rt, size);
+    this.uniforms.exNoFill.value = 0;
     u.exReuse.value = 0;
     renderer.autoClear = auto;
     renderer.setRenderTarget(pr);
@@ -1363,6 +1523,9 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSp
     this.splat?.material.dispose();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    this.matReuse.dispose();
+    this.matHoles.dispose();
+    this.holeGeo?.dispose();
     for (const t of this.textures) t.dispose();
     for (const t of this.partTextures) t.dispose();
     this.opsTex?.dispose();

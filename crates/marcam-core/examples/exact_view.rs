@@ -91,6 +91,24 @@ fn main() {
             marcam::left3d::solid(job, n)
         });
         let build_ms = t.elapsed().as_millis();
+        if std::env::var("PIECE_STATS").is_ok() {
+            let turns: Vec<f64> = sc.pieces.iter().filter_map(|p| p.turn.map(|t| t.da.abs().to_degrees())).collect();
+            let maxda = turns.iter().cloned().fold(0.0, f64::max);
+            println!("  pieces {} ({} turning, the most turned {maxda:.2} deg); nodes {}, prims {}", sc.pieces.len(), turns.len(), sc.nodes.len(), sc.prims.len());
+            // how many leaf boxes hold points just under the bar's surface over the knurl's span
+            let r = job.stock.radius;
+            for x in [-5.0f64, -8.0, -12.0, -16.0, -20.0] {
+                let p = [x, 0.0, r - 0.3];
+                let mut held = 0;
+                for n in &sc.nodes {
+                    if n.count > 0 && (0..3).all(|k| (n.lo[k] as f64) <= p[k] && p[k] <= n.hi[k] as f64) {
+                        held += n.count as usize;
+                    }
+                }
+                println!("    x {x}: {held} pieces' leaf boxes hold the point");
+            }
+            continue;
+        }
         let cuts = segs.iter().filter(|s| !s.rapid).count();
         println!(
             "{setup:?}: plan {plan_ms} ms, {} segments ({cuts} cutting), {} pieces, {} nodes, built in {build_ms} ms, {:.0} MB",
