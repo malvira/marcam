@@ -45,7 +45,6 @@ uniform float exRadius;
 uniform float exLength;
 uniform float exCut;
 uniform float exOpCount;
-uniform mat4 exInvMVP;
 uniform mat4 exMVP;
 uniform mat4 exMV;
 uniform vec3 exCam;
@@ -66,6 +65,10 @@ uniform float exPartSign;
 uniform int exPartCount;
 // (the view moving: the samples of the frame before, splatted into this one; a pixel that has
 // one, not on an edge, not this frame's share to cast afresh, takes it)
+uniform vec3 exRayF;
+uniform vec3 exRayX;
+uniform vec3 exRayY;
+uniform float exNear;
 uniform int exReuse;
 // (the view the same: the near plane's cap moved with the camera, its points valid now)
 uniform int exIdentity;
@@ -695,9 +698,10 @@ void exactCast() {
     }
   }
   vec2 ndc = ((gl_FragCoord.xy - exViewport.xy) / exViewport.zw) * 2.0 - 1.0;
-  vec4 fp = exInvMVP * vec4(ndc, 1.0, 1.0);
   vec3 o = exCam;
-  vec3 d = normalize(fp.xyz / fp.w - o);
+  // (by the camera's axes in the stock's frame, worked out in double precision on the page: an
+  // inverse matrix in 32 bits here moved the ray some thousandths of a pixel)
+  vec3 d = normalize(exRayF + ndc.x * exRayX + ndc.y * exRayY);
   // (counted from the ray's point nearest the bar's middle: small numbers)
   float tb = dot(vec3(-0.5 * exLength, 0.0, 0.0) - o, d);
   o = o + d * tb;
@@ -726,8 +730,7 @@ void exactCast() {
   }
   // (from the near plane on: what is nearer the camera is cut away, as drawing clips it; the
   // camera inside the stock sees a flat cap there, not the solid it sits in)
-  vec4 np = exInvMVP * vec4(ndc, -1.0, 1.0);
-  float tNear = dot(np.xyz / np.w - exCam, d) - tb;
+  float tNear = exNear / dot(d, exRayF) - tb;
   bool capped = false;
   if (tNear > t0) { t0 = tNear; n0 = -d; capped = true; }
   if (t0 >= t1) discard;
@@ -898,6 +901,10 @@ export class ExactStock {
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
       exPartSign: { value: data.part_sign ?? 1 },
       exPartCount: { value: data.part_x ? partCount : 0 },
+      exRayF: { value: new THREE.Vector3(0, 0, -1) },
+      exRayX: { value: new THREE.Vector3(1, 0, 0) },
+      exRayY: { value: new THREE.Vector3(0, 1, 0) },
+      exNear: { value: 0.1 },
       exReuse: { value: 0 },
       exIdentity: { value: 0 },
       exFrame: { value: 0 },
@@ -915,7 +922,6 @@ export class ExactStock {
       exLength: { value: data.length },
       exCut: { value: 0 },
       exOpCount: { value: 0 },
-      exInvMVP: { value: new THREE.Matrix4() },
       exMVP: { value: new THREE.Matrix4() },
       exMV: { value: new THREE.Matrix4() },
       exCam: { value: new THREE.Vector3() },
@@ -1047,7 +1053,17 @@ void main() {
       inv.copy(mvp).invert();
       u.exMV.value.copy(mv);
       u.exMVP.value.copy(mvp);
-      u.exInvMVP.value.copy(inv);
+      // (the view's axes in the stock's frame: its forward (unit), and what a whole half view
+      // across and up adds to it)
+      {
+        const e = mv.elements, pm = camera.projectionMatrix.elements;
+        // (the rows of the view-from-stock rotation: the view's axes in the stock's frame)
+        const ax = [e[0], e[4], e[8]], ay = [e[1], e[5], e[9]], az = [e[2], e[6], e[10]];
+        u.exRayX.value.set(ax[0], ax[1], ax[2]).multiplyScalar(1 / pm[0]);
+        u.exRayY.value.set(ay[0], ay[1], ay[2]).multiplyScalar(1 / pm[5]);
+        u.exRayF.value.set(-az[0] + (pm[8] / pm[0]) * ax[0] + (pm[9] / pm[5]) * ay[0], -az[1] + (pm[8] / pm[0]) * ax[1] + (pm[9] / pm[5]) * ay[1], -az[2] + (pm[8] / pm[0]) * ax[2] + (pm[9] / pm[5]) * ay[2]);
+        u.exNear.value = camera.near;
+      }
       u.exCam.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inv.copy(mesh.matrixWorld).invert());
       inv.copy(mvp).invert();
       renderer.getCurrentViewport(vp);
