@@ -28,10 +28,10 @@ try {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [resolve(project)], nodeId });
-    await waitFor(() => js("/^Opened/.test(document.getElementById('status').textContent) && !document.getElementById('generate').disabled"), "the project opened", 60000);
-    // (an opened project is planned when asked to be)
-    await js("document.body.dataset.state === 'ready' && document.getElementById('generate').click(); true");
     await sleep(1500);
+    // (an opened project plans by itself: one that stays unplanned has no operation to plan)
+    for (let i = 0; i < 10 && (await js("document.body.dataset.state === 'ready'")); i++) await sleep(1000);
+    if (await js("document.body.dataset.state === 'ready'")) throw new Error("opened, and nothing planned: a project without operations?");
   } else {
     await js(`document.getElementById('example').value = '${project}'; document.getElementById('loadExample').click(); true`);
     await sleep(500);

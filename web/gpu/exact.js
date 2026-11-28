@@ -73,6 +73,8 @@ uniform float exNear;
 uniform int exReuse;
 // (the view the same: the near plane's cap moved with the camera, its points valid now)
 uniform int exIdentity;
+// (the pixels, x0 y0 to x1 y1, left empty: what a copy is cast again in)
+uniform vec4 exSkip;
 uniform int exFrame;
 uniform highp sampler2D exReuseColor;
 uniform highp sampler2D exReuseDepth;
@@ -609,6 +611,7 @@ vec3 exSampleColor(float tag, float w) {
 // The visible point on the stock: sets exNormalView, exColor, exViewPos, exDepth (or discards).
 void exactCast() {
   exReused = false;
+  if (exReuse == 1 && all(greaterThanEqual(gl_FragCoord.xy, exSkip.xy)) && all(lessThan(gl_FragCoord.xy, exSkip.zw))) discard;
   // (a pixel no sample landed in, its neighbours' samples on one surface: its ray started just
   // short of them, past the bar's entry and the tools' overlapping sweeps in front, where the
   // cast spends its time; started in solid, it is cast from the bar's entry after all)
@@ -912,6 +915,7 @@ export class ExactStock {
       exNear: { value: 0.1 },
       exReuse: { value: 0 },
       exIdentity: { value: 0 },
+      exSkip: { value: new THREE.Vector4(0, 0, 0, 0) },
       exFrame: { value: 0 },
       exReuseColor: { value: null },
       exReuseDepth: { value: null },
@@ -1282,9 +1286,16 @@ void main() {
       if (jb.copy) {
         this.setDirty([1, 1, 1], [-1, -1, -1]);
         this.identity = true;
+        u.exSkip.value.set(jb.rect[0], jb.rect[1], jb.rect[0] + jb.rect[2], jb.rect[1] + jb.rect[3]);
         this.withPose(camera, () => this.reproject(renderer, camera, size, { target: this.rt }));
+        u.exSkip.value.set(0, 0, 0, 0);
         this.identity = false;
         u.exIdentity.value = 0;
+      } else {
+        this.rt.scissorTest = false;
+        renderer.setRenderTarget(this.rt);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear(true, true, false);
       }
     }
     renderer.setClearColor(0x000000, 0);
@@ -1296,8 +1307,9 @@ void main() {
       const cx = jb.cursor % cols, cy = Math.floor(jb.cursor / cols);
       this.rt.scissor.set(rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T));
       // (three takes a target's scissor as it is set as the target)
+      // (never cleared tile by tile: a clear in a scissor rectangle took blocks of 8 pixels past
+      // its edge on one driver)
       renderer.setRenderTarget(this.rt);
-      renderer.clear(true, true, false);
       this.withPose(camera, () => renderer.render(this.scene, camera));
     }
     this.rt.scissorTest = false;
