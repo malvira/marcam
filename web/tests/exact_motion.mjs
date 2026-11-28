@@ -28,6 +28,9 @@ try {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [resolve(project)], nodeId });
+    await waitFor(() => js("/^Opened/.test(document.getElementById('status').textContent) && !document.getElementById('generate').disabled"), "the project opened", 60000);
+    // (an opened project is planned when asked to be)
+    await js("document.body.dataset.state === 'ready' && document.getElementById('generate').click(); true");
     await sleep(1500);
   } else {
     await js(`document.getElementById('example').value = '${project}'; document.getElementById('loadExample').click(); true`);
@@ -51,9 +54,8 @@ try {
     v.controls.update();
     const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
     await frame(); await frame();
-    ex.scaleLog = [];
     const dts = [];
-    let last = await frame(), exact = 0, frames = 0, minScale = 1, minAt = -1;
+    let last = await frame(), exact = 0, frames = 0;
     for (let i = 0; i < 120; i++) {
       if (i < 60) v.camera.position.sub(T).applyAxisAngle(ax, 0.015).add(T);
       else v.camera.position.sub(T).multiplyScalar(i < 90 ? 0.99 : 1.01).add(T);
@@ -64,18 +66,16 @@ try {
       last = t;
       frames++;
       if (ex.quad.visible && !(m.stockMesh?.visible)) exact++;
-      if (ex.scale < minScale) { minScale = ex.scale; minAt = i; }
     }
-    const sl = ex.scaleLog;
     const sorted = [...dts].sort((a, b) => a - b);
-    return JSON.stringify({ frames, exact, medianMs: +sorted[sorted.length >> 1].toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1), maxMs: +sorted[sorted.length - 1].toFixed(1), fps: +(1000 / sorted[sorted.length >> 1]).toFixed(0), underFull: +(sl.filter((x) => x < 0.999).length / Math.max(1, sl.length)).toFixed(2), minScale: +minScale.toFixed(2), meanScale: +(sl.reduce((a, b) => a + b, 0) / Math.max(1, sl.length)).toFixed(2) });
+    return JSON.stringify({ frames, exact, medianMs: +sorted[sorted.length >> 1].toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1), maxMs: +sorted[sorted.length - 1].toFixed(1), fps: +(1000 / sorted[sorted.length >> 1]).toFixed(0) });
   })()`).then(JSON.parse);
   for (const [zoom, label] of [[1, "1x"], [16, "16x"]]) {
     report.views[label] = await motion(zoom, label);
-    // the coarsest the motion went, held there (no refining) and pictured mid-move
-    await js(`(() => { const ex = window.__marcam.state.machining.exact; window.__marcam.exactNoRefine = true; ex.scale = ${report.views[label].minScale}; const v = window.__marcam.state.three; v.camera.position.applyAxisAngle(new v.THREE.Vector3(0, 0, 1), 0.01); v.controls.update(); window.__marcam.kickView?.(); return true; })()`);
+    // the drawing mid-move, held there (no refining) and pictured mid-move
+    await js(`(() => { const ex = window.__marcam.state.machining.exact; window.__marcam.exactNoRefine = true; const v = window.__marcam.state.three; v.camera.position.applyAxisAngle(new v.THREE.Vector3(0, 0, 1), 0.01); v.controls.update(); window.__marcam.kickView?.(); return true; })()`);
     await sleep(400);
-    await snap(`${name}_${label}_coarsest.png`);
+    await snap(`${name}_${label}_moving.png`);
     await js("(() => { window.__marcam.exactNoRefine = false; return true; })()");
     await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "refined", 60000);
     await snap(`${name}_${label}_rest.png`);
@@ -84,24 +84,25 @@ try {
     await sleep(600);
   }
   if (process.argv.includes("--play")) {
-    // the playback with its stock, played from the start at x1 and x10
+    // the playback with its stock, played from the start at x1, x10 and x1000
     await js("document.getElementById('simOpen').click(); true");
     await waitFor(() => js("(() => { const m = window.__marcam.state.machining; return !!(m.open && m.expanded && m.solid && m.session && !m.busy); })()"), "the playback with its stock", 600000);
     await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "the exact stock in the playback", 300000);
     await js("(() => { const m = window.__marcam.state.machining; for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
     report.play = {};
-    for (const sp of ["0", "1"]) {
+    for (const sp of ["0", "1", "3"]) {
       await js("window.__marcam.machining.seek(0).then(() => true)");
       await waitFor(() => js("!window.__marcam.state.machining.busy"), "start", 120000);
       await waitFor(() => js("!!window.__marcam.state.machining.exact?.complete"), "drawn at the start", 60000).catch(() => {});
       await js(`(() => { const s = document.getElementById('simSpeed'); s.value = '${sp}'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()`);
       await js("document.getElementById('simPlay').click(); true");
       await sleep(300);
-      report.play[sp === "0" ? "x1" : "x10"] = await js(`await (async () => {
+      report.play[`x${10 ** sp}`] = await js(`await (async () => {
         const m = window.__marcam.state.machining, ex = m.exact;
         const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
-        ex.scaleLog = [];
-        const inc0 = ex.incFrames || 0, live0 = ex.liveFrames || 0;
+        const swaps0 = ex.swaps || 0, moved0 = ex.reprojFrames || 0;
+        ex.slowestBatch = 0;
+        const t0 = performance.now();
         const dts = [];
         let last = await frame(), exact = 0, frames = 0;
         for (let i = 0; i < 120; i++) {
@@ -113,9 +114,9 @@ try {
           if (ex.quad.visible && !(m.stockMesh?.visible)) exact++;
         }
         const sorted = [...dts].sort((a, b) => a - b);
-        return JSON.stringify({ frames, exact, incremental: (ex.incFrames || 0) - inc0, live: (ex.liveFrames || 0) - live0, medianMs: +sorted[sorted.length >> 1].toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1), shownScale: ex.shownScale, minScale: Math.min(1, ...ex.scaleLog) });
+        return JSON.stringify({ frames, exact, castFrames: (ex.swaps || 0) - swaps0, movedFrames: (ex.reprojFrames || 0) - moved0, perS: +(((ex.swaps || 0) - swaps0) / ((performance.now() - t0) / 1000)).toFixed(1), slowestBatchMs: +(ex.slowestBatch || 0).toFixed(0), maxMs: +sorted[sorted.length - 1].toFixed(0), medianMs: +sorted[sorted.length >> 1].toFixed(1), p95Ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1) });
       })()`).then(JSON.parse);
-      await snap(`${name}_play_${sp === "0" ? "x1" : "x10"}.png`);
+      await snap(`${name}_play_x${10 ** sp}.png`);
       await js("document.getElementById('simPlay').click(); true");
       await sleep(500);
     }
