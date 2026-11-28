@@ -55,6 +55,9 @@ uniform int exMaxSteps;
 uniform int exLoop;
 // (material left: the stock coloured by its distance to the part, as left3d measures it)
 uniform int exLeftMode;
+// (the material-left colour bar's extents, mm: the ramp from lo to hi)
+uniform float exLeftLo;
+uniform float exLeftHi;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
 uniform vec2 exPartX;
@@ -758,7 +761,7 @@ void exactCast() {
   }
   // (material left: past the part's ends, the uncut stock's colour, as left3d's)
   if (exLeftMode == 1 && exPartCount > 0) {
-    if (hitObj.x >= exPartX.x - 0.25 && hitObj.x <= exPartX.y + 0.25) exColor = exRamp(exLeftAt(hitObj) / 0.5);
+    if (hitObj.x >= exPartX.x - 0.25 && hitObj.x <= exPartX.y + 0.25) exColor = exRamp((exLeftAt(hitObj) - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
   exNrmV = vec4(n, exPack(exColor));
@@ -805,6 +808,8 @@ export class ExactStock {
     const partCount = pt.length / 12;
     const u = (this.uniforms = {
       exLeftMode: { value: 0 },
+      exLeftLo: { value: 0 },
+      exLeftHi: { value: 0.5 },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
@@ -1247,13 +1252,11 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSp
    *  their time: coarser when they come slow, finer when fast), shown at once. */
   live(renderer, camera, size, now) {
     const THREE = this.THREE;
-    if (this.lastLive && now - this.lastLive < 250) {
-      const dt = now - this.lastLive;
-      this.frameMs = dt;
-      this.scale = dt > 30 ? Math.max(0.5, this.scale * 0.9) : dt < 20 ? Math.min(1, this.scale * 1.08) : this.scale;
-    }
+    if (this.lastLive && now - this.lastLive < 250) this.frameMs = now - this.lastLive;
     this.lastLive = now;
-    this.scale ||= 0.75;
+    // (Mar: "Always display the clear view") the view's own resolution, always: never a
+    // coarser drawing scaled up (its cast drawn in tiles, however long it takes)
+    this.scale = 1;
     // (how often, and how far, it went under full: for whoever measures)
     this.scaleLog ||= [];
     if (this.scaleLog.length < 4096) this.scaleLog.push(this.scale);
@@ -1311,6 +1314,17 @@ void main() { pcOut = texelFetch(tC, vQ, 0); pcPos = texelFetch(tP, vQ, 0); pcSp
     if (this.uniforms.exLeftMode.value !== v) {
       this.uniforms.exLeftMode.value = v;
       this.colorGen = (this.colorGen || 0) + 1;
+    }
+  }
+
+  /** The material-left ramp's extents (mm): blue at `lo`, red at `hi`. */
+  setLeftRange(lo, hi) {
+    const u = this.uniforms;
+    if (u.exLeftLo.value !== lo || u.exLeftHi.value !== hi) {
+      u.exLeftLo.value = lo;
+      u.exLeftHi.value = hi;
+      // (drawn again whole, every sample coloured afresh: none moved on in the old colours)
+      if (u.exLeftMode.value === 1) this.colorGen = (this.colorGen || 0) + 1;
     }
   }
 

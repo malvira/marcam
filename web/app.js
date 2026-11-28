@@ -2398,6 +2398,9 @@ function toGeometry(THREE, m) {
 function simMesh(THREE, sim, s, opts = {}) {
   // (coloured by material left only when that is asked for: View's toggle; else the stock plain)
   const leftOn = opts.left !== false;
+  // (the colour bar's extents, mm: the ramp from lo to hi)
+  const lo = Number.isFinite(opts.leftLo) ? opts.leftLo : 0, hi = Number.isFinite(opts.leftHi) && opts.leftHi > lo ? opts.leftHi : lo + 0.5;
+  const along = (d) => (d - lo) / (hi - lo);
   // (the bar's stock in 3D, when it has come: smooth, its overhangs and hollows as they are)
   if (sim.surface && s === sim.stocks[sim.stocks.length - 1]) {
     const f = sim.surface;
@@ -2407,7 +2410,7 @@ function simMesh(THREE, sim, s, opts = {}) {
     const uncut = colorRgb("uncut");
     const col = new Float32Array(pos.length);
     for (let k = 0; k < left.length; k++) {
-      const c = Number.isFinite(left[k]) && leftOn ? ramp(left[k] / 0.5) : uncut;
+      const c = Number.isFinite(left[k]) && leftOn ? ramp(along(left[k])) : uncut;
       col[3 * k] = c[0];
       col[3 * k + 1] = c[1];
       col[3 * k + 2] = c[2];
@@ -2425,7 +2428,7 @@ function simMesh(THREE, sim, s, opts = {}) {
   const has = (k) => (sim.kind === "xyz" ? sim.part[k] != null : sim.part[k] > 0);
   // where there is no part: remaining stock, tinted (not the part's grey)
   const uncut = colorRgb("uncut");
-  const color = (k) => (has(k) && leftOn ? ramp((r[k] - sim.part[k]) / 0.5) : uncut);
+  const color = (k) => (has(k) && leftOn ? ramp(along(r[k] - sim.part[k])) : uncut);
   const m = sim.kind === "xyz" ? blockSolid(sim.grid, r, sim.stock_box.min[2], color, uncut) : heightmapSolid(sim.grid, r, color, uncut);
   return new THREE.Mesh(toGeometry(THREE, m), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
 }
