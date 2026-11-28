@@ -1507,9 +1507,13 @@ void main() {
     this.colorGen = (this.colorGen || 0) + 1;
     const w = Math.max(2, this.maxTag + 1);
     const data = new Float32Array(w * 4);
+    // (the operations' colours, kept: tag -> [r, g, b], 0 the uncut stock's; for whoever checks
+    // what is drawn)
+    this.palette = [];
     for (let i = 0; i < w; i++) {
       const c = opColor(i) || [1, 0, 1];
       data.set([c[0], c[1], c[2], 1], 4 * i);
+      this.palette.push([c[0], c[1], c[2]]);
     }
     this.opsTex?.dispose();
     const t = (this.opsTex = new THREE.DataTexture(data, w, 1, THREE.RGBAFormat, THREE.FloatType));

@@ -3474,6 +3474,34 @@ try {
         await key("m");
         await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && !!m.exact.complete; })()"), "material left at rest again", 30000 * SLACK).catch(() => {});
         check("material left, orbiting by a drag: the frame mid-move coloured by material left (nearer the view at rest by material left than in the operations' colours)", differ(moving, resting) < differ(moving, restingOps) && differ(resting, restingOps) > 0.005, JSON.stringify({ movingExact, toLeft: +differ(moving, resting).toFixed(4), toOps: +differ(moving, restingOps).toFixed(4) }));
+        // (strictly: no pixel of the stock mid-move in an operation's colour, lit or shaded; only
+        // the ramp's colours or the uncut stock's) colours by their chromaticity (each over its
+        // sum: lighting scales them), against the operations' and the ramp's
+        const pal = await read("JSON.stringify(window.__marcam.machining.state.exact?.palette || [])").then(JSON.parse);
+        const chroma = ([r, g, b]) => { const t = r + g + b; return t > 30 ? [r / t, g / t, b / t] : null; };
+        const ramp = [];
+        const stops = [[40, 60, 200], [30, 190, 210], [240, 210, 40], [210, 40, 40]];
+        for (let i = 0; i <= 90; i++) {
+          const f = (i / 90) * 3, k = Math.min(2, Math.floor(f)), u = f - k;
+          ramp.push(chroma(stops[k].map((x, j) => x + (stops[k + 1][j] - x) * u)));
+        }
+        const uncut = pal[0] ? chroma(pal[0].map((x) => x * 255)) : null;
+        const ops = pal.slice(1).map((c) => chroma(c.map((x) => x * 255))).filter(Boolean);
+        const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        let stockPx = 0, opPx = 0;
+        const bg = moving.at(vr0[0] + 4, vr0[1] + vr0[3] - 4);
+        for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+          for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
+            const px = moving.at(x, y);
+            if (Math.abs(px[0] - bg[0]) + Math.abs(px[1] - bg[1]) + Math.abs(px[2] - bg[2]) < 24) continue;
+            const c = chroma(px);
+            if (!c) continue;
+            stockPx++;
+            const dRamp = Math.min(...ramp.map((q) => dist(c, q)), uncut ? dist(c, uncut) : 9);
+            const dOp = ops.length ? Math.min(...ops.map((q) => dist(c, q))) : 9;
+            if (dOp < 0.03 && dOp < dRamp) opPx++;
+          }
+        check("material left, mid-orbit: no pixel of the stock in an operation's colour (only the ramp's or the uncut stock's)", stockPx > 500 && opPx === 0, JSON.stringify({ stockPx, opPx, ops: ops.length }));
         // M pressed mid-orbit: the next frames in the operations' colours, every pixel
         for (let i = 13; i <= 18; i++) {
           await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c0[0] + 6 * i, y: c0[1] + 2 * i, button: "left", buttons: 1 });
