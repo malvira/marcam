@@ -117,7 +117,7 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     if (saved && typeof saved === "object") for (const k of Object.keys(VIEW_DEFAULT)) if (k in saved && typeof saved[k] === typeof VIEW_DEFAULT[k]) view[k] = saved[k];
   } catch {}
   if (!["all", "playhead", "off"].includes(view.paths)) view.paths = "all";
-  if (!(view.leftHi > view.leftLo)) [view.leftLo, view.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
+  if (!(view.leftHi > view.leftLo && view.leftLo >= 0 && view.leftHi <= 10)) [view.leftLo, view.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
   // (Only hides every other operation's path: a view of the moment, never brought back from
   // an earlier visit)
   view.only = false;
@@ -188,7 +188,8 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
           const v = +inp.value;
           if (ok && Number.isFinite(v)) {
             const lo = which === "lo" ? v : view.leftLo, hi = which === "hi" ? v : view.leftHi;
-            if (hi > lo) return setLeftRange(lo, hi);
+            // (0 to 10 mm: how far the part is looked for)
+            if (hi > lo && lo >= 0 && hi <= 10) return setLeftRange(lo, hi);
           }
           renderLeftBar();
         };

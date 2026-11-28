@@ -58,6 +58,7 @@ uniform int exNoFill;
 // (the material-left colour bar's extents, mm: the ramp from lo to hi)
 uniform float exLeftLo;
 uniform float exLeftHi;
+uniform float exLeftR;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
 uniform vec2 exPartX;
@@ -540,11 +541,13 @@ vec3 exClosestTri(vec3 p, vec3 a, vec3 b, vec3 c) {
   return a + ab * (vb * den) + ac * (vc * den);
 }
 
-// The material left at p: its distance to the part (0 inside it), as left3d's; 2 beyond 0.6 mm.
-// (looked for to 4 mm: a groove cut 0.6 mm or more into the part, as a knurl's, read nothing
-// near at 0.6 mm, past the surface, and beside it inside: red and blue along its floor)
+// The material left at p: its distance to the part (0 inside it), as left3d's; what is looked for when nothing is found.
+// (looked for to 2 mm, as the reports do, or to the colour bar's top where that is more; at 0.6
+// mm, as it was, a groove deeper than that in the part read nothing near beside points read
+// inside: red and blue along its floor. Deeper inside than is looked for reads as far outside,
+// here as in the reports)
 float exLeftAt(vec3 p) {
-  float best = 4.0;
+  float best = exLeftR;
   bool inside = false, found = false;
   int stack[48];
   int sp = 0;
@@ -575,7 +578,7 @@ float exLeftAt(vec3 p) {
       }
     }
   }
-  if (!found) return 4.0;
+  if (!found) return exLeftR;
   return inside ? 0.0 : best;
 }
 
@@ -896,6 +899,7 @@ export class ExactStock {
       exNoFill: { value: 0 },
       exLeftLo: { value: 0 },
       exLeftHi: { value: 0.5 },
+      exLeftR: { value: 2 },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
@@ -1142,7 +1146,7 @@ void main() {
     // (the view as it was when this drawing started, within 1e-7 of each value's size: the
     // camera's controls compute it afresh each frame, its last bits jittering)
     const vals = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements, ...work.matrixWorld.elements];
-    const fixed = [size.x, size.y].join();
+    const fixed = [size.x, size.y, this.uniforms.exLeftR.value].join();
     const cut = this.uniforms.exCut.value;
     const camSame = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
     const same = camSame && cut === this.rtCut;
@@ -1741,6 +1745,8 @@ void main() {
     if (u.exLeftLo.value !== lo || u.exLeftHi.value !== hi) {
       u.exLeftLo.value = lo;
       u.exLeftHi.value = hi;
+      // (how far the part is looked for, kept with each sample: changed, the view cast again)
+      u.exLeftR.value = Math.min(10, Math.max(2, hi));
       // (drawn again whole, every sample coloured afresh: none moved on in the old colours)
       if (u.exLeftMode.value === 1) this.colorGen = (this.colorGen || 0) + 1;
     }
