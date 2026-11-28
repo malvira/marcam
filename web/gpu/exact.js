@@ -1280,7 +1280,9 @@ void main() {
       gl.deleteSync(this.fence);
       this.fence = null;
       const ms = now - this.fenceAt;
-      this.tickTiles = ms > 50 ? Math.max(1, Math.floor((this.tickTiles * 50) / ms)) : ms < 35 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
+      // (tiles drawn together run at once, so one slow ray holds one tile or eight as long: more
+      // of them while it costs no more, up to a sixth of a second, fewer past a quarter)
+      this.tickTiles = ms > 250 ? Math.max(1, this.tickTiles >> 1) : ms < 160 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
       this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
     }
     this.tickTiles ||= 4;
@@ -1334,6 +1336,15 @@ void main() {
         this.rtCut = jb.cut;
         this.relight(renderer, camera, size);
         this.complete = keep === jb.cut;
+        // (the holes' program, built by the driver at its first draw, six seconds of it, whatever
+        // was compiled ahead: one point of it drawn here, on a target not shown, with the view at
+        // rest, not in the first turn of the view)
+        if (!this.holesDrawn) {
+          this.holesDrawn = true;
+          u.exReuse.value = 1;
+          this.castHoles(renderer, camera, this.moveRts[this.moveAt ^ 1], size, 1);
+          u.exReuse.value = 0;
+        }
       } else {
         // (the view has moved on since: its points moved on to it, cast where none lands)
         this.prevExact = false;
@@ -1411,7 +1422,7 @@ void main() {
 
   /** The pixels of `rt` no moved sample covers, cast: a point each (the others' points off the
    *  view), in bands of 64 rows, one draw a band (never one long draw). */
-  castHoles(renderer, camera, rt, size) {
+  castHoles(renderer, camera, rt, size, points = Infinity) {
     const n = size.x * size.y;
     if (this.holeGeo.attributes.position.count !== n) {
       this.holeGeo.setAttribute("position", new this.THREE.BufferAttribute(new Float32Array(3 * n), 3));
@@ -1420,8 +1431,8 @@ void main() {
     this.holePts.matrix.copy(this.mesh.matrix);
     this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
     const band = 64;
-    for (let y = 0; y < size.y; y += band) {
-      this.holeGeo.setDrawRange(y * size.x, Math.min(band, size.y - y) * size.x);
+    for (let y = 0; y < size.y && y * size.x < points; y += band) {
+      this.holeGeo.setDrawRange(y * size.x, Math.min(points, Math.min(band, size.y - y) * size.x));
       renderer.setRenderTarget(rt);
       renderer.render(this.holeScene, camera);
     }
