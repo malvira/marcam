@@ -3544,7 +3544,7 @@ try {
           await sleep(30);
         }
         const moveRec = await read("JSON.stringify(window.__everyRec)").then(JSON.parse);
-        check("orbiting by a drag and zooming by the wheel: no frame of the exact stock drawn coarser than the view", moveRec.frames > 20 && moveRec.coarse === 0, JSON.stringify(moveRec));
+        check("orbiting by a drag and zooming by the wheel: every frame the exact stock, at the view's resolution (none coarser, no tiles)", moveRec.frames > 20 && moveRec.exact === moveRec.frames && moveRec.coarse === 0 && moveRec.tiles === 0, JSON.stringify(moveRec));
         // playing, x1 then x10, from the start
         await read("(() => { window.__everyRec = { frames: 0, exact: 0, coarse: 0, tiles: 0 }; const m = window.__marcam.machining.state; const R = window.__everyRec; const tick = () => { if (window.__everyRec !== R) return; const ex = m.exact; if (m.playing) { R.frames++; if (ex?.quad.visible && !(m.stockMesh?.visible)) R.exact++; if (m.stockMesh?.visible) R.tiles++; if ((ex?.shownScale ?? 1) < 0.999) R.coarse++; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); return true; })()");
         await read("(() => { const s = document.getElementById('simSpeed'); if (s) { s.value = '0'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); } return true; })()");

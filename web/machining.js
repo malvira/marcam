@@ -601,8 +601,9 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     ex.setCut(m.expanded ? Math.max(0, Math.min(Math.floor(head()), m.session.segments)) : m.session.segments);
     ex.setLeft(!m.expanded && view.left);
     ex.setLeftRange(view.leftLo, view.leftHi);
-    // (exact frame by frame while the playback plays; an orbit or a zoom drawn again at rest)
-    ex.motionExact = !!(m.expanded && m.playing);
+    // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
+    // or the playback playing
+    ex.motionExact = true;
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
     if (ex.quad.visible !== !!ex.showing) applyLayers();
     return busy;
