@@ -601,6 +601,8 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     ex.setCut(m.expanded ? Math.max(0, Math.min(Math.floor(head()), m.session.segments)) : m.session.segments);
     ex.setLeft(!m.expanded && view.left);
     ex.setLeftRange(view.leftLo, view.leftHi);
+    // (exact frame by frame while the playback plays; an orbit or a zoom drawn again at rest)
+    ex.motionExact = !!(m.expanded && m.playing);
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
     if (ex.quad.visible !== !!ex.showing) applyLayers();
     return busy;
@@ -805,7 +807,9 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // (the exact stock once drawn whole for the view as it is; the tiles meanwhile, or at rest
     // the background simulation's stock)
     const exact = exactWanted() && !!m.exact.showing;
-    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact;
+    // (at rest with material left on: never the playback's tiles in the operations' colours,
+    // the stock coloured by material left shown instead while the view moves)
+    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && view.left);
     if (m.exact) m.exact.quad.visible = exact;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;

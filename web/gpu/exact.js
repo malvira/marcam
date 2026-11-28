@@ -1116,7 +1116,10 @@ void main() {
       this.vals = vals;
       this.fixed = fixed;
       this.rtCut = cut;
-      if (reuse) {
+      // (exact while moving only as the playback plays, `motionExact`: an orbit or a zoom
+      // otherwise draws it again at rest, as before, the tiles shown meanwhile)
+      const exactNow = this.motionExact !== false;
+      if (reuse && exactNow) {
         this.key = (this.key || 0) + 1;
         this.changedAt = now;
         this.cursor = 0;
@@ -1130,6 +1133,10 @@ void main() {
       this.changedAt = now;
       this.cursor = 0;
       this.complete = false;
+      if (!exactNow) {
+        this.showing = false;
+        return true;
+      }
       this.live(renderer, camera, size, now);
       this.showing = true;
       return true;
@@ -1182,6 +1189,7 @@ void main() {
       this.settleMs = performance.now() - this.changedAt;
       this.lastStep = 0;
       this.show(this.rt, 1, size);
+      this.showing = true;
       return false;
     }
     return true;
