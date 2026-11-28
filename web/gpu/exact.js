@@ -1089,6 +1089,17 @@ void main() {
     const cut = this.uniforms.exCut.value;
     const camSame = this.vals && fixed === this.fixed && vals.every((x, i) => Math.abs(x - this.vals[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
     const same = camSame && cut === this.rtCut;
+    // (a frame being cast over several ticks, the one before shown meanwhile: on with it; the
+    // view moved, dropped)
+    if (this.pending) {
+      if (camSame && fixed === this.fixed) {
+        this.mesh.matrix.copy(work.matrixWorld);
+        this.mesh.matrixWorld.copy(work.matrixWorld);
+        this.buildStep(renderer, camera, size, performance.now());
+        return true;
+      }
+      this.pending = null;
+    }
     const now = performance.now();
     this.mesh.matrix.copy(work.matrixWorld);
     this.mesh.matrixWorld.copy(work.matrixWorld);
@@ -1104,8 +1115,13 @@ void main() {
       // (and played on meanwhile, the cut only grown: what the new moves cut cast again)
       const reuse = !camSame && fixed === this.fixed && this.prev && cut >= this.prev.cut && (cut === this.prev.cut || !!this.segBoxes) && !globalThis.__marcam?.exactNoReuse;
       const u0 = this.uniforms;
+      let tooMuch = false;
       if (reuse && cut > this.prev.cut) {
         const [lo, hi] = this.movesBox(this.prev.cut, cut);
+        // (played on so fast that what this frame's moves cut covers much of the view: every
+        // pixel there a ray, a frame of seconds; the playback's tiles for such a frame, exact
+        // again as it slows, and when it stops)
+        tooMuch = this.screenShare(lo, hi, camera, work, size) > 0.25;
         // (a little more round it: the colour's look a hair inside the surface)
         u0.exDirtyLo.value.set(lo[0] - 0.01, lo[1] - 0.01, lo[2] - 0.01);
         u0.exDirtyHi.value.set(hi[0] + 0.01, hi[1] + 0.01, hi[2] + 0.01);
@@ -1118,6 +1134,18 @@ void main() {
       this.rtCut = cut;
       // (exact while moving only as the playback plays, `motionExact`: an orbit or a zoom
       // otherwise draws it again at rest, as before, the tiles shown meanwhile)
+      // (played on so fast this frame's cut is too much for a frame: the frame before stays on
+      // the screen, exact, while this one is cast a share a tick; swapped in when whole, the
+      // playback on from wherever it is by then)
+      if (tooMuch && this.motionExact !== false) {
+        this.vals = vals;
+        this.fixed = fixed;
+        this.pending = { cut, cursor: 0 };
+        this.mesh.matrix.copy(work.matrixWorld);
+        this.mesh.matrixWorld.copy(work.matrixWorld);
+        this.buildStep(renderer, camera, size, now);
+        return true;
+      }
       const exactNow = this.motionExact !== false;
       if (reuse && exactNow) {
         this.key = (this.key || 0) + 1;
@@ -1235,6 +1263,85 @@ void main() {
   /** The pixels the moves from segment `a` to `b` can change (their tools' sweeps' boxes, on
    *  the screen) cast again into the whole drawing, if they are not too many of them: true when
    *  done. */
+  /** A share of the pending frame (its own cut) cast into `rt`, in 128-pixel tiles as many as
+   *  the budget allows a tick; shown when whole. */
+  buildStep(renderer, camera, size, now) {
+    const THREE = this.THREE, pd = this.pending;
+    if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y || this.rt === this.prev?.rt) {
+      // (never the target shown: the frame before stays on the screen meanwhile; that one let go
+      // once this is swapped in)
+      if (this.rt && this.rt === this.prev?.rt) {
+        if (this.shownBuilt && this.shownBuilt !== this.rt) this.shownBuilt.dispose();
+        this.shownBuilt = this.rt;
+      } else this.rt?.dispose();
+      this.rt = castTarget(THREE, size.x, size.y);
+    }
+    if (this.lastBuild) {
+      const dt = now - this.lastBuild;
+      this.budget = dt > 60 ? Math.max(4096, this.budget * 0.6) : dt < 30 ? Math.min(1 << 20, this.budget * 1.3) : this.budget;
+    }
+    this.lastBuild = now;
+    const u = this.uniforms, keep = u.exCut.value;
+    u.exCut.value = pd.cut;
+    u.exReuse.value = 0;
+    const T = 128, cols = Math.ceil(size.x / T), rows = Math.ceil(size.y / T);
+    const prev = renderer.getRenderTarget(), auto = renderer.autoClear;
+    const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
+    renderer.autoClear = false;
+    if (pd.cursor === 0) {
+      this.rt.scissorTest = false;
+      renderer.setRenderTarget(this.rt);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, false);
+    }
+    this.rt.scissorTest = true;
+    let used = 0;
+    while (used < this.budget && pd.cursor < cols * rows) {
+      const cx = pd.cursor % cols, cy = Math.floor(pd.cursor / cols);
+      const w = Math.min(T, size.x - cx * T), h = Math.min(T, size.y - cy * T);
+      this.rt.scissor.set(cx * T, cy * T, w, h);
+      renderer.setRenderTarget(this.rt);
+      renderer.render(this.scene, camera);
+      used += w * h;
+      pd.cursor++;
+    }
+    this.rt.scissorTest = false;
+    renderer.setRenderTarget(prev);
+    renderer.autoClear = auto;
+    renderer.setClearColor(cc, ca);
+    u.exCut.value = keep;
+    this.builtTiles = (this.builtTiles || 0) + 1;
+    if (pd.cursor >= cols * rows) {
+      this.show(this.rt, 1, size, pd.cut);
+      this.rtCut = pd.cut;
+      this.pending = null;
+      this.swaps = (this.swaps || 0) + 1;
+      // (the next drawing into a target of its own: this one is shown; the one shown before it,
+      // no longer, let go)
+      if (this.shownBuilt && this.shownBuilt !== this.rt) this.shownBuilt.dispose();
+      this.shownBuilt = this.rt;
+      this.rt = null;
+    }
+  }
+
+  /** The share of the view (0 to 1) the box lo..hi (the stock's frame) covers on the screen. */
+  screenShare(lo, hi, camera, work, size) {
+    if (!(lo[0] <= hi[0])) return 0;
+    const v = this._v || (this._v = new this.THREE.Vector3());
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]).applyMatrix4(work.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      if (v.z > -camera.near) return 1;
+      v.applyMatrix4(camera.projectionMatrix);
+      x0 = Math.min(x0, v.x);
+      y0 = Math.min(y0, v.y);
+      x1 = Math.max(x1, v.x);
+      y1 = Math.max(y1, v.y);
+    }
+    const w = Math.max(0, Math.min(1, x1) - Math.max(-1, x0)), h = Math.max(0, Math.min(1, y1) - Math.max(-1, y0));
+    return (w * h) / 4;
+  }
+
   /** The box (the stock's frame) round the sweeps of segments `a` to `b`: [lo, hi], lo past
    *  hi when they cut nothing. */
   movesBox(a, b) {
@@ -1455,9 +1562,9 @@ void main() {
 
   /** The quad shows `rt`, drawn at `scale` of the view's `size` (and it is kept, with the
    *  view it was drawn for, for the next frame's splat). */
-  show(rt, scale, size) {
+  show(rt, scale, size, cut = this.uniforms.exCut.value) {
     const u = this.quadMat.uniforms;
-    this.prev = { rt, cut: this.uniforms.exCut.value, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
+    this.prev = { rt, cut, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
     u.tColor.value = colorOf(rt);
     u.tDepth.value = rt.depthTexture;
     u.uScale.value.set(rt.width / size.x, rt.height / size.y);
@@ -1528,6 +1635,7 @@ void main() {
     this.quad.geometry.dispose();
     this.quadMat.dispose();
     this.rt?.dispose();
+    if (this.shownBuilt !== this.rt) this.shownBuilt?.dispose();
     for (const r of this.liveRts || []) r?.dispose();
     for (const r of this.moveRts || []) r?.dispose();
     this.splatRt?.dispose();
