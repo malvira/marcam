@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The simulated stock always sharp, moving or playing; a colour bar for material left (2026-11-28)
+
+The exact stock is drawn pixel for pixel every frame while the view orbits or zooms and while
+the playback plays: never a coarser picture scaled up. Each pixel's hit point, normal and
+colour are kept; as the view moves they are moved to where they now land and lit again, and
+only the pixels no sample reaches are cast (a pixel between two moved samples within 2 pixels
+takes the nearer, until the view rests and is cast whole). Material left colours every pixel
+while moving too (never the operations' colours over it). With Material left on, a colour bar
+in the view's corner says what the colours mean; click its ends to type other extents (mm),
+↺ puts back 0 to 0.5 mm. Orbiting the largest views is slower than before while the rays
+there are made faster.
+
 ### NC exports plan nothing (2026-11-28)
 
 Adding, deleting, renaming an NC export or ticking its operations no longer generates the
