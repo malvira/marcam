@@ -3587,7 +3587,18 @@ try {
         await sleep(300);
         const c = await shot("rest_sim_again");
         const pressed2 = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Material left/.test(b.title))?.getAttribute('aria-pressed')");
-        check("material left clicked again: the sim's stock in its operations' colours, as before", !!off && pressed2 === "false" && differ(a, c) < 0.01, JSON.stringify({ off: !!off, pressed: pressed2, differ: +differ(a, c).toFixed(4), at: leftBtn, now: leftBtn2, leftMode: await read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value") }));
+        // (the same samples lit by the operations again: exactly the picture before, to the pixel)
+        const exactShare = (p, q) => {
+          let d = 0, n = 0;
+          for (let y = vr[1]; y < vr[1] + vr[3]; y += 1)
+            for (let x = vr[0]; x < vr[0] + vr[2]; x += 1) {
+              const u = p.at(x, y), w = q.at(x, y);
+              n++;
+              if (Math.abs(u[0] - w[0]) + Math.abs(u[1] - w[1]) + Math.abs(u[2] - w[2]) > 6) d++;
+            }
+          return d / Math.max(1, n);
+        };
+        check("material left clicked again: the sim's stock in its operations' colours, exactly as before", !!off && pressed2 === "false" && differ(a, c) < 0.01 && exactShare(a, c) < 0.0005, JSON.stringify({ off: !!off, pressed: pressed2, differ: +differ(a, c).toFixed(4), at: leftBtn, now: leftBtn2, leftMode: await read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value") }));
         check("the view's toolbar where it was between the two presses (nothing above it grew a line)", Math.abs(leftBtn2[1] - leftBtn[1]) < 1, JSON.stringify({ at: leftBtn, now: leftBtn2 }));
         check("material left off: its colour bar gone", !(await read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('leftBar'); return !!b && vis(b); })()`)));
       }

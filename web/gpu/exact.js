@@ -67,6 +67,8 @@ uniform int exPartCount;
 // (the view moving: the samples of the frame before, splatted into this one; a pixel that has
 // one, not on an edge, not this frame's share to cast afresh, takes it)
 uniform int exReuse;
+// (the view the same: the near plane's cap moved with the camera, its points valid now)
+uniform int exIdentity;
 uniform int exFrame;
 uniform highp sampler2D exReuseColor;
 uniform highp sampler2D exReuseDepth;
@@ -536,8 +538,10 @@ vec3 exClosestTri(vec3 p, vec3 a, vec3 b, vec3 c) {
 }
 
 // The material left at p: its distance to the part (0 inside it), as left3d's; 2 beyond 0.6 mm.
+// (looked for to 4 mm: a groove cut 0.6 mm or more into the part, as a knurl's, read nothing
+// near at 0.6 mm, past the surface, and beside it inside: red and blue along its floor)
 float exLeftAt(vec3 p) {
-  float best = 0.6;
+  float best = 4.0;
   bool inside = false, found = false;
   int stack[48];
   int sp = 0;
@@ -568,7 +572,7 @@ float exLeftAt(vec3 p) {
       }
     }
   }
-  if (!found) return 2.0;
+  if (!found) return 4.0;
   return inside ? 0.0 : best;
 }
 
@@ -588,7 +592,7 @@ vec3 exRamp(float t) {
 vec3 exSampleColor(float tag, float w) {
   vec3 c = texelFetch(exOps, ivec2(int(tag), 0), 0).rgb;
   if (exLeftMode == 1 && exPartCount > 0) {
-    float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : 1.375;
+    float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
     float d = (w - base) * 512.0;
     if (d >= 14.5) c = texelFetch(exOps, ivec2(0, 0), 0).rgb;
     else c = exRamp((d - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
@@ -612,7 +616,7 @@ void exactCast() {
     // view does; only where none landed, the ray cast)
     bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
 #ifndef EX_HOLES
-    if (z < 1.0 && pos.w > 0.5 && pos.w < 1.5 && !dirty) {
+    if (z < 1.0 && pos.w > 0.5 && (pos.w < 1.5 || (exIdentity == 1 && pos.w < 2.5)) && !dirty) {
       exPosV = pos;
       exNrmV = texelFetch(exReuseColor, q, 0);
       exColor = exSampleColor(exNrmV.w, pos.w);
@@ -633,19 +637,27 @@ void exactCast() {
     ivec2 lim = textureSize(exReusePos, 0) - 1;
     float best = 1e9;
     vec4 bp = vec4(0.0), bn = vec4(0.0);
+    // (samples on opposite sides of it: one between them, a hole; on one side only, outside the
+    // stock's edge, the background, never the edge grown outward)
+    bool hl = false, hr = false, hu = false, hd = false;
     for (int j = -2; j <= 2; j++)
       for (int i = -2; i <= 2; i++) {
         if (i == 0 && j == 0) continue;
         ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
+        if (qn != q + ivec2(i, j)) continue;
         vec4 pn = texelFetch(exReusePos, qn, 0);
         if (!(pn.w > 0.5 && pn.w < 1.5) || texelFetch(exReuseDepth, qn, 0).x >= 1.0) continue;
         if (all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi))) continue;
+        if (j == 0 && i < 0) hl = true;
+        if (j == 0 && i > 0) hr = true;
+        if (i == 0 && j < 0) hd = true;
+        if (i == 0 && j > 0) hu = true;
         vec4 cn = exMVP * vec4(pn.xyz, 1.0);
         vec2 sp = (cn.xy / cn.w * 0.5 + 0.5) * exViewport.zw + exViewport.xy;
         float dd = distance(sp, gl_FragCoord.xy);
         if (dd < best) { best = dd; bp = pn; bn = texelFetch(exReuseColor, qn, 0); }
       }
-    if (best > 2.5) discard;
+    if (best > 2.5 || !(hl && hr && hu && hd)) discard;
     // (of one surface round it: its near neighbours' colours the same, their normals within 5
     // degrees, their depths close)
     bool one = true;
@@ -887,6 +899,7 @@ export class ExactStock {
       exPartSign: { value: data.part_sign ?? 1 },
       exPartCount: { value: data.part_x ? partCount : 0 },
       exReuse: { value: 0 },
+      exIdentity: { value: 0 },
       exFrame: { value: 0 },
       exReuseColor: { value: null },
       exReuseDepth: { value: null },
@@ -928,6 +941,7 @@ uniform vec3 exDirtyLo;
 uniform vec3 exDirtyHi;
 uniform vec4 exViewport;
 uniform int exNoFill;
+uniform int exIdentity;
 `;
     const build = (sh, kind) => {
       Object.assign(sh.uniforms, u);
@@ -941,17 +955,26 @@ uniform int exNoFill;
     vec4 pos = texelFetch(exReusePos, q, 0);
     bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
     gl_PointSize = 1.0;
-    bool near = z < 1.0 && pos.w > 0.5 && pos.w < 1.5 && !dirty;
+    bool near = z < 1.0 && pos.w > 0.5 && (pos.w < 1.5 || (exIdentity == 1 && pos.w < 2.5)) && !dirty;
     // (a moved sample within 2 pixels: the pixel is filled from it, see EX_REUSE_ONLY; only
     // where none is, a ray: the view's edges coming in, the gaps zooming in opens, the cap)
     if (!near && exNoFill == 0) {
       ivec2 lim = textureSize(exReusePos, 0) - 1;
-      for (int j = -2; j <= 2 && !near; j++)
+      bool hl = false, hr = false, hu = false, hd = false;
+      for (int j = -2; j <= 2; j++)
         for (int i = -2; i <= 2; i++) {
           ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
+          if (qn != q + ivec2(i, j) || (i == 0 && j == 0)) continue;
           vec4 pn = texelFetch(exReusePos, qn, 0);
-          if (pn.w > 0.5 && pn.w < 1.5 && texelFetch(exReuseDepth, qn, 0).x < 1.0 && !(all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi)))) { near = true; break; }
+          if (pn.w > 0.5 && pn.w < 1.5 && texelFetch(exReuseDepth, qn, 0).x < 1.0 && !(all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi)))) {
+            if (j == 0 && i < 0) hl = true;
+            if (j == 0 && i > 0) hr = true;
+            if (i == 0 && j < 0) hd = true;
+            if (i == 0 && j > 0) hu = true;
+          }
         }
+      // (the same rule as the fill's: samples on opposite sides)
+      near = near || (hl && hr && hu && hd);
     }
     if (near) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     else gl_Position = vec4((vec2(q) + 0.5) / exViewport.zw * 2.0 - 1.0, 0.0, 1.0);
@@ -1120,7 +1143,11 @@ void main() {
       this.vals = vals;
       this.fixed = fixed;
       this.key = (this.key || 0) + 1;
-      this.reproject(renderer, camera, size, now);
+      // (the view the same: each sample in its own pixel, see uIdentity)
+      this.identity = true;
+      this.withPose(camera, () => this.reproject(renderer, camera, size, now));
+      this.identity = false;
+      this.uniforms.exIdentity.value = 0;
       this.showing = true;
       return true;
     }
@@ -1132,7 +1159,7 @@ void main() {
       if (camSame && fixed === this.fixed) {
         this.mesh.matrix.copy(work.matrixWorld);
         this.mesh.matrixWorld.copy(work.matrixWorld);
-        this.buildStep(renderer, camera, size, performance.now());
+        this.buildStep(renderer, camera, size, performance.now(), work);
         return true;
       }
       this.pending = null;
@@ -1146,6 +1173,8 @@ void main() {
       return false;
     }
     if (!same) {
+      // (the view's pose for a drawing of its own anew: the moving one's every frame)
+      this.castPose = null;
       // (the camera moved, the stock the same: the frame before's samples splatted into this
       // one, only the rest cast, pixel for pixel)
       // (and played on meanwhile, the cut only grown: what the new moves cut cast again)
@@ -1181,7 +1210,7 @@ void main() {
         this.pending = { cut, cursor: 0 };
         this.mesh.matrix.copy(work.matrixWorld);
         this.mesh.matrixWorld.copy(work.matrixWorld);
-        this.buildStep(renderer, camera, size, now);
+        this.buildStep(renderer, camera, size, now, work);
         return true;
       }
       const exactNow = this.motionExact !== false;
@@ -1226,6 +1255,8 @@ void main() {
     const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
     renderer.autoClear = false;
     if (this.cursor === 0) {
+      // (the poses this drawing is made by, every tile of it: see takePose)
+      this.takePose(camera, work);
       this.rt.scissorTest = false;
       renderer.setRenderTarget(this.rt);
       renderer.setClearColor(0x000000, 0);
@@ -1240,7 +1271,7 @@ void main() {
       this.rt.scissor.set(cx * T, cy * T, w, h);
       // (three takes a target's scissor as it is set as the target)
       renderer.setRenderTarget(this.rt);
-      renderer.render(this.scene, camera);
+      this.withPose(camera, () => renderer.render(this.scene, camera));
       used += w * h;
       this.cursor++;
     }
@@ -1254,7 +1285,7 @@ void main() {
       this.lastMs = performance.now() - this.t0;
       this.settleMs = performance.now() - this.changedAt;
       this.lastStep = 0;
-      this.show(this.rt, 1, size);
+      this.present(renderer, camera, size, now);
       this.showing = true;
       return false;
     }
@@ -1301,9 +1332,42 @@ void main() {
   /** The pixels the moves from segment `a` to `b` can change (their tools' sweeps' boxes, on
    *  the screen) cast again into the whole drawing, if they are not too many of them: true when
    *  done. */
+  /** The camera's and the part's pose as they are now, for a drawing cast over several frames:
+   *  every frame computes them again, their last bits jittering, and a ray grazing an edge
+   *  would go one way in one tile and the other in the next (and differ from one run to the
+   *  next). */
+  takePose(camera, work) {
+    this.castPose = { mwi: camera.matrixWorldInverse.clone(), mw: camera.matrixWorld.clone(), pm: camera.projectionMatrix.clone(), wm: work.matrixWorld.clone() };
+  }
+
+  /** `fn` drawn by the pose a drawing began with (see takePose), the camera's and the part's as
+   *  they are put back after. */
+  withPose(camera, fn) {
+    const c = this.castPose;
+    if (!c) return fn();
+    const k = { mwi: camera.matrixWorldInverse.clone(), mw: camera.matrixWorld.clone(), pm: camera.projectionMatrix.clone(), auto: camera.matrixWorldAutoUpdate, m: this.mesh.matrix.clone(), mwx: this.mesh.matrixWorld.clone(), rm: this.reuseMesh?.matrixWorld.clone(), hm: this.holePts?.matrixWorld.clone() };
+    camera.matrixWorldAutoUpdate = false;
+    camera.matrixWorldInverse.copy(c.mwi);
+    camera.matrixWorld.copy(c.mw);
+    camera.projectionMatrix.copy(c.pm);
+    this.mesh.matrix.copy(c.wm);
+    this.mesh.matrixWorld.copy(c.wm);
+    if (this.reuseMesh) this.reuseMesh.matrixWorld.copy(c.wm);
+    if (this.holePts) this.holePts.matrixWorld.copy(c.wm);
+    fn();
+    camera.matrixWorldAutoUpdate = k.auto;
+    camera.matrixWorldInverse.copy(k.mwi);
+    camera.matrixWorld.copy(k.mw);
+    camera.projectionMatrix.copy(k.pm);
+    this.mesh.matrix.copy(k.m);
+    this.mesh.matrixWorld.copy(k.mwx);
+    if (this.reuseMesh && k.rm) this.reuseMesh.matrixWorld.copy(k.rm);
+    if (this.holePts && k.hm) this.holePts.matrixWorld.copy(k.hm);
+  }
+
   /** A share of the pending frame (its own cut) cast into `rt`, in 128-pixel tiles as many as
    *  the budget allows a tick; shown when whole. */
-  buildStep(renderer, camera, size, now) {
+  buildStep(renderer, camera, size, now, work) {
     const THREE = this.THREE, pd = this.pending;
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y || this.rt === this.prev?.rt) {
       // (never the target shown: the frame before stays on the screen meanwhile; that one let go
@@ -1327,6 +1391,7 @@ void main() {
     const cc = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = renderer.getClearAlpha();
     renderer.autoClear = false;
     if (pd.cursor === 0) {
+      this.takePose(camera, work);
       this.rt.scissorTest = false;
       renderer.setRenderTarget(this.rt);
       renderer.setClearColor(0x000000, 0);
@@ -1339,7 +1404,7 @@ void main() {
       const w = Math.min(T, size.x - cx * T), h = Math.min(T, size.y - cy * T);
       this.rt.scissor.set(cx * T, cy * T, w, h);
       renderer.setRenderTarget(this.rt);
-      renderer.render(this.scene, camera);
+      this.withPose(camera, () => renderer.render(this.scene, camera));
       used += w * h;
       pd.cursor++;
     }
@@ -1350,8 +1415,8 @@ void main() {
     u.exCut.value = keep;
     this.builtTiles = (this.builtTiles || 0) + 1;
     if (pd.cursor >= cols * rows) {
-      this.show(this.rt, 1, size, pd.cut);
       this.rtCut = pd.cut;
+      this.present(renderer, camera, size, now, pd.cut);
       this.pending = null;
       this.swaps = (this.swaps || 0) + 1;
       // (the next drawing into a target of its own: this one is shown; the one shown before it,
@@ -1360,6 +1425,23 @@ void main() {
       this.shownBuilt = this.rt;
       this.rt = null;
     }
+  }
+
+  /** A frame whole in `rt` shown as every frame is: its samples lit by the same program the
+   *  moving view's are (the view the same), so that a frame at rest and one moved on are the
+   *  same, pixel for pixel, and a colour changed relit the same too. */
+  present(renderer, camera, size, now, cut = this.uniforms.exCut.value) {
+    this.withPose(camera, () => this.presentPosed(renderer, camera, size, now, cut));
+  }
+  presentPosed(renderer, camera, size, now, cut) {
+    const u = this.uniforms;
+    u.exDirtyLo.value.set(1, 1, 1);
+    u.exDirtyHi.value.set(-1, -1, -1);
+    this.prev = { rt: this.rt, cut, mvp: new this.THREE.Matrix4().copy(u.exMVP.value) };
+    this.identity = true;
+    this.reproject(renderer, camera, size, now);
+    this.identity = false;
+    u.exIdentity.value = 0;
   }
 
   /** The share of the view (0 to 1) the box lo..hi (the stock's frame) covers on the screen. */
@@ -1457,10 +1539,11 @@ void main() {
       g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * pw * ph), 3));
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { tC: { value: null }, tP: { value: null }, uMVP: { value: new THREE.Matrix4() }, uW: { value: 1 }, uPt: { value: 3 }, uSize: { value: new THREE.Vector2(1, 1) } },
+        uniforms: { tC: { value: null }, tP: { value: null }, uMVP: { value: new THREE.Matrix4() }, uW: { value: 1 }, uPt: { value: 3 }, uSize: { value: new THREE.Vector2(1, 1) }, uIdentity: { value: 0 } },
         vertexShader: `uniform highp sampler2D tP;
 uniform mat4 uMVP;
 uniform int uW;
+uniform int uIdentity;
 uniform float uPt;
 uniform vec2 uSize;
 flat out ivec2 vQ;
@@ -1469,8 +1552,12 @@ void main() {
   ivec2 q = ivec2(gl_VertexID % uW, gl_VertexID / uW);
   vQ = q;
   vec4 p = texelFetch(tP, q, 0);
-  if (p.w < 0.5 || p.w > 1.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vScr = vec2(-1e6); return; }
+  if (p.w < 0.5 || (p.w > 1.5 && uIdentity == 0)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vScr = vec2(-1e6); return; }
   gl_Position = uMVP * vec4(p.xyz, 1.0);
+  // (the view the same: the sample's own pixel, its depth only re-derived, so none slips)
+  if (uIdentity == 1) {
+    gl_Position.xy = ((vec2(q) + 0.5) / uSize * 2.0 - 1.0) * gl_Position.w;
+  }
   // (where its hit point lands on the screen, in pixels)
   vScr = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uSize;
   gl_PointSize = uPt;
@@ -1515,6 +1602,8 @@ void main() {
     // splat's fragment shader)
     su.uPt.value = 3;
     su.uSize.value.set(size.x, size.y);
+    su.uIdentity.value = this.identity ? 1 : 0;
+    this.uniforms.exIdentity.value = this.identity ? 1 : 0;
     const mk = () => castTarget(THREE, size.x, size.y);
     if (!this.splatRt || this.splatRt.width !== size.x || this.splatRt.height !== size.y) {
       this.splatRt?.dispose();
