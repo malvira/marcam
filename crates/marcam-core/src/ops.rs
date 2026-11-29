@@ -510,11 +510,12 @@ fn types() -> Vec<OperationType> {
             group: "feature",
             params: vec![
                 tool(),
-                p("x", "number", "mm", "Where the groove's part-side edge is: the part is on the +X side, the groove runs towards -X."),
+                p("x", "number", "mm", "Where the parting line is, along the bar: the groove's edge on the part's side, or its middle (Tool's side).").label("Parting X"),
+                p("side", "choice", "", "Which side of the line the tool is on, the waste's: left (-X, the chuck's, the part on the right), right (+X, the part on the left), or centered on the line; the groove's width goes that way.").opt(json!("left")).choices(&["left", "right", "centered"]).label("Tool's side"),
+                p("stop_radius", "number", "mm", "How deep: the radius it stops at, the neck left to saw through (never right through). The handle in the view drags it.").opt(json!(0.5)).min(0.0).label("Down to radius"),
                 p("width", "number", "mm", "Groove width; 0 (or less than the tool): the tool's width. Wider grooves are cut in steps along X.").opt(json!(0.0)).min(0.0),
                 p("step_x", "number", "× tool Ø", "X step between the passes of a wider groove, as a fraction of the tool width.").opt(json!(0.8)).min(0.05).max(1.0),
                 p("top", "number", "mm", "Radius of the material at the groove (where the infeed starts, what the chamfer is measured from). Empty: the stock's.").opt(Value::Null).min(0.0),
-                p("stop_radius", "number", "mm", "Stop at this radius (a groove); 0: cut the part off.").opt(json!(0.0)).min(0.0),
                 p("sliver", "number", "mm", "Cutting off: leave a core of this radius holding the part, to break by hand; 0: right through.").opt(json!(0.0)).min(0.0),
                 p("depth_per_rev", "number", "mm", "Radial depth per turn at the outside.").min(0.005),
                 p("taper", "number", "", "Depth per turn and feed at the axis, as a fraction of their values at the outside (they fall with the radius).").opt(json!(0.4)).min(0.05).max(1.0),
@@ -1397,11 +1398,8 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             let top = job.stock.radius;
             v.insert("top".into(), json!(nice(top, 0.001)));
             let reach = tool.flute_length.map_or(f64::INFINITY, |f| f - 1.0);
-            let stop = if reach > top {
-                0.0
-            } else {
-                nice(top - reach + 0.1, 0.05)
-            };
+            // (never right through: a neck to saw)
+            let stop = nice(top - reach + 0.1, 0.05).max(crate::strategy::PARTING_NECK);
             v.insert("stop_radius".into(), json!(stop));
             v.insert(
                 "depth_per_rev".into(),

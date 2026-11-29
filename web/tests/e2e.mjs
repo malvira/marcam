@@ -325,7 +325,7 @@ try {
     const holder = await js("document.getElementById('holderCheck')?.textContent || ''");
     check(`${name}: holder/shank check clear`, holder.includes("clear"), holder);
   }
-  check("line counts 21,787 / 15,146", lines.join(" / ") === "21,787 / 15,146", lines.join(" / "));
+  check("line counts 21,789 / 15,148", lines.join(" / ") === "21,789 / 15,148", lines.join(" / "));
 
   // 2. 3D view (three.js from the CDN) and the scrubber
   await js("document.querySelectorAll('#tabs button')[0].click()");
@@ -543,7 +543,7 @@ try {
   await settle();
   const off = await gen();
   const schema = await js("JSON.parse(document.getElementById('job').value).schema_version");
-  check("turning an operation off drops it from the G-code (document saved as 0.2)", schema === "0.2" && off.lines[1] < 15146 && !off.knurl.includes("front chamfer"), `knurl file ${off.lines[1]} lines; schema ${schema}`);
+  check("turning an operation off drops it from the G-code (document saved as 0.2)", schema === "0.2" && off.lines[1] < 15148 && !off.knurl.includes("front chamfer"), `knurl file ${off.lines[1]} lines; schema ${schema}`);
   await treeAct("op3", "enable");
   await settle();
   // (Mar) reordered by dragging: op3 dropped on the upper half of op2 (the arrows are gone)
@@ -659,7 +659,7 @@ try {
   await settle();
   const probsAfter = await js("document.querySelector('#tree .error')?.textContent || ''");
   const added = await gen();
-  check("adding an operation: the form shows what's missing, then it plans", /missing field `edge`/.test(probs) && probsAfter === "" && added.lines[1] > 15146, `before: ${probs.slice(0, 40)}...; knurl file ${added.lines[1]} lines`);
+  check("adding an operation: the form shows what's missing, then it plans", /missing field `edge`/.test(probs) && probsAfter === "" && added.lines[1] > 15148, `before: ${probs.slice(0, 40)}...; knurl file ${added.lines[1]} lines`);
   // delete everything, then the knurl wizard rebuilds the program
   for (const op of ["op4", "op3", "op2", "op1"]) {
     await treeAct(op, "delete");

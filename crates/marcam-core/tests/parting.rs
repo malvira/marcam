@@ -122,3 +122,104 @@ fn it_defaults_to_the_parts_back_and_snaps_to_a_picked_edge_or_band() {
     assert_eq!(v["x"], band.data["x"][0]);
     assert!(v["top"].as_f64().unwrap() > 0.0);
 }
+
+#[test]
+fn the_tools_side_of_the_line() {
+    // a groove 4 mm wide with a 3 mm end mill at the line X -15: to its left, its right, or both
+    let cut = |side: Option<&str>| {
+        let mut op = json!({"type": "parting", "tool": 1, "x": -15.0, "width": 4.0,
+            "stop_radius": 2.0, "depth_per_rev": 0.3, "feed": 200.0, "plunge_feed": 60.0});
+        if let Some(s) = side {
+            op["side"] = json!(s);
+        }
+        let j = marcam::Job::from_json(
+            &json!({"schema_version": "0.1", "name": "side",
+                "stock": {"radius": 10.0, "length": 40.0}, "clearance": 3.0, "spindle_rpm": 12000,
+                "part": {"profile": {"points": [[-30.0, 6.0], [0.0, 6.0]]}},
+                "tools": [{"number": 1, "description": "3 flat", "kind": "flat", "diameter": 3.0}],
+                "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+            .to_string(),
+        )
+        .unwrap();
+        let tps = marcam::plan(&j).unwrap();
+        let (mut lo, mut hi, mut r_min, mut last) = (f64::MAX, f64::MIN, f64::MAX, 0.0);
+        for m in &tps[0].moves {
+            if let marcam::Move::Cut { x, r, .. } = m {
+                lo = lo.min(x - 1.5);
+                hi = hi.max(x + 1.5);
+                r_min = r_min.min(*r);
+                last = *x;
+            }
+        }
+        ([lo, hi], r_min, last)
+    };
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6;
+    for (side, want, last) in [
+        (None, [-19.0, -15.0], -16.5),
+        (Some("left"), [-19.0, -15.0], -16.5),
+        (Some("right"), [-15.0, -11.0], -13.5),
+        (Some("centered"), [-17.0, -13.0], -14.5),
+    ] {
+        let (x, r_min, l) = cut(side);
+        assert!(near(x, want), "{side:?}: {x:?}");
+        assert!((r_min - 2.0).abs() < 1e-6, "{side:?}: down to {r_min}");
+        // (the wall on the part's side last)
+        assert!((l - last).abs() < 1e-6, "{side:?}: ends at {l}");
+    }
+}
+
+#[test]
+fn it_starts_from_what_the_operations_before_left() {
+    // a bar 12 round turned down to 6 from X -20 to 0: a parting at X -12 starts
+    // half a millimetre above that; one behind what was turned, from the bar; one alone, the bar
+    let turned = json!({"type": "rotary_turning", "tool": 1, "rough_depth": 2.0, "rough_step": 1.5,
+        "rough_feed": 400.0, "finish_allowance": 0.3, "finish_step": 0.5, "finish_feed": 400.0, "plunge_feed": 60.0});
+    let part = |x: f64| {
+        json!({"type": "parting", "tool": 1, "x": x, "stop_radius": 1.6, "depth_per_rev": 0.3,
+            "feed": 180.0, "plunge_feed": 60.0})
+    };
+    let start = |ops: Vec<Value>| {
+        let j = marcam::Job::from_json(
+            &json!({"schema_version": "0.1", "name": "s", "stock": {"radius": 12.0, "length": 60.0},
+                "clearance": 3.0, "spindle_rpm": 12000,
+                "part": {"profile": {"points": [[-20.0, 6.0], [0.0, 6.0]]}},
+                "tools": [{"number": 1, "description": "3 flat", "kind": "flat", "diameter": 3.0}],
+                "programs": [{"name": "p", "title": "p", "operations": ops}]})
+            .to_string(),
+        )
+        .unwrap();
+        let tps = marcam::plan(&j).unwrap();
+        // the first radius it goes down to before it cuts
+        let at = tps[0]
+            .moves
+            .iter()
+            .rposition(|m| matches!(m, marcam::Move::Operation { kind, .. } if kind == "parting"))
+            .unwrap();
+        tps[0].moves[at..]
+            .iter()
+            .take_while(|m| !matches!(m, marcam::Move::Cut { .. }))
+            .filter_map(|m| match m {
+                marcam::Move::Rapid { r: Some(r), .. } => Some(*r),
+                _ => None,
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let r = start(vec![turned.clone(), part(-12.0)]);
+    assert!((6.0..=7.0).contains(&r), "after turning: {r}");
+    let r = start(vec![turned.clone(), part(-30.0)]);
+    assert!((r - 12.5).abs() < 1e-6, "behind it: {r}");
+    let r = start(vec![part(-12.0)]);
+    assert!((r - 12.5).abs() < 1e-6, "alone: {r}");
+    // (Mar: G0 Z3.300 where the bar stood at 3.9) a top typed lower than the bar is: still above it
+    let mut low = part(-12.0);
+    low["top"] = json!(2.8);
+    let r = start(vec![low.clone()]);
+    assert!((r - 12.5).abs() < 1e-6, "a low top, the bar whole: {r}");
+    let r = start(vec![turned.clone(), low]);
+    assert!((6.0..=7.0).contains(&r), "a low top, turned: {r}");
+    // past the bar's front end: what is left behind it
+    let mut front = part(1.5);
+    front["side"] = json!("left");
+    let r = start(vec![turned, front]);
+    assert!((6.0..=7.0).contains(&r), "at the front, turned: {r}");
+}

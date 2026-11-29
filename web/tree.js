@@ -1043,6 +1043,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     pv(doc, s.id, op.id);
   }
 
+  const neckNoteHtml = () => `<div class="muted small" id="neckNote">Kept at a radius of 0.2 mm, not ${esc(t.neckNote.was)}: a parting leaves a neck to saw through.</div>`;
   function renderEditor() {
     // (after the form is drawn)
     queueMicrotask(previewDraft);
@@ -1053,6 +1054,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kept = t.keepEd;
     t.keepEd = null;
     const op = t.selected && opById(t.selected);
+    queueMicrotask(() => window.__marcam.partingHandles?.refresh());
     if (!op) {
       if (t.picking) endPicking(false);
       ed.innerHTML = "";
@@ -1142,7 +1144,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const p of ty.params) {
       const at = html.length;
       field(p);
-      if (TYPED_GEOMETRY.has(p.name)) {
+      if (p.name === "stop_radius" && t.neckNote?.id === op.id) html += neckNoteHtml();
+      // (Mar: a parting's X in its form, not under Advanced)
+      if (TYPED_GEOMETRY.has(p.name) && !(op.type === "parting" && p.name === "x")) {
         adv += html.slice(at);
         html = html.slice(0, at);
       } else if (p.advanced) {
@@ -2592,6 +2596,18 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
+  // (Mar: a parting never goes right through) a depth less than its neck set to the neck, said
+  $("tree").addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (el.name !== "stop_radius" || !el.closest?.("#opForm") || opById(t.selected)?.type !== "parting") return;
+    $("neckNote")?.remove();
+    t.neckNote = null;
+    if (el.value.trim() === "" || !(+el.value < 0.2)) return;
+    t.neckNote = { id: t.selected, was: el.value };
+    el.value = "0.2";
+    // (shown at once: the operation may be as it was, its form not drawn again)
+    (el.closest("label") || el).insertAdjacentHTML("afterend", neckNoteHtml());
+  }, true);
   let opTimer = null;
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
@@ -2868,5 +2884,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const label = fn(t.doc);
     if (label) await commit({ label });
   }
-  return { refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  /** The operation selected, with what its handles in the view need: its tool's diameter, the
+   *  stock's radius (null: none). */
+  function opInfo() {
+    const op = t.selected && opById(t.selected);
+    const s = op && setup();
+    if (!s || isBox(s)) return null;
+    const tool = (t.doc.tools || []).find((x) => x.number === op.tool);
+    const st = s.stock?.shape === "from_previous" ? null : s.stock;
+    const radius = (st && stockRadius(st)) || state.three?.bounds?.R;
+    return radius ? { op, diameter: (tool && toolInfo(tool).diameter) || 0, radius } : null;
+  }
+  return { opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

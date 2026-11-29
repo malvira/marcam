@@ -142,6 +142,8 @@ pub fn splice(tps: &[Toolpath], picked: &dyn Fn(u32) -> bool, name: &str) -> Opt
         }
     }
     let first = from.first()?;
+    // (each file its own: A from its zero, the short way, whatever the operations left out wound)
+    crate::toolpath::short_turns(&mut moves);
     let mut notes: Vec<String> = Vec::new();
     for tp in &from {
         for n in &tp.notes {

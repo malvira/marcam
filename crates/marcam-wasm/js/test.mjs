@@ -17,7 +17,7 @@ const job = cam.exampleJob();
 let t = Date.now();
 const res = cam.planAndPost(job, "makera-z1", null, { max_points: 50000 });
 assert.ok(!res.error, res.error);
-assert.deepEqual(res.programs.map((p) => p.lines), [21787, 15146]);
+assert.deepEqual(res.programs.map((p) => p.lines), [21789, 15148]);
 for (const p of res.programs) assert.equal(p.issues.length, 0, p.issues.join("\n"));
 // byte-identical to the G-code cut on the Z1
 for (const p of res.programs) {
@@ -78,7 +78,7 @@ assert.equal(chk.upgraded, true);
 assert.deepEqual(chk.problems, []);
 const proj = cam.checkProject(readFileSync(join(root, "examples", "knob", "knob.marcam.toml"), "utf8")).project;
 const pr = cam.planAndPost(proj, "makera-z1");
-assert.deepEqual(pr.programs.map((p) => p.lines), [21787, 15146]);
+assert.deepEqual(pr.programs.map((p) => p.lines), [21789, 15148]);
 console.log(`registry: ${types.length} operation types; 0.2 project plans like the 0.1 job`);
 // knurl wizard on an empty setup gives the knob program back
 const empty = JSON.parse(JSON.stringify(proj));

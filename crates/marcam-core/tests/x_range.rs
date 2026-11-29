@@ -141,3 +141,141 @@ fn the_flute_error_says_which_operation_and_where() {
         "{e}"
     );
 }
+
+/// What the gouge check says of `ops` planned for `planned`, checked against `real`.
+fn said(ops: Vec<Value>, planned: &Mesh, real: &Mesh) -> Vec<String> {
+    let mut j = job(ops[0].clone(), 12.0);
+    let mut v = serde_json::to_value(&j).unwrap();
+    v["programs"][0]["operations"] = json!(ops);
+    v["stock"]["radius"] = json!(14.0);
+    v["tools"][0]["flute_length"] = json!(30.0);
+    v["tools"].as_array_mut().unwrap().push(
+        json!({"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": 3.175, "flute_length": 30.0}),
+    );
+    j = Job::from_json(&v.to_string()).unwrap();
+    let tps = marcam::plan_with_mesh(&j, Some(planned)).unwrap();
+    marcam::gouge_check(&j, &tps, Some(real))
+        .unwrap()
+        .iter()
+        .flat_map(|g| g.said())
+        .collect()
+}
+
+fn parting(x: f64, side: &str) -> Value {
+    json!({"type": "parting", "tool": 1, "x": x, "side": side, "stop_radius": 1.6,
+        "top": 12.5, "depth_per_rev": 0.32, "feed": 180.0, "plunge_feed": 60.0})
+}
+
+#[test]
+fn a_parting_into_the_part_is_said() {
+    // Mar's: the part moved to X -12 to -2, its parting left at X -10: the groove from -10 to
+    // -13.2, 2 mm of it the part's, down to r 1.6 where the part is 5 round
+    let p = part();
+    let w = said(vec![parting(-10.0, "left")], &p, &p);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].starts_with("GOUGE: op 1 parting cuts 3.4") && w[0].contains("into the part, at X -"),
+        "{w:?}"
+    );
+    // at its back, at its front on the other side: none; on the line, half the tool is in it
+    for (x, side, n) in [
+        (-12.0, "left", 0),
+        (-2.0, "right", 0),
+        (-12.0, "right", 1),
+        (-12.0, "centered", 1),
+        (-12.5, "left", 0),
+    ] {
+        let w = said(vec![parting(x, side)], &p, &p);
+        assert_eq!(w.len(), n, "X {x} {side}: {w:?}");
+    }
+    // a chamfer on the part's edge is meant
+    let mut c = parting(-12.0, "left");
+    c["chamfer"] = json!(0.5);
+    assert!(said(vec![c], &p, &p).is_empty());
+    // after a finish with the same plan: said of the parting, not of the finish
+    let w = said(
+        vec![parallel([-2.0, -12.0]), parting(-10.0, "left")],
+        &p,
+        &p,
+    );
+    assert!(w.len() == 1 && w[0].contains("op 2 parting"), "{w:?}");
+}
+
+#[test]
+fn every_operation_that_follows_the_part_is_checked() {
+    // planned for a hub 5 round, the part there 7 round: into it, said of each (the roughing
+    // in 2 mm steps down to 6)
+    let hub = |r: f64| {
+        let prof = serde_json::from_value(json!({"points": [[-12.0, r], [-2.0, r]]})).unwrap();
+        Mesh::revolve(&prof, PROFILE_SEGMENTS)
+    };
+    let (small, big) = (hub(5.0), hub(7.0));
+    let mut finish = parallel([-3.0, -11.0]);
+    finish["type"] = json!("rotary_finish");
+    finish["leave_radial"] = json!(0.0);
+    let mut par = parallel([-3.0, -11.0]);
+    par["leave_radial"] = json!(0.0);
+    par["leave_axial"] = json!(0.0);
+    let rough = json!({"type": "rotary_rough", "tool": 1, "x_range": [-11.0, -3.0],
+        "step_x": 1.5, "step_down": 2.0, "sample_mm": 0.5, "sample_deg": 10.0,
+        "leave_radial": 0.0, "feed": 300.0, "plunge_feed": 60.0});
+    let indexed = json!({"type": "rough3d", "tool": 1, "x_range": [-11.0, -3.0],
+        "y_range": [-8.0, 8.0], "stepover": 1.25, "sample": 0.4, "step_down": 1.6, "floor": 0.0,
+        "leave_z": 0.0, "leave_xy": 0.0, "pattern": "adaptive", "index_count": 4,
+        "feed": 300.0, "plunge_feed": 60.0});
+    for (what, op) in [
+        ("rotary_finish", finish),
+        ("rotary_parallel", par),
+        ("rotary_rough", rough),
+        ("rough3d", indexed),
+    ] {
+        let fine = said(vec![op.clone()], &small, &small);
+        assert!(fine.is_empty(), "{what}: {fine:?}");
+        let w = said(vec![op], &small, &big);
+        assert!(
+            w.len() == 1 && w[0].contains(&format!("op 1 {what} cuts ")),
+            "{what}: {w:?}"
+        );
+    }
+    // (between fins: a channel to follow, walls to finish) against the same part 1 mm bigger
+    let fins = Mesh::load(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/finned_hub.stl"
+    )))
+    .unwrap();
+    let (lo, hi) = fins.bounds().unwrap();
+    let at = |x: f64| x - hi[0];
+    let moved = Mesh {
+        triangles: fins
+            .triangles
+            .iter()
+            .map(|t| t.map(|p| [at(p[0]), p[1], p[2]]))
+            .collect(),
+        faces: Vec::new(),
+    };
+    let grown = Mesh {
+        triangles: moved
+            .triangles
+            .iter()
+            .map(|t| t.map(|p| [p[0], p[1] * 1.15, p[2] * 1.15]))
+            .collect(),
+        faces: Vec::new(),
+    };
+    let x = [at(lo[0]) + 2.0, -2.0];
+    for (what, op) in [
+        ("rotary_flowline", flowline(x)),
+        (
+            "rotary_wall",
+            json!({"type": "rotary_wall", "tool": 2, "x_range": x, "step_down": 0.5,
+                "feed": 375.0, "plunge_feed": 60.0}),
+        ),
+    ] {
+        let fine = said(vec![op.clone()], &moved, &moved);
+        assert!(fine.is_empty(), "{what}: {fine:?}");
+        let w = said(vec![op], &moved, &grown);
+        assert!(
+            w.len() == 1 && w[0].contains(&format!("op 1 {what} cuts ")),
+            "{what}: {w:?}"
+        );
+    }
+}

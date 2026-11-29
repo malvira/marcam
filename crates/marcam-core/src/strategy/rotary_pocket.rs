@@ -8,7 +8,7 @@
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryPocket;
 use crate::strategy::adaptive::{clear_level, Grid, Params, Step, SLOT_FEED};
-use crate::toolpath::Builder;
+use crate::toolpath::{Builder, Move};
 
 /// What a rotary pocket's planning came to (for its notes).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -134,6 +134,7 @@ pub fn rotary_pocket(
         climb,
         helix: if op.helix { 0.75 * r_tool } else { 0.0 },
     };
+    let first = b.moves.len();
     let mut report = PocketReport::default();
     let a_mid = a0 + 0.5 * a_span;
     b.comment("--- rotary pocket (adaptive, 4-axis simultaneous) ---");
@@ -205,7 +206,76 @@ pub fn rotary_pocket(
         above = r;
     }
     b.rapid_r(safe_r);
+    keep_out(&mut b.moves, first, dc);
     Ok(report)
+}
+
+/// The cuts from `first` on kept out of the part: on a grid of cells a pass may have a point a cell
+/// into a wall (0.5 mm into a fin, at one point of 75,000), or a straight move cross a corner;
+/// there it goes over it, in short moves.
+fn keep_out(moves: &mut Vec<Move>, first: usize, dc: &DropCutter) {
+    let mut out: Vec<Move> = Vec::with_capacity(moves.len() - first);
+    let (mut x, mut r, mut a) = (None::<f64>, None::<f64>, None::<f64>);
+    for m in moves.drain(first..) {
+        match m {
+            Move::Cut {
+                x: nx,
+                r: nr,
+                a: na,
+                feed,
+                plunge_cap,
+            } => {
+                if let (Some(px), Some(pr), Some(pa)) = (x, r, a) {
+                    let arc = (na - pa).to_radians().abs() * 0.5 * (pr + nr);
+                    let n = ((nx - px).hypot(arc) / 0.2).ceil().clamp(1.0, 400.0) as usize;
+                    let at = |t: f64| (px + (nx - px) * t, pr + (nr - pr) * t, pa + (na - pa) * t);
+                    let need: Vec<f64> = (1..=n)
+                        .map(|k| {
+                            let (qx, _, qa) = at(k as f64 / n as f64);
+                            dc.radius_at(qx, qa, 0.0)
+                        })
+                        .collect();
+                    let into = (1..=n).any(|k| need[k - 1] > at(k as f64 / n as f64).1 + 2e-3);
+                    if into {
+                        for k in 1..=n {
+                            let (qx, qr, qa) = at(k as f64 / n as f64);
+                            out.push(Move::Cut {
+                                x: qx,
+                                r: qr.max(need[k - 1]),
+                                a: qa,
+                                feed,
+                                plunge_cap,
+                            });
+                        }
+                        (x, a) = (Some(nx), Some(na));
+                        r = Some(nr.max(need[n - 1]));
+                        continue;
+                    }
+                }
+                (x, r, a) = (Some(nx), Some(nr), Some(na));
+                out.push(m);
+            }
+            Move::Plunge { r: nr, feed } => {
+                // (down no further than the part under it)
+                let low = match (x, a) {
+                    (Some(x), Some(a)) => nr.max(dc.radius_at(x, a, 0.0)),
+                    _ => nr,
+                };
+                r = Some(low);
+                out.push(Move::Plunge { r: low, feed });
+            }
+            Move::Rapid {
+                x: nx,
+                r: nr,
+                a: na,
+            } => {
+                (x, r, a) = (nx.or(x), nr.or(r), na.or(a));
+                out.push(m);
+            }
+            _ => out.push(m),
+        }
+    }
+    moves.extend(out);
 }
 
 /// A level's clearing as rotary moves at radius `r` (the points' arc `s` to A by `a_of`).

@@ -860,6 +860,23 @@ pub fn post_lines(
     for line in &opts.footer {
         out.push(fill(line, tool, 0, &safe));
     }
+    // (Mar) A wound past a turn: at the safe height the short way to a whole turn, which is its zero
+    // again, so the next file's first A is at most a turn away. Only as G92 A0 and only at a whole
+    // turn (what has run on the Z1): the part's angle is the same whatever the controller does with
+    // it. (A G92 to another value, nothing moved, waits for a test on the machine.)
+    // (LinuxCNC keeps a G92 from one program to the next and over a restart: left alone)
+    if machine.reset_rotary.is_some()
+        && machine.feed_mode != FeedMode::InverseTime
+        && s.x.is_some()
+        && !(0.0..360.0).contains(&s.a)
+    {
+        let up = format!("G0 Z{safe}");
+        if out.last() != Some(&up) {
+            out.push(up);
+        }
+        out.push(format!("G0 {}", word(3, (s.a / 360.0).round() * 360.0)));
+        out.push("G92 A0 (A at a whole turn: the next program does not wind it back)".into());
+    }
     for line in &machine.postamble {
         out.push(fill(line, tool, 0, &safe));
     }

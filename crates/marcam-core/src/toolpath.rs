@@ -156,6 +156,40 @@ pub struct Toolpath {
     pub post: Option<crate::job::PostOptions>,
 }
 
+/// (Mar's rotary finishing: 42 turns of A there and back before its first cut, 17 minutes of it on
+/// the machine) The turns a rapid would wind A, left out: a rapid of more than a turn and a half goes the
+/// short way to the same angle, and the moves after it count from there. A program starts with A
+/// from 0 to a turn. The part stands the same at every move.
+pub fn short_turns(moves: &mut [Move]) {
+    let turns = |from: f64, to: f64| ((from - to) / 360.0).round() * 360.0;
+    let (mut at, mut off, mut begun) = (0.0f64, 0.0f64, false);
+    for m in moves {
+        match m {
+            Move::Rapid { a: Some(a), .. } => {
+                let to = *a + off;
+                // (less as it is: an index the angle asked for)
+                if !begun {
+                    off = a.rem_euclid(360.0) - *a;
+                } else if (to - at).abs() > 540.0 {
+                    off += turns(at, to);
+                }
+                *a += off;
+                at = *a;
+                begun = true;
+            }
+            Move::Cut { a, .. } => {
+                if !begun {
+                    off = a.rem_euclid(360.0) - *a;
+                }
+                *a += off;
+                at = *a;
+                begun = true;
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Whether a descent of `drop` mm over `across` mm of travel (along the surface, not down) is
 /// no steeper than the ramp, `ramp_tan` = tan(ramp angle); never for a pure plunge.
 pub fn gentle_descent(drop: f64, across: f64, ramp_tan: f64) -> bool {

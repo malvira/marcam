@@ -671,7 +671,17 @@ pub mod api {
                             }
                             _ => w,
                         })
-                        .chain(jaws.iter().filter(|(p, _)| p == &tp.name).map(|(_, w)| w.clone())).collect::<Vec<_>>(),
+                        .chain(jaws.iter().filter(|(p, _)| p == &tp.name).map(|(_, w)| w.clone()))
+                        // (cuts into the part, by operation: in red)
+                        .chain(gouges.iter().filter(|g| g.program == tp.name).flat_map(|g| {
+                            g.ops.iter().zip(g.said()).map(|(o, w)| {
+                                match op_ids.as_ref().and_then(|ids| ids.get(o.0 as usize)) {
+                                    Some(id) => w.replacen(&format!("op {} ", o.0 + 1), &format!("{id} "), 1),
+                                    None => w,
+                                }
+                            }).collect::<Vec<_>>()
+                        }))
+                        .collect::<Vec<_>>(),
                     "gcode": gcode,
                     "move_lines": f32s(&move_lines.iter().map(|&l| l as f32).collect::<Vec<f32>>()),
                     "issues": issues,
@@ -2995,8 +3005,8 @@ mod tests {
         assert!(v.get("error").is_none(), "{v}");
         let progs = v["programs"].as_array().unwrap();
         assert_eq!(progs.len(), 2);
-        assert_eq!(progs[0]["lines"], 21787);
-        assert_eq!(progs[1]["lines"], 15146);
+        assert_eq!(progs[0]["lines"], 21789);
+        assert_eq!(progs[1]["lines"], 15148);
         for p in progs {
             assert_eq!(p["issues"].as_array().unwrap().len(), 0);
             let pts = p["toolpath"]["points"].as_array().unwrap();

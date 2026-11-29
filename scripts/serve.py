@@ -10,7 +10,18 @@ import http.server
 import sys
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # (Python's backlog of 5: a burst of connections, a page and its workers starting, had some
+    # reset, and a script or the engine's file lost)
+    request_queue_size = 256
+    daemon_threads = True
+
+
 class NoCache(http.server.SimpleHTTPRequestHandler):
+    # (connections kept and used again, as a browser expects)
+    protocol_version = "HTTP/1.1"
+    timeout = 60
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -32,7 +43,7 @@ def main():
     port = int(argv[0]) if argv else 8000
     root = argv[1] if len(argv) > 1 else "."
     handler = functools.partial(NoCache, directory=root)
-    with http.server.ThreadingHTTPServer((bind, port), handler) as httpd:
+    with Server((bind, port), handler) as httpd:
         httpd.serve_forever()
 
 

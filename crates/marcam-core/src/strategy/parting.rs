@@ -3,7 +3,7 @@
 //! slower than the last as the core shrinks, so the cut ends gently at the axis.
 
 use crate::det::Det;
-use crate::job::Parting;
+use crate::job::{Parting, PartingSide};
 use crate::numeric::rad;
 use crate::toolpath::Builder;
 
@@ -17,13 +17,43 @@ pub enum PartingTool {
     Vbit { half_angle: f64 },
 }
 
-/// The parting passes; returns the lowest tip radius.
+/// A new parting's neck (mm radius): never right through (Mar), the part sawn off there by hand.
+pub const NECK: f64 = 0.5;
+
+/// The thinnest neck: less (or none) would be through.
+pub const NECK_MIN: f64 = 0.2;
+
+/// The X the groove takes, from its back to its front.
+pub fn groove(tool: PartingTool, stock_r: f64, op: &Parting) -> [f64; 2] {
+    let top = op.top.unwrap_or(stock_r).min(stock_r);
+    let end = if op.stop_radius > 0.0 {
+        op.stop_radius
+    } else {
+        op.sliver
+    }
+    .max(NECK_MIN);
+    let half = match tool {
+        PartingTool::Flat { radius } => radius,
+        PartingTool::Vbit { half_angle } => ((top - end) * rad(half_angle).dtan()).max(0.0),
+    };
+    let width = op.width.max(2.0 * half);
+    match op.side {
+        PartingSide::Left => [op.x - width, op.x],
+        PartingSide::Right => [op.x, op.x + width],
+        PartingSide::Centered => [op.x - width / 2.0, op.x + width / 2.0],
+    }
+}
+
+/// The parting passes; returns the lowest tip radius. `left`: the radius of what is left over the
+/// groove, where it starts (Mar: it cut air from the bar's radius down to what the operations
+/// before had left; and with a top typed lower, rapided into what was there).
 pub fn parting(
     b: &mut Builder,
     tool: PartingTool,
     stock_r: f64,
     safe_r: f64,
     op: &Parting,
+    left: Option<f64>,
 ) -> Result<f64, String> {
     if !(op.depth_per_rev > 0.0 && op.segment_deg > 0.0) {
         return Err("depth_per_rev and segment_deg must be > 0".into());
@@ -38,11 +68,12 @@ pub fn parting(
         return Err("width, stop_radius, sliver and chamfer must not be negative".into());
     }
     let top = op.top.unwrap_or(stock_r).min(stock_r);
-    let end = if op.stop_radius > 0.0 {
+    let asked = if op.stop_radius > 0.0 {
         op.stop_radius
     } else {
         op.sliver
     };
+    let end = asked.max(NECK_MIN);
     if top.partial_cmp(&end) != Some(std::cmp::Ordering::Greater) {
         return Err(format!(
             "it would stop at a radius of {end} mm, not below the material's {top:.3} mm"
@@ -55,9 +86,16 @@ pub fn parting(
     };
     // pass centres from the remainder's side to the part's (the part-side wall cut last)
     let width = op.width.max(2.0 * half);
-    let (first, last) = (op.x - width + half, op.x - half);
+    // (the part's edge, and which way from it the waste is: the part on the +X side, unless the
+    // tool is on the line's right)
+    let (edge, s) = match op.side {
+        PartingSide::Left => (op.x, 1.0),
+        PartingSide::Right => (op.x, -1.0),
+        PartingSide::Centered => (op.x + width / 2.0, 1.0),
+    };
+    let (first, last) = (edge - s * (width - half), edge - s * half);
     // (a groove one tool wide: one pass; impeller-6's 4e-16 mm of rounding gave it two)
-    let n = (((last - first) / (op.step_x * 2.0 * half).max(1e-3)) - 1e-6)
+    let n = (((last - first).abs() / (op.step_x * 2.0 * half).max(1e-3)) - 1e-6)
         .ceil()
         .max(0.0) as usize;
     let centres: Vec<f64> = (0..=n)
@@ -88,10 +126,10 @@ pub fn parting(
                 // the tip at the edge, as deep as the flank needs to reach `chamfer` along X
                 let r = top - op.chamfer / rad(half_angle).dtan();
                 b.rapid_r(safe_r);
-                b.rapid_x(op.x);
+                b.rapid_x(edge);
                 b.rapid_r(top + 0.5);
                 b.plunge(r.max(end), op.plunge_feed);
-                turn(b, op.x, r.max(end), op.feed);
+                turn(b, edge, r.max(end), op.feed);
             }
             PartingTool::Flat { radius } => {
                 // in steps: the tool's part-side edge at x + s, down to top - chamfer + s
@@ -100,8 +138,8 @@ pub fn parting(
                     if crate::budget::over() {
                         break;
                     }
-                    let s = op.chamfer * k as f64 / steps as f64;
-                    let (x, r) = (op.x + s - radius, top - op.chamfer + s);
+                    let c = op.chamfer * k as f64 / steps as f64;
+                    let (x, r) = (edge + s * (c - radius), top - op.chamfer + c);
                     b.rapid_r(safe_r);
                     b.rapid_x(x);
                     b.rapid_r(top + 0.5);
@@ -113,15 +151,18 @@ pub fn parting(
         b.rapid_r(safe_r);
     }
 
+    if asked < NECK_MIN {
+        b.warnings.push(format!(
+            "parting: it stops at a radius of {NECK_MIN} mm, not {asked}: a neck is left to saw through"
+        ));
+    }
     b.comment(format!(
         "--- parting at X{:.3}: {} ---",
         op.x,
-        if op.stop_radius > 0.0 {
-            format!("down to a radius of {:.3}", op.stop_radius)
-        } else if op.sliver > 0.0 {
-            format!("cut off, leaving a {:.3} mm core", op.sliver)
+        if op.stop_radius <= 0.0 && op.sliver > 0.0 {
+            format!("cut off, leaving a {end:.3} mm core")
         } else {
-            "cut off".to_string()
+            format!("down to a radius of {end:.3}")
         }
     ));
     for &x in &centres {
@@ -130,7 +171,8 @@ pub fn parting(
         }
         b.rapid_r(safe_r);
         b.rapid_x(x);
-        let mut r = top + 0.5;
+        // (what is left, whatever top was typed: a rapid never below it)
+        let mut r = left.map_or(top, |l| l.clamp(end, stock_r.max(end))) + 0.5;
         b.rapid_r(r);
         // the helical infeed: each step a segment of A and its share of the depth per turn
         while r > end + 1e-9 {
@@ -180,12 +222,12 @@ mod tests {
         let mut b = Builder::new();
         b.x = Some(0.0);
         b.r = Some(20.0);
-        parting(&mut b, tool, 10.0, 15.0, o).unwrap();
+        parting(&mut b, tool, 10.0, 15.0, o, None).unwrap();
         b
     }
 
     #[test]
-    fn a_flat_tool_feeds_in_helically_to_the_axis_slowing_down() {
+    fn a_flat_tool_feeds_in_helically_to_a_neck_slowing_down() {
         let b = run(PartingTool::Flat { radius: 1.5 }, &op());
         let c = cuts(&b);
         // the tool's part-side edge on x: its centre a radius behind
@@ -194,11 +236,12 @@ mod tests {
             "{:?}",
             &c[..3]
         );
-        // the radius falls with A to 0 (a cut-off), never rising
+        // the radius falls with A to the neck (never right through), never rising
         assert!(c
             .windows(2)
             .all(|w| w[1].1 <= w[0].1 + 1e-12 && w[1].2 > w[0].2));
-        assert!(c.last().unwrap().1.abs() < 1e-12);
+        assert!((c.last().unwrap().1 - NECK_MIN).abs() < 1e-12);
+        assert!(b.warnings.iter().any(|w| w.contains("a neck is left")));
         // the first turn 0.5 mm deep at full feed, the last 0.4 of that
         let per_seg = |i: usize| c[i].1 - c[i + 1].1;
         assert!(
@@ -208,12 +251,12 @@ mod tests {
         );
         let l = c.len();
         assert!(
-            (per_seg(l - 3) - 0.4 * 0.5 * 6.0 / 360.0).abs() < 1e-4,
+            per_seg(l - 63) > 0.0 && per_seg(l - 63) < 0.5 * 0.5 * 6.0 / 360.0,
             "{}",
-            per_seg(l - 3)
+            per_seg(l - 63)
         );
         assert!(
-            (c[0].3 - 300.0).abs() < 1.0 && (c[l - 1].3 - 120.0).abs() < 2.0,
+            (c[0].3 - 300.0).abs() < 1.0 && (c[l - 1].3 - 120.0).abs() < 12.0,
             "{} {}",
             c[0].3,
             c[l - 1].3
@@ -229,11 +272,14 @@ mod tests {
         assert!(c.iter().all(|m| m.1 >= 4.0 - 1e-9));
         let at_bottom = c.iter().filter(|m| (m.1 - 4.0).abs() < 1e-9).count();
         assert!(at_bottom >= 60, "{at_bottom}");
-        // a sliver: down to it
+        // a sliver: down to it, one too thin to the thinnest neck
         let mut o = op();
         o.sliver = 0.3;
         let c = cuts(&run(PartingTool::Flat { radius: 1.5 }, &o));
         assert!((c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min) - 0.3).abs() < 1e-9);
+        o.sliver = 0.1;
+        let c = cuts(&run(PartingTool::Flat { radius: 1.5 }, &o));
+        assert!((c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min) - NECK_MIN).abs() < 1e-9);
         // wider than the tool: passes stepped along X, the part side last
         let mut o = op();
         o.width = 6.0;
@@ -260,7 +306,7 @@ mod tests {
         let c = cuts(&run(PartingTool::Vbit { half_angle: 30.0 }, &op()));
         let tip = c[0].0;
         assert!(
-            (tip - (-20.0 - 10.0 * 30f64.to_radians().dtan())).abs() < 1e-9,
+            (tip - (-20.0 - (10.0 - NECK_MIN) * 30f64.to_radians().dtan())).abs() < 1e-9,
             "{tip}"
         );
     }
@@ -270,10 +316,26 @@ mod tests {
         let mut o = op();
         o.stop_radius = 12.0;
         let mut b = Builder::new();
-        assert!(parting(&mut b, PartingTool::Flat { radius: 1.0 }, 10.0, 15.0, &o).is_err());
+        assert!(parting(
+            &mut b,
+            PartingTool::Flat { radius: 1.0 },
+            10.0,
+            15.0,
+            &o,
+            None
+        )
+        .is_err());
         let mut o = op();
         o.taper = 0.0;
-        assert!(parting(&mut b, PartingTool::Flat { radius: 1.0 }, 10.0, 15.0, &o).is_err());
+        assert!(parting(
+            &mut b,
+            PartingTool::Flat { radius: 1.0 },
+            10.0,
+            15.0,
+            &o,
+            None
+        )
+        .is_err());
     }
 
     /// A groove one tool wide is one pass, whatever the rounding of its X (Mar's impeller-6,

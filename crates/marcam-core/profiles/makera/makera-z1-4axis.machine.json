@@ -26,7 +26,7 @@
       { "letter": "Z", "direction": [0, 0, 1], "min": 0, "max": 100, "max_feed": 4000, "max_rapid": 4000 }
     ],
     "rotary": [
-      { "letter": "A", "axis": [1, 0, 0], "carries": "workpiece", "handedness": "right", "continuous": true, "max_feed": 21600 }
+      { "letter": "A", "axis": [1, 0, 0], "carries": "workpiece", "handedness": "right", "continuous": true, "max_feed": 21600, "max_rapid": 1800 }
     ],
     "spindle_axis": [0, 0, 1]
   },

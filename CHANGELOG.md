@@ -14,6 +14,38 @@ in the view's corner says what the colours mean; click its ends to type other ex
 ↺ puts back 0 to 0.5 mm. Orbiting the largest views is slower than before while the rays
 there are made faster.
 
+### A parting dragged into place; cuts into the part said by operation (2026-11-28)
+
+A parting selected has handles in the 3D view: a red one slides its line along the bar (held at the
+part's ends, marked green), a blue one sets how deep it goes (never right through); the
+groove is drawn at its width, on the side it goes. New **Tool's side**: left of the line (as
+before), right, or centered. Its X, side and depth are in its form, not under Advanced.
+A parting starts from what the operations before left over its groove (in 3D), not from the bar, and
+never rapids below it, whatever `top` is typed. A rotary pocket's cuts are kept out of the part (at one
+point of 75,000 it was 0.5 mm into a fin).
+
+A parting never goes right through: a new one stops at a neck of 0.5 mm radius (or as deep as the
+flutes reach), to saw by hand; a depth under 0.2 mm typed is kept at 0.2, with a note, and one in
+a project is planned at 0.2, with a warning. Other necks are as they were.
+
+The gouge check is by operation, not by tool, and has partings and rotary pockets in it: each
+operation that cuts more than 0.1 mm into the part is named in red with how deep and where
+("op3 parting cuts 3.40 mm into the part, at X -11.59 A 120.0"), and its program's tab is no longer
+OK. A parting left inside the part was not seen before.
+
+The development server (`scripts/serve.py`) takes a burst of connections (it dropped some, and a
+page could sit at "Loading engine...") and keeps them open.
+
+### A goes the short way between operations and in exports (2026-11-28)
+
+A rapid that would wind A by more than a turn and a half goes the short way to the same angle, the
+moves after it counted from there. An exported file started by winding A to where the operation
+before it in the program had ended (42 turns, and 42 back: 17 of the 24 minutes a Z1 showed for a
+7 minute finishing). Each file starts with A from 0 to a turn, and on the Makera machines one that ends
+past a turn ends, at the safe height, with A the short way to a whole turn and `G92 A0`, so the next
+file does not wind it back. The Z1's A rapids are timed at 1800 deg/min (5 rpm), what its controller
+shows.
+
 ### An X range off the part is said so (2026-11-28)
 
 An operation on the 4th axis whose X range is not over the part (or not over the bar) is refused
