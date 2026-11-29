@@ -134,7 +134,13 @@ fn every_3_axis_type_defaults_and_plans_on_a_rotary_setup() {
         one.programs[0].operations.push(op);
         let tps = plan(&one).unwrap_or_else(|e| panic!("{}: {e}", t.kind));
         let text = post(&tps[0], &z1.post);
-        assert!(text.contains("G0 A45.000"), "{}", t.kind);
+        // (45 degrees, and whole turns the operations before wound: not wound back)
+        let at_45 = text.lines().any(|l| {
+            l.strip_prefix("G0 A")
+                .and_then(|a| a.trim().parse::<f64>().ok())
+                .is_some_and(|a| (a.rem_euclid(360.0) - 45.0).abs() < 1e-6)
+        });
+        assert!(at_45, "{}", t.kind);
         let issues = verify_gcode(&text, &limits_for(&tps[0], &z1.post));
         assert!(
             issues.is_empty(),
