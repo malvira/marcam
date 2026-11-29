@@ -77,6 +77,10 @@ pub enum Error {
         tool: u32,
         depth: f64,
         flute_length: f64,
+        /// The operation, as its place in the job and its type ("op 2 rotary_parallel").
+        op: String,
+        /// Where its path is deepest: X (mm) and A (degrees), when it has been planned.
+        at: Option<(f64, f64)>,
     },
     /// Anything else wrong with the job.
     Invalid(String),
@@ -106,10 +110,18 @@ impl fmt::Display for Error {
                 tool,
                 depth,
                 flute_length,
-            } => write!(
-                f,
-                "T{tool}: radial depth {depth:.3} mm exceeds usable flute length ({flute_length} mm - 1 mm)"
-            ),
+                op,
+                at,
+            } => {
+                write!(
+                    f,
+                    "{op}: T{tool}: radial depth {depth:.3} mm exceeds usable flute length ({flute_length} mm - 1 mm)"
+                )?;
+                if let Some((x, a)) = at {
+                    write!(f, ", deepest at X {x:.2} A {:.1}", a.rem_euclid(360.0))?;
+                }
+                Ok(())
+            }
             Error::Invalid(s) => write!(f, "{s}"),
         }
     }
@@ -1210,18 +1222,125 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
     })
 }
 
-fn check_flute(tool: &job::Tool, stock_r: f64, r_min: f64) -> Result<(), Error> {
+/// The tool's flutes against the deepest its path reaches (`r_min`); `moves`: the operation's,
+/// for where that is.
+fn check_flute(
+    tool: &job::Tool,
+    stock_r: f64,
+    r_min: f64,
+    op: &str,
+    moves: &[Move],
+) -> Result<(), Error> {
     if let Some(flute) = tool.flute_length {
         let depth = stock_r - r_min;
         if depth >= flute - 1.0 {
+            let (mut x0, mut a0, mut at) = (None, 0.0, None::<(f64, f64, f64)>);
+            for m in moves {
+                let r = match m {
+                    Move::Rapid { x, a, .. } => {
+                        x0 = x.or(x0);
+                        a0 = a.unwrap_or(a0);
+                        continue;
+                    }
+                    Move::Cut { x, r, a, .. } => {
+                        (x0, a0) = (Some(*x), *a);
+                        *r
+                    }
+                    Move::Plunge { r, .. } => *r,
+                    _ => continue,
+                };
+                if let Some(x) = x0.filter(|_| at.is_none_or(|b| r < b.0)) {
+                    at = Some((r, x, a0));
+                }
+            }
             return Err(Error::FluteTooShort {
                 tool: tool.number,
                 depth,
                 flute_length: flute,
+                op: op.to_string(),
+                at: at.map(|(_, x, a)| (x, a)),
             });
         }
     }
     Ok(())
+}
+
+/// A 4th-axis operation's X range over the part and the bar: refused when it is over neither
+/// (nothing under the tool: it would go down to the axis), and what is past the part's end
+/// with bar beyond it left out (the tool down the end face into the bar), when no `min_radius`
+/// stops it there. `part`: the part's X extent; `bar`: the bar's length; `reach`: the tool's
+/// radius. Returns the operation to plan and what to warn of.
+fn x_on_part(
+    op: &Operation,
+    name: &str,
+    part: Option<[f64; 2]>,
+    bar: f64,
+    reach: f64,
+) -> Result<(Operation, Option<String>), Error> {
+    // (its range, whether it follows the part, and what stops it: a least radius)
+    let mut out = op.clone();
+    let (range, follows, stop) = match &mut out {
+        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
+            (&mut o.x_range, true, Some(o.min_radius))
+        }
+        Operation::RotaryFlowline(o) => (&mut o.x_range, true, Some(o.min_radius)),
+        Operation::RotaryWall(o) => (&mut o.x_range, true, Some(o.min_radius)),
+        Operation::RotaryRough(o) => (&mut o.x_range, true, None),
+        Operation::RotaryPocket(o) => (&mut o.x_range, false, None),
+        Operation::Rough3d(o) => (&mut o.x_range, false, None),
+        _ => return Ok((out, None)),
+    };
+    let (lo, hi) = (range[0].min(range[1]), range[0].max(range[1]));
+    let n = |v: f64| format!("{}", (v * 100.0).round() / 100.0 + 0.0);
+    if hi < -bar - reach || lo > reach {
+        // (what is off the part too said with where the part is)
+        let at = match part {
+            Some([a, b]) => format!("the part, at {} to {}", n(a), n(b)),
+            None => format!("the bar, at {} to 0", n(-bar)),
+        };
+        return Err(Error::Invalid(format!(
+            "{name}: its X range {} to {} is off {at}",
+            n(lo),
+            n(hi)
+        )));
+    }
+    let Some([a, b]) = part.filter(|_| follows) else {
+        return Ok((out, None));
+    };
+    if hi < a - reach || lo > b + reach {
+        return Err(Error::Invalid(format!(
+            "{name}: its X range {} to {} is off the part, at {} to {}",
+            n(lo),
+            n(hi),
+            n(a),
+            n(b)
+        )));
+    }
+    if stop.is_none_or(|r| r > 0.0) {
+        return Ok((out, None));
+    }
+    // (a little past it finishes the end's edge, the ball still on it; further on it has nothing
+    // under it)
+    let (eps, past) = (1e-3, reach / 2.0);
+    let from = if a > -bar + eps {
+        (a - past).max(lo)
+    } else {
+        lo
+    };
+    let to = if b < -eps { (b + past).min(hi) } else { hi };
+    if (from <= lo + eps && to >= hi - eps) || from > to {
+        return Ok((out, None));
+    }
+    let end = |v: f64| v.clamp(from, to);
+    *range = [end(range[0]), end(range[1])];
+    let why = format!(
+        "{name}: its X range {} to {} cut to {} to {}: past the part's end there is bar, and nothing but a minimum radius to keep the tool from the axis",
+        n(lo),
+        n(hi),
+        n(from),
+        n(to)
+    );
+    Ok((out, Some(why)))
 }
 
 pub fn cutter_for(number: u32, shape: ToolShape) -> Result<Cutter, Error> {
@@ -1550,6 +1669,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         b.ramp_tan = op
             .ramp_angle()
             .map_or(0.0, |deg| deg.clamp(0.0, 89.0).to_radians().dtan());
+        let op_label = format!("op {op_at} {}", op_name(op));
         let number = op.tool();
         let tool = job.tool(number).ok_or_else(|| Error::UnknownTool {
             program: prog.name.clone(),
@@ -1570,7 +1690,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         prog.name
                     ))
                 })?;
-                check_flute(tool, job.stock.radius, geom.min_radius())?;
+                check_flute(tool, job.stock.radius, geom.min_radius(), &op_label, &[])?;
                 None
             }
             (Operation::RotaryTurning(_), _) => return Err(wrong("flat")),
@@ -1622,6 +1742,30 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 | Operation::Contour(_),
                 _,
             ) => return Err(wrong("flat")),
+        };
+        // (Mar's impeller) an X range off the part, or off the bar, said so
+        let on_part;
+        let mut x_warning = None;
+        let op = if job.stock_box.is_none() {
+            let follows = matches!(
+                op,
+                Operation::RotaryFinish(_)
+                    | Operation::RotaryParallel(_)
+                    | Operation::RotaryFlowline(_)
+                    | Operation::RotaryWall(_)
+                    | Operation::RotaryRough(_)
+                    | Operation::RotaryPocket(_)
+                    | Operation::Rough3d(_)
+            );
+            let part = follows
+                .then(|| ctx.surface(&prog.name).ok().and_then(Mesh::bounds))
+                .flatten()
+                .map(|(lo, hi)| [lo[0], hi[0]]);
+            let reach = left3d::solid(job, number).map_or(0.0, |t| t.radius);
+            (on_part, x_warning) = x_on_part(op, &op_label, part, job.stock.length, reach)?;
+            &on_part
+        } else {
+            op
         };
         // (Mar) in-process stock: a 2D operation after cuts in the setup (or on a stock carried
         // in) starts at the material they left in its way
@@ -1691,6 +1835,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         let cache_from = b.moves.len();
         let warn_from = b.warnings.len();
+        b.warnings.extend(x_warning);
         b.operation(*next_op, op_name(op));
         // boring on a vise (not indexed): the post writes its circles as arcs
         if let Operation::Bore(o) = op {
@@ -1854,7 +1999,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 o.x -= o.leave_axial;
                 let r_min = strategy::parting(&mut b, t, job.stock.radius, safe_r, &o)
                     .map_err(|e| Error::Invalid(format!("program {}: parting: {e}", prog.name)))?;
-                check_flute(tool, job.stock.radius, r_min)?;
+                check_flute(
+                    tool,
+                    job.stock.radius,
+                    r_min,
+                    &op_label,
+                    &b.moves[cache_from..],
+                )?;
             }
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
@@ -1868,7 +2019,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     strategy::rotary_wall(&mut b, &dc, safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                check_flute(tool, job.stock.radius, r_min)?;
+                check_flute(
+                    tool,
+                    job.stock.radius,
+                    r_min,
+                    &op_label,
+                    &b.moves[cache_from..],
+                )?;
             }
             (Operation::RotaryDeburr(o), _) => {
                 // the shank and the holder over the tip, dropped on the part as flat cylinders,
@@ -1960,7 +2117,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     ));
                 }
                 if rep.levels > 0 {
-                    check_flute(tool, job.stock.radius, rep.floor)?;
+                    check_flute(
+                        tool,
+                        job.stock.radius,
+                        rep.floor,
+                        &op_label,
+                        &b.moves[cache_from..],
+                    )?;
                 }
             }
             (Operation::RotaryFlowline(o), _) => {
@@ -1969,7 +2132,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let dc = DropCutter::new(mesh, c);
                 let r_min = strategy::rotary_flowline(&mut b, &dc, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                check_flute(tool, job.stock.radius, r_min)?;
+                check_flute(
+                    tool,
+                    job.stock.radius,
+                    r_min,
+                    &op_label,
+                    &b.moves[cache_from..],
+                )?;
             }
             (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
@@ -2019,7 +2188,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y: 0.0, ball_r });
                 }
-                check_flute(tool, job.stock.radius, r_min)?;
+                check_flute(
+                    tool,
+                    job.stock.radius,
+                    r_min,
+                    &op_label,
+                    &b.moves[cache_from..],
+                )?;
             }
             (Operation::RotaryRough(o), _) => {
                 // (Mar's impeller: the hub under the blades, which no index of the roughing
@@ -2218,7 +2393,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     }),
                 )
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                check_flute(tool, job.stock.radius, r_min)?;
+                check_flute(
+                    tool,
+                    job.stock.radius,
+                    r_min,
+                    &op_label,
+                    &b.moves[cache_from..],
+                )?;
             }
             (Operation::Engrave(_) | Operation::Vcarve(_), shape) => {
                 use strategy::engrave as eg;

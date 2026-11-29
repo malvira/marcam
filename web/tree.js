@@ -434,8 +434,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         }
         const r = (v) => Math.round(v * 1000) / 1000;
         const d = [hi[0] - b[1][0], mid[1] - (b[0][1] + b[1][1]) / 2, mid[2] - (b[0][2] + b[1][2]) / 2];
+        // (its front where it was: the operations' X ranges where they are)
         m.translate = (m.translate || [0, 0, 0]).map((v, i) => r(v + d[i]));
-        rangesFollow(s, r(d[0]));
       }
       return commit({ label: `Setup "${s.name || s.id}": the part ${label}.` });
     }

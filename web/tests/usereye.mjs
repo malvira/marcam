@@ -3186,6 +3186,114 @@ try {
       JSON.stringify({ seen, end, px }));
     await clean("a dense model typed in");
   }
+  // ---------------------------------------------------------------- moved, the stock changed
+  // (Mar: "something about moving the part and changing the stock got it all confused": the
+  // ranges 70 mm off the part, "T2: radial depth 11.025 mm exceeds usable flute length", the
+  // parting left where the part's back had been) a finned hub on the 4th axis, an indexed
+  // roughing and a parting; the part's X, the bar's diameter and length typed and Fit to part
+  // pressed, in different orders: after each the roughing's range and the parting are where they
+  // were on the part; planned at the end, nothing in red. The range typed off the part: said so,
+  // where each is, nothing of flutes
+  {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await waitFor(() => read("/finned_hub/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the hub", 60000).catch(() => {});
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    const fitIt = async () => {
+      await click("#tree .tree-setup.active [data-act=stock]");
+      await settled();
+      await click("#stFit", "Fit to part");
+      await settled();
+    };
+    await fitIt();
+    const add = async (type) => {
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = '${type}'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 6000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
+      await waitFor(() => read("!!document.querySelector('#opForm [name=feed]')"), "its form", 60000);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await add("rough3d:indexed");
+    await add("parting");
+    // (down to the hub: right through is more than the cutter's flutes)
+    await typeInto("#opForm [name=stop_radius]", "6");
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    // where the roughing's range and the parting are, along the bar from the part
+    const onPart = () => read("(() => { const j = JSON.parse(document.getElementById('job').value); const st = j.setups.find((q) => q.operations?.some((o) => o.type === 'parting')); const m = j.models.find((q) => st.part.includes(q.id)); const t = (m.translate || [0])[0]; const g = st.operations.find((o) => o.type === 'parting'), r = st.operations.find((o) => o.x_range); return { t, at: [...r.x_range, g.x].map((v) => Math.round((v - t) * 100) / 100), stock: st.stock, x: r.x_range }; })()");
+    const p0 = await onPart();
+    const typeX = async (v) => {
+      await click("#tree .tree-setup.active [data-act=part]");
+      await settled();
+      await openMore("partPane");
+      await typeInto("#ptTX", String(Math.round(v * 1000) / 1000));
+      await settled();
+    };
+    const typeStock = async (id, v) => {
+      await click("#tree .tree-setup.active [data-act=stock]");
+      await settled();
+      await typeInto(id, String(v));
+      await settled();
+    };
+    const len = p0.stock.length, dia = 2 * p0.stock.radius;
+    const trail = [];
+    let follow = true, moved = 0;
+    for (const [what, f] of [
+      ["X off the bar", () => typeX(p0.t + 71.6)],
+      ["Fit to part", fitIt],
+      ["its diameter", () => typeStock("#stDia", dia + 1)],
+      ["its length", () => typeStock("#stLen", len + 8)],
+      ["X 2 mm in", () => typeX(p0.t - 2)],
+      ["its length again", () => typeStock("#stLen", len + 5)],
+      ["X 4 mm in", () => typeX(p0.t - 4)],
+      ["Fit to part again", fitIt],
+      ["X 2 mm in again", () => typeX(p0.t - 2)],
+    ]) {
+      await f();
+      const q = await onPart();
+      if (trail.length && Math.abs(q.t - trail[trail.length - 1].t) > 0.5) moved++;
+      trail.push({ what, t: q.t, at: q.at });
+      if (q.at.join() !== p0.at.join()) follow = false;
+    }
+    check("the part moved along X, the bar's sizes typed, Fit to part, in different orders: the roughing's range and the parting stay where they were on the part", follow && moved >= 4, JSON.stringify({ p0: p0.at, trail }));
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned in place", 300000 * SLACK).catch(() => {});
+    await settled();
+    const onIt = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return { error: e && vis(e) ? e.textContent.trim() : '', tab: [...document.querySelectorAll('#tabs button')].find((b) => vis(b))?.textContent || '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title) }; })()`);
+    check("and they are planned there, nothing in red", !onIt.error && !onIt.red.length && /OK|issue/.test(onIt.tab), JSON.stringify(onIt));
+    await click("#tree .tree-op");
+    await settled();
+    if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
+      await click("#opAdvanced > summary");
+      await sleep(300);
+    }
+    const keep = await read("document.querySelector('#opForm [name=x_range]').value");
+    await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
+    await typeInto("#opForm [name=x_range]", "59.6 69.6");
+    const offPart = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; for (const e of document.querySelectorAll('body *')) if (!e.children.length && vis(e) && /is off the part, at/.test(e.textContent)) return e.textContent.trim(); return null; })()`), "said to be off the part", 60000).catch(() => null);
+    check("its X range typed off the part: \"its X range 59.6 to 69.6 is off the part, at ... to ...\" on the screen, nothing of flutes", !!offPart && /X range 59\.6 to 69\.6 is off the part, at -?[0-9.]+ to -?[0-9.]+/.test(offPart) && !/flute/.test(offPart), offPart || "nothing said");
+    await typeInto("#opForm [name=x_range]", keep);
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned again", 300000 * SLACK).catch(() => {});
+    await settled();
+    await clean("moved, the stock changed");
+  }
   // ---------------------------------------------------------------- an odd count centred
   // (Mar's 5-blade impeller from OpenSCAD: made along Z, put on across the bar, turned by hand;
   // Center on axis by its box's middle, the hub 0.58 mm off the axis; its part handles drawn

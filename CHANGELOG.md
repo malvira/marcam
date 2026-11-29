@@ -13,6 +13,19 @@ while moving too (never the operations' colours over it). With Material left on,
 in the view's corner says what the colours mean; click its ends to type other extents (mm),
 ↺ puts back 0 to 0.5 mm. Orbiting the largest views is slower than before while the rays
 there are made faster.
+### An X range off the part is said so (2026-11-28)
+
+An operation on the 4th axis whose X range is not over the part (or not over the bar) is refused
+with where each is ("op 2 rotary_parallel: its X range 59.6 to 69.6 is off the part, at -12 to
+-2"): its tool had nothing under it, went down to the axis and was refused for its flutes' length
+instead. Fit to part takes the operations along with the part, as moving it does, and all of what
+is placed along the bar goes: X ranges, a parting's groove, a knurl's ends, a chamfer's edge, holes
+and outlines (before, only the X ranges, and not with Fit); a quarter turn, which keeps the part's
+front where it is, leaves them. A rotary finish, parallel,
+flowline or wall finish whose range runs past the part's end with bar beyond it, and with no
+minimum radius, stops half the tool's radius past the end, with a warning, rather than going down
+the end face into the bar. The flute-length error names the operation and the X and A of its
+path's deepest point.
 
 ### NC exports plan nothing (2026-11-28)
 
