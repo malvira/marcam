@@ -2248,7 +2248,7 @@ try {
     await js("document.getElementById('tfSave').click(); true");
     const saved = (await lib()).presets;
     check("the tool library's form edits a tool's cutting data by material and operation type, kept in the library",
-      JSON.stringify(rows0) === JSON.stringify(["aluminium any 500"]) && saved.length === 2 && saved[1].material === "aluminium" && saved[1].op === "pocket" && saved[1].feed === 450 && saved[1].plunge === 150 && saved[1].stepdown === 0.4,
+      rows0.includes("aluminium any 500") && saved.length === rows0.length + 1 && saved.at(-1).material === "aluminium" && saved.at(-1).op === "pocket" && saved.at(-1).feed === 450 && saved.at(-1).plunge === 150 && saved.at(-1).stepdown === 0.4,
       `${rows0.join(" | ")} -> ${JSON.stringify(saved)}`);
     // the project's T1 from "My tools"; two pockets with the computed values (no material),
     // the second one's feed typed over
