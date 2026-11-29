@@ -615,7 +615,7 @@ async function loadExample(name) {
   if (state.registry) setStatus(`Loading the ${name} example...`, "busy");
   $("generate").disabled = $("simulate").disabled = true;
   try {
-    await loadExampleInto(name);
+    return await loadExampleInto(name);
   } finally {
     if (state.registry) $("generate").disabled = $("simulate").disabled = false;
   }
@@ -630,10 +630,16 @@ async function parseProjectText(text) {
 }
 window.__marcam.parseProjectText = parseProjectText;
 
+/** The example, unless another project was begun (New, Open) while it was read: that one stays
+ *  (the example came back over it). True when it is in. */
 async function loadExampleInto(name) {
-  await resetProject("");
+  const reset = resetProject("");
+  const epoch = state.epoch;
+  await reset;
+  if (epoch !== state.epoch) return false;
   if (name === "knob") {
     const { result } = await engine("exampleJob");
+    if (epoch !== state.epoch) return false;
     writeJob(result, { load: true });
     setMesh(null, "");
   } else {
@@ -650,6 +656,7 @@ async function loadExampleInto(name) {
       }),
       mesh ? fetch(`../examples/${mesh}`).then((r) => (r.ok ? r.arrayBuffer() : null)) : null,
     ]);
+    if (epoch !== state.epoch) return false;
     writeJob(job, { load: true });
     const meshName = mesh?.split("/")[1];
     setMesh(stl ? new Uint8Array(stl) : null, stl ? `${meshName} (example)` : "");
@@ -665,9 +672,11 @@ async function loadExampleInto(name) {
   }
   clearResults("");
   await window.__marcam.tree?.refresh();
+  if (epoch !== state.epoch) return false;
   updateSimResInfo();
   if (state.registry) setStatus(autoOn() ? `Loaded the ${name} example: planning it...` : `Loaded the ${name} example: Generate to plan it`, "ready");
   liveLoaded();
+  return true;
 }
 
 /** A project just in (opened, an example, a setup changed, undone): planned by itself when
@@ -2554,10 +2563,13 @@ window.addEventListener("resize", drawSide);
     initLibraries();
     renderMachines(load("marcam.machineSel", "makera-z1-4axis"));
     renderLibraries();
-    await loadExample("knob");
-    setMesh(null, "");
+    const loaded = await loadExample("knob");
     $("generate").disabled = $("simulate").disabled = false;
-    setStatus("Ready", "ready");
+    // (a new project begun meanwhile: its own part and status)
+    if (loaded) {
+      setMesh(null, "");
+      setStatus("Ready", "ready");
+    }
   } catch (e) {
     setStatus("Engine failed to load", "error");
     showError(`${e.message}\nBuild it first: scripts/build-wasm.sh (or .ps1)`);
