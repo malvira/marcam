@@ -140,7 +140,7 @@ fn new_operations_take_the_tools_cutting_data_for_the_setups_material() {
     assert_eq!(face["step_down"], json!(0.2), "the library's depth");
     // a material the tool has no data for: computed
     assert_eq!(
-        defaults(&with_material(Some("hardwood")), "pocket", 1)["feed"],
+        defaults(&with_material(Some("titanium")), "pocket", 1)["feed"],
         json!(300.0)
     );
     // the feeds follow the setup's spindle speed (same chip load)
