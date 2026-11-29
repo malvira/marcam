@@ -4265,6 +4265,29 @@ try {
   // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
   // that it was not added; picked on the part, it is in the list and the warning is gone. An
   // operation that needs no pick is listed at once, with no warning
+  if (want("New while an example loads")) {
+    // (New clicked while the example was still loading: the example came back over it) held back
+    // as a slow disk would: its file answered only after New is done
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await S("Fetch.enable", { patterns: [{ urlPattern: "*/examples/plate/*" }] });
+    const held = () => events.filter((e) => e.method === "Fetch.requestPaused").map((e) => e.params.requestId);
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await click("#loadExample");
+    await waitFor(() => held().length >= 2, "the example's files asked for", 20000);
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await waitFor(() => read("/No setups yet/.test(document.getElementById('emptyState')?.textContent || '')"), "the new project", 30000).catch(() => {});
+    for (const requestId of held()) await S("Fetch.continueRequest", { requestId });
+    await sleep(3000);
+    await S("Fetch.disable");
+    await settled();
+    const after = await read(`({ setups: document.querySelectorAll('#tree .tree-setup').length, empty: document.getElementById('emptyState')?.textContent || '', status: document.getElementById('status').textContent })`);
+    await shot("new_while_example_loads");
+    check("New while an example loads: the new project stays (the example does not come back over it)", after.setups === 0 && /No setups yet/.test(after.empty), JSON.stringify(after));
+  }
   if (want("why an operation is not added")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
