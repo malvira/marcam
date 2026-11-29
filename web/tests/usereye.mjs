@@ -3813,10 +3813,8 @@ try {
       await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length > 0"), "added", 60000).catch(() => {});
       await planned();
     }
-    await click('#tree .tree-op[data-op="op1"] [data-act="select"]');
-    await settled();
+    // (the operation added is the one selected: its form is up)
     const setTo = async (name, value) => {
-      await openMore("opEditor");
       if (!(await read(`!!document.querySelector('#opForm [name=${name}]')`))) return "no field";
       await typeInto(`#opForm [name=${name}]`, value);
       await planned();
