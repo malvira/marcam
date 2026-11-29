@@ -20,8 +20,13 @@ function bodyText(t) {
 /** The library tools on offer: the built-in libraries and the person's, flattened. */
 function libraryTools(state, userLibraries) {
   const out = [];
+  const seen = new Map();
   for (const lib of [...(state.registry?.libraries || []), ...(userLibraries() || [])]) {
     for (const t of lib.tools || []) {
+      // (My tools starts as a copy of the built-in library: a tool the same in both once)
+      const same = JSON.stringify(t);
+      if (seen.get(t.id) === same) continue;
+      if (!seen.has(t.id)) seen.set(t.id, same);
       out.push({ library: lib.id, libraryName: lib.name || lib.id, id: t.id, name: t.name || t.id, kind: t.shape?.kind, diameter: t.shape?.diameter ?? t.shape?.tip_diameter, flute: t.flute_length, body: bodyText(t), materials: [...new Set((t.presets || []).map((p) => p.material || "any material"))] });
     }
   }
@@ -60,8 +65,11 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
 
   /** Every word of the search is in the tool's text (a number as a whole one: "2" is not "12"). */
   function finds(q, text) {
-    const words = text.toLowerCase().split(/[^\p{L}\p{N}.]+/u);
-    return q.split(/[^\p{L}\p{N}.]+/u).filter(Boolean).every((w) => (/^[\d.]+$/.test(w) ? words.some((x) => x === w || (/^[\d.]+$/.test(x) && x.startsWith(w) && w.includes("."))) : words.some((x) => x.includes(w))));
+    // ("2x6", "2 x 6" and "2*6": one word, and its numbers too)
+    const joined = (s) => s.toLowerCase().replace(/([\d.]+)\s*[x×*]\s*(?=[\d.])/g, "$1x");
+    const split = (s) => s.split(/[^\p{L}\p{N}.]+/u);
+    const words = [...split(joined(text)), ...split(text.toLowerCase())];
+    return split(joined(q)).filter(Boolean).every((w) => (/^[\d.]+$/.test(w) ? words.some((x) => x === w || (/^[\d.]+$/.test(x) && x.startsWith(w) && w.includes("."))) : words.some((x) => x.includes(w))));
   }
   function renderList() {
     const q = $("tpSearch").value.trim().toLowerCase();

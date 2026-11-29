@@ -2581,10 +2581,39 @@ function store(key, value) {
 const userMachines = () => load("marcam.machines", []);
 const libraries = () => load("marcam.libraries", []);
 
-/** First run: "My tools" starts as a copy of the Makera starter library. */
+// the built-in library's tools before 2026-11-29, when it got the rest of Makera's
+const FIRST_TOOLS = ["spiral-o-metal-3.175x12", "spiral-o-metal-2x8", "spiral-o-metal-4x12", "spiral-o-3.175x17", "spiral-o-6x22", "ball-metal-3.175x10", "ball-3.175x22", "ball-2x12", "ball-1x4", "vbit-90-3.175", "engraving-30-0.2", "engraving-metal-30-0.3", "engraving-20-0.3-6mm", "corn-3.175x12", "drill-3.175"];
+
+/** "My tools" starts as a copy of the built-in library; what that library gets later is added
+ *  to it once (a tool taken out of My tools stays out), and the first tools' sizes and
+ *  cutting data that were not given then are filled in where My tools has none. */
 function initLibraries() {
-  if (libraries().length) return;
   const starter = state.registry.libraries.find((l) => l.id === "makera-starter");
+  const ids = starter.tools.map((t) => t.id);
+  if (libraries().length) {
+    const mine = libraries().find((l) => l.id === "my-tools");
+    if (!mine) return;
+    const seen = load("marcam.builtinSeen", null);
+    const known = new Set(seen ?? FIRST_TOOLS);
+    const have = new Map(mine.tools.map((t) => [t.id, t]));
+    const added = starter.tools.filter((t) => !known.has(t.id) && !have.has(t.id));
+    if (!seen) {
+      for (const t of starter.tools) {
+        const m = have.get(t.id);
+        if (!m || m.shape?.kind !== t.shape.kind || m.shape?.diameter !== t.shape.diameter) continue;
+        for (const k of ["shank_diameter", "shank_taper", "neck_diameter", "neck_length", "stickout", "overall_length", "product_url"]) if (m[k] == null && t[k] != null) m[k] = t[k];
+        const mats = new Set((m.presets || []).map((p) => p.material));
+        m.presets = [...(m.presets || []), ...(t.presets || []).filter((p) => !mats.has(p.material))];
+      }
+    }
+    if (added.length || !seen) {
+      mine.tools.push(...structuredClone(added));
+      saveLibrary(mine);
+      store("marcam.builtinSeen", [...new Set([...known, ...ids])]);
+    }
+    return;
+  }
+  store("marcam.builtinSeen", ids);
   store("marcam.libraries", [{ ...structuredClone(starter), id: "my-tools", name: "My tools (from Makera starter)" }]);
 }
 
