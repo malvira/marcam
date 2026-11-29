@@ -64,7 +64,7 @@ fn rapid_hits(job: &Job, cell: f64, step: f64) -> (Vec<String>, usize) {
             };
             out.push(format!(
                 "move {i}: {x:?} {y:?} {z:?} after {:?}",
-                &tp.moves[i.saturating_sub(1)]
+                tp.moves[i.saturating_sub(1)]
             ));
         }
     }

@@ -1588,7 +1588,7 @@ impl RowCuts {
     ) -> RowCuts {
         let on = |p: [f64; 3]| (p[0] * w[0] + p[1] * w[1] - wk).abs() < 1e-6;
         let tz = |p: [f64; 3]| [p[0] * u[0] + p[1] * u[1], p[2]];
-        let mut p = at.map_or([f64::NAN; 3], |p| p);
+        let mut p = at.unwrap_or([f64::NAN; 3]);
         let mut out = Vec::new();
         for m in moves {
             match *m {
@@ -1716,7 +1716,7 @@ pub fn raster3d_on(
         // rest roughing: the tool left down where the material ended (see masked_row)
         let mut air: Option<[f64; 2]> = None;
         let mut emitted = 0usize;
-        for k in 0..=n {
+        for (k, cuts) in cut_rows.iter_mut().enumerate() {
             if crate::budget::over() {
                 break;
             }
@@ -1775,7 +1775,7 @@ pub fn raster3d_on(
                 // here (a row climbing a wall goes straight from one sample to the next, above
                 // the surface between them: the rapid down to the level's own height went
                 // through what that left)
-                let before = std::mem::take(&mut cut_rows[k]);
+                let before = std::mem::take(cuts);
                 let was = |p: [f64; 2]| before.lowest(p, u);
                 let from = b.moves.len();
                 let p3 = b.p3;
@@ -1795,7 +1795,7 @@ pub fn raster3d_on(
                 );
                 if rough {
                     let now = RowCuts::of(&b.moves[from..], p3, u, w, wk);
-                    cut_rows[k] = if now.0.is_empty() { before } else { now };
+                    *cuts = if now.0.is_empty() { before } else { now };
                 }
                 continue;
             }
@@ -1864,7 +1864,7 @@ pub fn raster3d_on(
                 );
             }
             if rough {
-                cut_rows[k] = RowCuts::of(&b.moves[from..], p3, u, w, wk);
+                *cuts = RowCuts::of(&b.moves[from..], p3, u, w, wk);
             }
         }
         leave(b, safe);
