@@ -2,347 +2,1139 @@
   "format": "marcam-tools",
   "version": 1,
   "id": "makera-starter",
-  "name": "Makera starter tools",
+  "name": "Makera tools",
   "vendor": "Makera",
   "sources": [
     {
       "url": "https://github.com/MakeraInc/CarveraProfiles/tree/main/CAM_Post_Processors/Fusion360-profiles/Tool%20Files",
-      "note": "dimensions and starting speeds/feeds taken from Makera's Fusion 360 libraries (no license file: re-typed facts, not copied files)"
+      "note": "dimensions (flutes, neck, cone, shank, stickout in a Carvera tool holder) and starting speeds/feeds from Makera's Fusion 360 libraries, checked 2026-11-29 (no license file: facts, not copied files)"
+    },
+    {
+      "url": "https://www.makera.com/collections/cnc-bits",
+      "note": "the list of cutters sold, the sizes of the 4 and 6 mm chamfers and the ball engraving bits"
     },
     {
       "url": "https://www.makera.com/pages/software",
-      "note": "Makera software/profile downloads page"
+      "note": "Makera software/profile downloads page (Makera Studio: the ball engraving bits' feeds, M8's pitch)"
     }
   ],
   "tools": [
-    {
-      "id": "spiral-o-metal-3.175x12",
-      "name": "Spiral O Metal 3.175 x 12 mm (single flute)",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "flat",
-        "diameter": 3.175
-      },
-      "flute_length": 12,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ],
-      "number": 1,
-      "note": "the knob's T1"
-    },
-    {
-      "id": "spiral-o-metal-2x8",
-      "name": "Spiral O Metal 2 x 8 mm",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "flat",
-        "diameter": 2
-      },
-      "flute_length": 8,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ]
-    },
-    {
-      "id": "spiral-o-metal-4x12",
-      "name": "Spiral O Metal 4 x 12 mm",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "flat",
-        "diameter": 4
-      },
-      "flute_length": 12,
-      "overall_length": 50,
-      "shank_diameter": 4,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ]
-    },
-    {
-      "id": "spiral-o-3.175x17",
-      "name": "Spiral O 3.175 x 17 mm (wood/plastic)",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "flat",
-        "diameter": 3.175
-      },
-      "flute_length": 17,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 10000,
-          "feed": 1000,
-          "plunge": 300
-        }
-      ]
-    },
-    {
-      "id": "spiral-o-6x22",
-      "name": "Spiral O 6 x 22 mm (wood/plastic)",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "flat",
-        "diameter": 6
-      },
-      "flute_length": 22,
-      "overall_length": 50,
-      "shank_diameter": 6,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 10000,
-          "feed": 1000,
-          "plunge": 300
-        }
-      ]
-    },
-    {
-      "id": "ball-metal-3.175x10",
-      "name": "Ball end mill Metal 3.175 x 10 mm",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "ball",
-        "diameter": 3.175
-      },
-      "flute_length": 10,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 2,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 300
-        }
-      ],
-      "number": 3
-    },
-    {
-      "id": "ball-3.175x22",
-      "name": "Ball nose 3.175 x 22 mm (2 flute)",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "ball",
-        "diameter": 3.175
-      },
-      "flute_length": 22,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 2,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ]
-    },
-    {
-      "id": "ball-2x12",
-      "name": "Ball nose 2 x 12 mm (2 flute)",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "ball",
-        "diameter": 2
-      },
-      "flute_length": 12,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 2,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ]
-    },
-    {
-      "id": "ball-1x4",
-      "name": "Ball nose 1 x 4 mm (2 flute)",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "ball",
-        "diameter": 1
-      },
-      "flute_length": 4,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 2,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ]
-    },
-    {
-      "id": "vbit-90-3.175",
-      "name": "90 deg V-bit, 3.175 mm",
-      "vendor": "generic",
-      "number": 2,
-      "shape": {
-        "kind": "vbit",
-        "angle": 90,
-        "diameter": 3.175
-      },
-      "flute_length": 1.6,
-      "shank_diameter": 3.175,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 12000,
-          "feed": 200,
-          "plunge": 60
-        }
-      ],
-      "note": "the knob's T2 (cutting diameter 3.175 mm, from Mar)"
-    },
-    {
-      "id": "engraving-30-0.2",
-      "name": "Single flute engraving 30 deg, 0.2 mm tip",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "vbit",
-        "angle": 30,
-        "diameter": 3.175,
-        "tip_diameter": 0.2
-      },
-      "flute_length": 9,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 12000,
-          "feed": 1000,
-          "plunge": 500
-        }
-      ]
-    },
-    {
-      "id": "engraving-metal-30-0.3",
-      "name": "Single flute engraving Metal 30 deg, 0.3 mm tip",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "vbit",
-        "angle": 30,
-        "diameter": 3.175,
-        "tip_diameter": 0.3
-      },
-      "flute_length": 9,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 1,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ]
-    },
-    {
-      "id": "engraving-20-0.3-6mm",
-      "name": "Two flute engraving 20 deg, 0.3 mm tip, 6 mm shank",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "vbit",
-        "angle": 20,
-        "diameter": 6,
-        "tip_diameter": 0.3
-      },
-      "flute_length": 17,
-      "overall_length": 50,
-      "shank_diameter": 6,
-      "flutes": 2,
-      "presets": [
-        {
-          "material": "hardwood",
-          "rpm": 12000,
-          "feed": 1000,
-          "plunge": 500
-        }
-      ]
-    },
-    {
-      "id": "corn-3.175x12",
-      "name": "Corn (burr) bit 3.175 x 12 mm",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "flat",
-        "diameter": 3.175
-      },
-      "flute_length": 12,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 8,
-      "presets": [
-        {
-          "material": "pcb/fr4",
-          "rpm": 12000,
-          "feed": 500,
-          "plunge": 200
-        }
-      ],
-      "note": "corn bits are modelled as flat end mills"
-    },
-    {
-      "id": "drill-3.175",
-      "name": "Drill 3.175 mm",
-      "vendor": "Makera",
-      "shape": {
-        "kind": "drill",
-        "diameter": 3.175,
-        "point_angle": 118
-      },
-      "flute_length": 12,
-      "overall_length": 38,
-      "shank_diameter": 3.175,
-      "flutes": 2,
-      "presets": [
-        {
-          "material": "aluminium",
-          "rpm": 8000,
-          "feed": 0,
-          "plunge": 100
-        }
-      ],
-      "note": "drills are stored but not used by the rotary strategies yet"
-    }
+    {"id": "spiral-o-metal-6x17", "name": "Spiral O Metal 6 x 17 mm DLC (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 6.0}, "flute_length": 17, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-for-metal-6mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-6x25", "name": "Spiral O Metal 6 x 25 mm DLC (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 6.0}, "flute_length": 25, "overall_length": 55, "shank_diameter": 6, "stickout": 36, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-for-metal-6mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-6x30", "name": "Spiral O Metal 6 x 30 mm DLC (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 6.0}, "flute_length": 30, "overall_length": 60, "shank_diameter": 6, "stickout": 41, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-for-metal-6mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-6x22", "name": "Spiral O 6 x 22 mm bright (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 6.0}, "flute_length": 22, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-6x25", "name": "Spiral O 6 x 25 mm bright (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 6.0}, "flute_length": 25, "overall_length": 55, "shank_diameter": 6, "stickout": 36, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-6x32", "name": "Spiral O 6 x 32 mm bright (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 6.0}, "flute_length": 32, "overall_length": 60, "shank_diameter": 6, "stickout": 41, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-4x12", "name": "Spiral O Metal 4 x 12 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 4.0}, "flute_length": 12, "overall_length": 50, "shank_diameter": 4, "stickout": 31, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-4x17", "name": "Spiral O Metal 4 x 17 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 4.0}, "flute_length": 17, "overall_length": 50, "shank_diameter": 4, "stickout": 31, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-4x22", "name": "Spiral O Metal 4 x 22 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 4.0}, "flute_length": 22, "overall_length": 50, "shank_diameter": 4, "stickout": 31, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-4x22", "name": "Spiral O 4 x 22 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 4.0}, "flute_length": 22, "overall_length": 45, "shank_diameter": 4, "stickout": 26, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-4x25", "name": "Spiral O 4 x 25 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 4.0}, "flute_length": 25, "overall_length": 50, "shank_diameter": 4, "stickout": 31, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-4x32", "name": "Spiral O 4 x 32 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 4.0}, "flute_length": 32, "overall_length": 55, "shank_diameter": 4, "stickout": 36, "flutes": 1, "product_url": "https://global.makera.com/products/spiral-o-single-flute-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-3.175x12", "name": "Spiral O Metal 3.175 x 12 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.175}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-for-metal-1-8-shank", "number": 1, "note": "the knob's T1", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-3.175x17", "name": "Spiral O 3.175 x 17 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.175}, "flute_length": 17, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-3.175x25", "name": "Spiral O 3.175 x 25 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.175}, "flute_length": 25, "overall_length": 42, "shank_diameter": 3.175, "stickout": 25, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-3.175x32", "name": "Spiral O 3.175 x 32 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.175}, "flute_length": 32, "overall_length": 45, "shank_diameter": 3.175, "stickout": 32, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-3.175x42", "name": "Spiral O 3.175 x 42 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.175}, "flute_length": 42, "overall_length": 60, "shank_diameter": 3.175, "stickout": 42, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-2.5x12", "name": "Spiral O Metal 2.5 x 12 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.5}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-2.5x15", "name": "Spiral O 2.5 x 15 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.5}, "flute_length": 15, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 2, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-2x8", "name": "Spiral O Metal 2 x 8 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.0}, "flute_length": 8, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.15, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-2x12", "name": "Spiral O 2 x 12 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.0}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-1.5x6", "name": "Spiral O Metal 1.5 x 6 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.5}, "flute_length": 6, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.05, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.05, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-1.5x8", "name": "Spiral O 1.5 x 8 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.5}, "flute_length": 8, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-metal-1x3", "name": "Spiral O Metal 1 x 3 mm (single flute)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.0}, "flute_length": 3, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.05, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.05, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2}
+    ]},
+    {"id": "spiral-o-1x3", "name": "Spiral O 1 x 3 mm (wood/plastic)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.0}, "flute_length": 3, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/spiral-o-single-flute-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 10000, "feed": 500, "plunge": 300, "stepdown": 1, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 10000, "feed": 1000, "plunge": 300, "stepdown": 0.5, "ramp_angle": 1.2}
+    ]},
+    {"id": "corn-0.6x3", "name": "Corn 0.6 x 3 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 0.6}, "flute_length": 3, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-0.7x4", "name": "Corn 0.7 x 4 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 0.7}, "flute_length": 4, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-0.8x5.5", "name": "Corn 0.8 x 5.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 0.8}, "flute_length": 5.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-0.9x6", "name": "Corn 0.9 x 6 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 0.9}, "flute_length": 6, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1x7", "name": "Corn 1 x 7 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.0}, "flute_length": 7, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.1x7", "name": "Corn 1.1 x 7 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.1}, "flute_length": 7, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.2x7", "name": "Corn 1.2 x 7 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.2}, "flute_length": 7, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.3x7.5", "name": "Corn 1.3 x 7.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.3}, "flute_length": 7.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.4x7.5", "name": "Corn 1.4 x 7.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.4}, "flute_length": 7.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.5x8.5", "name": "Corn 1.5 x 8.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.5}, "flute_length": 8.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.6x8.5", "name": "Corn 1.6 x 8.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.6}, "flute_length": 8.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.7x9.5", "name": "Corn 1.7 x 9.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.7}, "flute_length": 9.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.8x9.5", "name": "Corn 1.8 x 9.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.8}, "flute_length": 9.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-1.9x9.5", "name": "Corn 1.9 x 9.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 1.9}, "flute_length": 9.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-2x10.5", "name": "Corn 2 x 10.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.0}, "flute_length": 10.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 1.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-2.1x10.5", "name": "Corn 2.1 x 10.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.1}, "flute_length": 10.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 1.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-2.4x10.5", "name": "Corn 2.4 x 10.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.4}, "flute_length": 10.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 1, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-2.5x10.5", "name": "Corn 2.5 x 10.5 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 2.5}, "flute_length": 10.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 1, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-3x12", "name": "Corn 3 x 12 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.0}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 0.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "corn-3.175x12", "name": "Corn 3.175 x 12 mm (PCB, carbon fiber)", "vendor": "Makera", "shape": {"kind": "flat", "diameter": 3.175}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-corn-bit-1-8-shank", "presets": [
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.3, "ramp_angle": 2}
+    ]},
+    {"id": "ball-metal-1x3", "name": "Ball nose metal 1 x 3 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 1.0}, "flute_length": 3, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6}
+    ]},
+    {"id": "ball-metal-1.5x4.5", "name": "Ball nose metal 1.5 x 4.5 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 1.5}, "flute_length": 4.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-metal-2x6", "name": "Ball nose metal 2 x 6 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 2.0}, "flute_length": 6, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-for-metal-1-8-shank", "note": "cone to the shank 3.5 mm long as measured (Makera's file: 3)", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-metal-2.5x7.5", "name": "Ball nose metal 2.5 x 7.5 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 2.5}, "flute_length": 7.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2.5, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-metal-3.175x10", "name": "Ball nose metal 3.175 x 10 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 3.175}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-for-metal-1-8-shank", "number": 3, "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.2, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.1, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.1, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-1x4", "name": "Ball nose 1 x 4 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 1.0}, "flute_length": 4, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6}
+    ]},
+    {"id": "ball-1.5x8", "name": "Ball nose 1.5 x 8 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 1.5}, "flute_length": 8, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.214, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.6}
+    ]},
+    {"id": "ball-2x12", "name": "Ball nose 2 x 12 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 2.0}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.286, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.6}
+    ]},
+    {"id": "ball-2.5x15", "name": "Ball nose 2.5 x 15 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 2.5}, "flute_length": 15, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 3, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.357, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.357, "ramp_angle": 1.6}
+    ]},
+    {"id": "ball-3.175x22", "name": "Ball nose 3.175 x 22 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 3.175}, "flute_length": 22, "overall_length": 38, "shank_diameter": 3.175, "stickout": 22, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.454, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.454, "ramp_angle": 1.6}
+    ]},
+    {"id": "ball-metal-6x18", "name": "Ball nose metal 6 x 18 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 6.0}, "flute_length": 18, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-for-metal-6mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.2, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-6x12", "name": "Ball nose 6 x 12 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 6.0}, "flute_length": 12, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-6x22", "name": "Ball nose 6 x 22 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 6.0}, "flute_length": 22, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-6x32", "name": "Ball nose 6 x 32 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 6.0}, "flute_length": 32, "overall_length": 60, "shank_diameter": 6, "stickout": 41, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.857, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-metal-4x12", "name": "Ball nose metal 4 x 12 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 4.0}, "flute_length": 12, "overall_length": 50, "shank_diameter": 4, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.2, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 0.1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-4x12", "name": "Ball nose 4 x 12 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 4.0}, "flute_length": 12, "overall_length": 45, "shank_diameter": 4, "stickout": 26, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-4x22", "name": "Ball nose 4 x 22 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 4.0}, "flute_length": 22, "overall_length": 45, "shank_diameter": 4, "stickout": 26, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8}
+    ]},
+    {"id": "ball-4x32", "name": "Ball nose 4 x 32 mm (2 flute)", "vendor": "Makera", "shape": {"kind": "ball", "diameter": 4.0}, "flute_length": 32, "overall_length": 60, "shank_diameter": 4, "stickout": 41, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-ball-nose-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 2, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 300, "stepdown": 1, "stepover": 0.571, "ramp_angle": 1.8}
+    ]},
+    {"id": "engraving-20-0.3-6mm", "name": "Engraving 20° x 0.3 mm, 6 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 20, "diameter": 6, "tip_diameter": 0.3}, "flute_length": 17, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-engraving-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-20-0.4-6mm", "name": "Engraving 20° x 0.4 mm, 6 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 20, "diameter": 6, "tip_diameter": 0.4}, "flute_length": 17, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-engraving-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-20-0.5-6mm", "name": "Engraving 20° x 0.5 mm, 6 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 20, "diameter": 6, "tip_diameter": 0.5}, "flute_length": 17, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://global.makera.com/products/two-flute-engraving-bit-6mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.3-4mm", "name": "Engraving metal 30° x 0.3 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.3}, "flute_length": 7, "overall_length": 45, "shank_diameter": 4, "stickout": 26, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.4-4mm", "name": "Engraving metal 30° x 0.4 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.4}, "flute_length": 7, "overall_length": 45, "shank_diameter": 4, "stickout": 26, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.5-4mm", "name": "Engraving metal 30° x 0.5 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.5}, "flute_length": 7, "overall_length": 45, "shank_diameter": 4, "stickout": 26, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-for-metal-4mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.1-4mm", "name": "Engraving 30° x 0.1 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.1}, "flute_length": 7, "overall_length": 42, "shank_diameter": 4, "stickout": 23, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-for-metal-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.2-4mm", "name": "Engraving 30° x 0.2 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.2}, "flute_length": 7, "overall_length": 42, "shank_diameter": 4, "stickout": 23, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.3-4mm", "name": "Engraving 30° x 0.3 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.3}, "flute_length": 7, "overall_length": 42, "shank_diameter": 4, "stickout": 23, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.4-4mm", "name": "Engraving 30° x 0.4 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.4}, "flute_length": 7, "overall_length": 42, "shank_diameter": 4, "stickout": 23, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.5-4mm", "name": "Engraving 30° x 0.5 mm, 4 mm shank", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 4, "tip_diameter": 0.5}, "flute_length": 7, "overall_length": 42, "shank_diameter": 4, "stickout": 23, "flutes": 1, "product_url": "https://global.makera.com/products/single-flute-engraving-bit-4mm-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-60-0.1", "name": "Engraving metal 60° x 0.1 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 60, "diameter": 3.175, "tip_diameter": 0.1}, "flute_length": 8, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.2", "name": "Engraving metal 30° x 0.2 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.2}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.06, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.3", "name": "Engraving metal 30° x 0.3 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.3}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.09, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.4", "name": "Engraving metal 30° x 0.4 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.4}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.12, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-metal-30-0.5", "name": "Engraving metal 30° x 0.5 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.5}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-for-metal-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "brass", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "copper", "rpm": 12000, "feed": 300, "plunge": 100, "stepdown": 0.1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.15, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.1", "name": "Engraving 30° x 0.1 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.1}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.03, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.2", "name": "Engraving 30° x 0.2 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.2}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.06, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.3", "name": "Engraving 30° x 0.3 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.3}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.09, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.4", "name": "Engraving 30° x 0.4 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.4}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.12, "ramp_angle": 1.2}
+    ]},
+    {"id": "engraving-30-0.5", "name": "Engraving 30° x 0.5 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 3.175, "tip_diameter": 0.5}, "flute_length": 9, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 1, "product_url": "https://www.makera.com/products/single-flute-engraving-bit-1-8-shank", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "softwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 2, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 0.15, "ramp_angle": 1.2}
+    ]},
+    {"id": "chamfer-90-3.175", "name": "Chamfer 90° x 3.175 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 90, "diameter": 3.175, "tip_diameter": 0.1}, "flute_length": 1.6, "overall_length": 38, "shank_diameter": 3.175, "stickout": 21.5, "flutes": 2, "product_url": "https://www.makera.com/products/chamfering-bit", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 600, "plunge": 200, "stepdown": 0.2, "stepover": 0.2, "ramp_angle": 2},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 1200, "plunge": 500, "stepdown": 2, "stepover": 2, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2}
+    ]},
+    {"id": "chamfer-90-4", "name": "Chamfer 90° x 4 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 90, "diameter": 4, "tip_diameter": 0.1}, "flute_length": 2, "overall_length": 50, "shank_diameter": 4, "stickout": 31, "flutes": 2, "product_url": "https://www.makera.com/products/chamfering-bit", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 600, "plunge": 200, "stepdown": 0.2, "stepover": 0.2, "ramp_angle": 2},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 1200, "plunge": 500, "stepdown": 2, "stepover": 2, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2}
+    ]},
+    {"id": "chamfer-90-6", "name": "Chamfer 90° x 6 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 90, "diameter": 6, "tip_diameter": 0.1}, "flute_length": 3, "overall_length": 50, "shank_diameter": 6, "stickout": 31, "flutes": 2, "product_url": "https://www.makera.com/products/chamfering-bit", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 600, "plunge": 200, "stepdown": 0.2, "stepover": 0.2, "ramp_angle": 2},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 1200, "plunge": 500, "stepdown": 2, "stepover": 2, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "pom", "rpm": 12000, "feed": 1000, "plunge": 500, "stepdown": 1, "stepover": 1, "ramp_angle": 2},
+      {"material": "pcb/fr4", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2},
+      {"material": "carbon fiber", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.1, "ramp_angle": 2}
+    ]},
+    {"id": "solder-mask-30-0.3", "name": "UV solder mask removal 30° x 0.3 mm", "vendor": "Makera", "shape": {"kind": "vbit", "angle": 30, "diameter": 2, "tip_diameter": 0.3}, "flute_length": 3, "overall_length": 46, "shank_diameter": 6, "stickout": 27, "flutes": 1, "product_url": "https://www.makera.com/products/uv-solder-mask-removal-tool-1-8-shank", "note": "6 mm body over the tip; a 3.175 mm shank in the collet", "presets": [
+      {"material": "pcb/fr4", "rpm": 8000, "feed": 400, "plunge": 200, "stepdown": 0.2, "ramp_angle": 2}
+    ]},
+    {"id": "ball-engraving-0.5x30.5", "name": "Ball nose engraving 0.5 x 30.5 mm, 6 mm shank (2 flute)", "vendor": "Makera", "shape": {"kind": "tapered_ball", "tip_diameter": 0.5, "taper_angle": 5.15, "diameter": 6}, "flute_length": 30.5, "overall_length": 60, "shank_diameter": 6, "stickout": 41, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-engraving-bit", "note": "not for metal", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.05},
+      {"material": "softwood", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 2, "stepover": 0.05},
+      {"material": "acrylic", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.05},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.05},
+      {"material": "pom", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.05}
+    ]},
+    {"id": "ball-engraving-1x30.5", "name": "Ball nose engraving 1 x 30.5 mm, 6 mm shank (2 flute)", "vendor": "Makera", "shape": {"kind": "tapered_ball", "tip_diameter": 1, "taper_angle": 4.75, "diameter": 6}, "flute_length": 30.5, "overall_length": 60, "shank_diameter": 6, "stickout": 41, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-engraving-bit", "note": "not for metal", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.1},
+      {"material": "softwood", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 2, "stepover": 0.1},
+      {"material": "acrylic", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.1},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.1},
+      {"material": "pom", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.1}
+    ]},
+    {"id": "ball-engraving-2x30.5", "name": "Ball nose engraving 2 x 30.5 mm, 6 mm shank (2 flute)", "vendor": "Makera", "shape": {"kind": "tapered_ball", "tip_diameter": 2, "taper_angle": 3.85, "diameter": 6}, "flute_length": 30.5, "overall_length": 60, "shank_diameter": 6, "stickout": 41, "flutes": 2, "product_url": "https://www.makera.com/products/two-flute-ball-nose-engraving-bit", "note": "not for metal", "presets": [
+      {"material": "hardwood", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.2},
+      {"material": "softwood", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 2, "stepover": 0.2},
+      {"material": "acrylic", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.2},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.2},
+      {"material": "pom", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.2}
+    ]},
+    {"id": "drill-0.2", "name": "Drill 0.2 x 3.5 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.2, "point_angle": 118}, "flute_length": 3.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.3", "name": "Drill 0.3 x 5.5 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.3, "point_angle": 118}, "flute_length": 5.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.4", "name": "Drill 0.4 x 7 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.4, "point_angle": 118}, "flute_length": 7, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.5", "name": "Drill 0.5 x 8.5 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.5, "point_angle": 118}, "flute_length": 8.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.6", "name": "Drill 0.6 x 9.5 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.6, "point_angle": 118}, "flute_length": 9.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.7", "name": "Drill 0.7 x 10 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.7, "point_angle": 118}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.8", "name": "Drill 0.8 x 10 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.8, "point_angle": 118}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-0.9", "name": "Drill 0.9 x 10 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.9, "point_angle": 118}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1", "name": "Drill 1 x 10 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1, "point_angle": 118}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.1", "name": "Drill 1.1 x 10 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.1, "point_angle": 118}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.2", "name": "Drill 1.2 x 10 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.2, "point_angle": 118}, "flute_length": 10, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.3", "name": "Drill 1.3 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.3, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.4", "name": "Drill 1.4 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.4, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.5", "name": "Drill 1.5 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.5, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.6", "name": "Drill 1.6 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.6, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.7", "name": "Drill 1.7 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.7, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.8", "name": "Drill 1.8 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.8, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-1.9", "name": "Drill 1.9 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 1.9, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2", "name": "Drill 2 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.1", "name": "Drill 2.1 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.1, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.2", "name": "Drill 2.2 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.2, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.3", "name": "Drill 2.3 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.3, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.4", "name": "Drill 2.4 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.4, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.5", "name": "Drill 2.5 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.5, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.6", "name": "Drill 2.6 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.6, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.7", "name": "Drill 2.7 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.7, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.8", "name": "Drill 2.8 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.8, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-2.9", "name": "Drill 2.9 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 2.9, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-3", "name": "Drill 3 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 3, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "drill-3.175", "name": "Drill 3.175 x 12 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 3.175, "point_angle": 118}, "flute_length": 12, "overall_length": 38, "shank_diameter": 3.175, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "copper", "rpm": 10000, "feed": 0, "plunge": 100},
+      {"material": "hardwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "softwood", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "acrylic", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pom", "rpm": 10000, "feed": 0, "plunge": 300},
+      {"material": "pcb/fr4", "rpm": 10000, "feed": 0, "plunge": 200},
+      {"material": "carbon fiber", "rpm": 10000, "feed": 0, "plunge": 200}
+    ]},
+    {"id": "thread-m1", "name": "Thread mill M1 (0.73 x 3 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 0.73, "angle": 60, "pitch": [0.25, 0.25]}, "flute_length": 2, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "neck_diameter": 0.297, "neck_length": 3, "stickout": 19, "flutes": 3, "product_url": "https://www.makera.com/products/thread-milling-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 50, "plunge": 50, "stepdown": 0.25, "stepover": 0.146, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 50, "plunge": 50, "stepdown": 0.25, "stepover": 0.146, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 50, "plunge": 50, "stepdown": 0.25, "stepover": 0.146, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 100, "plunge": 100, "stepdown": 0.25, "stepover": 0.219, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 100, "plunge": 100, "stepdown": 0.25, "stepover": 0.219, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 100, "plunge": 100, "stepdown": 0.25, "stepover": 0.219, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 100, "plunge": 100, "stepdown": 0.25, "stepover": 0.219, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 100, "plunge": 100, "stepdown": 0.25, "stepover": 0.219, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m2", "name": "Thread mill M2 (1.54 x 6 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 1.54, "angle": 60, "pitch": [0.35, 0.4]}, "flute_length": 2, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "neck_diameter": 0.847, "neck_length": 6, "stickout": 19, "flutes": 3, "product_url": "https://www.makera.com/products/thread-milling-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 100, "plunge": 100, "stepdown": 0.4, "stepover": 0.308, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 100, "plunge": 100, "stepdown": 0.4, "stepover": 0.308, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 100, "plunge": 100, "stepdown": 0.4, "stepover": 0.308, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 300, "plunge": 300, "stepdown": 0.4, "stepover": 0.462, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 300, "plunge": 300, "stepdown": 0.4, "stepover": 0.462, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 300, "plunge": 300, "stepdown": 0.4, "stepover": 0.462, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 300, "plunge": 300, "stepdown": 0.4, "stepover": 0.462, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 300, "plunge": 300, "stepdown": 0.4, "stepover": 0.462, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m2.5", "name": "Thread mill M2.5 (1.96 x 7.5 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 1.96, "angle": 60, "pitch": [0.45, 0.45]}, "flute_length": 2, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "neck_diameter": 1.181, "neck_length": 7.5, "stickout": 19, "flutes": 3, "product_url": "https://www.makera.com/products/thread-milling-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 150, "plunge": 150, "stepdown": 0.45, "stepover": 0.392, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 150, "plunge": 150, "stepdown": 0.45, "stepover": 0.392, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 150, "plunge": 150, "stepdown": 0.45, "stepover": 0.392, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 300, "plunge": 300, "stepdown": 0.45, "stepover": 0.588, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 300, "plunge": 300, "stepdown": 0.45, "stepover": 0.588, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 300, "plunge": 300, "stepdown": 0.45, "stepover": 0.588, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 300, "plunge": 300, "stepdown": 0.45, "stepover": 0.588, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 300, "plunge": 300, "stepdown": 0.45, "stepover": 0.588, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m3", "name": "Thread mill M3 (2.42 x 9 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 2.42, "angle": 60, "pitch": [0.5, 0.5]}, "flute_length": 2, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "neck_diameter": 1.554, "neck_length": 9, "stickout": 19, "flutes": 3, "product_url": "https://www.makera.com/products/thread-milling-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.5, "stepover": 0.484, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.5, "stepover": 0.484, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.5, "stepover": 0.484, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.5, "stepover": 0.726, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.5, "stepover": 0.726, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.5, "stepover": 0.726, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.5, "stepover": 0.726, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.5, "stepover": 0.726, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m4", "name": "Thread mill M4 (3.15 x 12 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 3.15, "angle": 60, "pitch": [0.7, 0.7]}, "flute_length": 2, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "neck_diameter": 1.938, "neck_length": 12, "stickout": 19, "flutes": 3, "product_url": "https://www.makera.com/products/thread-milling-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.7, "stepover": 0.63, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.7, "stepover": 0.63, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.7, "stepover": 0.63, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.7, "stepover": 0.945, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.7, "stepover": 0.945, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.7, "stepover": 0.945, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.7, "stepover": 0.945, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.7, "stepover": 0.945, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m5", "name": "Thread mill M5 (4 x 15 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 4, "angle": 60, "pitch": [0.8, 0.8]}, "flute_length": 2, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 2, "neck_diameter": 2.614, "neck_length": 15, "stickout": 19, "flutes": 3, "product_url": "https://www.makera.com/products/thread-milling-bit-1-8-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 0.8, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 0.8, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 0.8, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m6", "name": "Thread mill M6 (4.8 x 18 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 4.8, "angle": 60, "pitch": [1, 1]}, "flute_length": 2, "overall_length": 50, "shank_diameter": 6, "shank_taper": 2, "neck_diameter": 3.068, "neck_length": 18, "stickout": 31, "flutes": 3, "product_url": "https://global.makera.com/products/thread-milling-bit-6mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 0.96, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 0.96, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 0.96, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.44, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.44, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.44, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.44, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.44, "ramp_angle": 2}
+    ]},
+    {"id": "thread-m8", "name": "Thread mill M8 (6 x 24 mm)", "vendor": "Makera", "shape": {"kind": "thread_mill", "diameter": 6, "angle": 60, "pitch": [1, 1.25]}, "flute_length": 2, "overall_length": 50, "shank_diameter": 6, "shank_taper": 2, "neck_diameter": 4.268, "neck_length": 24, "stickout": 31, "flutes": 3, "product_url": "https://global.makera.com/products/thread-milling-bit-6mm-shank", "presets": [
+      {"material": "aluminium", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "brass", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "copper", "rpm": 15000, "feed": 200, "plunge": 200, "stepdown": 0.8, "stepover": 1.2, "ramp_angle": 2},
+      {"material": "hardwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.8, "ramp_angle": 2},
+      {"material": "softwood", "rpm": 12000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.8, "ramp_angle": 2},
+      {"material": "acrylic", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.8, "ramp_angle": 2},
+      {"material": "polycarbonate", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.8, "ramp_angle": 2},
+      {"material": "pom", "rpm": 10000, "feed": 400, "plunge": 400, "stepdown": 0.8, "stepover": 1.8, "ramp_angle": 2}
+    ]},
+    {"id": "vbit-90-3.175", "name": "90 deg V-bit, 3.175 mm", "vendor": "generic", "shape": {"kind": "vbit", "angle": 90, "diameter": 3.175}, "flute_length": 1.6, "shank_diameter": 3.175, "flutes": 1, "note": "the knob's T2 (cutting diameter 3.175 mm, from Mar)", "number": 2, "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 200, "plunge": 60}
+    ]}
   ]
 }

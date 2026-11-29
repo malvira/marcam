@@ -1658,6 +1658,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             operation: op_name(op),
             needs,
         };
+        // (a drill only drills, a thread mill only mills threads; a custom toolpath uses
+        // either as it likes)
+        if let Some(only) = tool.only.as_deref() {
+            if ops::not_for(tool, op_name(op)) {
+                return Err(wrong(match only {
+                    "drill" => "milling (not a drill)",
+                    "thread_mill" => "milling (not a thread mill)",
+                    _ => "different",
+                }));
+            }
+        }
         // validate before emitting anything
         let cutter = match (op, tool.shape) {
             (Operation::RotaryTurning(_), ToolShape::Flat { .. }) => {
@@ -3952,6 +3963,7 @@ pub fn collision_check(
             b.stickout = (b.stickout - collision::NEAR_MISS).max(b.flute_length);
             // (and the flutes that much shorter: the shank, and the cut's top, as near)
             b.flute_length = (b.flute_length - collision::NEAR_MISS).max(0.0);
+            b.neck_length = (b.neck_length - collision::NEAR_MISS).max(0.0);
             b
         })
     };

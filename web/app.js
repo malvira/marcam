@@ -2698,12 +2698,17 @@ function toJobTool(t, number) {
   if (t.flute_length) base.flute_length = t.flute_length;
   if (t.shank_diameter) base.shank_diameter = t.shank_diameter;
   if (t.shank_taper) base.shank_taper = t.shank_taper;
+  if (t.neck_diameter) base.neck_diameter = t.neck_diameter;
+  if (t.neck_length) base.neck_length = t.neck_length;
   if (t.stickout) base.stickout = t.stickout;
   if (s.kind === "flat" || s.kind === "bull") return { ...base, kind: "flat", diameter: s.diameter };
   if (s.kind === "ball") return { ...base, kind: "ball", diameter: s.diameter };
   if (s.kind === "vbit") return { ...base, kind: "vbit", angle: s.angle, diameter: s.diameter };
   if (s.kind === "tapered_ball")
     return { ...base, kind: "tapered_ball", tip_diameter: s.tip_diameter, taper_angle: s.taper_angle, diameter: s.diameter };
+  // (a drill only drills, a thread mill only mills threads)
+  if (s.kind === "drill") return { ...base, kind: "flat", diameter: s.diameter, only: "drill" };
+  if (s.kind === "thread_mill") return { ...base, kind: "vbit", angle: s.angle ?? 60, diameter: s.diameter, only: "thread_mill" };
   throw new Error(`${t.name}: ${s.kind} tools are not used by the strategies yet`);
 }
 
@@ -2787,13 +2792,15 @@ function openForm(i) {
   editing = i;
   const t = i >= 0 ? currentLibrary().tools[i] : { name: "", shape: { kind: "flat", diameter: 3.175 } };
   $("tfName").value = t.name;
-  $("tfKind").value = ["flat", "ball", "bull", "vbit", "tapered_ball", "drill"].includes(t.shape.kind) ? t.shape.kind : "ball";
+  $("tfKind").value = ["flat", "ball", "bull", "vbit", "tapered_ball", "drill", "thread_mill"].includes(t.shape.kind) ? t.shape.kind : "ball";
   $("tfTip").value = t.shape.tip_diameter ?? "";
   $("tfTaper").value = t.shape.taper_angle ?? "";
   $("tfDiameter").value = t.shape.diameter;
   $("tfAngle").value = t.shape.angle ?? "";
   $("tfCorner").value = t.shape.corner_radius ?? "";
   $("tfFlute").value = t.flute_length ?? "";
+  $("tfNeck").value = t.neck_diameter ?? "";
+  $("tfNeckLen").value = t.neck_length ?? "";
   $("tfShank").value = t.shank_diameter ?? "";
   $("tfTaperLen").value = t.shank_taper ?? "";
   $("tfStickout").value = t.stickout ?? "";
@@ -2814,10 +2821,15 @@ function saveForm(ev) {
   const lib = currentLibrary();
   const num = (id) => ($(id).value === "" ? undefined : +$(id).value);
   const kind = $("tfKind").value;
+  const old = editing >= 0 ? lib.tools[editing] : {};
   const shape = { kind, diameter: num("tfDiameter") };
   if (kind === "vbit") shape.angle = num("tfAngle") ?? 90;
   if (kind === "bull") shape.corner_radius = num("tfCorner") ?? 0;
-  if (kind === "drill") shape.point_angle = 118;
+  if (kind === "drill") shape.point_angle = old.shape?.point_angle ?? 118;
+  if (kind === "thread_mill") {
+    shape.angle = num("tfAngle") ?? 60;
+    if (old.shape?.pitch) shape.pitch = old.shape.pitch;
+  }
   if (kind === "tapered_ball") {
     shape.tip_diameter = num("tfTip") ?? shape.diameter;
     shape.taper_angle = num("tfTaper") ?? 0;
@@ -2826,14 +2838,13 @@ function saveForm(ev) {
   }
   if (!(shape.diameter > 0)) return showError("Diameter must be > 0");
   if (kind === "vbit" && !(shape.angle > 0 && shape.angle < 180)) return showError("V-bit angle must be between 0 and 180");
-  const old = editing >= 0 ? lib.tools[editing] : {};
   const name = $("tfName").value.trim() || "tool";
   const tool = { ...old, id: old.id || `${name.toLowerCase().replace(/[^a-z0-9.]+/g, "-")}-${Date.now() % 100000}`, name, shape };
   const flute = num("tfFlute");
   const number = num("tfNumber");
   if (flute) tool.flute_length = flute;
   else delete tool.flute_length;
-  for (const [k, id] of [["shank_diameter", "tfShank"], ["shank_taper", "tfTaperLen"], ["stickout", "tfStickout"]]) {
+  for (const [k, id] of [["neck_diameter", "tfNeck"], ["neck_length", "tfNeckLen"], ["shank_diameter", "tfShank"], ["shank_taper", "tfTaperLen"], ["stickout", "tfStickout"]]) {
     const v = num(id);
     if (v > 0) tool[k] = v;
     else delete tool[k];
@@ -2843,6 +2854,8 @@ function saveForm(ev) {
   else delete tool.flutes;
   if (number) tool.number = number;
   else delete tool.number;
+  if (tool.neck_diameter > shape.diameter) return showError("Neck: no wider than the cut");
+  if (tool.neck_length && tool.neck_length < (tool.flute_length ?? 0)) return showError("Neck length: from the tip, at least the flute length");
   const presets = readCutting();
   const bad = presets.find((p) => p.ramp_angle > 89);
   if (bad) return showError("Ramp angle: 0 to 89 degrees");

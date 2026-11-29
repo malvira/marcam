@@ -137,11 +137,7 @@ fn new_operations_take_the_tools_cutting_data_for_the_setups_material() {
     let face = defaults(&al, "face", 1);
     assert_eq!(face["feed"], json!(500.0));
     assert_eq!(face["plunge_feed"], json!(200.0));
-    assert_eq!(
-        face["step_down"],
-        none_face()["step_down"],
-        "not given: computed"
-    );
+    assert_eq!(face["step_down"], json!(0.2), "the library's depth");
     // a material the tool has no data for: computed
     assert_eq!(
         defaults(&with_material(Some("hardwood")), "pocket", 1)["feed"],
@@ -167,10 +163,6 @@ fn new_operations_take_the_tools_cutting_data_for_the_setups_material() {
         let op: marcam::job::Operation = serde_json::from_value(v.clone()).unwrap();
         let _ = op;
     }
-}
-
-fn none_face() -> Value {
-    defaults(&with_material(None), "face", 1)
 }
 
 #[test]

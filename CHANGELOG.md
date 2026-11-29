@@ -22,6 +22,15 @@ hold it: adaptive finishing of a part of 150,000 triangles, refused as too fine,
 Hovering a picked face, hole or edge listed in an operation's settings lights it amber on the part
 in the 3D view, fainter through whatever is in front of it (an edge: the edge itself), until the
 pointer leaves it. The camera and the layout stay as they are.
+### All of Makera's tools in the library (2026-11-29)
+
+The built-in library holds all 129 cutters Makera sells (it had 15): single flute and corn end
+mills, ball nose (metal and not), ball nose engraving, engraving, chamfering, drills and thread
+mills, each with its flutes, neck, cone, shank and stickout, and speeds, feeds and depths by
+material. Tools have a neck (`neck_diameter`, `neck_length`), checked like the shank. A drill is
+for drilling only and a thread mill for thread milling only; both were refused before. The
+Fusion 360 import reads necks, shank cones, thread mills and drills' feeds. The tool picker's
+search takes words in any order.
 
 ### Adaptive finishing (surface finish), vise (2026-11-29)
 

@@ -88,10 +88,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** A project tool as it is: inline, or looked up in its library (built-in or the
    *  person's): { number, kind, diameter, name }. */
   function toolInfo(x) {
-    if (!x.library) return { number: x.number, kind: x.kind, diameter: x.diameter ?? x.tip_diameter, name: x.description, shape: x, shank_diameter: x.shank_diameter, shank_taper: x.shank_taper, stickout: x.stickout, flutes: x.flutes, flute_length: x.flute_length };
+    if (!x.library) return { number: x.number, kind: x.only || x.kind, diameter: x.diameter ?? x.tip_diameter, name: x.description, shape: x, neck_diameter: x.neck_diameter, neck_length: x.neck_length, shank_diameter: x.shank_diameter, shank_taper: x.shank_taper, stickout: x.stickout, flutes: x.flutes, flute_length: x.flute_length };
     const libs = [...(state.registry?.libraries || []), ...(window.__marcam.planArgs?.().libraries || [])];
     const t = libs.find((l) => l.id === x.library)?.tools.find((y) => y.id === x.tool);
-    return { number: x.number, kind: t?.shape?.kind, diameter: t?.shape?.diameter ?? t?.shape?.tip_diameter, name: t?.name || x.tool, shape: t?.shape, shank_diameter: t?.shank_diameter, shank_taper: t?.shank_taper, stickout: t?.stickout, flutes: t?.flutes, flute_length: t?.flute_length };
+    return { number: x.number, kind: t?.shape?.kind, diameter: t?.shape?.diameter ?? t?.shape?.tip_diameter, name: t?.name || x.tool, shape: t?.shape, neck_diameter: t?.neck_diameter, neck_length: t?.neck_length, shank_diameter: t?.shank_diameter, shank_taper: t?.shank_taper, stickout: t?.stickout, flutes: t?.flutes, flute_length: t?.flute_length };
   }
   /** The operation form's feeds from the calculator: its tool, stepover and depth per pass,
    *  in the setup's material at the setup's spindle speed. The fields are set, not applied. */
@@ -152,6 +152,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** Why tool `x` does not suit type `ty` ("" when it does). */
   function toolMisfit(ty, x) {
     const kind = toolInfo(x).kind;
+    // (a drill only drills, a thread mill only mills threads)
+    if (ty && (kind === "drill" || kind === "thread_mill")) {
+      return ty.kind === kind || ty.kind === "custom" ? "" : `${ty.title} does not take a ${kind.replace("_", " ")}`;
+    }
     if (!ty?.tool_shapes?.length || !kind || ty.tool_shapes.includes(kind)) return "";
     return `${ty.title} takes ${ty.tool_shapes.join(" or ")} tools`;
   }
@@ -549,6 +553,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       ["Tip diameter", sh.tip_diameter != null ? `${sh.tip_diameter} mm` : ""],
       ["Angle", sh.angle != null ? `${sh.angle}°` : ""],
       ["Flute length", i.flute_length != null ? `${i.flute_length} mm` : ""],
+      ["Neck diameter", i.neck_diameter != null ? `${i.neck_diameter} mm` : ""],
+      ["Neck length (from the tip)", i.neck_length != null ? `${i.neck_length} mm` : ""],
       ["Shank diameter", i.shank_diameter != null ? `${i.shank_diameter} mm` : ""],
       ["Shank taper", i.shank_taper != null ? `${i.shank_taper} mm` : ""],
       ["Flutes", i.flutes != null ? String(i.flutes) : ""],
@@ -1831,14 +1837,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (setup() === s && $("detected")) $("detected").innerHTML = html ? `<span class="muted">Detected:</span> ${html}` : "";
   }
 
-  /** The project's flat tool of a hole's size (drilling), or null. */
+  /** The project's drill (else flat tool) of a hole's size, or null. */
   function drillTool(d) {
-    return (t.doc.tools || []).find((x) => x.kind === "flat" && Math.abs((x.diameter ?? -1) - d) <= 0.05)?.number ?? null;
+    const of = (kind) => (t.doc.tools || []).map(toolInfo).find((x) => x.kind === kind && Math.abs((x.diameter ?? -1) - d) <= 0.05)?.number;
+    return of("drill") ?? of("flat") ?? null;
   }
 
   /** The project's largest flat tool that fits a hole with room to bore it, or undefined. */
   function boreTool(d) {
-    const fits = (t.doc.tools || []).filter((x) => x.kind === "flat" && x.diameter && x.diameter <= d - 0.2);
+    const fits = (t.doc.tools || []).map(toolInfo).filter((x) => x.kind === "flat" && x.diameter && x.diameter <= d - 0.2);
     return fits.sort((a, b) => b.diameter - a.diameter)[0]?.number;
   }
 
@@ -1925,7 +1932,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // (the walkthrough: a knurl in a setup with no V-bit said so, below the fold) the
         // library opened on the tools that suit it; one picked, the operation is added
         if (/needs an? [\w ]+ tool; the job has none/.test(e.message) && window.__marcam.tools?.pick && !ev.__retried) {
-          const n = await window.__marcam.tools.pick(ty.tool_shapes);
+          const n = await window.__marcam.tools.pick(ty.tool_shapes, ty.kind);
           await refresh();
           if (n) {
             $("treeAddType").value = picked;
@@ -2412,7 +2419,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // the tool: kept if its shape suits the new type
     const tool = (t.doc.tools || []).find((x) => x.number === cur.tool);
     const toolKind = tool && toolInfo(tool).kind;
-    const shapeOk = !toolKind || !ty.tool_shapes?.length || ty.tool_shapes.includes(toolKind);
+    const shapeOk = !toolKind || !toolMisfit(ty, tool);
     // picked faces: kept if the new type bounds itself by faces
     const facesMode = pickModeOf(ty)?.faces;
     const geometry = (cur.geometry || []).filter((g) => (g.kind === "faces" ? facesMode : g.kind === "axial_range" ? !!pickModeOf(ty)?.legacy : true));
@@ -2625,7 +2632,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // the library browser; the tool it adds becomes this operation's
       const op = opById(t.selected);
       const ty = op && typeOf(op.type);
-      const n = await window.__marcam.tools?.pick(ty?.tool_shapes);
+      const n = await window.__marcam.tools?.pick(ty?.tool_shapes, ty?.kind);
       await refresh();
       if (!n) return renderEditor();
       if (t.draft && t.draft.op.id === t.selected) {

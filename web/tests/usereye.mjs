@@ -3233,6 +3233,63 @@ try {
     check("the tool library's form: a shank diameter and a stickout", form, JSON.stringify({ form }));
     await clean("a tool's reach on the stock as cut");
   }
+  // ---------------------------------------------------------------- Makera's tools in the library
+  // (Mar: the 2 mm ball with 6 mm of reach for metal was not in the library) a new project,
+  // rotary parallel added: the picker finds that ball by its words, its cone and shank beside
+  // it; picked, it is the operation's, its sizes in the tree. The drills and the thread mills
+  // there by type
+  if (want("Makera's tools in the library")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "overhang_ledge.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => where("dialog[open] #tpSearch"), "the tool dialog", 15000);
+    const kinds = {};
+    const pickKind = (k) => read(`(() => { const s = document.getElementById('tpKind'); s.value = '${k}'; s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelectorAll('#tpList .tp-row').length; })()`);
+    for (const k of ["drill", "thread_mill", ""]) kinds[k || "all"] = await pickKind(k);
+    check("the tool picker: all of Makera's tools, its drills and thread mills by type", kinds.all >= 130 && kinds.drill >= 30 && kinds.thread_mill >= 8, JSON.stringify(kinds));
+    await click("#tpSearch");
+    for (const ch of "ball metal 2 6") await type(ch);
+    await sleep(300);
+    const rows = await read("JSON.stringify([...document.querySelectorAll('#tpList .tp-row')].map((e) => e.textContent))").then(JSON.parse);
+    await shot("makera_tools");
+    check("the 2 x 6 mm metal ball found by its words, its flutes, cone, shank and stickout beside it", rows.length === 1 && /Ball nose metal 2 x 6 mm/.test(rows[0]) && /flutes 6, cone 3[.]5, shank Ø3[.]175, stickout 19/.test(rows[0]), JSON.stringify(rows));
+    await click("#tpList .tp-row");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "rotary parallel added", 60000);
+    await settled();
+    await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    const got = await read("(() => { const d = JSON.parse(document.getElementById('job').value); return JSON.stringify({ t: d.tools[d.tools.length - 1], op: d.setups[0].operations[0].tool, error: document.getElementById('error')?.textContent || '', holder: document.getElementById('holderCheck')?.textContent || '' }); })()").then(JSON.parse);
+    check("picked, it is the operation's tool, planned and checked", got.t.tool === "ball-metal-2x6" && got.op === got.t.number && !got.error && /Holder\/shank/.test(got.holder), JSON.stringify(got));
+    await click(`#tree [data-tool="${got.t.number}"] [data-act=tool]`);
+    await settled();
+    const det = await read("document.querySelector('.tool-details')?.innerText || ''");
+    await shot("makera_tool_details");
+    check("its sizes in the tree: flutes, shank, cone, stickout", /Flute length\s+6 mm/.test(det) && /Shank diameter\s+3[.]175 mm/.test(det) && /Shank taper\s+3[.]5 mm/.test(det) && /Stickout\s+19 mm/.test(det), det);
+    await clean("Makera's tools in the library");
+  }
   // ---------------------------------------------------------------- a dense model, typed in
   // (Mar's impeller from OpenSCAD, 355,710 triangles: its indexed roughing refused, "set too fine
   // to plan", the work counted as if every triangle near each point were looked at) the finned
