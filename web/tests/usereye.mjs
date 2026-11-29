@@ -3788,7 +3788,36 @@ try {
         await sleep(300);
         const restingOff = await shot("material_left_off_rest_same_view");
         await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c0[0] + 6 * 19, y: c0[1] + 2 * 19, button: "left", clickCount: 1 });
-        check("M pressed mid-orbit: the next frame in the operations' colours (nearer the operations' colours at rest than material left)", differ(movingOff, restingOff) < differ(movingOff, resting), JSON.stringify({ toRestOff: +differ(movingOff, restingOff).toFixed(4), toLeft: +differ(movingOff, resting).toFixed(4) }));
+        // (Mar, shipping it choppy: by its colours only; the picture follows the turn as fast as its
+        // rays are cast) what material left colours, as it and as the operations do (the two
+        // pictures at rest, where they differ): none of it in material left's colours any more
+        const asLeft = [], asOps = [];
+        for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+          for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
+            const p = resting.at(x, y), q = restingOps.at(x, y);
+            if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) <= 60) continue;
+            const c = chroma(p), o = chroma(q);
+            if (c && o) asLeft.push(c), asOps.push(o);
+          }
+        const some = (l) => l.filter((_, i) => i % Math.ceil(l.length / 300) === 0);
+        const [inLeft, inOps] = [some(asLeft), some(asOps)];
+        const count = (img) => {
+          const bg2 = img.at(vr0[0] + 4, vr0[1] + vr0[3] - 4);
+          let all = 0, left = 0;
+          for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+            for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
+              const px = img.at(x, y);
+              if (Math.abs(px[0] - bg2[0]) + Math.abs(px[1] - bg2[1]) + Math.abs(px[2] - bg2[2]) < 24) continue;
+              const c = chroma(px);
+              if (!c) continue;
+              all++;
+              const l = Math.min(...inLeft.map((q) => dist(c, q)));
+              if (l < 0.02 && l < Math.min(...inOps.map((q) => dist(c, q)))) left++;
+            }
+          return { all, left };
+        };
+        const offNow = count(movingOff), onThen = count(moving);
+        check("M pressed mid-orbit: the next picture in the operations' colours (none of material left's)", asLeft.length > 100 && onThen.left > 100 && offNow.all > 500 && offNow.left === 0, JSON.stringify({ offNow, onThen, samples: asLeft.length, toRestOff: +differ(movingOff, restingOff).toFixed(4), toLeft: +differ(movingOff, resting).toFixed(4) }));
         // (back on, for the press below that turns it off)
         await key("m");
         await waitFor(() => read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value === 1"), "material left again", 10000).catch(() => {});
