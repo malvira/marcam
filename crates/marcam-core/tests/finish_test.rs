@@ -258,7 +258,7 @@ fn adaptive_finishing_takes_the_tools_profile_in_the_setups_material() {
     assert!((slow.0 - at.feed * 100.0).abs() < 1.0);
     // (as the app asks: the tool in a setup)
     let libs = libraries(vec![prof.clone()]);
-    let (tool, rpm) = t.project.tool_in("setup1", 2, &libs).unwrap();
+    let (tool, rpm) = t.project.tool_in("finish_test", 2, &libs).unwrap();
     assert_eq!((tool.finish.as_deref(), rpm), (Some(&prof), 12000.0));
 }
 
@@ -269,4 +269,25 @@ fn a_profile_out_of_order_is_refused_by_the_library() {
     let mut l = builtin_libraries().remove(0);
     l.tools[0].finish = vec![p];
     assert!(ToolLibrary::from_json(&serde_json::to_string(&l).unwrap()).is_err());
+}
+
+#[test]
+#[ignore]
+fn the_whole_block_timed() {
+    let t = made();
+    for (finish, profs) in [
+        (0.5, vec![]),
+        (0.5, vec![profile()]),
+        (0.0, vec![profile()]),
+    ] {
+        let mut p = json!(t.project);
+        p["setups"][0]["operations"] = json!([{"id": "op1", "type": "adaptive_finish", "tool": 2,
+            "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0], "finish": finish,
+            "floor": -11.0, "feed": 400.0, "plunge_feed": 120.0}]);
+        p["setups"][0]["outputs"] = json!([{"name": "a", "title": "a", "operations": ["op1"]}]);
+        let j = job(&p, &libraries(profs), &t.mesh);
+        let t0 = std::time::Instant::now();
+        let r = plan_with_mesh(&j, Some(&t.mesh)).map(|t| t[0].moves.len());
+        eprintln!("{finish}: {:.1} s {r:?}", t0.elapsed().as_secs_f64());
+    }
 }

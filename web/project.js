@@ -1858,5 +1858,5 @@ export function setupProject(ctx) {
     await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": ${how === "carry" ? "continues from the setup before" : "independent"}.`, job: before });
   }
 
-  return { changed, clean, mayDiscard, newProject, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
+  return { changed, clean, mayDiscard, newProject, openParsed, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
 }

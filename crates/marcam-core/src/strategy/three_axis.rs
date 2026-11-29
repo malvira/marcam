@@ -1144,7 +1144,16 @@ pub struct DropCutter3 {
     nx: usize,
     ny: usize,
     bins: Vec<Vec<u32>>,
+    /// A long bin's triangles in groups of [`GROUP`] near each other: each group's XY box and
+    /// its top (a short bin has none: its triangles the highest first).
+    groups: Vec<Vec<([f64; 4], f64)>>,
+    /// (a ball) each triangle's plane, z = c + gx x + gy y: `[c, gx, gy]`; NaN for a wall.
+    planes: Vec<[f64; 3]>,
 }
+
+/// Triangles in a group of a bin, and the length from which a bin is in groups.
+const GROUP: usize = 12;
+const GROUPED: usize = 48;
 
 impl DropCutter3 {
     pub fn new(mesh: &Mesh, cutter: Cutter) -> DropCutter3 {
@@ -1183,7 +1192,7 @@ impl DropCutter3 {
         for b in &mut bins {
             b.sort_by(|&p, &q| top(q).total_cmp(&top(p)));
         }
-        let boxes = mesh
+        let boxes: Vec<[f64; 4]> = mesh
             .triangles
             .iter()
             .map(|t| {
@@ -1195,6 +1204,73 @@ impl DropCutter3 {
                 ]
             })
             .collect();
+        // (a finely made part: hundreds of triangles in a bin, all but a few of them out of the
+        // tool's way; groups of neighbours are passed over whole)
+        let mut groups: Vec<Vec<([f64; 4], f64)>> = vec![Vec::new(); bins.len()];
+        for (b, g) in bins.iter_mut().zip(&mut groups) {
+            if b.len() < GROUPED {
+                continue;
+            }
+            // (neighbours: strips along Y of the bin's reach, by X in each)
+            let mid = |k: u32, c: usize| {
+                let bb = &boxes[k as usize];
+                0.5 * (bb[c] + bb[c + 2])
+            };
+            b.sort_by(|&p, &q| mid(p, 1).total_cmp(&mid(q, 1)));
+            let strips = ((b.len() / GROUP) as f64).sqrt().ceil().max(1.0) as usize;
+            let per = b.len().div_ceil(strips).div_ceil(GROUP) * GROUP;
+            for s in b.chunks_mut(per) {
+                s.sort_by(|&p, &q| mid(p, 0).total_cmp(&mid(q, 0)));
+            }
+            *g = b
+                .chunks(GROUP)
+                .map(|c| {
+                    let mut bb = [
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ];
+                    let mut z = f64::NEG_INFINITY;
+                    for &k in c {
+                        let o = &boxes[k as usize];
+                        bb = [
+                            bb[0].min(o[0]),
+                            bb[1].min(o[1]),
+                            bb[2].max(o[2]),
+                            bb[3].max(o[3]),
+                        ];
+                        z = z.max(top(k));
+                    }
+                    (bb, z)
+                })
+                .collect();
+        }
+        let planes = match cutter {
+            Cutter::Ball { .. } => mesh
+                .triangles
+                .iter()
+                .map(|t| {
+                    let (a, b) = (
+                        [0, 1, 2].map(|k| t[1][k] - t[0][k]),
+                        [0, 1, 2].map(|k| t[2][k] - t[0][k]),
+                    );
+                    let n = [
+                        a[1] * b[2] - a[2] * b[1],
+                        a[2] * b[0] - a[0] * b[2],
+                        a[0] * b[1] - a[1] * b[0],
+                    ];
+                    let g = [-n[0] / n[2], -n[1] / n[2]];
+                    // (steeper than 89 degrees: not by its plane)
+                    if g[0].abs().max(g[1].abs()) < 50.0 {
+                        [t[0][2] - g[0] * t[0][0] - g[1] * t[0][1], g[0], g[1]]
+                    } else {
+                        [f64::NAN; 3]
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         DropCutter3 {
             cutter,
             tris: mesh.triangles.clone(),
@@ -1205,6 +1281,8 @@ impl DropCutter3 {
             nx,
             ny,
             bins,
+            groups,
+            planes,
         }
     }
 
@@ -1216,15 +1294,34 @@ impl DropCutter3 {
         if i < 0.0 || j < 0.0 || i >= self.nx as f64 || j >= self.ny as f64 {
             return floor;
         }
+        let bin = j as usize * self.nx + i as usize;
+        let (ids, groups) = (&self.bins[bin], &self.groups[bin]);
+        if groups.is_empty() {
+            return self.top_of(ids, x, y, floor, true);
+        }
         let mut best = floor;
-        for &k in &self.bins[j as usize * self.nx + i as usize] {
+        for (c, (bb, top)) in ids.chunks(GROUP).zip(groups) {
+            if *top > best && bb[0] <= x && bb[2] >= x && bb[1] <= y && bb[3] >= y {
+                best = self.top_of(c, x, y, best, false);
+            }
+        }
+        best
+    }
+
+    /// The highest of the triangles `ids` over (x, y), or `floor` (`sorted`: the highest first).
+    fn top_of(&self, ids: &[u32], x: f64, y: f64, floor: f64, sorted: bool) -> f64 {
+        let mut best = floor;
+        for &k in ids {
             let bb = &self.boxes[k as usize];
             if bb[0] > x || bb[2] < x || bb[1] > y || bb[3] < y {
                 continue;
             }
             let t = &self.tris[k as usize];
             if t[0][2].max(t[1][2]).max(t[2][2]) <= best {
-                break;
+                if sorted {
+                    break;
+                }
+                continue;
             }
             // (x, y) in the triangle seen from above: its height there
             let (ax, ay) = (t[1][0] - t[0][0], t[1][1] - t[0][1]);
@@ -1251,45 +1348,119 @@ impl DropCutter3 {
         {
             return floor;
         }
+        let bin = j as usize * self.nx + i as usize;
+        let (ids, groups) = (&self.bins[bin], &self.groups[bin]);
         let mut best = floor;
-        let r = self.cutter.radius();
-        let bin = &self.bins[j as usize * self.nx + i as usize];
         // the work: the triangles looked at, up to the first no higher than the best (sorted by
         // top, none after it can be). (The whole bin was counted: Mar's 355,710-triangle
         // impeller, its bins thousands deep and each query stopping after a few, was refused as
         // "too fine to plan" at a tenth of the limit's real work.)
         let mut looked = 0u64;
-        for &k in bin {
-            looked += 1;
+        if groups.is_empty() {
+            best = self.drop_on(ids, x, y, best, true, &mut looked);
+        } else {
+            // a group's top, met by the tool as far out as its box is: no higher than that; the
+            // likeliest group first
+            looked += groups.len() as u64 / 4;
+            let mut first = (best, usize::MAX);
+            for (g, (bb, top)) in groups.iter().enumerate() {
+                let v = self.reach(bb, *top, x, y);
+                if v > first.0 {
+                    first = (v, g);
+                }
+            }
+            let chunk = |g: usize| &ids[g * GROUP..((g + 1) * GROUP).min(ids.len())];
+            if first.1 != usize::MAX {
+                best = self.drop_on(chunk(first.1), x, y, best, false, &mut looked);
+                for (g, (bb, top)) in groups.iter().enumerate() {
+                    if g != first.1 && self.reach(bb, *top, x, y) > best - 1e-9 {
+                        best = self.drop_on(chunk(g), x, y, best, false, &mut looked);
+                    }
+                }
+            }
+        }
+        crate::budget::spend(crate::budget::PER_QUERY + looked);
+        best
+    }
+
+    /// How high the tool at (x, y) can be held by something inside the box `bb`, no higher than
+    /// `top` (beyond the tool's reach: nowhere).
+    #[inline]
+    fn reach(&self, bb: &[f64; 4], top: f64, x: f64, y: f64) -> f64 {
+        let (ox, oy) = (
+            (bb[0] - x).max(x - bb[2]).max(0.0),
+            (bb[1] - y).max(y - bb[3]).max(0.0),
+        );
+        let r = self.cutter.radius();
+        let d2 = ox * ox + oy * oy;
+        if d2 > r * r * (1.0 + 1e-9) {
+            return f64::NEG_INFINITY;
+        }
+        if d2 > 0.0 {
+            top - self.cutter.height(d2.sqrt())
+        } else {
+            top
+        }
+    }
+
+    /// The tool at (x, y) dropped on the triangles `ids` (`sorted`: the highest first), from
+    /// `best` up.
+    fn drop_on(
+        &self,
+        ids: &[u32],
+        x: f64,
+        y: f64,
+        mut best: f64,
+        sorted: bool,
+        looked: &mut u64,
+    ) -> f64 {
+        let r = self.cutter.radius();
+        // (one ruled out by its box or its plane is a fraction of one dropped on)
+        let mut passed = 0u64;
+        for &k in ids {
+            passed += 1;
             let bb = &self.boxes[k as usize];
             if bb[0] > x + r || bb[2] < x - r || bb[1] > y + r || bb[3] < y - r {
                 continue;
             }
             let t = &self.tris[k as usize];
+            let top = t[0][2].max(t[1][2]).max(t[2][2]);
+            if top <= best {
+                // sorted by top: no later triangle can be higher
+                if sorted {
+                    break;
+                }
+                continue;
+            }
+            // (its top, met by the tool as far out as its box is: no higher than that)
+            if self.reach(bb, top, x, y) <= best - 1e-9 {
+                continue;
+            }
+            // (a ball: on the triangle's plane it would rest so high, touching it at one point;
+            // where the triangle is off that point it holds the ball lower, by at least the
+            // distance squared over the ball's diameter)
+            if let Some(&[c, gx, gy]) = self.planes.get(k as usize) {
+                let w = (1.0 + gx * gx + gy * gy).sqrt();
+                let high = c + gx * x + gy * y + r * (w - 1.0);
+                let (px, py) = (x + r * gx / w, y + r * gy / w);
+                let (ox, oy) = (
+                    (bb[0] - px).max(px - bb[2]).max(0.0),
+                    (bb[1] - py).max(py - bb[3]).max(0.0),
+                );
+                // (false for a wall's NaN)
+                if high - (ox * ox + oy * oy) / (2.0 * r) <= best - 1e-7 {
+                    continue;
+                }
+            }
             let lt = [
                 [t[0][0] - x, t[0][1] - y, t[0][2]],
                 [t[1][0] - x, t[1][1] - y, t[1][2]],
                 [t[2][0] - x, t[2][1] - y, t[2][2]],
             ];
-            if lt.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max) <= best {
-                // sorted by top: no later triangle can be higher
-                break;
-            }
-            // (its top, met by the tool as far out as its box is: no higher than that)
-            let (ox, oy) = (
-                (bb[0] - x).max(x - bb[2]).max(0.0),
-                (bb[1] - y).max(y - bb[3]).max(0.0),
-            );
-            let d2 = ox * ox + oy * oy;
-            if d2 > 0.0 {
-                let top = lt.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
-                if top - self.cutter.height(d2.sqrt()) <= best - 1e-9 {
-                    continue;
-                }
-            }
+            *looked += 1;
             best = best.max(drop_triangle_above(&self.cutter, &lt, best));
         }
-        crate::budget::spend(crate::budget::PER_QUERY + looked);
+        *looked += passed.div_ceil(8);
         best
     }
 }

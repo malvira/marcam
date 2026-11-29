@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Finish test and finish profiles (2026-11-29)
+
+Tools > Finish test makes the project that calibrates adaptive finishing for a tool in a material:
+the dome grid block (a step off the corner by dome 1,1 says which way round it is) faced, roughed,
+and each of 12 domes finished by one-way passes along X with its own scallop (0.002 to 0.02 mm) and
+feed (60 to 150%); a layout sheet to print. Tools > Finish test grades takes the grades read off it,
+1 to 5 for five zones of each dome (one tap fills a dome), shows the finish profile they give
+(scallop and feed for each grade, the tip's zone, where levels take over, the scallop factor) and
+saves it with the tool in the tool library, one for each material. Adaptive finishing in that
+material then has the calibrated grades on its slider and takes its stepover and feed from them,
+never past what was tested.
+
+Drop-cutter queries pass over groups of triangles, and for a ball the triangles whose plane cannot
+hold it: adaptive finishing of a part of 150,000 triangles, refused as too fine, is planned.
+
 ### Adaptive finishing (surface finish), vise (2026-11-29)
 
 A finishing operation for the whole surface (or the faces picked) at one scallop height: rows where

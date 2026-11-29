@@ -353,7 +353,7 @@ impl FinishTestWizard {
         }))
         .map_err(|e| e.to_string())?];
         let mut setup = json!({
-            "id": "setup1", "name": "Finish test", "kind": "vise",
+            "id": "finish_test", "name": "Finish test", "kind": "vise",
             "stock": {"shape": "box", "min": [-bx, -by, g.bottom()], "max": [bx, by, self.over.max(0.0)]},
             "material": test.material, "clearance": 5.0,
             "holding": {"kind": "vise", "tailstock": false},
@@ -368,8 +368,15 @@ impl FinishTestWizard {
         // each operation from its defaults (the tools' cutting data), with what the test sets
         let mut ops: Vec<Value> = Vec::new();
         let mut add = |kind: &str, tool: u32, name: &str, set: Value| -> Result<String, String> {
-            let mut o =
-                p.op_defaults(kind, "setup1", Some(tool), &[], libraries, machine, &meshes)?;
+            let mut o = p.op_defaults(
+                kind,
+                "finish_test",
+                Some(tool),
+                &[],
+                libraries,
+                machine,
+                &meshes,
+            )?;
             for (k, v) in set.as_object().into_iter().flatten() {
                 o[k.as_str()] = v.clone();
             }

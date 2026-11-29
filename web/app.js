@@ -5,6 +5,7 @@ import { gpuDevice, simulateOnGpu } from "./gpu/gpusim.js";
 import { setupMachining } from "./machining.js";
 import { addViewCube } from "./viewcube.js";
 import { setupToolDialogs } from "./tooldialog.js";
+import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
 import { setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
@@ -30,7 +31,7 @@ const $ = (id) => document.getElementById(id);
 // Two workers, each with the engine: one plans and answers the editor (forms, picks, the
 // part), the other simulates (the batch simulation, the playback), so a simulation running
 // in the background never holds up an edit. A cancel ends the simulating one only.
-const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob"]);
+const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob", "finishInfo", "finishDerive"]);
 const workers = { main: null, sim: null };
 const TEST_SIM_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testSimDelayMs") || 0);
 let nextId = 1;
@@ -178,7 +179,7 @@ function showSimRing() {
 }
 /** Engine calls by command, since the page loaded (window.__marcam.calls). */
 const calls = {};
-const WITH_LIBRARIES = new Set(["exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
+const WITH_LIBRARIES = new Set(["finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
 function engine(cmd, ...args) {
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : "main", cmd, ...args);
 }
@@ -2782,6 +2783,7 @@ function openForm(i) {
   $("tfCalcNotes").textContent = "";
   $("tfNumber").value = t.number ?? "";
   renderCutting(t.presets || []);
+  $("tfFinishList").innerHTML = window.__marcam.finishTest.profilesHtml(i >= 0 ? t : null);
   // (the operation names once, on the first open)
   if (!opTypeNames) loadOpTypeNames().then(() => editing === i && renderCutting(t.presets || [])).catch(() => {});
   $("toolForm").classList.remove("hidden");
@@ -3126,6 +3128,40 @@ window.__marcam.tools = setupToolDialogs({
   };
 }
 $("menuToolNumbers").addEventListener("click", () => window.__marcam.tools.openNumbers());
+// ---------------------------------------------------------------- the finish test
+window.__marcam.finishTest = setupFinishTest({
+  $, state, readJob, engine, machineArg, showError, libraries,
+  writeJob: (doc) => {
+    writeJob(doc);
+    window.__marcam.tree?.refresh();
+  },
+  saveLibraries: (libs) => {
+    store("marcam.libraries", libs);
+    renderLibraries($("library").value);
+  },
+  // (a profile saved or removed: the plans that use it made again, the forms told)
+  onProfiles: () => {
+    window.__marcam.tree?.profilesChanged?.();
+    if (state.result && $("autoGen").checked && /"adaptive_finish"/.test($("job").value)) generate({ auto: true });
+  },
+});
+$("menuFinishTest").addEventListener("click", () => window.__marcam.finishTest.openWizard());
+$("menuFinishGrades").addEventListener("click", () => window.__marcam.finishTest.gradeProject());
+$("tfFinishList").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  const lib = currentLibrary();
+  const t = editing >= 0 && lib?.tools[editing];
+  if (!b || !t) return;
+  const again = () => ($("tfFinishList").innerHTML = window.__marcam.finishTest.profilesHtml(currentLibrary().tools[editing]));
+  if (b.dataset.fpGrade != null) window.__marcam.finishTest.gradeLibrary(lib.id, t.id, Number(b.dataset.fpGrade), again);
+  if (b.dataset.fpDel != null) {
+    t.finish.splice(Number(b.dataset.fpDel), 1);
+    if (!t.finish.length) delete t.finish;
+    saveLibrary(lib);
+    again();
+    window.__marcam.tree?.profilesChanged?.();
+  }
+});
 $("menuAddTool").addEventListener("click", async () => {
   if (await window.__marcam.tools.pick()) await window.__marcam.tree?.refresh();
 });
