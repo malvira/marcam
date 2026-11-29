@@ -15,7 +15,7 @@ if command -v dotnet >/dev/null 2>&1; then
   OUT=$(cd examples/embed/csharp && PATH="$LIB:$PATH" LD_LIBRARY_PATH="$LIB" DYLD_LIBRARY_PATH="$LIB" \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet run -c Release -- ../../knob/knob.marcam.toml)
   echo "$OUT"
-  echo "$OUT" | grep -q "knob_1_profile: 21788 lines, 0 issue(s)"
+  echo "$OUT" | grep -q "knob_1_profile: 21789 lines, 0 issue(s)"
 else
   echo "no dotnet: skipping the C# example"
 fi

@@ -166,8 +166,8 @@ fn every_rotary_operation_takes_on_the_machine_what_is_estimated() {
         };
         let first = ex.moves.iter().find_map(at).unwrap_or(0.0);
         assert!((0.0..360.0).contains(&first), "{name}: starts at A {first}");
-        // it ends counted within a turn: the last A as written, less whole turns, after the last
-        // move, the tool above the part; no A after it
+        // it ends, wound past a turn, the short way to a whole turn at the safe height, zeroed
+        // there (never G92 to another value), and no A after it
         let l: Vec<&str> = g.lines().collect();
         let word = |s: &str| {
             s.split('(')
@@ -177,7 +177,7 @@ fn every_rotary_operation_takes_on_the_machine_what_is_estimated() {
                 .find_map(|w| w.strip_prefix('A')?.parse::<f64>().ok())
         };
         let k = l.iter().position(|x| x.starts_with("G92 A"));
-        let last = l[..k.unwrap_or(l.len())]
+        let last = l[..k.map_or(l.len(), |k| k - 1)]
             .iter()
             .rev()
             .find_map(|x| word(x))
@@ -188,12 +188,18 @@ fn every_rotary_operation_takes_on_the_machine_what_is_estimated() {
             "{name}: ends at A {last}"
         );
         if let Some(k) = k {
-            let set = word(l[k]).unwrap();
-            assert!((0.0..360.0).contains(&set), "{name}: {}", l[k]);
-            // (exactly: the same decimals)
-            let d = (last - set) / 360.0;
-            assert!((d - d.round()).abs() < 1e-9, "{name}: A {last} to {}", l[k]);
-            assert!(l[k - 1].starts_with("G0 Z"), "{name}: {}", l[k - 1]);
+            assert!(l[k].starts_with("G92 A0 "), "{name}: {}", l[k]);
+            let whole = word(l[k - 1]).unwrap();
+            assert!(l[k - 1].starts_with("G0 A"), "{name}: {}", l[k - 1]);
+            assert!(
+                (whole / 360.0 - (whole / 360.0).round()).abs() < 1e-9,
+                "{name}: {whole}"
+            );
+            assert!(
+                (whole - last).abs() <= 180.0 + 1e-6,
+                "{name}: {last} to {whole}"
+            );
+            assert!(l[k - 2].starts_with("G0 Z"), "{name}: {}", l[k - 2]);
             assert!(l[k + 1..].iter().all(|x| word(x).is_none()), "{name}");
         }
     }

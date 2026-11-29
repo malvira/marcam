@@ -30,7 +30,7 @@ A rapid that would wind A by more than a turn and a half goes the short way to t
 moves after it counted from there. An exported file started by winding A to where the operation
 before it in the program had ended (42 turns, and 42 back: 17 of the 24 minutes a Z1 showed for a
 7 minute finishing). Each file starts with A from 0 to a turn, and on the Makera machines one that ends
-past a turn ends, at the safe height, with `G92 A<its angle within a turn>` (nothing moved), so the next
+past a turn ends, at the safe height, with A the short way to a whole turn and `G92 A0`, so the next
 file does not wind it back. The Z1's A rapids are timed at 1800 deg/min (5 rpm), what its controller
 shows.
 
