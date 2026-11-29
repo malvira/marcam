@@ -23,6 +23,12 @@ Hovering a picked face, hole or edge listed in an operation's settings lights it
 in the 3D view, fainter through whatever is in front of it (an edge: the edge itself), until the
 pointer leaves it. The camera and the layout stay as they are.
 
+### Why an operation is not added (2026-11-29)
+
+A new operation that cannot join the list yet says why beside Add operation: nothing picked (what
+to pick), no G-code, a field refused, or waiting behind the toolpaths being planned. Left before it
+was complete, it says it was not added. An add waiting while a plan landed was dropped: fixed.
+
 ### All of Makera's tools in the library (2026-11-29)
 
 The built-in library holds all 129 cutters Makera sells (it had 15): single flute and corn end

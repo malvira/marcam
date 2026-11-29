@@ -4260,6 +4260,87 @@ try {
   // (estimates, lighter), the grade and the planned time said; dragged with the mouse: planned
   // again by itself, shorter, what was typed in the other fields kept, the slider where it was
   // let go; a turn of the view plans nothing
+  // ---------------------------------------------------------------- why an operation is not added
+  // (Mar added a Pocket with nothing picked: the list stayed empty and nothing said why) the
+  // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
+  // that it was not added; picked on the part, it is in the list and the warning is gone. An
+  // operation that needs no pick is listed at once, with no warning
+  if (want("why an operation is not added")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    const add = async (name) => {
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12");
+      await settled();
+    };
+    const state = () => read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('addWhy'); if (w && !w.classList.contains('hidden')) w.scrollIntoView({ block: 'nearest' }); return { ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\s+/g, ' ')), why: vis(w) ? w.textContent : '' }; })()`);
+    await add("Pocket (3-axis)");
+    const w0 = await state();
+    await shot("add_why_pocket");
+    check("a Pocket added with nothing picked: not in the list, a warning says why and what to pick", w0.ops.length === 0 && /^Pocket \(3-axis\) is not in the list yet\. Nothing picked\. Pick .*pocket/.test(w0.why), JSON.stringify(w0));
+    await click("#tree [data-act=stock]");
+    await settled();
+    const w1 = await state();
+    check("left without a pick: the warning says it was not added", w1.ops.length === 0 && /^Pocket \(3-axis\) was not added: nothing was picked for it\.$/.test(w1.why), JSON.stringify(w1));
+    await add("Custom toolpath (G-code)");
+    const wc = await state();
+    check("a custom toolpath with no G-code: the warning says so", wc.ops.length === 0 && /^Custom toolpath \(G-code\) is not in the list yet: it has no G-code/.test(wc.why), JSON.stringify(wc));
+    await add("Pocket (3-axis)");
+    // (the pocket's wall and floor: where the view says they are)
+    const at = await viewRect();
+    let w2 = null;
+    for (const [fx, fy] of [[0.5, 0.5], [0.47, 0.52], [0.53, 0.48], [0.5, 0.45], [0.5, 0.55]]) {
+      const p = [at[0] + at[2] * fx, at[1] + at[3] * fy];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await settled();
+      w2 = await state();
+      if (w2.ops.length) break;
+    }
+    await shot("add_why_picked");
+    check("picked on the part: the Pocket is in the list, the warning gone", w2.ops.length === 1 && /^Pocket/.test(w2.ops[0]) && !w2.why, JSON.stringify(w2));
+    await add("Facing (3-axis)");
+    const w3 = await state();
+    check("an operation that needs no pick: in the list at once, no warning", w3.ops.length === 2 && w3.ops.some((x) => /^Facing/.test(x)) && !w3.why, JSON.stringify(w3));
+    // one added while another is being planned: it comes by itself once that is done (the plan
+    // landing dropped it without a word), the wait said meanwhile
+    const pickType = (name) => read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pickType("3D roughing");
+    await click("#treeAdd");
+    await waitFor(() => read("document.body.dataset.state === 'busy' && document.querySelectorAll('#tree .tree-op').length === 3"), "the roughing being planned", 20000).catch(() => {});
+    await pickType("3D waterline finishing");
+    await click("#treeAdd");
+    let waited = "";
+    for (let i = 0; i < 600 && (await read("document.querySelectorAll('#tree .tree-op').length")) < 4; i++) {
+      waited ||= (/waiting for the toolpaths being planned/.exec((await state()).why) || [""])[0];
+      await sleep(200);
+    }
+    const w4 = await state();
+    check("one added while another is being planned: in the list once that is done", w4.ops.length === 4 && /waterline/i.test(w4.ops[3]), JSON.stringify({ w4, waited }));
+    await settled();
+    await clean("why an operation is not added");
+  }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
