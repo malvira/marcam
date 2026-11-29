@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### GPU tests guarded (2026-11-29)
+
+After three bluescreens from the GPU driver under browser tests: one test on the GPU at a time on
+the whole machine, stopped with its browser killed when the driver logs a reset (nvlddmkm 153);
+the suites that time no frames run in software GL.
+
 ### The fast suite, serious breakage only (2026-11-29)
 
 `scripts/check.sh --fast` had grown to 45 minutes. It now builds, runs the engine's unit tests,

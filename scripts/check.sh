@@ -19,12 +19,19 @@ step() {
   shift
   s0=$(date +%s)
   echo "--- $name"
-  if "$@"; then
+  rc=0
+  "$@" || rc=$?
+  if [ $rc -eq 0 ]; then
     echo "--- $name: ok, $(( $(date +%s) - s0 )) s"
   else
     echo "CHECK FAILED  $name ($(( $(date +%s) - s0 )) s)"
     FAILED="$FAILED
   $name"
+    # (86: the GPU driver reset under a test, web/tests/gpu_guard.mjs: nothing more runs)
+    if [ $rc -eq 86 ]; then
+      echo "GPU DRIVER RESET: stopped"
+      exit 86
+    fi
     if [ -n "$FAST" ]; then exit 1; fi
   fi
 }
@@ -63,7 +70,7 @@ step "Rust tests" cargo test --no-fail-fast
 # the GPU prototype against the CPU (skips, saying so, without a hardware GPU)
 # one test at a time: several GPU devices opened at once have hung (a test burned 15 min of
 # CPU in parallel, 5 s alone)
-step "GPU tests" cargo test --no-fail-fast -p marcam-gpu -- --nocapture --test-threads=1
+step "GPU tests" node scripts/gpu-run.mjs cargo test --no-fail-fast -p marcam-gpu -- --nocapture --test-threads=1
 # the SolidCraft plugin: tests, the guest linted and packed, and the real host when
 # SOLIDCRAFT_CLI names a solidcraft-cli (skipped otherwise, saying so)
 step "command line build" cargo build -p marcam-cli

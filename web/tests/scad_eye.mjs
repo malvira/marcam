@@ -10,6 +10,9 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { root, sleep, startApp, waitFor } from "./harness.mjs";
+import { softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 
 const at = process.argv.indexOf("--url");
 const url = at > 0 ? process.argv[at + 1] : null;

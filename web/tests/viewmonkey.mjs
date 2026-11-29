@@ -20,6 +20,9 @@
 //   node web/tests/viewmonkey.mjs --seed 7 --actions 300   (one longer run; replay a seed)
 //   node web/tests/viewmonkey.mjs --seeds 1,2,3 --strict
 import { sleep, startApp, waitFor } from "./harness.mjs";
+import { softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 
 const arg = (name, dflt) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : dflt);
 const SEEDS = arg("--seeds", null) ? arg("--seeds").split(",").map(Number) : arg("--seed", null) ? [Number(arg("--seed"))] : [1, 2];
