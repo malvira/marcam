@@ -1383,7 +1383,8 @@ function renderTabs() {
     b.type = "button";
     b.setAttribute("role", "tab");
     b.dataset.index = i;
-    const n = p.issues.length + (p.collisions?.count ? 1 : 0);
+    // (and cuts into the part)
+    const n = p.issues.length + (p.collisions?.count ? 1 : 0) + (p.warnings || []).filter((w) => /^GOUGE: /.test(w)).length;
     b.innerHTML = `${p.name}<span class="badge ${n ? "bad" : "ok"}">${n ? `${n} issue${n > 1 ? "s" : ""}` : "OK"}</span>`;
     b.addEventListener("click", () => selectTab(i));
     tabs.appendChild(b);

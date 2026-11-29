@@ -845,6 +845,9 @@ fn run_setup(
                     let (x, a) = g.at.unwrap_or_default();
                     println!("  GOUGE at X{x:.3} A{a:.3}");
                     bad += 1;
+                    for w in g.said() {
+                        println!("  {w}");
+                    }
                 }
             }
         }

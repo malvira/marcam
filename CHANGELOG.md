@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### A parting dragged into place; cuts into the part said by operation (2026-11-28)
+
+A parting selected has handles in the 3D view: a red one slides its line along the bar (held at the
+part's ends, marked green), a blue one sets how deep it goes (leaving at least a 0.5 mm neck); the
+groove is drawn at its width, on the side it goes. New **Tool's side**: left of the line (as
+before), right, or centered. Its X, side and depth are in its form, not under Advanced.
+
+The gouge check is by operation, not by tool, and has partings and rotary pockets in it: each
+operation that cuts more than 0.1 mm into the part is named in red with how deep and where
+("op3 parting cuts 3.40 mm into the part, at X -11.59 A 120.0"), and its program's tab is no longer
+OK. A parting left inside the part was not seen before.
+
+The development server (`scripts/serve.py`) takes a burst of connections (it dropped some, and a
+page could sit at "Loading engine...") and keeps them open.
+
 ### An X range off the part is said so (2026-11-28)
 
 An operation on the 4th axis whose X range is not over the part (or not over the bar) is refused

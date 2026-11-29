@@ -3271,8 +3271,13 @@ try {
     await replanned();
     const q6 = await parts();
     check("its X typed: the line and the cuts there", Math.abs(q6.line - (q2.marks[0] + 4)) < 0.01 && Math.abs(q6.cuts[1] - (q6.line - 1.59)) < 0.05, JSON.stringify(q6));
+    // (4 mm into the part, its fins: said in red, by name, the program's tab no longer OK)
+    const into = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('gougeErrors'); const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); return { said: e && vis(e) ? e.textContent.trim() : '', tab: t?.textContent || '' }; })()`);
+    check("the parting 4 mm into the part: said in red which operation cuts how deep into it and where, the tab not OK", /Cuts into the part: op2 parting cuts [0-9.]+ mm into the part, at X -/.test(into.said) && /issue/.test(into.tab), JSON.stringify(into));
     await typeInto("#opForm [name=x]", String(q2.marks[0]));
     await replanned();
+    const clear = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('gougeErrors'); const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); return { said: e && vis(e) ? e.textContent.trim() : '', tab: t?.textContent || '' }; })()`);
+    check("back at the part's end: nothing said, the tab OK", !clear.said && /OK/.test(clear.tab), JSON.stringify(clear));
     await clean("the parting's handles");
   }
   // ---------------------------------------------------------------- an odd count centred

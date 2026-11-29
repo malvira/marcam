@@ -3431,6 +3431,28 @@ pub struct GougeReport {
     pub max_depth: f64,
     /// Where: `(x, a)`.
     pub at: Option<(f64, f64)>,
+    /// The operations that cut into the part by more than a hair ([`GOUGE_SAID`]): their place
+    /// in the job (0, 1, ...), their type, how deep and where `(x, a)`.
+    pub ops: Vec<(u32, String, f64, (f64, f64))>,
+}
+
+/// How deep into the part a cut is said (mm).
+pub const GOUGE_SAID: f64 = 0.1;
+
+impl GougeReport {
+    /// What is said of them, a line an operation.
+    pub fn said(&self) -> Vec<String> {
+        self.ops
+            .iter()
+            .map(|(id, kind, depth, (x, a))| {
+                format!(
+                    "GOUGE: op {} {kind} cuts {depth:.2} mm into the part, at X {x:.2} A {:.1}",
+                    id + 1,
+                    a.rem_euclid(360.0)
+                )
+            })
+            .collect()
+    }
 }
 
 /// Cuts that reach the vise's jaws: a tool below the jaws' top with its edge past the stock's
@@ -3491,38 +3513,66 @@ pub fn gouge_check(
     };
     let mut cutters: std::collections::HashMap<u32, DropCutter> = Default::default();
     let mut out = Vec::new();
+    // (by operation, not by tool: one tool may cut a knurl on purpose and finish the part)
+    let all: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
     for (tp, prog) in tps.iter().zip(&job.programs) {
-        let checked: Vec<u32> = prog
-            .operations
-            .iter()
-            .filter(|o| {
-                matches!(
-                    o,
-                    Operation::RotaryTurning(_)
-                        | Operation::RotaryFinish(_)
-                        | Operation::RotaryParallel(_)
-                        | Operation::RotaryFlowline(_)
-                        | Operation::RotaryWall(_)
-                        | Operation::RotaryRough(_)
-                )
-            })
-            .map(Operation::tool)
-            .collect();
+        let is_checked = |o: &Operation| {
+            matches!(
+                o,
+                Operation::RotaryTurning(_)
+                    | Operation::RotaryFinish(_)
+                    | Operation::RotaryParallel(_)
+                    | Operation::RotaryFlowline(_)
+                    | Operation::RotaryWall(_)
+                    | Operation::RotaryRough(_)
+                    | Operation::RotaryPocket(_)
+                    | Operation::Parting(_)
+            )
+        };
+        // (Mar's impeller) indexed 3+1 roughing on the 4th axis: its moves checked too, the
+        // part turned to each angle and dropped on from above
+        let is_indexed = |o: &Operation| matches!(o, Operation::Rough3d(r) if !r.indexes.is_empty() || r.index_count > 0);
         let mut rep = GougeReport {
             program: tp.name.clone(),
             moves_checked: 0,
             max_depth: 0.0,
             at: None,
+            ops: Vec::new(),
         };
-        // (Mar's impeller) indexed 3+1 roughing on the 4th axis: its moves checked too, the
-        // part turned to each angle and dropped on from above
-        let indexed: Vec<u32> = prog
-            .operations
-            .iter()
-            .filter(|o| matches!(o, Operation::Rough3d(r) if !r.indexes.is_empty() || r.index_count > 0))
-            .map(Operation::tool)
-            .collect();
-        let mut turned: Vec<(f64, strategy::three_axis::DropCutter3)> = Vec::new();
+        // the operation it is in: its place, its deepest
+        let mut cur: Option<(u32, &Operation)> = None;
+        let mut deepest = (0.0f64, (0.0, 0.0));
+        let mut loaded: Option<u32> = None;
+        // (a parting's chamfer cuts the part's edge on purpose)
+        let mut on_purpose = false;
+        let close =
+            |rep: &mut GougeReport, cur: Option<(u32, &Operation)>, d: (f64, (f64, f64))| {
+                let Some((id, o)) = cur else { return };
+                if d.0 > GOUGE_SAID {
+                    rep.ops.push((id, op_name(o).to_string(), d.0, d.1));
+                }
+            };
+        // the cutters checked for the operation it is in, with the tool loaded
+        let set = |loaded: Option<u32>,
+                   cur: Option<(u32, &Operation)>,
+                   cutters: &mut std::collections::HashMap<u32, DropCutter>|
+         -> (Option<u32>, Option<(u32, Cutter)>) {
+            let (Some(t), Some((_, o))) = (loaded, cur) else {
+                return (None, None);
+            };
+            let Some(c) = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok()) else {
+                return (None, None);
+            };
+            if is_checked(o) {
+                cutters
+                    .entry(t)
+                    .or_insert_with(|| DropCutter::new(surface, c));
+                (Some(t), None)
+            } else {
+                (None, is_indexed(o).then_some((t, c)))
+            }
+        };
+        let mut turned: Vec<((u32, f64), strategy::three_axis::DropCutter3)> = Vec::new();
         let mut itool: Option<(u32, Cutter)> = None;
         let (mut x, mut r, mut a) = (None::<f64>, None::<f64>, 0.0);
         let mut tool: Option<u32> = None;
@@ -3551,6 +3601,9 @@ pub fn gouge_check(
                             let q = kinematics::to_machine(*tip, na);
                             rep.moves_checked += 1;
                             let deficit = dc.radius_at_offset(q[0], na, q[1], 0.0) - q[2];
+                            if deficit > deepest.0 {
+                                deepest = (deficit, (q[0], na));
+                            }
                             if deficit > rep.max_depth {
                                 rep.max_depth = deficit;
                                 rep.at = Some((q[0], na));
@@ -3561,19 +3614,22 @@ pub fn gouge_check(
                 }
             }
             if let Move::Pose { tip, axis, .. } = *m {
-                if let (Some((_, c)), Ok(na)) = (itool, kinematics::solve_a(axis, a)) {
+                if let (Some((n, c)), Ok(na)) = (itool, kinematics::solve_a(axis, a)) {
                     a = na;
-                    let key = (na * 1000.0).round() / 1000.0;
+                    let key = (n, (na * 1000.0).round() / 1000.0);
                     if !turned.iter().any(|(k, _)| *k == key) {
                         turned.push((
                             key,
-                            strategy::three_axis::DropCutter3::new(&surface.rotated_x(key), c),
+                            strategy::three_axis::DropCutter3::new(&surface.rotated_x(key.1), c),
                         ));
                     }
                     let dc = &turned.iter().find(|(k, _)| *k == key).expect("made").1;
                     let q = kinematics::to_machine(tip, na);
                     rep.moves_checked += 1;
                     let deficit = dc.z_at(q[0], q[1], f64::NEG_INFINITY) - q[2];
+                    if deficit > deepest.0 {
+                        deepest = (deficit, (q[0], na));
+                    }
                     if deficit > rep.max_depth {
                         rep.max_depth = deficit;
                         rep.at = Some((q[0], na));
@@ -3583,21 +3639,19 @@ pub fn gouge_check(
             }
             match *m {
                 Move::ToolChange { tool: t, .. } => {
-                    itool = indexed
-                        .contains(&t)
-                        .then(|| {
-                            job.tool(t)
-                                .and_then(|d| cutter_for(t, d.shape).ok())
-                                .map(|c| (t, c))
-                        })
-                        .flatten();
-                    tool = checked.contains(&t).then_some(t);
-                    if let (Some(t), Some(def)) = (tool, job.tool(t)) {
-                        if let (Ok(c), std::collections::hash_map::Entry::Vacant(e)) =
-                            (cutter_for(t, def.shape), cutters.entry(t))
-                        {
-                            e.insert(DropCutter::new(surface, c));
-                        }
+                    loaded = Some(t);
+                    (tool, itool) = set(loaded, cur, &mut cutters);
+                }
+                Move::Operation { id, .. } => {
+                    close(&mut rep, cur, deepest);
+                    cur = all.get(id as usize).map(|o| (id, *o));
+                    deepest = (0.0, (0.0, 0.0));
+                    on_purpose = false;
+                    (tool, itool) = set(loaded, cur, &mut cutters);
+                }
+                Move::Comment { ref text } => {
+                    if matches!(cur, Some((_, Operation::Parting(_)))) {
+                        on_purpose = text.contains("chamfer");
                     }
                 }
                 Move::Rapid {
@@ -3616,16 +3670,18 @@ pub fn gouge_check(
                     a: na,
                     ..
                 } => {
-                    if let (Some(dc), Some(x0), Some(r0)) =
-                        (tool.and_then(|t| cutters.get(&t)), x, r)
-                    {
+                    if let (Some(dc), Some(x0), Some(r0)) = (
+                        tool.filter(|_| !on_purpose).and_then(|t| cutters.get(&t)),
+                        x,
+                        r,
+                    ) {
                         rep.moves_checked += 1;
                         for k in 1..=4 {
                             let t = k as f64 / 4.0;
                             let (xi, ri, ai) =
                                 (x0 + (nx - x0) * t, r0 + (nr - r0) * t, a + (na - a) * t);
                             let deficit = dc.radius_at(xi, ai, 0.0) - ri;
-                            if deficit <= rep.max_depth {
+                            if deficit <= deepest.0 {
                                 continue;
                             }
                             // axial distance to where the tool clears the part (walls)
@@ -3639,6 +3695,9 @@ pub fn gouge_check(
                                     break;
                                 }
                             }
+                            if depth > deepest.0 {
+                                deepest = (depth, (xi, ai));
+                            }
                             if depth > rep.max_depth {
                                 rep.max_depth = depth;
                                 rep.at = Some((xi, ai));
@@ -3649,14 +3708,13 @@ pub fn gouge_check(
                     r = Some(nr);
                     a = na;
                 }
-                Move::Comment { .. }
-                | Move::Operation { .. }
-                | Move::Rapid3 { .. }
+                Move::Rapid3 { .. }
                 | Move::Line3 { .. }
                 | Move::YOffset { .. }
                 | Move::Pose { .. } => {}
             }
         }
+        close(&mut rep, cur, deepest);
         out.push(rep);
     }
     Ok(out)
