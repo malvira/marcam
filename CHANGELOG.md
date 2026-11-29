@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### No "Toolpath cuts" colour (2026-11-29)
+
+View > Colours had a colour for the cuts that did nothing: each operation's are drawn in its own
+colour, set in the tree. Removed.
+
 ### The sharp stock view in a vise and for carried pieces (2026-11-29)
 
 The stock is drawn exact, from the tool's own sweeps, for every setup: a vise's block, a bar lying or

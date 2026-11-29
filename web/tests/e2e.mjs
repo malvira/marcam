@@ -2667,7 +2667,7 @@ try {
   }
 
   // 8y. (Mar) the colours menu: every viewer colour, changed in View > Colours, used at once
-  // (toolpaths, part, background), kept in the browser, and reset
+  // (part, background), kept in the browser, and reset
   {
     await js("document.getElementById('example').value = 'plate'; document.getElementById('loadExample').click(); true");
     await settle();
@@ -2677,7 +2677,7 @@ try {
     await waitFor(() => js("document.getElementById('colorsDialog')?.open"), "the colours dialog", 10000);
     const keys = await js("[...document.querySelectorAll('#colorsDialog input[type=color]')].map((i) => i.dataset.color)");
     const set = (k, v) => js(`const i = document.querySelector('#colorsDialog input[data-color="${k}"]'); i.value = '${v}'; i.dispatchEvent(new Event('input', { bubbles: true })); true`);
-    await set("cut", "#00ff00");
+    await set("rapid", "#00ff00");
     await set("part", "#ff8800");
     await set("background", "#112233");
     await sleep(500);
@@ -2688,8 +2688,8 @@ try {
     await sleep(500);
     const reset = await js(`(() => { const v = window.__marcam.state.three; return { cut: v.cutLines.material.color.getHexString(), bg: document.getElementById('view3d').style.background, stored: localStorage.getItem('marcam.colors') }; })()`);
     await js("document.getElementById('colorsClose').click(); true");
-    check("the colours menu: every viewer colour listed; a change is used at once (part, background; the cuts are drawn in their operations' colours) and kept in the browser; Reset all goes back",
-      keys.length >= 9 && got.part === "ff8800" && /17, 34, 51|#112233/.test(got.bg) && got.stored.cut === "#00ff00" &&
+    check("the colours menu: every viewer colour listed; a change is used at once (part, background; no cuts' colour: they are drawn in their operations') and kept in the browser; Reset all goes back",
+      keys.length >= 8 && !keys.includes("cut") && got.part === "ff8800" && /17, 34, 51|#112233/.test(got.bg) && got.stored.rapid === "#00ff00" &&
       !reset.bg && (reset.stored === "{}" || reset.stored === null),
       `${keys.join(",")}; ${JSON.stringify(got)}; reset ${JSON.stringify(reset)}`);
   }

@@ -3,6 +3,8 @@
 // from here.
 
 export const COLOR_DEFAULTS = {
+  // a cut of no operation's (each operation has a colour of its own, in the tree): not in the
+  // Colours dialog
   cut: "#2563eb",
   rapid: "#dc2626",
   part: "#c8ccd2",
@@ -19,7 +21,6 @@ export const COLOR_DEFAULTS = {
 };
 
 export const COLOR_LABELS = {
-  cut: "Toolpath cuts",
   rapid: "Rapids",
   part: "Part",
   stock: "Stock (bar or block)",
@@ -34,6 +35,8 @@ const KEY = "marcam.colors";
 let overrides = {};
 try {
   overrides = JSON.parse(localStorage.getItem(KEY) || "{}") || {};
+  // (set in an older version's dialog: no longer there to set back)
+  delete overrides.cut;
 } catch {
   overrides = {};
 }
