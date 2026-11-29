@@ -2,85 +2,102 @@
 # Everything the project promises, in one go: format, lints, Rust tests, the WebAssembly
 # package (tested under Node), the Python wheel (tested in a fresh venv) and the web app
 # (headless Chrome/Edge; needs network for three.js).
-set -e
+#
+# Two suites. --fast: what merges are gated on, 10 minutes at most, serious breakage only: it
+# builds, the engine's own tests and every golden G-code, gouges and collisions caught, the
+# command line, the engine in WebAssembly, the app loads, plans, simulates, plays and saves
+# G-code, and the core path as a person drives it. It stops at the first failure. Without it, the
+# full suite: every check, run in the background (CI, on every push to main and every three
+# hours). It runs all of them whatever fails, and lists the failures at the end
+# (scripts/full-suite.mjs lists the last CI run's).
 cd "$(dirname "$0")/.."
-# --fast: the suite merges are gated on (about 10 minutes): format, lints, the engine's unit
-# tests and every golden G-code, the engine in WebAssembly, the web app's core sections, two
-# monkey seeds and the frame budget. The full suite (this script without --fast, CI on every
-# push) runs behind it.
+FAILED=""
+# step <name> <command...>: runs it, says how long it took; a failure is said and, in the fast
+# suite, ends it
+step() {
+  name=$1
+  shift
+  s0=$(date +%s)
+  echo "--- $name"
+  if "$@"; then
+    echo "--- $name: ok, $(( $(date +%s) - s0 )) s"
+  else
+    echo "CHECK FAILED  $name ($(( $(date +%s) - s0 )) s)"
+    FAILED="$FAILED
+  $name"
+    if [ -n "$FAST" ]; then exit 1; fi
+  fi
+}
 if [ "$1" = "--fast" ]; then
+  FAST=1
   t0=$(date +%s)
-  cargo fmt --all -- --check
-  cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
-  # the engine's slowest test files are the full suite's (each above 20 s)
-  SLOW=" plan_cache project_toml tapered smoothing "
-  tests=""
-  for f in crates/marcam-core/tests/*.rs; do
-    n=$(basename "$f" .rs)
-    case "$SLOW" in *" $n "*) ;; *) tests="$tests --test $n" ;; esac
-  done
+  step "format" cargo fmt --all -- --check
+  step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
   # (golden.rs and the CLI's knob run: every golden G-code, byte for byte)
-  cargo test --release -p marcam-core --lib $tests
-  cargo test --release -p marcam-cli --test cli
-  sh scripts/build-wasm.sh
-  node crates/marcam-wasm/js/test.mjs
-  node web/tests/meshes.test.mjs
-  node web/tests/project.test.mjs
-  MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
-  # the same project, the command line and the browser: the same G-code
-  node web/tests/same_plan.mjs
-  # (Mar) the app as a person sees it: real clicks and typing, only what is on the screen
-  node web/tests/usereye.mjs
-  node web/tests/stress.mjs --only monkey --seeds 1,2 --steps 30
-  # the viewer, tree and forms: what is drawn is what the toggles say, nothing changes by itself
-  node web/tests/viewmonkey.mjs --seeds 1,2 --actions 30
-  node web/tests/perf.mjs --gate --seconds 2
+  step "engine: unit tests, golden G-code, export, gouges, collisions, simulation" \
+    cargo test --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim
+  step "command line" cargo test --release -p marcam-cli --test cli
+  step "WebAssembly build" sh scripts/build-wasm.sh
+  step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
+  step "meshes" node web/tests/meshes.test.mjs
+  step "projects" node web/tests/project.test.mjs
+  step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
+  # (Mar) the core path as a person drives it: real clicks and typing
+  step "web app: the core path as a person drives it" node web/tests/usereye.mjs --fast
   echo "FAST CHECKS PASSED in $(( $(date +%s) - t0 )) s"
   exit 0
 fi
-cargo fmt --all -- --check
+# a full run on purpose continues past a failure; "check.sh --stop" ends at the first one
+[ "$1" = "--stop" ] && FAST=1
+step "format" cargo fmt --all -- --check
 # STEP import builds SolidCraft's kernel: MARCAM_SKIP_STEP leaves it to scripts/check-step.sh
 # (CI runs that as a job of its own)
 if [ -n "$MARCAM_SKIP_STEP" ]; then
-  cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
+  step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
 else
-  cargo clippy --workspace --all-targets -- -D warnings
+  step "lints" cargo clippy --workspace --all-targets -- -D warnings
 fi
-cargo clippy -p marcam-cli --features gpu --all-targets -- -D warnings
-cargo test
+step "lints (gpu)" cargo clippy -p marcam-cli --features gpu --all-targets -- -D warnings
+step "Rust tests" cargo test --no-fail-fast
 # the GPU prototype against the CPU (skips, saying so, without a hardware GPU)
 # one test at a time: several GPU devices opened at once have hung (a test burned 15 min of
 # CPU in parallel, 5 s alone)
-cargo test -p marcam-gpu -- --nocapture --test-threads=1
+step "GPU tests" cargo test --no-fail-fast -p marcam-gpu -- --nocapture --test-threads=1
 # the SolidCraft plugin: tests, the guest linted and packed, and the real host when
 # SOLIDCRAFT_CLI names a solidcraft-cli (skipped otherwise, saying so)
-cargo build -p marcam-cli
-cargo test -p marcam-solidcraft
-cargo clippy -p marcam-solidcraft --lib --target wasm32-unknown-unknown -- -D warnings
-sh scripts/build-solidcraft-plugin.sh
-sh scripts/e2e-solidcraft.sh
+step "command line build" cargo build -p marcam-cli
+step "SolidCraft adapter" cargo test --no-fail-fast -p marcam-solidcraft
+step "SolidCraft guest lints" cargo clippy -p marcam-solidcraft --lib --target wasm32-unknown-unknown -- -D warnings
+step "SolidCraft plugin" sh scripts/build-solidcraft-plugin.sh
+step "SolidCraft end to end" sh scripts/e2e-solidcraft.sh
 # the C ABI: its library, the C example and (with a .NET SDK) the C# example
-sh scripts/test-capi.sh
+step "C ABI" sh scripts/test-capi.sh
 # the embedding examples in Rust, Python and Node (docs/embedding.md)
-sh scripts/test-embed.sh
+step "embedding examples" sh scripts/test-embed.sh
 # the FreeCAD adapter, with the wheel, against a mocked FreeCAD API
-sh scripts/test-freecad.sh
-sh scripts/build-wasm.sh
-node crates/marcam-wasm/js/test.mjs
-sh scripts/test-python.sh
-node web/tests/meshes.test.mjs
-node web/tests/project.test.mjs
-node web/tests/e2e.mjs
-cargo build --release -p marcam-cli
-node web/tests/same_plan.mjs
-node web/tests/usereye.mjs
+step "FreeCAD adapter" sh scripts/test-freecad.sh
+step "WebAssembly build" sh scripts/build-wasm.sh
+step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
+step "Python wheel" sh scripts/test-python.sh
+step "meshes" node web/tests/meshes.test.mjs
+step "projects" node web/tests/project.test.mjs
+step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs
+step "web app (e2e)" node web/tests/e2e.mjs
+step "command line build (release)" cargo build --release -p marcam-cli
+step "the same plan, command line and browser" node web/tests/same_plan.mjs
+step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
+step "OpenSCAD parts as a person sees them" node web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
-node web/tests/stress.mjs
-node web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50
+step "stateful UI (stress)" node web/tests/stress.mjs
+step "viewer monkey" node web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50
 # the simulation fuzz in the browser (fixed seeds; the engine-level one runs with cargo test)
-node web/tests/simfuzz.mjs
+step "simulation fuzz" node web/tests/simfuzz.mjs
 # playback smoothness and a responsive page during background work (MARCAM_PERF_SLACK
 # loosens the frame budget on slow machines)
-node web/tests/perf.mjs --gate
-if [ -z "$MARCAM_SKIP_STEP" ]; then sh scripts/check-step.sh; else echo "STEP checks skipped (MARCAM_SKIP_STEP)"; fi
+step "frame budget (perf)" node web/tests/perf.mjs --gate
+if [ -z "$MARCAM_SKIP_STEP" ]; then step "STEP import" sh scripts/check-step.sh; else echo "STEP checks skipped (MARCAM_SKIP_STEP)"; fi
+if [ -n "$FAILED" ]; then
+  echo "FULL SUITE FAILED:$FAILED"
+  exit 1
+fi
 echo "ALL CHECKS PASSED"

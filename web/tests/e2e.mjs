@@ -429,8 +429,9 @@ try {
   await shot("11_machining_recoloured");
   await js("document.getElementById('simClose').click(); true");
 
-  // (the fast suite, MARCAM_E2E_FAST: these sections are left to the full one)
+  // (the fast suite, MARCAM_E2E_FAST: everything from here to the phone width is the full one's)
   if (!FAST) {
+  {
   // 5. LinuxCNC machine (G93)
   await js("document.getElementById('machine').value = 'linuxcnc-4axis'; document.getElementById('machine').dispatchEvent(new Event('change')); true");
   await clickGenerate();
@@ -704,8 +705,7 @@ try {
   await settle();
   await waitFor(() => js("(() => { try { return JSON.parse(document.getElementById('job').value).stock?.radius !== undefined; } catch { return false; } })()"), "the knob", 30000);
 
-  // (the fast suite, MARCAM_E2E_FAST: these sections are left to the full one)
-  if (!FAST) {
+  {
   // (6. the quick settings panel: removed, Mar)
   check("no quick settings panel", !(await js("!!document.getElementById('quick')")));
 
@@ -1653,8 +1653,7 @@ try {
       /stepover [\d.]+ mm/.test(rinfo) && /\d+ rows/.test(rinfo) && /no 3D roughing before it/.test(rinfo), rinfo);
   }
 
-  // (the fast suite, MARCAM_E2E_FAST: these sections are left to the full one)
-  if (!FAST) {
+  {
   // 8m. picking on every operation type: rotary turning (a band -> its X span), knurl (a
   // cone -> the body), chamfer (a round edge), engraving wrapped round the bar (its radius,
   // the text centred), facing on an indexed setup (a side face -> its A index and depth)
@@ -2609,8 +2608,7 @@ try {
     await js("const s = document.getElementById('simSpeed'); s.value = '1'; s.dispatchEvent(new Event('input')); true");
   }
 
-  // (the fast suite, MARCAM_E2E_FAST: these sections are left to the full one)
-  if (!FAST) {
+  {
   // 8x. (Mar) contour tabs placed by hand: a click on the outline in the 3D view adds a tab
   // there (kept as a fraction of the way round the outline), the toolpath leaves it; it
   // stays put when the direction changes; a click on it removes it
@@ -3564,6 +3562,7 @@ try {
       fr.length > 10 && !bad.length, `${fr.length} frames; bad ${JSON.stringify(bad.slice(0, 3))}`);
   }
 
+  }
   // 9. phone width: layout stacks, no horizontal scroll
   await S("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(800);

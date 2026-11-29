@@ -221,6 +221,20 @@ function bladesStl() {
   return buf;
 }
 
+// the fast suite (scripts/check.sh --fast) runs the core path only: a new project, a part put in
+// the vise, an operation edited live, the playback, NC exports. The rest is the full suite's.
+//   --fast              the core path
+//   --only "<words>"    the core path and the sections whose heading has those words (a new
+//                       feature's own section, before it is merged)
+const ONLY = arg("--only")?.toLowerCase();
+const FAST = !!process.env.MARCAM_USEREYE_FAST || process.argv.includes("--fast") || !!ONLY;
+const wanted = [];
+const want = (heading) => {
+  const on = !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  if (on) wanted.push(heading);
+  return on;
+};
+const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
 const { S, B, read, events, url } = await start();
 const fails = [];
 let step = 0;
@@ -520,6 +534,7 @@ try {
   res = await typed("partPane", "#ptRZ", "90");
   check("setup 1: an angle typed (Z 90) stays and turns the part", res.ok, res.why);
   await clean("setup 1 placed");
+  if (!FAST) {
   // ---------------------------------------------------------------- the part's presets (vise)
   // (Mar: preset buttons) the knob in the vise: Center XY puts its middle at the block's, Top
   // flush its top at the block's top, Z +90° turns it (its outline on the screen turns); each
@@ -679,6 +694,7 @@ try {
   await settled();
   await presets3("setup 2 (independent)", true);
 
+  }
   // ---------------------------------------------------------------- an operation edited live
   // (Mar: "don't want the apply button ... as you change the toolpaths should be updating")
   // the plate example's pocket: its step down typed digit by digit, nothing clicked after;
@@ -852,6 +868,7 @@ try {
     check(`${where_}: the playhead dragged to its start rewinds to 0`, p4 === 0, `${p3} -> ${p4}`);
   };
   await controls("setup 1 (the plate)");
+  if (!FAST) {
   // cancelled from the ring while the stock is simulated along: the controls (or the play
   // button) still there
   // (Mar's impeller, a local fixture never committed: its playback open, a finer grid, an
@@ -1255,6 +1272,8 @@ try {
   const pb3 = await turnedBox();
   check("0°: not turned, still on the axis with its front at X0", onAxis(pb3) && Math.abs(pb3.hi[0] - pb3.lo[0] - (pb0.hi[0] - pb0.lo[0])) < 0.05, `${JSON.stringify(pb0)} -> ${JSON.stringify(pb3)}`);
   await clean("the 4th axis's quarter turns");
+  }
+  if (want("indexed roughing, timed")) {
   // ---------------------------------------------------------------- indexed roughing, timed
   // (Mar's option b and a: the angle search across workers, the stock sampled coarser) a part
   // like the impeller (a hub with three blades) through Mar's path in a fresh page: Indexed
@@ -1263,7 +1282,6 @@ try {
   // the same (the same G-code)
   const blades = join(mkdtempSync(join(tmpdir(), "marcam-blades-")), "blades.stl");
   writeFileSync(blades, bladesStl());
-  const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
   const indexedRun = async (what) => {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
@@ -1383,11 +1401,12 @@ try {
   await S("Emulation.setHardwareConcurrencyOverride", { hardwareConcurrency: 8 }).catch(() => {});
   check("with one core (no workers): planned too, the same G-code, on the screen, the page answering", !!one.tab && one.px > 400 && one.gcode === many.gcode && one.gap < 1000 * SLACK, `${JSON.stringify(one)} vs ${many.gcode}`);
   await clean("indexed roughing on one core");
+  }
   // ---------------------------------------------------------------- the cut piece carried on
   // (Mar: "a standing bar stock in 3axis. mill a square boss with pocket inside it. Then do the
   // outer diameter with some contours. Next, add a setup where you put that cut stock into a
   // 4 axis setup and then knurl the OD.") all of it as a person does it, in a fresh page
-  {
+  if (want("the cut piece carried on")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -1703,7 +1722,7 @@ try {
   // don't always update when something changes ... hide and unhide"; "the carried over stock
   // looks weird ... should be solid"; "need a way to edit the type of setup after it's been
   // added")
-  {
+  if (want("the view's paths and setups")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -1884,7 +1903,7 @@ try {
   // (Mar: "full custom toolpaths ... user generated gcode via python or similar") the plate:
   // Custom toolpath (G-code) added, a .nc made by a small Python script chosen in its form,
   // its lines read (what it can't read listed), its path on the screen, then simulated
-  {
+  if (want("a custom toolpath")) {
     const nc = join(mkdtempSync(join(tmpdir(), "marcam-custom-")), "custom_slot.nc");
     const py = spawnSync(process.env.PYTHON || "python", [join(dirname(fileURLToPath(import.meta.url)), "fixtures", "custom_slot.py"), nc], { encoding: "utf8" });
     if (py.status !== 0) throw new Error(`the custom toolpath's Python fixture: ${py.stderr || py.error}`);
@@ -1990,7 +2009,7 @@ try {
   // (Mar's knob3: the bar's corners left at the top when facing round the part) the plate on
   // the vise: Facing added, its "clear to stock" and "outward only" ticked as a person ticks
   // them; its path reaches out to the block's corners, round the dome, nothing cut into it
-  {
+  if (want("facing to the stock's edge")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2058,7 +2077,7 @@ try {
   // vise goes on the 4th axis (a flat piece, 40 x 10 across); Rotary roughing (mesh) added, its
   // depth kept to the flutes (min radius typed); where the tool meets none of the piece round a
   // level it goes faster: its G-code at a feed above its own, planned clean, its time shown
-  {
+  if (want("facing to the stock's edge")) {
     const pickSel = (id, v) => read(`(() => { const s = document.getElementById('${id}'); s.value = [...s.options].find((o) => o.value === '${v}')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
     await pickSel("treeAddKind", "rotary");
     await pickSel("treeAddFrom", "carry");
@@ -2124,7 +2143,7 @@ try {
   // hub with two ledges standing out past a gap (tests/fixtures/overhang_ledge.py) on the 4th
   // axis; a ball finish round the hub beside the ledges; simulated: the stock map cannot hold
   // the gap under a ledge, and a cut beside it is no gouge: none said, none in red
-  {
+  if (want("under an overhang")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2178,7 +2197,7 @@ try {
   // finish buried in it) the overhang fixture on the 4th axis: Indexed roughing (3+1), then
   // Rotary roughing (mesh) with a ball and "rest" ticked (a click): it plans its passes along
   // X only where stock is left (the 3D in-process stock), clean
-  {
+  if (want("rest roughing on the 4th axis")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2252,7 +2271,7 @@ try {
   // parallel picked from the menu with a ball, as it comes (a spiral: X and A together, a full
   // turn at each end), then its Style switched to Circular (rings round the axis): each
   // planned, clean (no verifier issue, no gouge, no red)
-  {
+  if (want("rotary parallel (4-axis simultaneous)")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2336,7 +2355,7 @@ try {
   // twisting fins on the 4th axis: Rotary flowline picked from the menu with a ball, as it
   // comes: its channels found, followed round as they twist (A and X together), one plunge a
   // channel, clean (no verifier issue, no gouge, no red)
-  {
+  if (want("rotary flowline (4-axis simultaneous)")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2419,7 +2438,7 @@ try {
   // hub on the 4th axis: Rotary wall finishing picked from the menu with a ball, as it comes:
   // waterlines on both faces of every fin, along their twist (A and X together), clean (no
   // verifier issue, no gouge, no red)
-  {
+  if (want("rotary wall finishing (4-axis simultaneous)")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2464,7 +2483,7 @@ try {
   // (Mar's list: "rotary deburr/chamfer of edges") the finned hub on the 4th axis: Rotary
   // roughing, then Rotary deburr picked from the menu with the 90° V-bit, as it comes: the fins' top edges followed
   // (X and A together), clean (no verifier issue, no red; the edges it takes off are the part's on purpose)
-  {
+  if (want("rotary deburr (4-axis simultaneous)")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2520,7 +2539,7 @@ try {
   // it comes (the setup's flat): its channels cleared level by level, the cuts moving X and A
   // together, clean (no verifier issue, no gouge, no red); its stock simulated: no rapid
   // through it, nothing overloaded
-  {
+  if (want("rotary pocket roughing (4-axis simultaneous)")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2572,7 +2591,7 @@ try {
   // (Mar's impeller-6: its roughing stopped where its tool reaches, the ball finish after it
   // took up to 5.7 times its bite, and nothing said so) the finned hub on the 4th axis with a
   // ball finish straight into the bar, its stock simulated: the finish said to be overloaded
-  {
+  if (want("an overloaded operation")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2671,7 +2690,7 @@ try {
   // (Mar: "the knurling operation should have a selection box as a parameter for diamond
   // knurl or stright knurls") the knob's knurl selected, its Pattern picked Straight in its
   // form: its grooves along X (no A in them), the view changing; back to Diamond, helices again
-  {
+  if (want("knurl: diamond or straight")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2726,7 +2745,7 @@ try {
   // itself), the stock shown, the knob's mesh roughing and finish loaded: its simulated stock
   // on the screen, with nothing clicked or moved over the view; and the playback's line says
   // what is shown
-  {
+  if (want("the stock without a click")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2767,7 +2786,7 @@ try {
   // ---------------------------------------------------------------- Alt+Up after a click
   // (an operation clicked by its name, then Alt+Up: the keys went to the page, not the tree,
   // and nothing moved) the plate's third operation clicked, Alt+Up: one place up; Ctrl+Z back
-  {
+  if (want("Alt+Up after a click")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -2794,7 +2813,7 @@ try {
   // spiky slices would happen") the knob's mesh roughing and finish played with the stock
   // shown: the stock is the one in 3D (made in tiles as the tool goes), and at the end of the
   // finish it is round (the knob is turned: the same radius all round at each X, no fins)
-  {
+  if (want("the playback in 3D")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3010,7 +3029,7 @@ try {
   // check said "clear") a pocket opened from File > Open, its tool's flutes 5 mm long: clear
   // 4.5 deep; its depth typed to 6 in its form: the shank runs down the pocket's walls, the
   // check in yellow, a near miss, no collision; typed back (4.5): clear again
-  {
+  if (want("the holder check's near miss")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3056,7 +3075,7 @@ try {
   // hub cut into 446,464 triangles on the 4th axis, Indexed roughing added, its X range typed a
   // key at a time as a person types it: never "too fine", nothing in red while it is typed,
   // planned, its cuts on the screen
-  {
+  if (want("a dense model, typed in")) {
     const dense = join(mkdtempSync(join(tmpdir(), "marcam-dense-")), "dense_hub.stl");
     writeFileSync(dense, denserStl(readFileSync(join(root, "tests", "fixtures", "finned_hub.stl")), 4));
     await S("Page.navigate", { url });
@@ -3137,7 +3156,7 @@ try {
   // pressed, in different orders: after each the roughing's range and the parting are where they
   // were on the part; planned at the end, nothing in red. The range typed off the part: said so,
   // where each is, nothing of flutes
-  {
+  if (want("moved, the stock changed")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3329,7 +3348,7 @@ try {
   // imported on the 4th axis: put on along it as it turns; Center on axis puts where it turns
   // on the axis (not its box's middle); then a roughing, the Part selected (its handles there)
   // and Play: no handles drawn over the stock while it plays
-  {
+  if (want("an odd count centred")) {
     const star = join(mkdtempSync(join(tmpdir(), "marcam-star-")), "star5.stl");
     writeFileSync(star, starStl(0.7, -0.45));
     await S("Page.navigate", { url });
@@ -3397,7 +3416,7 @@ try {
   // is different than the other lines in the tree where you can click anywhere on the row")
   // the plate: an operation selected, then each row clicked in its empty right-hand part (not
   // on its words): what it is for shown
-  {
+  if (want("tree rows: the whole row")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3444,7 +3463,7 @@ try {
   // stock; the speed slider dragged low, high, low: the machine clock runs at the speed shown,
   // frames in budget, the stock right behind; the scrubber dragged while playing: it goes on
   // from there; paused, the stock drawn is the one a fresh seek to that place draws
-  {
+  if (want("playback: one clock")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3531,7 +3550,7 @@ try {
   // (Mar: "the material left view is useful. But there doesn't seem to be a way to trigger
   // it") its button found by its name: the stock coloured by the material left; again: back
   // to the sim's colours
-  {
+  if (want("the stock at rest, untouched")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3608,7 +3627,7 @@ try {
   // (Mar: "adding a new operation will trigger a full toolpath regen when it shouldn't. should
   // only start generating the new toolpath") the knob as planned, an operation added in the
   // tree: it alone planned, the ones before replayed, their G-code the same
-  {
+  if (want("the stock at rest, untouched")) {
     const before = await read("JSON.stringify({ n: (window.__marcam.state.result?.programs || []).length, ops: (() => { const t = window.__marcam.state.tree; const st = t?.doc?.setups?.find((x) => x.id === t.setup) || t?.doc?.setups?.[0]; return st?.operations?.length ?? -1; })(), gcode: (window.__marcam.state.result?.programs || []).map((p) => [p.name, (p.gcode || '').length, (p.gcode || '').slice(0, 2000)]) })").then(JSON.parse);
     const kind = await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /turning|face|contour|pocket/i.test(o.value)) || s.options[0]; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.value; })()");
     const t0 = Date.now();
@@ -3753,7 +3772,7 @@ try {
   // (estimates, lighter), the grade and the planned time said; dragged with the mouse: planned
   // again by itself, shorter, what was typed in the other fields kept, the slider where it was
   // let go; a turn of the view plans nothing
-  {
+  if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);
@@ -3870,5 +3889,6 @@ try {
   check(`the path could be followed (${e.message})`, false);
   await shot("failure").catch(() => {});
 }
+if (ONLY && !wanted.length) check(`--only "${ONLY}" names a section`, false);
 console.log(`\n${fails.length ? `${fails.length} FAILED` : "all passed"} (${url}); screenshots in ${shots}`);
 process.exit(fails.length ? 1 : 0);

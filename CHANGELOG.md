@@ -16,6 +16,14 @@ calibration yet (the scallop factor is 1.3).
 
 Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
 finely faceted part, the same results.
+### The fast suite, serious breakage only (2026-11-29)
+
+`scripts/check.sh --fast` had grown to 45 minutes. It now builds, runs the engine's unit tests,
+every golden G-code, export, gouges, collisions and simulation, the command line, the WebAssembly
+engine, the app's core (loads, plans, simulates, plays, saves G-code) and the core path as a person
+drives it; 10 minutes at most. Everything else is the full suite's: it runs in the background,
+every check whatever fails, and `scripts/full-suite.mjs` lists its failures. `usereye.mjs --fast`
+and `--only "<heading words>"` run the core path, and one feature's section with it.
 
 ### Rotary flowline on either side of the blades (2026-11-29)
 
@@ -36,6 +44,17 @@ much. The G-code was right. Rotary wall finishing with a Y offset showed it too.
 Indexed roughing's start angle was looked for over the part by the browser's workers (parts over
 20,000 triangles) and over 5 mm of bar past its ends as well by the planner: other angles, so other
 toolpaths, on the command line. Both look over the part. A test compares every line of G-code.
+
+### OpenSCAD parts with live variables
+
+A part can be an OpenSCAD `.scad` file (Import part, Replace model, or dropped on the page). Its
+Customizer variables are fields in the Part pane, in the file's groups, with its limits and
+choices; a changed one makes the part again in the background, in place (placement, setups and
+operations kept, as Replace model does), and plans again. The latest value wins; a value OpenSCAD
+cannot make is said beside the fields and the part kept. A file using `$preview` shows that look
+first. A `.marcam` keeps the STL (so every other marcam reads it as any part) with the `.scad` and
+the values beside it. OpenSCAD runs in the browser (`scripts/get-openscad.sh`). Not yet: files that
+`include`/`use` others, and fonts for `text()`.
 
 ### A parting dragged into place; cuts into the part said by operation (2026-11-28)
 
