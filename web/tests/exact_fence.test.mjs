@@ -30,7 +30,7 @@ function run(cost, frames, turns) {
   const q = (value) => ({ value });
   Object.assign(ex, {
     uniforms: { exLeftR: q(2), exCut: q(10), exReuse: q(0), exBgOn: q(0), exDirtyLo: q(V()), exDirtyHi: q(V()), exReuseColor: q(0), exReuseDepth: q(0), exReusePos: q(0), exMVP: q({ copy() {} }) },
-    mesh: { matrix: m([1]), matrixWorld: m([1]) }, splatRt: { texture: [0, 0], depthTexture: 0 }, prev: { cut: 10 }, prevExact: true, segBoxes: null, THREE: { Vector2: class {} }, _size: {},
+    mesh: { matrix: m([1]), matrixWorld: m([1]) }, splatRt: { texture: [0, 0], depthTexture: 0 }, prev: { cut: 10, rt: { width: 800, height: 600 } }, prevExact: true, segBoxes: null, THREE: { Vector2: class {} }, _size: {},
     lights() {}, relight() {}, withPose: (c, f) => f(), movesBox: () => [[1, 1, 1], [-1, -1, -1]], screenShare: () => 0, setDirty() {}, barRect: () => [0, 0, 800, 600], runJob() { throw new Error("no job asked for"); },
     castHoles(r, c, rt, size, points, y0, y1) {
       let ms = 0;
@@ -38,7 +38,7 @@ function run(cost, frames, turns) {
       busyUntil = Math.max(busyUntil, now) + ms;
       log.draws.push(ms);
     },
-    show() { log.shown.push(now); this.prev = { cut: 10 }; },
+    show() { log.shown.push(now); this.prev = { cut: 10, rt: { width: 800, height: 600 } }; },
     reproject() {
       log.begun++;
       this.mv = { vals: this.vals, at: now, rt: {}, cut: 10, y0: 0, y1: 600, y: 0, bgOn: 0, mvp: {}, size: { x: 800, y: 600 }, dirty: [V(), V()], pose: {} };
@@ -76,7 +76,7 @@ check("a batch settles to a few frames' time", Math.max(...late) < 110, `most ${
 check("turning all the while, frames keep coming", r.shown.length >= 8, `${r.shown.length} in 20 s, ${r.ex.dropped || 0} dropped`);
 // far dearer in the middle (the stock): the rows grown over the background come down
 r = run((y) => (y > 250 && y < 350 ? 8 : 0.001), 1200, turning);
-check("rows far dearer in one place: one batch, the worst under half a second, then under a fifth, frames still coming", r.most === 1 && Math.max(...r.draws) < 500 && Math.max(...r.draws.slice(60)) < 200 && r.shown.length >= 5, JSON.stringify({ worst: Math.round(Math.max(...r.draws)), shown: r.shown.length }));
+check("rows far dearer in one place: one batch, the worst under three tenths of a second, frames still coming", r.most === 1 && Math.max(...r.draws) < 300 && r.shown.length >= 5, JSON.stringify({ worst: Math.round(Math.max(...r.draws)), shown: r.shown.length }));
 // stopped: the frame in flight ends, one for where the view stopped follows, and no more
 r = run(() => 0.3, 400, (f) => f < 60);
 const begun = r.begun;

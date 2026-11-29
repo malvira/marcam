@@ -29,6 +29,7 @@ const BASE64 = {
   simSeek: [["r"], ["z"], ["op"]],
   simExact: [["pieces"], ["nodes"], ["prims"]],
   exactJob: [["pieces"], ["nodes"], ["prims"], ["part_nodes"], ["part_tris"], ["seg_boxes"]],
+  exactGrid: [["grid"]],
   faceRegions: [["triangles"], ["region_of"]],
   carriedMesh: [["stl"]],
 };

@@ -2151,6 +2151,25 @@ pub mod api {
         })
     }
 
+    /// The cells of the bar known empty (see [`marcam::exact::Grid`]) for the pieces `exact_job` sent
+    /// (`pieces`, f32 little-endian; `opts`: {radius, length, tools}): X fastest, as a 3D texture has
+    /// them. Asked for once the exact view is drawn, of a worker with nothing else to do.
+    pub fn exact_grid(opts: &str, pieces: &[u8]) -> Value {
+        let opts: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
+        let num = |k: &str| opts.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let tools: Vec<[f64; 3]> =
+            serde_json::from_value(opts["tools"].clone()).unwrap_or_default();
+        let floats: Vec<f32> = pieces
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
+            .collect();
+        let sc = marcam::exact::Scene::of_packed(num("radius"), num("length"), &tools, &floats);
+        let g = sc.grid(marcam::exact::GRID_H);
+        json!({"grid": f32s(&g.texture()), "n": g.n, "lo": g.lo, "h": g.h})
+    }
+
     /// The open 3D playback's stock for the exact view (see [`marcam::exact`]): the bar
     /// (`radius`, `length`), its tools (`[radius, ball, cone]` each), the tool's swept pieces
     /// (`pieces`: base64 f32, 16 a piece) and the hierarchy over them (`nodes`: base64 f32, 12
@@ -2994,6 +3013,7 @@ pub mod api {
             "sim_warm" => sim_warm(s(a).trim().parse().unwrap_or(0.0), &s(b)),
             "sim_close" => sim_close(),
             "sim_exact" => sim_exact(),
+            "exact_grid" => exact_grid(&s(a), c),
             "exact_job" => exact_job(&d(a), &s(b), c),
             "import_profile" => import_profile(a, &s(b)),
             "mesh_triangles" => mesh_triangles(&d(a), &s(b), c),

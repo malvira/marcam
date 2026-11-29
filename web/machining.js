@@ -35,7 +35,7 @@ const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 2
 const DISPLAY_MAX = 1_000_000;
 const PLAY_MAX = 250_000;
 
-export function setupMachining({ engine, getThree, $, state, readJob, setStatus, showError, libraries, simOpts, confirmSimRes, simGpu, showBackend, simLock, machineArg, simMeshOf }) {
+export function setupMachining({ engine, engineOn, getThree, $, state, readJob, setStatus, showError, libraries, simOpts, confirmSimRes, simGpu, showBackend, simLock, machineArg, simMeshOf }) {
   const m = {
     open: false,
     session: null, // sim_open result (+ decoded arrays)
@@ -607,8 +607,25 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
     // or the playback playing
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
+    if (ex.complete && !ex.gridAsked) askGrid(ex);
     if (ex.quad.visible !== !!ex.showing) applyLayers();
     return busy;
+  }
+
+  /** The first picture drawn: the cells known empty asked of a worker with nothing else to do (the
+   *  simulating one's seeks wait for no one), for the pictures while the view moves. */
+  async function askGrid(ex) {
+    ex.gridAsked = true;
+    const { radius, length, tools, pieces } = ex.data;
+    const t0 = performance.now();
+    try {
+      const { result } = await engineOn("pool0", "exactGrid", { radius, length, tools }, new Uint8Array(pieces.buffer.slice(pieces.byteOffset, pieces.byteOffset + pieces.byteLength)));
+      if (m.exact !== ex) return;
+      ex.setGrid(result);
+      ex.gridMs = performance.now() - t0;
+    } catch (e) {
+      console.warn("exact stock, empty cells:", e.message);
+    }
   }
 
   /** Build the stock solid and the tool from the current arrays. */
