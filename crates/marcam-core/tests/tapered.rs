@@ -201,3 +201,59 @@ fn knob_rotary_finish_with_a_tapered_ball_does_not_gouge() {
         );
     }
 }
+
+/// A plain ball in the 3D stock, lines slanting past it every way: where the capsule it is meets
+/// them, and no further (a line through its shank's endless cylinder only below the ball was taken
+/// away from where it entered that: up to 0.8 mm too much for a ball of 1 mm).
+#[test]
+fn a_line_past_a_ball_is_cut_only_where_the_ball_is() {
+    use marcam::dexel::ToolSolid;
+    let mut seed = 5u64;
+    let mut rnd = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let t = ToolSolid {
+        radius: 1.0,
+        ball: true,
+        height: 10.0,
+        cone: 0.0,
+    };
+    let (mut met, mut missed) = (0, 0);
+    for k in 0..12_000 {
+        let a = rnd() * std::f64::consts::TAU;
+        let dir = [0.0, -a.sin(), a.cos()];
+        let o = [0, 1, 2].map(|_| 4.0 * rnd() - 2.0);
+        let e = [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]][k % 3];
+        let inside = |s: f64| {
+            let p = [0, 1, 2].map(|k| o[k] + e[k] * s);
+            let z: f64 = (0..3).map(|k| p[k] * dir[k]).sum();
+            let zc = z.clamp(1.0, 10.0);
+            (0..3)
+                .map(|k| (p[k] - dir[k] * zc).powi(2))
+                .sum::<f64>()
+                .sqrt()
+                < 1.0
+        };
+        let hit: Vec<f64> = (0..6000)
+            .map(|k| -30.0 + k as f64 * 0.01)
+            .filter(|&s| inside(s))
+            .collect();
+        match (t.along([0.0; 3], dir, o, e), hit.first(), hit.last()) {
+            (Some((x, y)), Some(&p), Some(&q)) => {
+                met += 1;
+                assert!(
+                    (x - p).abs() < 0.015 && (y - q).abs() < 0.015,
+                    "{x} {y} for {p} {q}"
+                );
+            }
+            (None, None, _) => missed += 1,
+            (Some((x, y)), None, _) => assert!(y - x < 0.02, "{x} {y} for none"),
+            (None, Some(p), _) => assert!(hit.len() < 3, "none for {p}"),
+            _ => unreachable!(),
+        }
+    }
+    assert!(met > 3000 && missed > 1000, "{met} {missed}");
+}

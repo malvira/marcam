@@ -144,6 +144,11 @@ fn line_vs_segment(
     let mut lo = s0.max(u0);
     let mut hi = s1.min(u1);
     if !caps {
+        // (through the endless cylinder only past the segment's ends: not through the one between
+        // them, and the ends' spheres alone count)
+        if hi < lo {
+            (lo, hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        }
         // the round ends: the spheres at both ends of the segment
         for c in [
             c0,

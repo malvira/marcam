@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The 3D stock under a ball (2026-11-29)
+
+The 3D stock took too much where one of its lines passed slanted under a ball (up to 0.8 mm for a ball of
+1 mm radius): the 3D material left report said gouges that were not there, and rest roughing and the rapid
+check on the 4th axis could take stock for gone that stood. An impeller with two finished sides: 3,646
+points inside the part before, none now; its G-code the same.
+
 ### Material left at sharp edges (2026-11-29)
 
 Material left, in the view and in the reports, took some points beside a sharp edge to be inside the part
