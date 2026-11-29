@@ -491,12 +491,14 @@ operations = ["op1"]
         ball: false,
         height: body.holder_length,
         cone: 0.0,
+        tip: 0.0,
     };
     let shank = marcam::dexel::ToolSolid {
         radius: body.shank_radius + m,
         ball: false,
         height: body.stickout - body.flute_length + m,
         cone: 0.0,
+        tip: 0.0,
     };
     let mut dx = marcam::dexel::Dexel::bar(job.stock.radius, job.stock.length, 0.2);
     let mut touching = 0;

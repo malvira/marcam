@@ -202,6 +202,156 @@ fn knob_rotary_finish_with_a_tapered_ball_does_not_gouge() {
     }
 }
 
+/// The 3D stock's tool against the cutter's own profile: what is inside it, the normals on it, and
+/// thinner or wider all round.
+#[test]
+fn the_3d_stocks_tool_is_the_cutters_shape() {
+    use marcam::dexel::ToolSolid;
+    let mut seed = 5u64;
+    let mut rnd = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let unit = |v: [f64; 3]| {
+        let l = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        v.map(|x| x / l)
+    };
+    for (tip, angle, diameter) in [(1.0, 5.0, 3.175), (0.5, 20.0, 6.0), (2.0, 3.0, 3.175)] {
+        let c = cutter_for(
+            1,
+            ToolShape::TaperedBall {
+                tip_diameter: tip,
+                taper_angle: angle,
+                diameter,
+            },
+        )
+        .unwrap();
+        for height in [40.0, 8.0, 2.0] {
+            let t = ToolSolid::of_cutter(&c, height);
+            assert!(t.tip > 0.0 && !t.ball);
+            let dir = unit([rnd() - 0.5, rnd() - 0.5, rnd() - 0.2]);
+            let at = [rnd(), rnd(), rnd()];
+            // how deep in it a point is, along its axis
+            let inside = |p: [f64; 3]| {
+                let v = [0, 1, 2].map(|k| p[k] - at[k]);
+                let z: f64 = (0..3).map(|k| v[k] * dir[k]).sum();
+                let r = (v.iter().map(|x| x * x).sum::<f64>() - z * z)
+                    .max(0.0)
+                    .sqrt();
+                (r < c.radius() && z < height.max(tip) && z >= c.height(r)).then(|| z - c.height(r))
+            };
+            let (mut met, mut missed) = (0, 0);
+            for _ in 0..3000 {
+                let z = rnd() * (height + 1.0).min(14.0) - 0.5;
+                let o = [0, 1, 2].map(|k| at[k] + dir[k] * z + 4.0 * (rnd() - 0.5));
+                let e = unit([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+                let on = |s: f64| [0, 1, 2].map(|k| o[k] + e[k] * s);
+                let got = t.along(at, dir, o, e);
+                // (sampled along the line)
+                let hit: Vec<f64> = (0..8000)
+                    .map(|k| -40.0 + k as f64 * 0.01)
+                    .filter(|&s| inside(on(s)).is_some())
+                    .collect();
+                match (got, hit.first(), hit.last()) {
+                    (Some((a, b)), Some(&x), Some(&y)) => {
+                        let (a, b) = (a.max(-40.0), b.min(40.0));
+                        assert!(
+                            (a - x).abs() < 0.025 && (b - y).abs() < 0.025,
+                            "{tip} {angle} {height}: {a} {b} for {x} {y}"
+                        );
+                        met += 1;
+                        // its normal where it leaves: outward
+                        let q = on(b);
+                        let n = t.normal_at(at, dir, q);
+                        let d: f64 = (0..3).map(|k| n[k] * e[k]).sum();
+                        assert!(d > -1e-6, "{d} at {q:?}");
+                        // (its top's rim aside: an edge)
+                        let up: f64 = (0..3).map(|k| (q[k] - at[k]) * dir[k]).sum();
+                        let back = [0, 1, 2].map(|k| q[k] - n[k] * 0.02);
+                        let out = [0, 1, 2].map(|k| q[k] + n[k] * 0.02);
+                        assert!(inside(out).is_none(), "{n:?}");
+                        assert!(
+                            inside(back).is_some() || b - a < 0.1 || up > height - 0.05,
+                            "{tip} {angle} {height}: {n:?} at {q:?}"
+                        );
+                    }
+                    (None, None, _) => missed += 1,
+                    // (a graze)
+                    (Some((a, b)), None, _) => assert!(b - a < 0.2, "{a} {b}"),
+                    (None, Some(x), Some(y)) => assert!(y - x < 0.05, "{x} {y}"),
+                    _ => unreachable!(),
+                }
+            }
+            assert!(met > 300 && missed > 300, "{met} {missed}");
+        }
+        // thinner by a tenth, its tip on by it: every point of it 0.1 inside the tool, about
+        let t = ToolSolid::of_cutter(&c, 20.0);
+        let thin = t.grown(-0.1);
+        let up = [0.0, 0.0, 1.0];
+        for z in [0.15, 0.3, 0.6, 1.5, 4.0] {
+            let half = |t: &ToolSolid, tip_z: f64| {
+                t.along([0.0, 0.0, tip_z], up, [0.0, 0.0, z], [1.0, 0.0, 0.0])
+                    .map(|(_, b)| b)
+            };
+            let (w, n) = (half(&t, 0.0).unwrap(), half(&thin, 0.1).unwrap());
+            assert!(n < w, "{z}: {n} {w}");
+            if z > tip {
+                // (its sides: a tenth across, square to them)
+                let k = angle.to_radians();
+                let want = if w < c.radius() - 1e-9 {
+                    0.1 / k.cos()
+                } else {
+                    0.1
+                };
+                assert!(
+                    (w - n - want).abs() < 2e-3 || n > thin.radius - 1e-6,
+                    "{z}: {w} {n}"
+                );
+            }
+        }
+    }
+}
+
+/// A groove cut round the bar by a tapered ball in the 3D stock: as deep and as wide, at each
+/// height, as the tool is there (it was a ball of its shank's size, or a flat of it).
+#[test]
+fn a_groove_in_the_3d_stock_is_as_wide_as_the_tool() {
+    use marcam::dexel::{pose, Dexel, ToolSolid};
+    let t = ToolSolid::of_cutter(&tb(), 12.0);
+    let mut dx = Dexel::bar_within(10.0, 40.0, 0.05, [-24.0, -1.0, 4.0], [-16.0, 1.0, 11.0]);
+    // 5 mm deep, round A
+    for k in -60..=60 {
+        let (tip, dir) = pose(-20.0, 0.0, 5.0, k as f64 * 0.5);
+        dx.subtract(&t, tip, dir);
+    }
+    let c = tb();
+    for depth in [0.3, 0.8, 2.0, 4.0] {
+        // the tool's half width there
+        let (mut lo, mut hi) = (0.0, 4.0);
+        for _ in 0..60 {
+            let m = 0.5 * (lo + hi);
+            if m < c.radius() && c.height(m) < depth {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        let half = lo;
+        let wide = (0..800)
+            .map(|k| -24.0 + k as f64 * 0.01)
+            .filter(|&x| !dx.solid_at([x, 0.0, 5.0 + depth]))
+            .count() as f64
+            * 0.01;
+        assert!(
+            (wide - 2.0 * half).abs() < 0.13,
+            "{depth} up: {wide} for {}",
+            2.0 * half
+        );
+    }
+}
+
 /// A plain ball in the 3D stock, lines slanting past it every way: where the capsule it is meets
 /// them, and no further (a line through its shank's endless cylinder only below the ball was taken
 /// away from where it entered that: up to 0.8 mm too much for a ball of 1 mm).
@@ -220,6 +370,7 @@ fn a_line_past_a_ball_is_cut_only_where_the_ball_is() {
         ball: true,
         height: 10.0,
         cone: 0.0,
+        tip: 0.0,
     };
     let (mut met, mut missed) = (0, 0);
     for k in 0..12_000 {

@@ -56,7 +56,7 @@ impl From<ToolSolid> for Solid {
             ball: t.ball,
             height: t.height,
             cone: t.cone,
-            tip: 0.0,
+            tip: t.tip,
         }
     }
 }

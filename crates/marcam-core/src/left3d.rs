@@ -300,18 +300,25 @@ pub fn solid(job: &Job, t: u32) -> Option<ToolSolid> {
             ball: true,
             height,
             cone: 0.0,
+            tip: 0.0,
         },
         ToolShape::Flat { diameter } => ToolSolid {
             radius: diameter / 2.0,
             ball: false,
             height,
             cone: 0.0,
+            tip: 0.0,
         },
-        ToolShape::TaperedBall { diameter, .. } => ToolSolid {
-            radius: diameter / 2.0,
-            ball: true,
-            height,
-            cone: 0.0,
+        // (its own ball and cone; one the planner refuses: a ball of its size)
+        ToolShape::TaperedBall { diameter, .. } => match crate::cutter_for(t, d.shape) {
+            Ok(c) => ToolSolid::of_cutter(&c, height),
+            Err(_) => ToolSolid {
+                radius: diameter / 2.0,
+                ball: true,
+                height,
+                cone: 0.0,
+                tip: 0.0,
+            },
         },
         // (its cone: a knurl's grooves V-shaped as cut)
         ToolShape::Vbit { diameter, angle } => ToolSolid {
@@ -319,6 +326,7 @@ pub fn solid(job: &Job, t: u32) -> Option<ToolSolid> {
             ball: false,
             height,
             cone: (angle / 2.0).to_radians().tan(),
+            tip: 0.0,
         },
     })
 }

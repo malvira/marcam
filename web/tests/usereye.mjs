@@ -2591,6 +2591,71 @@ try {
     check("undone: what was painted before", undone.picked === brushed.picked, JSON.stringify([undone.picked, brushed.picked]));
     await clean("picking finer than faces");
   }
+  // ---------------------------------------------------------------- a tapered ball on the 4th axis
+  // a groove 6 mm deep round a bar by Makera's 1 mm tapered ball (6 mm shank): the stock played in
+  // 3D has the groove of the tool's own shape, narrow at its foot and 1.5 mm wide half way up, not
+  // a 6 mm ball's; drawn exact, the same tool
+  if (want("a tapered ball on the 4th axis")) {
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-taper-")), "groove.marcam.json");
+    const gcode = ["G21 G90", "M3 S12000", "G0 X-20 Z20 A0", "G1 Z6.5 F60", "G1 A370 F600", "G0 Z20", "M5", ""].join("\n");
+    writeFileSync(file, JSON.stringify({
+      schema_version: "0.2", name: "tapered groove", models: [],
+      tools: [{ number: 1, library: "makera-starter", tool: "ball-engraving-1x30.5" }],
+      setups: [{ id: "setup1", name: "4th axis", kind: "rotary", machine: "makera-z1-4axis", clearance: 3, part: [], spindle_rpm: 12000,
+        stock: { shape: "cylinder", radius: 12.5, length: 60 }, holding: { kind: "rotary_chuck", tailstock: false },
+        operations: [{ id: "op1", type: "custom", tool: 1, gcode, feed: 600, plunge_feed: 60 }], outputs: [{ name: "groove", title: "groove", operations: ["op1"] }] }],
+    }));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("/tapered groove/.test(document.getElementById('job').value)"), "the project open", 30000).catch(() => {});
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done' && (window.__marcam.state.result?.programs || []).length > 0"), "planned", 60000 * SLACK).catch(() => {});
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+    await click(".view-toggles button[title^='Play']");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
+    if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+    await click("#simEnd");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 120000 * SLACK).catch(() => {});
+    await sleep(1500);
+    const g = await read(`(() => {
+      const m = window.__marcam.machining.state;
+      // how far from the groove's middle its walls are, by radius (the bar's top 12.5, its foot 6.5)
+      const wall = {}, n = {};
+      let foot = Infinity;
+      for (const t of m.tiles?.values() || []) {
+        const p = t.geometry.attributes.position.array;
+        for (let k = 0; k < p.length; k += 3) {
+          const dx = Math.abs(p[k] + 20), r = Math.hypot(p[k + 1], p[k + 2]);
+          if (dx > 5) continue;
+          foot = Math.min(foot, r);
+          for (const at of [8, 10, 12]) if (Math.abs(r - at) < 0.15 && dx < 4) { wall[at] = Math.max(wall[at] || 0, dx); n[at] = (n[at] || 0) + 1; }
+        }
+      }
+      return { solid: !!m.solid, foot: +foot.toFixed(2), wall, n, skipped: m.exactSkipped || '', tools: m.exact?.data?.tools || null, error: document.getElementById('error')?.offsetParent ? document.getElementById('error').textContent : '' };
+    })()`);
+    await shot("tapered_groove");
+    // (the tool's half width there: its ball 0.5 mm, its sides 4.75 degrees each)
+    const tan = Math.tan((4.75 * Math.PI) / 180), sn = Math.sin((4.75 * Math.PI) / 180), cs = Math.cos((4.75 * Math.PI) / 180);
+    const half = (r) => 0.5 * cs + (r - 6.5 - 0.5 * (1 - sn)) * tan;
+    check("a groove by a tapered ball on the 4th axis, played: its walls where the tool's own sides are (not a ball of its 6 mm shank), its foot at its depth",
+      g.solid && Math.abs(g.foot - 6.5) < 0.35 && [8, 10, 12].every((r) => g.n[r] > 20 && Math.abs(g.wall[r] - half(r)) < 0.35) && !g.error, JSON.stringify({ g, half: [8, 10, 12].map((r) => +half(r).toFixed(2)) }));
+    if (g.skipped) console.log(`      (the exact stock skipped: ${g.skipped})`);
+    else {
+      await waitFor(() => read("!!window.__marcam.machining.state.exact?.complete"), "the stock drawn exact", 120000 * SLACK).catch(() => {});
+      const ex = await read("(() => { const m = window.__marcam.machining.state; return { complete: !!m.exact?.complete, tools: m.exact?.data?.tools || [] }; })()");
+      await shot("tapered_groove_exact");
+      check("drawn exact, the groove's tool is the tapered ball", ex.complete && ex.tools.length === 1 && Math.abs(ex.tools[0][3] - 0.5) < 1e-6 && Math.abs(ex.tools[0][2] - tan) < 1e-4 && Math.abs(ex.tools[0][0] - 3) < 1e-6, JSON.stringify(ex));
+    }
+    await clean("a tapered ball on the 4th axis");
+  }
   // ---------------------------------------------------------------- flowline on picked faces
   // (Mar: should the flowline follow your face picks: yes) the finned hub's Rotary flowline, Blade
   // sides both: one fin's side picked with Patches: only it finished, the ball nowhere nearer to

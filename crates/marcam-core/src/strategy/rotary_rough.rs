@@ -129,10 +129,7 @@ fn rest_along(
         // up to 0.05 mm3)
         let free = |x: f64, aa: f64, r: f64| match live {
             Some((dx, t)) => {
-                let fat = crate::dexel::ToolSolid {
-                    radius: t.radius + RAPID_CLEAR,
-                    ..*t
-                };
+                let fat = t.grown(RAPID_CLEAR);
                 let (tip, dir) = crate::dexel::pose(x, 0.0, r - RAPID_CLEAR, aa);
                 dx.inside(&fat, tip, dir) <= 0.0
             }
@@ -707,6 +704,7 @@ mod tests {
             ball: true,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         };
         let bar = Dexel::bar(10.0, 20.0, 0.2);
         let cl = |_x: f64, _a: f64| 7.0;
@@ -802,6 +800,7 @@ mod tests {
             ball: true,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         };
         // the earlier operation: a slot along X at A 0, 3.1 mm wide (the ball 3.175), its
         // floor 9.4 from the axis, in a bar 12 round
@@ -810,6 +809,7 @@ mod tests {
             ball: false,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         };
         let cut = |bar: &mut Dexel| {
             for i in 0..=280 {

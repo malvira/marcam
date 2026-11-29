@@ -19,6 +19,9 @@ pub struct ToolSolid {
     /// slope to its radius, a cylinder above (a flat's cylinder took the whole width off a
     /// knurl's grooves: the knob's knurl came out a smooth cone).
     pub cone: f64,
+    /// A tapered ball: its ball's radius (0: not one; `ball` is false for it), `cone` the tangent
+    /// of its sides' angle from the axis, tangent to the ball, up to `radius`.
+    pub tip: f64,
 }
 
 /// The tri-dexel. Family `d` holds the rays along axis `d`; a ray is indexed by its other two
@@ -170,14 +173,15 @@ fn line_vs_segment(
 }
 
 /// The parameters `s` where the line `o + s e` is inside the cone with its apex at `tip`, its
-/// axis `t` (unit), widening at `k` (tan of its half angle), from the apex up to `len` along
-/// the axis. Convex: one interval, or none.
+/// axis `t` (unit), widening at `k` (tan of its half angle), `from` to `len` along the axis from
+/// the apex. Convex: one interval, or none.
 fn line_vs_cone(
     o: [f64; 3],
     e: [f64; 3],
     tip: [f64; 3],
     t: [f64; 3],
     k: f64,
+    from: f64,
     len: f64,
 ) -> Option<(f64, f64)> {
     // inside: |w|^2 <= (1 + k^2) (w.t)^2 with w.t >= 0, w = o - tip + s e
@@ -187,14 +191,14 @@ fn line_vs_cone(
     let a = dot(e, e) - g * et * et;
     let b = 2.0 * (dot(w, e) - g * wt * et);
     let c = dot(w, w) - g * wt * wt;
-    // the slab 0 <= w.t <= len
+    // the slab from <= w.t <= len
     let (mut lo, mut hi) = if et.abs() < 1e-12 {
-        if wt < 0.0 || wt > len {
+        if wt < from || wt > len {
             return None;
         }
         (f64::NEG_INFINITY, f64::INFINITY)
     } else {
-        let (p, q) = ((0.0 - wt) / et, (len - wt) / et);
+        let (p, q) = ((from - wt) / et, (len - wt) / et);
         (p.min(q), p.max(q))
     };
     // the double cone's inside, a s^2 + b s + c <= 0, on the upper nappe (the slab keeps it)
@@ -243,10 +247,73 @@ impl ToolSolid {
     /// Its normal bite (mm3 per mm of travel): buried to its centre, a ball's half disc, a
     /// flat's square of its radius by its width.
     pub fn normal_bite(&self) -> f64 {
-        if self.ball {
+        if self.tip > 0.0 {
+            0.5 * std::f64::consts::PI * self.tip * self.tip
+        } else if self.ball {
             0.5 * std::f64::consts::PI * self.radius * self.radius
         } else {
             2.0 * self.radius * self.radius
+        }
+    }
+
+    /// What cuts of `c`, `height` long.
+    pub fn of_cutter(c: &crate::dropcutter::Cutter, height: f64) -> ToolSolid {
+        use crate::det::Det;
+        use crate::dropcutter::Cutter;
+        let flat = |radius: f64| ToolSolid {
+            radius,
+            ball: false,
+            height,
+            cone: 0.0,
+            tip: 0.0,
+        };
+        match *c {
+            Cutter::Flat { radius } => flat(radius),
+            Cutter::Ball { radius } => ToolSolid {
+                ball: true,
+                ..flat(radius)
+            },
+            Cutter::Cone { radius, half_angle } => ToolSolid {
+                cone: half_angle.tan(),
+                ..flat(radius)
+            },
+            Cutter::TaperedBall {
+                tip_radius,
+                half_angle,
+                radius,
+            } if half_angle > 1e-9 && radius > tip_radius => ToolSolid {
+                cone: half_angle.dtan(),
+                tip: tip_radius,
+                ..flat(radius)
+            },
+            // (no taper: a ball the tip's size)
+            Cutter::TaperedBall { tip_radius, .. } => ToolSolid {
+                ball: true,
+                ..flat(tip_radius)
+            },
+        }
+    }
+
+    /// A tapered ball's cone along its axis from the tip: where its point would be, where it starts
+    /// (tangent to the ball) and where it reaches the radius.
+    pub fn taper(&self) -> (f64, f64, f64) {
+        let k = self.cone;
+        let sn = k / (1.0 + k * k).sqrt();
+        let apex = self.tip * (1.0 - 1.0 / sn);
+        (apex, self.tip * (1.0 - sn), apex + self.radius / k)
+    }
+
+    /// `by` thicker all round (thinner, below 0), its tip to be moved as much back along it (or
+    /// on): a ball's, and a tapered ball's sides, are exactly so; a flat's end and a V's as it was.
+    pub fn grown(&self, by: f64) -> ToolSolid {
+        ToolSolid {
+            radius: (self.radius + by).max(0.01),
+            tip: if self.tip > 0.0 {
+                (self.tip + by).max(0.005)
+            } else {
+                0.0
+            },
+            ..*self
         }
     }
 
@@ -258,7 +325,23 @@ impl ToolSolid {
         o: [f64; 3],
         e: [f64; 3],
     ) -> Option<(f64, f64)> {
-        if self.ball {
+        if self.tip > 0.0 {
+            // (convex: its ball, its cone and the cylinder above; the line's intervals joined)
+            let up = |z: f64| [0, 1, 2].map(|k| tip[k] + dir[k] * z);
+            let (apex, zt, zc) = self.taper();
+            let top = zc.min(self.height);
+            let ball = line_vs_segment(o, e, up(self.tip), dir, 0.0, self.tip, false);
+            let cone = (top > zt)
+                .then(|| line_vs_cone(o, e, up(apex), dir, self.cone, zt - apex, top - apex))
+                .flatten();
+            let cyl = (self.height > zc + 1e-12)
+                .then(|| line_vs_segment(o, e, up(zc), dir, self.height - zc, self.radius, true))
+                .flatten();
+            [ball, cone, cyl]
+                .into_iter()
+                .flatten()
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        } else if self.ball {
             let c0 = [
                 tip[0] + dir[0] * self.radius,
                 tip[1] + dir[1] * self.radius,
@@ -285,7 +368,7 @@ impl ToolSolid {
                 ];
                 line_vs_segment(o, e, c0, dir, self.height - ac, self.radius, true)
             });
-            let cone = line_vs_cone(o, e, tip, dir, self.cone, ac);
+            let cone = line_vs_cone(o, e, tip, dir, self.cone, 0.0, ac);
             match (cyl.flatten(), cone) {
                 (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
                 (a, b) => a.or(b),
@@ -313,6 +396,21 @@ impl ToolSolid {
         let rho = dot(rv, rv).sqrt();
         let radial = unit(rv);
         let top = (t - self.height).abs();
+        if self.tip > 0.0 {
+            let (_, zt, zc) = self.taper();
+            if t < zt {
+                let c = [0, 1, 2].map(|k| tip[k] + dir[k] * self.tip);
+                return unit(sub(q, c));
+            }
+            if top < 1e-6 && rho < self.radius.min(self.cone * (t - self.taper().0)) - 1e-6 {
+                return dir;
+            }
+            return if t <= zc + 1e-9 {
+                unit([0, 1, 2].map(|k| radial[k] - dir[k] * self.cone))
+            } else {
+                radial
+            };
+        }
         if self.ball {
             if t < self.radius {
                 let c = [
@@ -1282,10 +1380,7 @@ pub fn replay(
         if seg.rapid {
             // (the tool thinned by `by` and lifted as much: in the stock deeper than that)
             let into = |by: f64| {
-                let thin = ToolSolid {
-                    radius: (t.radius - by).max(0.01),
-                    ..t
-                };
+                let thin = t.grown(-by);
                 (0..=n).any(|i| {
                     let (tip, dir) = at(i as f64 / n as f64);
                     let tip = [
@@ -1383,6 +1478,7 @@ mod tests {
             ball: false,
             height: 10.0,
             cone: 1.0,
+            tip: 0.0,
         };
         let at = |x: f64| t.along([0.0; 3], [0.0, 0.0, 1.0], [x, 0.0, -5.0], [0.0, 0.0, 1.0]);
         let (s0, s1) = at(0.5).unwrap();
@@ -1416,6 +1512,7 @@ mod tests {
             ball: false,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         };
         let (tip, dir) = pose(-15.0, 0.0, 8.0, 0.0);
         let inside = d.inside(&t, tip, dir);
@@ -1451,6 +1548,7 @@ mod tests {
             ball: true,
             height: 30.0,
             cone: 0.0,
+            tip: 0.0,
         };
         // the tool along -Y (part frame), its tip at y -2, z 4: a horizontal hole at z 4
         let tip = [-10.0, -2.0, 4.0];
@@ -1474,6 +1572,7 @@ mod tests {
             ball: true,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         };
         for i in 0..=60 {
             let (tip, dir) = pose(-15.0 + i as f64 * 0.1, 0.0, 6.0, 30.0);
@@ -1537,6 +1636,7 @@ mod tests {
             ball: false,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         };
         let c = [-10.0, 0.37];
         let mut d = Dexel::bar(10.0, 20.0, h);

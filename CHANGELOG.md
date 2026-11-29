@@ -2,12 +2,19 @@
 
 ## Unreleased
 
+### A tapered ball's own shape on the 4th axis (2026-11-29)
+
+The 3D stock took a tapered ball for a full ball of its shank's size (material left, the playback, the sharp
+view) or a flat of it (rest roughing, the rapid check, overloaded moves): it is its own ball and cone now, as
+in a vise. Rest roughing after one can change: it sees what the tool left.
+
 ### The 3D stock under a ball (2026-11-29)
 
 The 3D stock took too much where one of its lines passed slanted under a ball (up to 0.8 mm for a ball of
 1 mm radius): the 3D material left report said gouges that were not there, and rest roughing and the rapid
 check on the 4th axis could take stock for gone that stood. An impeller with two finished sides: 3,646
-points inside the part before, none now; its G-code the same.
+points inside the part before, none now; its G-code the same. Rest roughing
+planned after ball operations can change slightly: it sees the stock they left.
 
 ### Material left at sharp edges (2026-11-29)
 

@@ -796,27 +796,7 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
 /// through the stock).
 fn tool_solid(job: &Job, t: u32) -> Option<dexel::ToolSolid> {
     let c = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok())?;
-    Some(match c {
-        Cutter::Ball { radius } => dexel::ToolSolid {
-            radius,
-            ball: true,
-            height: 40.0,
-            cone: 0.0,
-        },
-        // (a V-bit: its cone, a knurl's grooves V-shaped as cut)
-        Cutter::Cone { radius, half_angle } => dexel::ToolSolid {
-            radius,
-            ball: false,
-            height: 40.0,
-            cone: half_angle.tan(),
-        },
-        c => dexel::ToolSolid {
-            radius: c.radius(),
-            ball: false,
-            height: 40.0,
-            cone: 0.0,
-        },
-    })
+    Some(dexel::ToolSolid::of_cutter(&c, 40.0))
 }
 
 /// (Mar's impeller; the overhang fixture's wall, 16 normal steps' worth) the bar as the
@@ -2364,14 +2344,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     .clone()
                     .and_then(|dx| Some((dx, tool_solid(job, o.tool)?)));
                 let bite_limit = o.max_bite.unwrap_or_else(|| {
-                    live.as_ref().map_or(f64::INFINITY, |(_, t)| {
-                        let normal = if t.ball {
-                            0.5 * std::f64::consts::PI * t.radius * t.radius
-                        } else {
-                            2.0 * t.radius * t.radius
-                        };
-                        1.5 * normal
-                    })
+                    live.as_ref()
+                        .map_or(f64::INFINITY, |(_, t)| 1.5 * t.normal_bite())
                 });
                 strategy::rotary_rough(
                     &mut b,
@@ -4129,6 +4103,7 @@ fn confirm_in_3d(
                 ball: false,
                 height: 40.0,
                 cone: 0.0,
+                tip: 0.0,
             };
             let Some(cutter) = s.tool.and_then(tool) else {
                 continue;
@@ -4153,6 +4128,7 @@ fn confirm_in_3d(
             ball: false,
             height: b.holder_length + m,
             cone: 0.0,
+            tip: 0.0,
         };
         let shank: Vec<(f64, dexel::ToolSolid)> = b
             .shank_parts()
@@ -4164,6 +4140,7 @@ fn confirm_in_3d(
                     ball: false,
                     height: hi - lo + m,
                     cone: 0.0,
+                    tip: 0.0,
                 };
                 (lo, solid)
             })

@@ -442,6 +442,7 @@ mod tests {
                 ball: false,
                 height: 12.0,
                 cone: 0.0,
+                tip: 0.0,
             })
         };
         let tris = |p: &mut SolidPlayback| -> usize {

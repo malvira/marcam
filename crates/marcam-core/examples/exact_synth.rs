@@ -49,18 +49,21 @@ fn tools(n: u32) -> Option<ToolSolid> {
             ball: false,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         }),
         2 => Some(ToolSolid {
             radius: 1.5875,
             ball: false,
             height: 20.0,
             cone: 1.0,
+            tip: 0.0,
         }),
         3 => Some(ToolSolid {
             radius: 1.0,
             ball: true,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         }),
         _ => None,
     }
