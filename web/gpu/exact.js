@@ -1188,8 +1188,18 @@ void main() {
         let at = cut;
         let box = this.movesBox(this.prev.cut, cut);
         if (this.screenShare(...box, camera, work, size) > 0.1) {
-          at = this.prev.cut;
-          box = [[1, 1, 1], [-1, -1, -1]];
+          // (as far on as cuts no more of it than that, each frame a little further)
+          let lo = this.prev.cut, hi = cut;
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (this.screenShare(...this.movesBox(this.prev.cut, mid), camera, work, size) > 0.1) hi = mid;
+            else lo = mid;
+          }
+          at = lo;
+          box = this.movesBox(this.prev.cut, at);
+          if (at === this.prev.cut) box = [[1, 1, 1], [-1, -1, -1]];
+        }
+        if (at === this.prev.cut && cut > at) {
           if (!this.job) this.job = { cut, copy: false, keep: true, vals, rect: [0, 0, size.x, size.y], cursor: 0, from: now };
         }
         this.setDirty(...box);
@@ -1331,7 +1341,11 @@ void main() {
     }
     this.rt.scissorTest = false;
     this.progress = jb.cursor / (cols * rows);
-    if (jb.cursor >= cols * rows) {
+    if (jb.cursor >= cols * rows && jb.vals !== this.vals && this.prev && this.prev.cut >= jb.cut) {
+      // (what is shown has got further meanwhile)
+      this.job = null;
+      this.castPose = null;
+    } else if (jb.cursor >= cols * rows) {
       this.prev = { rt: this.rt, cut: jb.cut };
       this.job = null;
       if (jb.vals === this.vals) {
@@ -1503,6 +1517,8 @@ void main() {
   // (the view the same: the sample's own pixel, its depth only re-derived, so none slips)
   if (uIdentity == 1) {
     gl_Position.xy = ((vec2(q) + 0.5) / uSize * 2.0 - 1.0) * gl_Position.w;
+    // (a point on the near plane's cap: rounded to before it, it was clipped, pixel by pixel)
+    gl_Position.z = max(gl_Position.z, -0.99999 * gl_Position.w);
   }
   // (where its hit point lands on the screen, in pixels)
   vScr = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * uSize;

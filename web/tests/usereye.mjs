@@ -3696,15 +3696,19 @@ try {
         const c = await shot("rest_sim_again");
         const pressed2 = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Material left/.test(b.title))?.getAttribute('aria-pressed')");
         // (the same samples lit by the operations again: exactly the picture before, to the pixel)
+        // (the stock's picture: not what is laid over it, the toolbar's buttons under the pointer,
+        // the progress wheel)
+        const over = await read(`(() => { const vis = ${VISIBLE}; const a = ${vr[2] * vr[3]}; return [...document.querySelectorAll('#view3d *')].filter((e) => e.tagName !== 'CANVAS' && vis(e)).map((e) => e.getBoundingClientRect()).filter((r) => r.width * r.height < 0.1 * a).map((r) => [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2]); })()`);
         const exactShare = (p, q) => {
           let d = 0, n = 0;
           for (let y = vr[1]; y < vr[1] + vr[3]; y += 1)
             for (let x = vr[0]; x < vr[0] + vr[2]; x += 1) {
+              if (over.some((r) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3])) continue;
               const u = p.at(x, y), w = q.at(x, y);
               n++;
               if (Math.abs(u[0] - w[0]) + Math.abs(u[1] - w[1]) + Math.abs(u[2] - w[2]) > 0) d++;
             }
-          return d / Math.max(1, n);
+          return n > 0.8 * vr[2] * vr[3] ? d / n : 1;
         };
         check("material left clicked again: the sim's stock in its operations' colours, exactly as before", !!off && pressed2 === "false" && differ(a, c) < 0.01 && exactShare(a, c) === 0, JSON.stringify({ off: !!off, pressed: pressed2, differ: +differ(a, c).toFixed(4), share: exactShare(a, c), at: leftBtn, now: leftBtn2, leftMode: await read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value") }));
         check("the view's toolbar where it was between the two presses (nothing above it grew a line)", Math.abs(leftBtn2[1] - leftBtn[1]) < 1, JSON.stringify({ at: leftBtn, now: leftBtn2 }));
