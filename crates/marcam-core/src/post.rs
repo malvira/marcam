@@ -860,6 +860,13 @@ pub fn post_lines(
     for line in &opts.footer {
         out.push(fill(line, tool, 0, &safe));
     }
+    // (A wound up by more than a turn: at the safe height, the short way to a whole turn, which is
+    // its zero again; only as G92 A0, at a whole turn, so the part's angle is never changed)
+    if tp.park_a && s.a.abs() > 360.0 && machine.reset_rotary.is_some() {
+        out.push(format!("G0 Z{safe}"));
+        out.push(format!("G0 A{}", num((s.a / 360.0).round() * 360.0)));
+        out.push("G92 A0 (A at a whole turn: the next program does not wind it back)".into());
+    }
     for line in &machine.postamble {
         out.push(fill(line, tool, 0, &safe));
     }

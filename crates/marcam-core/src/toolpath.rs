@@ -137,6 +137,10 @@ pub struct Toolpath {
     pub tool: Option<(u32, String)>,
     pub notes: Vec<String>,
     pub reset_a: bool,
+    /// At its end, A brought to the nearest whole turn and zeroed there (on a machine that zeroes
+    /// A): the next program does not wind back all its turns. An export's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub park_a: bool,
     /// Safe radius (rotary) or safe Z (3-axis) for rapids.
     pub safe_r: f64,
     pub moves: Vec<Move>,
@@ -154,6 +158,38 @@ pub struct Toolpath {
     /// The setup's G-code options (work offset, header and footer, line numbers, comments).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post: Option<crate::job::PostOptions>,
+}
+
+/// (Mar's rotary finishing: 42 turns of A there and back before its first cut, 17 minutes of it on
+/// the machine) The turns a rapid would wind A, left out: a rapid of more than a turn and a half goes the
+/// short way to the same angle, and the moves after it count from there. A program starts with A
+/// within half a turn of its zero. The part stands the same at every move.
+pub fn short_turns(moves: &mut [Move]) {
+    let turns = |from: f64, to: f64| ((from - to) / 360.0).round() * 360.0;
+    let (mut at, mut off, mut begun) = (0.0f64, 0.0f64, false);
+    for m in moves {
+        match m {
+            Move::Rapid { a: Some(a), .. } => {
+                let to = *a + off;
+                // (less as it is: an index the angle asked for)
+                if (to - at).abs() > 540.0 || (!begun && to.abs() > 360.0 + 1e-9) {
+                    off += turns(at, to);
+                }
+                *a += off;
+                at = *a;
+                begun = true;
+            }
+            Move::Cut { a, .. } => {
+                if !begun && a.abs() > 360.0 + 1e-9 {
+                    off = turns(0.0, *a);
+                }
+                *a += off;
+                at = *a;
+                begun = true;
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Whether a descent of `drop` mm over `across` mm of travel (along the surface, not down) is
