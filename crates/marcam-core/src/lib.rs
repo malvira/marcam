@@ -1267,9 +1267,7 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
         }
     }
     // the triangles of those faces (with their B-rep faces, for a STEP import)
-    let keep: Vec<usize> = (0..mesh.triangles.len())
-        .filter(|&i| on[i])
-        .collect();
+    let keep: Vec<usize> = (0..mesh.triangles.len()).filter(|&i| on[i]).collect();
     Ok(Mesh {
         triangles: keep.iter().map(|&i| mesh.triangles[i]).collect(),
         faces: if mesh.faces.len() == mesh.triangles.len() {

@@ -273,8 +273,8 @@ pub fn boundary(
             Selection::AxialRange { x } => b.x = intersect(b.x, *x),
             Selection::AngularRange { a } => b.a = intersect(b.a, *a),
             Selection::Faces { model, ids } => {
-                let regions =
-                    regions_of(model, ids)?.ok_or(format!("model {model:?} has no faces to select"))?;
+                let regions = regions_of(model, ids)?
+                    .ok_or(format!("model {model:?} has no faces to select"))?;
                 let mut xr: Option<[f64; 2]> = None;
                 let mut ar: Option<[f64; 2]> = None;
                 let mut full_turn = false;
@@ -376,7 +376,7 @@ mod tests {
             .iter()
             .find(|r| r.shape == "cone" && (r.x[0] + 15.0).abs() < 1e-6)
             .unwrap();
-        let get = |m: &str| (m == "profile").then(|| regions.clone());
+        let get = |m: &str, _: &[String]| Ok((m == "profile").then(|| regions.clone()));
         let b = boundary(
             &[Selection::Faces {
                 model: "profile".into(),

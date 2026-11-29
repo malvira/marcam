@@ -227,11 +227,7 @@ impl Surface {
         let n = self.normal.len();
         let cos = spread.clamp(0.0, 180.0).to_radians().dcos();
         // begun where it turns least
-        let worst = |i: usize| {
-            (0..3)
-                .map(|e| self.turn[3 * i + e])
-                .fold(0f32, f32::max)
-        };
+        let worst = |i: usize| (0..3).map(|e| self.turn[3 * i + e]).fold(0f32, f32::max);
         let mut seeds: Vec<(i64, u32)> = (0..n)
             .map(|i| ((worst(i) as f64 * 4.0).round() as i64, i as u32))
             .collect();
@@ -387,7 +383,9 @@ mod tests {
             vec![true, true, false, true, false],
             vec![false, false, false],
             vec![true],
-            (0..1000).map(|k| k % 7 < 3 || k > 900).collect::<Vec<bool>>(),
+            (0..1000)
+                .map(|k| k % 7 < 3 || k > 900)
+                .collect::<Vec<bool>>(),
         ] {
             let id = painted_id(&on);
             let back = painted(&id, on.len()).unwrap().unwrap();
@@ -406,7 +404,10 @@ mod tests {
         let m = shaft();
         // one face, all of it, at 30 degrees but the ends
         let (faces, _) = crate::geometry::face_regions(&m, 30.0);
-        assert!(faces.iter().any(|f| f.x[0] < -19.9 && f.r[1] > 11.9), "{faces:?}");
+        assert!(
+            faces.iter().any(|f| f.x[0] < -19.9 && f.r[1] > 11.9),
+            "{faces:?}"
+        );
         let s = Surface::of(&m);
         let (cyl, fillet, flange) = (at(&m, -15.0, 5.0), at(&m, -10.3, 5.3), at(&m, -10.0, 9.0));
         // the shaft grows to the fillet and not over it
@@ -423,8 +424,10 @@ mod tests {
         // a smaller spread cuts the shaft round into pieces
         let (of2, n2) = s.patches(&m, 8.0, 30.0);
         assert!(n2 > n + 3, "{n2} {n}");
-        let round: std::collections::HashSet<u32> =
-            (0..of2.len()).filter(|&k| g[k] && of[k] == of[cyl]).map(|k| of2[k]).collect();
+        let round: std::collections::HashSet<u32> = (0..of2.len())
+            .filter(|&k| g[k] && of[k] == of[cyl])
+            .map(|k| of2[k])
+            .collect();
         assert!((6..=18).contains(&round.len()), "{}", round.len());
         // the same on another run
         assert_eq!(s.patches(&m, 8.0, 30.0).0, of2);

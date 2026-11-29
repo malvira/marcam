@@ -944,9 +944,12 @@ impl Project {
                     job::ToolShape::TaperedBall { tip_diameter, .. } => tip_diameter / 2.0,
                 })
                 .unwrap_or(0.0);
-            let b =
-                crate::geometry::boundary(&o.geometry, &|m, ids| self.model_regions_with(m, ids, meshes), radius)
-                    .map_err(|e| format!("operation {:?}: {e}", o.id))?;
+            let b = crate::geometry::boundary(
+                &o.geometry,
+                &|m, ids| self.model_regions_with(m, ids, meshes),
+                radius,
+            )
+            .map_err(|e| format!("operation {:?}: {e}", o.id))?;
             // faces of the part's mesh model become a contact mask (profiles' faces are axial
             // bands, which the X range bounds exactly)
             let mut face_ids: Vec<String> = Vec::new();
