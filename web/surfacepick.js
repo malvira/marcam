@@ -6,7 +6,7 @@
 // surface.rs reads it).
 
 /** The operations that finish only the triangles picked. */
-export const PAINTABLE = ["raster3d", "waterline", "rotary_finish", "rotary_parallel"];
+export const PAINTABLE = ["raster3d", "waterline", "rotary_finish", "rotary_parallel", "rotary_flowline"];
 
 export function encodePainted(on) {
   const runs = [];

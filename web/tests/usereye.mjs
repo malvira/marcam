@@ -2591,6 +2591,152 @@ try {
     check("undone: what was painted before", undone.picked === brushed.picked, JSON.stringify([undone.picked, brushed.picked]));
     await clean("picking finer than faces");
   }
+  // ---------------------------------------------------------------- flowline on picked faces
+  // (Mar: should the flowline follow your face picks: yes) the finned hub's Rotary flowline, Blade
+  // sides both: one fin's side picked with Patches: only it finished, the ball nowhere nearer to
+  // the rest of the part (worked out here from the G-code itself); cleared, the G-code as it was
+  if (want("flowline on picked faces")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const libK = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\\.175 x 22"), "the library", 8000).catch(() => null);
+    if (libK) await click("dialog[open] .tp-row", "Ball nose 3\\.175 x 22");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_flowline')"), "rotary flowline added", 60000);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const isBallK = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_flowline'); const tl = (d.tools || []).find((t) => t.number === op.tool); return /ball/i.test(JSON.stringify(tl || {})); })()");
+    if (!(await isBallK())) {
+      await read("(() => { const s = document.querySelector('#opForm [name=tool]'); s.value = '__add'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\\.175 x 22"), "the library", 15000).catch(() => null);
+      await click("dialog[open] .tp-row", "Ball nose 3\\.175 x 22");
+      await planned();
+    }
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
+    const gcode = () => read("(window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('\\n')");
+    // (the tool's number and its options' note aside: the moves)
+    const movesOf = (g) => g.split("\n").map((l) => l.split("(")[0].trim()).filter((l) => /^(G0|G1)\b/.test(l));
+    const whole = movesOf(await gcode());
+    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_flowline'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); const t = [...document.querySelectorAll('#summary *')].filter((x) => vis(x)).map((x) => x.textContent.trim()); return { picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, id: ids.find((x) => x.startsWith('tri:')) || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(e) ? e.textContent : '' }; })()`);
+    await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+    const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 15000).catch(() => null);
+    await click("#surfTools [data-surf=patches]");
+    await waitFor(async () => (await said()).patches > 0, "the patches", 60000 * SLACK).catch(() => {});
+    await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+    await sleep(400);
+    // where on the screen a fin's side is: facing round the axis, half way out
+    const spot = await read(`(() => {
+      const v = window.__marcam.state.three, T = window.__marcam.state.tree.regions.tri;
+      const el = v.renderer.domElement.getBoundingClientRect();
+      const g = new v.THREE.BufferGeometry();
+      g.setAttribute('position', new v.THREE.BufferAttribute(T, 3));
+      const mesh = new v.THREE.Mesh(g, new v.THREE.MeshBasicMaterial({ side: v.THREE.DoubleSide }));
+      const at = v.groups.pick || v.groups.part || v.scene;
+      at.updateWorldMatrix(true, false);
+      mesh.matrixWorld.copy(at.matrixWorld);
+      let rMax = 0;
+      for (let k = 0; k < T.length; k += 3) rMax = Math.max(rMax, Math.hypot(T[k + 1], T[k + 2]));
+      const ray = new v.THREE.Raycaster();
+      let best = null;
+      for (let i = 2; i < 78; i++) for (let j = 2; j < 78; j++) {
+        const x = i / 80, y = j / 80;
+        ray.setFromCamera(new v.THREE.Vector2(2 * x - 1, 1 - 2 * y), v.camera);
+        const h = ray.intersectObject(mesh)[0];
+        if (!h) continue;
+        const p = h.point.clone().applyMatrix4(mesh.matrixWorld.clone().invert());
+        const r = Math.hypot(p.y, p.z), n = h.face.normal;
+        const round = Math.abs(n.z * p.y - n.y * p.z) / r;
+        const off = Math.abs(r / rMax - 0.75);
+        if (round > 0.8 && off < 0.15 && (!best || off < best.off)) best = { off, x: el.left + x * el.width, y: el.top + y * el.height, round: +round.toFixed(2), r: +r.toFixed(2), rMax: +rMax.toFixed(2) };
+      }
+      return best;
+    })()`);
+    if (spot) for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: spot.x, y: spot.y, button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+    await planned();
+    const one = await said();
+    await shot("flowline_picked");
+    const part = movesOf(await gcode());
+    // the G-code's own ball, at each feed move's end: how much nearer it is to the rest of the part
+    const stray = await read(`(async () => {
+      const { decodePainted } = await import('./surfacepick.js');
+      const T = window.__marcam.state.tree.regions.tri, n = T.length / 9;
+      const on = decodePainted(${JSON.stringify(one.id)}, n);
+      if (!on) return null;
+      const d = JSON.parse(document.getElementById('job').value);
+      const tl = window.__marcam.state.result.tools?.[0] || null;
+      const R = 3.175 / 2;
+      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const dist = (p, k) => {
+        const c = [0, 1, 2].map((i) => [T[9 * k + 3 * i], T[9 * k + 3 * i + 1], T[9 * k + 3 * i + 2]]);
+        const u = sub(c[1], c[0]), v = sub(c[2], c[0]), w = sub(p, c[0]);
+        const uu = dot(u, u), uv = dot(u, v), vv = dot(v, v), wu = dot(w, u), wv = dot(w, v), det = uu * vv - uv * uv;
+        if (det > 1e-12) {
+          const s = (vv * wu - uv * wv) / det, r = (uu * wv - uv * wu) / det;
+          if (s >= 0 && r >= 0 && s + r <= 1) { const q = [0, 1, 2].map((i) => c[0][i] + s * u[i] + r * v[i]); return Math.sqrt(dot(sub(p, q), sub(p, q))); }
+        }
+        let b = Infinity;
+        for (let i = 0; i < 3; i++) {
+          const e = sub(c[(i + 1) % 3], c[i]), s = Math.max(0, Math.min(1, dot(sub(p, c[i]), e) / Math.max(1e-12, dot(e, e))));
+          const q = [0, 1, 2].map((j) => c[i][j] + s * e[j]);
+          b = Math.min(b, Math.sqrt(dot(sub(p, q), sub(p, q))));
+        }
+        return b;
+      };
+      const at = { X: 0, Y: 0, Z: 0, A: 0 };
+      let worst = -Infinity, feeds = 0, touch = -Infinity;
+      for (const l of ${JSON.stringify(part)}) {
+        for (const m of l.matchAll(/([XYZA])(-?[0-9.]+)/g)) at[m[1]] = +m[2];
+        if (!/^G1\\b/.test(l)) continue;
+        feeds++;
+        const a = (at.A * Math.PI) / 180, z = at.Z + R;
+        const c = [at.X, Math.cos(a) * at.Y + Math.sin(a) * z, Math.cos(a) * z - Math.sin(a) * at.Y];
+        let p = Infinity, q = Infinity;
+        for (let k = 0; k < n; k++) { const e = dist(c, k); if (on[k]) p = Math.min(p, e); else q = Math.min(q, e); }
+        worst = Math.max(worst, p - q);
+        touch = Math.max(touch, p - R);
+      }
+      return { feeds, worst: +worst.toFixed(4), touch: +touch.toFixed(4), picked: on.reduce((x, y) => x + y, 0), n };
+    })()`);
+    check("rotary flowline with a fin's side picked by Patches: only it finished, clean",
+      !!toolsSeen && !!spot && one.picked > 0 && one.picked < one.of && one.painted === 1 && part.length > 20 && part.length * 3 < whole.length && /0 issues/.test(one.verifier) && (!one.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(one.gouge)) && !one.error,
+      JSON.stringify({ toolsSeen: !!toolsSeen, spot, one: { ...one, id: one.id.length }, moves: [part.length, whole.length] }));
+    check("its path stays on the picked side (each feed move of the G-code ends with the ball at it, nearer than to the rest of the part by 0.02 mm at most)",
+      !!stray && stray.feeds > 15 && stray.worst < 0.02 && stray.touch < 0.1, JSON.stringify(stray));
+    await click("#clearFaces");
+    await planned();
+    const none = movesOf(await gcode());
+    const cleared = await said();
+    check("the pick cleared: every channel again, its moves as they were", cleared.picked === 0 && none.length === whole.length && none.every((l, i) => l === whole[i]), JSON.stringify({ picked: cleared.picked, moves: [none.length, whole.length] }));
+    await clean("flowline on picked faces");
+  }
   // ---------------------------------------------------------------- rotary wall finishing (4-axis simultaneous)
   // (Mar's impeller: its blade faces left 0.1 to 0.2 mm by every radial finish) the finned
   // hub on the 4th axis: Rotary wall finishing picked from the menu with a ball, as it comes:

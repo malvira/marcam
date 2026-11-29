@@ -162,7 +162,7 @@ fn closest(p: [f64; 3], t: &[[f64; 3]; 3]) -> [f64; 3] {
 }
 
 /// The part's triangles in cubes of `cell` mm, for nearest-point queries out to `reach`.
-struct Near<'a> {
+pub(crate) struct Near<'a> {
     mesh: &'a Mesh,
     lo: [f64; 3],
     cell: f64,
@@ -171,7 +171,7 @@ struct Near<'a> {
 }
 
 impl<'a> Near<'a> {
-    fn new(mesh: &'a Mesh, cell: f64, reach_mm: f64) -> Near<'a> {
+    pub(crate) fn new(mesh: &'a Mesh, cell: f64, reach_mm: f64) -> Near<'a> {
         let (lo, _) = mesh.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
         let mut n = Near {
             mesh,
@@ -201,7 +201,7 @@ impl<'a> Near<'a> {
 
     /// The nearest point of the part to `p` within the reach, its distance and the outward
     /// normal there (None: nothing within it).
-    fn nearest(&self, p: [f64; 3]) -> Option<(f64, [f64; 3], [f64; 3])> {
+    pub(crate) fn nearest(&self, p: [f64; 3]) -> Option<(f64, [f64; 3], [f64; 3])> {
         let k = self.key(p);
         let mut best: Option<(f64, [f64; 3], usize)> = None;
         let r = self.reach;

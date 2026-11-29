@@ -236,3 +236,179 @@ fn without_sides_it_is_as_it_was() {
     let t = serde_json::to_string(&j).unwrap();
     assert!(!t.contains("sides") && !t.contains("y_offset"), "{t}");
 }
+
+/// The triangles of `bladed` on blade `blade`'s sides: on its A+ and A- channel ends (see `left`),
+/// its top and its two ends; none: the hub.
+fn side_of(mesh: &Mesh, blade: usize, which: &[usize]) -> Vec<bool> {
+    let n = mesh.triangles.len();
+    let first = n - 4 * 12 + 12 * blade;
+    (0..n)
+        .map(|k| k >= first && k < first + 8 && which.contains(&((k - first) / 2)))
+        .collect()
+}
+
+/// A blade's side (in `bladed`'s rings): its +Y face, its top, its -Y face.
+const PLUS_Y: usize = 1;
+const MINUS_Y: usize = 3;
+
+fn distance(p: [f64; 3], t: &[[f64; 3]; 3]) -> f64 {
+    // (sampled finely: the closest of the triangle's points)
+    let mut best = f64::INFINITY;
+    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f64>();
+    let sub = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
+    let (u, v, w) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+    let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
+    let det = uu * vv - uv * uv;
+    if det > 1e-12 {
+        let (s, r) = ((vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det);
+        if s >= 0.0 && r >= 0.0 && s + r <= 1.0 {
+            let q = [0, 1, 2].map(|k| t[0][k] + s * u[k] + r * v[k]);
+            best = dot(sub(p, q), sub(p, q)).sqrt();
+        }
+    }
+    for k in 0..3 {
+        let (a, b) = (t[k], t[(k + 1) % 3]);
+        let e = sub(b, a);
+        let s = (dot(sub(p, a), e) / dot(e, e).max(1e-12)).clamp(0.0, 1.0);
+        let q = [0, 1, 2].map(|i| a[i] + s * e[i]);
+        best = best.min(dot(sub(p, q), sub(p, q)).sqrt());
+    }
+    best
+}
+
+/// The ball's centres (part frame) at the end of every feed move (cuts and plunges' ends).
+fn ball_centres(tps: &[Toolpath]) -> Vec<[f64; 3]> {
+    tps[0]
+        .moves
+        .iter()
+        .filter_map(|m| match m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } => Some([0, 1, 2].map(|i| tip[i] + axis[i])),
+            Move::Cut { x, r, a, .. } => {
+                let (s, c) = (-a).to_radians().sin_cos();
+                Some([*x, -(r + 1.0) * s, (r + 1.0) * c])
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// How much further the picked triangles are from the ball, at most, than the rest of the part:
+/// 0 where it only ever touches them.
+fn strays(mesh: &Mesh, on: &[bool], tps: &[Toolpath]) -> f64 {
+    ball_centres(tps)
+        .iter()
+        .map(|&c| {
+            let near = |want: bool| {
+                mesh.triangles
+                    .iter()
+                    .zip(on)
+                    .filter(|(_, o)| **o == want)
+                    .map(|(t, _)| distance(c, t))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            near(true) - near(false)
+        })
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+fn picks(on: &[bool]) -> Value {
+    json!([marcam::surface::painted_id(on)])
+}
+
+#[test]
+fn only_the_picked_blade_side_is_finished() {
+    for lean in [12.0, -12.0] {
+        let mesh = bladed(lean);
+        // (the blade at the top: the one `left` looks at)
+        for (side, face) in [(0, MINUS_Y), (1, PLUS_Y)] {
+            let on = side_of(&mesh, 0, &[face]);
+            assert_eq!(on.iter().filter(|o| **o).count(), 2);
+            for sides in ["both", if side == 0 { "plus" } else { "minus" }] {
+                let tps = plan(json!({"sides": sides, "faces": picks(&on)}), &mesh);
+                let all = plan(json!({"sides": sides}), &mesh);
+                let (s, l) = (strays(&mesh, &on, &tps), left(&tps, lean));
+                let n = [ball_centres(&tps).len(), ball_centres(&all).len()];
+                eprintln!("{lean} {sides} {face}: strays {s:.4}, left {l:?}, points {n:?}");
+                assert!(s < 0.02, "{s}");
+                assert!(l[side] < 0.02, "{l:?}");
+                assert!(l[1 - side] > 0.3, "{l:?}");
+                assert!(n[0] > 200 && n[0] * 3 < n[1], "{n:?}");
+            }
+        }
+        // the side the passes asked for never touch: said, and nothing cut
+        let on = side_of(&mesh, 0, &[PLUS_Y]);
+        let j = job(json!({"sides": "plus", "faces": picks(&on)}), "ball");
+        let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+        let w = format!("{:?}", tps[0]);
+        assert!(
+            ball_centres(&tps).is_empty(),
+            "{}",
+            ball_centres(&tps).len()
+        );
+        assert!(w.contains("no pass touches the picked faces"), "{w}");
+    }
+}
+
+#[test]
+fn over_the_axis_only_the_picked_faces_are_finished() {
+    let mesh = bladed(0.0);
+    // the hub's floor: every channel's, and no blade
+    let n = mesh.triangles.len() - 48;
+    let hub: Vec<bool> = (0..mesh.triangles.len()).map(|k| k < n).collect();
+    let tops = side_of(&mesh, 2, &[2]);
+    for span in ["floor", "sector"] {
+        let all = plan(json!({"span": span}), &mesh);
+        let tps = plan(json!({"span": span, "faces": picks(&hub)}), &mesh);
+        let s = strays(&mesh, &hub, &tps);
+        let c = [ball_centres(&tps).len(), ball_centres(&all).len()];
+        eprintln!("{span}: strays {s:.4}, points {c:?}");
+        assert!(s < 0.02, "{s}");
+        assert!(c[0] > 150 && c[0] <= c[1], "{c:?}");
+        // (down and up again at the picks' edges only: in the air at the safe radius between)
+        let rapid_low = tps[0]
+            .moves
+            .iter()
+            .any(|m| matches!(m, Move::Rapid { r: Some(r), .. } if *r < 11.0));
+        assert!(!rapid_low);
+    }
+    let tps = plan_some(json!({"span": "sector", "faces": picks(&tops)}), &mesh);
+    let c = ball_centres(&tps).len();
+    assert!(c > 5 && strays(&mesh, &tops, &tps) < 0.02, "{c}");
+}
+
+/// [`plan`] without its least number of moves (a blade's top is a few passes).
+fn plan_some(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
+    let j = job(extra, "ball");
+    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    for r in &marcam::gouge_check(&j, &tps, Some(mesh)).unwrap() {
+        assert!(r.max_depth < 0.01 && r.ops.is_empty(), "{r:?}");
+    }
+    tps
+}
+
+#[test]
+fn every_face_picked_is_every_face() {
+    // all of the part picked: what is finished with nothing picked is finished
+    let mesh = bladed(12.0);
+    let on = vec![true; mesh.triangles.len()];
+    let l = left(
+        &plan(json!({"sides": "both", "faces": picks(&on)}), &mesh),
+        12.0,
+    );
+    assert!(l[0] < 0.02 && l[1] < 0.02, "{l:?}");
+    // none: not written, and the same moves
+    let t = serde_json::to_string(&job(json!({"faces": []}), "ball")).unwrap();
+    assert!(!t.contains("faces"), "{t}");
+    let (p, q) = (
+        plan(json!({"sides": "both"}), &mesh),
+        plan(json!({"sides": "both", "faces": []}), &mesh),
+    );
+    assert_eq!(format!("{:?}", p[0].moves), format!("{:?}", q[0].moves));
+    // a painting of another part: refused
+    let j = job(json!({"sides": "both", "faces": picks(&[true; 7])}), "ball");
+    assert!(marcam::plan_with_mesh(&j, Some(&mesh)).is_err());
+}

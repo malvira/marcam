@@ -1473,7 +1473,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (pocket, contour and face take one), "select all similar" adds the ones alike. Finishing
   // operations record the picked faces (a faces selection); the others take the fields the
   // engine fills from the picks (drill points and depth, a pocket's outline, ...).
-  const FACE_TYPES = ["raster3d", "rough3d", "waterline", "adaptive_finish", "rotary_finish", "rotary_parallel"];
+  const FACE_TYPES = ["raster3d", "rough3d", "waterline", "adaptive_finish", "rotary_finish", "rotary_parallel", "rotary_flowline"];
   const SINGLE = ["helical_knurl", "flank_chamfer", "engrave", "vcarve"];
   /** The parameters that are geometry typed as numbers (paths, points, corners, ranges, the
    *  body's ends, an edge, a cut's place, tabs' places): under Advanced, not in the form. */

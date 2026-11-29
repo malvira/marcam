@@ -2133,10 +2133,20 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryFlowline(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                if o.sides == job::FlowSides::OverAxis {
-                    strategy::rotary_flowline(&mut b, &DropCutter::new(mesh, c), safe_r, o)
+                let sel = if o.faces.is_empty() {
+                    None
                 } else {
-                    strategy::rotary_flowline_sides(&mut b, mesh, c, safe_r, o)
+                    Some(
+                        face_subset(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
+                if o.sides == job::FlowSides::OverAxis {
+                    let on = sel.as_ref().map(|s| DropCutter::new(s, c));
+                    let dc = DropCutter::new(mesh, c);
+                    strategy::rotary_flowline(&mut b, &dc, on.as_ref(), safe_r, o)
+                } else {
+                    strategy::rotary_flowline_sides(&mut b, mesh, sel.as_ref(), c, safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }

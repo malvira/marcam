@@ -7,6 +7,12 @@
 View > Colours had a colour for the cuts that did nothing: each operation's are drawn in its own
 colour, set in the tree. Removed.
 
+### Rotary flowline on picked faces (2026-11-29)
+
+Rotary flowline takes the operation's face picks (Features, Patches, Grow, Brush): with picks it finishes
+only where the tool touches them, over the axis or on blade sides, up between. The Y offset worked out for
+a blade side is then the picked side's. With none it is as it was.
+
 ### The sharp stock view in a vise and for carried pieces (2026-11-29)
 
 The stock is drawn exact, from the tool's own sweeps, for every setup: a vise's block, a bar lying or

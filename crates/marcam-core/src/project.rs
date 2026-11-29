@@ -1030,6 +1030,29 @@ impl Project {
                     }
                     f.faces = face_ids;
                 }
+                Operation::RotaryFlowline(f) => {
+                    // (its X range kept where faces are picked: past their ends the tool still
+                    // touches them, and the channels are found the same)
+                    let b = if face_ids.is_empty() {
+                        b
+                    } else {
+                        let rest: Vec<_> = o
+                            .geometry
+                            .iter()
+                            .filter(|s| !matches!(s, crate::geometry::Selection::Faces { .. }))
+                            .cloned()
+                            .collect();
+                        crate::geometry::boundary(&rest, &|_, _| Ok(None), radius)
+                            .map_err(|e| format!("operation {:?}: {e}", o.id))?
+                    };
+                    if let Some(x) = b.x {
+                        f.x_range = clamp(f.x_range, x);
+                    }
+                    if b.a.is_some() {
+                        return Err(format!("operation {:?}: a flowline follows every channel; an angular range does not apply", o.id));
+                    }
+                    f.faces = face_ids;
+                }
                 Operation::Raster3d(r) | Operation::Waterline(r) => {
                     // only faces: the passes' area comes from the parameters
                     if o.geometry.iter().any(|s| {
