@@ -22,6 +22,10 @@ const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
 // only the page's long tasks are held to the budget there)
 const SOFT_GL = !!process.env.MARCAM_E2E_SOFTWARE_GL;
 const BUDGET = { longTask: 50 * SLACK, medianFrame: SOFT_GL ? Infinity : 20 * SLACK };
+// (Mar: the simulated stock always sharp, even if choppy; these limits loosened on Mar's word)
+// the knob at x1000, and the view turned while snapshots or a replan go on: no frame over 0.5 s,
+// the median under 60 ms; the long tasks as everywhere
+const SHARP = { medianFrame: SOFT_GL ? Infinity : 60 * SLACK, worstFrame: SOFT_GL ? Infinity : 500 * SLACK };
 
 const app = await startApp(ROOT ? { root: ROOT } : {});
 const { js } = app;
@@ -90,9 +94,10 @@ try {
       const label = OLD ? `${sp} moves/s` : `x${Math.round(10 ** +sp)}`;
       rows.push({ ex, speed: label, ...r });
       console.log(`${ex.padEnd(6)} ${label.padEnd(14)} frames ${String(r.frames).padStart(4)}  median ${r.median.toFixed(1).padStart(5)} ms  p95 ${r.p95.toFixed(1).padStart(5)}  worst ${r.worst.toFixed(0).padStart(4)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms)  tool jump p95 ${r.jumpP95.toFixed(2)} mm, max ${r.jumpMax.toFixed(1)}  turn p95 ${r.turnP95.toFixed(1)}°  still ${(100 * r.stillShare).toFixed(0)}%  moves ${r.moves}`);
-      if (GATE && (r.longMax > BUDGET.longTask || r.median > BUDGET.medianFrame)) {
+      const at = ex === "knob" && label === "x1000" ? SHARP : BUDGET;
+      if (GATE && (r.longMax > BUDGET.longTask || r.median > at.medianFrame || r.worst > (at.worstFrame ?? Infinity))) {
         failed = true;
-        console.log(`FAIL  ${ex} ${label}: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${BUDGET.medianFrame})`);
+        console.log(`FAIL  ${ex} ${label}: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${at.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${at.worstFrame ?? "none"})`);
       }
     }
     await js("document.getElementById('simClose').click(); true");
@@ -148,9 +153,9 @@ try {
       return { frames: d.length, median: q(0.5), p95: q(0.95), worst: d[d.length - 1] || 0, long: P.long.length, longMax: Math.max(0, ...P.long), waitMax: Math.max(0, ...P.waits), scrubs: P.waits.length,
         built: (m.snapshots || []).length, wanted: m.snapshotInfo?.wanted ?? -1, mb: m.snapshotInfo?.mb ?? 0 }; })()`);
     console.log(`knob, snapshots built in the background (${builtIn.toFixed(1)} s, ${r.built}/${r.wanted}, ${r.mb.toFixed(1)} MB), orbiting and scrubbing: frames ${r.frames}  median ${r.median.toFixed(1)} ms  p95 ${r.p95.toFixed(1)}  worst ${r.worst.toFixed(0)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms)  scrubs ${r.scrubs}, longest wait ${r.waitMax.toFixed(0)} ms`);
-    if (GATE && (r.longMax > BUDGET.longTask || r.median > BUDGET.medianFrame || r.built !== r.wanted || r.wanted < 2)) {
+    if (GATE && (r.longMax > BUDGET.longTask || r.median > SHARP.medianFrame || r.worst > SHARP.worstFrame || r.built !== r.wanted || r.wanted < 2)) {
       failed = true;
-      console.log(`FAIL  snapshots in the background: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${BUDGET.medianFrame}), ${r.built} of ${r.wanted} snapshots`);
+      console.log(`FAIL  snapshots in the background: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame}), ${r.built} of ${r.wanted} snapshots`);
     }
     await js("document.getElementById('simClose').click(); true");
   }
@@ -199,9 +204,9 @@ try {
       const q = (p) => d[Math.min(d.length - 1, Math.floor(p * d.length))] || 0;
       return { frames: d.length, median: q(0.5), p95: q(0.95), worst: d[d.length - 1] || 0, long: P.long.length, longMax: Math.max(0, ...P.long), longs: P.long.slice().sort((a, b) => b - a).slice(0, 5).map(Math.round) }; })()`);
     console.log(`knob, replan + simulation in the background (${busyFor.toFixed(1)} s), orbiting and scrubbing: frames ${r.frames}  median ${r.median.toFixed(1)} ms  p95 ${r.p95.toFixed(1)}  worst ${r.worst.toFixed(0)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms; ${r.longs.join(", ")})`);
-    if (GATE && (r.longMax > BUDGET.longTask || r.median > BUDGET.medianFrame)) {
+    if (GATE && (r.longMax > BUDGET.longTask || r.median > SHARP.medianFrame || r.worst > SHARP.worstFrame)) {
       failed = true;
-      console.log(`FAIL  background work: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${BUDGET.medianFrame})`);
+      console.log(`FAIL  background work: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame})`);
     }
   }
 } catch (e) {
