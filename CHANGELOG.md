@@ -38,6 +38,16 @@ calibration yet (the scallop factor is 1.3).
 Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
 finely faceted part, the same results.
 
+### A tool's reach checked on the stock as cut (2026-11-29)
+
+A rotary operation was refused when the bar's radius less its deepest tip was over the flute
+length less 1 mm, whatever the operations before it had cut away: a 2 x 6 mm ball was refused on
+the small impeller, where it reaches. Nothing is refused for that now: the holder and shank check
+tests the stock as cut, also finds stock taken above the flutes, warns within 0.5 mm, and names
+each operation with the flute length or stickout that clears it. A cutter under 3.175 mm with no
+shank given has a 3.175 mm one, and the tool library and the new-tool dialog take a shank diameter,
+the length of its taper and a stickout. A check that could not run is said, not shown as clear.
+
 ### 3D roughing: rapids through stock (2026-11-29)
 
 3D roughing (zigzag, one-way) came down by rapid to just above what the level above was taken to
