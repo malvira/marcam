@@ -549,6 +549,9 @@ pub struct LibTool {
     pub overall_length: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shank_diameter: Option<f64>,
+    /// Length of the cone above the flutes, from the cutting diameter to the shank's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shank_taper: Option<f64>,
     /// Length sticking out of the holder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stickout: Option<f64>,
@@ -600,6 +603,7 @@ impl LibTool {
             shape,
             flute_length: self.flute_length,
             shank_diameter: self.shank_diameter,
+            shank_taper: self.shank_taper,
             stickout: self.stickout,
             holder_diameter: None,
             holder_length: None,
@@ -1423,6 +1427,7 @@ fn fusion_tools(v: &Value, stem: &str) -> Result<Import, String> {
             flute_length: mm("LCF"),
             overall_length: mm("OAL"),
             shank_diameter: mm("SFDM"),
+            shank_taper: None,
             stickout: mm("LB"),
             flutes: num(g, "NOF").map(|n| n as u32),
             presets,

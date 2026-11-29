@@ -603,6 +603,10 @@ pub struct Tool {
     /// Shank diameter above the flutes (default: the cutting diameter).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shank_diameter: Option<f64>,
+    /// Length of the cone above the flutes, from the cutting diameter to the shank's (mm;
+    /// default: none, the shank straight from the flutes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shank_taper: Option<f64>,
     /// Length from the tip to the holder (default: flute length + 5 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stickout: Option<f64>,
@@ -623,6 +627,7 @@ impl Tool {
             shape,
             flute_length: None,
             shank_diameter: None,
+            shank_taper: None,
             stickout: None,
             holder_diameter: None,
             holder_length: None,

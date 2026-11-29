@@ -3168,6 +3168,71 @@ try {
       JSON.stringify({ before, near, after }));
     await clean("the holder check's near miss");
   }
+  // ---------------------------------------------------------------- a tool's reach on the stock as cut
+  // (Mar: "your checks on effective tool length are too aggressive": a ball's flutes against the
+  // bar's outside refused the whole plan) a rotary parallel with a new ball typed in with its
+  // flutes, shank and stickout: planned, its collisions in red by operation with the flute length
+  // that clears them; its sizes in its details; the library's form has the two fields too
+  if (want("a tool's reach on the stock as cut")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "overhang_ledge.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await click("#treeAddTool");
+    await waitFor(() => where("dialog[open] #tpNew summary"), "the tool dialog", 15000);
+    await click("dialog[open] #tpNew summary");
+    await sleep(300);
+    await read("(() => { const s = document.getElementById('tpNewKind'); s.value = 'ball'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    for (const [id, v] of [["tpNewDia", "2"], ["tpNewFlute", "1.5"], ["tpNewShank", "3.175"], ["tpNewTaper", "0.5"], ["tpNewStickout", "20"]]) {
+      await click(`#${id}`);
+      await key("a", 2);
+      for (const ch of v) await type(ch);
+    }
+    await shot("tool_reach_new");
+    await click("#tpNewAdd");
+    await settled();
+    const details = await read("document.querySelector('#treeDetails .tool-details, .tool-details')?.textContent || ''");
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "rotary parallel added", 60000);
+    await settled();
+    await read("(() => { const e = document.querySelector('#opForm [name=tool]'); e.value = '3'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(1200);
+    await settled();
+    await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const short = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('holderCheck'); if (e?.tagName === 'DETAILS') e.open = true; const n = e?.querySelector('.holder-need'); n?.scrollIntoView({ block: 'center' }); const d = JSON.parse(document.getElementById('job').value); return { head: e?.querySelector('summary')?.textContent || e?.textContent || '', cls: e?.className || '', need: n?.textContent || '', shown: !!n && vis(n), tool: d.tools[d.tools.length - 1], error: document.getElementById('error')?.textContent || '' }; })()`);
+    await shot("tool_reach");
+    check("a new ball typed with its flutes, shank and stickout: planned all the same, what its flutes are short for in red by operation, with the flute length that clears it",
+      short.tool.flute_length === 1.5 && short.tool.shank_diameter === 3.175 && short.tool.shank_taper === 0.5 && short.tool.stickout === 20 &&
+        /Shank diameter3[.]175 mm/.test(details) && /Shank taper0[.]5 mm/.test(details) && /Stickout20 mm/.test(details) &&
+        /bad/.test(short.cls) && /collision: [0-9]+/.test(short.head) && short.shown && /rotary_parallel: [0-9]+ move.*needs [0-9.]+ mm of flutes [(]it has 1[.]5 mm[)] to clear/.test(short.need) && !/exceeds/.test(short.error),
+      JSON.stringify({ details, short }));
+    const form = await read("['tfShank', 'tfTaperLen', 'tfStickout'].every((id) => /Shank|Stickout/.test(document.getElementById(id)?.closest('label')?.textContent || ''))");
+    check("the tool library's form: a shank diameter and a stickout", form, JSON.stringify({ form }));
+    await clean("a tool's reach on the stock as cut");
+  }
   // ---------------------------------------------------------------- a dense model, typed in
   // (Mar's impeller from OpenSCAD, 355,710 triangles: its indexed roughing refused, "set too fine
   // to plan", the work counted as if every triangle near each point were looked at) the finned

@@ -742,7 +742,7 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
                 "time": marcam::estimate::format_duration(time.estimate.total_s),
                 "operations": time.ops.iter().map(|(id, kind, s)| json!({"op": id + 1, "type": kind, "time_s": s})).collect::<Vec<_>>(),
                 "gouge_mm": gouge,
-                "collisions": coll.map(|c| json!({"count": c.count, "max_depth": c.max_depth})),
+                "collisions": coll.map(|c| json!({"count": c.count, "max_depth": c.max_depth, "needs": c.needs})),
                 "file": file,
                 "gcode": gcode,
                 "gcode_complete": full || g.lines().count() <= HEAD_LINES,

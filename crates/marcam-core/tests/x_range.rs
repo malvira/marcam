@@ -2,7 +2,7 @@
 //! part's end, with bar beyond it, a finish stops at the end rather than going down its face to
 //! the axis (Mar's impeller: "T2: radial depth 11.025 mm exceeds usable flute length").
 
-use marcam::{Error, Job, Mesh, Move, PROFILE_SEGMENTS};
+use marcam::{Job, Mesh, Move, PROFILE_SEGMENTS};
 use serde_json::{json, Value};
 
 /// A hub 5 mm round from X -12 to -2 (its end faces flat discs to the axis) in a bar 11.125
@@ -125,21 +125,24 @@ fn past_the_parts_ends_the_tool_stays_out_of_the_bar() {
 }
 
 #[test]
-fn the_flute_error_says_which_operation_and_where() {
-    let e = marcam::plan_with_mesh(&job(parallel([-2.0, -12.0]), 6.0), Some(&part())).unwrap_err();
-    assert!(matches!(
-        e,
-        Error::FluteTooShort {
-            tool: 2,
-            at: Some(_),
-            ..
-        }
-    ));
-    let e = e.to_string();
-    assert!(
-        e.starts_with("op 1 rotary_parallel: T2: radial depth") && e.contains("deepest at X -"),
-        "{e}"
+fn flutes_too_short_for_the_cut_are_said_by_operation_with_what_clears() {
+    // (no roughing before it: 6 mm into the whole bar with 4 mm of flutes)
+    let j = job(parallel([-2.0, -12.0]), 4.0);
+    let tps = marcam::plan_with_mesh(&j, Some(&part())).unwrap();
+    let m = marcam::Machine::makera_z1();
+    let r = marcam::collision_check(&j, &tps, &m).unwrap().remove(0);
+    assert!(r.count > 0, "{r:?}");
+    let n = &r.needs[0];
+    assert_eq!(
+        (n.op, n.kind.as_str(), n.tool),
+        (Some(0), "rotary_parallel", 2)
     );
+    let need = n.flute_length.unwrap();
+    assert!((5.8..6.3).contains(&need), "{need}");
+    // (with that: nothing)
+    let j = job(parallel([-2.0, -12.0]), need);
+    let r = marcam::collision_check(&j, &tps, &m).unwrap().remove(0);
+    assert_eq!(r.count, 0, "{:?}", r.collisions.first());
 }
 
 /// What the gouge check says of `ops` planned for `planned`, checked against `real`.
