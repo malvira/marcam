@@ -4235,6 +4235,140 @@ try {
     check("adaptive finishing with the roughing switched off: warned on the screen (how much material, add a 3D roughing); gone with it on again", /material stands on the surface/.test(without) && /add a 3D roughing/.test(without) && !/add a 3D roughing/.test(withIt), JSON.stringify({ without, withIt }));
     await clean("adaptive finishing");
   }
+  // ---------------------------------------------------------------- the picked entry hovered
+  // (Mar: hovering a picked face or edge listed in an operation's settings highlights it on the
+  // part) the bracket's holes drilled and its outline contoured, both from real clicks; each
+  // entry hovered with the mouse: its feature amber on the part, nothing else changed
+  if (want("a picked entry hovered lights it on the part")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const fx = join(root, "tests", "fixtures", "picking");
+      const file = join(mkdtempSync(join(tmpdir(), "marcam-hover-")), "bracket.marcam.json");
+      const project = JSON.parse(readFileSync(join(fx, "bracket.project.json"), "utf8"));
+      writeFileSync(file, JSON.stringify({ format: "marcam-project", version: 1, project, meshes: { "bracket.stl": readFileSync(join(fx, "bracket.stl")).toString("base64") } }));
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => where("#detected .detected-btn", "^Drill 4"), "the detected holes", 60000);
+    await click("#detected .detected-btn", "^Drill 4");
+    await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length === 4"), "the holes' entries", 60000);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 120000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const move = (x, y) => S("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, buttons: 0 });
+    const press = async (x, y) => {
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    };
+    // off the entries, still in the panel: the line above them
+    const away = async () => {
+      const p = await read("(() => { const r = document.getElementById('pickInfo').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]; })()");
+      await move(p[0], p[1]);
+      await sleep(900);
+    };
+    /** What is amber in the view, and what must not change: the camera, the panes, the entries. */
+    const look = async (tag) => {
+      const img = await shot(tag);
+      const [x0, y0, w, h] = await viewRect();
+      let n = 0, sx = 0, sy = 0;
+      for (let y = y0; y < y0 + h; y++)
+        for (let x = x0; x < x0 + w; x++) {
+          const [r, g, b] = img.at(x, y);
+          if (r > 170 && g > 85 && g < 205 && b < 110 && r - b > 90 && r > g + 25) {
+            n++;
+            sx += x;
+            sy += y;
+          }
+        }
+      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([v.camera.position.toArray(), v.camera.quaternion.toArray(), v.controls.target.toArray(), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
+      return { n, at: n ? [sx / n, sy / n] : null, still };
+    };
+    const chipAt = (i) => read(`(() => { const e = document.querySelectorAll('#pickChips .pick-chip')[${i}]; if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()`);
+    const hoverEntry = async (i) => {
+      const p = await chipAt(i);
+      await move(p[0] - 1, p[1]);
+      await move(p[0], p[1]);
+      await sleep(900);
+    };
+    /** Where the entry's feature is on the screen: its faces' middle (the nearest hole is some 100
+     *  px away; what is drawn is not centred on it, seen from the side: within 25 px). */
+    const centreOf = (i) => read(`(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const id = document.querySelectorAll('#pickChips .pick-chip')[${i}].dataset.chip; const want = new Set(t.pick.list.find((x) => x.id === id).faces); const b = new v.THREE.Box3(); const p = new v.THREE.Vector3(); for (let k = 0; k < t.regions.of.length; k++) if (want.has(t.regions.list[t.regions.of[k]].id)) for (let q = 0; q < 3; q++) b.expandByPoint(p.fromArray(t.regions.tri, 9 * k + 3 * q)); const c = b.getCenter(new v.THREE.Vector3()).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((c.x + 1) / 2) * r.width, r.top + ((1 - c.y) / 2) * r.height]; })()`);
+    await chipAt(3);
+    await away();
+    const rest = await look("hover_rest");
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      await hoverEntry(i);
+      const s = await look(`hover_hole_${i}`);
+      const c = await centreOf(i);
+      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, at: s.at?.map(Math.round) });
+    }
+    check("hovering each hole's entry lights that hole on the part, and only that one (amber, where the hole is)", seen.every((s) => s.more >= 40 && s.off <= 25) && new Set(seen.map((s) => String(s.at))).size === 4, JSON.stringify({ rest: rest.n, seen }));
+    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => s.same)));
+    // held on one: lit all the while
+    await hoverEntry(1);
+    const held = [];
+    for (let i = 0; i < 8; i++) {
+      await sleep(150);
+      held.push((await look("hover_held")).n);
+    }
+    check("held on an entry: lit all the while, no flicker", Math.min(...held) >= rest.n + 40 && Math.max(...held) - Math.min(...held) <= 0.1 * Math.max(...held), held.join());
+    await away();
+    const off = await look("hover_off");
+    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n }));
+    // from an entry straight into the 3D view (out of the panel): out too
+    await hoverEntry(0);
+    const [vx, vy, vw, vh] = await viewRect();
+    await move(vx + vw - 40, vy + vh * 0.5);
+    await sleep(900);
+    const inView = await look("hover_into_view");
+    check("the pointer gone from the panel to the 3D view: out", inView.n === rest.n, JSON.stringify({ rest: rest.n, n: inView.n }));
+    // the hovered entry removed with its ×: out with it
+    await hoverEntry(3);
+    const x3 = await read("(() => { const r = document.querySelectorAll('#pickChips .pick-chip')[3].querySelector('[data-unpick]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+    await move(x3[0], x3[1]);
+    await sleep(300);
+    const gone = await read("document.querySelectorAll('#pickChips .pick-chip')[3].dataset.chip");
+    const litThen = await read("window.__marcam.state.three.scene.children.map((c) => c.userData.lit).filter(Boolean)");
+    await press(x3[0], x3[1]);
+    await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length === 3"), "the entry removed", 20000);
+    await planned();
+    await sleep(600);
+    const litNow = await read("window.__marcam.state.three.scene.children.map((c) => c.userData.lit).filter(Boolean)");
+    check("the hovered entry removed with its ×: not lit any more", litThen.join() === gone && !litNow.includes(gone), JSON.stringify({ gone, litThen, litNow }));
+    // an edge: a contour, its edge loop clicked on the part
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'contour'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row");
+    await waitFor(() => read("window.__marcam.state.tree.pick?.mode.kinds.includes('edge_loop') && !!window.__marcam.state.tree.pickMesh"), "picking for the contour", 60000);
+    await sleep(800);
+    // (a point of the bracket's top face that really is what is under the pointer)
+    const top = await read("(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const el = v.renderer.domElement, r = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const target = t.pick.list.find((x) => x.kind === 'edge_loop' && x.data.side === 'outside' && x.data.up); if (!target) return null; const want = new Set(target.faces); for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; const c = new v.THREE.Vector3(...[0, 1, 2].map((d) => (t.regions.tri[9 * k + d] + t.regions.tri[9 * k + 3 + d] + t.regions.tri[9 * k + 6 + d]) / 3)).project(v.camera); ray.setFromCamera(new v.THREE.Vector2(c.x, c.y), v.camera); const hit = ray.intersectObject(t.pickMesh)[0]; const px = r.left + ((c.x + 1) / 2) * r.width, py = r.top + ((1 - c.y) / 2) * r.height; if (hit && want.has(t.regions.list[t.regions.of[hit.faceIndex]].id) && document.elementFromPoint(px, py) === el) return [px, py]; } return null; })()");
+    await move(top[0], top[1]);
+    await press(top[0], top[1]);
+    await waitFor(() => where("#pickChips .pick-chip", "Edge loop"), "the edge's entry", 60000);
+    await planned();
+    await chipAt(0);
+    await away();
+    const edgeRest = await look("hover_edge_rest");
+    await hoverEntry(0);
+    const edge = await look("hover_edge");
+    // (the lit edge lies on the picked loop: its box is the loop's, at the loop's Z)
+    const fit = await read("(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const g = v.scene.children.find((c) => c.userData.lit); if (!g) return null; const x = t.pick.list.find((y) => y.id === g.userData.lit); const b = new v.THREE.Box3().setFromObject(g); const xs = x.data.path.map((p) => p[0]), ys = x.data.path.map((p) => p[1]); const want = [Math.min(...xs), Math.min(...ys), x.data.z, Math.max(...xs), Math.max(...ys), x.data.z]; return Math.max(...[...b.min.toArray(), ...b.max.toArray()].map((q, i) => Math.abs(q - want[i]))); })()");
+    check("hovering an edge's entry lights the edge on the part", edge.n > edgeRest.n + 60 && edge.still === edgeRest.still && fit != null && fit < 0.8, JSON.stringify({ rest: edgeRest.n, lit: edge.n, fit }));
+    await away();
+    const edgeOff = await look("hover_edge_off");
+    check("the pointer off the edge's entry: the part as it was", edgeOff.n === edgeRest.n && edgeOff.still === edgeRest.still, JSON.stringify({ rest: edgeRest.n, off: edgeOff.n }));
+    await key("Escape");
+  }
   // ---------------------------------------------------------------- finish test and its profile
   // Mar's calibration: Tools > Finish test makes the test block's project for a tool and a
   // material, its layout shown; Tools > Finish test grades takes the grades (a number fills a

@@ -17,6 +17,12 @@ never past what was tested.
 Drop-cutter queries pass over groups of triangles, and for a ball the triangles whose plane cannot
 hold it: adaptive finishing of a part of 150,000 triangles, refused as too fine, is planned.
 
+### A picked entry hovered lights up on the part (2026-11-29)
+
+Hovering a picked face, hole or edge listed in an operation's settings lights it amber on the part
+in the 3D view, fainter through whatever is in front of it (an edge: the edge itself), until the
+pointer leaves it. The camera and the layout stay as they are.
+
 ### Adaptive finishing (surface finish), vise (2026-11-29)
 
 A finishing operation for the whole surface (or the faces picked) at one scallop height: rows where
