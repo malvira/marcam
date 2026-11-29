@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { changedValues, fromSidecar, hasPreview, isScad, parseField, readParams, renderArgs, saidOf, scadLiteral, sidecar } from "../scad.js";
 
 assert.ok(isScad("a.SCAD") && !isScad("a.stl"));
-assert.equal(scadLiteral([1, -2.5, true, 'a"b\c\n']), '[1,-2.5,true,"a\\"b\\c\n"]');
+assert.equal(scadLiteral([1, -2.5, true, 'a"b\\c\n']), '[1,-2.5,true,"a\\"b\\\\c\\n"]');
 assert.throws(() => scadLiteral(NaN));
 
 // OpenSCAD's own list of a file's Customizer variables (--export-format=param)
