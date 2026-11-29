@@ -244,8 +244,8 @@ fn uses_prior(op: &Operation) -> bool {
     match op {
         Operation::Rough3d(r) => r.rest || !r.indexes.is_empty() || r.index_count > 0,
         Operation::RotaryRough(r) => r.rest,
-        // (its approach from the bar as the moves before left it)
-        Operation::HelicalKnurl(_) => true,
+        // (its approach from the bar as the moves before left it; a parting's start)
+        Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
         _ => false,
     }
 }
@@ -544,6 +544,40 @@ fn bar_after(job: &Job, prior: &[Vec<Move>], before: &[Move], xa: f64, xb: f64) 
     st
 }
 
+/// How far from the axis the bar (or the piece carried in) still stands over X `xa..xb` after the
+/// moves before: in 3D, the cuts of the indexed roughing too (a radial map keeps the bar where
+/// they took it from the side), of that stretch only.
+fn left_over(job: &Job, prior: &[Vec<Move>], before: &[Move], xa: f64, xb: f64) -> f64 {
+    let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
+    if job.carried.is_some() || job.stock.section.is_some() {
+        return map_top(&bar_after(job, prior, before, xa, xb), xa, xb);
+    }
+    let r = job.stock.radius;
+    let h = DEXEL_H;
+    let mut dx = dexel::Dexel::bar_within(
+        r,
+        job.stock.length,
+        h,
+        [xa - h, -r - h, -r - h],
+        [xb + h, r + h, r + h],
+    );
+    let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &moves)])
+        .into_iter()
+        .filter(|s| !s.rapid)
+        .collect();
+    dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+    let n = (((xb - xa) / h).ceil() as usize).max(1);
+    let mut top = 0.0f64;
+    for i in 0..=n {
+        let x = xa + (xb - xa) * i as f64 / n as f64;
+        for k in 0..180 {
+            top = top.max(dx.radial_top(x, 2.0 * k as f64, r, 0.1));
+        }
+    }
+    // (the rays' spacing: never less than is there)
+    (top + 0.5 * h).min(r)
+}
+
 /// The highest a radial map stands over X `xa..xb`.
 fn map_top(m: &sim::RadialMap, xa: f64, xb: f64) -> f64 {
     let mut top = 0.0f64;
@@ -566,6 +600,7 @@ fn bar_toolpath(job: &Job, moves: &[Move]) -> Toolpath {
         tool: None,
         notes: Vec::new(),
         reset_a: false,
+        park_a: false,
         safe_r: job.safe_r(),
         moves: moves.to_vec(),
         origin_comment: None,
@@ -2000,7 +2035,18 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     job::PartingSide::Right => o.leave_axial,
                     _ => -o.leave_axial,
                 };
-                let r_min = strategy::parting(&mut b, t, job.stock.radius, safe_r, &o)
+                // (what the operations before left over its groove, the tool's edges with it: from
+                // there, not from the bar)
+                let [xa, xb] = strategy::parting_groove(t, job.stock.radius, &o);
+                let (xa, xb) = (xa - 0.5, xb + 0.5);
+                // (over the bar: the map is full past its ends)
+                let (xa, xb) = (xa.max(-job.stock.length), xb.min(0.0));
+                let left = if xa < xb {
+                    left_over(job, &ctx.prior, &b.moves, xa, xb)
+                } else {
+                    0.0
+                };
+                let r_min = strategy::parting(&mut b, t, job.stock.radius, safe_r, &o, Some(left))
                     .map_err(|e| Error::Invalid(format!("program {}: parting: {e}", prog.name)))?;
                 check_flute(
                     tool,
@@ -3100,6 +3146,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .chain(b.warnings.iter().map(|w| format!("(Warning: {w})")))
             .collect(),
         reset_a: prog.reset_a,
+        park_a: false,
         safe_r,
         moves: b.moves,
         post: job.post.clone(),
@@ -3194,8 +3241,8 @@ fn plan_cached(
             // (rotary rest roughing; and indexed 3+1 roughing on a bar, whose angles see
             // the bar as the programs before left it)
             Operation::RotaryRough(r) => r.rest,
-            // (a knurl comes in from the bar as the programs before left it)
-            Operation::HelicalKnurl(_) => true,
+            // (a knurl comes in from the bar as the programs before left it; a parting starts there)
+            Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
             _ => false,
         })
     });
@@ -3217,6 +3264,9 @@ fn plan_cached(
         tps.push(tp);
     }
     cut_off_warnings(job, &mut tps);
+    for tp in &mut tps {
+        toolpath::short_turns(&mut tp.moves);
+    }
     Ok(tps)
 }
 

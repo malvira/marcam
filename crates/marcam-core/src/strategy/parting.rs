@@ -23,13 +23,37 @@ pub const NECK: f64 = 0.5;
 /// The thinnest neck: less (or none) would be through.
 pub const NECK_MIN: f64 = 0.2;
 
-/// The parting passes; returns the lowest tip radius.
+/// The X the groove takes, from its back to its front.
+pub fn groove(tool: PartingTool, stock_r: f64, op: &Parting) -> [f64; 2] {
+    let top = op.top.unwrap_or(stock_r).min(stock_r);
+    let end = if op.stop_radius > 0.0 {
+        op.stop_radius
+    } else {
+        op.sliver
+    }
+    .max(NECK_MIN);
+    let half = match tool {
+        PartingTool::Flat { radius } => radius,
+        PartingTool::Vbit { half_angle } => ((top - end) * rad(half_angle).dtan()).max(0.0),
+    };
+    let width = op.width.max(2.0 * half);
+    match op.side {
+        PartingSide::Left => [op.x - width, op.x],
+        PartingSide::Right => [op.x, op.x + width],
+        PartingSide::Centered => [op.x - width / 2.0, op.x + width / 2.0],
+    }
+}
+
+/// The parting passes; returns the lowest tip radius. `left`: the radius of what is left over the
+/// groove, where it starts (Mar: it cut air from the bar's radius down to what the operations
+/// before had left; and with a top typed lower, rapided into what was there).
 pub fn parting(
     b: &mut Builder,
     tool: PartingTool,
     stock_r: f64,
     safe_r: f64,
     op: &Parting,
+    left: Option<f64>,
 ) -> Result<f64, String> {
     if !(op.depth_per_rev > 0.0 && op.segment_deg > 0.0) {
         return Err("depth_per_rev and segment_deg must be > 0".into());
@@ -147,7 +171,8 @@ pub fn parting(
         }
         b.rapid_r(safe_r);
         b.rapid_x(x);
-        let mut r = top + 0.5;
+        // (what is left, whatever top was typed: a rapid never below it)
+        let mut r = left.map_or(top, |l| l.clamp(end, stock_r.max(end))) + 0.5;
         b.rapid_r(r);
         // the helical infeed: each step a segment of A and its share of the depth per turn
         while r > end + 1e-9 {
@@ -197,7 +222,7 @@ mod tests {
         let mut b = Builder::new();
         b.x = Some(0.0);
         b.r = Some(20.0);
-        parting(&mut b, tool, 10.0, 15.0, o).unwrap();
+        parting(&mut b, tool, 10.0, 15.0, o, None).unwrap();
         b
     }
 
@@ -291,10 +316,26 @@ mod tests {
         let mut o = op();
         o.stop_radius = 12.0;
         let mut b = Builder::new();
-        assert!(parting(&mut b, PartingTool::Flat { radius: 1.0 }, 10.0, 15.0, &o).is_err());
+        assert!(parting(
+            &mut b,
+            PartingTool::Flat { radius: 1.0 },
+            10.0,
+            15.0,
+            &o,
+            None
+        )
+        .is_err());
         let mut o = op();
         o.taper = 0.0;
-        assert!(parting(&mut b, PartingTool::Flat { radius: 1.0 }, 10.0, 15.0, &o).is_err());
+        assert!(parting(
+            &mut b,
+            PartingTool::Flat { radius: 1.0 },
+            10.0,
+            15.0,
+            &o,
+            None
+        )
+        .is_err());
     }
 
     /// A groove one tool wide is one pass, whatever the rounding of its X (Mar's impeller-6,

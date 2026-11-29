@@ -496,6 +496,7 @@ mod tests {
             tool: None,
             notes: vec![],
             reset_a: false,
+            park_a: false,
             safe_r: 5.0,
             moves: b.moves,
             origin_comment: None,

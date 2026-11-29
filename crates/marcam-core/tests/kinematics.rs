@@ -100,6 +100,7 @@ fn pose_program(moves: Vec<marcam::Move>) -> marcam::Toolpath {
         tool: None,
         notes: vec![],
         reset_a: false,
+        park_a: false,
         safe_r: 20.0,
         moves,
         origin_comment: None,

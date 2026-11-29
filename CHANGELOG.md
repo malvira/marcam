@@ -20,6 +20,16 @@ OK. A parting left inside the part was not seen before.
 The development server (`scripts/serve.py`) takes a burst of connections (it dropped some, and a
 page could sit at "Loading engine...") and keeps them open.
 
+### A goes the short way between operations and in exports (2026-11-28)
+
+A rapid that would wind A by more than a turn and a half goes the short way to the same angle, the
+moves after it counted from there. An exported file started by winding A to where the operation
+before it in the program had ended (42 turns, and 42 back: 17 of the 24 minutes a Z1 showed for a
+7 minute finishing). Each export now starts with A within half a turn of its zero, and one that
+winds A ends, at the safe height, with A at the nearest whole turn and `G92 A0`, so the next file
+does not wind it back. The Z1's A rapids are timed at 1800 deg/min (5 rpm), what its controller
+shows.
+
 ### An X range off the part is said so (2026-11-28)
 
 An operation on the 4th axis whose X range is not over the part (or not over the bar) is refused

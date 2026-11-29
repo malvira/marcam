@@ -31,7 +31,26 @@ fn a_whole_program_exports_as_itself() {
         let a = post(tp, &machine);
         let b = post(&ex, &machine);
         let skip_title = |s: &str| s.lines().skip(1).collect::<Vec<_>>().join("\n");
-        assert_eq!(skip_title(&a), skip_title(&b), "{}", tp.name);
+        // (and A, wound by more than a turn, brought to a whole one and zeroed at its end)
+        let parked = |s: &str| {
+            let l: Vec<&str> = s.lines().collect();
+            match l.iter().rposition(|x| x.starts_with("G92 A0 (A at")) {
+                Some(i) => [&l[..i - 2], &l[i + 1..]].concat().join(
+                    "
+",
+                ),
+                None => l.join(
+                    "
+",
+                ),
+            }
+        };
+        assert_eq!(
+            skip_title(&parked(&a)),
+            skip_title(&parked(&b)),
+            "{}",
+            tp.name
+        );
         assert!(b.starts_with("(mine)"));
     }
 }
