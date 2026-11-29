@@ -56,7 +56,7 @@ try {
     const fresh = async () => { const e = ex(), n = e.swaps || 0; e.job = null; e.prev = null; e.prevExact = false; e.vals = null; e.complete = false; window.__marcam.kickView?.(); const ok = await rest(); return { ok, whole: !e.lastJob?.copy, casts: (e.swaps || 0) - n, data: grab() }; };
     window.__same = async () => {
       const ok0 = await rest(); const copied = !!ex().lastJob?.copy, A = grab(); const f = await fresh(); const B = f.data;
-      const r = { copied, drawn: ok0 && f.ok && f.whole, freshCasts: f.casts, stock: 0, coverage: 0, op: 0, far: 0, colour: 0, filled: 0, worstMm: 0, worstColour: 0 };
+      const r = { copied, drawn: ok0 && f.ok && f.whole, freshCasts: f.casts, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, far: 0, colour: 0, filled: 0, worstMm: 0, worstColour: 0 };
       for (let k = 0; k < A[0].length; k += 4) {
         const a = A[0][k + 3] > 0.5, b = B[0][k + 3] > 0.5;
         if (!a && !b) continue;
@@ -85,13 +85,18 @@ try {
     window.__png0 = (which) => { const P = which === "before" ? window.__g0 : grab(), W = ex().prev.rt.width, H = ex().prev.rt.height, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), im = x.createImageData(W, H); for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) { const s = 4 * (y * W + i), d = 4 * ((H - 1 - y) * W + i); for (let q = 0; q < 3; q++) im.data[d + q] = 255 * Math.min(1, Math.max(0, P[0][s + q])); im.data[d + 3] = P[0][s + 3] > 0.5 ? 255 : 0; } x.putImageData(im, 0, 0); return c.toDataURL("image/png"); };
     return true;
   })()`);
+  // (Mar: "allow it") the GPU answers the same cast, its program's every value the same, one of two
+  // ways: 85 of 551,586 pixels shown differently, a point 0.00051 mm off at most (measured on the
+  // knob, 20 moves of the view away and back). Up to 0.05% of the view's pixels and 0.001 mm;
+  // none of the stock there in one only, none another operation's
+  const ALLOWED = 0.0005, ALLOWED_MM = 0.001;
   const same = async (what) => {
     const r = JSON.parse(await js("await window.__same()"));
-    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour === 0 && r.filled === 0, r);
+    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour <= ALLOWED * r.all && r.filled === 0, r);
     return r;
   };
   await same("at rest");
-  // material left on, its extents changed, and off: the same picture back, to the bit
+  // material left on, its extents changed, and off: the same picture back
   const set = async (f) => {
     await js(`(() => { window.__marcam.${f}; return true; })()`);
     await sleep(400);
@@ -104,6 +109,7 @@ try {
   await set("setLeftRange(0, 0.5)");
   await set("machining.toggle('left')");
   const back = await js("window.__same0()");
+  const near = await js("window.__near0()");
   if (!back.n.every((x) => x === 0)) {
     // (kept for whoever looks: both pictures, and the pixels that differ, what and by how much)
     const dir = mkdtempSync(join(tmpdir(), "marcam-exact-same-"));
@@ -112,7 +118,7 @@ try {
     for (const w of ["before", "after"]) writeFileSync(join(dir, `${w}.png`), Buffer.from((await js(`window.__png0("${w}")`)).split(",")[1], "base64"));
     console.log(`-- the pictures and the ${px.pixels} differing pixels: ${dir}; first ${JSON.stringify(px.first.slice(0, 5))}`);
   }
-  check("material left on, its extents changed and back, off: every value as before (and changed meanwhile)", back.n.every((x) => x === 0) && changed.n[0] > 1000, { back, whileOn: changed });
+  check("material left on, its extents changed and back, off: as before (and changed meanwhile)", near.coverage === 0 && near.op === 0 && near.share <= ALLOWED && near.mm <= ALLOWED_MM && changed.n[0] > 1000, { near, back, whileOn: changed });
   await set("machining.toggle('left')");
   await same("material left");
   await set("setLeftRange(0, 3)");
