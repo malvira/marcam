@@ -30,7 +30,7 @@ function run(cost, frames, turns) {
   const q = (value) => ({ value });
   Object.assign(ex, {
     uniforms: { exLeftR: q(2), exCut: q(10), exReuse: q(0), exBgOn: q(0), exDirtyLo: q(V()), exDirtyHi: q(V()), exReuseColor: q(0), exReuseDepth: q(0), exReusePos: q(0), exMVP: q({ copy() {} }) },
-    mesh: { matrix: m([1]), matrixWorld: m([1]) }, splatRt: { texture: [0, 0], depthTexture: 0 }, prev: { cut: 10 }, prevExact: true, segBoxes: null, THREE: { Vector2: class {} }, _size: {},
+    mesh: { matrix: m([1]), matrixWorld: m([1]) }, splatRt: { texture: [0, 0], depthTexture: 0 }, prev: { cut: 10, rt: { width: 800, height: 600 } }, prevExact: true, segBoxes: null, THREE: { Vector2: class {} }, _size: {},
     lights() {}, relight() {}, withPose: (c, f) => f(), movesBox: () => [[1, 1, 1], [-1, -1, -1]], screenShare: () => 0, setDirty() {}, barRect: () => [0, 0, 800, 600], runJob() { throw new Error("no job asked for"); },
     castHoles(r, c, rt, size, points, y0, y1) {
       let ms = 0;
@@ -38,7 +38,7 @@ function run(cost, frames, turns) {
       busyUntil = Math.max(busyUntil, now) + ms;
       log.draws.push(ms);
     },
-    show() { log.shown.push(now); this.prev = { cut: 10 }; },
+    show() { log.shown.push(now); this.prev = { cut: 10, rt: { width: 800, height: 600 } }; },
     reproject() {
       log.begun++;
       this.mv = { vals: this.vals, at: now, rt: {}, cut: 10, y0: 0, y1: 600, y: 0, bgOn: 0, mvp: {}, size: { x: 800, y: 600 }, dirty: [V(), V()], pose: {} };

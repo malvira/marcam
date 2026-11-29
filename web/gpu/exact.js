@@ -1252,7 +1252,7 @@ void main() {
     if (moved) {
       // the view moved: the samples shown moved on and lit again, cast where none lands (a frame
       // being cast for the view before dropped); whatever cannot be moved on cast whole
-      const sizeSame = fixed === this.fixed;
+      const sizeSame = fixed === this.fixed && (!this.prev || (this.prev.rt.width === size.x && this.prev.rt.height === size.y));
       // (a frame being cast for a later playhead, or the first there is, goes on by the pose it
       // was begun with: its points are the stock's, moved on to this view once it is whole)
       if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
@@ -1313,9 +1313,11 @@ void main() {
         this.uniforms.exCut.value = keep;
         return true;
       }
-      // (nothing to move on: nothing shown for this view until it is cast)
+      // (nothing to move on (the view's size another, as the playback's panel opens: what is shown
+      // stays, stretched to it, until the view is cast; nothing shown yet: nothing until then)
       this.prev = null;
-      this.showing = false;
+      if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / size.x, this.shownRt.height / size.y);
+      else this.showing = false;
       this.rtCut = null;
       if (this.job) return true;
     }
