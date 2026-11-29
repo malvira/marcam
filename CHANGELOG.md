@@ -17,6 +17,15 @@ calibration yet (the scallop factor is 1.3).
 Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
 finely faceted part, the same results.
 
+### 3D roughing: rapids through stock (2026-11-29)
+
+3D roughing (zigzag, one-way) came down by rapid to just above what the level above was taken to
+have left. A row climbing a steep wall goes straight from one sample to the next, above the surface
+between them, so more stood at a wall's foot than that: the rapid went through it (3 on the dome
+grid, 150 with its points 1 mm apart). A descent now comes down by rapid only to just above the
+lowest the tool has been at that place, else to above the block. Checked by simulation over 13
+settings, in the fast suite.
+
 ### GPU tests guarded (2026-11-29)
 
 After three bluescreens from the GPU driver under browser tests: one test on the GPU at a time on

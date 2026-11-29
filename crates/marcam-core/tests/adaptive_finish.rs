@@ -241,18 +241,11 @@ fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
             tp.notes
         );
     }
-    // no rapid of the finish through the stock
+    // no rapid through the stock
     let cutters = |t: u32| j.tool(t).and_then(|d| marcam::cutter_for(t, d.shape).ok());
     let mut hm = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.15);
     for tp in &tps {
         let hits = hm.cut(tp, &cutters, 0.1);
-        // (the finish's own: a roughing leaving stock on the walls has three here)
-        let start = tp
-            .moves
-            .iter()
-            .position(|m| matches!(m, Move::Operation { id: 1, .. }))
-            .unwrap();
-        let hits: Vec<usize> = hits.into_iter().filter(|&i| i > start).collect();
         assert!(hits.is_empty(), "{:?}", &hits[..hits.len().min(5)]);
     }
     // the material left over what the ball can reach at all: the balls' envelope (their lowest
