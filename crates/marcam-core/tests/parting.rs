@@ -122,3 +122,48 @@ fn it_defaults_to_the_parts_back_and_snaps_to_a_picked_edge_or_band() {
     assert_eq!(v["x"], band.data["x"][0]);
     assert!(v["top"].as_f64().unwrap() > 0.0);
 }
+
+#[test]
+fn the_tools_side_of_the_line() {
+    // a groove 4 mm wide with a 3 mm end mill at the line X -15: to its left, its right, or both
+    let cut = |side: Option<&str>| {
+        let mut op = json!({"type": "parting", "tool": 1, "x": -15.0, "width": 4.0,
+            "stop_radius": 2.0, "depth_per_rev": 0.3, "feed": 200.0, "plunge_feed": 60.0});
+        if let Some(s) = side {
+            op["side"] = json!(s);
+        }
+        let j = marcam::Job::from_json(
+            &json!({"schema_version": "0.1", "name": "side",
+                "stock": {"radius": 10.0, "length": 40.0}, "clearance": 3.0, "spindle_rpm": 12000,
+                "part": {"profile": {"points": [[-30.0, 6.0], [0.0, 6.0]]}},
+                "tools": [{"number": 1, "description": "3 flat", "kind": "flat", "diameter": 3.0}],
+                "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+            .to_string(),
+        )
+        .unwrap();
+        let tps = marcam::plan(&j).unwrap();
+        let (mut lo, mut hi, mut r_min, mut last) = (f64::MAX, f64::MIN, f64::MAX, 0.0);
+        for m in &tps[0].moves {
+            if let marcam::Move::Cut { x, r, .. } = m {
+                lo = lo.min(x - 1.5);
+                hi = hi.max(x + 1.5);
+                r_min = r_min.min(*r);
+                last = *x;
+            }
+        }
+        ([lo, hi], r_min, last)
+    };
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6;
+    for (side, want, last) in [
+        (None, [-19.0, -15.0], -16.5),
+        (Some("left"), [-19.0, -15.0], -16.5),
+        (Some("right"), [-15.0, -11.0], -13.5),
+        (Some("centered"), [-17.0, -13.0], -14.5),
+    ] {
+        let (x, r_min, l) = cut(side);
+        assert!(near(x, want), "{side:?}: {x:?}");
+        assert!((r_min - 2.0).abs() < 1e-6, "{side:?}: down to {r_min}");
+        // (the wall on the part's side last)
+        assert!((l - last).abs() < 1e-6, "{side:?}: ends at {l}");
+    }
+}

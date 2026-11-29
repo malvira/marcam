@@ -1996,7 +1996,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 // (its axial stock to leave: cut that much further from the front, the part
                 // longer)
                 let mut o = o.clone();
-                o.x -= o.leave_axial;
+                o.x += match o.side {
+                    job::PartingSide::Right => o.leave_axial,
+                    _ => -o.leave_axial,
+                };
                 let r_min = strategy::parting(&mut b, t, job.stock.radius, safe_r, &o)
                     .map_err(|e| Error::Invalid(format!("program {}: parting: {e}", prog.name)))?;
                 check_flute(

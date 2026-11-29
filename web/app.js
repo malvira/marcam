@@ -10,6 +10,7 @@ import { setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
 import { CHUCK_D } from "./stockpane.js";
 import { setupHandles } from "./handles.js";
+import { partingHandles } from "./partgizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { color, colorNum, colorRgb, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
 
@@ -1971,7 +1972,7 @@ async function drawModel() {
   const carriedLater = !!(carried && frame);
   clear(groups.stock);
   clear(groups.part);
-  setTimeout(() => window.__marcam.handles?.refresh?.(), 0);
+  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh()), 0);
   for (const o of partNew) groups.part.add(o);
   for (const o of stockNew) groups.stock.add(o);
   if (carriedLater) {
@@ -2945,6 +2946,7 @@ window.__marcam.showError = showError;
 window.__marcam.setStatus = setStatus;
 window.__marcam.setupSwitched = () => markStale();
 window.__marcam.handles = setupHandles({ state, edit: (fn) => window.__marcam.tree?.edit(fn) });
+window.__marcam.partingHandles = partingHandles({ state, $, opInfo: () => window.__marcam.tree?.opInfo() ?? null });
 window.__marcam.tree = setupTree({
   engine, $, state, readJob, writeJob, showError, getThree,
   machineArg: () => (typeof machineArg() === "string" && machineArg() !== "custom" ? machineArg() : null),

@@ -1053,6 +1053,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kept = t.keepEd;
     t.keepEd = null;
     const op = t.selected && opById(t.selected);
+    queueMicrotask(() => window.__marcam.partingHandles?.refresh());
     if (!op) {
       if (t.picking) endPicking(false);
       ed.innerHTML = "";
@@ -1142,7 +1143,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const p of ty.params) {
       const at = html.length;
       field(p);
-      if (TYPED_GEOMETRY.has(p.name)) {
+      // (Mar: a parting's X in its form, not under Advanced)
+      if (TYPED_GEOMETRY.has(p.name) && !(op.type === "parting" && p.name === "x")) {
         adv += html.slice(at);
         html = html.slice(0, at);
       } else if (p.advanced) {
@@ -2868,5 +2870,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const label = fn(t.doc);
     if (label) await commit({ label });
   }
-  return { refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  /** The operation selected, with what its handles in the view need: its tool's diameter, the
+   *  stock's radius (null: none). */
+  function opInfo() {
+    const op = t.selected && opById(t.selected);
+    const s = op && setup();
+    if (!s || isBox(s)) return null;
+    const tool = (t.doc.tools || []).find((x) => x.number === op.tool);
+    const st = s.stock?.shape === "from_previous" ? null : s.stock;
+    const radius = (st && stockRadius(st)) || state.three?.bounds?.R;
+    return radius ? { op, diameter: (tool && toolInfo(tool).diameter) || 0, radius } : null;
+  }
+  return { opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

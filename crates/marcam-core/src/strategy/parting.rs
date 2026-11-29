@@ -3,7 +3,7 @@
 //! slower than the last as the core shrinks, so the cut ends gently at the axis.
 
 use crate::det::Det;
-use crate::job::Parting;
+use crate::job::{Parting, PartingSide};
 use crate::numeric::rad;
 use crate::toolpath::Builder;
 
@@ -55,9 +55,16 @@ pub fn parting(
     };
     // pass centres from the remainder's side to the part's (the part-side wall cut last)
     let width = op.width.max(2.0 * half);
-    let (first, last) = (op.x - width + half, op.x - half);
+    // (the part's edge, and which way from it the waste is: the part on the +X side, unless the
+    // tool is on the line's right)
+    let (edge, s) = match op.side {
+        PartingSide::Left => (op.x, 1.0),
+        PartingSide::Right => (op.x, -1.0),
+        PartingSide::Centered => (op.x + width / 2.0, 1.0),
+    };
+    let (first, last) = (edge - s * (width - half), edge - s * half);
     // (a groove one tool wide: one pass; impeller-6's 4e-16 mm of rounding gave it two)
-    let n = (((last - first) / (op.step_x * 2.0 * half).max(1e-3)) - 1e-6)
+    let n = (((last - first).abs() / (op.step_x * 2.0 * half).max(1e-3)) - 1e-6)
         .ceil()
         .max(0.0) as usize;
     let centres: Vec<f64> = (0..=n)
@@ -88,10 +95,10 @@ pub fn parting(
                 // the tip at the edge, as deep as the flank needs to reach `chamfer` along X
                 let r = top - op.chamfer / rad(half_angle).dtan();
                 b.rapid_r(safe_r);
-                b.rapid_x(op.x);
+                b.rapid_x(edge);
                 b.rapid_r(top + 0.5);
                 b.plunge(r.max(end), op.plunge_feed);
-                turn(b, op.x, r.max(end), op.feed);
+                turn(b, edge, r.max(end), op.feed);
             }
             PartingTool::Flat { radius } => {
                 // in steps: the tool's part-side edge at x + s, down to top - chamfer + s
@@ -100,8 +107,8 @@ pub fn parting(
                     if crate::budget::over() {
                         break;
                     }
-                    let s = op.chamfer * k as f64 / steps as f64;
-                    let (x, r) = (op.x + s - radius, top - op.chamfer + s);
+                    let c = op.chamfer * k as f64 / steps as f64;
+                    let (x, r) = (edge + s * (c - radius), top - op.chamfer + c);
                     b.rapid_r(safe_r);
                     b.rapid_x(x);
                     b.rapid_r(top + 0.5);

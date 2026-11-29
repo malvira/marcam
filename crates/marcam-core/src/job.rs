@@ -1586,9 +1586,12 @@ pub struct Parting {
     /// Stock to leave on the faces across the bar, along X (mm): for a finish after it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
-    /// Axial position of the groove's part-side edge: the part is on the +X side (towards the
-    /// front), the groove runs from here towards -X.
+    /// Axial position of the parting line: the groove's edge on the part's side, or its middle
+    /// (see `side`).
     pub x: f64,
+    /// Which side of the line the tool is on.
+    #[serde(default, skip_serializing_if = "PartingSide::is_left")]
+    pub side: PartingSide,
     /// Groove width along X (mm); 0 or less than the tool: the tool's width.
     #[serde(default)]
     pub width: f64,
@@ -1631,6 +1634,25 @@ pub struct Parting {
 
 fn default_parting_step() -> f64 {
     0.8
+}
+
+/// Which side of a parting's line the tool (and the groove it cuts) is on: the waste's.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PartingSide {
+    /// Towards -X (the chuck): the part on the +X side, its edge on the line.
+    #[default]
+    Left,
+    /// Towards +X (the front): the part on the -X side, its edge on the line.
+    Right,
+    /// The groove's middle on the line.
+    Centered,
+}
+
+impl PartingSide {
+    fn is_left(&self) -> bool {
+        *self == PartingSide::Left
+    }
 }
 fn default_parting_taper() -> f64 {
     0.4

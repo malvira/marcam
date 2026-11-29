@@ -3199,6 +3199,81 @@ try {
     await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned again", 300000 * SLACK).catch(() => {});
     await settled();
     await clean("moved, the stock changed");
+    // (Mar: the parting's line dragged in the view, its side chosen, its X and depth in the form)
+    // the parting selected: its X, its side and how deep in the form itself, not under Advanced;
+    // its handles in the view; the X handle dragged moves the line, the form's X and the cuts, and
+    // is held at the part's end; the depth handle the neck and the cuts; the side takes the groove
+    // to the other side of the line; X and the depth typed move the handles and the cuts
+    await click("#tree .tree-op .tree-label", "Parting");
+    await settled();
+    const parts = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, g = window.__marcam.partingHandles.state;
+      const f = document.getElementById('opForm');
+      const val = (n) => { const e = f?.elements[n]; return e && vis(e) && !e.closest('#opAdvanced') && !e.closest('#opMore') ? e.value : null; };
+      let lo = Infinity, hi = -Infinity, deep = Infinity;
+      for (const p of st.result?.programs || []) { let on = false, x = null, z = null; for (const l of String(p.gcode || '').split('\\n')) { if (/^\\(---/.test(l)) on = /parting at X/.test(l); if (!on) continue; const X = /X(-?[0-9.]+)/.exec(l), Z = /Z(-?[0-9.]+)/.exec(l); if (X) x = +X[1]; if (Z) z = +Z[1]; if (x != null && z != null && z < st.three.bounds.R - 0.5) { lo = Math.min(lo, x); hi = Math.max(hi, x); deep = Math.min(deep, z); } } }
+      return { x: val('x'), side: val('side'), stop: val('stop_radius'), shown: !!g.root?.visible, line: g.ring ? +g.ring.position.x.toFixed(2) : null, neck: g.neck ? +g.neck.scale.y.toFixed(2) : null, band: g.now ? [g.now.lo, g.now.hi].map((v) => +v.toFixed(2)) : null, cuts: [lo, hi, deep].map((v) => +v.toFixed(2)), marks: (g.marks || []).filter((m) => m.visible).map((m) => +m.position.x.toFixed(2)), at: ['x', 'stop_radius'].map((k) => window.__marcam.partingHandles.screenOf(k)) };
+    })()`);
+    const replanned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "the parting planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await read("document.querySelector('#opForm [name=x]')?.scrollIntoView({ block: 'center' }), true");
+    const q0 = await parts();
+    const before = await shot("parting_handles");
+    const reds = (img) => {
+      const r = [0, 0];
+      for (const [i, k] of [[0, q0.at[0]], [1, q0.at[1]]])
+        for (let y = -14; k && y <= 14; y++) for (let x = -14; x <= 14; x++) { const c = img.at(Math.round(k[0] + x), Math.round(k[1] + y)); if (i === 0 ? c[0] > 180 && c[1] < 140 && c[2] < 120 : c[2] > 180 && c[0] < 120) r[i]++; }
+      return r;
+    };
+    check("a parting selected: its X, the tool's side and how deep in its form (not under Advanced or More), its handles on the screen (the X's red, the depth's blue)", q0.x != null && q0.side === "left" && q0.stop != null && q0.shown && q0.at[0] && q0.at[1] && reds(before).every((n) => n > 20), JSON.stringify({ q0, px: reds(before) }));
+    // dragged along the bar, in the view's own direction of +X
+    const ahead = async (k, mm) => {
+      const a = await read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.partingHandles.state; const h = ${JSON.stringify(k)} === 'x' ? g.ax : g.ar; const p = h.position.clone(); ${k === "x" ? `p.x += ${mm}` : `p.z += ${mm}`}; p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+      return a;
+    };
+    await drag(q0.at[0], await ahead("x", 6), 12);
+    await replanned();
+    const q1 = await parts();
+    await shot("parting_x_dragged");
+    check("its X handle dragged 6 mm along: the form's X, the line on the screen and the cuts moved there (the groove behind the line)", Math.abs(+q1.x - +q0.x - 6) < 0.5 && Math.abs(q1.line - +q1.x) < 0.01 && Math.abs(q1.cuts[1] - (+q1.x - 1.59)) < 0.05 && q1.cuts[1] > q0.cuts[1] + 5, JSON.stringify({ q0, q1 }));
+    // back near the part's end: held there
+    await drag(q1.at[0], await ahead("x", q1.marks[0] - +q1.x + 0.3), 12);
+    await replanned();
+    const q2 = await parts();
+    check("dragged to within a hair of the part's back end (marked): held at it exactly", q2.marks.length === 2 && Math.abs(+q2.x - q2.marks[0]) < 0.001, JSON.stringify(q2));
+    // the depth
+    await drag(q2.at[1], await ahead("stop_radius", 2), 12);
+    await replanned();
+    const q3 = await parts();
+    await shot("parting_depth_dragged");
+    check("its depth handle dragged 2 mm up: the form's radius, the neck and the cuts follow", Math.abs(+q3.stop - +q2.stop - 2) < 0.5 && Math.abs(q3.neck - +q3.stop) < 0.01 && Math.abs(q3.cuts[2] - +q3.stop) < 0.02, JSON.stringify({ was: q2, now: q3 }));
+    await drag(q3.at[1], await ahead("stop_radius", -60), 12);
+    await replanned();
+    const q4 = await parts();
+    check("dragged far down: a neck of 0.5 mm radius left, never through", Math.abs(+q4.stop - 0.5) < 0.001, JSON.stringify(q4));
+    await typeInto("#opForm [name=stop_radius]", "6");
+    await replanned();
+    const q5 = await parts();
+    check("6 typed as its depth: the neck drawn and the cuts down to it", q5.neck === 6 && Math.abs(q5.cuts[2] - 6) < 0.02, JSON.stringify(q5));
+    await read("document.querySelector('#opForm [name=side]').scrollIntoView({ block: 'center' }), true");
+    for (const [side, off] of [["right", 1.59], ["centered", 0], ["left", -1.59]]) {
+      await read(`(() => { const e = document.querySelector('#opForm [name=side]'); e.value = '${side}'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await replanned();
+      const q = await parts();
+      await shot(`parting_side_${side}`);
+      check(`the tool's side ${side}: the groove drawn and cut on that side of the line`, q.side === side && Math.abs((q.band[0] + q.band[1]) / 2 - (+q.x + off)) < 0.05 && Math.abs(q.cuts[0] - (+q.x + off)) < 0.05, JSON.stringify(q));
+    }
+    await typeInto("#opForm [name=x]", String(Math.round((q2.marks[0] + 4) * 100) / 100));
+    await replanned();
+    const q6 = await parts();
+    check("its X typed: the line and the cuts there", Math.abs(q6.line - (q2.marks[0] + 4)) < 0.01 && Math.abs(q6.cuts[1] - (q6.line - 1.59)) < 0.05, JSON.stringify(q6));
+    await typeInto("#opForm [name=x]", String(q2.marks[0]));
+    await replanned();
+    await clean("the parting's handles");
   }
   // ---------------------------------------------------------------- an odd count centred
   // (Mar's 5-blade impeller from OpenSCAD: made along Z, put on across the bar, turned by hand;
