@@ -983,6 +983,8 @@ impl Scene {
 
 /// The most cells a [`Grid`] has (each 4 bytes, and as much again on the GPU).
 pub const GRID_CELLS: usize = 1_500_000;
+/// The cells' width asked for the pictures (mm).
+pub const GRID_H: f64 = 0.5;
 /// How much deeper in a tool than its corners a cell is known empty by (mm): the GPU's 32 bits.
 const GRID_MARGIN: f64 = 0.02;
 
@@ -999,6 +1001,21 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// Its cells as a 3D texture has them (X fastest), in 32 bits; none: past any segment.
+    pub fn texture(&self) -> Vec<f32> {
+        let [nx, ny, nz] = self.n;
+        let mut out = Vec::with_capacity(nx * ny * nz);
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let v = self.first[(x * ny + y) * nz + z];
+                    out.push(if v == u32::MAX { 1e9 } else { v as f32 });
+                }
+            }
+        }
+        out
+    }
+
     /// The ray's `t` where it is first in a cell not known empty (`t1` at most).
     pub fn skip(&self, o: [f64; 3], d: [f64; 3], t: f64, t1: f64, cutoff: u32) -> f64 {
         let mut t = t;

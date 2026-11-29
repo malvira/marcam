@@ -40,6 +40,11 @@ uniform highp sampler2D exPieces;
 uniform highp sampler2D exNodes;
 uniform highp sampler2D exPrims;
 uniform highp sampler2D exOps;
+// (the cells of the bar known empty: each the first segment one pose of whose tool holds all of it)
+uniform highp sampler3D exGrid;
+uniform vec3 exGridLo;
+uniform float exGridH;
+uniform int exGridOn;
 uniform vec4 exTools[16];
 uniform float exRadius;
 uniform float exLength;
@@ -109,6 +114,25 @@ const float EX_COLOUR = 0.003;
 
 vec4 exFetch(highp sampler2D s, int i) {
   return texelFetch(s, ivec2(i - (i / ${W}) * ${W}, i / ${W}), 0);
+}
+// The ray's t where it is first in a cell not known empty (t1 at most): Grid::skip in exact.rs.
+float exSkip(vec3 o, vec3 d, float t, float t1) {
+  ivec3 n = textureSize(exGrid, 0);
+  int most = n.x + n.y + n.z;
+  for (int i = 0; i < 1024; i++) {
+    if (i >= most || t >= t1) break;
+    // (just past the point: on a face between two cells, the one it goes into)
+    float e = t + 2e-5 + 2e-7 * abs(t);
+    vec3 q = (o + d * e - exGridLo) / exGridH;
+    ivec3 c = ivec3(floor(q));
+    if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, n))) return t;
+    if (texelFetch(exGrid, c, 0).x >= exCut) return t;
+    vec3 side = exGridLo + (vec3(c) + step(vec3(0.0), d)) * exGridH;
+    vec3 ad = max(abs(d), vec3(1e-12));
+    vec3 out3 = abs(side - o - d * e) / ad;
+    t = e + min(out3.x, min(out3.y, out3.z));
+  }
+  return t;
 }
 float exPrim(int k) {
   vec4 v = exFetch(exPrims, k / 4);
@@ -768,6 +792,11 @@ void exactCast() {
   float firstSeg = 0.0;
   for (int it = 0; it < exMaxSteps + 1; it++) {
     exSteps += 1.0;
+    // (through what is known empty without looking at a piece: the surface is where it was)
+    if (exGridOn == 1 && !colourPass) {
+      t = exSkip(o, d, t, t1);
+      if (t >= t1) discard;
+    }
     vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
     float best = t + eps;
     int found = -1;
@@ -890,6 +919,18 @@ export class ExactStock {
     const nodes = floats(data.nodes);
     const prims = floats(data.prims);
     this.textures = [dataTexture(THREE, pieces), dataTexture(THREE, nodes), dataTexture(THREE, prims)];
+    // (the empty cells, where the engine sent them)
+    this.grid = null;
+    if (data.grid?.length && data.grid_n) {
+      const [nx, ny, nz] = data.grid_n;
+      this.grid = new THREE.Data3DTexture(floats(data.grid), nx, ny, nz);
+      this.grid.format = THREE.RedFormat;
+      this.grid.type = THREE.FloatType;
+      this.grid.minFilter = this.grid.magFilter = THREE.NearestFilter;
+      this.grid.unpackAlignment = 1;
+      this.grid.generateMipmaps = false;
+      this.grid.needsUpdate = true;
+    }
     // (each segment's box: where playing it changes the stock)
     this.segBoxes = data.seg_boxes ? floats(data.seg_boxes) : null;
     // (what it was made from, for whoever looks: the tests)
@@ -930,6 +971,10 @@ export class ExactStock {
       exReusePos: { value: null },
       exDirtyLo: { value: new THREE.Vector3(1, 1, 1) },
       exDirtyHi: { value: new THREE.Vector3(-1, -1, -1) },
+      exGrid: { value: this.grid },
+      exGridLo: { value: new THREE.Vector3(...(data.grid_lo || [0, 0, 0])) },
+      exGridH: { value: data.grid_h || 1 },
+      exGridOn: { value: this.grid ? 1 : 0 },
       exPieces: { value: this.textures[0] },
       exNodes: { value: this.textures[1] },
       exPrims: { value: this.textures[2] },
@@ -1961,6 +2006,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.matReuse.dispose();
     this.matHoles.dispose();
     this.holeGeo?.dispose();
+    this.grid?.dispose();
     for (const t of this.textures) t.dispose();
     for (const t of this.partTextures) t.dispose();
     this.opsTex?.dispose();

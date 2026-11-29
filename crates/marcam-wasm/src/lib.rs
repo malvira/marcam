@@ -2105,6 +2105,9 @@ pub mod api {
             }
             None => (Vec::new(), Vec::new(), None, 1.0),
         };
+        // (the cells known empty, X fastest as a 3D texture has them)
+        let g = sc.grid(marcam::exact::GRID_H);
+        let cells = g.texture();
         json!({
             "radius": sc.radius,
             "length": sc.length,
@@ -2112,6 +2115,10 @@ pub mod api {
             "count": sc.pieces.len(),
             "node_count": sc.nodes.len(),
             "segments": segs.len(),
+            "grid": f32s(&cells),
+            "grid_n": g.n,
+            "grid_lo": g.lo,
+            "grid_h": g.h,
             "pieces": f32s(&pieces),
             "nodes": f32s(&nodes),
             "prims": f32s(&prims),
