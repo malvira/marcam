@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Material left at sharp edges (2026-11-29)
+
+Material left, in the view and in the reports, took some points beside a sharp edge to be inside the part
+and read them as none left. Which side a point is on is now told by all the faces that meet at its nearest
+point. Reports' numbers change a little: on an impeller with two finished sides, 6,159 points over 0.05 mm
+where 6,122 were counted, 3,646 inside the part where 3,698 were.
+
 ### No "Toolpath cuts" colour (2026-11-29)
 
 View > Colours had a colour for the cuts that did nothing: each operation's are drawn in its own

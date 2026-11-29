@@ -5,6 +5,7 @@
 //! it showing (Mar's impeller-v3). Points a ball of the finishing tool's radius cannot reach
 //! (inside corners narrower than it) are counted apart.
 
+use crate::det::Det;
 use crate::dexel::{replay, Dexel, ToolSolid};
 use crate::job::{Job, ToolShape};
 use crate::{Mesh, Toolpath};
@@ -200,10 +201,15 @@ impl<'a> Near<'a> {
     }
 
     /// The nearest point of the part to `p` within the reach, its distance and the outward
-    /// normal there (None: nothing within it).
+    /// normal there (None: nothing within it): on an edge or a corner, its triangles' normals each
+    /// by the angle it takes of the surface there, which says right which side of the part `p` is
+    /// on (one triangle's, whichever was looked at first, said a point outside a sharp edge was
+    /// inside: no material left there).
     pub(crate) fn nearest(&self, p: [f64; 3]) -> Option<(f64, [f64; 3], [f64; 3])> {
         let k = self.key(p);
-        let mut best: Option<(f64, [f64; 3], usize)> = None;
+        // (the nearest point, the normals' sum there)
+        let mut best: Option<(f64, [f64; 3], [f64; 3])> = None;
+        let mut seen: Vec<u32> = Vec::new();
         let r = self.reach;
         for x in -r..=r {
             for y in -r..=r {
@@ -212,27 +218,76 @@ impl<'a> Near<'a> {
                         continue;
                     };
                     for &i in v {
-                        let q = closest(p, &self.mesh.triangles[i as usize]);
+                        let t = &self.mesh.triangles[i as usize];
+                        let q = closest(p, t);
                         let d = dot(sub(p, q), sub(p, q)).sqrt();
-                        if best.is_none_or(|b| d < b.0) {
-                            best = Some((d, q, i as usize));
+                        let same = 1e-9 * (1.0 + d);
+                        match &mut best {
+                            Some(b) if d > b.0 + same => continue,
+                            // (the same point of another triangle; one in two cells, once)
+                            Some(b)
+                                if d >= b.0 - same
+                                    && dot(sub(q, b.1), sub(q, b.1)).sqrt() <= 1e-6 =>
+                            {
+                                if !seen.contains(&i) {
+                                    seen.push(i);
+                                    let n = angled_normal(t, q);
+                                    for (a, v) in b.2.iter_mut().zip(n) {
+                                        *a += v;
+                                    }
+                                }
+                            }
+                            // (as near, somewhere else: the first one's)
+                            Some(b) if d >= b.0 => continue,
+                            _ => {
+                                seen.clear();
+                                seen.push(i);
+                                best = Some((d, q, angled_normal(t, q)));
+                            }
                         }
                     }
                 }
             }
         }
-        best.map(|(d, q, i)| {
-            let t = &self.mesh.triangles[i];
-            let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0]));
-            let n = [
-                u[1] * v[2] - u[2] * v[1],
-                u[2] * v[0] - u[0] * v[2],
-                u[0] * v[1] - u[1] * v[0],
-            ];
+        best.map(|(d, q, n)| {
             let l = dot(n, n).sqrt().max(1e-12);
             (d, q, [n[0] / l, n[1] / l, n[2] / l])
         })
     }
+}
+
+/// A triangle's unit normal by how much of the surface round its point `q` it takes: all of it
+/// (2 pi) inside it, half on an edge, its angle at a corner. (Zero: it has no area.)
+fn angled_normal(t: &crate::mesh::Triangle, q: [f64; 3]) -> [f64; 3] {
+    let cross = |u: [f64; 3], v: [f64; 3]| {
+        [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ]
+    };
+    let len = |v: [f64; 3]| dot(v, v).sqrt();
+    let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    let l = len(n);
+    if l < 1e-15 {
+        return [0.0; 3];
+    }
+    let mut weight = std::f64::consts::TAU;
+    for k in 0..3 {
+        let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+        if len(sub(q, a)) <= 1e-7 {
+            let (u, v) = (sub(b, a), sub(c, a));
+            weight = len(cross(u, v)).datan2(dot(u, v));
+            break;
+        }
+        // (on the edge from a to b)
+        let e = sub(b, a);
+        let el = len(e);
+        if el > 1e-12 && len(cross(e, sub(q, a))) / el <= 1e-7 {
+            weight = std::f64::consts::PI;
+        }
+    }
+    n.map(|v| v / l * weight)
 }
 
 /// The tool's solid for the replay: a ball's or a flat's, as long as its flutes (or 20 mm).
@@ -451,4 +506,121 @@ pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64
     worst.truncate(20);
     out.worst = worst;
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A prism of a convex outline (counter-clockwise in X, Y) from Z 0 to `h`, turned about X and
+    /// Z by `tilt`.
+    fn prism(outline: &[[f64; 2]], h: f64, tilt: f64) -> Mesh {
+        let (s, c) = tilt.dsin_cos();
+        let at = |p: [f64; 2], z: f64| {
+            let (y, z) = (p[1] * c - z * s, p[1] * s + z * c);
+            [p[0] * c - y * s, p[0] * s + y * c, z]
+        };
+        let n = outline.len();
+        let mut t = Vec::new();
+        for k in 0..n {
+            let (a, b) = (outline[k], outline[(k + 1) % n]);
+            t.push([at(a, 0.0), at(b, 0.0), at(b, h)]);
+            t.push([at(a, 0.0), at(b, h), at(a, h)]);
+            if k >= 2 {
+                t.push([at(outline[0], h), at(outline[k - 1], h), at(outline[k], h)]);
+                t.push([
+                    at(outline[0], 0.0),
+                    at(outline[k], 0.0),
+                    at(outline[k - 1], 0.0),
+                ]);
+            }
+        }
+        Mesh {
+            triangles: t,
+            faces: Vec::new(),
+        }
+    }
+
+    /// How many times the mesh goes round `p` (1 inside, 0 outside): its triangles' solid angles.
+    fn winding(mesh: &Mesh, p: [f64; 3]) -> f64 {
+        let len = |v: [f64; 3]| dot(v, v).sqrt();
+        let mut w = 0.0;
+        for t in &mesh.triangles {
+            let [a, b, c] = t.map(|q| sub(q, p));
+            let cr = [
+                b[1] * c[2] - b[2] * c[1],
+                b[2] * c[0] - b[0] * c[2],
+                b[0] * c[1] - b[1] * c[0],
+            ];
+            let (la, lb, lc) = (len(a), len(b), len(c));
+            let den = la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb;
+            w += 2.0 * dot(a, cr).datan2(den);
+        }
+        w / (4.0 * std::f64::consts::PI)
+    }
+
+    /// (Mar: no material left shown at a blade's sharp edges, where there was some) round a sharp
+    /// edge or corner, every point is on the side of the part it is on: its nearest triangles'
+    /// normals together say so, one of them alone does not.
+    #[test]
+    fn which_side_of_the_part_a_point_is_on_is_right_at_sharp_edges() {
+        let outlines: [Vec<[f64; 2]>; 4] = [
+            // a blade's edge of 12 degrees, a cube, a slab with a 30 degree end, a sliver
+            vec![[0.0, 0.0], [3.0, -0.3], [3.0, 0.3]],
+            vec![[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]],
+            vec![[0.0, 0.0], [4.0, 0.0], [4.0, 1.0], [1.7, 1.0]],
+            vec![[0.0, 0.0], [3.0, 0.0], [3.0, 0.1], [0.0, 0.1]],
+        ];
+        let (mut points, mut one_wrong) = (0, 0);
+        for (k, o) in outlines.iter().enumerate() {
+            for tilt in [0.0, 0.4, 1.1] {
+                let mesh = prism(o, 2.0, tilt);
+                let near = Near::new(&mesh, 1.0, 2.0);
+                let (lo, hi) = mesh.bounds().unwrap();
+                let mut seed = 77 + k as u64;
+                let mut rnd = || {
+                    seed = seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    (seed >> 33) as f64 / (1u64 << 31) as f64
+                };
+                for _ in 0..4000 {
+                    let p = [0, 1, 2].map(|c| lo[c] - 1.0 + (hi[c] - lo[c] + 2.0) * rnd());
+                    let Some((d, q, n)) = near.nearest(p) else {
+                        continue;
+                    };
+                    if d < 1e-4 {
+                        continue;
+                    }
+                    let inside = winding(&mesh, p) > 0.5;
+                    points += 1;
+                    assert_eq!(
+                        dot(sub(p, q), n) <= 0.0,
+                        inside,
+                        "{k} {tilt}: {p:?} nearest {q:?} at {d}, normal {n:?}"
+                    );
+                    // (one triangle's normal, the first as near)
+                    let first = mesh
+                        .triangles
+                        .iter()
+                        .find(|t| {
+                            let c = closest(p, t);
+                            dot(sub(p, c), sub(p, c)).sqrt() <= d + 1e-9
+                        })
+                        .unwrap();
+                    let (u, v) = (sub(first[1], first[0]), sub(first[2], first[0]));
+                    let m = [
+                        u[1] * v[2] - u[2] * v[1],
+                        u[2] * v[0] - u[0] * v[2],
+                        u[0] * v[1] - u[1] * v[0],
+                    ];
+                    one_wrong += ((dot(sub(p, q), m) <= 0.0) != inside) as usize;
+                }
+            }
+        }
+        assert!(points > 20_000, "{points}");
+        // (the points the old rule had on the wrong side)
+        assert!(one_wrong > 300, "{one_wrong}");
+        println!("{one_wrong} of {points} points on the wrong side by one triangle's normal");
+    }
 }

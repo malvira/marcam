@@ -639,9 +639,28 @@ vec3 exClosestTri(vec3 p, vec3 a, vec3 b, vec3 c) {
 // mm, as it was, a groove deeper than that in the part read nothing near beside points read
 // inside: red and blue along its floor. Deeper inside than is looked for reads as far outside,
 // here as in the reports)
+// A triangle's unit normal by how much of the surface round its point q it takes: all of it inside
+// it, half on an edge, its angle at a corner (left3d.rs's angled_normal).
+vec3 exAngledNormal(vec3 a, vec3 b, vec3 c, vec3 q) {
+  vec3 n = cross(b - a, c - a);
+  float l = length(n);
+  if (l < 1e-12) return vec3(0.0);
+  float tol = 2e-5 + 2e-6 * max(length(b - a), length(c - a));
+  float w = 6.2831853;
+  vec3 ab = b - a, bc = c - b, ca = a - c;
+  if (length(q - a) <= tol) w = acos(clamp(dot(normalize(ab), normalize(-ca)), -1.0, 1.0));
+  else if (length(q - b) <= tol) w = acos(clamp(dot(normalize(bc), normalize(-ab)), -1.0, 1.0));
+  else if (length(q - c) <= tol) w = acos(clamp(dot(normalize(ca), normalize(-bc)), -1.0, 1.0));
+  else if (length(cross(ab, q - a)) <= tol * length(ab) || length(cross(bc, q - b)) <= tol * length(bc) || length(cross(ca, q - c)) <= tol * length(ca)) w = 3.1415927;
+  return n / l * w;
+}
+
 float exLeftAt(vec3 p) {
   float best = exLeftR;
-  bool inside = false, found = false;
+  bool found = false;
+  // (the nearest point, and its triangles' normals' sum: one triangle's, on a sharp edge, said a
+  // point outside was inside)
+  vec3 at = vec3(0.0), sum = vec3(0.0);
   int stack[48];
   int sp = 0;
   stack[sp++] = 0;
@@ -651,7 +670,8 @@ float exLeftAt(vec3 p) {
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
     vec3 q = clamp(p, N0.xyz, N1.xyz);
-    if (length(q - p) > best) continue;
+    float same = 4e-6 + 2e-6 * best;
+    if (length(q - p) > best + same) continue;
     int first = int(N0.w), count = int(N1.w);
     if (count == 0) {
       if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
@@ -663,16 +683,19 @@ float exLeftAt(vec3 p) {
       vec3 a = exFetch(exPartTris, 3 * ti).xyz, b = exFetch(exPartTris, 3 * ti + 1).xyz, c = exFetch(exPartTris, 3 * ti + 2).xyz;
       vec3 cq = exClosestTri(p, a, b, c);
       float dd = length(p - cq);
-      if (dd < best) {
+      if (found && abs(dd - best) <= same && length(cq - at) <= 4e-5) {
+        sum += exAngledNormal(a, b, c, cq);
+        best = min(best, dd);
+      } else if (dd < best) {
         best = dd;
         found = true;
-        vec3 nn = cross(b - a, c - a) * exPartSign;
-        inside = dot(p - cq, nn) <= 0.0;
+        at = cq;
+        sum = exAngledNormal(a, b, c, cq);
       }
     }
   }
   if (!found) return exLeftR;
-  return inside ? 0.0 : best;
+  return dot(p - at, sum * exPartSign) <= 0.0 ? 0.0 : best;
 }
 
 // Whether the part is under or over p (its outline from above holds it).
