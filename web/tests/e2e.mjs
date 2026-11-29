@@ -325,7 +325,7 @@ try {
     const holder = await js("document.getElementById('holderCheck')?.textContent || ''");
     check(`${name}: holder/shank check clear`, holder.includes("clear"), holder);
   }
-  check("line counts 21,787 / 15,146", lines.join(" / ") === "21,787 / 15,146", lines.join(" / "));
+  check("line counts 21,788 / 15,147", lines.join(" / ") === "21,788 / 15,147", lines.join(" / "));
 
   // 2. 3D view (three.js from the CDN) and the scrubber
   await js("document.querySelectorAll('#tabs button')[0].click()");

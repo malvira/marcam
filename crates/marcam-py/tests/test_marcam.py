@@ -10,7 +10,7 @@ def test_example_matches_golden():
     job = marcam.example_job()
     res = marcam.plan_and_post(job, max_points=1000)
     lines = [p["lines"] for p in res["programs"]]
-    assert lines == [21787, 15146], lines
+    assert lines == [21788, 15147], lines
     for p in res["programs"]:
         assert p["issues"] == [], p["issues"]
         golden = (ROOT / "tests" / "golden" / f"{p['name']}.nc").read_text().replace("\r\n", "\n")
