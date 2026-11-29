@@ -29,6 +29,9 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unindexed: Vec<u32>,
     pub setups: Vec<Setup>,
+    /// A finish test's layout and the grades read off it (see [`crate::finish_test`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_test: Option<crate::finish_profile::FinishTest>,
 }
 
 /// Part geometry.
@@ -475,6 +478,7 @@ impl Project {
             models,
             tools: job.tools.iter().cloned().map(ToolEntry::Inline).collect(),
             unindexed: Vec::new(),
+            finish_test: None,
             setups: vec![Setup {
                 id: "setup1".into(),
                 name: "Rotary setup".into(),
@@ -623,6 +627,15 @@ impl Project {
             }
         }
         out
+    }
+
+    /// The shapes of the project's tools, in order, library references resolved.
+    pub fn tool_shapes(&self, libraries: &[ToolLibrary]) -> Result<Vec<job::ToolShape>, String> {
+        let mut v = serde_json::json!({ "tools": self.tools });
+        profiles::resolve_job_tools(&mut v, libraries)?;
+        let tools: Vec<job::Tool> =
+            serde_json::from_value(v["tools"].take()).map_err(|e| format!("tools: {e}"))?;
+        Ok(tools.into_iter().map(|t| t.shape).collect())
     }
 
     /// Defaults for a new operation in a setup: every parameter filled from the setup's
@@ -1175,6 +1188,26 @@ impl Project {
         })
     }
 
+    /// Tool `tool` as setup `setup` cuts with it (its finish profile in the setup's material),
+    /// and the setup's spindle speed.
+    pub fn tool_in(
+        &self,
+        setup: &str,
+        tool: u32,
+        libraries: &[ToolLibrary],
+    ) -> Result<(job::Tool, f64), String> {
+        let s = self.setup(setup).ok_or(format!("no setup {setup:?}"))?;
+        let mut v = serde_json::json!({ "tools": self.tools });
+        self.finish_tools(&mut v, s, libraries)?;
+        let tools: Vec<job::Tool> =
+            serde_json::from_value(v["tools"].take()).map_err(|e| format!("tools: {e}"))?;
+        tools
+            .into_iter()
+            .find(|t| t.number == tool)
+            .map(|t| (t, s.spindle_rpm as f64))
+            .ok_or(format!("tool T{tool} is not defined"))
+    }
+
     fn setup_job_raw(&self, setup: &Setup, libraries: &[ToolLibrary]) -> Result<Job, String> {
         let frame = self.setup_frame(setup)?;
         let part = frame.part;
@@ -1260,8 +1293,54 @@ impl Project {
             v["fixture"] = serde_json::to_value(&fixture).map_err(|e| e.to_string())?;
         }
         self.number_tools(&mut v);
-        profiles::resolve_job_tools(&mut v, libraries)?;
+        self.finish_tools(&mut v, setup, libraries)?;
         serde_json::from_value(v).map_err(|e| format!("setup {:?}: {e}", setup.id))
+    }
+
+    /// The job's tools (as JSON) from their libraries, each with its finish profile in the
+    /// setup's material: the library's, or an inline tool's own.
+    fn finish_tools(
+        &self,
+        v: &mut Value,
+        setup: &Setup,
+        libraries: &[ToolLibrary],
+    ) -> Result<(), String> {
+        let mut finish: Vec<(u64, Option<Value>)> = Vec::new();
+        for t in v["tools"].as_array().into_iter().flatten() {
+            let Some(n) = t["number"].as_u64() else {
+                continue;
+            };
+            let of = |id: &str| libraries.iter().find(|l| l.id == id);
+            let p = match (t["library"].as_str(), t["tool"].as_str()) {
+                (Some(l), Some(id)) => of(l)
+                    .and_then(|l| l.tool(id))
+                    .and_then(|t| crate::finish_profile::pick(&t.finish, setup.material.as_deref()))
+                    .map(serde_json::to_value)
+                    .transpose()
+                    .map_err(|e| e.to_string())?,
+                // (an inline tool's own, for this material)
+                _ => Some(t["finish"].clone()).filter(|f| {
+                    f["material"].as_str().map(profiles::material_key)
+                        == setup.material.as_deref().map(profiles::material_key)
+                        && f.is_object()
+                }),
+            };
+            finish.push((n, p));
+        }
+        profiles::resolve_job_tools(v, libraries)?;
+        for t in v["tools"].as_array_mut().into_iter().flatten() {
+            let p = t["number"]
+                .as_u64()
+                .and_then(|n| finish.iter().find(|f| f.0 == n))
+                .and_then(|f| f.1.clone());
+            if let Some(o) = t.as_object_mut() {
+                match p {
+                    Some(p) => o.insert("finish".into(), p),
+                    None => o.remove("finish"),
+                };
+            }
+        }
+        Ok(())
     }
 
     /// A setup's job (as JSON, before tool libraries are resolved): unindexed tools given the

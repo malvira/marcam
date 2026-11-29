@@ -43,6 +43,11 @@ pub fn target_scallop(finish: f64) -> f64 {
     BEST_SCALLOP * (FASTEST_SCALLOP / BEST_SCALLOP).dpowf(f)
 }
 
+/// The spacing on a flat of a ball of radius `r` that leaves cusps `cusp` high.
+pub fn spacing(cusp: f64, r: f64) -> f64 {
+    2.0 * (cusp * (2.0 * r - cusp.min(r))).sqrt()
+}
+
 /// Where on the slider each grade starts: `(position, grade)`, from the best on.
 pub fn grade_ticks() -> Vec<(f64, u32)> {
     let span = (FASTEST_SCALLOP / BEST_SCALLOP).dlog10();
@@ -367,6 +372,8 @@ struct Ctx<'a> {
     f: Field,
     /// Stock left, up.
     up: f64,
+    /// Where the ball cuts with its tip: up to this slope (its tangent), the spacing's share.
+    tip: (f64, f64),
     /// The ball's radius.
     r: f64,
     /// The spacing on a flat.
@@ -416,7 +423,12 @@ impl Ctx<'_> {
         // across the row, on the surface
         let a = -zu * zw / (1.0 + zu * zu);
         let k = self.f.curvature(c, a * u[0] + w[0], a * u[1] + w[1]);
-        self.centres(k) * ((1.0 + zu * zu) / (1.0 + zu * zu + zw * zw)).sqrt()
+        let share = if zx.dhypot(zy) < self.tip.0 {
+            self.tip.1
+        } else {
+            1.0
+        };
+        share * self.centres(k) * ((1.0 + zu * zu) / (1.0 + zu * zu + zw * zw)).sqrt()
     }
 
     /// The spacing on the surface of level contours at a cell.
@@ -1560,7 +1572,9 @@ pub struct Summary {
 }
 
 /// Plan an adaptive finish: `sel` the picked faces (their own drop-cutter), `rest` the material
-/// the operations before left, `stock` that material itself, `top` the stock's top.
+/// the operations before left, `stock` that material itself, `top` the stock's top, `profile`
+/// what the tool's finish is in the material (the feed and the splits are the operation's, set
+/// from it already).
 #[allow(clippy::too_many_arguments)]
 pub fn plan(
     b: &mut Builder,
@@ -1572,6 +1586,7 @@ pub fn plan(
     top: f64,
     safe: f64,
     op: &AdaptiveFinish,
+    profile: Option<&crate::finish_profile::FinishProfile>,
 ) -> Result<Summary, String> {
     let ball = match *cutter {
         Cutter::Ball { radius } => Some(radius),
@@ -1631,10 +1646,13 @@ pub fn plan(
     }
     let m = ((0.3 * r / h).ceil() as usize).clamp(2, 3);
     f.d = fit(&f.z, nx, ny, h, m);
-    let target = target_scallop(op.finish);
-    let cusp = target / SCALLOP_FACTOR;
+    let at = match profile {
+        Some(p) => p.point(op.finish, r),
+        None => crate::finish_profile::default_point(op.finish, r),
+    };
+    let target = at.scallop;
     let flat = match ball {
-        Some(r) => 2.0 * (cusp * (2.0 * r - cusp.min(r))).sqrt(),
+        Some(_) => at.stepover,
         // (a flat tool leaves no cusps on a flat: a tenth to four tenths of it apart)
         None => (0.2 + 0.6 * op.finish.clamp(0.0, 1.0)) * r,
     };
@@ -1644,6 +1662,9 @@ pub fn plan(
         r,
         flat,
         up: op.leave_z,
+        tip: profile.map_or((0.0, 1.0), |p| {
+            (p.tip_slope.to_radians().dtan(), at.tip.sqrt())
+        }),
         band: op.overlap.max(0.0) * r,
         tol: (0.1 * target).clamp(0.0002, 0.001),
         // (a straight move along a hollow stands off it little next to the scallop)
@@ -1691,7 +1712,11 @@ pub fn plan(
     }
     b.comment("--- adaptive finishing ---");
     b.comment(format!(
-        "scallop {target:.4} mm, {flat:.3} mm apart on a flat"
+        "scallop {target:.4} mm, {flat:.3} mm apart on a flat{}",
+        profile.map_or(String::new(), |p| format!(
+            " (finish profile: {})",
+            p.material
+        ))
     ));
     let sum = regions(b, &cx, &kind, ball.is_some(), &mut first);
     b.rapid3(None, None, Some(safe));

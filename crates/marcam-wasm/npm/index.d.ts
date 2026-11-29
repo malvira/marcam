@@ -17,6 +17,9 @@ export interface Marcam {
   checkProject(doc: Doc): Json;
   faceRegions(doc: Doc, model: string, mesh?: Bytes): Json;
   wizardKnurl(doc: Doc, params: object, mesh?: Bytes): Json;
+  wizardFinishTest(opts: object): Json;
+  finishDerive(test: object): Json;
+  finishInfo(doc: Doc, opts: object): Json;
   opDefaults(doc: Doc, request: object, mesh?: Bytes): Json;
   setMaterial(doc: Doc, request: { setup?: string; material: string | null; machine?: string | object; libraries?: object[] }): Json;
   pickables(doc: Doc, request?: { setup?: string; model?: string; index_a?: number }, mesh?: Bytes): Json;

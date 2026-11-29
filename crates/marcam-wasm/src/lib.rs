@@ -2758,6 +2758,119 @@ pub mod api {
         }
     }
 
+    /// The finish test's project for a tool and a material (`marcam::finish_test`): `opts` =
+    /// {params, machine?, libraries?} -> {project, file, stl (base64), notes}.
+    pub fn wizard_finish_test(opts: &str) -> Value {
+        let o: Value = match serde_json::from_str(opts) {
+            Ok(o) => o,
+            Err(e) => return err(e),
+        };
+        let libs = match libraries(&o) {
+            Ok(l) => l,
+            Err(e) => return err(e),
+        };
+        let machine = match &o["machine"] {
+            Value::String(id) => profiles::builtin_machine(id),
+            Value::Object(_) => serde_json::from_value(o["machine"].clone()).ok(),
+            _ => None,
+        };
+        let w: marcam::finish_test::FinishTestWizard =
+            match serde_json::from_value(o["params"].clone()) {
+                Ok(w) => w,
+                Err(e) => return err(format!("finish test: {e}")),
+            };
+        match w.run(&libs, machine.as_ref()) {
+            Ok(r) => json!({
+                "project": r.project,
+                "file": r.file,
+                "stl": b64(&r.mesh.to_stl()),
+                "notes": r.notes,
+            }),
+            Err(e) => err(e),
+        }
+    }
+
+    /// The finish profile a test's grades give: {profile, ticks}, with the scale and the zones
+    /// they are graded by.
+    pub fn finish_derive(test: &str) -> Value {
+        use marcam::finish_profile as fp;
+        let t: fp::FinishTest = match serde_json::from_str(test) {
+            Ok(t) => t,
+            Err(e) => return err(format!("finish test: {e}")),
+        };
+        if let Err(e) = t.validate() {
+            return err(e);
+        }
+        let mut out = json!({
+            "graded": t.graded(),
+            "scale": fp::SCALE,
+            "zones": fp::ZONES,
+            "profile": null,
+        });
+        if t.graded() > 0 {
+            match t.derive() {
+                Ok(p) => {
+                    out["ticks"] = json!(p.ticks());
+                    out["profile"] = json!(p);
+                }
+                Err(e) => return err(e),
+            }
+        }
+        out
+    }
+
+    /// What an adaptive finish's slider gives, in the setup's material: `opts` = {setup, tool,
+    /// feed?, libraries?} -> {calibrated, material, ticks: [{at, label}], points: [{at, grade,
+    /// scallop, stepover, feed}]} (101 points).
+    pub fn finish_info(doc: &str, opts: &str) -> Value {
+        use marcam::finish_profile as fp;
+        let o: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
+        let (p, _) = match marcam::project::Project::from_json_any(doc) {
+            Ok(x) => x,
+            Err(e) => return err(e),
+        };
+        let libs = match libraries(&o) {
+            Ok(l) => l,
+            Err(e) => return err(e),
+        };
+        let setup = o["setup"].as_str().unwrap_or("");
+        let tool = o["tool"].as_u64().unwrap_or(0) as u32;
+        let (t, rpm) = match p.tool_in(setup, tool, &libs) {
+            Ok(t) => t,
+            Err(e) => return err(e),
+        };
+        let radius = match t.shape {
+            marcam::job::ToolShape::Ball { diameter }
+            | marcam::job::ToolShape::Flat { diameter } => 0.5 * diameter,
+            marcam::job::ToolShape::TaperedBall { tip_diameter, .. } => 0.5 * tip_diameter,
+            marcam::job::ToolShape::Vbit { .. } => return err("a V-bit has no finish"),
+        };
+        let f = t.finish.as_deref();
+        let ticks = f.map_or_else(marcam::strategy::adaptive_finish::grade_ticks, |p| {
+            p.ticks()
+        });
+        let points: Vec<Value> = (0..=100)
+            .map(|k| {
+                let x = k as f64 / 100.0;
+                let at = f.map_or_else(|| fp::default_point(x, radius), |p| p.point(x, radius));
+                let mut v = json!(at);
+                if let (Some(p), Some(feed)) = (f, o["feed"].as_f64()) {
+                    v["feed_mm"] = json!(p.feed_for(at.feed, feed, rpm));
+                }
+                v
+            })
+            .collect();
+        json!({
+            "calibrated": f.is_some(),
+            "material": f.map(|p| p.material.clone()),
+            "ticks": ticks
+                .into_iter()
+                .map(|(at, g)| json!({"at": at, "label": g.to_string()}))
+                .collect::<Vec<_>>(),
+            "points": points,
+        })
+    }
+
     /// Dispatch by name (what `fc_call` uses).
     /// A one-setup project around a part mesh, for CAD adapters (`marcam::body`):
     /// `request` is `{"operation": "rotary_finish", ...inputs and the operation's fields}`,
@@ -2820,6 +2933,9 @@ pub mod api {
             "profile_list" => profile_list(),
             "face_regions" => face_regions(&d(a), &s(b), c),
             "wizard_knurl" => wizard_knurl(&d(a), &s(b), c),
+            "wizard_finish_test" => wizard_finish_test(&s(a)),
+            "finish_derive" => finish_derive(&s(a)),
+            "finish_info" => finish_info(&d(a), &s(b)),
             "body_project" => body_project(&s(a), b),
             "op_defaults" => op_defaults(&d(a), &s(b), c),
             "setup_frame" => setup_frame(&d(a), &s(b)),
