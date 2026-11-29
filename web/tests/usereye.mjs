@@ -2398,11 +2398,48 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const flow = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const flowState = `(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
+    const flow = await read(flowState);
     await shot("rotary_flowline");
     check("rotary flowline, offered in the menu and picked with a ball on the finned hub: its channels followed round (A and X together), a plunge a channel, clean",
       offeredF && flow.xa > 200 && flow.plunges >= 4 && flow.plunges <= 8 && flow.tabs.length && flow.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(flow.verifier) && (!flow.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(flow.gouge)) && !flow.error, JSON.stringify({ offeredF, flow }));
     await clean("rotary flowline");
+    // (Mar's impeller: one side of each blade left in terraces) Blade sides in its form switched
+    // to both, then a Y offset typed: the tool off the axis to one side and the other, clean
+    const okSides = (r) => r.tabs.length && r.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(r.verifier) && (!r.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(r.gouge)) && !r.error;
+    const isBallF = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_flowline'); const tl = (d.tools || []).find((t) => t.number === op?.tool); return /ball/i.test(tl?.description || tl?.tool || ''); })()");
+    if (!(await isBallF())) {
+      await read("(() => { const s = document.querySelector('#opForm [name=tool]'); s.value = '__add'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 15000).catch(() => null);
+      await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    }
+    await read("document.querySelector('#opForm [name=sides]')?.scrollIntoView({ block: 'center' }), true");
+    const sidesSeen = await where("#opForm [name=sides]");
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const sides = await read(flowState);
+    await shot("rotary_flowline_sides");
+    check("rotary flowline's Blade sides switched to both: each channel's two walls, clean",
+      !!sidesSeen && sides.xa > 400 && okSides(sides), JSON.stringify({ sidesSeen: !!sidesSeen, sides }));
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm [name=y_offset]");
+    await key("a", 2);
+    for (const ch of "1.5") await type(ch);
+    await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const sidesY = { ...(await read(flowState)), ...(await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_flowline'); const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const ys = g.split(String.fromCharCode(10)).map((l) => / Y(-?[0-9.]+)/.exec(l.split('(')[0])?.[1]).filter(Boolean); return { op: [op?.sides, op?.y_offset], plus: ys.filter((y) => y === '1.500').length, minus: ys.filter((y) => y === '-1.500').length }; })()`)) };
+    await shot("rotary_flowline_sides_y");
+    check("rotary flowline's Y offset typed in (1.5 mm): the G-code has the tool 1.5 off the axis to either side, clean",
+      sidesY.op[0] === "both" && sidesY.op[1] === 1.5 && sidesY.plus > 0 && sidesY.minus > 0 && okSides(sidesY), JSON.stringify(sidesY));
+    await clean("rotary flowline on blade sides");
   }
   // ---------------------------------------------------------------- rotary wall finishing (4-axis simultaneous)
   // (Mar's impeller: its blade faces left 0.1 to 0.2 mm by every radial finish) the finned

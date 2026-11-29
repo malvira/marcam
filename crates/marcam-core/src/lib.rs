@@ -53,7 +53,7 @@ pub use mesh::Mesh;
 pub use toolpath::{Move, Toolpath};
 pub use verify::{Issue, IssueKind, Limits};
 
-use dropcutter::{Cutter, DropCutter};
+use dropcutter::{Cutter, DropCutter, OffsetDrop};
 use geom::RevolvedProfile;
 use job::{Operation, Program, ToolShape};
 use std::fmt;
@@ -1054,6 +1054,21 @@ pub fn gap_pick(n: u32, depth: impl Fn(i64) -> f64) -> Vec<f64> {
     (0..n).map(|k| best.1 + k as f64 * step).collect()
 }
 
+/// The X range the part spans (the bar's, without one): where indexed roughing's angles are
+/// looked for, the same in planning and across the browser's workers.
+fn part_x(job: &Job, mesh: Option<&Mesh>) -> (f64, f64) {
+    let profile = job
+        .part
+        .profile
+        .as_ref()
+        .map(|p| RevolvedProfile::new(p, job.stock.radius));
+    match (&profile, mesh.and_then(Mesh::bounds)) {
+        (_, Some((lo, hi))) => (lo[0], hi[0]),
+        (Some(p), None) => (p.x_min(), p.x_max()),
+        _ => (-job.stock.length, 0.0),
+    }
+}
+
 /// (The browser's workers) the depths [`gap_angles`] finds for indexed 3D roughing with tool
 /// `tool` in `job` (its part `mesh`), at `keys`: the part as the setup places it, the X range
 /// it spans.
@@ -1078,17 +1093,7 @@ pub fn indexed_gap_depths(
             &revolved
         }
     };
-    // (the block's X range, as planning finds it: the part's)
-    let profile = job
-        .part
-        .profile
-        .as_ref()
-        .map(|p| RevolvedProfile::new(p, job.stock.radius));
-    let (x0, x1) = match (&profile, mesh.and_then(Mesh::bounds)) {
-        (_, Some((lo, hi))) => (lo[0], hi[0]),
-        (Some(p), None) => (p.x_min(), p.x_max()),
-        _ => (-job.stock.length, 0.0),
-    };
+    let (x0, x1) = part_x(job, mesh);
     Ok(keys.iter().map(|&k| gap_depth(m, c, x0, x1, k)).collect())
 }
 
@@ -2177,9 +2182,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryFlowline(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let dc = DropCutter::new(mesh, c);
-                let r_min = strategy::rotary_flowline(&mut b, &dc, safe_r, o)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                let r_min = if o.sides == job::FlowSides::OverAxis {
+                    strategy::rotary_flowline(&mut b, &DropCutter::new(mesh, c), safe_r, o)
+                } else {
+                    strategy::rotary_flowline_sides(&mut b, mesh, c, safe_r, o)
+                }
+                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 check_flute(
                     tool,
                     job.stock.radius,
@@ -2495,7 +2503,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let c = cutter.expect("set above");
                 let mesh = ctx.surface(&prog.name)?.clone();
                 let angles = if o.indexes.is_empty() {
-                    gap_angles(&mesh, c, o.index_count, sb.min[0], sb.max[0])
+                    // (over the part, as the browser's workers look for them: not the bar past its
+                    // ends the block takes in, or the two found other angles)
+                    let (x0, x1) = part_x(job, ctx.mesh);
+                    gap_angles(&mesh, c, o.index_count, x0, x1)
                 } else {
                     o.indexes.clone()
                 };
@@ -3625,29 +3636,26 @@ pub fn gouge_check(
         let mut tool: Option<u32> = None;
         // (rotary wall finishing with the tool upright off the axis: its poses dropped on
         // along the tool's own line)
-        let reach = prog
-            .operations
-            .iter()
-            .filter_map(|o| match o {
-                Operation::RotaryWall(w) => Some(w.y_offset.abs()),
-                _ => None,
-            })
-            .fold(0.0f64, f64::max);
-        let mut offset_dc: std::collections::HashMap<u32, DropCutter> = Default::default();
+        let off_axis = prog.operations.iter().any(|o| match o {
+            Operation::RotaryWall(w) => w.y_offset != 0.0,
+            Operation::RotaryFlowline(f) => f.sides != job::FlowSides::OverAxis,
+            _ => false,
+        });
+        let mut offset_dc: std::collections::HashMap<u32, OffsetDrop> = Default::default();
         for m in &tp.moves {
             if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
-                if reach > 0.0 {
+                if off_axis {
                     if let Ok(na) = kinematics::solve_a(*axis, a) {
                         a = na;
+                        let q = kinematics::to_machine(*tip, na);
                         if let std::collections::hash_map::Entry::Vacant(e) = offset_dc.entry(t) {
                             if let Some(c) = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok()) {
-                                e.insert(DropCutter::reaching(surface, c, reach));
+                                e.insert(OffsetDrop::new(surface, c));
                             }
                         }
                         if let Some(dc) = offset_dc.get(&t) {
-                            let q = kinematics::to_machine(*tip, na);
                             rep.moves_checked += 1;
-                            let deficit = dc.radius_at_offset(q[0], na, q[1], 0.0) - q[2];
+                            let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
                             if deficit > deepest.0 {
                                 deepest = (deficit, (q[0], na));
                             }

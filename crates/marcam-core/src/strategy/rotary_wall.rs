@@ -133,7 +133,6 @@ fn offset_refine(
     depth: u32,
     feeds: (f64, f64, f64),
 ) {
-    let (feed, plunge, ramp_tan) = feeds;
     let at = |t: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * t);
     let rises = [0.25, 0.5, 0.75].iter().any(|&t| {
         let p = at(t);
@@ -147,8 +146,15 @@ fn offset_refine(
         offset_refine(out, zf, mid, p1, y, tol, depth + 1, feeds);
         return;
     }
-    // (down steeper than the ramp angle, as the verifier reads the machine's move: no
-    // faster than the plunge feed, a tenth under and as the written digits may make it)
+    let f = descent_feed(p0, p1, y, feeds);
+    out.push(upright(p1[0], y, p1[1], p1[2], Some(f)));
+}
+
+/// The feed of a move of the upright tool `y` off the axis: down steeper than the ramp angle, as
+/// the verifier reads the machine's move, no faster than the plunge feed, a tenth under and as
+/// the written digits may make it. `feeds`: feed, plunge feed, the ramp angle's tangent.
+pub(super) fn descent_feed(p0: [f64; 3], p1: [f64; 3], y: f64, feeds: (f64, f64, f64)) -> f64 {
+    let (feed, plunge, ramp_tan) = feeds;
     let dz = p1[1] - p0[1];
     let mut f = feed;
     if dz < 0.0 {
@@ -162,7 +168,7 @@ fn offset_refine(
             f = f.min(0.9 * plunge * (len - 0.002).max(1e-4) / (0.001 - dz));
         }
     }
-    out.push(upright(p1[0], y, p1[1], p1[2], Some(f)));
+    f
 }
 
 /// At the walls' feet, how far in across the floor the offset finish goes (mm), and its
@@ -177,10 +183,10 @@ const FINE: usize = 2;
 
 /// The most A turns in one pose of the offset finish (degrees): the replay and the checks
 /// follow the turn from where it starts, and the post times the feed along the chord.
-const MAX_DA: f64 = 1.0;
+pub(super) const MAX_DA: f64 = 1.0;
 
 /// The tool upright at machine (x, y, z) with the part at A `a`, as a pose in the part frame.
-fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move {
+pub(super) fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move {
     Move::Pose {
         tip: crate::kinematics::to_part([x, y, z], a),
         axis: crate::kinematics::to_part([0.0, 0.0, 1.0], a),
@@ -328,7 +334,7 @@ pub fn rotary_wall_offset(
                         out.push(upright(p[0], py, safe_r, p[2], None));
                         start + ((p[2] - start) / 360.0).round() * 360.0
                     }
-                    None => start,
+                    None => start + ((b.a - start) / 360.0).round() * 360.0,
                 };
                 let turn = a0 - start;
                 out.push(upright(c.xs[0], y, safe_r, a0, None));

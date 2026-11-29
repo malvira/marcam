@@ -369,6 +369,8 @@ fn types() -> Vec<OperationType> {
                 p("stepover_mm", "number", "mm", "Distance between passes across a channel's floor (at its widest).").min(0.001),
                 p("wall_height", "number", "mm", "A wall: where the surface stands more than this above the lowest at that X; the channels are what is lower.").opt(json!(1.0)).min(0.01),
                 p("span", "choice", "", "Floor: each channel's floor, between its walls. Sector: from one wall's top to the next, the passes climbing the walls along their twist.").choices(&["floor", "sector"]).opt(json!("floor")),
+                p("sides", "choice", "", "Over the axis: the tool over the axis, across each channel (a blade leaning over the channel hides its side from it). Plus, minus: the wall at each channel's A+ or A- end, the tool off the axis in Y so that it reaches it, from the wall's top to the middle of the floor, the passes a stepover apart along the wall itself. Both: the one, then the other.").choices(&["over_axis", "plus", "minus", "both"]).opt(json!("over_axis")).label("Blade sides"),
+                p("y_offset", "number", "mm", "For blade sides: the tool this far off the axis in Y. 0: the least that reaches all of the side that can be reached.").opt(json!(0.0)).min(0.0).label("Y offset"),
                 p("sample_mm", "number", "mm", "Point spacing along X.").opt(json!(0.25)).min(0.001),
                 p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).label("Radial"),
                 p("tolerance", "number", "mm", "Largest dip of a straight move below the surface.").opt(json!(0.005)).min(0.0001),
