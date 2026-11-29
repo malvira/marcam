@@ -1043,7 +1043,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     pv(doc, s.id, op.id);
   }
 
-  const neckNoteHtml = () => `<div class="muted small" id="neckNote">Kept at a radius of 0.5 mm, not ${esc(t.neckNote.was)}: a parting leaves a neck to saw through.</div>`;
+  const neckNoteHtml = () => `<div class="muted small" id="neckNote">Kept at a radius of 0.2 mm, not ${esc(t.neckNote.was)}: a parting leaves a neck to saw through.</div>`;
   function renderEditor() {
     // (after the form is drawn)
     queueMicrotask(previewDraft);
@@ -2602,9 +2602,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.name !== "stop_radius" || !el.closest?.("#opForm") || opById(t.selected)?.type !== "parting") return;
     $("neckNote")?.remove();
     t.neckNote = null;
-    if (el.value.trim() === "" || !(+el.value < 0.5)) return;
+    if (el.value.trim() === "" || !(+el.value < 0.2)) return;
     t.neckNote = { id: t.selected, was: el.value };
-    el.value = "0.5";
+    el.value = "0.2";
     // (shown at once: the operation may be as it was, its form not drawn again)
     (el.closest("label") || el).insertAdjacentHTML("afterend", neckNoteHtml());
   }, true);

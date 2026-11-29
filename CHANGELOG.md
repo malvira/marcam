@@ -5,11 +5,12 @@
 ### A parting dragged into place; cuts into the part said by operation (2026-11-28)
 
 A parting selected has handles in the 3D view: a red one slides its line along the bar (held at the
-part's ends, marked green), a blue one sets how deep it goes (leaving at least a 0.5 mm neck); the
+part's ends, marked green), a blue one sets how deep it goes (never right through); the
 groove is drawn at its width, on the side it goes. New **Tool's side**: left of the line (as
 before), right, or centered. Its X, side and depth are in its form, not under Advanced.
-A parting never goes right through: it stops at a neck, 0.5 mm radius at least, to saw by hand (less
-typed is kept at that, with a note; less in a project is planned at that, with a warning).
+A parting never goes right through: a new one stops at a neck of 0.5 mm radius (or as deep as the
+flutes reach), to saw by hand; a depth under 0.2 mm typed is kept at 0.2, with a note, and one in
+a project is planned at 0.2, with a warning. Other necks are as they were.
 
 The gouge check is by operation, not by tool, and has partings and rotary pockets in it: each
 operation that cuts more than 0.1 mm into the part is named in red with how deep and where

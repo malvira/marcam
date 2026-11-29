@@ -3254,12 +3254,12 @@ try {
     await drag(q3.at[1], await ahead("stop_radius", -60), 12);
     await replanned();
     const q4 = await parts();
-    check("dragged far down: a neck of 0.5 mm radius left, never through", Math.abs(+q4.stop - 0.5) < 0.001, JSON.stringify(q4));
+    check("dragged far down: a neck of 0.2 mm radius left, never through", Math.abs(+q4.stop - 0.2) < 0.001, JSON.stringify(q4));
     await typeInto("#opForm [name=stop_radius]", "0");
     await replanned();
     const q0n = await parts();
     const neckNote = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('neckNote'); return e && vis(e) ? e.textContent : ''; })()`);
-    check("0 typed as its depth: kept at the 0.5 mm neck, said under the fields, the cuts stop there (never right through)", q0n.stop === "0.5" && q0n.neck === 0.5 && Math.abs(q0n.cuts[2] - 0.5) < 0.02 && /Kept at a radius of 0.5 mm, not 0/.test(neckNote), JSON.stringify({ q0n, neckNote }));
+    check("0 typed as its depth: kept at a 0.2 mm neck, said under the fields, the cuts stop there (never right through)", q0n.stop === "0.2" && q0n.neck === 0.2 && Math.abs(q0n.cuts[2] - 0.2) < 0.02 && /Kept at a radius of 0.2 mm, not 0/.test(neckNote), JSON.stringify({ q0n, neckNote }));
     await typeInto("#opForm [name=stop_radius]", "6");
     await replanned();
     const q5 = await parts();

@@ -17,9 +17,11 @@ pub enum PartingTool {
     Vbit { half_angle: f64 },
 }
 
-/// The neck's least radius (mm): a parting never goes right through (Mar), the part comes off by
-/// hand, sawn through there.
+/// A new parting's neck (mm radius): never right through (Mar), the part sawn off there by hand.
 pub const NECK: f64 = 0.5;
+
+/// The thinnest neck: less (or none) would be through.
+pub const NECK_MIN: f64 = 0.2;
 
 /// The parting passes; returns the lowest tip radius.
 pub fn parting(
@@ -47,7 +49,7 @@ pub fn parting(
     } else {
         op.sliver
     };
-    let end = asked.max(NECK);
+    let end = asked.max(NECK_MIN);
     if top.partial_cmp(&end) != Some(std::cmp::Ordering::Greater) {
         return Err(format!(
             "it would stop at a radius of {end} mm, not below the material's {top:.3} mm"
@@ -125,15 +127,19 @@ pub fn parting(
         b.rapid_r(safe_r);
     }
 
-    if asked < NECK {
+    if asked < NECK_MIN {
         b.warnings.push(format!(
-            "parting: it stops at a radius of {NECK} mm, not {asked}: a neck is left to saw through"
+            "parting: it stops at a radius of {NECK_MIN} mm, not {asked}: a neck is left to saw through"
         ));
     }
     b.comment(format!(
         "--- parting at X{:.3}: {} ---",
         op.x,
-        format_args!("down to a radius of {end:.3}")
+        if op.stop_radius <= 0.0 && op.sliver > 0.0 {
+            format!("cut off, leaving a {end:.3} mm core")
+        } else {
+            format!("down to a radius of {end:.3}")
+        }
     ));
     for &x in &centres {
         if crate::budget::over() {
@@ -209,7 +215,7 @@ mod tests {
         assert!(c
             .windows(2)
             .all(|w| w[1].1 <= w[0].1 + 1e-12 && w[1].2 > w[0].2));
-        assert!((c.last().unwrap().1 - NECK).abs() < 1e-12);
+        assert!((c.last().unwrap().1 - NECK_MIN).abs() < 1e-12);
         assert!(b.warnings.iter().any(|w| w.contains("a neck is left")));
         // the first turn 0.5 mm deep at full feed, the last 0.4 of that
         let per_seg = |i: usize| c[i].1 - c[i + 1].1;
@@ -241,14 +247,14 @@ mod tests {
         assert!(c.iter().all(|m| m.1 >= 4.0 - 1e-9));
         let at_bottom = c.iter().filter(|m| (m.1 - 4.0).abs() < 1e-9).count();
         assert!(at_bottom >= 60, "{at_bottom}");
-        // a sliver: down to it, or to the neck when that is thicker
+        // a sliver: down to it, one too thin to the thinnest neck
         let mut o = op();
-        o.sliver = 0.7;
-        let c = cuts(&run(PartingTool::Flat { radius: 1.5 }, &o));
-        assert!((c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min) - 0.7).abs() < 1e-9);
         o.sliver = 0.3;
         let c = cuts(&run(PartingTool::Flat { radius: 1.5 }, &o));
-        assert!((c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min) - NECK).abs() < 1e-9);
+        assert!((c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min) - 0.3).abs() < 1e-9);
+        o.sliver = 0.1;
+        let c = cuts(&run(PartingTool::Flat { radius: 1.5 }, &o));
+        assert!((c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min) - NECK_MIN).abs() < 1e-9);
         // wider than the tool: passes stepped along X, the part side last
         let mut o = op();
         o.width = 6.0;
@@ -275,7 +281,7 @@ mod tests {
         let c = cuts(&run(PartingTool::Vbit { half_angle: 30.0 }, &op()));
         let tip = c[0].0;
         assert!(
-            (tip - (-20.0 - (10.0 - NECK) * 30f64.to_radians().dtan())).abs() < 1e-9,
+            (tip - (-20.0 - (10.0 - NECK_MIN) * 30f64.to_radians().dtan())).abs() < 1e-9,
             "{tip}"
         );
     }

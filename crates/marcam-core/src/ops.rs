@@ -512,7 +512,7 @@ fn types() -> Vec<OperationType> {
                 tool(),
                 p("x", "number", "mm", "Where the parting line is, along the bar: the groove's edge on the part's side, or its middle (Tool's side).").label("Parting X"),
                 p("side", "choice", "", "Which side of the line the tool is on, the waste's: left (-X, the chuck's, the part on the right), right (+X, the part on the left), or centered on the line; the groove's width goes that way.").opt(json!("left")).choices(&["left", "right", "centered"]).label("Tool's side"),
-                p("stop_radius", "number", "mm", "How deep: the radius it stops at, the neck left to saw through (0.5 mm at least). The handle in the view drags it.").opt(json!(0.5)).min(0.0).label("Down to radius"),
+                p("stop_radius", "number", "mm", "How deep: the radius it stops at, the neck left to saw through (never right through). The handle in the view drags it.").opt(json!(0.5)).min(0.0).label("Down to radius"),
                 p("width", "number", "mm", "Groove width; 0 (or less than the tool): the tool's width. Wider grooves are cut in steps along X.").opt(json!(0.0)).min(0.0),
                 p("step_x", "number", "× tool Ø", "X step between the passes of a wider groove, as a fraction of the tool width.").opt(json!(0.8)).min(0.05).max(1.0),
                 p("top", "number", "mm", "Radius of the material at the groove (where the infeed starts, what the chamfer is measured from). Empty: the stock's.").opt(Value::Null).min(0.0),

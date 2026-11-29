@@ -3357,7 +3357,7 @@ fn cut_off_warnings(job: &Job, tps: &mut [Toolpath]) {
         .flat_map(|(p, prog)| prog.operations.iter().map(move |o| (p, o)))
         .collect();
     let Some(k) = ops.iter().position(
-        |(_, o)| matches!(o, Operation::Parting(c) if c.stop_radius <= strategy::PARTING_NECK),
+        |(_, o)| matches!(o, Operation::Parting(c) if c.stop_radius <= strategy::PARTING_NECK_MIN),
     ) else {
         return;
     };

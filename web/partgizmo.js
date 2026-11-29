@@ -5,7 +5,7 @@
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const SNAP = 0.6; // (mm: held at a part's end within this)
-const NECK = 0.5; // (mm: the handle leaves at least this; right through is typed)
+const NECK = 0.2; // (mm: the thinnest neck left, never right through)
 
 export function partingHandles({ state, opInfo, $ }) {
   const g = { root: null, drag: null };
