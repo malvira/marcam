@@ -875,8 +875,10 @@ function castTarget(THREE, w, h) {
 }
 /** A moving frame's batch: its rows' time on the GPU, as estimated, at most (ms); 16 rows never
  *  timed yet, taken as. */
-const MOVE_MS = 24;
+const MOVE_MS = 40;
 const BAND_MS = 12;
+/** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
+const STALE_MS = 300;
 /** A target's colour texture (a cast target's first). */
 const colorOf = (rt) => (Array.isArray(rt.texture) ? rt.texture[0] : rt.texture);
 
@@ -1176,9 +1178,12 @@ void main() {
     if (this.mv) {
       // (one batch on the GPU at a time: the rest of the frame waits for it)
       if (this.gpuDone(renderer, now)) {
-        // (the view gone on before half of it was cast: its bands dropped, begun again for where
-        // the view is; not twice running, so that frames keep coming however it turns)
-        if (!camSame && !this.mvDropped && this.mv.y - this.mv.y0 < 0.5 * (this.mv.y1 - this.mv.y0)) {
+        // (the view gone on, and long to go: its bands dropped, begun again for where the view is;
+        // not twice running, so that frames keep coming however it turns; a short one is done
+        // sooner than another is)
+        let rest = 0;
+        for (let b = this.mv.y >> 4; b << 4 < this.mv.y1; b++) rest += this.bandMs?.[b] ?? BAND_MS;
+        if (!camSame && !this.mvDropped && rest > STALE_MS) {
           this.dropMove();
           this.mvDropped = true;
         } else this.moveBands(renderer, camera, now);
@@ -1499,7 +1504,7 @@ void main() {
     if (this.batchOf === "move" && this.batchMs != null && this.batchBands) {
       const ms = this.batchMs, [b0, b1] = this.batchBands;
       this.slowestMove = Math.max(this.slowestMove || 0, ms);
-      const each = (ms < 26 ? 0.5 * ms : ms) / Math.max(1, b1 - b0);
+      const each = (ms < 26 ? 0.5 * ms : ms - 8) / Math.max(1, b1 - b0);
       for (let b = b0; b < b1; b++) est[b] = each > (est[b] ?? BAND_MS) ? each : 0.5 * ((est[b] ?? BAND_MS) + each);
     }
     this.batchOf = null;
