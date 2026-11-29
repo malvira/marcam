@@ -8,6 +8,8 @@ A parting selected has handles in the 3D view: a red one slides its line along t
 part's ends, marked green), a blue one sets how deep it goes (leaving at least a 0.5 mm neck); the
 groove is drawn at its width, on the side it goes. New **Tool's side**: left of the line (as
 before), right, or centered. Its X, side and depth are in its form, not under Advanced.
+A parting never goes right through: it stops at a neck, 0.5 mm radius at least, to saw by hand (less
+typed is kept at that, with a note; less in a project is planned at that, with a warning).
 
 The gouge check is by operation, not by tool, and has partings and rotary pockets in it: each
 operation that cuts more than 0.1 mm into the part is named in red with how deep and where

@@ -1,5 +1,5 @@
 //! Parting (rotary): the knob cut off the bar behind it. The cut plans after the knob's own
-//! programs without changing them, separates the part in the simulation (down to the sliver)
+//! programs without changing them, separates the part in the simulation (down to its neck)
 //! without touching it, takes its place from a picked edge or band, defaults to the part's
 //! back, and a cut-off with operations after it is warned about.
 
@@ -24,7 +24,7 @@ fn job(p: &Project) -> marcam::job::Job {
 }
 
 #[test]
-fn the_cut_off_separates_the_part_down_to_the_sliver_without_touching_it() {
+fn the_cut_off_separates_the_part_down_to_its_neck_without_touching_it() {
     let j = job(&project());
     let tps = marcam::plan(&j).unwrap();
     assert_eq!(tps.len(), 3);
@@ -34,13 +34,13 @@ fn the_cut_off_separates_the_part_down_to_the_sliver_without_touching_it() {
         "{:?}",
         parting.notes
     );
-    // simulated: the groove behind the part is down to the 0.3 mm core, the part untouched
+    // simulated: the groove behind the part is down to the 0.5 mm neck, the part untouched
     let sim = marcam::simulate_job(&j, &tps, None, 0.1, 240, 0.02).unwrap();
     let g = sim.stock.grid;
     let row = |x: f64| ((x - g.x0) / g.dx).floor() as usize;
     let max_r = |i: usize| (0..g.na).map(|k| sim.stock.at(i, k)).fold(0.0, f64::max);
     let groove = max_r(row(-23.2));
-    assert!(groove <= 0.3 + 0.02, "the groove's core: {groove}");
+    assert!((groove - 0.5).abs() < 0.05, "the groove's neck: {groove}");
     let (_, st, dev) = &sim.programs[2];
     assert_eq!(dev.gouge_cells, 0, "the part is not cut into");
     assert!(st.rapid_hits.is_empty(), "no rapid through the stock");

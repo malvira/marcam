@@ -3356,10 +3356,9 @@ fn cut_off_warnings(job: &Job, tps: &mut [Toolpath]) {
         .enumerate()
         .flat_map(|(p, prog)| prog.operations.iter().map(move |o| (p, o)))
         .collect();
-    let Some(k) = ops
-        .iter()
-        .position(|(_, o)| matches!(o, Operation::Parting(c) if c.stop_radius <= 0.0))
-    else {
+    let Some(k) = ops.iter().position(
+        |(_, o)| matches!(o, Operation::Parting(c) if c.stop_radius <= strategy::PARTING_NECK),
+    ) else {
         return;
     };
     let after = ops.len() - k - 1;
@@ -3371,7 +3370,7 @@ fn cut_off_warnings(job: &Job, tps: &mut [Toolpath]) {
     };
     if let Some(tp) = tps.get_mut(p) {
         tp.notes.push(format!(
-            "(Warning: {after} operation(s) come after the cut-off at X{:.3}: the part is off the bar by then. Put the cut-off last.)",
+            "(Warning: {after} operation(s) come after the cut-off at X{:.3}: the part hangs by its neck by then. Put the cut-off last.)",
             c.x
         ));
     }
@@ -3426,8 +3425,8 @@ pub struct GougeReport {
     /// Cut moves checked (moves of tools used by turning, roughing and finishing operations;
     /// knurling and chamfering cut into the part on purpose and are skipped).
     pub moves_checked: usize,
-    /// Deepest cut into the part: the smaller of the vertical depth and the axial distance
-    /// to where the tool would clear the part (mm).
+    /// Deepest cut into the part: the smaller of the vertical depth and the distance sideways
+    /// (along the bar or round it, to 0.1 mm) to where the tool would clear the part (mm).
     pub max_depth: f64,
     /// Where: `(x, a)`.
     pub at: Option<(f64, f64)>,
@@ -3684,15 +3683,24 @@ pub fn gouge_check(
                             if deficit <= deepest.0 {
                                 continue;
                             }
-                            // axial distance to where the tool clears the part (walls)
+                            // sideways (along the bar, or round it) to where the tool clears
+                            // the part (walls: a hair into a steep one is deep straight down)
                             let mut depth = deficit;
-                            for s in 1..=200 {
-                                let d = s as f64 * 0.0005;
-                                if dc.radius_at(xi - d, ai, 0.0) <= ri
+                            let clear = |d: f64| {
+                                let da = (d / ri.max(0.5)).to_degrees();
+                                dc.radius_at(xi - d, ai, 0.0) <= ri
                                     || dc.radius_at(xi + d, ai, 0.0) <= ri
-                                {
-                                    depth = depth.min(d);
-                                    break;
+                                    || dc.radius_at(xi, ai - da, 0.0) <= ri
+                                    || dc.radius_at(xi, ai + da, 0.0) <= ri
+                            };
+                            // (well inside, not a wall's hair: not searched step by step)
+                            if clear(0.1) {
+                                for s in 1..=200 {
+                                    let d = s as f64 * 0.0005;
+                                    if clear(d) {
+                                        depth = depth.min(d);
+                                        break;
+                                    }
                                 }
                             }
                             if depth > deepest.0 {

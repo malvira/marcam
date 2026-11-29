@@ -1043,6 +1043,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     pv(doc, s.id, op.id);
   }
 
+  const neckNoteHtml = () => `<div class="muted small" id="neckNote">Kept at a radius of 0.5 mm, not ${esc(t.neckNote.was)}: a parting leaves a neck to saw through.</div>`;
   function renderEditor() {
     // (after the form is drawn)
     queueMicrotask(previewDraft);
@@ -1143,6 +1144,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const p of ty.params) {
       const at = html.length;
       field(p);
+      if (p.name === "stop_radius" && t.neckNote?.id === op.id) html += neckNoteHtml();
       // (Mar: a parting's X in its form, not under Advanced)
       if (TYPED_GEOMETRY.has(p.name) && !(op.type === "parting" && p.name === "x")) {
         adv += html.slice(at);
@@ -2594,6 +2596,18 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
+  // (Mar: a parting never goes right through) a depth less than its neck set to the neck, said
+  $("tree").addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (el.name !== "stop_radius" || !el.closest?.("#opForm") || opById(t.selected)?.type !== "parting") return;
+    $("neckNote")?.remove();
+    t.neckNote = null;
+    if (el.value.trim() === "" || !(+el.value < 0.5)) return;
+    t.neckNote = { id: t.selected, was: el.value };
+    el.value = "0.5";
+    // (shown at once: the operation may be as it was, its form not drawn again)
+    (el.closest("label") || el).insertAdjacentHTML("afterend", neckNoteHtml());
+  }, true);
   let opTimer = null;
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
