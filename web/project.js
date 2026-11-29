@@ -55,6 +55,12 @@ export function parseStl(bytes) {
  */
 export async function readPart(bytes, name = "") {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // (an OpenSCAD part: run, the STL it makes; `scad` keeps its text, variables and values)
+  if (/\.scad$/i.test(name)) {
+    const { openScad } = await import("./scad.js");
+    const { stl, ...scad } = await openScad(b, name);
+    return { ...parseStl(stl), ascii: false, scad };
+  }
   const { isStep, stepToStl } = await import("./step.js");
   if (!isStep(b, name)) return parseStl(b);
   const r = await stepToStl(b);
@@ -64,6 +70,7 @@ export async function readPart(bytes, name = "") {
 /** "binary STL, 1234 triangles" / "STEP, 2 bodies, 9 faces, 1234 triangles" */
 export function partSummary(parsed) {
   const n = parsed.tris.length / 9;
+  if (parsed.scad) return `OpenSCAD, ${parsed.scad.params.length} variables, ${n} triangles`;
   if (parsed.step) return `STEP, ${parsed.step.bodies} bod${parsed.step.bodies === 1 ? "y" : "ies"}, ${parsed.step.faces} faces, ${n} triangles`;
   return `${parsed.ascii ? "ASCII" : "binary"} STL, ${n} triangles`;
 }
@@ -798,8 +805,15 @@ export function setupProject(ctx) {
     } catch {}
     // the setups' own part files, besides the project's
     const others = new Set((result.project.models || []).filter((m) => m.kind === "mesh" && m.file && m.file !== part?.name).map((m) => m.file));
-    const extras = result.files.filter((f) => others.has(f.name)).map((f) => [f.name, { bytes: un(f.bytes), name: f.name }]);
-    await openParsed({ project: result.project, mesh: part ? un(part.bytes) : null, meshName: part?.name || "", view, extras }, fileName);
+    // (an OpenSCAD part: its .scad and values beside its STL)
+    const { fromSidecar } = await import("./scad.js");
+    const beside = result.files.filter((f) => /\.scad(\.json)?$/i.test(f.name)).map((f) => ({ name: f.name, bytes: un(f.bytes) }));
+    const scadOf = (name) => fromSidecar(name, beside);
+    const extras = result.files.filter((f) => others.has(f.name)).map((f) => {
+      const scad = scadOf(f.name);
+      return [f.name, { bytes: un(f.bytes), name: f.name, ...(scad ? { scad } : {}) }];
+    });
+    await openParsed({ project: result.project, mesh: part ? un(part.bytes) : null, meshName: part?.name || "", view, extras, scad: part && scadOf(part.name) }, fileName);
   }
 
   async function openText(text, fileName) {
@@ -812,7 +826,7 @@ export function setupProject(ctx) {
     return openParsed(readProjectFile(text), fileName);
   }
 
-  async function openParsed({ project, mesh, meshName, view, extras }, fileName) {
+  async function openParsed({ project, mesh, meshName, view, extras, scad }, fileName) {
     const name = project.name || slug(fileName || "project");
     await resetProject("");
     if (extras?.length) state.extraMeshes = new Map(extras);
@@ -832,7 +846,7 @@ export function setupProject(ctx) {
       }
     }
     if (part?.step) setMesh(part.step.stl, `${meshName} (in the project; ${partSummary(part)})`, { name: meshName, bytes: mesh });
-    else setMesh(mesh, mesh ? `${meshName} (in the project)` : "");
+    else setMesh(mesh, mesh ? `${meshName} (in the project)` : "", scad ? { name: meshName, bytes: mesh, scad } : null);
     p.fileName = fileName || null;
     p.pending = null;
     clean(name);
@@ -898,10 +912,15 @@ export function setupProject(ctx) {
     const files = [];
     const partBytes = src ? src.bytes : state.mesh;
     if (partBytes) files.push({ name: meshFileOf(project) || state.meshName.split(" ")[0] || "part.stl", bytes: partBytes });
+    const { sidecar } = await import("./scad.js");
+    if (src?.scad) files.push(...sidecar(src.name, src.scad));
     // (and the setups' own part files)
     for (const m of project.models || []) {
       const e = m.kind === "mesh" && state.extraMeshes.get(m.file);
-      if (e && !files.some((f) => f.name === m.file)) files.push({ name: m.file, bytes: e.bytes });
+      if (e && !files.some((f) => f.name === m.file)) {
+        files.push({ name: m.file, bytes: e.bytes });
+        if (e.scad) files.push(...sidecar(m.file, e.scad));
+      }
     }
     // which toolpaths are hidden (the view): beside the project
     if (state.hidden?.size) files.push({ name: "view.json", bytes: new TextEncoder().encode(JSON.stringify({ hidden: [...state.hidden] })) });
@@ -1146,11 +1165,12 @@ export function setupProject(ctx) {
     // a STEP on its own: the engine reads the STL with its faces numbered, the project keeps the
     // STEP itself (merged with another part, its triangles alone)
     const step = cfg.step && tris === cfg.tris ? cfg.step : null;
+    const scad = cfg.scad && tris === cfg.tris ? cfg.scad : null;
     const meshFile = `${slug(cfg.file.name)}.${step ? "step" : "stl"}`;
     const bytes = step ? step.stl : encodeStl(tris, `marcam: ${cfg.file.name}`);
-    const what = step ? partSummary({ tris, step }) : `${cfg.ascii ? "ASCII" : "binary"} STL${cfg.units === "inch" ? ", inch" : ""}, ${tris.length / 9} triangles`;
+    const what = step || scad ? partSummary({ tris, step, scad }) : `${cfg.ascii ? "ASCII" : "binary"} STL${cfg.units === "inch" ? ", inch" : ""}, ${tris.length / 9} triangles`;
     checkpoint();
-    setMesh(bytes, `${cfg.file.name} (${what})`, step ? { name: meshFile, bytes: step.bytes } : null);
+    setMesh(bytes, `${cfg.file.name} (${what})`, step ? { name: meshFile, bytes: step.bytes } : scad ? { name: meshFile, bytes, scad } : null);
     let report;
     if (fresh) {
       const name = doc.name && doc.name !== "untitled" ? doc.name : cfg.name && cfg.name !== "untitled" ? cfg.name : slug(cfg.file.name);
@@ -1240,6 +1260,7 @@ export function setupProject(ctx) {
     let parsed;
     try {
       if (/\.(step|stp)$/i.test(file.name)) setStatus(`Reading ${file.name} (STEP)...`, "busy");
+      if (/\.scad$/i.test(file.name)) setStatus(`Rendering ${file.name} (OpenSCAD)...`, "busy");
       parsed = await readPart(new Uint8Array(await file.arrayBuffer()), file.name);
     } catch (e) {
       showError(`${file.name}: ${e.message}`);
@@ -1277,6 +1298,7 @@ export function setupProject(ctx) {
    * those not found are put in error (kept, not planned) and named. Undo brings the old model
    * back. Then the toolpaths are planned again.
    */
+  const sourceOf = (part, name, bytes) => (part.step ? { name, bytes: part.step.bytes } : part.scad ? { name, bytes, scad: part.scad } : null);
   async function replaceModel(file) {
     showError("");
     let doc;
@@ -1316,7 +1338,7 @@ export function setupProject(ctx) {
       // (a profile no setup uses any more: gone with the edit)
       const used = new Set(doc.setups.flatMap((x) => x.part || []));
       doc.models = doc.models.filter((x) => used.has(x.id) || !was.includes(x.id));
-      setMesh(bytes, `${file.name} (${partSummary(part)})`, part.step ? { name, bytes: part.step.bytes } : null);
+      setMesh(bytes, `${file.name} (${partSummary(part)})`, sourceOf(part, name, bytes));
       // (its machine as it is: the one chosen, when the setup names none)
       const report = await applySetup(doc, here, { kind, axis: kind === "vise" ? "z" : "x", tailstock: here.holding?.tailstock, rotate: [0, 0, 0], machine: here.machine || engineMachine() || undefined, keep: true }, part.tris);
       await commitSetupChange(doc, report, { label: `Setup "${here.name || here.id}": its part is ${file.name}${was.length ? " (was its revolved profile)" : ""}.`, job: before });
@@ -1333,7 +1355,7 @@ export function setupProject(ctx) {
     }
     // undo: the project and the model as they were
     keepUndo(`Replaced the model with ${file.name}.`, JSON.stringify(doc, null, 2));
-    setMesh(bytes, `${file.name} (${partSummary(part)})`, part.step ? { name, bytes: part.step.bytes } : null);
+    setMesh(bytes, `${file.name} (${partSummary(part)})`, sourceOf(part, name, bytes));
     const bad = result.operations.filter((o) => !o.ok);
     const found = result.operations.length - bad.length;
     await commitSetupChange(result.project, null, null, true);
@@ -1499,7 +1521,7 @@ export function setupProject(ctx) {
       const own = ownModel(doc, doc.setups.find((x) => x.id === s.id));
       const { result } = await engine("replaceModel", doc, { model: own.id, file: name }, bytes);
       doc = result.project;
-      state.extraMeshes.set(name, { bytes, name: cfg.model.file.name });
+      state.extraMeshes.set(name, { bytes, name: cfg.model.file.name, ...(part.scad ? { scad: part.scad } : {}) });
       state.meshesGen++;
       tris = part.tris;
       found = result.operations;
@@ -1567,7 +1589,7 @@ export function setupProject(ctx) {
       let name = `${slug(cfg.model.file.name)}.stl`;
       for (let k = 2; taken.has(name); k++) name = `${slug(cfg.model.file.name)}_${k}.stl`;
       const bytes = part.step ? part.step.stl : encodeStl(part.tris, `marcam: ${cfg.model.file.name}`);
-      state.extraMeshes.set(name, { bytes, name: cfg.model.file.name });
+      state.extraMeshes.set(name, { bytes, name: cfg.model.file.name, ...(part.scad ? { scad: part.scad } : {}) });
       state.meshesGen++;
       model = { id: `setup${n}_part`, name: cfg.model.file.name, kind: "mesh", file: name };
       tris = part.tris;
@@ -1634,7 +1656,7 @@ export function setupProject(ctx) {
       else await importMesh(f);
     }
     else if (/\.(marcam|toml|json)$/i.test(f.name)) await openFile(f);
-    else showError(`${f.name}: drop an .stl or a .step to import it, or a .marcam (or .marcam.toml, .json) project to open it`);
+    else showError(`${f.name}: drop an .stl, a .step or a .scad to import it, or a .marcam (or .marcam.toml, .json) project to open it`);
   });
   window.addEventListener("beforeunload", (ev) => {
     if (p.dirty) {
@@ -1684,6 +1706,114 @@ export function setupProject(ctx) {
     await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": its part ${k > 1 ? "in inches (x25.4)" : `scaled x${+k.toFixed(4)}`}.`, job: before });
   }
 
+  // ------------------------------------------------------------ OpenSCAD parts (scad.js)
+  /** What part file `file` was made from, when that is a .scad: { file, text, params, values,
+   *  log }, else null. */
+  function scadOf(file) {
+    if (!file) return null;
+    if (state.extraMeshes.has(file)) return state.extraMeshes.get(file).scad || null;
+    return state.meshSource?.name === file ? state.meshSource.scad || null : null;
+  }
+  /** The renders going on, by part file: { values (as asked for), ctl, t0, error, said }. */
+  const scadRuns = new Map();
+  const scadState = (file) => {
+    const run = scadRuns.get(file);
+    return run && run.scad === scadOf(file) ? run : null;
+  };
+  const scadShown = () => window.__marcam.tree?.scadState?.();
+  /** The variables of part `file` as asked for: what the fields show. */
+  function scadValues(file) {
+    const scad = scadOf(file), run = scadRuns.get(file);
+    return run && run.scad === scad ? { ...scad.values, ...run.values } : scad?.values || {};
+  }
+
+  /**
+   * A variable of an OpenSCAD part changed: the part made again in the background (the latest
+   * values win: a run they overtake is stopped) and put in place of the old one, which stays
+   * until then, as Replace model does (placement, setups and operations kept, picks found
+   * again). A $preview look comes first when the file has one, drawn only.
+   */
+  async function setScad(file, name, value) {
+    const scad = scadOf(file);
+    if (!scad) return;
+    const values = { ...scadValues(file), [name]: value };
+    const old = scadRuns.get(file);
+    old?.ctl?.abort(new Error("superseded"));
+    const { scadToStl, hasPreview, changedValues, saidOf } = await import("./scad.js");
+    // (put back to what the part is: nothing to make)
+    if (JSON.stringify(changedValues(scad.params, values)) === JSON.stringify(changedValues(scad.params, scad.values))) {
+      scadRuns.delete(file);
+      if (state.partLook?.file === file) {
+        state.partLook = null;
+        window.__marcam.drawModel?.();
+      }
+      return scadShown();
+    }
+    const run = { scad, values, ctl: new AbortController(), t0: performance.now(), error: "", said: [] };
+    scadRuns.set(file, run);
+    scadShown();
+    const mine = () => scadRuns.get(file) === run && scadOf(file) === scad;
+    try {
+      const opts = { signal: run.ctl.signal };
+      if (hasPreview(scad.text)) {
+        // (a look that fails is no loss: the part itself follows)
+        const look = await scadToStl(scad.text, scad.params, values, { ...opts, preview: true }).catch(() => null);
+        if (!mine()) return;
+        if (look) {
+          state.partLook = { file, bytes: look.stl };
+          window.__marcam.drawModel?.();
+        }
+      }
+      const r = await scadToStl(scad.text, scad.params, values, opts);
+      if (!mine()) return;
+      let doc = readJob();
+      if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
+      const m = doc.models?.find((x) => x.kind === "mesh" && x.file === file);
+      if (!m) return;
+      const bytes = encodeStl(parseStl(r.stl).tris, `marcam: ${scad.file}`);
+      const { result } = await engine("replaceModel", doc, { model: m.id, file }, bytes);
+      if (!mine()) return;
+      // (edited meanwhile: its picks are found again on the project as it is now)
+      const now = readJob();
+      const project = JSON.stringify(now) === JSON.stringify(doc) ? result.project : (await engine("replaceModel", now, { model: m.id, file }, bytes)).result.project;
+      if (!mine()) return;
+      // (the values in the model's name: the project's text tells one part from the other, so
+      // Undo and the planning see the change)
+      const set = Object.entries(changedValues(scad.params, values)).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+      for (const x of project.models) if (x.file === file) x.name = set ? `${scad.file} (${set})` : scad.file;
+      const next = { ...scad, values: changedValues(scad.params, values), log: saidOf(r.log) };
+      scadRuns.delete(file);
+      state.partLook = null;
+      checkpoint();
+      if (state.extraMeshes.has(file)) {
+        state.extraMeshes = new Map(state.extraMeshes).set(file, { ...state.extraMeshes.get(file), bytes, scad: next });
+        state.meshesGen++;
+      } else setMesh(bytes, `${scad.file} (${partSummary({ tris: parseStl(bytes).tris, scad: next })})`, { name: file, bytes, scad: next });
+      const bad = result.operations.filter((o) => !o.ok);
+      nameEdit(`${scad.file}: ${name} = ${JSON.stringify(value)}.`);
+      await commitSetupChange(project, bad.length ? { warn: `not planned until picked again: ${bad.map((o) => `${o.op} (${o.error})`).join("; ")}` } : null, null);
+      scadShown();
+    } catch (e) {
+      if (!mine() || run.ctl.signal.aborted) return;
+      // (the part as it was stays; the fields keep what was asked for)
+      run.error = e.message || String(e);
+      run.ctl = null;
+      state.partLook = null;
+      window.__marcam.drawModel?.();
+      scadShown();
+    } finally {
+      // (undone or opened over meanwhile: nothing left of it)
+      if (scadRuns.get(file) === run && !run.error) {
+        scadRuns.delete(file);
+        if (state.partLook?.file === file) {
+          state.partLook = null;
+          window.__marcam.drawModel?.();
+        }
+        scadShown();
+      }
+    }
+  }
+
   /** (Mar) Setup `id` continuing from the setup before (`carry`: its cut result, the part with
    *  it) or independent (`own`: its own stock fitted round its own part where it now sits).
    *  One edit; planned again. */
@@ -1725,5 +1855,5 @@ export function setupProject(ctx) {
     await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": ${how === "carry" ? "continues from the setup before" : "independent"}.`, job: before });
   }
 
-  return { changed, clean, mayDiscard, newProject, openText, openBundle, openFile, save, importMesh, replaceModel, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
+  return { changed, clean, mayDiscard, newProject, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
 }

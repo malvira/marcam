@@ -31,6 +31,17 @@ Indexed roughing's start angle was looked for over the part by the browser's wor
 20,000 triangles) and over 5 mm of bar past its ends as well by the planner: other angles, so other
 toolpaths, on the command line. Both look over the part. A test compares every line of G-code.
 
+### OpenSCAD parts with live variables
+
+A part can be an OpenSCAD `.scad` file (Import part, Replace model, or dropped on the page). Its
+Customizer variables are fields in the Part pane, in the file's groups, with its limits and
+choices; a changed one makes the part again in the background, in place (placement, setups and
+operations kept, as Replace model does), and plans again. The latest value wins; a value OpenSCAD
+cannot make is said beside the fields and the part kept. A file using `$preview` shows that look
+first. A `.marcam` keeps the STL (so every other marcam reads it as any part) with the `.scad` and
+the values beside it. OpenSCAD runs in the browser (`scripts/get-openscad.sh`). Not yet: files that
+`include`/`use` others, and fonts for `text()`.
+
 ### A parting dragged into place; cuts into the part said by operation (2026-11-28)
 
 A parting selected has handles in the 3D view: a red one slides its line along the bar (held at the
