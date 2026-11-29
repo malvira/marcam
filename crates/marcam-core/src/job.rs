@@ -715,6 +715,9 @@ pub enum Operation {
     /// a parallel finish's passes run down them too far apart.
     #[serde(serialize_with = "waterline_fields")]
     Waterline(Raster3d),
+    /// Adaptive finishing (surface finish): rows, levels and corner passes by the surface's
+    /// slope and curvature, one scallop height all over.
+    AdaptiveFinish(AdaptiveFinish),
     Engrave(Engrave),
     Vcarve(Vcarve),
     Parting(Parting),
@@ -1269,6 +1272,66 @@ pub struct Raster3d {
     pub smoothing: Option<f64>,
 }
 
+/// 3-axis: the part's surface finished to one scallop height, region by region (see
+/// [`crate::strategy::adaptive_finish`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AdaptiveFinish {
+    pub tool: u32,
+    /// Rotary setups: the A angle (deg) the part is indexed to (indexed 3+1).
+    #[serde(default)]
+    pub index_a: f64,
+    pub x_range: [f64; 2],
+    pub y_range: [f64; 2],
+    /// 0: the best finish, 1: the fastest (the scallop:
+    /// [`crate::strategy::adaptive_finish::target_scallop`]).
+    #[serde(default = "default_finish")]
+    pub finish: f64,
+    /// Slopes (degrees from the horizontal): shallower than the first is cut in rows, steeper
+    /// than the second in levels, between them whichever is shorter.
+    #[serde(default = "default_slope_shallow")]
+    pub slope_shallow: f64,
+    #[serde(default = "default_slope_steep")]
+    pub slope_steep: f64,
+    /// How far the regions reach over each other, as a fraction of the tool's radius.
+    #[serde(default = "default_overlap")]
+    pub overlap: f64,
+    /// Finish depth (mm): the whole surface is first brought to this much stock with passes
+    /// further apart, so the finish cuts the same thin layer everywhere; 0: straight to the
+    /// surface.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub finish_depth: f64,
+    /// Lowest Z.
+    pub floor: f64,
+    /// Stock to leave, up (mm).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_z: f64,
+    /// Stock to leave across (mm): the tool kept this much further from the walls.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_xy: f64,
+    /// Face regions of the part mesh the tool may touch (see [`Raster3d::faces`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    #[serde(default = "default_ramp_angle")]
+    pub ramp_angle: f64,
+    /// Smoothing tolerance (mm); None: a small part of the scallop; 0: off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<f64>,
+}
+fn default_finish() -> f64 {
+    0.5
+}
+fn default_slope_shallow() -> f64 {
+    35.0
+}
+fn default_slope_steep() -> f64 {
+    55.0
+}
+fn default_overlap() -> f64 {
+    0.3
+}
+
 /// Follow paths and single-line text at `depth` below the surface, in `step_down` passes:
 /// on a vise at Z `top`, or wrapped round the rotary axis at radius `top` (path Y = arc
 /// length, centred on the top of the bar at A0).
@@ -1384,6 +1447,7 @@ impl Operation {
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
                 Some(o.index_a)
             }
+            Operation::AdaptiveFinish(o) => Some(o.index_a),
             Operation::Chamfer(o) => Some(o.index_a),
             Operation::ThreadMill(o) => Some(o.index_a),
             _ => None,
@@ -1396,6 +1460,7 @@ impl Operation {
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
                 Some(o.ramp_angle)
             }
+            Operation::AdaptiveFinish(o) => Some(o.ramp_angle),
             Operation::Engrave(o) => Some(o.ramp_angle),
             Operation::Vcarve(o) => Some(o.ramp_angle),
             Operation::RotaryTurning(o) => Some(o.ramp_angle),
@@ -1429,6 +1494,11 @@ impl Operation {
             Operation::Raster3d(o) => (o.smoothing, true),
             Operation::Rough3d(o) => (o.smoothing, false),
             Operation::Waterline(o) => (o.smoothing, true),
+            // (a small part of the scallop: it must not show on the surface)
+            Operation::AdaptiveFinish(o) => {
+                let scallop = crate::strategy::adaptive_finish::target_scallop(o.finish);
+                return o.smoothing.unwrap_or((0.15 * scallop).min(0.002)).max(0.0);
+            }
             Operation::Engrave(o) => (o.smoothing, true),
             Operation::Vcarve(o) => (o.smoothing, true),
             Operation::Contour(o) => (o.smoothing, true),
@@ -1454,6 +1524,7 @@ impl Operation {
             Operation::Bore(o) => o.tool,
             Operation::Contour(o) => o.tool,
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => o.tool,
+            Operation::AdaptiveFinish(o) => o.tool,
             Operation::Engrave(o) => o.tool,
             Operation::Vcarve(o) => o.tool,
             Operation::RotaryTurning(o) => o.tool,
