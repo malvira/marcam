@@ -46,7 +46,6 @@ fn program(to: f64, dy: f64) -> Toolpath {
         tool: Some((1, "flat".into())),
         notes: Vec::new(),
         reset_a: true,
-        park_a: false,
         safe_r: 30.0,
         moves: b.moves,
         origin_comment: None,

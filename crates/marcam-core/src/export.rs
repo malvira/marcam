@@ -179,7 +179,6 @@ pub fn splice(tps: &[Toolpath], picked: &dyn Fn(u32) -> bool, name: &str) -> Opt
         tool,
         notes,
         reset_a: first.reset_a,
-        park_a: true,
         safe_r: from.iter().map(|t| t.safe_r).fold(first.safe_r, f64::max),
         moves,
         origin_comment: first.origin_comment.clone(),

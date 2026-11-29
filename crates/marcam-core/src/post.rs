@@ -860,12 +860,26 @@ pub fn post_lines(
     for line in &opts.footer {
         out.push(fill(line, tool, 0, &safe));
     }
-    // (A wound up by more than a turn: at the safe height, the short way to a whole turn, which is
-    // its zero again; only as G92 A0, at a whole turn, so the part's angle is never changed)
-    if tp.park_a && s.a.abs() > 360.0 && machine.reset_rotary.is_some() {
-        out.push(format!("G0 Z{safe}"));
-        out.push(format!("G0 A{}", num((s.a / 360.0).round() * 360.0)));
-        out.push("G92 A0 (A at a whole turn: the next program does not wind it back)".into());
+    // (Mar) A wound past a turn: at the safe height, its count brought to the same angle within a
+    // turn, nothing moved, so the next file's first A is at most a turn away. From the angle as
+    // written (its decimals), so nothing is lost rounding.
+    // (LinuxCNC keeps a G92 from one program to the next and over a restart: left alone)
+    if machine.reset_rotary.is_some() && machine.feed_mode != FeedMode::InverseTime && s.x.is_some()
+    {
+        let at: f64 = num(s.a).parse().unwrap_or(s.a);
+        if !(0.0..360.0).contains(&at) {
+            let within = num(at.rem_euclid(360.0));
+            let within = if within.parse::<f64>().is_ok_and(|w| w >= 360.0) {
+                num(0.0)
+            } else {
+                within
+            };
+            let up = format!("G0 Z{safe}");
+            if out.last() != Some(&up) {
+                out.push(up);
+            }
+            out.push(format!("G92 A{within} (the same angle counted within a turn: the next program does not wind A back)"));
+        }
     }
     for line in &machine.postamble {
         out.push(fill(line, tool, 0, &safe));

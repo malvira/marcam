@@ -600,7 +600,6 @@ fn bar_toolpath(job: &Job, moves: &[Move]) -> Toolpath {
         tool: None,
         notes: Vec::new(),
         reset_a: false,
-        park_a: false,
         safe_r: job.safe_r(),
         moves: moves.to_vec(),
         origin_comment: None,
@@ -3146,7 +3145,6 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .chain(b.warnings.iter().map(|w| format!("(Warning: {w})")))
             .collect(),
         reset_a: prog.reset_a,
-        park_a: false,
         safe_r,
         moves: b.moves,
         post: job.post.clone(),

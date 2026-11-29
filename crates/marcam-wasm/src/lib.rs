@@ -3004,8 +3004,8 @@ mod tests {
         assert!(v.get("error").is_none(), "{v}");
         let progs = v["programs"].as_array().unwrap();
         assert_eq!(progs.len(), 2);
-        assert_eq!(progs[0]["lines"], 21787);
-        assert_eq!(progs[1]["lines"], 15146);
+        assert_eq!(progs[0]["lines"], 21788);
+        assert_eq!(progs[1]["lines"], 15147);
         for p in progs {
             assert_eq!(p["issues"].as_array().unwrap().len(), 0);
             let pts = p["toolpath"]["points"].as_array().unwrap();

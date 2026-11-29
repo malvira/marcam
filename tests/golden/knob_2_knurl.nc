@@ -15141,6 +15141,7 @@ G1 X0.500 Z6.700 A1716.173 F1710
 G1 X0.500 Z6.700 A1722.173 F1710
 G1 X0.500 Z6.700 A1728.173 F1710
 G0 Z15.500
+G92 A288.173 (the same angle counted within a turn: the next program does not wind A back)
 M5
 G0 Z15.500
 M30

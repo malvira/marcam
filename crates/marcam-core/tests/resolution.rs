@@ -15,7 +15,6 @@ fn tp(b: Builder) -> Toolpath {
         tool: None,
         notes: vec![],
         reset_a: false,
-        park_a: false,
         safe_r: 15.0,
         moves: b.moves,
         origin_comment: None,

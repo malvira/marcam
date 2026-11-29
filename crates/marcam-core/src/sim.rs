@@ -1481,7 +1481,6 @@ mod tests {
             tool: None,
             notes: vec![],
             reset_a: false,
-            park_a: false,
             safe_r: 12.0,
             moves: b.moves,
             origin_comment: None,
@@ -1537,7 +1536,6 @@ mod tests {
             tool: None,
             notes: vec![],
             reset_a: false,
-            park_a: false,
             safe_r: 12.0,
             moves: vec![
                 Move::ToolChange { tool: 1, rpm: 1 },
@@ -1583,7 +1581,6 @@ mod tests {
                 tool: None,
                 notes: vec![],
                 reset_a: false,
-                park_a: false,
                 safe_r: 12.0,
                 moves: vec![
                     Move::ToolChange { tool: 1, rpm: 1 },

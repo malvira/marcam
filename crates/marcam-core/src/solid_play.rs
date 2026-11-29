@@ -429,7 +429,6 @@ mod tests {
             tool: Some((1, "flat".into())),
             notes: Vec::new(),
             reset_a: true,
-            park_a: false,
             safe_r: 15.0,
             moves: b.moves,
             origin_comment: None,

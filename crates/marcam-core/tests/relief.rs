@@ -61,7 +61,6 @@ fn toolpath(b: Builder) -> Toolpath {
         tool: None,
         notes: vec![],
         reset_a: false,
-        park_a: false,
         safe_r: 3.0,
         moves: b.moves,
         origin_comment: None,

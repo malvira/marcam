@@ -84,7 +84,7 @@ fn clock(g: &str) -> (f64, f64, f64) {
     for line in g.lines() {
         let line = line.split('(').next().unwrap();
         if line.starts_with("G92") {
-            p[3] = 0.0;
+            p[3] = line.trim()[5..].trim().parse().unwrap();
             continue;
         }
         if line.starts_with("G0 ") || line.trim() == "G0" {
@@ -159,35 +159,42 @@ fn every_rotary_operation_takes_on_the_machine_what_is_estimated() {
         );
         let ex = splice(&tps, &|id| id == k as u32, &name).unwrap();
         let g = check(&name, &ex);
-        // it begins within half a turn of A's zero
-        let first = ex.moves.iter().find_map(|m| match m {
+        // it begins from 0 to a turn
+        let at = |m: &Move| match m {
             Move::Rapid { a: Some(a), .. } | Move::Cut { a, .. } => Some(*a),
             _ => None,
-        });
-        assert!(
-            first.is_none_or(|a| a.abs() <= 360.0),
-            "{name}: starts at A {first:?}"
-        );
-        // wound by more than a turn: it ends at a whole one, zeroed there, above the part
-        let wound = ex.moves.iter().rev().find_map(|m| match m {
-            Move::Rapid { a: Some(a), .. } | Move::Cut { a, .. } => Some(*a),
-            _ => None,
-        });
-        let parked = g.lines().position(|l| l.starts_with("G92 A0"));
+        };
+        let first = ex.moves.iter().find_map(at).unwrap_or(0.0);
+        assert!((0.0..360.0).contains(&first), "{name}: starts at A {first}");
+        // it ends counted within a turn: the last A as written, less whole turns, after the last
+        // move, the tool above the part; no A after it
+        let l: Vec<&str> = g.lines().collect();
+        let word = |s: &str| {
+            s.split('(')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .find_map(|w| w.strip_prefix('A')?.parse::<f64>().ok())
+        };
+        let k = l.iter().position(|x| x.starts_with("G92 A"));
+        let last = l[..k.unwrap_or(l.len())]
+            .iter()
+            .rev()
+            .find_map(|x| word(x))
+            .unwrap_or(0.0);
         assert_eq!(
-            parked.is_some(),
-            wound.is_some_and(|a| a.abs() > 360.0),
-            "{name}"
+            k.is_some(),
+            !(0.0..360.0).contains(&last),
+            "{name}: ends at A {last}"
         );
-        if let Some(i) = parked {
-            let l: Vec<&str> = g.lines().collect();
-            let a: f64 = l[i - 1].strip_prefix("G0 A").unwrap().parse().unwrap();
-            assert!(
-                (a / 360.0 - (a / 360.0).round()).abs() < 1e-9,
-                "{name}: {a}"
-            );
-            assert!((a - wound.unwrap()).abs() <= 180.0 + 1e-6, "{name}: {a}");
-            assert!(l[i - 2].starts_with("G0 Z"), "{name}: {}", l[i - 2]);
+        if let Some(k) = k {
+            let set = word(l[k]).unwrap();
+            assert!((0.0..360.0).contains(&set), "{name}: {}", l[k]);
+            // (exactly: the same decimals)
+            let d = (last - set) / 360.0;
+            assert!((d - d.round()).abs() < 1e-9, "{name}: A {last} to {}", l[k]);
+            assert!(l[k - 1].starts_with("G0 Z"), "{name}: {}", l[k - 1]);
+            assert!(l[k + 1..].iter().all(|x| word(x).is_none()), "{name}");
         }
     }
     assert!(matches!(
