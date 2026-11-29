@@ -115,12 +115,24 @@ pub fn face_regions(mesh: &Mesh, crease_deg: f64) -> (Vec<FaceRegion>, Vec<usize
         .into_values()
         .map(|members| (describe(tris, &normals, &members), members))
         .collect();
-    // deterministic order: by X then radius then id
+    // deterministic order: by X then radius then id, then (alike ones: an impeller's blades)
+    // by where they are round the axis
     regions.sort_by(|a, b| {
-        (a.0.x[0], a.0.r[0], &a.0.id)
-            .partial_cmp(&(b.0.x[0], b.0.r[0], &b.0.id))
+        let round = |r: &FaceRegion| r.a.map_or(0.0, |a| 0.5 * (a[0] + a[1])).rem_euclid(360.0);
+        (a.0.x[0], a.0.r[0], &a.0.id, round(&a.0))
+            .partial_cmp(&(b.0.x[0], b.0.r[0], &b.0.id, round(&b.0)))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+    // (Mar's impeller: every blade's side had the one id, which named only one of them) the alike
+    // ones after the first numbered
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for (r, _) in &mut regions {
+        let k = seen.entry(r.id.clone()).or_insert(0);
+        *k += 1;
+        if *k > 1 {
+            r.id = format!("{}-{k}", r.id);
+        }
+    }
     let mut of = vec![0; tris.len()];
     for (k, (_, members)) in regions.iter().enumerate() {
         for &i in members {
@@ -259,11 +271,14 @@ fn intersect(a: Option<[f64; 2]>, b: [f64; 2]) -> Option<[f64; 2]> {
     })
 }
 
+/// A model's face regions, those of `ids` with them (its painted ones); None: it has none.
+pub type RegionsOf<'a> = dyn Fn(&str, &[String]) -> Result<Option<Vec<FaceRegion>>, String> + 'a;
+
 /// Combine selections into one boundary. Face selections use the selected regions' X and
 /// angular extents, grown by `tool_radius` in X so the tool can reach their edges.
 pub fn boundary(
     sel: &[Selection],
-    regions_of: &dyn Fn(&str, &[String]) -> Result<Option<Vec<FaceRegion>>, String>,
+    regions_of: &RegionsOf,
     tool_radius: f64,
 ) -> Result<Boundary, String> {
     let mut b = Boundary::default();

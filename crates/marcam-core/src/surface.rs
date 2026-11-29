@@ -273,8 +273,8 @@ impl Surface {
                 0.5 * dot(c, c).sqrt()
             })
             .collect();
-        let small = (0.5 * self.window).powi(2);
-        for _ in 0..4 {
+        let small = self.window * self.window;
+        for _ in 0..12 {
             let mut total = vec![0.0; *count];
             for (i, &p) in of.iter().enumerate() {
                 total[p as usize] += area[i];
@@ -287,10 +287,17 @@ impl Surface {
                 }
                 for e in 0..3 {
                     let j = self.next[3 * i + e];
-                    if j >= 0 && of[j as usize] != of[i] && (self.turn[3 * i + e] as f64) < SHARP {
+                    if j >= 0 && of[j as usize] != of[i] {
                         let t = &mesh.triangles[i];
                         let d = sub(t[e], t[(e + 1) % 3]);
-                        *shared.entry((of[i], of[j as usize])).or_insert(0.0) += dot(d, d).sqrt();
+                        // (over a smooth edge rather than a sharp one)
+                        let much = if (self.turn[3 * i + e] as f64) < SHARP {
+                            10.0
+                        } else {
+                            1.0
+                        };
+                        *shared.entry((of[i], of[j as usize])).or_insert(0.0) +=
+                            much * dot(d, d).sqrt();
                     }
                 }
             }

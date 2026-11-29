@@ -45,7 +45,7 @@ export const isPainted = (id) => typeof id === "string" && id.startsWith("tri:")
 export function setupSurfacePick(ctx) {
   const { t, state, engine, $, setup, opById, modelOf, regionsDone, after } = ctx;
   /** The tool in hand and its settings (kept from one operation to the next). */
-  const s = (t.surf = { tool: "features", erase: false, edge: 15, spread: 45, brush: null });
+  const s = (t.surf = { tool: "features", erase: false, edge: 15, spread: 90, brush: null });
   let mesh = null; // {key, next, turn, size}
   let patches = null; // {key, of, count}
   let loading = null;

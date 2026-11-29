@@ -950,6 +950,25 @@ impl Project {
                 radius,
             )
             .map_err(|e| format!("operation {:?}: {e}", o.id))?;
+            // (the mask below keeps to a mesh's faces, all the way round: their angles are the
+            // part's, not A, and a face past 360 degrees was cut short)
+            let mut b = b;
+            if o.geometry.iter().any(|s| {
+                matches!(s, crate::geometry::Selection::Faces { model, .. } if self
+                    .models
+                    .iter()
+                    .any(|m| &m.id == model && matches!(m.kind, ModelKind::Mesh(_))))
+            }) {
+                let rest: Vec<_> = o
+                    .geometry
+                    .iter()
+                    .filter(|s| !matches!(s, crate::geometry::Selection::Faces { .. }))
+                    .cloned()
+                    .collect();
+                b.a = crate::geometry::boundary(&rest, &|_, _| Ok(None), radius)
+                    .map_err(|e| format!("operation {:?}: {e}", o.id))?
+                    .a;
+            }
             // faces of the part's mesh model become a contact mask (profiles' faces are axial
             // bands, which the X range bounds exactly)
             let mut face_ids: Vec<String> = Vec::new();

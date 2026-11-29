@@ -73,31 +73,36 @@ fn only_what_is_painted_is_finished() {
     for &k in &of {
         size[k as usize] += 1;
     }
-    let big = (0..n).max_by_key(|&k| size[k]).unwrap() as u32;
-    let on: Vec<bool> = of.iter().map(|&k| k == big).collect();
-    let some = cuts(&[painted_id(&on)]).unwrap();
-    assert!(
-        !some.is_empty() && some.len() < whole.len(),
-        "{} of {}",
-        some.len(),
-        whole.len()
-    );
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&k| std::cmp::Reverse(size[k]));
+    let of_patch = |k: usize| -> Vec<bool> { of.iter().map(|&q| q as usize == k).collect() };
+    // (a face square to the bar's end, or under another, no tool over the axis reaches: none)
+    let each: Vec<(usize, usize)> = order
+        .iter()
+        .take(12)
+        .map(|&k| (k, cuts(&[painted_id(&of_patch(k))]).unwrap().len()))
+        .filter(|q| q.1 > 0)
+        .collect();
+    eprintln!("{n} patches, whole {}, {each:?}", whole.len());
+    assert!(each.len() >= 4, "{each:?}");
+    assert!(each.iter().all(|q| q.1 < whole.len()));
+    let (big, some) = each[0];
     // all of it painted: as the whole part is
     let all = cuts(&[painted_id(&vec![true; m.triangles.len()])]).unwrap();
-    assert!(all.len() as f64 > 0.9 * whole.len() as f64, "{} {}", all.len(), whole.len());
+    assert!(
+        all.len() as f64 > 0.9 * whole.len() as f64,
+        "{} {}",
+        all.len(),
+        whole.len()
+    );
     // two patches: both
-    let second = (0..n)
-        .filter(|&k| k as u32 != big)
-        .max_by_key(|&k| size[k])
-        .unwrap() as u32;
-    let two: Vec<bool> = of.iter().map(|&k| k == big || k == second).collect();
+    let second = each[1].0;
+    let two: Vec<bool> = of
+        .iter()
+        .map(|&q| q as usize == big || q as usize == second)
+        .collect();
     let both = cuts(&[painted_id(&two)]).unwrap();
-    assert!(both.len() > some.len(), "{} {}", both.len(), some.len());
-    // with a whole face as well
-    let (faces, _) = marcam::geometry::face_regions(&m, 30.0);
-    let hi = m.bounds().unwrap().1;
-    let _ = hi;
-    assert!(!faces.is_empty());
+    assert!(both.len() > some, "{} {some}", both.len());
 }
 
 #[test]
