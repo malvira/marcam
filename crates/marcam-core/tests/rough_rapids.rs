@@ -1,0 +1,134 @@
+//! 3D roughing's rapids never go through stock: the dome grid (a vise block with 4 x 3 half
+//! domes of radius 5 in a pocket) roughed every way, and each rapid checked against the stock
+//! as the moves before it left it.
+
+use marcam::{load_mesh, plan_with_mesh, Job, Move};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+const FLOOR: f64 = -6.0;
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/dome_grid")
+}
+
+/// The dome grid's job with its roughing's fields set by `set`.
+fn job(set: Value) -> Job {
+    let mut op = json!({"id": "op1", "type": "rough3d", "tool": 1, "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0],
+        "stepover": 1.2, "sample": 0.3, "step_down": 1.0, "floor": FLOOR, "leave_z": 0.2, "leave_xy": 0.2,
+        "pattern": "zigzag", "direction": "climb", "feed": 600.0, "plunge_feed": 60.0});
+    for (k, v) in set.as_object().unwrap() {
+        op[k] = v.clone();
+    }
+    let project = json!({
+        "schema_version": "0.2", "name": "dome_grid",
+        "models": [{"id": "part", "name": "part", "kind": "mesh", "file": "ballnose_dome_grid.stl"}],
+        "tools": [
+            {"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": 3.175, "flute_length": 15},
+            {"number": 2, "description": "3.175 ball", "kind": "ball", "diameter": 3.175, "flute_length": 15},
+        ],
+        "setups": [{
+            "id": "vise", "machine": "makera-carvera-4axis",
+            "stock": {"shape": "box", "min": [-39.0, -32.0, -11.0], "max": [39.0, 32.0, 0.0]},
+            "clearance": 5.0, "holding": {"kind": "vise", "tailstock": false},
+            "part": ["part"], "spindle_rpm": 12000, "operations": [op],
+            "outputs": [{"name": "dome", "title": "dome", "operations": ["op1"]}]
+        }]
+    });
+    let libs = marcam::profiles::builtin_libraries();
+    let d = dir();
+    let mut jobs =
+        marcam::project::jobs_from_any_with(&project.to_string(), &libs, &|s| s.load(&d).ok())
+            .unwrap();
+    jobs.remove(0).1
+}
+
+/// The rapids through stock, each (move, where it ends), in a simulation of `cell` mm
+/// cells, the moves taken `step` mm at a time (0.1: coarse enough to leave, beside a steep move,
+/// stock the tool takes).
+fn rapid_hits(job: &Job, cell: f64, step: f64) -> (Vec<String>, usize) {
+    let mesh = load_mesh(job, &dir()).unwrap();
+    let tps = plan_with_mesh(job, mesh.as_ref()).unwrap();
+    let cutters = |t: u32| {
+        job.tool(t)
+            .and_then(|d| marcam::cutter_for(t, d.shape).ok())
+    };
+    let mut hm = marcam::sim3::Heightmap3::new(&job.stock_box.unwrap(), cell);
+    let mut out = Vec::new();
+    let mut moves = 0;
+    for tp in &tps {
+        moves += tp.moves.len();
+        for i in hm.cut(tp, &cutters, step) {
+            let Move::Rapid3 { x, y, z } = tp.moves[i] else {
+                unreachable!()
+            };
+            out.push(format!(
+                "move {i}: {x:?} {y:?} {z:?} after {:?}",
+                &tp.moves[i.saturating_sub(1)]
+            ));
+        }
+    }
+    (out, moves)
+}
+
+#[test]
+fn roughing_the_dome_grid_makes_no_rapid_through_stock() {
+    let mut bad = Vec::new();
+    for set in [
+        json!({}),
+        json!({"pattern": "one_way"}),
+        json!({"pattern": "one_way", "direction": "conventional"}),
+        json!({"angle": 30.0}),
+        json!({"angle": 90.0}),
+        json!({"leave_xy": 0.0, "leave_z": 0.0}),
+        json!({"sample": 1.0}),
+        json!({"step_down": 0.6}),
+        json!({"step_down": 2.0}),
+        json!({"pattern": "adaptive"}),
+        json!({"tool": 2}),
+        json!({"lead_in": 0.5}),
+        json!({"rest": true}),
+    ] {
+        let (hits, moves) = rapid_hits(&job(set.clone()), 0.15, 0.1);
+        println!("{set}: {} rapids through stock, {moves} moves", hits.len());
+        if !hits.is_empty() {
+            bad.push(format!(
+                "{set}: {} {:?}",
+                hits.len(),
+                &hits[..hits.len().min(3)]
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "rapids through stock:\n{}", bad.join("\n"));
+}
+
+/// (Slow: many settings, a finer simulation. `cargo test --release -- --ignored`.)
+#[test]
+#[ignore]
+fn roughing_sweep() {
+    let mut bad = Vec::new();
+    for angle in [0.0, 17.0, 90.0] {
+        for sample in [0.3, 0.7, 1.5] {
+            for step_down in [0.5, 1.0] {
+                for (tool, pattern) in [(1, "zigzag"), (2, "zigzag"), (1, "one_way")] {
+                    let set = json!({"angle": angle, "sample": sample, "step_down": step_down,
+                        "tool": tool, "pattern": pattern, "stepover": 0.9});
+                    let (hits, _) = rapid_hits(&job(set.clone()), 0.1, 0.02);
+                    if !hits.is_empty() {
+                        bad.push(format!("{set}: {} {:?}", hits.len(), hits[0]));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} of 54:
+{}",
+        bad.len(),
+        bad.join(
+            "
+"
+        )
+    );
+}
