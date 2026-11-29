@@ -1281,8 +1281,8 @@ void main() {
       this.fence = null;
       const ms = now - this.fenceAt;
       // (tiles drawn together run at once, so one slow ray holds one tile or eight as long: more
-      // of them while it costs no more, up to a sixth of a second, fewer past a quarter)
-      this.tickTiles = ms > 250 ? Math.max(1, this.tickTiles >> 1) : ms < 160 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
+      // of them while a batch is under a tenth of a second, fewer past a fifth)
+      this.tickTiles = ms > 200 ? Math.max(1, this.tickTiles >> 1) : ms < 100 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
       this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
     }
     this.tickTiles ||= 4;
