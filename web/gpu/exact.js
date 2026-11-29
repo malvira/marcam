@@ -1401,7 +1401,7 @@ void main() {
       this.job = null;
       this.castPose = null;
     } else if (jb.cursor >= cols * rows) {
-      this.prev = { rt: this.rt, cut: jb.cut };
+      this.prev = { rt: this.rt, cut: jb.cut, pose: this.castPose };
       this.job = null;
       if (jb.vals === this.vals) {
         this.prevExact = true;

@@ -26,8 +26,12 @@ only the pixels no sample reaches are cast (a pixel between two moved samples wi
 takes the nearer, until the view rests and is cast whole). Material left colours every pixel
 while moving too (never the operations' colours over it). With Material left on, a colour bar
 in the view's corner says what the colours mean; click its ends to type other extents (mm),
-↺ puts back 0 to 0.5 mm. Orbiting the largest views is slower than before while the rays
-there are made faster.
+↺ puts back 0 to 0.5 mm. While the view
+moves, the rays are cast a batch at a time, one batch on the GPU at a time: the page keeps its
+frames, the picture steps when a view is dear.
+
+The sharp view is of a round bar's stock (the 4th axis). A block in the vise, and a setup that takes
+the piece the one before it cut, are drawn from the grid as they were.
 
 ### Rotary flowline on either side of the blades (2026-11-29)
 
