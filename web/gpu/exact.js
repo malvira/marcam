@@ -978,7 +978,7 @@ export class ExactStock {
       exGrid: { value: this.grid },
       exGridLo: { value: new THREE.Vector3(...(data.grid_lo || [0, 0, 0])) },
       exGridH: { value: data.grid_h || 1 },
-      exGridOn: { value: this.grid ? 1 : 0 },
+      exGridOn: { value: 0 },
       exPieces: { value: this.textures[0] },
       exNodes: { value: this.textures[1] },
       exPrims: { value: this.textures[2] },
@@ -1028,7 +1028,7 @@ export class ExactStock {
     this.matHoles.depthFunc = THREE.EqualDepth;
     this.matHoles.depthWrite = false;
     // (where no ray is wanted: a sample landed there, or one within 2 pixels stands for it, the
-    // same rule as the fill's, or background the stock cannot have come to (a sixty-fourth of it
+    // same rule as the fill's, or background the stock cannot have come to (a sixteenth of it
     // looked at each frame all the same, for what was thinner than a pixel))
     this.matMark = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -1075,7 +1075,7 @@ void main() {
       }
     near = near || (hl && hr && hu && hd);
   }
-  if (!near && exBgOn == 1 && texelFetch(exBgMask, q / 4, 0).x < 0.5 && ((5 * q.x + 19 * q.y + exFrame) & 63) != 0) near = true;
+  if (!near && exBgOn == 1 && texelFetch(exBgMask, q / 4, 0).x < 0.5 && ((q.x + 7 * q.y + exFrame) & 15) != 0) near = true;
   if (!near) discard;
   pcOut = vec4(0.0);
   pcPos = vec4(0.0);
@@ -1437,6 +1437,7 @@ void main() {
     renderer.setClearColor(0x000000, 0);
     renderer.autoClear = false;
     u.exReuse.value = 0;
+    u.exGridOn.value = 0;
     const T = 128, [rx, ry, rw, rh] = jb.rect, cols = Math.ceil(rw / T), rows = Math.ceil(rh / T);
     this.rt.scissorTest = true;
     for (let n = 0; n < this.tickTiles && jb.cursor < cols * rows; n++, jb.cursor++) {
@@ -1698,6 +1699,10 @@ void main() {
     this.holePts.matrix.copy(this.mesh.matrix);
     this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
     const band = 16;
+    // (the empty cells for a moving picture's rays only: a ray that skips them ends by another
+    // way, its 32 bits in other places, 0.0007 mm off at most; the picture at rest is cast without
+    // them, as it always was)
+    this.uniforms.exGridOn.value = this.grid && !globalThis.__marcam?.exactNoGrid ? 1 : 0;
     const was = rt.scissorTest;
     rt.scissorTest = true;
     for (let y = y0; y < (one ? y0 + 1 : y1); y += band) {
@@ -1706,6 +1711,7 @@ void main() {
       renderer.render(this.holeScene, camera);
     }
     rt.scissorTest = was;
+    this.uniforms.exGridOn.value = 0;
   }
 
   /** The rectangle of the view ([x, y, w, h], pixels) the box lo..hi (the stock's frame) covers
