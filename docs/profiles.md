@@ -156,6 +156,7 @@ A tool's body above the cutting edge is checked against the stock (see `marcam r
 | --- | --- | --- |
 | `flute_length` | cutting length from the tip | 3 cutting diameters |
 | `shank_diameter` | shank above the flutes | the cutting diameter, 3.175 mm for a smaller cutter |
+| `shank_taper` | length of the cone above the flutes, from the cutting diameter to the shank | none: straight |
 | `stickout` | tip to holder | flute length + 5 mm (never less than the flute length) |
 | `holder_diameter` | holder / collet nut | 20 mm (inline tools only for now) |
 | `holder_length` | holder length above the stickout | 30 mm (inline tools only for now) |

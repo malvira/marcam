@@ -2696,6 +2696,7 @@ function toJobTool(t, number) {
   const base = { number, description: t.name };
   if (t.flute_length) base.flute_length = t.flute_length;
   if (t.shank_diameter) base.shank_diameter = t.shank_diameter;
+  if (t.shank_taper) base.shank_taper = t.shank_taper;
   if (t.stickout) base.stickout = t.stickout;
   if (s.kind === "flat" || s.kind === "bull") return { ...base, kind: "flat", diameter: s.diameter };
   if (s.kind === "ball") return { ...base, kind: "ball", diameter: s.diameter };
@@ -2793,6 +2794,7 @@ function openForm(i) {
   $("tfCorner").value = t.shape.corner_radius ?? "";
   $("tfFlute").value = t.flute_length ?? "";
   $("tfShank").value = t.shank_diameter ?? "";
+  $("tfTaperLen").value = t.shank_taper ?? "";
   $("tfStickout").value = t.stickout ?? "";
   $("tfFlutes").value = t.flutes ?? "";
   $("tfCalcNotes").textContent = "";
@@ -2829,7 +2831,7 @@ function saveForm(ev) {
   const number = num("tfNumber");
   if (flute) tool.flute_length = flute;
   else delete tool.flute_length;
-  for (const [k, id] of [["shank_diameter", "tfShank"], ["stickout", "tfStickout"]]) {
+  for (const [k, id] of [["shank_diameter", "tfShank"], ["shank_taper", "tfTaperLen"], ["stickout", "tfStickout"]]) {
     const v = num(id);
     if (v > 0) tool[k] = v;
     else delete tool[k];

@@ -669,3 +669,31 @@ fn a_cut_above_the_flutes_is_a_collision_and_a_deep_slot_in_steps_is_not() {
     let plunge = slot(&[2.0], true);
     assert_eq!(plunge.count, 0, "{:?}", plunge.collisions.first());
 }
+
+#[test]
+fn a_tapered_shank_is_a_cone_above_the_flutes() {
+    // (Mar's 2 x 6 ball: 3.5 mm of taper to its 3.175 shank) 6 mm up: 1 mm round; 9.5: 1.5875
+    let b = ToolBody::of(&Tool {
+        flute_length: Some(6.0),
+        shank_diameter: Some(3.175),
+        shank_taper: Some(3.5),
+        stickout: Some(20.0),
+        ..Tool::new(1, "t", ToolShape::Ball { diameter: 2.0 })
+    });
+    let parts = b.shank_parts();
+    assert!(parts[0].0 == 6.0 && parts[0].2 < 1.05, "{parts:?}");
+    let last = parts[parts.len() - 1];
+    assert!((last.0 - 9.5).abs() < 1e-9 && last.1 == 20.0 && last.2 == 3.175 / 2.0);
+    assert!(parts
+        .windows(2)
+        .all(|w| (w[0].1 - w[1].0).abs() < 1e-9 && w[0].2 <= w[1].2));
+    // beside a wall 1.3 mm off the axis: met where the cone is as wide, 1.8 mm up it
+    let sb = StockBox {
+        min: [1.3, -20.0, -10.0],
+        max: [40.0, 20.0, 0.0],
+    };
+    let hm = Heightmap3::new(&sb, 0.02);
+    assert!(contact_block(&hm, 0.0, [0.0, 0.0, -7.6], &b).is_none());
+    let (c, d) = contact_block(&hm, 0.0, [0.0, 0.0, -8.0], &b).unwrap();
+    assert!(c == Contact::Shank && (0.1..0.5).contains(&d), "{d}");
+}

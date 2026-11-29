@@ -88,10 +88,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** A project tool as it is: inline, or looked up in its library (built-in or the
    *  person's): { number, kind, diameter, name }. */
   function toolInfo(x) {
-    if (!x.library) return { number: x.number, kind: x.kind, diameter: x.diameter ?? x.tip_diameter, name: x.description, shape: x, shank_diameter: x.shank_diameter, stickout: x.stickout, flutes: x.flutes, flute_length: x.flute_length };
+    if (!x.library) return { number: x.number, kind: x.kind, diameter: x.diameter ?? x.tip_diameter, name: x.description, shape: x, shank_diameter: x.shank_diameter, shank_taper: x.shank_taper, stickout: x.stickout, flutes: x.flutes, flute_length: x.flute_length };
     const libs = [...(state.registry?.libraries || []), ...(window.__marcam.planArgs?.().libraries || [])];
     const t = libs.find((l) => l.id === x.library)?.tools.find((y) => y.id === x.tool);
-    return { number: x.number, kind: t?.shape?.kind, diameter: t?.shape?.diameter ?? t?.shape?.tip_diameter, name: t?.name || x.tool, shape: t?.shape, shank_diameter: t?.shank_diameter, stickout: t?.stickout, flutes: t?.flutes, flute_length: t?.flute_length };
+    return { number: x.number, kind: t?.shape?.kind, diameter: t?.shape?.diameter ?? t?.shape?.tip_diameter, name: t?.name || x.tool, shape: t?.shape, shank_diameter: t?.shank_diameter, shank_taper: t?.shank_taper, stickout: t?.stickout, flutes: t?.flutes, flute_length: t?.flute_length };
   }
   /** The operation form's feeds from the calculator: its tool, stepover and depth per pass,
    *  in the setup's material at the setup's spindle speed. The fields are set, not applied. */
@@ -550,6 +550,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       ["Angle", sh.angle != null ? `${sh.angle}°` : ""],
       ["Flute length", i.flute_length != null ? `${i.flute_length} mm` : ""],
       ["Shank diameter", i.shank_diameter != null ? `${i.shank_diameter} mm` : ""],
+      ["Shank taper", i.shank_taper != null ? `${i.shank_taper} mm` : ""],
       ["Flutes", i.flutes != null ? String(i.flutes) : ""],
       ["Stickout", i.stickout != null ? `${i.stickout} mm` : ""],
       ["From", e.library ? `library ${e.library}` : "this project"],

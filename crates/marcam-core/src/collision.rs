@@ -31,6 +31,8 @@ pub const DEFAULT_STICKOUT_MARGIN: f64 = 5.0;
 pub const DEFAULT_SHANK_DIAMETER: f64 = 3.175;
 /// Flute length when a tool does not give one: this many cutting diameters.
 pub const DEFAULT_FLUTE_DIAMETERS: f64 = 3.0;
+/// A tapered shank is checked in steps this long at most (mm).
+pub const TAPER_STEP: f64 = 0.25;
 /// Contacts shallower than this are not reported (mm): a cell's worth of rounding.
 pub const CONTACT_TOL: f64 = 0.01;
 /// Tool positions checked along a move are at most this far apart (mm), or the
@@ -50,6 +52,10 @@ pub struct ToolBody {
     pub cut_radius: f64,
     pub flute_length: f64,
     pub shank_radius: f64,
+    /// The shank's radius where it leaves the flutes, and how far above them it is as wide as
+    /// [`ToolBody::shank_radius`] (a cone between; 0: straight).
+    pub neck_radius: f64,
+    pub taper: f64,
     pub stickout: f64,
     pub holder_radius: f64,
     pub holder_length: f64,
@@ -81,6 +87,8 @@ impl ToolBody {
             cut_radius: d / 2.0,
             flute_length: flute,
             shank_radius: tool.shank_diameter.unwrap_or(d.max(DEFAULT_SHANK_DIAMETER)) / 2.0,
+            neck_radius: d / 2.0,
+            taper: tool.shank_taper.unwrap_or(0.0).max(0.0),
             stickout,
             holder_radius: tool.holder_diameter.unwrap_or(DEFAULT_HOLDER_DIAMETER) / 2.0,
             holder_length: tool.holder_length.unwrap_or(DEFAULT_HOLDER_LENGTH),
@@ -88,21 +96,44 @@ impl ToolBody {
     }
 
     /// The parts that must not touch: (which, from, to above the tip, radius).
-    fn zones(&self) -> [(Contact, f64, f64, f64); 2] {
-        [
-            (
-                Contact::Shank,
-                self.flute_length,
-                self.stickout,
-                self.shank_radius,
-            ),
-            (
-                Contact::Holder,
-                self.stickout,
-                self.stickout + self.holder_length,
-                self.holder_radius,
-            ),
-        ]
+    fn zones(&self) -> Vec<(Contact, f64, f64, f64)> {
+        let mut out: Vec<_> = self
+            .shank_parts()
+            .into_iter()
+            .map(|(lo, hi, r)| (Contact::Shank, lo, hi, r))
+            .collect();
+        out.push((
+            Contact::Holder,
+            self.stickout,
+            self.stickout + self.holder_length,
+            self.holder_radius,
+        ));
+        out
+    }
+
+    /// The shank as cylinders (from, to above the tip, radius): its cone in steps of at most
+    /// [`TAPER_STEP`], each as wide as the cone at its top, then the straight rest.
+    pub fn shank_parts(&self) -> Vec<(f64, f64, f64)> {
+        let (f, top) = (self.flute_length, self.stickout);
+        let cone = if self.neck_radius < self.shank_radius {
+            self.taper
+        } else {
+            0.0
+        };
+        let n = (cone / TAPER_STEP).ceil() as usize;
+        let mut out = Vec::new();
+        for k in 0..n {
+            let (a, b) = (k as f64 / n as f64, (k + 1) as f64 / n as f64);
+            let r = self.neck_radius + (self.shank_radius - self.neck_radius) * b;
+            let (lo, hi) = (f + cone * a, (f + cone * b).min(top));
+            if hi > lo {
+                out.push((lo, hi, r));
+            }
+        }
+        if top > f + cone || out.is_empty() {
+            out.push((f + cone, top.max(f + cone), self.shank_radius));
+        }
+        out
     }
 
     /// Height above the tip below which nothing but the flutes is.
@@ -311,7 +342,13 @@ pub fn contact_radial(
         // the highest material point inside the zone's cylinder, over the columns it spans
         let mut take = |zmax: f64| {
             if zmax > z_lo {
-                deepest = deepest.max(zmax.min(z_hi) - z_lo);
+                // (a step of a tapered shank: how far up it would have to be, not its length)
+                let cap = if which == Contact::Shank {
+                    tip[2] + body.stickout
+                } else {
+                    z_hi
+                };
+                deepest = deepest.max(zmax.min(cap) - z_lo);
             }
         };
         // columns inside the map
@@ -442,7 +479,12 @@ pub fn contact_block(
                 }
                 let z = hm.z[j * hm.nx + i];
                 if z > z_lo {
-                    deepest = deepest.max(z.min(z_hi) - z_lo);
+                    let cap = if which == Contact::Shank {
+                        tip[2] + body.stickout
+                    } else {
+                        z_hi
+                    };
+                    deepest = deepest.max(z.min(cap) - z_lo);
                 }
             }
         }

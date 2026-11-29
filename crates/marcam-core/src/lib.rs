@@ -3928,6 +3928,7 @@ pub fn collision_check(
     let fat = |t: u32| {
         bodies(t).map(|mut b| {
             b.shank_radius += collision::NEAR_MISS;
+            b.neck_radius += collision::NEAR_MISS;
             b.holder_radius += collision::NEAR_MISS;
             // (and the holder that much lower: the stock under it as near)
             b.stickout = (b.stickout - collision::NEAR_MISS).max(b.flute_length);
@@ -4096,17 +4097,26 @@ fn confirm_in_3d(
             height: b.holder_length + m,
             cone: 0.0,
         };
-        let shank_len = b.stickout - b.flute_length;
-        let shank = dexel::ToolSolid {
-            radius: b.shank_radius + m,
-            ball: false,
-            height: shank_len + m,
-            cone: 0.0,
-        };
+        let shank: Vec<(f64, dexel::ToolSolid)> = b
+            .shank_parts()
+            .into_iter()
+            .filter(|&(lo, hi, _)| hi > lo)
+            .map(|(lo, hi, r)| {
+                let solid = dexel::ToolSolid {
+                    radius: r + m,
+                    ball: false,
+                    height: hi - lo + m,
+                    cone: 0.0,
+                };
+                (lo, solid)
+            })
+            .collect();
         let touches = dexel::seg_poses(s, 0.25).into_iter().any(|(tip, d)| {
             let at = |l: f64| [0, 1, 2].map(|i| tip[i] + d[i] * l);
             dx.inside(&holder, at(b.stickout - m), d) > 0.0
-                || (shank_len > 0.0 && dx.inside(&shank, at(b.flute_length - m), d) > 0.0)
+                || shank
+                    .iter()
+                    .any(|(lo, solid)| dx.inside(solid, at(lo - m), d) > 0.0)
         });
         if !touches {
             clear.insert(key(s));

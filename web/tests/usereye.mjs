@@ -3205,7 +3205,7 @@ try {
     await click("dialog[open] #tpNew summary");
     await sleep(300);
     await read("(() => { const s = document.getElementById('tpNewKind'); s.value = 'ball'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
-    for (const [id, v] of [["tpNewDia", "2"], ["tpNewFlute", "1.5"], ["tpNewShank", "3.175"], ["tpNewStickout", "20"]]) {
+    for (const [id, v] of [["tpNewDia", "2"], ["tpNewFlute", "1.5"], ["tpNewShank", "3.175"], ["tpNewTaper", "0.5"], ["tpNewStickout", "20"]]) {
       await click(`#${id}`);
       await key("a", 2);
       for (const ch of v) await type(ch);
@@ -3219,10 +3219,10 @@ try {
     const short = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('holderCheck'); if (e?.tagName === 'DETAILS') e.open = true; const n = e?.querySelector('.holder-need'); n?.scrollIntoView({ block: 'center' }); const d = JSON.parse(document.getElementById('job').value); return { head: e?.querySelector('summary')?.textContent || e?.textContent || '', cls: e?.className || '', need: n?.textContent || '', shown: !!n && vis(n), tool: d.tools[d.tools.length - 1], error: document.getElementById('error')?.textContent || '' }; })()`);
     await shot("tool_reach");
     check("a new ball typed with its flutes, shank and stickout: planned all the same, what its flutes are short for in red by operation, with the flute length that clears it",
-      short.tool.flute_length === 1.5 && short.tool.shank_diameter === 3.175 && short.tool.stickout === 20 &&
+      short.tool.flute_length === 1.5 && short.tool.shank_diameter === 3.175 && short.tool.shank_taper === 0.5 && short.tool.stickout === 20 &&
         /bad/.test(short.cls) && /collision: [0-9]+/.test(short.head) && short.shown && /rotary_parallel: [0-9]+ move.*needs [0-9.]+ mm of flutes [(]it has 1[.]5 mm[)] to clear/.test(short.need) && !/exceeds/.test(short.error),
       JSON.stringify(short));
-    const form = await read("['tfShank', 'tfStickout'].every((id) => /Shank|Stickout/.test(document.getElementById(id)?.closest('label')?.textContent || ''))");
+    const form = await read("['tfShank', 'tfTaperLen', 'tfStickout'].every((id) => /Shank|Stickout/.test(document.getElementById(id)?.closest('label')?.textContent || ''))");
     check("the tool library's form: a shank diameter and a stickout", form, JSON.stringify({ form }));
     await clean("a tool's reach on the stock as cut");
   }
