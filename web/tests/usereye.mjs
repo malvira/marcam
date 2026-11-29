@@ -2442,7 +2442,7 @@ try {
   // part turns (finer with its slider), a click picks one and Erase takes it away; Grow from a
   // click until an edge; the Brush painted over the part by a drag, the view not turning; each
   // planned again, only what is picked finished; undone, redone and cleared
-  {
+  if (want("picking finer than faces")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
     await sleep(1000);

@@ -48,6 +48,7 @@ if [ "$1" = "--fast" ]; then
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
   step "meshes" node web/tests/meshes.test.mjs
   step "projects" node web/tests/project.test.mjs
+  step "surface picking" node web/tests/surfacepick.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
   step "web app: the core path as a person drives it" node web/tests/usereye.mjs --fast
@@ -88,6 +89,7 @@ step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
 step "meshes" node web/tests/meshes.test.mjs
 step "projects" node web/tests/project.test.mjs
+step "surface picking" node web/tests/surfacepick.test.mjs
 step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs
 step "web app (e2e)" node web/tests/e2e.mjs
 step "command line build (release)" cargo build --release -p marcam-cli

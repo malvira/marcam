@@ -1749,10 +1749,6 @@ pub mod api {
         b64(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
     }
 
-    fn u32s(v: &[u32]) -> String {
-        b64(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
-    }
-
     fn u16s(v: &[u16]) -> String {
         b64(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
     }

@@ -119,7 +119,7 @@ export function setupSurfacePick(ctx) {
     return out;
   }
 
-  function grown(k) {
+  function grownFrom(k) {
     const seen = new Uint8Array(count());
     const out = [k];
     seen[k] = 1;
@@ -129,6 +129,27 @@ export function setupSurfacePick(ctx) {
         if (j >= 0 && !seen[j] && mesh.turn[e] <= s.edge) {
           seen[j] = 1;
           out.push(j);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** (a sliver the click happened on, a few triangles the surface round it does not reach: grown
+   *  from beside it) */
+  function grown(k) {
+    const out = grownFrom(k);
+    if (out.length >= 8 || count() < 64) return out;
+    const near = [k];
+    const been = new Set(near);
+    for (let i = 0; i < near.length && near.length < 24; i++) {
+      for (let e = 3 * near[i]; e < 3 * near[i] + 3; e++) {
+        const j = mesh.next[e];
+        if (j >= 0 && !been.has(j)) {
+          been.add(j);
+          near.push(j);
+          const g = grownFrom(j);
+          if (g.length >= 64) return g.includes(k) ? g : [...g, k];
         }
       }
     }
