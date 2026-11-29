@@ -1755,16 +1755,17 @@ export function setupProject(ctx) {
     const mine = () => scadRuns.get(file) === run && scadOf(file) === scad;
     try {
       const opts = { signal: run.ctl.signal };
-      if (hasPreview(scad.text)) {
-        // (a look that fails is no loss: the part itself follows)
-        const look = await scadToStl(scad.text, scad.params, values, { ...opts, preview: true }).catch(() => null);
-        if (!mine()) return;
-        if (look) {
+      // (beside the part itself, not before it: a look as slow as the part costs no wait; one
+      // that fails is no loss)
+      let made = false;
+      if (hasPreview(scad.text))
+        scadToStl(scad.text, scad.params, values, { ...opts, preview: true }).then((look) => {
+          if (made || !mine()) return;
           state.partLook = { file, bytes: look.stl };
           window.__marcam.drawModel?.();
-        }
-      }
+        }, () => {});
       const r = await scadToStl(scad.text, scad.params, values, opts);
+      made = true;
       if (!mine()) return;
       let doc = readJob();
       if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
@@ -1797,12 +1798,14 @@ export function setupProject(ctx) {
       if (!mine() || run.ctl.signal.aborted) return;
       // (the part as it was stays; the fields keep what was asked for)
       run.error = e.message || String(e);
-      run.ctl = null;
+      run.ctl.abort(e);
       state.partLook = null;
       window.__marcam.drawModel?.();
       scadShown();
     } finally {
       // (undone or opened over meanwhile: nothing left of it)
+      // (a look still being made is stopped)
+      run.ctl?.abort(new Error("done"));
       if (scadRuns.get(file) === run && !run.error) {
         scadRuns.delete(file);
         if (state.partLook?.file === file) {
