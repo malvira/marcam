@@ -382,10 +382,16 @@ project directly and can pass while the feature is hidden from a person.
 
 The merge checklist:
 
-1. `scripts/check.sh --fast` green.
-2. The feature's usereye check added and passing.
+1. `scripts/check.sh --fast` green (10 minutes at most, serious breakage only).
+2. The feature's usereye check added and passing: `node web/tests/usereye.mjs --only "<words of
+   its heading>"` (the core path and that section).
 3. Merged and deployed.
 4. usereye green against the deployed app.
+
+The full suite (`scripts/check.sh`) runs in the background, in CI on every push to main and every
+three hours; it runs every check whatever fails. `node scripts/full-suite.mjs` lists what its
+last run found; those go to the fix queue and are fixed in a later batch, they don't block a
+merge.
 
 Planning and simulating are bounded: an operation set too fine to plan (more than 2 million
 moves, or 300 million units of surface checking) fails in seconds with the reason, and a

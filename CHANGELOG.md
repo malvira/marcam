@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The fast suite, serious breakage only (2026-11-29)
+
+`scripts/check.sh --fast` had grown to 45 minutes. It now builds, runs the engine's unit tests,
+every golden G-code, export, gouges, collisions and simulation, the command line, the WebAssembly
+engine, the app's core (loads, plans, simulates, plays, saves G-code) and the core path as a person
+drives it; 10 minutes at most. Everything else is the full suite's: it runs in the background,
+every check whatever fails, and `scripts/full-suite.mjs` lists its failures. `usereye.mjs --fast`
+and `--only "<heading words>"` run the core path, and one feature's section with it.
+
 ### The simulated stock always sharp, moving or playing; a colour bar for material left (2026-11-28)
 
 The exact stock is drawn pixel for pixel every frame while the view orbits or zooms and while

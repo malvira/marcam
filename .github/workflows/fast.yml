@@ -1,6 +1,6 @@
 # The fast suite (scripts/check.sh --fast) on every push and pull request: what merges are
-# gated on, in about a quarter of an hour on a runner. The full check (ci.yml) runs beside it
-# and keeps up as it can (a newer push cancels an older run).
+# gated on, serious breakage only. The full check (ci.yml) runs beside it
+# and keeps up as it can; it runs every check whatever fails (scripts/full-suite.mjs lists them).
 name: Fast
 
 on:
@@ -19,7 +19,7 @@ jobs:
   fast:
     name: fast suite
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
