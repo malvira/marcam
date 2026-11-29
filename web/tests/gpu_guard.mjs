@@ -1,0 +1,87 @@
+// The PC's GPU kept safe from the tests (Windows; three bluescreens, 0x119, each after a burst of
+// the NVIDIA driver's event 153, a draw that took too long and was reset):
+// - one test on the GPU at a time on the whole machine, whatever checkout it is in: the lock is
+//   a local port (taken in one step, given back by Windows when its process ends, however);
+// - a new event 153 while a test runs: its browser killed at once, the test ended (exit 86),
+//   and scripts/check.sh stops there.
+// A test in software GL (MARCAM_E2E_SOFTWARE_GL) touches no GPU: neither applies to it.
+import { execFile, spawnSync } from "node:child_process";
+import { connect, createServer } from "node:net";
+
+export const GPU_EXIT = 86;
+const PORT = 47153;
+const guarded = () => process.platform === "win32" && !process.env.MARCAM_E2E_SOFTWARE_GL && !process.env.MARCAM_GPU_LOCKED;
+
+/** The suites that check no frame times run in software GL: MARCAM_E2E_GPU=1 for the GPU. Their
+ *  time limits are then CI's, which has no GPU either. */
+export function softwareGl() {
+  if (process.env.MARCAM_E2E_GPU) return;
+  process.env.MARCAM_E2E_SOFTWARE_GL ||= "1";
+  process.env.MARCAM_PERF_SLACK ||= "16";
+}
+/** Chrome's flags for the GL asked for. */
+export const glFlags = () => (process.env.MARCAM_E2E_SOFTWARE_GL ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu"] : []);
+
+const QUERY = "/q:*[System[Provider[@Name='nvlddmkm'] and (EventID=153)]]";
+/** The newest event 153's record number (0: none; null: the log could not be read). */
+const newest = () => new Promise((resolve) => {
+  execFile("wevtutil", ["qe", "System", QUERY, "/c:1", "/rd:true", "/f:xml"], { timeout: 10000, windowsHide: true }, (err, out) => {
+    if (err) return resolve(null);
+    const m = /<EventRecordID>([0-9]+)</.exec(out);
+    resolve(m ? Number(m[1]) : 0);
+  });
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const watched = [];
+/** A process on the GPU: killed, with its children, on a new event. */
+export const onGpu = (child) => (watched.push(child), child);
+
+let begun = null;
+/** Before a browser (or another program) starts on the GPU: the lock, then the watch. */
+export const gpuGuard = () => (begun ||= begin());
+async function begin() {
+  if (!guarded()) return;
+  const who = `${process.pid}: ${process.argv.slice(1).join(" ")} (${process.cwd()})`;
+  for (let i = 0; ; i++) {
+    const taken = await new Promise((resolve, reject) => {
+      const s = createServer((c) => {
+        c.on("error", () => {});
+        c.end(who);
+      });
+      s.once("error", (e) => (e.code === "EADDRINUSE" ? resolve(null) : reject(e)));
+      s.listen({ port: PORT, host: "127.0.0.1", exclusive: true }, () => resolve(s));
+    });
+    if (taken) {
+      taken.unref();
+      break;
+    }
+    if (i % 15 === 0) {
+      const holder = await new Promise((resolve) => {
+        let t = "";
+        const c = connect(PORT, "127.0.0.1");
+        c.setTimeout(2000, () => c.destroy());
+        c.on("data", (d) => (t += d)).on("error", () => {}).on("close", () => resolve(t || "?"));
+      });
+      console.log(`      (waiting for the GPU: in use by ${holder})`);
+    }
+    await sleep(2000);
+  }
+  const from = await newest();
+  if (from === null) {
+    console.log("FAIL  the driver's events can't be read (wevtutil): no GPU test without them");
+    process.exit(GPU_EXIT);
+  }
+  let busy = false;
+  let unread = 0;
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    const now = await newest();
+    busy = false;
+    unread = now === null ? unread + 1 : 0;
+    if (unread < 5 && (now === null || now === from)) return;
+    for (const c of watched) if (c.pid) spawnSync("taskkill", ["/PID", String(c.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    console.log(unread >= 5 ? "FAIL  the driver's events can't be read any more: stopped" : `FAIL  the GPU driver reset (nvlddmkm event 153, record ${now}): stopped, the browser killed`);
+    process.exit(GPU_EXIT);
+  }, 1000).unref();
+}

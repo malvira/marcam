@@ -11,6 +11,9 @@
 //
 // Needs web/pkg (scripts/build-wasm.sh) and Chrome, Edge or Chromium.
 import { sleep, startApp, waitFor } from "./harness.mjs";
+import { softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 
 const arg = (name, dflt) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : dflt);
 const SEED = Number(arg("--seed", 1));
