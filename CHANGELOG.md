@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Finish test: domes and dishes (2026-11-29)
+
+The finish test's block is four half domes standing in a pocket and four dishes cut in beside them
+(Mar), both with the same settings: scallops of 0.005 and 0.02 mm, feeds of 100 and 150%. The domes' feet
+have fillets of the tested ball's radius, the dishes' rims are rounded by it; the feet are graded too,
+and the feed along corners is slower the worse they are. The dishes are graded in zones of their own (rim, uphill and downhill side, front and back, bottom), and
+their grades are what adaptive finishing goes by in hollows, the domes' everywhere else. Finish
+profiles saved from the test of 12 domes are read and used as they were. 100% is Makera's feed for
+the tool in the material, at Makera's speed (500 mm/min at 12000 rpm for the 3.175 metal ball in
+aluminium; it was 818, calculated); where Makera has none it is calculated, and said so.
+
 ### A tapered ball's own shape on the 4th axis (2026-11-29)
 
 The 3D stock took a tapered ball for a full ball of its shank's size (material left, the playback, the sharp

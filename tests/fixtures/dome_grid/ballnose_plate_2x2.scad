@@ -1,0 +1,102 @@
+// Ball nose surface finish test plate for marcam (the part of Tools > Finish test).
+// A block with two pockets side by side: on the left half domes standing on a pocket's floor,
+// on the right the same number of dishes (hemispherical bowls) cut down from a shallow pocket.
+// A step off the block's corner by dome (1,1), front left, says which way round it is.
+//
+// All units mm. Origin: XY centered on the part, Z=0 at the top face
+// (the usual CAM work zero), so the part occupies Z = -stock_h .. 0.
+
+/* [Domes and dishes] */
+dome_d       = 10;   // half dome and dish diameter
+count_x      = 2;    // of each, along X
+count_y      = 2;    // of each, along Y
+pitch        = 14;   // center to center
+depth_offset = 1;    // dome tops and dish rims below the top face
+
+fillet_r     = 1.5875; // fillets at the dome feet, rounding of the dish rims: the ball's radius (3.175 ball); 0 = sharp
+
+/* [Pockets and stock] */
+margin       = 5;    // gap from the outer domes to the pocket wall
+wall         = 8;    // walls round and between the pockets
+floor_t      = 5;    // material under the domes' pocket and the dishes
+pocket_r     = 3;    // pocket corner radius
+
+/* [Orientation mark] */
+mark         = 6;    // legs of the step off the corner (0 = none)
+mark_depth   = 1;    // how deep it is, from the top face
+
+/* [Resolution] */
+$fn = 160;
+
+// ---- derived sizes ----
+dome_r   = dome_d / 2;
+pocket_x = (count_x - 1) * pitch + dome_d + 2 * margin;
+pocket_y = (count_y - 1) * pitch + dome_d + 2 * margin;
+stock_x  = 2 * pocket_x + 3 * wall;
+stock_y  = pocket_y + 2 * wall;
+deep     = dome_r + depth_offset;
+stock_h  = deep + floor_t;
+side_x   = (pocket_x + wall) / 2;   // a pocket's middle from the block's
+
+// ---- fillet geometry (a circle in the XZ half plane, the flat at z = 0): tangent to the flat
+// and to the sphere, in the air by a dome's foot, in the material at a dish's rim ----
+f        = max(fillet_r, 0);
+foot_r   = sqrt(dome_r * dome_r + 2 * dome_r * f);   // where it meets the flat
+tangent  = atan2(f, foot_r);                         // elevation where it meets the sphere
+
+assert(2 * foot_r <= pitch, str("fillets overlap: pitch at least ", 2 * foot_r));
+assert(foot_r - dome_r <= margin, str("fillet in the pocket wall: margin at least ", foot_r - dome_r));
+
+function arc(c, r, a0, a1, n) = [for (i = [0 : n]) c + r * [cos(a0 + (a1 - a0) * i / n), sin(a0 + (a1 - a0) * i / n)]];
+
+echo(str("Stock ", stock_x, " x ", stock_y, " x ", stock_h));
+
+module pocket(depth) {
+    translate([0, 0, -depth])
+        linear_extrude(depth + 1)
+            offset(r = pocket_r)
+                square([pocket_x - 2 * pocket_r, pocket_y - 2 * pocket_r], center = true);
+}
+
+module places() {
+    for (i = [0 : count_x - 1], j = [0 : count_y - 1])
+        translate([(i - (count_x - 1) / 2) * pitch, (j - (count_y - 1) / 2) * pitch, 0])
+            children();
+}
+
+module dome() {
+    rotate_extrude()
+        polygon(concat(
+            [[0, -0.01], [foot_r, -0.01]],            // a hair below the floor: manifold union
+            f > 0 ? arc([foot_r, f], f, -90, tangent - 180, 32) : [],
+            [for (p = arc([0, 0], dome_r, tangent, 90, 48)) [max(p[0], 0), p[1]]]));
+}
+
+module dish() {
+    rotate_extrude()
+        polygon(concat(
+            [[0, 0.01], [0, -dome_r]],
+            [for (p = arc([0, 0], dome_r, -90, -tangent, 48)) [max(p[0], 0), p[1]]],
+            f > 0 ? arc([foot_r, -f], f, 180 - tangent, 90, 32) : [],
+            [[foot_r, 0.01]]));                       // a hair above the flat for a clean cut
+}
+
+module part() {
+    difference() {
+        union() {
+            difference() {
+                translate([-stock_x / 2, -stock_y / 2, -stock_h]) cube([stock_x, stock_y, stock_h]);
+                translate([-side_x, 0, 0]) pocket(deep);
+                translate([side_x, 0, 0]) pocket(depth_offset);
+                translate([side_x, 0, -depth_offset]) places() dish();
+            }
+            translate([-side_x, 0, -deep]) places() dome();
+        }
+        if (mark > 0)
+            translate([-stock_x / 2, -stock_y / 2, -mark_depth])
+                linear_extrude(mark_depth + 1)
+                    polygon([[-1, -1], [mark + 1, -1], [-1, mark + 1]]);
+    }
+}
+
+part();

@@ -173,6 +173,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .fg-scale { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; }
 .fg-grid { display: grid; gap: 6px; }
 .fg-dome { border: 1px solid var(--line); border-radius: 6px; padding: 5px; font-size: 12px; }
+.fg-dome.dish { border-style: dashed; }
+.fg-head { padding: 2px 4px; }
 .fg-dome label { display: flex; justify-content: space-between; align-items: center; gap: 4px; color: var(--muted); }
 .fg-dome select { width: 48px; }
 .fg-dome input { width: 70px; }

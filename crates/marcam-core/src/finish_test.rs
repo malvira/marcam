@@ -1,8 +1,9 @@
-//! The finish test: a vise block with a grid of half domes in a pocket (the part of
-//! `tests/fixtures/dome_grid/ballnose_dome_grid.scad`), and the project that cuts it with a tool
-//! in a material: the block faced, the pocket roughed, then every dome finished with its own
-//! scallop and feed. A step 1 mm deep off the block's corner by dome (1,1) says which way round
-//! the block is.
+//! The finish test: a vise block with half domes standing in a pocket on its left and the same
+//! settings again as dishes cut into it on its right (the part of
+//! `tests/fixtures/dome_grid/ballnose_plate_2x2.scad`), and the project that cuts it with a tool
+//! in a material: the block faced, the pockets and dishes roughed, then every dome and dish
+//! finished with its own scallop and feed. A step 1 mm deep off the block's corner by dome (1,1)
+//! says which way round the block is.
 
 use crate::finish_profile::FinishTest;
 use crate::job::{Operation, ToolShape};
@@ -12,35 +13,40 @@ use crate::project::{Project, ToolEntry};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// The block's and the domes' sizes (mm): X and Y from the block's middle, Z from its top.
+/// The block's, the domes' and the dishes' sizes (mm): X and Y from the block's middle, Z from
+/// its top. The domes are on the left, the dishes on the right.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DomeGrid {
+pub struct Plate {
     pub dome_r: f64,
+    /// Of each of the two grids.
     pub cols: usize,
     pub rows: usize,
     /// Between the domes' middles.
     pub pitch: f64,
-    /// From the outer domes' edges to the pocket's wall, and the wall's thickness.
+    /// From the outer domes' edges to their pocket's wall, and the walls' thickness.
     pub margin: f64,
     pub wall: f64,
-    /// How far the domes' tops are below the block's.
+    /// How far the domes' tops and the dishes' rims are below the block's top.
     pub recess: f64,
-    /// Under the pocket's floor.
+    /// Under the domes' pocket and the dishes.
     pub under: f64,
     pub corner_r: f64,
     /// The orientation mark: its legs along the block's edges, and its depth.
     pub mark: f64,
     pub mark_depth: f64,
+    /// The fillets at the domes' feet and the rounding of the dishes' rims: the radius of the
+    /// ball tested, so that it just traces a foot, touching it all along (0: sharp).
+    pub fillet: f64,
     /// Facets round a dome.
     pub segments: usize,
 }
 
-impl Default for DomeGrid {
+impl Default for Plate {
     fn default() -> Self {
-        DomeGrid {
+        Plate {
             dome_r: 5.0,
-            cols: 4,
-            rows: 3,
+            cols: 2,
+            rows: 2,
             pitch: 14.0,
             margin: 5.0,
             wall: 8.0,
@@ -49,6 +55,7 @@ impl Default for DomeGrid {
             corner_r: 3.0,
             mark: 6.0,
             mark_depth: 1.0,
+            fillet: 1.5875,
             segments: 160,
         }
     }
@@ -56,26 +63,88 @@ impl Default for DomeGrid {
 
 type P2 = [f64; 2];
 
-impl DomeGrid {
-    pub fn floor(&self) -> f64 {
+impl Plate {
+    /// The flat round the domes, or (`dish`) round the dishes' rims.
+    pub fn floor(&self, dish: bool) -> f64 {
+        if dish {
+            -self.recess
+        } else {
+            -(self.dome_r + self.recess)
+        }
+    }
+    /// The lowest cut.
+    pub fn lowest(&self) -> f64 {
         -(self.dome_r + self.recess)
     }
     pub fn bottom(&self) -> f64 {
-        self.floor() - self.under
+        self.lowest() - self.under
     }
-    /// Half the pocket's size.
+    /// Half a pocket's size.
     pub fn pocket(&self) -> P2 {
         [self.cols, self.rows]
             .map(|n| 0.5 * (n - 1) as f64 * self.pitch + self.dome_r + self.margin)
     }
     /// Half the block's size.
     pub fn block(&self) -> P2 {
-        self.pocket().map(|v| v + self.wall)
+        let [x, y] = self.pocket();
+        [2.0 * x + 1.5 * self.wall, y + self.wall]
     }
-    /// A dome's middle: column along X, row along Y, both from 0.
-    pub fn dome(&self, col: usize, row: usize) -> P2 {
+    /// How far from a dome's (a dish's) middle its fillet meets the flat.
+    pub fn foot(&self) -> f64 {
+        (self.dome_r * self.dome_r + 2.0 * self.dome_r * self.fillet).sqrt()
+    }
+    /// A dome's outline from its foot to its top, or a dish's from its rim to its bottom: how far
+    /// from its middle, how high over the flat round it.
+    fn outline(&self, dish: bool) -> Vec<P2> {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        let (r, f, x) = (self.dome_r, self.fillet, self.foot());
+        // (as fine as the domes are round)
+        let steps = |a: f64, r: f64| {
+            ((a / TAU * self.segments as f64 * (r / self.dome_r).sqrt()).ceil() as usize).max(2)
+        };
+        // the fillet meets the dome so high
+        let t = f.atan2(x);
+        let mut out = vec![[x, 0.0]];
+        if f > 0.0 {
+            // (round its own middle, f above the flat by a dome, below it by a dish)
+            let a = FRAC_PI_2 - t;
+            let n = steps(a, f).max(16);
+            for k in 1..=n {
+                let v = FRAC_PI_2 + a * k as f64 / n as f64;
+                let p = [x + f * v.cos(), f * v.sin()];
+                // a dish's rim: up from below; a dome's foot: the same, the other way up
+                out.push(if dish {
+                    [p[0], p[1] - f]
+                } else {
+                    [p[0], f - p[1]]
+                });
+            }
+            debug_assert!((FRAC_PI_2 + a - (PI - t)).abs() < 1e-9);
+        }
+        let n = steps(FRAC_PI_2 - t, r).max(8);
+        for k in 1..=n {
+            let v = t + (FRAC_PI_2 - t) * k as f64 / n as f64;
+            let z = r * v.sin();
+            out.push([
+                if k == n { 0.0 } else { r * v.cos() },
+                if dish { -z } else { z },
+            ]);
+        }
+        out
+    }
+    /// The middle of a grid's pocket along X.
+    pub fn middle(&self, dish: bool) -> f64 {
+        let x = self.pocket()[0] + 0.5 * self.wall;
+        if dish {
+            x
+        } else {
+            -x
+        }
+    }
+    /// A dome's or a dish's middle: column along X, row along Y, both from 0.
+    pub fn dome(&self, dish: bool, col: usize, row: usize) -> P2 {
         [
-            (col as f64 - 0.5 * (self.cols - 1) as f64) * self.pitch,
+            self.middle(dish) + (col as f64 - 0.5 * (self.cols - 1) as f64) * self.pitch,
             (row as f64 - 0.5 * (self.rows - 1) as f64) * self.pitch,
         ]
     }
@@ -85,31 +154,53 @@ impl DomeGrid {
         let mut t: Vec<Triangle> = Vec::new();
         let up = |p: P2, z: f64| [p[0], p[1], z];
         let [bx, by] = self.block();
-        let [px, py] = self.pocket();
-        let (zf, zb, zm) = (self.floor(), self.bottom(), -self.mark_depth);
-        // the block's outline, anticlockwise from its marked corner, and its top's
+        let (zb, zm) = (self.bottom(), -self.mark_depth);
+        // the block's outline, anticlockwise from its marked corner, its two halves meeting at
+        // X0
         let c = [[-bx, -by], [bx, -by], [bx, by], [-bx, by]];
+        let (f, k) = ([0.0, -by], [0.0, by]);
         let (ma, mb) = ([-bx + self.mark, -by], [-bx, -by + self.mark]);
-        let top: Vec<P2> = vec![ma, c[1], c[2], c[3], mb];
-        // the bottom, and the sides (the two by the mark: lower as far as it goes)
-        t.push([up(c[0], zb), up(c[2], zb), up(c[1], zb)]);
-        t.push([up(c[0], zb), up(c[3], zb), up(c[2], zb)]);
+        for (a, b) in [(c[0], k), (f, c[2])] {
+            let (p, q) = ([b[0], a[1]], [a[0], b[1]]);
+            t.push([up(a, zb), up(b, zb), up(p, zb)]);
+            t.push([up(a, zb), up(q, zb), up(b, zb)]);
+        }
         let mut wall = |a: P2, b: P2, lo: f64, hi: f64| {
             t.push([up(a, lo), up(b, lo), up(b, hi)]);
             t.push([up(a, lo), up(b, hi), up(a, hi)]);
         };
+        // (the two sides by the mark: lower as far as it goes)
         wall(c[0], ma, zb, zm);
-        wall(ma, c[1], zb, zm);
-        wall(ma, c[1], zm, 0.0);
+        wall(ma, f, zb, zm);
+        wall(ma, f, zm, 0.0);
+        wall(f, c[1], zb, 0.0);
         wall(c[1], c[2], zb, 0.0);
-        wall(c[2], c[3], zb, 0.0);
+        wall(c[2], k, zb, 0.0);
+        wall(k, c[3], zb, 0.0);
         wall(c[3], mb, zb, zm);
         wall(c[3], mb, zm, 0.0);
         wall(mb, c[0], zb, zm);
         // the mark's floor and its wall
         wall(mb, ma, zm, 0.0);
         t.push([up(c[0], zm), up(ma, zm), up(mb, zm)]);
-        // the pocket's outline
+        self.grid(&mut t, false, &[ma, f, k, c[3], mb]);
+        self.grid(&mut t, true, &[f, c[1], c[2], k]);
+        t.retain(|t| {
+            let d = |a: [f64; 3], b: [f64; 3]| (0..3).any(|k| (a[k] - b[k]).abs() > 1e-9);
+            d(t[0], t[1]) && d(t[1], t[2]) && d(t[2], t[0])
+        });
+        Mesh {
+            triangles: t,
+            faces: Vec::new(),
+        }
+    }
+
+    /// One half's top (its outline `top`), its pocket and its domes or dishes.
+    fn grid(&self, t: &mut Vec<Triangle>, dish: bool, top: &[P2]) {
+        let up = |p: P2, z: f64| [p[0], p[1], z];
+        let [px, py] = self.pocket();
+        let (cx, zf) = (self.middle(dish), self.floor(dish));
+        let about = [cx, 0.0];
         let r = self.corner_r.min(self.margin);
         let mut pocket: Vec<P2> = Vec::new();
         for (k, (sx, sy)) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
@@ -118,11 +209,14 @@ impl DomeGrid {
         {
             for i in 0..=12 {
                 let a = (90.0 * k as f64 + 7.5 * i as f64).to_radians();
-                pocket.push([sx * (px - r) + r * a.cos(), sy * (py - r) + r * a.sin()]);
+                pocket.push([
+                    cx + sx * (px - r) + r * a.cos(),
+                    sy * (py - r) + r * a.sin(),
+                ]);
             }
         }
-        ring(&mut t, &top, 0.0, &pocket, 0.0, [0.0; 2]);
-        ring(&mut t, &pocket, 0.0, &pocket, zf, [0.0; 2]);
+        ring(t, top, 0.0, &pocket, 0.0, about);
+        ring(t, &pocket, 0.0, &pocket, zf, about);
         // the floor: a square round each dome, and what is round them all
         let n = self.segments.next_multiple_of(4);
         let half = 0.5 * self.pitch;
@@ -136,31 +230,26 @@ impl DomeGrid {
             .collect();
         for row in 0..self.rows {
             for col in 0..self.cols {
-                let m = self.dome(col, row);
+                let m = self.dome(dish, col, row);
                 let around: Vec<P2> = square.iter().map(|p| [p[0] + m[0], p[1] + m[1]]).collect();
-                let circle = |z: f64, r: f64| -> (Vec<P2>, f64) {
-                    (
-                        (0..n)
-                            .map(|i| {
-                                let a = (i as f64 / n as f64 - 0.125) * std::f64::consts::TAU;
-                                [m[0] + r * a.cos(), m[1] + r * a.sin()]
-                            })
-                            .collect(),
-                        z,
-                    )
+                let circle = |r: f64| -> Vec<P2> {
+                    (0..n)
+                        .map(|i| {
+                            let a = (i as f64 / n as f64 - 0.125) * std::f64::consts::TAU;
+                            [m[0] + r * a.cos(), m[1] + r * a.sin()]
+                        })
+                        .collect()
                 };
-                let foot = circle(zf, self.dome_r);
-                ring(&mut t, &around, zf, &foot.0, zf, m);
-                // the dome, latitude by latitude
-                let lat = n / 4;
-                let mut below = foot;
-                for k in 1..lat {
-                    let a = k as f64 / lat as f64 * std::f64::consts::FRAC_PI_2;
-                    let next = circle(zf + self.dome_r * a.sin(), self.dome_r * a.cos());
-                    ring(&mut t, &below.0, below.1, &next.0, next.1, m);
+                let outline = self.outline(dish);
+                let mut below = (circle(outline[0][0]), zf);
+                ring(t, &around, zf, &below.0, zf, m);
+                // the dome (the dish), from its foot (its rim) to its tip
+                for p in &outline[1..outline.len() - 1] {
+                    let next = (circle(p[0]), zf + p[1]);
+                    ring(t, &below.0, below.1, &next.0, next.1, m);
                     below = next;
                 }
-                let tip = up(m, zf + self.dome_r);
+                let tip = up(m, zf + outline[outline.len() - 1][1]);
                 for i in 0..n {
                     t.push([
                         up(below.0[i], below.1),
@@ -176,22 +265,14 @@ impl DomeGrid {
         let edge = |a: P2, b: P2, n: usize, out: &mut Vec<P2>| {
             for i in 0..n {
                 let f = i as f64 / n as f64;
-                out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+                out.push([cx + a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
             }
         };
         edge([hx, -hy], [hx, hy], side * self.rows, &mut round);
         edge([hx, hy], [-hx, hy], side * self.cols, &mut round);
         edge([-hx, hy], [-hx, -hy], side * self.rows, &mut round);
         edge([-hx, -hy], [hx, -hy], side * self.cols, &mut round);
-        ring(&mut t, &pocket, zf, &round, zf, [0.0; 2]);
-        t.retain(|t| {
-            let d = |a: [f64; 3], b: [f64; 3]| (0..3).any(|k| (a[k] - b[k]).abs() > 1e-9);
-            d(t[0], t[1]) && d(t[1], t[2]) && d(t[2], t[0])
-        });
-        Mesh {
-            triangles: t,
-            faces: Vec::new(),
-        }
+        ring(t, &pocket, zf, &round, zf, about);
     }
 }
 
@@ -254,10 +335,10 @@ fn default_plunge() -> f64 {
     300.0
 }
 fn default_scallops() -> Vec<f64> {
-    vec![0.002, 0.005, 0.01, 0.02]
+    vec![0.005, 0.02]
 }
 fn default_feeds() -> Vec<f64> {
-    vec![0.6, 1.0, 1.5]
+    vec![1.0, 1.5]
 }
 fn default_over() -> f64 {
     0.5
@@ -277,21 +358,29 @@ pub struct FinishTestProject {
 pub const FILE: &str = "finish_test.stl";
 
 impl FinishTestWizard {
-    /// The grid for a ball of this radius: the domes far enough apart for it.
-    fn grid(&self, r: f64) -> DomeGrid {
-        let g = DomeGrid {
+    /// The block for a ball of this radius: the domes far enough apart for it.
+    fn plate(&self, r: f64) -> Result<Plate, String> {
+        let g = Plate {
             cols: self.scallops.len(),
             rows: self.feeds.len(),
-            ..DomeGrid::default()
+            ..Plate::default()
         };
+        if r > 0.8 * g.dome_r {
+            return Err(format!(
+                "finish test: a ball of {:.1} mm does not fit the dishes ({:.0} mm)",
+                2.0 * r,
+                2.0 * g.dome_r
+            ));
+        }
         // (where the ball stands at a dome's foot, a millimetre of floor between two)
         let foot = (g.dome_r * g.dome_r + 2.0 * g.dome_r * r).sqrt();
-        DomeGrid {
+        Ok(Plate {
             pitch: g.pitch.max((2.0 * foot + 1.0).ceil()),
             margin: g.margin.max((foot - g.dome_r + r + 1.0).ceil()),
             corner_r: g.corner_r.max((r + 1.0).ceil()),
+            fillet: r,
             ..g
-        }
+        })
     }
 
     pub fn run(
@@ -326,7 +415,7 @@ impl FinishTestWizard {
         let ToolShape::Flat { diameter: flat } = shapes[0] else {
             return Err("finish test: it is roughed with a flat end mill".into());
         };
-        let g = self.grid(radius);
+        let g = self.plate(radius)?;
         let test = FinishTest {
             tool: 2,
             radius,
@@ -336,6 +425,7 @@ impl FinishTestWizard {
             feed: self.feed,
             scallops: self.scallops.clone(),
             feeds: self.feeds.clone(),
+            dishes: true,
             grades: Vec::new(),
         };
         test.validate()?;
@@ -397,26 +487,30 @@ impl FinishTestWizard {
         rough.push(add(
             "rough3d",
             1,
-            "Rough the pocket and the mark",
-            json!({"x_range": [-bx, bx], "y_range": [-by, by], "floor": g.floor(),
+            "Rough the pockets, the dishes and the mark",
+            json!({"x_range": [-bx, bx], "y_range": [-by, by], "floor": g.lowest(),
                    "leave_z": 0.15, "leave_xy": 0.15}),
         )?);
         let mut finish = Vec::new();
         let h = 0.5 * g.pitch;
-        for (r, f) in self.feeds.iter().enumerate() {
-            for (c, s) in self.scallops.iter().enumerate() {
-                let [x, y] = g.dome(c, r);
-                finish.push(add(
-                    "raster3d",
-                    2,
-                    &format!("Dome {},{}: {s} mm, {:.0}%", c + 1, r + 1, 100.0 * f),
-                    json!({"x_range": [x - h, x + h], "y_range": [y - h, y + h],
-                           "scallop": s, "angle": 0.0, "pattern": "one_way",
-                           "direction": "climb", "sample": 0.15, "tolerance": 0.0005,
-                           "smoothing": 0.0005, "step_down": 50.0, "floor": g.floor(),
-                           "leave_z": 0.0, "leave_xy": 0.0, "lead_in": 0.3, "rest_tool": 0,
-                           "feed": (self.feed * f).round().max(1.0), "plunge_feed": self.plunge_feed}),
-                )?);
+        for dish in [false, true] {
+            let what = if dish { "Dish" } else { "Dome" };
+            for (r, f) in self.feeds.iter().enumerate() {
+                for (c, s) in self.scallops.iter().enumerate() {
+                    let [x, y] = g.dome(dish, c, r);
+                    finish.push(add(
+                        "raster3d",
+                        2,
+                        &format!("{what} {},{}: {s} mm, {:.0}%", c + 1, r + 1, 100.0 * f),
+                        json!({"x_range": [x - h, x + h], "y_range": [y - h, y + h],
+                               "scallop": s, "angle": 0.0, "pattern": "one_way",
+                               "direction": "climb", "sample": 0.15, "tolerance": 0.0005,
+                               "smoothing": 0.0005, "step_down": 50.0, "floor": g.lowest(),
+                               "leave_z": 0.0, "leave_xy": 0.0, "lead_in": 0.3, "rest_tool": 0,
+                               "feed": (self.feed * f).round().max(1.0),
+                               "plunge_feed": self.plunge_feed}),
+                    )?);
+                }
             }
         }
         let s = &mut p.setups[0];
@@ -430,7 +524,11 @@ impl FinishTestWizard {
         };
         s.outputs = vec![
             out("finish_test_1_rough", "Finish test: face and rough", rough)?,
-            out("finish_test_2_domes", "Finish test: the domes", finish)?,
+            out(
+                "finish_test_2_domes",
+                "Finish test: the domes and dishes",
+                finish,
+            )?,
         ];
         debug_assert!(s
             .operations
@@ -452,11 +550,12 @@ mod tests {
 
     #[test]
     fn the_block_is_closed_and_as_big_as_the_scad() {
-        let g = DomeGrid::default();
+        let g = Plate::default();
         let m = g.mesh();
         let (lo, hi) = m.bounds().unwrap();
-        assert_eq!((lo, hi), ([-39.0, -32.0, -11.0], [39.0, 32.0, 0.0]));
-        // its volume: the block less the pocket (rounded corners) and the mark, plus the domes
+        assert_eq!((lo, hi), ([-46.0, -25.0, -11.0], [46.0, 25.0, 0.0]));
+        // its volume: the block less the pockets (rounded corners), the mark and the dishes,
+        // plus the domes
         let v: f64 = m
             .triangles
             .iter()
@@ -468,8 +567,26 @@ mod tests {
             })
             .sum();
         let pi = std::f64::consts::PI;
-        let want = 78.0 * 64.0 * 11.0 - (62.0 * 48.0 - (4.0 - pi) * 9.0) * 6.0 - 18.0
-            + 12.0 * 2.0 / 3.0 * pi * 125.0;
+        let pocket = 34.0 * 34.0 - (4.0 - pi) * 9.0;
+        // (a dome over its pocket's floor, a dish under its own: rings of its true outline)
+        let round = |dish: bool| -> f64 {
+            let (r, f, x) = (g.dome_r, g.fillet, g.foot());
+            let meet = r * x / (r + f);
+            let n = 200_000;
+            (0..n)
+                .map(|k| {
+                    let q = x * (k as f64 + 0.5) / n as f64;
+                    let z = if q < meet {
+                        (r * r - q * q).sqrt()
+                    } else {
+                        f - (f * f - (x - q).powi(2)).max(0.0).sqrt()
+                    };
+                    2.0 * pi * q * z * x / n as f64
+                })
+                .sum::<f64>()
+                * if dish { -1.0 } else { 1.0 }
+        };
+        let want = 92.0 * 50.0 * 11.0 - pocket * 7.0 - 18.0 + 4.0 * (round(false) + round(true));
         assert!((v / want - 1.0).abs() < 1e-3, "{v} {want}");
         // (closed: as much facing up as down, left as right)
         let mut sum = [0.0f64; 3];

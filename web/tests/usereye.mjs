@@ -5104,20 +5104,33 @@ try {
     await sleep(1500);
     await shot("finish_wizard");
     const feedNote = await read("document.getElementById('ftFeedNote').textContent");
-    check("finish test: the feed calculated for the tool in the material", /mm\/min calculated/.test(feedNote), `${ballOpt}; ${feedNote}`);
+    const feed0 = await read("[document.querySelector('#finishWizard [name=feed]').value, document.querySelector('#finishWizard [name=rpm]').value].join(' @ ')");
+    check("finish test: 100% is Makera's feed for the tool in the material, at Makera's speed", feed0 === "500 @ 12000" && /^Makera's for this tool in aluminium: 500 mm\/min at 12000 rpm/.test(feedNote), `${ballOpt}; ${feed0}; ${feedNote}`);
+    // a material Makera has nothing for: calculated, and said so; then back
+    const material = async (m) => {
+      await click("#finishWizard [name=material]");
+      await key("a", 2);
+      for (const ch of m) await type(ch);
+      await key("Tab");
+      await sleep(1500);
+      return read("document.getElementById('ftFeedNote').textContent");
+    };
+    const none = await material("titanium");
+    const back = await material("aluminium");
+    check("finish test: a material Makera has no feed for is said, the feed calculated", /^Makera has no feed for this tool in titanium: [0-9.]+ mm\/min calculated/.test(none) && /^Makera's for this tool in aluminium: 500/.test(back) && (await read("document.querySelector('#finishWizard [name=feed]').value")) === "500", `${none}; ${back}`);
     await click("#ftCreate");
     await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
     await sleep(600);
     const layout = await read("(() => { const d = document.getElementById('finishLayout'); return { open: d.open, text: [...d.querySelectorAll('svg text')].map((e) => e.textContent), said: d.innerText, sheet: !!d.querySelector('#flPrint') }; })()");
     await shot("finish_layout");
-    check("finish test: its layout shows every dome with its scallop and feed, the step that says which way round, the passes' way",
-      layout.open && layout.text.filter((x) => /^[1-4],[1-3]$/.test(x)).length === 12 && layout.text.filter((x) => /^0\.002 mm$/.test(x)).length === 3 && layout.text.filter((x) => /^150% /.test(x)).length === 4 && layout.text.some((x) => /front left/.test(x)) && /uphill flank is its right side/.test(layout.said) && layout.sheet, JSON.stringify(layout).slice(0, 700));
+    check("finish test: its layout shows every dome and dish with its scallop and feed, the step that says which way round, the passes' way",
+      layout.open && layout.text.filter((x) => /^Dome [12],[12]$/.test(x)).length === 4 && layout.text.filter((x) => /^Dish [12],[12]$/.test(x)).length === 4 && layout.text.filter((x) => /^0\.005 mm$/.test(x)).length === 4 && layout.text.filter((x) => /^150% \(750\)$/.test(x)).length === 4 && layout.text.some((x) => /Domes \(standing\)/.test(x)) && layout.text.some((x) => /Dishes \(cut in\)/.test(x)) && /Dishes: the uphill side is the left one/.test(layout.said) && layout.text.some((x) => /front left/.test(x)) && /uphill flank is its right side/.test(layout.said) && layout.sheet, JSON.stringify(layout).slice(0, 700));
     await click("#finishLayout button", "^Close$");
     await planned();
     const made = await read("({ ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), files: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent) })");
     await shot("finish_project");
-    check("finish test: the project faces, roughs and finishes twelve domes, each named by its settings, in two files",
-      made.ops.length === 14 && made.ops.some((x) => /Face the top/.test(x)) && made.ops.some((x) => /Dome 1,1: 0\.002 mm, 60%/.test(x)) && made.ops.some((x) => /Dome 4,3: 0\.02 mm, 150%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 900));
+    check("finish test: the project faces, roughs and finishes four domes and four dishes, each named by its settings, in two files",
+      made.ops.length === 10 && made.ops.some((x) => /Face the top/.test(x)) && made.ops.some((x) => /Dome 1,1: 0\.005 mm, 100%/.test(x)) && made.ops.some((x) => /Dish 2,2: 0\.02 mm, 150%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 900));
     const lines = [];
     for (const t of made.files) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
@@ -5127,15 +5140,16 @@ try {
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     // the grades
     await menu("^Finish test grades");
-    check("finish test grades: the scale said, the twelve domes as the block lies", !!(await where("#finishGrades h3", "grades")) && /no lines visible/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && /felt with a fingernail/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && (await read("document.querySelectorAll('#finishGrades .fg-dome').length")) === 12 && (await read("document.getElementById('fgSave').disabled")) === true);
-    for (let k = 0; k < 12; k++) {
-      const g = Math.max(1, [5, 5, 4, 3][k % 4] - (k >= 8 ? 1 : 0));
+    check("finish test grades: the scale said, the domes and the dishes as the block lies, a dish with its own zones", !!(await where("#finishGrades h3", "grades")) && /no lines visible/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && /felt with a fingernail/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && (await read("[document.querySelectorAll('#finishGrades .fg-dome').length, document.querySelectorAll('#finishGrades .fg-dome.dish').length].join()")) === "8,4" && /Rim[^]*Uphill side[^]*Downhill side[^]*Front and back[^]*Bottom/.test(await read("document.querySelector('#finishGrades .fg-dome.dish').innerText")) && (await read("document.getElementById('fgSave').disabled")) === true);
+    for (let k = 0; k < 8; k++) {
+      // (the dishes one worse than the domes)
+      const g = [5, 4][k % 2] - (k % 4 >= 2 ? 1 : 0) - (k >= 4 ? 1 : 0);
       await click(`#finishGrades [data-all="${k}"][data-g="${g}"]`);
       await sleep(60);
     }
     const one = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
-    check("finish test grades: one tap fills a dome's five zones", one === "44444", one);
-    // an exception: dome 3,1's side flanks one worse
+    check("finish test grades: one tap fills a dome's six zones", one === "444444", one);
+    // an exception: dome 1,2's side flanks one worse
     const changeTo = async (zone, v) => {
       const p = await where(`#finishGrades select[data-dome="2"][data-zone="${zone}"]`);
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
@@ -5146,7 +5160,7 @@ try {
     const two = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
     const prof = await read("document.getElementById('fgProfile').innerText");
     await shot("finish_grades");
-    check("finish test grades: an exception changes its zone only; the profile they give is shown", two === "44434" && /12 of 12 domes graded/.test(prof) && /grades: 5, 4, 3/.test(prof) && /Scallop factor/.test(prof), `${two}; ${prof}`);
+    check("finish test grades: an exception changes its zone only; the profile they give is shown", two === "444344" && /8 of 8 domes and dishes graded/.test(prof) && /grades: 5, 4/.test(prof) && /In hollows: 4, 3/.test(prof) && /in hollows \(dishes\)/.test(prof) && /Scallop factor/.test(prof), `${two}; ${prof}`);
     await click("#fgSave");
     await sleep(800);
     const saved = await read("document.getElementById('fgSaved')?.textContent || document.getElementById('fgError').textContent");
@@ -5156,19 +5170,19 @@ try {
     // (the grades are in the project: there when opened again)
     await menu("^Finish test grades");
     const again = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
-    check("finish test grades: kept in the project", again === "44434", again);
+    check("finish test grades: kept in the project", again === "444344", again);
     await click("#finishGrades button", "^Close$");
     await sleep(400);
     // adaptive finishing in that material
     await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === 'Adaptive finishing (surface finish)'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
-    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 15"), "added", 60000).catch(() => {});
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 11"), "added", 60000).catch(() => {});
     await planned();
     const slider = () => read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const el = f?.querySelector('[data-slider]'); el?.scrollIntoView({ block: 'center' }); const w = el?.closest('.slider-field'); const r = el?.getBoundingClientRect(); const ticks = [...(w?.querySelectorAll('.slider-ticks span') || [])]; return { shown: !!el && vis(el), value: el ? +el.value : null, rect: r ? [r.left, r.top, r.width, r.height] : null, ticks: ticks.map((e) => e.textContent.trim()), lefts: ticks.map((e) => e.style.left), estimate: !!w?.querySelector('.slider-ticks.estimate'), info: w?.querySelector('[data-slider-info]')?.textContent || '', feed: f?.querySelector('[name=feed]')?.value }; })()`);
     await waitFor(async () => /profile: aluminium/i.test((await slider()).info), "the profile's slider", 60000 * SLACK).catch(() => {});
     const s0 = await slider();
     await shot("finish_calibrated");
-    check("adaptive finishing with the profile: the calibrated grades on its slider, solid, not where the estimates are; grade, scallop, stepover and feed said", s0.shown && !s0.estimate && s0.ticks.join() === "5,4,3" && s0.lefts[1] !== "39.80%" && /^grade [345] · scallop [0-9.]+ mm · stepover [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s0.info), JSON.stringify(s0));
+    check("adaptive finishing with the profile: the calibrated grades on its slider, solid, not where the estimates are; grade, scallop, stepover and feed said", s0.shown && !s0.estimate && s0.ticks[0] === "5" && s0.ticks.length >= 2 && new Set(s0.lefts).size === s0.lefts.length && s0.lefts[1] !== "39.80%" && /^grade [345]( \(hollows [34]\))? · scallop [0-9.]+ mm · stepover [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s0.info), JSON.stringify(s0));
     // dragged: what it says follows, the feed typed stays
     const f = s0;
     const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
@@ -5181,8 +5195,23 @@ try {
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at(1)[0], y: at(0)[1], button: "left", clickCount: 1 });
     await planned();
     const s1 = await slider();
+    // (and back to the best end: the dishes were graded one worse, said for hollows)
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(1)[0], y: at(0)[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at(1)[0], y: at(0)[1], button: "left", clickCount: 1 });
+    for (let i = 1; i <= 10; i++) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(1)[0] + ((at(0)[0] - at(1)[0]) * i) / 10, y: at(0)[1], button: "left", buttons: 1 });
+      await sleep(80);
+    }
+    const s2 = await slider();
+    for (let i = 1; i <= 10; i++) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(0)[0] + ((at(1)[0] - at(0)[0]) * i) / 10, y: at(0)[1], button: "left", buttons: 1 });
+      await sleep(80);
+    }
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at(1)[0], y: at(0)[1], button: "left", clickCount: 1 });
+    await planned();
+    check("adaptive finishing with the profile: at Best finish grade 5, the hollows' own grade said (the dishes were graded worse)", /^grade 5 \(hollows 4\) /.test(s2.info), s2.info);
     const gc = await read("(window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').match(/finish profile: [a-z]+/i)?.[0] || ''");
-    check("adaptive finishing with the profile: at Fastest grade 3, the G-code says the profile, the feed field as it was", /^grade 3 /.test(s1.info) && /finish profile: aluminium/i.test(gc) && s1.feed === s0.feed, JSON.stringify({ s1, gc }));
+    check("adaptive finishing with the profile: at Fastest the last grade, the G-code says the profile, the feed field as it was", /^grade [34] /.test(s1.info) && s1.info.startsWith(`grade ${s0.ticks[s0.ticks.length - 1]}`) && /finish profile: aluminium/i.test(gc) && s1.feed === s0.feed, JSON.stringify({ s1, gc }));
     await clean("finish test");
     // the tool library's form, after a reload
     await open();
@@ -5193,7 +5222,7 @@ try {
     await sleep(500);
     const inForm = await read("(() => { const e = document.getElementById('tfFinishList'); e.scrollIntoView({ block: 'center' }); return e.innerText; })()");
     await shot("finish_library");
-    check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4, 3/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
+    check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
   }
 } catch (e) {
   check(`the path could be followed (${e.message})`, false);

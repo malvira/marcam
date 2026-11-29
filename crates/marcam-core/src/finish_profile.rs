@@ -2,9 +2,11 @@
 //! they give a tool in a material, and what that profile says at each place of the finish
 //! slider. A profile lives with its tool in the tool library, one for each material.
 //!
-//! The test is the dome grid ([`crate::finish_test`]): a column of domes for each scallop, a row
-//! for each feed, every dome cut by plain one-way parallel passes along X. Each is graded by eye,
-//! 5 (no lines visible) to 1 (chatter, tearing or gouges), in five zones.
+//! The test is a block of half domes and of dishes ([`crate::finish_test`]): a column for each
+//! scallop, a row for each feed, the same in both, every one cut by plain one-way parallel passes
+//! along X. Each is graded by eye, 5 (no lines visible) to 1 (chatter, tearing or gouges), in
+//! five zones. The domes' grades are what hollows do not go by: those go by the dishes'. (Tests
+//! made before had domes only: their hollows go by the domes' grades.)
 //!
 //! What is derived is kept monotone (a coarser scallop or a faster feed is never better) and
 //! never goes past what was tested; what the grades don't say stays at the defaults.
@@ -22,13 +24,23 @@ pub const SCALE: [(u8, &str); 5] = [
     (1, "chatter, tearing or gouges"),
 ];
 
-/// The zones of a dome: its name, and where.
-pub const ZONES: [(&str, &str); 5] = [
+/// The zones of a dome (of a dish: [`DISH_ZONES`]): its name, and where.
+pub const ZONES: [(&str, &str); 6] = [
     ("top", "Top"),
     ("uphill", "Uphill flank"),
     ("downhill", "Downhill flank"),
     ("sides", "Side flanks"),
+    ("fillet", "Foot fillet"),
     ("floor", "Floor beside it"),
+];
+
+/// The zones of a dish, by the same names.
+pub const DISH_ZONES: [(&str, &str); 5] = [
+    ("floor", "Rim"),
+    ("uphill", "Uphill side"),
+    ("downhill", "Downhill side"),
+    ("sides", "Front and back"),
+    ("top", "Bottom"),
 ];
 
 /// One dome's grades (None: not graded yet).
@@ -44,6 +56,9 @@ pub struct DomeGrades {
     pub sides: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<u8>,
+    /// A dome's foot, where the ball touches all along.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fillet: Option<u8>,
     /// A scallop measured on it (mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured: Option<f64>,
@@ -58,6 +73,7 @@ impl DomeGrades {
             downhill: Some(g),
             sides: Some(g),
             floor: Some(g),
+            fillet: Some(g),
             measured: None,
         }
     }
@@ -67,8 +83,11 @@ impl DomeGrades {
             (a, b) => a.or(b).map(f64::from),
         }
     }
-    fn tip(&self) -> Option<f64> {
+    /// Where the ball cuts with its tip: a dome's top and the floor beside it, a dish's bottom
+    /// (its rim is a flat, cut finer than the dish).
+    fn tip(&self, dish: bool) -> Option<f64> {
         match (self.top, self.floor) {
+            (a, _) if dish => a.map(f64::from),
             (Some(a), Some(b)) => Some(a.min(b) as f64),
             (a, b) => a.or(b).map(f64::from),
         }
@@ -76,7 +95,8 @@ impl DomeGrades {
 }
 
 /// A finish test: its settings (a column of domes for each scallop, a row for each feed) and
-/// the grades read off it, row by row (the first row first, its columns in order).
+/// the grades read off it, row by row (the first row first, its columns in order), the domes'
+/// then the dishes' (a dish's bottom in `top`, its rim in `floor`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FinishTest {
     /// The tool tested, by its number in the project.
@@ -93,6 +113,9 @@ pub struct FinishTest {
     pub scallops: Vec<f64>,
     /// The feeds as fractions of `feed`, a row each.
     pub feeds: Vec<f64>,
+    /// As many dishes after the domes (the tests before had none).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dishes: bool,
     #[serde(default)]
     pub grades: Vec<DomeGrades>,
 }
@@ -112,11 +135,14 @@ impl FinishTest {
         if !(self.radius > 0.0 && self.dome_radius > 0.0 && self.feed > 0.0 && self.rpm >= 0.0) {
             return e("the tool's radius, the domes' and the feed must be over 0");
         }
-        if self.grades.len() > self.scallops.len() * self.feeds.len() {
+        if self.grades.len() > self.count() {
             return e("more domes graded than it has");
         }
+        if self.dishes && self.radius >= self.dome_radius {
+            return e("the ball must be smaller than the dishes");
+        }
         for d in &self.grades {
-            let all = [d.top, d.uphill, d.downhill, d.sides, d.floor];
+            let all = [d.top, d.uphill, d.downhill, d.sides, d.floor, d.fillet];
             if all.into_iter().flatten().any(|g| !(1..=5).contains(&g)) {
                 return e("grades are 1 to 5");
             }
@@ -131,23 +157,41 @@ impl FinishTest {
     pub fn graded(&self) -> usize {
         self.grades
             .iter()
-            .filter(|d| d.flank().is_some() || d.tip().is_some())
+            .filter(|d| d.flank().is_some() || d.tip(false).is_some())
             .count()
     }
 
-    fn dome(&self, col: usize, row: usize) -> DomeGrades {
+    /// How many domes and dishes it has.
+    pub fn count(&self) -> usize {
+        self.scallops.len() * self.feeds.len() * if self.dishes { 2 } else { 1 }
+    }
+
+    fn dome(&self, dish: bool, col: usize, row: usize) -> DomeGrades {
+        let first = if dish {
+            self.scallops.len() * self.feeds.len()
+        } else {
+            0
+        };
         self.grades
-            .get(row * self.scallops.len() + col)
+            .get(first + row * self.scallops.len() + col)
             .copied()
             .unwrap_or_default()
+    }
+
+    /// The cusps on the flanks, by theory, of each column: the flat's less the dome's
+    /// curvature, or more by the dish's.
+    fn cusps(&self, dish: bool) -> Vec<f64> {
+        let (p, r) = (self.dome_radius, self.radius);
+        let curve = if dish { p / (p - r) } else { p / (p + r) };
+        self.scallops.iter().map(|s| s * curve).collect()
     }
 
     /// The grades of `of`, a row of the test each, made monotone: never better with a coarser
     /// scallop or a faster feed. A dome not graded takes the default profile's, between what
     /// the domes graded allow.
-    fn monotone(&self, of: &dyn Fn(&DomeGrades) -> Option<f64>) -> Vec<Vec<f64>> {
+    fn monotone(&self, dish: bool, of: &dyn Fn(&DomeGrades) -> Option<f64>) -> Vec<Vec<f64>> {
         let (nc, nr) = (self.scallops.len(), self.feeds.len());
-        let known = |c: usize, r: usize| of(&self.dome(c, r));
+        let known = |c: usize, r: usize| of(&self.dome(dish, c, r));
         let bound = |c: usize, r: usize, worse: bool| {
             let mut v: Option<f64> = None;
             for rr in 0..nr {
@@ -189,8 +233,8 @@ impl FinishTest {
             .collect()
     }
 
-    /// A grade between the domes: straight between the feeds, and between the scallops by ratio.
-    fn at(&self, m: &[Vec<f64>], scallop: f64, feed: f64) -> f64 {
+    /// A grade between the domes: straight between the feeds, and between the cusps by ratio.
+    fn at(&self, m: &[Vec<f64>], cusps: &[f64], cusp: f64, feed: f64) -> f64 {
         let place = |v: &[f64], x: f64, log: bool| -> (usize, f64) {
             let x = x.clamp(v[0], v[v.len() - 1]);
             let k = (1..v.len() - 1).rfind(|&k| v[k] <= x).unwrap_or(0);
@@ -201,24 +245,18 @@ impl FinishTest {
             };
             (k, t.clamp(0.0, 1.0))
         };
-        let (c, tc) = place(&self.scallops, scallop, true);
+        let (c, tc) = place(cusps, cusp, true);
         let (r, tr) = place(&self.feeds, feed, false);
         let row = |r: usize| m[r][c] + (m[r][c + 1] - m[r][c]) * tc;
         row(r) + (row(r + 1) - row(r)) * tr
     }
 
-    /// The finish profile these grades give.
-    pub fn derive(&self) -> Result<FinishProfile, String> {
-        self.validate()?;
-        if self.graded() == 0 {
-            return Err("finish test: no dome graded yet".into());
-        }
-        let flank = self.monotone(&|d| d.flank().or(d.tip()));
-        let tip = self.monotone(&|d| d.tip().or(d.flank()));
-        // (the flanks graded curve away under the passes: the cusp there is the flat's less
-        // the dome's curvature)
-        let curve = self.dome_radius / (self.dome_radius + self.radius);
-        let (s0, s1) = (self.scallops[0], self.scallops[self.scallops.len() - 1]);
+    /// The quickest cusp and feed for each grade, from the domes or from the dishes.
+    fn limits(&self, dish: bool) -> Vec<GradeLimit> {
+        let flank = self.monotone(dish, &|d| d.flank().or(d.tip(dish)));
+        let tip = self.monotone(dish, &|d| d.tip(dish).or(d.flank()));
+        let cusps = self.cusps(dish);
+        let (s0, s1) = (cusps[0], cusps[cusps.len() - 1]);
         let (f0, f1) = (self.feeds[0], self.feeds[self.feeds.len() - 1]);
         const STEPS: usize = 120;
         // (the ones tested, and between them)
@@ -230,15 +268,12 @@ impl FinishTest {
             all.sort_by(f64::total_cmp);
             all
         };
-        let scallops = between(&self.scallops, &|t| s0 * (s1 / s0).dpowf(t));
+        let scallops = between(&cusps, &|t| s0 * (s1 / s0).dpowf(t));
         let feeds = between(&self.feeds, &|t| f0 + (f1 - f0) * t);
-        // (round numbers, the same written and read again; never past what they stand for)
-        let down = |v: f64, n: f64| (v * n + 1e-6).floor() / n;
         let mut grades: Vec<GradeLimit> = Vec::new();
+        let mut last: Option<(f64, f64)> = None;
         for g in [5u32, 4, 3] {
-            let (ms, mf) = grades
-                .last()
-                .map_or((s0, f0), |l| (l.scallop / curve, l.feed));
+            let (ms, mf) = last.unwrap_or((s0, f0));
             // the quickest scallop and feed (the stepover is the scallop's root) that still
             // give the grade, no finer and no slower than a better grade's
             let mut best: Option<(f64, f64, f64)> = None;
@@ -247,7 +282,7 @@ impl FinishTest {
                     continue;
                 }
                 for &f in &feeds {
-                    if f < mf - 1e-9 || self.at(&flank, s, f) < g as f64 - 1e-6 {
+                    if f < mf - 1e-9 || self.at(&flank, &cusps, s, f) < g as f64 - 1e-6 {
                         continue;
                     }
                     let quick = s.sqrt() * f;
@@ -257,31 +292,50 @@ impl FinishTest {
                 }
             }
             // (none quicker: the better grade's own)
-            let found = best
-                .map(|b| (b.1, b.2))
-                .or(grades.last().map(|l| (l.scallop / curve, l.feed)));
-            let Some((s, f)) = found else { continue };
+            let Some((s, f)) = best.map(|b| (b.1, b.2)).or(last) else {
+                continue;
+            };
+            last = Some((s, f));
             // how much finer the tip's own zone must be for the same grade
             let fine = (0..=STEPS)
                 .map(|i| s * (s0 / s).dpowf(i as f64 / STEPS as f64))
-                .find(|&t| self.at(&tip, t, f) >= g as f64 - 1e-6);
+                .find(|&t| self.at(&tip, &cusps, t, f) >= g as f64 - 1e-6);
             grades.push(GradeLimit {
                 grade: g,
-                scallop: down(s * curve, 1e7),
+                scallop: down(s, 1e7),
                 feed: down(f, 1e3),
                 tip: down(fine.map_or(0.3, |t| (t / s).clamp(0.3, 1.0)), 1e3),
             });
         }
+        grades
+    }
+
+    /// The finish profile these grades give.
+    pub fn derive(&self) -> Result<FinishProfile, String> {
+        self.validate()?;
+        if self.graded() == 0 {
+            return Err("finish test: no dome graded yet".into());
+        }
+        let grades = self.limits(false);
+        let any_dish = self.dishes
+            && self
+                .grades
+                .iter()
+                .skip(self.count() / 2)
+                .any(|d| d.flank().is_some() || d.tip(true).is_some());
+        let hollow = any_dish.then(|| self.limits(true));
         let mean = |v: Vec<f64>| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
         let avg = |d: &DomeGrades| match (d.uphill, d.downhill) {
             (Some(a), Some(b)) => Some(0.5 * (a as f64 + b as f64)),
             (a, b) => a.or(b).map(f64::from),
         };
+        let domes = self.scallops.len() * self.feeds.len();
         // the tip's zone: as wide as it is worse
         let worse = mean(
             self.grades
                 .iter()
-                .filter_map(|d| Some(avg(d)? - d.tip()?))
+                .enumerate()
+                .filter_map(|(k, d)| Some(avg(d)? - d.tip(k >= domes)?))
                 .collect(),
         );
         let tip_slope = match worse {
@@ -297,6 +351,15 @@ impl FinishTest {
                 .collect(),
         );
         let steep_split = side.map_or(DEFAULT_SPLIT, |d| (65.0 - 10.0 * d).clamp(45.0, 65.0));
+        // along corners the ball touches on both sides: slower the worse the domes' feet are
+        let feet = mean(
+            self.grades
+                .iter()
+                .take(domes)
+                .filter_map(|d| Some(avg(d)? - d.fillet? as f64))
+                .collect(),
+        );
+        let corner_feed = feet.map_or(1.0, |d| (1.0 - 0.25 * d).clamp(0.4, 1.0));
         // measured scallops against the ones asked for (the middle one)
         let nc = self.scallops.len();
         let mut ratios: Vec<f64> = self
@@ -316,13 +379,25 @@ impl FinishTest {
             rpm: self.rpm,
             feed: self.feed,
             scallop_factor: down(scallop_factor, 1e4),
-            best: down(s0 * curve, 1e7),
+            // (finer than the finest tested is no worse: the slider starts as fine as without
+            // a profile)
+            best: down(
+                self.cusps(false)[0].min(af::BEST_SCALLOP / af::SCALLOP_FACTOR),
+                1e7,
+            ),
             grades,
+            hollow,
             tip_slope: down(tip_slope, 10.0),
             steep_split: down(steep_split, 10.0),
+            corner_feed: down(corner_feed, 1e3),
             test: self.clone(),
         })
     }
+}
+
+/// Round numbers, the same written and read again; never past what they stand for.
+fn down(v: f64, n: f64) -> f64 {
+    (v * n + 1e-6).floor() / n
 }
 
 /// Below this slope the ball cuts with its tip, without a calibration (degrees).
@@ -360,16 +435,29 @@ pub struct FinishProfile {
     pub feed: f64,
     /// Real scallops against the theory's.
     pub scallop_factor: f64,
-    /// The finest cusp tested (mm, on the surface).
+    /// The cusp at the slider's best end (mm, on the surface): the finest tested, or finer.
     pub best: f64,
     /// The grades it reaches, the best first (none: not even the lowest, 3).
     pub grades: Vec<GradeLimit>,
+    /// The same in hollows, from the test's dishes (None: as everywhere).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hollow: Option<Vec<GradeLimit>>,
     /// Below this slope the tip's share applies (degrees; 0: nowhere).
     pub tip_slope: f64,
     /// Levels from this slope on (degrees).
     pub steep_split: f64,
+    /// The feed's share along corners (the ball touching on both sides).
+    #[serde(default = "whole", skip_serializing_if = "is_whole")]
+    pub corner_feed: f64,
     /// The test it came from (to be graded again).
     pub test: FinishTest,
+}
+
+fn whole() -> f64 {
+    1.0
+}
+fn is_whole(v: &f64) -> bool {
+    *v == 1.0
 }
 
 /// What the slider gives at one place.
@@ -387,6 +475,9 @@ pub struct SliderPoint {
     pub feed: f64,
     /// Where the ball cuts with its tip: the cusp's share.
     pub tip: f64,
+    /// In hollows: the cusp's share, and the grade predicted there.
+    pub hollow: f64,
+    pub hollow_grade: u32,
 }
 
 /// The slider without a profile.
@@ -401,25 +492,29 @@ pub fn default_point(finish: f64, radius: f64) -> SliderPoint {
         stepover: af::spacing(cusp, radius),
         feed: 1.0,
         tip: 1.0,
+        hollow: 1.0,
+        hollow_grade: default_grade(scallop) as u32,
     }
 }
 
 impl FinishProfile {
     pub fn validate(&self) -> Result<(), String> {
         self.test.validate()?;
+        let in_order = |v: &[GradeLimit]| {
+            v.iter()
+                .all(|g| g.scallop > 0.0 && g.feed > 0.0 && g.tip > 0.0 && g.tip <= 1.0)
+                && v.windows(2)
+                    .all(|w| w[1].grade < w[0].grade && w[1].scallop >= w[0].scallop - 1e-12)
+        };
         let ok = self.scallop_factor > 0.0
             && self.feed > 0.0
             && self.best > 0.0
             && (0.0..=45.0).contains(&self.tip_slope)
             && (0.0..=90.0).contains(&self.steep_split)
-            && self
-                .grades
-                .iter()
-                .all(|g| g.scallop > 0.0 && g.feed > 0.0 && g.tip > 0.0 && g.tip <= 1.0)
-            && self
-                .grades
-                .windows(2)
-                .all(|w| w[1].grade < w[0].grade && w[1].scallop >= w[0].scallop - 1e-12);
+            && self.corner_feed > 0.0
+            && self.corner_feed <= 1.0
+            && in_order(&self.grades)
+            && self.hollow.as_deref().is_none_or(in_order);
         if ok {
             Ok(())
         } else {
@@ -450,14 +545,43 @@ impl FinishProfile {
             .find(|g| cusp <= g.scallop * (1.0 + 1e-9));
         // (past them all: as the last, or as slow as was tested)
         let row = g.or(self.grades.last());
+        let mut feed = row.map_or(self.test.feeds[0], |g| g.feed);
+        let grade = g.map_or(0, |g| g.grade);
+        // in hollows: the cusp in the same proportion to what the grade allows there, the feed
+        // no faster than it allows
+        let (mut hollow, mut hollow_grade) = (1.0, grade);
+        if let Some(h) = &self.hollow {
+            // (the grade itself, else the best the dishes reached)
+            let same = h.iter().find(|x| x.grade <= grade.max(3));
+            match (same.or(h.last()), row) {
+                (Some(x), Some(row)) => {
+                    let to = if x.grade == grade {
+                        x.scallop / row.scallop
+                    } else {
+                        x.scallop / cusp
+                    };
+                    hollow = to.clamp(0.2, 2.0);
+                    hollow_grade = x.grade.min(grade);
+                    feed = feed.min(x.feed);
+                }
+                // (no grade there at all, or none on the domes: as fine and as slow as tested)
+                _ => {
+                    hollow = (self.test.cusps(true)[0] / cusp).clamp(0.2, 1.0);
+                    hollow_grade = 0;
+                    feed = feed.min(self.test.feeds[0]);
+                }
+            }
+        }
         SliderPoint {
             at,
-            grade: g.map_or(0, |g| g.grade),
+            grade,
             cusp,
             scallop: cusp * self.scallop_factor,
             stepover: af::spacing(cusp, radius),
-            feed: row.map_or(self.test.feeds[0], |g| g.feed),
+            feed,
             tip: row.map_or(0.3, |g| g.tip),
+            hollow,
+            hollow_grade,
         }
     }
 
@@ -527,6 +651,7 @@ mod tests {
             feed: 400.0,
             scallops: vec![0.002, 0.005, 0.01, 0.02],
             feeds: vec![0.6, 1.0, 1.5],
+            dishes: false,
             grades: (0..3)
                 .flat_map(|r| (0..4).map(move |c| (c, r)))
                 .map(|(c, r)| g(c, r))
@@ -578,7 +703,7 @@ mod tests {
     fn a_better_grade_at_a_coarser_scallop_is_evened_out() {
         // (the third column read better than the second)
         let t = test(|c, _| DomeGrades::all([5, 3, 4, 2][c]));
-        let m = t.monotone(&|d| d.flank());
+        let m = t.monotone(false, &|d| d.flank());
         for r in &m {
             assert!(r.windows(2).all(|w| w[1] <= w[0]), "{m:?}");
             assert_eq!((r[1], r[2]), (3.5, 3.5));
@@ -645,5 +770,89 @@ mod tests {
         assert_eq!(p.feed_for(1.5, 300.0, 12000.0), 450.0);
         assert_eq!(p.feed_for(1.5, 5000.0, 12000.0), 600.0);
         assert_eq!(p.feed_for(1.0, 5000.0, 6000.0), 200.0);
+    }
+
+    /// The block of domes and dishes, 2 x 2 of each: 5 and 3 along the scallops, the dishes'
+    /// grades `worse`, one worse at the faster feed.
+    fn plate(worse: u8) -> FinishTest {
+        FinishTest {
+            scallops: vec![0.005, 0.02],
+            feeds: vec![1.0, 1.5],
+            dishes: true,
+            grades: (0..8)
+                .map(|k| {
+                    let dish = if k >= 4 { worse } else { 0 };
+                    let g = [5u8, 3][k % 2] - u8::from(k % 4 >= 2);
+                    DomeGrades::all(g.saturating_sub(dish).max(1))
+                })
+                .collect(),
+            ..test(|_, _| DomeGrades::default())
+        }
+    }
+
+    #[test]
+    fn the_dishes_grades_are_the_hollows() {
+        let p = plate(0).derive().unwrap();
+        p.validate().unwrap();
+        let h = p.hollow.clone().unwrap();
+        // graded the same, the dishes were cut with coarser cusps: that much more is allowed
+        let (d, b) = (5.0 / (5.0 + 3.175 / 2.0), 5.0 / (5.0 - 3.175 / 2.0));
+        assert!((h[0].scallop / p.grades[0].scallop - b / d).abs() < 1e-3);
+        let at = p.point(0.5, 1.5875);
+        assert!(at.hollow > 1.0 && at.hollow_grade == at.grade, "{at:?}");
+        // never past what that grade allows there, at any place of the slider
+        for k in 0..=50 {
+            let at = p.point(k as f64 / 50.0, 1.5875);
+            if let Some(g) = h.iter().find(|g| g.grade == at.hollow_grade) {
+                assert!(
+                    at.cusp * at.hollow <= g.scallop * (1.0 + 1e-6),
+                    "{at:?} {g:?}"
+                );
+                assert!(at.feed <= g.feed + 1e-9);
+            }
+        }
+        // the slider's best end is finer than the test, its grades each with a stretch
+        assert!(p.best < p.grades[0].scallop);
+        assert_eq!(p.ticks()[0], (0.0, 5));
+        assert!(p.ticks()[1].0 > 0.2, "{:?}", p.ticks());
+        // the dishes graded worse: finer there, or said lower
+        let w = plate(1).derive().unwrap();
+        w.validate().unwrap();
+        let (a, b) = (p.point(0.0, 1.5875), w.point(0.0, 1.5875));
+        assert_eq!((a.grade, a.hollow_grade), (5, 5));
+        assert_eq!((b.grade, b.hollow_grade), (5, 4));
+        assert_eq!(b.cusp, a.cusp, "the domes' own grades are as they were");
+        // the domes' feet graded two worse: half the feed along corners
+        let mut f = plate(0);
+        for d in &mut f.grades[..4] {
+            d.fillet = d.uphill.map(|g| g.saturating_sub(2).max(1));
+        }
+        let f = f.derive().unwrap();
+        assert!((0.4..0.65).contains(&f.corner_feed), "{}", f.corner_feed);
+        assert_eq!(p.corner_feed, 1.0);
+        // none good enough in the dishes
+        let n = plate(4).derive().unwrap();
+        assert_eq!(n.point(0.5, 1.5875).hollow_grade, 0);
+        n.validate().unwrap();
+        // the dishes not graded: as everywhere
+        let mut t = plate(0);
+        t.grades.truncate(4);
+        let o = t.derive().unwrap();
+        assert!(o.hollow.is_none() && o.point(0.5, 1.5875).hollow == 1.0);
+    }
+
+    #[test]
+    fn a_profile_saved_before_there_were_dishes_is_read_as_it_was() {
+        let p = test(|c, r| DomeGrades::all(usual(c, r))).derive().unwrap();
+        let mut v = serde_json::to_value(&p).unwrap();
+        assert!(v.get("hollow").is_none() && v["test"].get("dishes").is_none());
+        // (as an older marcam wrote it: no such fields)
+        v.as_object_mut().unwrap().remove("hollow");
+        let back: FinishProfile = serde_json::from_value(v).unwrap();
+        back.validate().unwrap();
+        assert_eq!(back, p);
+        assert_eq!(back.point(0.4, 1.5875).hollow, 1.0);
+        // graded again: the same test
+        assert_eq!(back.test.derive().unwrap(), p);
     }
 }

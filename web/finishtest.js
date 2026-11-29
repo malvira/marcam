@@ -1,5 +1,5 @@
 // The finish test (crates/marcam-core/src/finish_test.rs, finish_profile.rs): its wizard (the
-// dome grid's project for a tool and a material), its layout sheet, the grades read off the cut
+// project of the block of domes and dishes for a tool and a material), its layout sheet, the grades read off the cut
 // block, and the finish profile they give, kept with the tool in the tool library for that
 // material. Adaptive finishing then takes it from there.
 
@@ -11,8 +11,18 @@ const ZONES = [
   ["uphill", "Uphill flank"],
   ["downhill", "Downhill flank"],
   ["sides", "Side flanks"],
+  ["fillet", "Foot fillet"],
   ["floor", "Floor"],
 ];
+/** A dish's zones, by the same names. */
+const DISH_ZONES = [
+  ["floor", "Rim"],
+  ["uphill", "Uphill side"],
+  ["downhill", "Downhill side"],
+  ["sides", "Front and back"],
+  ["top", "Bottom"],
+];
+const zonesOf = (dish) => (dish ? DISH_ZONES : ZONES);
 const SCALE = [
   [5, "no lines visible"],
   [4, "lines only at a glancing light"],
@@ -21,47 +31,59 @@ const SCALE = [
   [1, "chatter, tearing or gouges"],
 ];
 const PASSES = "The passes run along X, all the same way: from right to left (towards -X). Each dome's uphill flank is its right side, its downhill flank its left side, the side flanks are its front and back.";
+const DISHES = "Dishes: the uphill side is the left one, the downhill side the right one.";
 const MARK = "The step off the block's corner is by dome 1,1: put it at the front left.";
+/** What to know of a test: which way round, the passes' way. */
+const told = (test) => `${MARK} ${PASSES}${test.dishes ? ` ${DISHES}` : ""}`;
+const grids = (test) => (test.dishes ? [false, true] : [false]);
+const whatOf = (dish) => (dish ? "Dish" : "Dome");
 
 const num = (v) => String(+(+v).toPrecision(4));
 const pct = (f) => `${Math.round(100 * f)}%`;
 /** A dome's name on the block: its column along X, its row along Y, both from 1. */
 const domeName = (c, r) => `${c + 1},${r + 1}`;
 
-/** The block seen from above, every dome with its settings (an SVG). */
+/** The block seen from above, every dome and dish with its settings (an SVG). */
 export function layoutSvg(test) {
-  const nc = test.scallops.length, nr = test.feeds.length;
-  const p = 130, m = 70, w = nc * p + 2 * m, h = nr * p + 2 * m;
+  const nc = test.scallops.length, nr = test.feeds.length, gs = grids(test);
+  const p = 130, m = 70, gw = nc * p + 2 * m, w = gs.length * gw, h = nr * p + 2 * m;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px" font-family="sans-serif" role="img" aria-label="The block from above">`;
   // (its step: the corner by dome 1,1, front left)
   s += `<path d="M6 6 H${w - 6} V${h - 6} H46 L6 ${h - 46} Z" fill="none" stroke="currentColor" stroke-width="2"/>
-    <path d="M6 ${h - 46} V${h - 6} H46 Z" fill="currentColor" opacity="0.35"/><text x="52" y="${h - 14}" font-size="12" fill="currentColor">step (front left)</text>
-    <rect x="${m - 22}" y="${m - 22}" width="${w - 2 * m + 44}" height="${h - 2 * m + 44}" rx="10" fill="none" stroke="currentColor"/>`;
-  for (let r = 0; r < nr; r++)
-    for (let c = 0; c < nc; c++) {
-      const x = m + (c + 0.5) * p, y = h - m - (r + 0.5) * p;
-      s += `<circle cx="${x}" cy="${y}" r="${0.4 * p}" fill="none" stroke="currentColor"/>
-        <text x="${x}" y="${y - 14}" font-size="15" font-weight="bold" text-anchor="middle" fill="currentColor">${domeName(c, r)}</text>
-        <text x="${x}" y="${y + 4}" font-size="12" text-anchor="middle" fill="currentColor">${num(test.scallops[c])} mm</text>
-        <text x="${x}" y="${y + 20}" font-size="12" text-anchor="middle" fill="currentColor">${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])})</text>`;
-    }
+    <path d="M6 ${h - 46} V${h - 6} H46 Z" fill="currentColor" opacity="0.35"/><text x="52" y="${h - 14}" font-size="12" fill="currentColor">step (front left)</text>`;
+  gs.forEach((dish, g) => {
+    const x0 = g * gw;
+    s += `<rect x="${x0 + m - 22}" y="${m - 22}" width="${gw - 2 * m + 44}" height="${h - 2 * m + 44}" rx="10" fill="none" stroke="currentColor"/>`;
+    if (test.dishes) s += `<text x="${x0 + m - 18}" y="${m - 30}" font-size="15" font-weight="bold" fill="currentColor">${dish ? "Dishes (cut in)" : "Domes (standing)"}</text>`;
+    for (let r = 0; r < nr; r++)
+      for (let c = 0; c < nc; c++) {
+        const x = x0 + m + (c + 0.5) * p, y = h - m - (r + 0.5) * p;
+        s += `<circle cx="${x}" cy="${y}" r="${0.4 * p}" fill="${dish ? "currentColor" : "none"}" fill-opacity="${dish ? 0.12 : 0}" stroke="currentColor" ${dish ? 'stroke-dasharray="5 3"' : ""}/>
+          <text x="${x}" y="${y - 14}" font-size="15" font-weight="bold" text-anchor="middle" fill="currentColor">${test.dishes ? `${whatOf(dish)} ` : ""}${domeName(c, r)}</text>
+          <text x="${x}" y="${y + 4}" font-size="12" text-anchor="middle" fill="currentColor">${num(test.scallops[c])} mm</text>
+          <text x="${x}" y="${y + 20}" font-size="12" text-anchor="middle" fill="currentColor">${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])})</text>`;
+      }
+  });
   s += `<path d="M${w - m} 26 H${w - m - 110} m10 -6 l-10 6 l10 6" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="${w - m - 112}" y="20" font-size="12" fill="currentColor">passes (-X)</text>
     <text x="${w / 2}" y="${h - 14}" font-size="12" text-anchor="middle" fill="currentColor">X →</text></svg>`;
   return s;
 }
 
-/** The layout sheet (what each dome got, boxes for the grades), as a page. */
+/** The layout sheet (what each dome and dish got, boxes for the grades), as a page. */
 export function layoutSheet(test, toolName) {
-  const rows = [];
-  for (let r = 0; r < test.feeds.length; r++)
-    for (let c = 0; c < test.scallops.length; c++)
-      rows.push(`<tr><td>${domeName(c, r)}</td><td>${num(test.scallops[c])} mm</td><td>${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])} mm/min)</td>${ZONES.map(() => "<td></td>").join("")}<td></td></tr>`);
+  const table = (dish) => {
+    const rows = [];
+    for (let r = 0; r < test.feeds.length; r++)
+      for (let c = 0; c < test.scallops.length; c++)
+        rows.push(`<tr><td>${whatOf(dish)} ${domeName(c, r)}</td><td>${num(test.scallops[c])} mm</td><td>${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])} mm/min)</td>${zonesOf(dish).map(() => "<td></td>").join("")}<td></td></tr>`);
+    return `<table><tr><th>${whatOf(dish)}</th><th>Scallop</th><th>Feed</th>${zonesOf(dish).map((z) => `<th>${z[1]}</th>`).join("")}<th>Measured (mm)</th></tr>${rows.join("")}</table>`;
+  };
   return `<!doctype html><meta charset="utf-8"><title>Finish test layout</title>
 <style>body{font:13px sans-serif;margin:16px;color:#000}table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border:1px solid #666;padding:4px 6px;text-align:left}td:nth-child(n+4){width:9%;height:20px}svg{max-height:420px}</style>
 <h2>Finish test: ${esc(toolName)}, ${esc(test.material)}</h2>
-<div>${num(test.rpm)} rpm, 100% = ${num(test.feed)} mm/min. Column: scallop. Row: feed. ${esc(MARK)} ${esc(PASSES)}</div>
+<div>${num(test.rpm)} rpm, 100% = ${num(test.feed)} mm/min. Column: scallop. Row: feed. ${esc(told(test))}</div>
 ${layoutSvg(test)}
-<table><tr><th>Dome</th><th>Scallop</th><th>Feed</th>${ZONES.map((z) => `<th>${z[1]}</th>`).join("")}<th>Measured (mm)</th></tr>${rows.join("")}</table>
+${grids(test).map(table).join("")}
 <p>Grades: ${SCALE.map(([g, t]) => `<b>${g}</b> ${esc(t)}`).join("; ")}.</p>`;
 }
 
@@ -86,7 +108,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     const opt = (x) => `<option value="${esc(keyOf(x))}">${esc(x.t.name)}</option>`;
     const sel = $("tree") && state.tree?.doc?.setups?.find((s) => s.id === state.tree.setup);
     wiz.innerHTML = `<form method="dialog" id="finishWizardForm"><h3>Finish test</h3>
-      <div class="muted small">Makes a project that cuts a test block: faced, its pocket roughed, then 12 domes, each with its own scallop and feed. Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
+      <div class="muted small">Makes a project that cuts a test block: faced, its pocket roughed, then 4 domes and 4 dishes, each with its own scallop and feed. Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
       <label>Tool tested <select name="ball" aria-label="Tool tested">${balls.map(opt).join("")}</select></label>
       <label>Material <input name="material" list="ftMaterials" value="${esc(sel?.material || "")}" placeholder="required" required></label>
       <datalist id="ftMaterials">${(state.registry?.materials || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
@@ -95,29 +117,49 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       <label>Feed, 100% (mm/min) <input name="feed" type="number" min="1" step="any" value="400" required></label>
       <div class="small muted" id="ftFeedNote" aria-live="polite"></div>
       <details><summary>More</summary>
-        <label>Scallops, a column each (mm) <input name="scallops" value="0.002, 0.005, 0.01, 0.02"></label>
-        <label>Feeds, a row each (%) <input name="feeds" value="60, 100, 150"></label>
+        <label>Scallops, a column each (mm) <input name="scallops" value="0.005, 0.02"></label>
+        <label>Feeds, a row each (%) <input name="feeds" value="100, 150"></label>
         <label>Stock above the block (mm) <input name="over" type="number" min="0" step="any" value="0.5"></label></details>
       <div id="ftError" class="error small hidden"></div>
       <div class="row"><button type="submit" class="primary" id="ftCreate" value="go">Make the test</button> <button type="button" id="ftCancel">Cancel</button></div></form>`;
     const f = wiz.querySelector("form");
-    let typed = false;
+    let typed = false, typedRpm = false, plunge = null;
     f.elements.feed.addEventListener("input", () => (typed = true));
-    /** The feed the tool's data gives in that material, until one is typed. */
+    f.elements.rpm.addEventListener("input", () => (typedRpm = true));
+    const matKey = (m) => String(m || "").toLowerCase().replace(/[\s_-]/g, "").replace(/^aluminum$/, "aluminium");
+    /** Makera's speed and feed for the tool in the material (its library's row for finishing
+     *  there, else for any operation there), or null. */
+    function makera(toolId, material) {
+      const t = (state.registry?.libraries || []).find((l) => l.id === "makera-starter")?.tools.find((x) => x.id === toolId);
+      const rows = (t?.presets || []).filter((p) => matKey(p.material) && matKey(p.material) === matKey(material) && p.feed > 0);
+      return rows.find((p) => p.op === "adaptive_finish") || rows.find((p) => p.op === "raster3d") || rows.find((p) => !p.op) || null;
+    }
+    /** The feed (100%) and the speed: Makera's for the tool in that material, else calculated,
+     *  until they are typed. */
     async function suggest() {
-      if (typed || !f.elements.material.value.trim()) return;
+      const material = f.elements.material.value.trim();
+      const note = wiz.querySelector("#ftFeedNote");
+      if (!material) return;
       const [library, tool] = JSON.parse(f.elements.ball.value || "[]");
       const t = libTool({ library, tool });
-      const note = wiz.querySelector("#ftFeedNote");
       if (!t) return;
+      const p = makera(tool, material);
+      plunge = p?.plunge > 0 ? p.plunge : null;
+      if (p) {
+        if (!typed) f.elements.feed.value = p.feed;
+        if (!typedRpm && p.rpm > 0) f.elements.rpm.value = p.rpm;
+        note.textContent = `Makera's for this tool in ${p.material}: ${p.feed} mm/min at ${p.rpm} rpm`;
+        return;
+      }
+      if (typed) return;
       try {
         const m = machineArg?.();
-        const r = await calcFeeds(engine, { material: f.elements.material.value.trim(), tool: t.shape, flutes: t.flutes, flute_length: t.flute_length, op: "adaptive_finish", rpm: Number(f.elements.rpm.value) || undefined, machine: typeof m === "string" || m?.id ? m : null });
-        if (typed || !f.isConnected) return;
+        const r = await calcFeeds(engine, { material, tool: t.shape, flutes: t.flutes, flute_length: t.flute_length, op: "adaptive_finish", rpm: Number(f.elements.rpm.value) || undefined, machine: typeof m === "string" || m?.id ? m : null });
+        if (typed || !f.isConnected || f.elements.material.value.trim() !== material) return;
         f.elements.feed.value = r.feed;
-        note.textContent = `${r.feed} mm/min calculated for it`;
+        note.textContent = `Makera has no feed for this tool in ${material}: ${r.feed} mm/min calculated`;
       } catch (e) {
-        note.textContent = e.message;
+        note.textContent = `Makera has no feed for this tool in ${material}, and none could be calculated: ${e.message}`;
       }
     }
     for (const n of ["ball", "material", "rpm"]) f.elements[n].addEventListener("change", suggest);
@@ -141,6 +183,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
           scallops: list("scallops"),
           feeds: list("feeds").map((v) => v / 100),
           over: Number(f.elements.over.value) || 0,
+          ...(plunge ? { plunge_feed: plunge } : {}),
           ...(typeof m === "string" && m ? { machine: m } : {}),
         };
         if (![...params.scallops, ...params.feeds].every((v) => v > 0)) throw new Error("Scallops and feeds: numbers over 0");
@@ -171,7 +214,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
   const lay = dialog("finishLayout", "Finish test layout");
   function openLayout(test, toolName) {
     lay.innerHTML = `<form method="dialog"><h3>Finish test layout</h3>
-      <div class="small muted">${esc(toolName)}, ${esc(test.material)}: ${num(test.rpm)} rpm, 100% = ${num(test.feed)} mm/min. ${esc(MARK)} ${esc(PASSES)}</div>
+      <div class="small muted">${esc(toolName)}, ${esc(test.material)}: ${num(test.rpm)} rpm, 100% = ${num(test.feed)} mm/min. ${esc(told(test))}</div>
       <div class="finish-layout">${layoutSvg(test)}</div>
       <div class="row"><button type="button" id="flPrint">Print the sheet</button> <button type="button" id="flSave">Save the sheet (HTML)</button> <button type="submit" class="primary">Close</button></div></form>`;
     const sheet = layoutSheet(test, toolName);
@@ -203,29 +246,31 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
   function openGrades(test0, toolName, keep, save) {
     const test = structuredClone(test0);
     const nc = test.scallops.length, nr = test.feeds.length;
-    test.grades = Array.from({ length: nc * nr }, (_, k) => ({ ...(test.grades?.[k] || {}) }));
+    const gs = grids(test), count = gs.length * nc * nr;
+    test.grades = Array.from({ length: count }, (_, k) => ({ ...(test.grades?.[k] || {}) }));
     let derived = null;
     const sel = (k, z) => `<label>${esc(z[1])}<select data-dome="${k}" data-zone="${z[0]}"><option value=""></option>${SCALE.map(([g]) => `<option value="${g}" ${test.grades[k][z[0]] === g ? "selected" : ""}>${g}</option>`).join("")}</select></label>`;
-    const card = (c, r) => {
-      const k = r * nc + c;
-      return `<div class="fg-dome" data-card="${k}"><div><strong>${domeName(c, r)}</strong> <span class="muted">${num(test.scallops[c])} mm, ${pct(test.feeds[r])}</span></div>
-        <div class="fg-all" role="group" aria-label="All of dome ${domeName(c, r)}">${SCALE.map(([g, t]) => `<button type="button" data-all="${k}" data-g="${g}" title="Every zone ${g}: ${esc(t)}">${g}</button>`).join("")}</div>
-        ${ZONES.map((z) => sel(k, z)).join("")}
+    const card = (dish, c, r) => {
+      const k = (dish ? nc * nr : 0) + r * nc + c;
+      return `<div class="fg-dome ${dish ? "dish" : ""}" data-card="${k}"><div><strong>${whatOf(dish)} ${domeName(c, r)}</strong> <span class="muted">${num(test.scallops[c])} mm, ${pct(test.feeds[r])}</span></div>
+        <div class="fg-all" role="group" aria-label="All of ${whatOf(dish).toLowerCase()} ${domeName(c, r)}">${SCALE.map(([g, t]) => `<button type="button" data-all="${k}" data-g="${g}" title="Every zone ${g}: ${esc(t)}">${g}</button>`).join("")}</div>
+        ${zonesOf(dish).map((z) => sel(k, z)).join("")}
         <label>Measured (mm)<input data-dome="${k}" data-zone="measured" type="number" min="0" step="any" value="${test.grades[k].measured ?? ""}" placeholder="optional"></label></div>`;
     };
     let cards = "";
-    // (as the block lies: row 1 in front)
-    for (let r = nr - 1; r >= 0; r--) for (let c = 0; c < nc; c++) cards += card(c, r);
+    // (as the block lies: row 1 in front, the dishes to the right)
+    for (let r = nr - 1; r >= 0; r--) for (const dish of gs) for (let c = 0; c < nc; c++) cards += card(dish, c, r);
+    const heads = test.dishes ? gs.map((dish) => `<div class="fg-head" style="grid-column:span ${nc}"><strong>${dish ? "Dishes (cut in)" : "Domes (standing)"}</strong></div>`).join("") : "";
     gr.innerHTML = `<form method="dialog"><h3>Finish test grades</h3>
-      <div class="small muted">${esc(toolName)}, ${esc(test.material)}. A number fills a whole dome; change only the zones that differ. ${esc(MARK)} ${esc(PASSES)}</div>
+      <div class="small muted">${esc(toolName)}, ${esc(test.material)}. A number fills a whole dome${test.dishes ? " or dish" : ""}; change only the zones that differ. ${esc(told(test))}</div>
       <div class="small fg-scale">${SCALE.map(([g, t]) => `<span><b>${g}</b> ${esc(t)}</span>`).join("")}</div>
-      <div class="fg-grid" style="grid-template-columns:repeat(${nc}, minmax(0, 1fr))">${cards}</div>
+      <div class="fg-grid" style="grid-template-columns:repeat(${gs.length * nc}, minmax(0, 1fr))">${heads}${cards}</div>
       <div id="fgProfile" class="small" aria-live="polite"></div>
       <div id="fgError" class="error small hidden"></div>
       <div class="row"><button type="button" class="primary" id="fgSave" disabled>Save to the tool library</button> <button type="button" id="fgLayout">Layout sheet</button> <button type="submit">Close</button></div></form>`;
     const mark = (k) => {
       const d = test.grades[k];
-      const vals = ZONES.map((z) => d[z[0]]);
+      const vals = zonesOf(k >= nc * nr).map((z) => d[z[0]]);
       for (const b of gr.querySelectorAll(`[data-all="${k}"]`)) b.setAttribute("aria-pressed", String(vals.every((v) => v === Number(b.dataset.g))));
       for (const s of gr.querySelectorAll(`select[data-dome="${k}"]`)) s.value = d[s.dataset.zone] ?? "";
     };
@@ -239,11 +284,13 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
         derived = result.profile;
         err.classList.add("hidden");
         btn.disabled = !derived;
-        if (!derived) return void (box.textContent = `${result.graded} of ${nc * nr} domes graded.`);
+        const all = `${result.graded} of ${count} ${test.dishes ? "domes and dishes" : "domes"} graded`;
+        if (!derived) return void (box.textContent = `${all}.`);
         const p = derived;
-        box.innerHTML = `<div>${result.graded} of ${nc * nr} domes graded. The slider's grades: ${result.ticks.length ? result.ticks.map(([, g]) => g).join(", ") : "none (not even 3)"}.</div>
-          <table class="tools small"><tr><th>Grade</th><th>Scallop up to</th><th>Feed up to</th><th>At the tip, scallop</th></tr>${p.grades.map((g) => `<tr><td>${g.grade}</td><td>${num(g.scallop)} mm</td><td>${pct(g.feed)} (${Math.round(g.feed * p.feed)} mm/min)</td><td>${pct(g.tip)}</td></tr>`).join("")}</table>
-          <div class="muted">Scallop factor ${num(p.scallop_factor)}; tip zone below ${num(p.tip_slope)}°; levels from ${num(p.steep_split)}°.</div>`;
+        const rows = (list, what) => list.map((g) => `<tr><td>${g.grade}${what}</td><td>${num(g.scallop)} mm</td><td>${pct(g.feed)} (${Math.round(g.feed * p.feed)} mm/min)</td><td>${pct(g.tip)}</td></tr>`).join("");
+        box.innerHTML = `<div>${all}. The slider's grades: ${result.ticks.length ? result.ticks.map(([, g]) => g).join(", ") : "none (not even 3)"}.${p.hollow ? ` In hollows: ${p.hollow.length ? p.hollow.map((g) => g.grade).join(", ") : "none (not even 3)"}.` : ""}</div>
+          <table class="tools small"><tr><th>Grade</th><th>Scallop up to</th><th>Feed up to</th><th>At the tip, scallop</th></tr>${rows(p.grades, p.hollow ? " (domes, flats)" : "")}${p.hollow ? rows(p.hollow, " in hollows (dishes)") : ""}</table>
+          <div class="muted">Scallop factor ${num(p.scallop_factor)}; tip zone below ${num(p.tip_slope)}°; levels from ${num(p.steep_split)}°${p.corner_feed < 1 ? `; along corners ${pct(p.corner_feed)} of the feed` : ""}.</div>`;
       } catch (e) {
         if (me !== run) return;
         err.textContent = e.message;
@@ -261,7 +308,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       if (!b) return;
       if (b.dataset.all) {
         const k = Number(b.dataset.all), g = Number(b.dataset.g);
-        for (const z of ZONES) test.grades[k][z[0]] = g;
+        for (const z of zonesOf(k >= nc * nr)) test.grades[k][z[0]] = g;
         changed(k);
       } else if (b.id === "fgLayout") openLayout(test, toolName);
       else if (b.id === "fgSave" && derived) {
@@ -282,7 +329,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       else test.grades[k][el.dataset.zone] = Number(el.value);
       changed(k);
     };
-    for (let k = 0; k < nc * nr; k++) mark(k);
+    for (let k = 0; k < count; k++) mark(k);
     gr.showModal();
     derive();
   }

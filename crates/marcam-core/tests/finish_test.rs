@@ -3,7 +3,7 @@
 //! grades give, kept with the tool for the material, is what adaptive finishing then uses.
 
 use marcam::finish_profile::{DomeGrades, FinishProfile};
-use marcam::finish_test::{DomeGrid, FinishTestProject, FinishTestWizard};
+use marcam::finish_test::{FinishTestProject, FinishTestWizard, Plate};
 use marcam::job::{Job, Operation};
 use marcam::profiles::{builtin_libraries, builtin_machine, ToolLibrary};
 use marcam::{limits_for, plan_with_mesh, post, verify_gcode, Move, Toolpath};
@@ -62,24 +62,27 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
         .map(|o| marcam::ops::kind_of(&o.op))
         .collect();
     assert_eq!(kinds[..2], ["face", "rough3d"]);
-    assert_eq!(kinds.len(), 14);
-    // a column of domes for each scallop, a row for each feed, the first by the mark
-    let g = DomeGrid::default();
+    assert_eq!(kinds.len(), 10);
+    // a column of domes for each scallop, a row for each feed, the first by the mark; the
+    // dishes the same, to the right of them
+    let g = Plate::default();
     for (k, o) in s.operations[2..].iter().enumerate() {
         let Operation::Raster3d(r) = &o.op else {
             panic!("{o:?}")
         };
-        let (c, row) = (k % 4, k / 4);
-        assert_eq!(r.scallop, [0.002, 0.005, 0.01, 0.02][c]);
-        assert_eq!(r.feed, [240.0, 400.0, 600.0][row]);
+        let (dish, c, row) = (k >= 4, k % 2, k % 4 / 2);
+        assert_eq!(r.scallop, [0.005, 0.02][c]);
+        assert_eq!(r.feed, [400.0, 600.0][row]);
         assert_eq!((r.pattern.as_str(), r.angle), ("one_way", 0.0));
-        let m = g.dome(c, row);
+        let m = g.dome(dish, c, row);
+        assert_eq!(m[0] > 0.0, dish);
         assert!((0.5 * (r.x_range[0] + r.x_range[1]) - m[0]).abs() < 1e-9);
         assert!((0.5 * (r.y_range[0] + r.y_range[1]) - m[1]).abs() < 1e-9);
         assert_eq!(
             o.name,
             format!(
-                "Dome {},{}: {} mm, {:.0}%",
+                "{} {},{}: {} mm, {:.0}%",
+                if dish { "Dish" } else { "Dome" },
                 c + 1,
                 row + 1,
                 r.scallop,
@@ -117,8 +120,12 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
     assert!(limits.iter().all(|l| l.severity != "error"), "{limits:?}");
     // the mark is in the block: cut down to within the roughing's leave, the corner across not
     let at = |x: f64, y: f64| hm.at(x, y);
-    assert!(at(-37.5, -30.5) < -0.7, "{}", at(-37.5, -30.5));
-    assert!(at(37.5, 30.5).abs() < 0.01, "{}", at(37.5, 30.5));
+    assert!(at(-44.5, -23.5) < -0.7, "{}", at(-44.5, -23.5));
+    assert!(at(44.5, 23.5).abs() < 0.01, "{}", at(44.5, 23.5));
+    // a dome stands, a dish is as deep
+    let (d, b) = (g.dome(false, 0, 0), g.dome(true, 0, 0));
+    assert!((at(d[0], d[1]) + 1.0).abs() < 0.05, "{}", at(d[0], d[1]));
+    assert!((at(b[0], b[1]) + 6.0).abs() < 0.05, "{}", at(b[0], b[1]));
     // one-way passes along X, all the same way
     let mut back = 0;
     let mut p: Option<[f64; 3]> = None;
@@ -147,6 +154,13 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
     let mut w = wizard();
     w.ball = json!({"description": "6 ball", "kind": "ball", "diameter": 6.0, "flute_length": 20});
     let t = w.run(&libraries(vec![]), None).unwrap();
+    let mut big = wizard();
+    big.ball =
+        json!({"description": "9 ball", "kind": "ball", "diameter": 9.0, "flute_length": 20});
+    assert!(big
+        .run(&libraries(vec![]), None)
+        .unwrap_err()
+        .contains("dishes"));
     let Operation::Raster3d(r) = &t.project.setups[0].operations[2].op else {
         panic!()
     };
@@ -172,9 +186,10 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
 /// the sides one worse again.
 fn profile() -> FinishProfile {
     let mut f = made().project.finish_test.unwrap();
-    f.grades = (0..12)
+    f.grades = (0..8)
         .map(|k| {
-            let g = [5u8, 5, 4, 3][k % 4] - u8::from(k / 4 == 2);
+            // (the dishes one worse)
+            let g = [5u8, 4][k % 2] - u8::from(k % 4 >= 2) - u8::from(k >= 4);
             DomeGrades {
                 top: Some(g - 1),
                 floor: Some(g - 1),
@@ -185,6 +200,9 @@ fn profile() -> FinishProfile {
         .collect();
     f.derive().unwrap()
 }
+
+/// One dome's square.
+const RANGE: [f64; 2] = [-39.0, -25.0];
 
 fn finish_moves(tp: &Toolpath) -> (f64, usize, Vec<String>) {
     let mut on = false;
@@ -213,7 +231,7 @@ fn adaptive_finishing_takes_the_tools_profile_in_the_setups_material() {
         let mut p = json!(t.project);
         p["setups"][0]["material"] = material;
         let mut o = json!({"id": "op1", "type": "adaptive_finish", "tool": 2,
-            "x_range": [-28.0, -14.0], "y_range": [-21.0, -7.0], "finish": finish,
+            "x_range": RANGE, "y_range": [-14.0, 0.0], "finish": finish,
             "floor": -6.0, "feed": 400.0, "plunge_feed": 120.0});
         for (k, v) in set.as_object().unwrap() {
             o[k.as_str()] = v.clone();
@@ -254,12 +272,53 @@ fn adaptive_finishing_takes_the_tools_profile_in_the_setups_material() {
     assert!(j.tool(2).unwrap().finish.is_none());
     assert_eq!((other.0, other.1), (plain.0, plain.1));
     // a feed typed lower is never raised past it times the grade's share
-    let (_, slow) = with(al(), 1.0, json!({"feed": 100.0}), vec![prof.clone()]);
+    let (_, slow) = with(
+        al(),
+        1.0,
+        json!({"feed": 100.0, "plunge_feed": 20.0}),
+        vec![prof.clone()],
+    );
     assert!((slow.0 - at.feed * 100.0).abs() < 1.0);
     // (as the app asks: the tool in a setup)
     let libs = libraries(vec![prof.clone()]);
     let (tool, rpm) = t.project.tool_in("finish_test", 2, &libs).unwrap();
     assert_eq!((tool.finish.as_deref(), rpm), (Some(&prof), 12000.0));
+}
+
+#[test]
+fn a_dish_goes_by_the_dishes_grades_a_dome_by_the_domes() {
+    let t = made();
+    let g = Plate::default();
+    // (one dome's, one dish's square, with a profile whose dishes were graded alike or worse)
+    let moves = |dish: bool, prof: FinishProfile| {
+        let m = g.dome(dish, 0, 0);
+        let mut p = json!(t.project);
+        p["setups"][0]["operations"] = json!([{"id": "op1", "type": "adaptive_finish", "tool": 2,
+            "x_range": [m[0] - 5.5, m[0] + 5.5], "y_range": [m[1] - 5.5, m[1] + 5.5],
+            "finish": 0.0, "floor": -6.0, "feed": 400.0, "plunge_feed": 120.0}]);
+        p["setups"][0]["outputs"] = json!([{"name": "a", "title": "a", "operations": ["op1"]}]);
+        let j = job(&p, &libraries(vec![prof]), &t.mesh);
+        let tps = plan_with_mesh(&j, Some(&t.mesh)).unwrap();
+        let gouge = marcam::gouge_check(&j, &tps, Some(&t.mesh)).unwrap();
+        assert!(gouge.iter().all(|r| r.max_depth < 0.01), "{gouge:?}");
+        finish_moves(&tps[0]).1
+    };
+    let alike = {
+        let mut f = made().project.finish_test.unwrap();
+        f.grades = (0..8)
+            .map(|k| DomeGrades::all([5u8, 4][k % 2] - u8::from(k % 4 >= 2)))
+            .collect();
+        f.derive().unwrap()
+    };
+    let mut finer = alike.clone();
+    for h in finer.hollow.as_mut().unwrap() {
+        h.scallop *= 0.25;
+    }
+    // (a dome: but for the hollow at its foot)
+    let (a, b) = (moves(false, alike.clone()), moves(false, finer.clone()));
+    assert!((b as f64 / a as f64 - 1.0).abs() < 0.08, "{b} {a}");
+    let (a, b) = (moves(true, alike), moves(true, finer));
+    assert!(b as f64 > 1.3 * a as f64, "{b} {a}");
 }
 
 #[test]
@@ -282,7 +341,7 @@ fn the_whole_block_timed() {
     ] {
         let mut p = json!(t.project);
         p["setups"][0]["operations"] = json!([{"id": "op1", "type": "adaptive_finish", "tool": 2,
-            "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0], "finish": finish,
+            "x_range": [-46.0, 46.0], "y_range": [-25.0, 25.0], "finish": finish,
             "floor": -11.0, "feed": 400.0, "plunge_feed": 120.0}]);
         p["setups"][0]["outputs"] = json!([{"name": "a", "title": "a", "operations": ["op1"]}]);
         let j = job(&p, &libraries(profs), &t.mesh);
@@ -290,4 +349,21 @@ fn the_whole_block_timed() {
         let r = plan_with_mesh(&j, Some(&t.mesh)).map(|t| t[0].moves.len());
         eprintln!("{finish}: {:.1} s {r:?}", t0.elapsed().as_secs_f64());
     }
+}
+
+#[test]
+#[ignore]
+fn the_blocks_volume() {
+    let m = Plate::default().mesh();
+    let v: f64 = m
+        .triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = *t;
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                / 6.0
+        })
+        .sum();
+    eprintln!("{} triangles, {v:.2} mm3", m.triangles.len());
 }

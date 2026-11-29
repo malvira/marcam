@@ -120,12 +120,18 @@ fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
 
 /// [`flanks`] of a ball of radius `rb`, up to `steepest` degrees.
 fn flanks_of(points: &[[f64; 3]], dome: [f64; 2], rb: f64, steepest: f64) -> [f64; 4] {
-    let ro = DOME + rb;
+    sides(points, [dome[0], dome[1], FLOOR], rb, steepest, false)
+}
+
+/// The same of a dome's outside, or (`dish`) of a dish's inside, its middle at `dome`.
+fn sides(points: &[[f64; 3]], dome: [f64; 3], rb: f64, steepest: f64, dish: bool) -> [f64; 4] {
+    let ro = if dish { DOME - rb } else { DOME + rb };
+    let up = if dish { -1.0 } else { 1.0 };
     let cell = 0.25;
     let key = |p: [f64; 3]| p.map(|v| (v / cell).floor() as i32);
     let mut near: HashMap<[i32; 3], Vec<[f64; 3]>> = HashMap::new();
     for p in points {
-        let c = [p[0] - dome[0], p[1] - dome[1], p[2] + rb - FLOOR];
+        let c = [p[0] - dome[0], p[1] - dome[1], p[2] + rb - dome[2]];
         let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
         if (l - ro).abs() < 0.02 {
             let q = c.map(|v| v * ro / l);
@@ -134,12 +140,12 @@ fn flanks_of(points: &[[f64; 3]], dome: [f64; 2], rb: f64, steepest: f64) -> [f6
     }
     let mut out = [0.0f64; 4];
     for (side, o) in out.iter_mut().enumerate() {
-        for a in -3..=3 {
-            let az = (90.0 * side as f64 + 5.0 * a as f64).to_radians();
+        for a in -10..=10 {
+            let az = (90.0 * side as f64 + 2.0 * a as f64).to_radians();
             // (slopes from 5 degrees to where the ball touches the floor, less a pass)
-            for s in 25..=(steepest * 5.0) as usize {
-                let sl = (0.2 * s as f64).to_radians();
-                let u = [sl.sin() * az.cos(), sl.sin() * az.sin(), sl.cos()].map(|v| v * ro);
+            for s in 50..=(steepest * 10.0) as usize {
+                let sl = (0.1 * s as f64).to_radians();
+                let u = [sl.sin() * az.cos(), sl.sin() * az.sin(), up * sl.cos()].map(|v| v * ro);
                 let k = key(u);
                 let mut d2 = f64::INFINITY;
                 for dx in -3..=3 {
@@ -163,7 +169,13 @@ fn flanks_of(points: &[[f64; 3]], dome: [f64; 2], rb: f64, steepest: f64) -> [f6
                 let left = if d2.is_finite() {
                     let cos = 1.0 - d2 / (2.0 * ro * ro);
                     let sin2 = (1.0 - cos * cos).max(0.0);
-                    ro * cos - (rb * rb - ro * ro * sin2).max(0.0).sqrt() - DOME
+                    // (outside a dome the ball's near side, inside a dish its far side)
+                    let reach = (rb * rb - ro * ro * sin2).max(0.0).sqrt();
+                    if dish {
+                        DOME - (ro * cos + reach)
+                    } else {
+                        ro * cos - reach - DOME
+                    }
                 } else {
                     1.0
                 };
@@ -526,4 +538,150 @@ fn a_tapered_ball_finishes_the_domes_to_the_scallop_too() {
             );
         }
     }
+}
+
+#[test]
+fn every_side_of_every_dish_and_every_fillet_has_the_scallop_asked_for_and_none_is_gouged() {
+    // the finish test's block: domes on its left, dishes on its right; at the domes' feet
+    // fillets of the ball's own radius, the dishes' rims rounded by it
+    let plate = marcam::finish_test::Plate::default();
+    let mesh = plate.mesh();
+    let bytes = mesh.to_stl();
+    let [bx, by] = plate.block();
+    for finish in [0.3, 0.7] {
+        let target = target_scallop(finish);
+        let project = json!({
+            "schema_version": "0.2", "name": "plate",
+            "models": [{"id": "part", "name": "part", "kind": "mesh", "file": "plate.stl"}],
+            "tools": [
+                {"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": 3.175, "flute_length": 15},
+                {"number": 2, "description": "3.175 ball", "kind": "ball", "diameter": 3.175, "flute_length": 15},
+            ],
+            "setups": [{
+                "id": "vise", "machine": "makera-carvera-4axis",
+                "stock": {"shape": "box", "min": [-bx, -by, plate.bottom()], "max": [bx, by, 0.0]},
+                "clearance": 5.0, "holding": {"kind": "vise", "tailstock": false},
+                "part": ["part"], "spindle_rpm": 12000,
+                "operations": [
+                    {"id": "op1", "type": "rough3d", "tool": 1, "x_range": [-bx, bx], "y_range": [-by, by],
+                     "stepover": 1.2, "sample": 0.3, "step_down": 1.0, "floor": FLOOR, "leave_z": 0.2, "leave_xy": 0.2,
+                     "pattern": "zigzag", "direction": "climb", "feed": 600.0, "plunge_feed": 60.0},
+                    {"id": "op2", "type": "adaptive_finish", "tool": 2, "x_range": [-bx, bx], "y_range": [-by, by],
+                     "finish": finish, "floor": FLOOR, "feed": 600.0, "plunge_feed": 60.0}],
+                "outputs": [{"name": "dome", "title": "dome", "operations": ["op1", "op2"]}]
+            }]
+        });
+        let libs = marcam::profiles::builtin_libraries();
+        let mut jobs = marcam::project::jobs_from_any_with(&project.to_string(), &libs, &|s| {
+            s.mesh(&bytes).ok()
+        })
+        .unwrap();
+        let j = jobs.remove(0).1;
+        let tps = plan_with_mesh(&j, Some(&mesh)).unwrap();
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        assert!(g.iter().all(|r| r.max_depth < 0.005), "{g:?}");
+        let cutters = |n: u32| j.tool(n).and_then(|t| marcam::cutter_for(n, t.shape).ok());
+        let mut hm = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.15);
+        for tp in &tps {
+            let hits = hm.cut(tp, &cutters, 0.1);
+            assert!(hits.is_empty(), "{} rapids through stock", hits.len());
+        }
+        let pts = finish_points(&tps);
+        for col in 0..2 {
+            for row in 0..2 {
+                let m = plate.dome(true, col, row);
+                let v = sides(&pts, [m[0], m[1], plate.floor(true)], BALL, 74.0, true);
+                eprintln!(
+                    "finish {finish}, dish {m:?}: {:?}",
+                    v.map(|v| (v / target * 100.0).round())
+                );
+                for x in v {
+                    assert!(
+                        (x / target - 1.0).abs() <= 0.2,
+                        "dish {m:?}: {v:?}, {target}"
+                    );
+                }
+                // and the domes' flanks, down to their fillets
+                let m = plate.dome(false, col, row);
+                let v = sides(&pts, [m[0], m[1], plate.floor(false)], BALL, 74.0, false);
+                for x in v {
+                    assert!(
+                        (x / target - 1.0).abs() <= 0.2,
+                        "dome {m:?}: {v:?}, {target}"
+                    );
+                }
+                // the fillets: what stands over a foot's (the ball resting in it, touching all
+                // along) and over a rim's
+                for dish in [false, true] {
+                    let m = plate.dome(dish, col, row);
+                    let left = fillet_left(&pts, &plate, dish, m);
+                    eprintln!(
+                        "finish {finish}, fillet of {} {m:?}: {left:.4} left, asked {target:.4}",
+                        if dish { "dish" } else { "dome" }
+                    );
+                    assert!(left <= target + 0.001, "{left} of {target} at {m:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The most left over a dome's foot fillet, or a dish's rounded rim: from points all over it,
+/// along its normal, to the nearest ball cut.
+fn fillet_left(
+    points: &[[f64; 3]],
+    plate: &marcam::finish_test::Plate,
+    dish: bool,
+    m: [f64; 2],
+) -> f64 {
+    let (f, x, zf) = (plate.fillet, plate.foot(), plate.floor(dish));
+    let t = f.atan2(x);
+    let near: Vec<[f64; 3]> = points
+        .iter()
+        .filter(|p| {
+            let d = (p[0] - m[0]).hypot(p[1] - m[1]);
+            d > x - 2.0 * f - 0.5 && d < x + f + 0.5 && p[2] < zf + 1.5 && p[2] > zf - 2.0 * f - 1.0
+        })
+        .copied()
+        .collect();
+    let mut worst = 0.0f64;
+    for k in 0..72 {
+        let az = (5.0 * k as f64 + 1.7).to_radians();
+        // (within a tool's reach of this way out)
+        let beside: Vec<[f64; 3]> = near
+            .iter()
+            .map(|p| {
+                let (a, b) = (p[0] - m[0], p[1] - m[1]);
+                [
+                    a * az.cos() + b * az.sin(),
+                    -a * az.sin() + b * az.cos(),
+                    p[2] + BALL - zf,
+                ]
+            })
+            .filter(|p| p[0] > 0.0 && p[1].abs() < 0.6)
+            .collect();
+        for q in 1..24 {
+            // the fillet's circle: a foot's round (x, f), its surface under it; a rim's round
+            // (x, -f), its surface over it
+            let a =
+                std::f64::consts::FRAC_PI_2 + (std::f64::consts::FRAC_PI_2 - t) * q as f64 / 24.0;
+            let (c, s) = (a.cos(), a.sin());
+            let (p, n) = if dish {
+                ([x + f * c, -f + f * s], [c, s])
+            } else {
+                ([x + f * c, f - f * s], [-c, s])
+            };
+            let mut left = f64::INFINITY;
+            for b in &beside {
+                let v = [b[0] - p[0], b[1], b[2] - p[1]];
+                let along = v[0] * n[0] + v[2] * n[1];
+                let d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - along * along;
+                if along > 0.0 && d2 < BALL * BALL {
+                    left = left.min(along - (BALL * BALL - d2).sqrt());
+                }
+            }
+            worst = worst.max(left);
+        }
+    }
+    worst
 }

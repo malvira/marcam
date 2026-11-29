@@ -78,6 +78,8 @@ const CORNER_ANGLE: f64 = 25.0;
 /// Thicker material over the surface than this (of the tool's diameter) is said: there is no
 /// roughing before the finish, or not enough.
 const THICK: f64 = 0.75;
+/// The surface is a hollow from this curvature on (times the ball's radius).
+const HOLLOW: f64 = 0.05;
 /// A flat tool finishes what is no steeper than this (degrees).
 const FLAT_SLOPE: f64 = 1.5;
 
@@ -374,6 +376,10 @@ struct Ctx<'a> {
     up: f64,
     /// Where the ball cuts with its tip: up to this slope (its tangent), the spacing's share.
     tip: (f64, f64),
+    /// In hollows: the spacing's share.
+    hollow: f64,
+    /// Along corners: the feed's share.
+    corner_feed: f64,
     /// The ball's radius.
     r: f64,
     /// The spacing on a flat.
@@ -412,7 +418,13 @@ impl Ctx<'_> {
     /// The spacing of ball centres across the passes where the surface curves `k` across them.
     fn centres(&self, k: f64) -> f64 {
         let open = (1.0 - self.r * k).max(1.0 / (MAX_OPENING * MAX_OPENING));
-        (self.flat / open.sqrt()).max(0.3 * self.flat)
+        // (a hollow: by its own grades)
+        let flat = if self.r * k < -HOLLOW {
+            self.flat * self.hollow
+        } else {
+            self.flat
+        };
+        (flat / open.sqrt()).max(0.3 * flat)
     }
 
     /// The spacing in plan of rows along `u` at a cell.
@@ -1229,6 +1241,7 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
             cx.back_lead(p.pts.iter().cloned())
         };
         cx.enter(b, &lead, p.pts[0], first);
+        let from = b.moves.len();
         for &q in &p.pts[1..] {
             let a = b.p3.expect("cutting");
             length += d3(a, q);
@@ -1239,6 +1252,14 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
                 cx.go(b, [q[0], q[1], q[2] + up], false);
             }
             cx.surface_to(b, q, 0);
+        }
+        // (slower, the ball touching on both sides, where the finish test's feet say so)
+        if cx.corner_feed < 1.0 {
+            for m in &mut b.moves[from..] {
+                if let crate::Move::Line3 { feed, .. } = m {
+                    *feed = feed.min((cx.corner_feed * cx.op.feed).max(1.0));
+                }
+            }
         }
         let tail = if p.closed {
             cx.pass_lead(&p, true)
@@ -1662,6 +1683,8 @@ pub fn plan(
         r,
         flat,
         up: op.leave_z,
+        hollow: at.hollow.sqrt(),
+        corner_feed: profile.map_or(1.0, |p| p.corner_feed),
         tip: profile.map_or((0.0, 1.0), |p| {
             (p.tip_slope.to_radians().dtan(), at.tip.sqrt())
         }),
