@@ -3,14 +3,31 @@
 // typed in; and the tool numbers dialog that gives the project's tools their T numbers.
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const KINDS = ["flat", "ball", "vbit", "tapered_ball", "bull"];
+const KINDS = ["flat", "ball", "vbit", "tapered_ball", "bull", "drill", "thread_mill"];
+
+/** A tool's length and what is above its flutes, in a few words. */
+function bodyText(t) {
+  const d = t.shape?.diameter ?? t.shape?.tip_diameter;
+  const out = [];
+  if (t.flute_length) out.push(`flutes ${t.flute_length}`);
+  if (t.neck_length) out.push(`neck ${t.neck_diameter ? `Ø${t.neck_diameter} ` : ""}to ${t.neck_length}`);
+  if (t.shank_taper) out.push(`cone ${t.shank_taper}`);
+  if (t.shank_diameter && t.shank_diameter !== d) out.push(`shank Ø${t.shank_diameter}`);
+  if (t.stickout) out.push(`stickout ${t.stickout}`);
+  return out.join(", ");
+}
 
 /** The library tools on offer: the built-in libraries and the person's, flattened. */
 function libraryTools(state, userLibraries) {
   const out = [];
+  const seen = new Map();
   for (const lib of [...(state.registry?.libraries || []), ...(userLibraries() || [])]) {
     for (const t of lib.tools || []) {
-      out.push({ library: lib.id, libraryName: lib.name || lib.id, id: t.id, name: t.name || t.id, kind: t.shape?.kind, diameter: t.shape?.diameter ?? t.shape?.tip_diameter, flute: t.flute_length, materials: [...new Set((t.presets || []).map((p) => p.material || "any material"))] });
+      // (My tools starts as a copy of the built-in library: a tool the same in both once)
+      const same = JSON.stringify(t);
+      if (seen.get(t.id) === same) continue;
+      if (!seen.has(t.id)) seen.set(t.id, same);
+      out.push({ library: lib.id, libraryName: lib.name || lib.id, id: t.id, name: t.name || t.id, kind: t.shape?.kind, diameter: t.shape?.diameter ?? t.shape?.tip_diameter, flute: t.flute_length, body: bodyText(t), materials: [...new Set((t.presets || []).map((p) => p.material || "any material"))] });
     }
   }
   return out;
@@ -32,6 +49,8 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
       <div class="row small"><label>Type <select id="tpNewKind">${KINDS.slice(0, 3).map((k) => `<option>${k}</option>`).join("")}</select></label>
         <label>Diameter (mm) <input id="tpNewDia" type="number" step="0.001" value="3.175" size="6"></label>
         <label>Flute (mm) <input id="tpNewFlute" type="number" step="0.1" value="12" size="5"></label>
+        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø (mm) <input id="tpNewNeck" type="number" step="0.001" min="0" placeholder="auto" size="5"></label>
+        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length (mm) <input id="tpNewNeckLen" type="number" step="0.1" min="0" placeholder="none" size="5"></label>
         <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank (mm) <input id="tpNewShank" type="number" step="0.001" min="0" placeholder="auto" size="5"></label>
         <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper (mm) <input id="tpNewTaper" type="number" step="0.1" min="0" placeholder="none" size="5"></label>
         <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout (mm) <input id="tpNewStickout" type="number" step="0.1" min="0" placeholder="auto" size="5"></label>
@@ -44,12 +63,20 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
   document.body.appendChild(dlg);
   let resolveWith = null;
 
+  /** Every word of the search is in the tool's text (a number as a whole one: "2" is not "12"). */
+  function finds(q, text) {
+    // ("2x6", "2 x 6" and "2*6": one word, and its numbers too)
+    const joined = (s) => s.toLowerCase().replace(/([\d.]+)\s*[x×*]\s*(?=[\d.])/g, "$1x");
+    const split = (s) => s.split(/[^\p{L}\p{N}.]+/u);
+    const words = [...split(joined(text)), ...split(text.toLowerCase())];
+    return split(joined(q)).filter(Boolean).every((w) => (/^[\d.]+$/.test(w) ? words.some((x) => x === w || (/^[\d.]+$/.test(x) && x.startsWith(w) && w.includes("."))) : words.some((x) => x.includes(w))));
+  }
   function renderList() {
     const q = $("tpSearch").value.trim().toLowerCase();
     const kind = $("tpKind").value;
-    const tools = libraryTools(state, userLibraries).filter((t) => (!kind || t.kind === kind) && (!q || `${t.name} ${t.diameter} ${t.kind} ${t.libraryName} ${t.materials.join(" ")}`.toLowerCase().includes(q)));
+    const tools = libraryTools(state, userLibraries).filter((t) => (!kind || t.kind === kind) && finds(q, `${t.name} ${t.diameter} ${t.kind} ${t.libraryName} ${t.materials.join(" ")}`));
     $("tpList").innerHTML = tools.length
-      ? tools.map((t, i) => `<button type="button" class="tp-row" data-i="${i}" role="option"><strong>${esc(t.name)}</strong> <span class="muted">${esc(t.kind || "")} ${t.diameter ?? ""} mm · ${esc(t.libraryName)}${t.materials.length ? ` · data for ${esc(t.materials.join(", "))}` : ""}</span></button>`).join("")
+      ? tools.map((t, i) => `<button type="button" class="tp-row" data-i="${i}" role="option"><strong>${esc(t.name)}</strong> <span class="muted">${esc(t.kind || "")} ${t.diameter ?? ""} mm${t.body ? ` · ${esc(t.body)}` : ""} · ${esc(t.libraryName)}${t.materials.length ? ` · data for ${esc(t.materials.join(", "))}` : ""}</span></button>`).join("")
       : `<div class="muted small">No tool matches.</div>`;
     $("tpList").dataset.tools = JSON.stringify(tools);
   }
@@ -79,6 +106,8 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
     const kind = $("tpNewKind").value;
     const d = Number($("tpNewDia").value) || 3.175;
     const t = { description: $("tpNewName").value.trim() || `${d} mm ${kind}`, kind, diameter: d, flute_length: Number($("tpNewFlute").value) || 12 };
+    if (Number($("tpNewNeck").value) > 0) t.neck_diameter = Number($("tpNewNeck").value);
+    if (Number($("tpNewNeckLen").value) > 0) t.neck_length = Number($("tpNewNeckLen").value);
     if (Number($("tpNewShank").value) > 0) t.shank_diameter = Number($("tpNewShank").value);
     if (Number($("tpNewTaper").value) > 0) t.shank_taper = Number($("tpNewTaper").value);
     if (Number($("tpNewStickout").value) > 0) t.stickout = Number($("tpNewStickout").value);
@@ -94,10 +123,10 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
   });
 
   /** Browse the libraries; resolves to the new tool's number (null: cancelled). */
-  function pick(kinds) {
+  function pick(kinds, op) {
     $("tpSearch").value = "";
-    // the operation's tool types first
-    $("tpKind").value = kinds?.length === 1 ? kinds[0] : "";
+    // the operation's tool types first (a drill's and a thread mill's own)
+    $("tpKind").value = KINDS.includes(op) ? op : kinds?.length === 1 ? kinds[0] : "";
     renderList();
     dlg.showModal();
     return new Promise((r) => (resolveWith = r));

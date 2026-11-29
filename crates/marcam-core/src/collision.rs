@@ -55,6 +55,9 @@ pub struct ToolBody {
     /// The shank's radius where it leaves the flutes, and how far above them it is as wide as
     /// [`ToolBody::shank_radius`] (a cone between; 0: straight).
     pub neck_radius: f64,
+    /// From the tip to the neck's end, where the cone (or the shank) starts; the flute length:
+    /// no neck.
+    pub neck_length: f64,
     pub taper: f64,
     pub stickout: f64,
     pub holder_radius: f64,
@@ -87,7 +90,8 @@ impl ToolBody {
             cut_radius: d / 2.0,
             flute_length: flute,
             shank_radius: tool.shank_diameter.unwrap_or(d.max(DEFAULT_SHANK_DIAMETER)) / 2.0,
-            neck_radius: d / 2.0,
+            neck_radius: tool.neck_diameter.map_or(d, |n| n.min(d)) / 2.0,
+            neck_length: tool.neck_length.unwrap_or(flute).max(flute),
             taper: tool.shank_taper.unwrap_or(0.0).max(0.0),
             stickout,
             holder_radius: tool.holder_diameter.unwrap_or(DEFAULT_HOLDER_DIAMETER) / 2.0,
@@ -111,10 +115,10 @@ impl ToolBody {
         out
     }
 
-    /// The shank as cylinders (from, to above the tip, radius): its cone in steps of at most
+    /// The shank as cylinders (from, to above the tip, radius): the neck, the cone in steps of at most
     /// [`TAPER_STEP`], each as wide as the cone at its top, then the straight rest.
     pub fn shank_parts(&self) -> Vec<(f64, f64, f64)> {
-        let (f, top) = (self.flute_length, self.stickout);
+        let (f, top) = (self.neck_length, self.stickout);
         let cone = if self.neck_radius < self.shank_radius {
             self.taper
         } else {
@@ -122,6 +126,9 @@ impl ToolBody {
         };
         let n = (cone / TAPER_STEP).ceil() as usize;
         let mut out = Vec::new();
+        if f > self.flute_length {
+            out.push((self.flute_length, f, self.neck_radius));
+        }
         for k in 0..n {
             let (a, b) = (k as f64 / n as f64, (k + 1) as f64 / n as f64);
             let r = self.neck_radius + (self.shank_radius - self.neck_radius) * b;
@@ -224,9 +231,14 @@ impl Need {
     pub fn said(&self, body: &ToolBody) -> String {
         let mut by = Vec::new();
         if let Some(f) = self.flute_length {
+            let what = if body.neck_length > body.flute_length {
+                "flutes and neck"
+            } else {
+                "flutes"
+            };
             by.push(format!(
-                "{f:.1} mm of flutes (it has {} mm)",
-                body.flute_length
+                "{f:.1} mm of {what} (it has {} mm)",
+                body.neck_length
             ));
         }
         if let Some(l) = self.stickout {
@@ -972,7 +984,8 @@ impl AboveFlutes {
         let pts = samples(seg, f64::INFINITY);
         let (from, to) = (pts[0], pts[pts.len() - 1]);
         let g = stock.grid;
-        let rad = body.cut_radius;
+        // (over a neck narrower than the cut there is room beside it)
+        let rad = body.neck_radius.min(body.cut_radius);
         let (lo, hi) = (from.0[0].min(to.0[0]) - rad, from.0[0].max(to.0[0]) + rad);
         let cell = |x: f64| ((x - g.x0) / g.dx).clamp(0.0, g.nx as f64) as usize;
         let i0 = cell(lo - g.dx);
@@ -1070,7 +1083,7 @@ pub fn needs(
         let more = |old: Option<f64>, v: f64| Some(old.map_or(v, |o| o.max(v)));
         match c.contact {
             Contact::Shank | Contact::AboveFlutes | Contact::ShankOnJaws => {
-                n.flute_length = more(n.flute_length, up(b.flute_length + c.depth));
+                n.flute_length = more(n.flute_length, up(b.neck_length + c.depth));
             }
             Contact::Holder | Contact::HolderOnJaws => {
                 n.stickout = more(n.stickout, up(b.stickout + c.depth));

@@ -95,13 +95,16 @@
           <option value="flat">flat</option><option value="ball">ball</option>
           <option value="bull">bull nose</option><option value="vbit">V-bit</option>
           <option value="tapered_ball">tapered ball</option>
-          <option value="drill">drill</option></select></label>
+          <option value="drill">drill</option>
+          <option value="thread_mill">thread mill</option></select></label>
         <label>Diameter <input id="tfDiameter" type="number" step="any" required></label>
         <label>Angle (V) <input id="tfAngle" type="number" step="any"></label>
         <label>Corner r <input id="tfCorner" type="number" step="any"></label>
         <label>Tip Ø (tapered) <input id="tfTip" type="number" step="any"></label>
         <label>Taper °/side <input id="tfTaper" type="number" step="any"></label>
         <label>Flute length <input id="tfFlute" type="number" step="any"></label>
+        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø <input id="tfNeck" type="number" step="any" min="0" placeholder="auto"></label>
+        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length <input id="tfNeckLen" type="number" step="any" min="0" placeholder="none"></label>
         <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank Ø <input id="tfShank" type="number" step="any" min="0" placeholder="auto"></label>
         <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper <input id="tfTaperLen" type="number" step="any" min="0" placeholder="none"></label>
         <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout <input id="tfStickout" type="number" step="any" min="0" placeholder="auto"></label>
