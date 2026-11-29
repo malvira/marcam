@@ -94,7 +94,8 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
   // for them, except the stock, which shows the background simulation's result (and runs
   // it if there is none yet).
   const VIEW_KEY = "marcam.view";
-  const VIEW_DEFAULT = { part: true, stock: false, left: false, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
+  // (leftLo, leftHi: the material-left colour bar's extents, mm)
+  const VIEW_DEFAULT = { part: true, stock: false, left: false, leftLo: 0, leftHi: 0.5, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
   /** The stock shown: its toggle; (Mar's carry-through) or, in a setup with no model (a cut
    *  piece carried in), the part's toggle: the piece is the part there. */
   const stockOn = () => {
@@ -116,6 +117,7 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     if (saved && typeof saved === "object") for (const k of Object.keys(VIEW_DEFAULT)) if (k in saved && typeof saved[k] === typeof VIEW_DEFAULT[k]) view[k] = saved[k];
   } catch {}
   if (!["all", "playhead", "off"].includes(view.paths)) view.paths = "all";
+  if (!(view.leftHi > view.leftLo && view.leftLo >= 0 && view.leftHi <= 10)) [view.leftLo, view.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
   // (Only hides every other operation's path: a view of the moment, never brought back from
   // an earlier visit)
   view.only = false;
@@ -144,6 +146,86 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     { k: "tailstock", key: "l", title: "The tailstock (4th axis, when the setup has one)", rotary: true, tail: true, svg: '<path d="M17 6v8h-6l-4-4 4-4z M3 10h4"/>' },
   ];
   (window.__marcam ||= {}).renderViewToggles = () => renderToggles();
+  window.__marcam.setLeftRange = (lo, hi) => setLeftRange(lo, hi);
+  /** (Mar: "the material left view needs a color bar showing what the colors mean. there
+   *  should be a way to adjust the extents if necessary") A small bar in the view's corner while
+   *  Material left is on: the ramp, its ends' values (mm) to click and type, a reset. */
+  function renderLeftBar() {
+    const host = $("view3d");
+    if (!host) return;
+    let bar = $("leftBar");
+    if (!view.left) {
+      bar?.classList.add("hidden");
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "leftBar";
+      bar.className = "left-bar";
+      bar.setAttribute("role", "group");
+      bar.setAttribute("aria-label", "Material left: what the colours mean");
+      host.appendChild(bar);
+      bar.addEventListener("click", (ev) => {
+        const el = ev.target.closest("[data-lb]");
+        if (!el) return;
+        if (el.dataset.lb === "reset") return setLeftRange(VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi);
+        if (el.tagName === "INPUT") return;
+        // its value typed in place: Enter sets it, Escape (or leaving it) puts it back
+        const which = el.dataset.lb;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = "0.01";
+        inp.dataset.lb = which;
+        inp.className = "lb-edit";
+        inp.value = String(which === "hi" ? view.leftHi : view.leftLo);
+        inp.setAttribute("aria-label", which === "hi" ? "Material left: the value shown red, mm" : "Material left: the value shown blue, mm");
+        el.replaceWith(inp);
+        inp.focus();
+        inp.select();
+        const done = (ok) => {
+          if (inp.dataset.done) return;
+          inp.dataset.done = "1";
+          const v = +inp.value;
+          if (ok && Number.isFinite(v)) {
+            const lo = which === "lo" ? v : view.leftLo, hi = which === "hi" ? v : view.leftHi;
+            // (0 to 10 mm: how far the part is looked for)
+            if (hi > lo && lo >= 0 && hi <= 10) return setLeftRange(lo, hi);
+          }
+          renderLeftBar();
+        };
+        inp.addEventListener("keydown", (k) => {
+          if (k.key === "Enter") done(true);
+          else if (k.key === "Escape") done(false);
+          k.stopPropagation();
+        });
+        inp.addEventListener("blur", () => done(false));
+      });
+    }
+    bar.classList.remove("hidden");
+    const f = (x) => (Math.abs(x) >= 10 ? x.toFixed(1) : +x.toFixed(3)).toString();
+    const lo = view.leftLo, hi = view.leftHi;
+    const mid = [0.75, 0.5, 0.25].map((t) => f(lo + t * (hi - lo)));
+    const tip = `Material left on the part: blue ${f(lo)} mm or less, red ${f(hi)} mm or more. Click a value at an end to type another.`;
+    bar.title = tip;
+    bar.innerHTML = `<span class="lb-unit">mm</span>
+      <span class="lb-val lb-end" data-lb="hi" title="The value shown red (mm): click to type another">${f(hi)}</span>
+      <div class="lb-body"><div class="lb-ramp"></div><div class="lb-ticks">${mid.map((x) => `<span>${x}</span>`).join("")}</div></div>
+      <span class="lb-val lb-end" data-lb="lo" title="The value shown blue (mm): click to type another">${f(lo)}</span>
+      <button type="button" class="lb-reset" data-lb="reset" title="Back to 0 to 0.5 mm" aria-label="Material left: extents back to 0 to 0.5 mm">↺</button>`;
+  }
+  /** The colour bar's extents set (remembered with the view's toggles): the stock coloured
+   *  again at once, nothing planned or simulated. */
+  function setLeftRange(lo, hi) {
+    view.leftLo = lo;
+    view.leftHi = hi;
+    remember(VIEW_KEY, JSON.stringify(view));
+    m.finalKey = null;
+    renderLeftBar();
+    applyLayers();
+    window.__marcam.kickView?.();
+    syncFrame();
+  }
+
   function renderToggles() {
     let bar = $("viewToggles");
     const host = $("view3d");
@@ -184,6 +266,8 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // (Mar: "the play stop and rewind controls are gone") hidden only while the playback's own
     // controls are on the screen: never both gone
     play.classList.toggle("hidden", !!m.expanded && !$("simControls").classList.contains("hidden"));
+    // (and the material-left colour bar, shown with its toggle)
+    if (!$("leftBar") || !!view.left === $("leftBar").classList.contains("hidden") || !view.left) renderLeftBar();
   }
   /** One toggle (paths cycles all, up to the playhead, off). */
   function toggle(k) {
@@ -519,8 +603,11 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // (at rest the whole job, coloured by material left when that is on; playing, the playhead)
     ex.setCut(m.expanded ? Math.max(0, Math.min(Math.floor(head()), m.session.segments)) : m.session.segments);
     ex.setLeft(!m.expanded && view.left);
+    ex.setLeftRange(view.leftLo, view.leftHi);
+    // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
+    // or the playback playing
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
-    if (ex.quad.visible !== !!ex.complete) applyLayers();
+    if (ex.quad.visible !== !!ex.showing) applyLayers();
     return busy;
   }
 
@@ -722,8 +809,10 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // (the exact stock, once there, instead of the tri-dexel's tiles: see ensureExact)
     // (the exact stock once drawn whole for the view as it is; the tiles meanwhile, or at rest
     // the background simulation's stock)
-    const exact = exactWanted() && !!m.exact.complete;
-    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact;
+    const exact = exactWanted() && !!m.exact.showing;
+    // (at rest with material left on: never the playback's tiles in the operations' colours,
+    // the stock coloured by material left shown instead while the view moves)
+    if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && view.left);
     if (m.exact) m.exact.quad.visible = exact;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;
@@ -775,7 +864,7 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
     // it starts (the setup's stock, solid), never an empty view; the simulated one in its
     // place when it lands
     const bar = !m.expanded && stockOn() && !partScreen() && !state.sim ? v.groups.stock : null;
-    const key = want ? `${view.left}|${idOf(want)}` : bar ? `bar|${v.modelKey}|${bar.children.length}` : null;
+    const key = want ? `${view.left}|${view.leftLo}|${view.leftHi}|${idOf(want)}` : bar ? `bar|${v.modelKey}|${bar.children.length}` : null;
     if (m.finalKey !== key || (want && !v.groups.simFinal.children.length)) {
       m.finalKey = key;
       for (const c of [...v.groups.simFinal.children]) {
@@ -783,7 +872,7 @@ export function setupMachining({ engine, getThree, $, state, readJob, setStatus,
         disposeTree(c);
       }
       const last = want?.stocks?.[want.stocks.length - 1];
-      if (last && simMeshOf) v.groups.simFinal.add(simMeshOf(v.THREE, want, last, { left: view.left }));
+      if (last && simMeshOf) v.groups.simFinal.add(simMeshOf(v.THREE, want, last, { left: view.left, leftLo: view.leftLo, leftHi: view.leftHi }));
       else if (bar) {
         const mat = new v.THREE.MeshStandardMaterial({ color: new v.THREE.Color(...uncut()), roughness: 0.55, metalness: 0.15 });
         // (the stock group's solids, not its edge lines nor a carried piece's guide)

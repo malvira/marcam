@@ -47,7 +47,7 @@ try {
   say("planned");
   report.planMs = Date.now() - t0;
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); return true; })()");
-  if (!(await js("window.__marcam.state.machining.open"))) await js("document.getElementById('simOpen').click(); true");
+  if (!(await js("window.__marcam.state.machining.expanded"))) await js("document.getElementById('simOpen').click(); true");
   const t1 = Date.now();
   await waitFor(() => js("(() => { const m = window.__marcam.state.machining; return !!(m.open && m.session && m.stockMesh && !m.busy); })()"), "the playback with its stock", 900000);
   report.openMs = Date.now() - t1;

@@ -2119,6 +2119,7 @@ pub mod api {
             "part_tris": f32s(&pt),
             "part_x": px,
             "part_sign": sign,
+            "seg_boxes": f32s(&sc.seg_boxes(segs.len())),
         })
     }
 

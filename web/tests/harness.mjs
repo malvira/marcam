@@ -1,7 +1,7 @@
 // A headless Chrome/Edge/Chromium on the web app, over the DevTools protocol with Node's own
 // WebSocket (no npm packages): serves the repository, opens the app, evaluates in the page,
 // takes screenshots and collects page errors and network requests.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -48,11 +48,16 @@ export async function waitFor(fn, what, timeoutMs = 30000) {
   throw new Error(`timed out waiting for ${what} (${last})`);
 }
 
-export function freePort() {
-  return new Promise((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-  });
+/** A free port for a test's own server: never 8000, which serves the deployed build to Mar at all
+ *  times (only the check after a deploy goes there, by --url). */
+export async function freePort() {
+  for (;;) {
+    const p = await new Promise((resolve) => {
+      const s = createServer();
+      s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+    if (p !== 8000) return p;
+  }
 }
 
 export function findBrowser() {
@@ -173,6 +178,17 @@ export async function startApp(opts = {}) {
   };
   await app.open();
   return app;
+}
+
+/** How many times Windows reset the GPU (the NVIDIA driver's "Restarting TDR", event 153 in
+ *  the System log) since `since` (a Date): a test that drives the GPU hard stops on any (a
+ *  whole-view draw that ran a second long reset the GPU again and again, then the PC). 0 off
+ *  Windows. */
+export function gpuResets(since) {
+  if (process.platform !== "win32") return 0;
+  const iso = since.toISOString();
+  const r = spawnSync("powershell", ["-NoProfile", "-Command", `(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='nvlddmkm'; Id=153; StartTime=[datetime]'${iso}'} -ErrorAction SilentlyContinue | Measure-Object).Count`], { encoding: "utf8" });
+  return Number((r.stdout || "0").trim()) || 0;
 }
 
 /** A binary STL's triangles each cut in four `times` times over (the same shape, 4^times as

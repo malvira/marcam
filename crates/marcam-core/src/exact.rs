@@ -713,6 +713,31 @@ impl Scene {
         (pieces, nodes, prims)
     }
 
+    /// Each of the `n` segments' box round its tools' sweeps (6 floats: low then high corner;
+    /// a segment that cuts nothing has an empty box, low above high): where the stock changes
+    /// when the playback plays it.
+    pub fn seg_boxes(&self, n: usize) -> Vec<f32> {
+        let mut b = vec![f32::INFINITY; n * 6];
+        for k in 0..n {
+            for c in 3..6 {
+                b[6 * k + c] = f32::NEG_INFINITY;
+            }
+        }
+        for pc in &self.pieces {
+            let k = pc.seg as usize;
+            if k >= n {
+                continue;
+            }
+            for (lo, hi) in piece_boxes(pc, &self.tools[pc.tool as usize]) {
+                for c in 0..3 {
+                    b[6 * k + c] = b[6 * k + c].min(lo[c] as f32);
+                    b[6 * k + 3 + c] = b[6 * k + 3 + c].max(hi[c] as f32);
+                }
+            }
+        }
+        b
+    }
+
     /// Every piece (before segment `cutoff`) whose box holds `p`.
     pub fn query(&self, p: [f64; 3], cutoff: u32, f: &mut dyn FnMut(usize)) {
         if self.pieces.is_empty() {

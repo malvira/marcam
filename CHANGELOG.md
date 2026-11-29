@@ -56,6 +56,22 @@ drives it; 10 minutes at most. Everything else is the full suite's: it runs in t
 every check whatever fails, and `scripts/full-suite.mjs` lists its failures. `usereye.mjs --fast`
 and `--only "<heading words>"` run the core path, and one feature's section with it.
 
+### The simulated stock always sharp, moving or playing; a colour bar for material left (2026-11-28)
+
+The exact stock is drawn pixel for pixel every frame while the view orbits or zooms and while
+the playback plays: never a coarser picture scaled up. Each pixel's hit point, normal and
+colour are kept; as the view moves they are moved to where they now land and lit again, and
+only the pixels no sample reaches are cast (a pixel between two moved samples within 2 pixels
+takes the nearer, until the view rests and is cast whole). Material left colours every pixel
+while moving too (never the operations' colours over it). With Material left on, a colour bar
+in the view's corner says what the colours mean; click its ends to type other extents (mm),
+↺ puts back 0 to 0.5 mm. While the view
+moves, the rays are cast a batch at a time, one batch on the GPU at a time: the page keeps its
+frames, the picture steps when a view is dear.
+
+The sharp view is of a round bar's stock (the 4th axis). A block in the vise, and a setup that takes
+the piece the one before it cut, are drawn from the grid as they were.
+
 ### Rotary flowline on either side of the blades (2026-11-29)
 
 A blade that leans over its channel hides that side from a tool over the axis: one side of an
