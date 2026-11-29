@@ -76,7 +76,7 @@ check("a batch settles to a few frames' time", Math.max(...late) < 110, `most ${
 check("turning all the while, frames keep coming", r.shown.length >= 8, `${r.shown.length} in 20 s, ${r.ex.dropped || 0} dropped`);
 // far dearer in the middle (the stock): the rows grown over the background come down
 r = run((y) => (y > 250 && y < 350 ? 8 : 0.001), 1200, turning);
-check("rows far dearer in one place: one batch, the worst under half a second, then under a fifth, frames still coming", r.most === 1 && Math.max(...r.draws) < 500 && Math.max(...r.draws.slice(60)) < 200 && r.shown.length >= 5, JSON.stringify({ worst: Math.round(Math.max(...r.draws)), shown: r.shown.length }));
+check("rows far dearer in one place: one batch, the worst under three tenths of a second, frames still coming", r.most === 1 && Math.max(...r.draws) < 300 && r.shown.length >= 5, JSON.stringify({ worst: Math.round(Math.max(...r.draws)), shown: r.shown.length }));
 // stopped: the frame in flight ends, one for where the view stopped follows, and no more
 r = run(() => 0.3, 400, (f) => f < 60);
 const begun = r.begun;

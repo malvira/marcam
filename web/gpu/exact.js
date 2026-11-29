@@ -906,8 +906,8 @@ function castTarget(THREE, w, h) {
 const MOVE_MS = 60;
 /** 16 rows never timed yet are taken as (ms); and the most a batch may come to, its rows' times one
  *  after another. */
-const BAND_MS = 130;
-const MOST_MS = 400;
+const BAND_MS = 100;
+const MOST_MS = 200;
 /** The fewest rows in one. */
 const MIN_ROWS = 16;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
@@ -1271,6 +1271,7 @@ void main() {
       }
       // (one array as long as the view is still: what a job was begun for is told by it)
       if (!camSame) {
+        if (this.shownVals === this.vals) this.shownAt = now;
         this.vals = vals;
         this.changedAt = now;
       }
@@ -1542,6 +1543,7 @@ void main() {
 
   /** The view is another (`vals`) than the one shown, and waits its turn to be cast. */
   movedOn(vals, now) {
+    if (this.shownVals === this.vals && vals !== this.vals) this.shownAt = now;
     this.vals = vals;
     this.changedAt = now;
     this.complete = false;
@@ -1574,9 +1576,9 @@ void main() {
     if (this.batchOf === "move" && (this.gpuMs ?? this.batchMs) != null && this.batchBands) {
       const ms = this.gpuMs ?? (this.batchMs < 26 ? 0.5 * this.batchMs : this.batchMs - 8);
       this.slowestMove = Math.max(this.slowestMove || 0, ms);
-      if (ms > 2.5 * MOVE_MS) this.mvRows = Math.max(MIN_ROWS, this.mvRows >> 2);
-      else if (ms > 1.5 * MOVE_MS) this.mvRows = Math.max(MIN_ROWS, this.mvRows >> 1);
-      else if (ms < 0.75 * MOVE_MS) this.mvRows = Math.min(4096, this.mvRows * 2);
+      if (ms > 2.5 * MOVE_MS) this.mvRows = Math.max(MIN_ROWS, Math.min(this.mvRows, this.lastRows) >> 1);
+      // (a short one, the end of a frame, says nothing of a long one)
+      else if (ms < 1.25 * MOVE_MS && this.lastRows >= this.mvRows) this.mvRows = Math.min(4096, this.mvRows * 2);
       this.rowMs = this.lastRows ? ms / this.lastRows : 0;
       // (what each 16 rows were, were their rays one after another: the most a batch may come to)
       const [b0, b1] = this.batchBands, each = ms / Math.max(1, b1 - b0);
