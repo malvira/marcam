@@ -1,0 +1,326 @@
+//! Adaptive finishing on the dome grid (tests/fixtures/dome_grid: a vise block with 4 x 3 half
+//! domes of radius 5 in a pocket) with a 3.175 mm ball: the scallop it leaves on the surface is
+//! the one asked for on every flank of every dome, where a plain parallel finish at the same
+//! scallop leaves far more on the flanks its passes step down (+Y and -Y). No gouge, no more
+//! material left than asked, clean G-code.
+//!
+//! The scallop is worked out from the toolpath itself: between neighbouring passes the balls'
+//! envelope stands highest where it is farthest from any of their centres. (The mesh's facets,
+//! 0.003 mm inside the true dome, are left out of it: the centres are taken on the dome's own
+//! offset.)
+
+use marcam::strategy::adaptive_finish::{target_scallop, SCALLOP_FACTOR};
+use marcam::strategy::three_axis::DropCutter3;
+use marcam::{limits_for, load_mesh, plan_with_mesh, post, verify_gcode, Job, Move, Toolpath};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+const DOME: f64 = 5.0;
+const BALL: f64 = 3.175 / 2.0;
+const FLOOR: f64 = -6.0;
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/dome_grid")
+}
+
+fn domes() -> Vec<[f64; 2]> {
+    (0..4)
+        .flat_map(|i| (0..3).map(move |j| [-21.0 + 14.0 * i as f64, -14.0 + 14.0 * j as f64]))
+        .collect()
+}
+
+/// The dome grid roughed with a 3.175 flat, then `finish`.
+fn job(finish: Value) -> Job {
+    let project = json!({
+        "schema_version": "0.2", "name": "dome_grid",
+        "models": [{"id": "part", "name": "part", "kind": "mesh", "file": "ballnose_dome_grid.stl"}],
+        "tools": [
+            {"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": 3.175, "flute_length": 15},
+            {"number": 2, "description": "3.175 ball", "kind": "ball", "diameter": 3.175, "flute_length": 15},
+            {"number": 3, "description": "6 flat", "kind": "flat", "diameter": 6.0, "flute_length": 15},
+        ],
+        "setups": [{
+            "id": "vise", "machine": "makera-carvera-4axis",
+            "stock": {"shape": "box", "min": [-39.0, -32.0, -11.0], "max": [39.0, 32.0, 0.0]},
+            "clearance": 5.0, "holding": {"kind": "vise", "tailstock": false},
+            "part": ["part"], "spindle_rpm": 12000,
+            "operations": [
+                {"id": "op1", "type": "rough3d", "tool": 1, "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0],
+                 "stepover": 1.2, "sample": 0.3, "step_down": 1.0, "floor": FLOOR, "leave_z": 0.2, "leave_xy": 0.2,
+                 "pattern": "zigzag", "direction": "climb", "feed": 600.0, "plunge_feed": 60.0},
+                finish,
+            ],
+            "outputs": [{"name": "dome", "title": "dome", "operations": ["op1", "op2"]}]
+        }]
+    });
+    let libs = marcam::profiles::builtin_libraries();
+    let d = dir();
+    let mut jobs =
+        marcam::project::jobs_from_any_with(&project.to_string(), &libs, &|s| s.load(&d).ok())
+            .unwrap();
+    jobs.remove(0).1
+}
+
+fn adaptive(finish: f64) -> Value {
+    json!({"id": "op2", "type": "adaptive_finish", "tool": 2, "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0],
+           "finish": finish, "floor": FLOOR, "feed": 600.0, "plunge_feed": 60.0})
+}
+
+/// A parallel finish whose scallop is, on a flat, the same.
+fn raster(finish: f64) -> Value {
+    json!({"id": "op2", "type": "raster3d", "tool": 2, "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0],
+           "scallop": target_scallop(finish) / SCALLOP_FACTOR, "stepover": 0.2, "sample": 0.3, "step_down": 11.0,
+           "floor": FLOOR, "pattern": "zigzag", "direction": "climb", "angle": 0.0, "lead_in": 0.3,
+           "feed": 600.0, "plunge_feed": 60.0})
+}
+
+fn plan(job: &Job) -> Vec<Toolpath> {
+    let mesh = load_mesh(job, &dir()).unwrap();
+    plan_with_mesh(job, mesh.as_ref()).unwrap()
+}
+
+/// The straight cuts of the finishing operation (tool tips), given more finely than 0.02 mm.
+fn finish_points(tps: &[Toolpath]) -> Vec<[f64; 3]> {
+    let mut on = false;
+    let mut at: Option<[f64; 3]> = None;
+    let mut out = Vec::new();
+    for m in tps.iter().flat_map(|t| &t.moves) {
+        match *m {
+            Move::Operation { id, .. } => on = id == 1,
+            Move::Rapid3 { x, y, z } => {
+                let p = at.unwrap_or([0.0; 3]);
+                at = Some([x.unwrap_or(p[0]), y.unwrap_or(p[1]), z.unwrap_or(p[2])]);
+            }
+            Move::Line3 { x, y, z, .. } => {
+                let q = [x, y, z];
+                if let (true, Some(p)) = (on, at) {
+                    let l =
+                        ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2))
+                            .sqrt();
+                    let n = (l / 0.02).ceil().max(1.0) as usize;
+                    for k in 1..=n {
+                        let t = k as f64 / n as f64;
+                        out.push([0, 1, 2].map(|c| p[c] + (q[c] - p[c]) * t));
+                    }
+                }
+                at = Some(q);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The scallop (mm, times the scallop factor: what is predicted of the machine) on each of a
+/// dome's four flanks (+X, +Y, -X, -Y): the largest between neighbouring passes.
+fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
+    let ro = DOME + BALL;
+    let cell = 0.25;
+    let key = |p: [f64; 3]| p.map(|v| (v / cell).floor() as i32);
+    let mut near: HashMap<[i32; 3], Vec<[f64; 3]>> = HashMap::new();
+    for p in points {
+        let c = [p[0] - dome[0], p[1] - dome[1], p[2] + BALL - FLOOR];
+        let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+        if (l - ro).abs() < 0.02 {
+            let q = c.map(|v| v * ro / l);
+            near.entry(key(q)).or_default().push(q);
+        }
+    }
+    let mut out = [0.0f64; 4];
+    for (side, o) in out.iter_mut().enumerate() {
+        for a in -10..=10 {
+            let az = (90.0 * side as f64 + 2.0 * a as f64).to_radians();
+            // (slopes from 5 degrees to where the ball touches the floor, less a pass)
+            for s in 50..=740 {
+                let sl = (0.1 * s as f64).to_radians();
+                let u = [sl.sin() * az.cos(), sl.sin() * az.sin(), sl.cos()].map(|v| v * ro);
+                let k = key(u);
+                let mut d2 = f64::INFINITY;
+                for dx in -3..=3 {
+                    for dy in -3..=3 {
+                        for dz in -3..=3 {
+                            for q in near
+                                .get(&[k[0] + dx, k[1] + dy, k[2] + dz])
+                                .into_iter()
+                                .flatten()
+                            {
+                                d2 = d2.min(
+                                    (q[0] - u[0]).powi(2)
+                                        + (q[1] - u[1]).powi(2)
+                                        + (q[2] - u[2]).powi(2),
+                                );
+                            }
+                        }
+                    }
+                }
+                // the chord to the nearest centre: the angle, and the ball's reach along u
+                let left = if d2.is_finite() {
+                    let cos = 1.0 - d2 / (2.0 * ro * ro);
+                    let sin2 = (1.0 - cos * cos).max(0.0);
+                    ro * cos - (BALL * BALL - ro * ro * sin2).max(0.0).sqrt() - DOME
+                } else {
+                    1.0
+                };
+                *o = o.max(SCALLOP_FACTOR * left);
+            }
+        }
+    }
+    out
+}
+
+fn seconds(job: &Job, tps: &[Toolpath]) -> f64 {
+    let profile = marcam::profiles::builtin_machine(job.machine.as_deref().unwrap()).unwrap();
+    tps.iter()
+        .map(|t| marcam::estimate::estimate_toolpath(t, &profile).estimate.total_s)
+        .sum()
+}
+
+#[test]
+fn every_flank_of_every_dome_has_the_scallop_asked_for() {
+    for finish in [0.3, 0.7] {
+        let target = target_scallop(finish);
+        let j = job(adaptive(finish));
+        let t0 = std::time::Instant::now();
+        let tps = plan(&j);
+        eprintln!("planned in {:.2} s", t0.elapsed().as_secs_f64());
+        let pts = finish_points(&tps);
+        let rj = job(raster(finish));
+        let rt = plan(&rj);
+        let rpts = finish_points(&rt);
+        eprintln!(
+            "finish {finish}: target {target:.4}; time {:.0} s, raster {:.0} s",
+            seconds(&j, &tps),
+            seconds(&rj, &rt)
+        );
+        for d in domes() {
+            let f = flanks(&pts, d);
+            let r = flanks(&rpts, d);
+            eprintln!(
+                "dome {d:?}: {:?}  raster {:?}",
+                f.map(|v| (v / target * 100.0).round()),
+                r.map(|v| (v / target * 100.0).round())
+            );
+            for v in f {
+                assert!((v / target - 1.0).abs() <= 0.2, "dome {d:?}: {f:?}");
+            }
+            // (its passes step down the +Y and -Y flanks)
+            assert!(r[1] > 2.0 * target && r[3] > 2.0 * target, "{r:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
+    let finish = 0.5;
+    let target = target_scallop(finish);
+    let j = job(adaptive(finish));
+    let mesh = load_mesh(&j, &dir()).unwrap().unwrap();
+    let tps = plan(&j);
+    let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+    assert!(g.iter().all(|r| r.max_depth < 0.005), "{g:?}");
+    let profile = marcam::profiles::builtin_machine("makera-carvera-4axis").unwrap();
+    for tp in &tps {
+        let issues = verify_gcode(&post(tp, &profile.post), &limits_for(tp, &profile.post));
+        assert!(
+            issues.is_empty(),
+            "{:?}",
+            issues.iter().map(|i| i.to_string()).collect::<Vec<_>>()
+        );
+        assert!(
+            !tp.notes.iter().any(|n| n.contains("Warning")),
+            "{:?}",
+            tp.notes
+        );
+    }
+    // the material left over what the ball can reach at all: the balls' envelope (their lowest
+    // over each point) against the envelope of the ball resting everywhere
+    let c = marcam::cutter_for(2, j.tool(2).unwrap().shape).unwrap();
+    let dc = DropCutter3::new(&mesh, c);
+    let pts = finish_points(&tps);
+    let cell = 0.2;
+    let key = |x: f64, y: f64| ((x / cell).floor() as i32, (y / cell).floor() as i32);
+    let mut near: HashMap<(i32, i32), Vec<[f64; 3]>> = HashMap::new();
+    for p in &pts {
+        near.entry(key(p[0], p[1])).or_default().push(*p);
+    }
+    let mut worst = (0.0f64, [0.0; 3]);
+    let mut checked = 0;
+    let mut k = 0u32;
+    // (points all over the surface the ball rests on: the pocket's floor, its walls' feet, the
+    // domes, the top face; a set of them the same every time)
+    for i in 0..390 {
+        for q in 0..320 {
+            k = k.wrapping_mul(1664525).wrapping_add(1013904223);
+            let jx = (k >> 16) as f64 / 65536.0;
+            let x = -38.9 + 0.1995 * (i as f64 + jx) * 1.0;
+            let y = -31.9 + 0.1995 * (q as f64 + 1.0 - jx);
+            if x > 38.9 || y > 31.9 {
+                continue;
+            }
+            // the ball resting at (x, y): where it touches, and how far off that point along
+            // its normal the nearest of the balls cut
+            let z = dc.z_at(x, y, FLOOR);
+            let h = 0.01;
+            let gx = (dc.z_at(x + h, y, FLOOR) - dc.z_at(x - h, y, FLOOR)) / (2.0 * h);
+            let gy = (dc.z_at(x, y + h, FLOOR) - dc.z_at(x, y - h, FLOOR)) / (2.0 * h);
+            // (walls: between their top and their foot nothing rests)
+            if gx.hypot(gy) > 8.0 {
+                continue;
+            }
+            // (a corner's bottom or an edge's line: no one point touched)
+            let g2 = |x: f64, y: f64| {
+                (
+                    (dc.z_at(x + h, y, FLOOR) - dc.z_at(x - h, y, FLOOR)) / (2.0 * h),
+                    (dc.z_at(x, y + h, FLOOR) - dc.z_at(x, y - h, FLOOR)) / (2.0 * h),
+                )
+            };
+            let smooth = [(0.06, 0.0), (-0.06, 0.0), (0.0, 0.06), (0.0, -0.06)]
+                .iter()
+                .all(|&(a, b)| {
+                    let (ax, ay) = g2(x + a, y + b);
+                    (ax.atan() - gx.atan()).abs() < 0.15 && (ay.atan() - gy.atan()).abs() < 0.15
+                });
+            if !smooth {
+                continue;
+            }
+            let l = (1.0 + gx * gx + gy * gy).sqrt();
+            let n = [-gx / l, -gy / l, 1.0 / l];
+            let touch = [x - BALL * n[0], y - BALL * n[1], z + BALL - BALL * n[2]];
+            let (kx, ky) = key(x, y);
+            let mut left = f64::INFINITY;
+            for dx in -4..=4 {
+                for dy in -4..=4 {
+                    for p in near.get(&(kx + dx, ky + dy)).into_iter().flatten() {
+                        // along the normal from the touch point, where this ball is met
+                        let v = [
+                            p[0] - touch[0],
+                            p[1] - touch[1],
+                            p[2] + BALL - touch[2],
+                        ];
+                        let t = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+                        let d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - t * t;
+                        if d2 < BALL * BALL {
+                            left = left.min(t - (BALL * BALL - d2).sqrt());
+                        }
+                    }
+                }
+            }
+            checked += 1;
+            if left > worst.0 {
+                worst = (left, [x, y, z]);
+            }
+        }
+    }
+    eprintln!(
+        "{checked} points, the most left {:.4} at {:?} (asked {target:.4})",
+        worst.0, worst.1
+    );
+    assert!(checked > 50_000, "{checked}");
+    assert!(
+        worst.0 <= target,
+        "{:.4} left at {:?}, asked {target:.4}",
+        worst.0,
+        worst.1
+    );
+}

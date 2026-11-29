@@ -113,7 +113,7 @@ impl Engagement {
             "drill" => Engagement::Drill,
             "contour" | "engrave" | "vcarve" | "parting" | "bore" | "flank_chamfer"
             | "helical_knurl" | "rotary_deburr" => Engagement::Slot,
-            "raster3d" | "waterline" | "rotary_finish" | "rotary_parallel" | "rotary_flowline"
+            "raster3d" | "waterline" | "adaptive_finish" | "rotary_finish" | "rotary_parallel" | "rotary_flowline"
             | "rotary_wall" | "rotary_turning" => Engagement::Finish,
             _ => Engagement::Side,
         }

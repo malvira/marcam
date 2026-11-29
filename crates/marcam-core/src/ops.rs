@@ -33,10 +33,30 @@ pub struct ParamSpec {
     /// Shown folded away in the form (under More), with the rarely changed settings.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub advanced: bool,
+    /// Drawn as a slider between its two ends (from `min` to `max`), with ticks on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slider: Option<Slider>,
     /// Left empty on purpose: worked out when planned (rest roughing's max bite, from the
     /// tool).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub auto: bool,
+}
+
+/// A parameter drawn as a slider.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Slider {
+    /// What its two ends are called.
+    pub ends: [&'static str; 2],
+    /// Its ticks: where, and what they say.
+    pub ticks: Vec<SliderTick>,
+    /// What the ticks say is an estimate (no calibration): drawn lighter.
+    pub estimate: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SliderTick {
+    pub at: f64,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -76,6 +96,7 @@ const fn p(
         help,
         label: "",
         advanced: false,
+        slider: None,
         auto: false,
     }
 }
@@ -87,6 +108,10 @@ impl ParamSpec {
     }
     fn adv(mut self) -> Self {
         self.advanced = true;
+        self
+    }
+    fn slider(mut self, s: Slider) -> Self {
+        self.slider = Some(s);
         self
     }
     /// Optional, empty: worked out when planned.
@@ -751,6 +776,46 @@ fn types() -> Vec<OperationType> {
             shapes_part: false,
         },
         OperationType {
+            kind: "adaptive_finish",
+            title: "Adaptive finishing (surface finish)",
+            description: "Finishes the whole surface (or the faces picked) to one scallop height: rows where it is shallow, levels where it is steep, the shorter of them between, pencil passes along corners, each spaced by the surface's slope and curvature there. One slider, from the best finish to the fastest.",
+            group: "finishing",
+            params: vec![
+                tool(),
+                p("index_a", "number", "deg", "Rotary setups: the A angle the part is turned to first (indexed 3+1); 0 on a vise.").opt(json!(0.0)),
+                p("x_range", "vec2", "mm", "X extent of the tool centre."),
+                p("y_range", "vec2", "mm", "Y extent of the tool centre."),
+                p("finish", "number", "", "From the best finish (a 0.002 mm scallop) to the fastest (0.02 mm). The ticks are the finish grades, where each starts: 5 no lines visible, 4 lines only at a glancing light, 3 lines visible, not felt. Estimated until a finish test is recorded.")
+                    .opt(json!(0.5))
+                    .min(0.0)
+                    .max(1.0)
+                    .label("Finish")
+                    .slider(Slider {
+                        ends: ["Best finish", "Fastest"],
+                        ticks: crate::strategy::adaptive_finish::grade_ticks()
+                            .into_iter()
+                            .map(|(at, g)| SliderTick { at, label: g.to_string() })
+                            .collect(),
+                        estimate: true,
+                    }),
+                feed(),
+                plunge(),
+                ramp(),
+                p("slope_shallow", "number", "deg", "Surfaces shallower than this (from the horizontal) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
+                p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),
+                p("overlap", "number", "x tool radius", "How far the regions reach over each other.").opt(json!(0.3)).min(0.0).max(2.0).adv(),
+                p("finish_depth", "number", "mm", "First bring the whole surface to this much stock, with passes further apart, so the finish cuts the same thin layer everywhere; 0: straight to the surface.").opt(json!(0.0)).min(0.0).adv(),
+                p("floor", "number", "mm", "Lowest Z (where there is no part).").min(-10000.0).adv(),
+                p("leave_xy", "number", "mm", "Stock to leave on the walls, across (a flat or ball tool).").opt(json!(0.0)).label("Walls (XY)").adv(),
+                p("leave_z", "number", "mm", "Stock to leave on the surface, up.").opt(json!(0.0)).label("Floors (Z)").adv(),
+                p("smoothing", "number", "mm", "Smoothing tolerance: fewer, smoother moves within it. Empty: a small part of the scallop; 0: off.").auto().min(0.0).adv(),
+            ],
+            tool_shapes: &["ball", "tapered_ball", "flat"],
+            geometry: &["mesh"],
+            machine_needs: &["xyz"],
+            shapes_part: false,
+        },
+        OperationType {
             kind: "rough3d",
             title: "3D roughing",
             description: "Clears the stock down to the part mesh (or an image relief) in step-down levels with parallel passes, leaving stock for the finish; as rest roughing, only what the operations before it left.",
@@ -1025,6 +1090,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::Contour(_) => "contour",
         Operation::Raster3d(_) => "raster3d",
         Operation::Waterline(_) => "waterline",
+        Operation::AdaptiveFinish(_) => "adaptive_finish",
         Operation::Rough3d(_) => "rough3d",
         Operation::Engrave(_) => "engrave",
         Operation::Vcarve(_) => "vcarve",
@@ -1516,7 +1582,7 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("plunge_feed".into(), json!(plunge));
         }
         "face" | "pocket" | "drill" | "bore" | "contour" | "raster3d" | "rough3d" | "waterline"
-        | "chamfer" | "thread_mill" => {
+        | "adaptive_finish" | "chamfer" | "thread_mill" => {
             // the vise block, or around the bar over the part (indexed 3+1 on a rotary setup)
             let rad = job.stock.radius;
             let sb = job.stock_box.unwrap_or(crate::job::StockBox {
@@ -1640,12 +1706,16 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                         "y_range".into(),
                         json!([nice(yr[0], 0.01), nice(yr[1], 0.01)]),
                     );
-                    v.insert("angle".into(), json!(0.0));
-                    v.insert("pattern".into(), json!("zigzag"));
-                    v.insert("direction".into(), json!("climb"));
-                    v.insert("sample".into(), json!(nice((0.1 * d).max(0.05), 0.01)));
-                    v.insert("tolerance".into(), json!(0.005));
-                    if kind == "waterline" {
+                    if kind != "adaptive_finish" {
+                        v.insert("angle".into(), json!(0.0));
+                        v.insert("pattern".into(), json!("zigzag"));
+                        v.insert("direction".into(), json!("climb"));
+                        v.insert("sample".into(), json!(nice((0.1 * d).max(0.05), 0.01)));
+                        v.insert("tolerance".into(), json!(0.005));
+                    }
+                    if kind == "adaptive_finish" {
+                        v.insert("finish".into(), json!(0.5));
+                    } else if kind == "waterline" {
                         // levels a fifth of the tool apart, sampled finely, on the walls
                         v.insert("step_down".into(), json!(nice((0.2 * d).max(0.05), 0.05)));
                         v.insert("sample".into(), json!(nice((0.05 * d).max(0.05), 0.01)));
@@ -1727,7 +1797,11 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
         _ => return Err(format!("no defaults for {kind:?}")),
     }
     // smoothing: finishing 0.005 mm, roughing 0.01
-    if t.params.iter().any(|p| p.name == "smoothing") && !v.contains_key("smoothing") {
+    if t.params
+        .iter()
+        .any(|p| p.name == "smoothing" && !p.auto)
+        && !v.contains_key("smoothing")
+    {
         let finishing = !matches!(
             kind,
             "rotary_turning" | "rotary_rough" | "rough3d" | "pocket"

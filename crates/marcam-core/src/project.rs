@@ -977,6 +977,18 @@ impl Project {
                     }
                     r.faces = face_ids;
                 }
+                Operation::AdaptiveFinish(r) => {
+                    if o.geometry.iter().any(|s| {
+                        !matches!(s, crate::geometry::Selection::Faces { .. })
+                    }) || face_ids.is_empty()
+                    {
+                        return Err(format!(
+                            "operation {:?}: adaptive_finish takes faces of the part's mesh as its selection",
+                            o.id
+                        ));
+                    }
+                    r.faces = face_ids;
+                }
                 Operation::RotaryRough(r) => {
                     if let Some(x) = b.x {
                         r.x_range = clamp(r.x_range, x);
