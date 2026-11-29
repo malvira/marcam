@@ -75,7 +75,8 @@ try {
       return JSON.stringify(r);
     };
     window.__grab0 = () => { window.__g0 = grab(); return true; };
-    window.__same0 = () => { const B = grab(), A = window.__g0; let n = 0; for (const t of [0, 1, 2]) for (let k = 0; k < A[t].length; k++) if (A[t][k] !== B[t][k]) n++; return n; };
+    // (how many values of each picture differ: colour, point, normal; the most any does)
+    window.__same0 = () => { const B = grab(), A = window.__g0, n = [0, 0, 0], w = [0, 0, 0]; for (const t of [0, 1, 2]) for (let k = 0; k < A[t].length; k++) if (A[t][k] !== B[t][k]) { n[t]++; w[t] = Math.max(w[t], Math.abs(A[t][k] - B[t][k])); } return { n, worst: w }; };
     return true;
   })()`);
   const same = async (what) => {
@@ -97,7 +98,7 @@ try {
   await set("setLeftRange(0, 0.5)");
   await set("machining.toggle('left')");
   const back = await js("window.__same0()");
-  check("material left on, its extents changed and back, off: every value as before (and changed meanwhile)", back === 0 && changed > 1000, { valuesDiffering: back, whileOn: changed });
+  check("material left on, its extents changed and back, off: every value as before (and changed meanwhile)", back.n.every((x) => x === 0) && changed.n[0] > 1000, { back, whileOn: changed });
   await set("machining.toggle('left')");
   await same("material left");
   await set("setLeftRange(0, 3)");
