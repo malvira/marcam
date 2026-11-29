@@ -812,6 +812,55 @@ impl Scene {
         (t0 < t1).then_some((t0, t1, n0))
     }
 
+    /// A scene of [`Scene::packed`]'s pieces, in their 32 bits (no hierarchy: for its [`Grid`]);
+    /// `tools`: each one's radius, 1 for a ball, its cone.
+    pub fn of_packed(radius: f64, length: f64, tools: &[[f64; 3]], packed: &[f32]) -> Scene {
+        let tools = tools
+            .iter()
+            .map(|t| ToolSolid {
+                radius: t[0],
+                ball: t[1] > 0.5,
+                height: 0.0,
+                cone: t[2],
+            })
+            .collect();
+        let pieces = packed
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .map(|q| {
+                let v = |k: usize| [0, 1, 2].map(|i| q[4 * k + i] as f64);
+                let toolop = q[11] as u32;
+                let turns = q[13] > 0.5;
+                Piece {
+                    p: v(0),
+                    v: v(1),
+                    a: v(2),
+                    len: q[3] as f64,
+                    tool: (toolop / 65536) as u16,
+                    op: (toolop % 65536) as u16,
+                    seg: q[7] as u32,
+                    turn: turns.then(|| Turn {
+                        m0: v(0),
+                        dm: v(1),
+                        a0: q[8] as f64,
+                        da: q[9] as f64,
+                        samples: q[12] as u32,
+                        speed: q[10] as f64,
+                    }),
+                }
+            })
+            .collect();
+        Scene {
+            radius,
+            length,
+            tools,
+            pieces,
+            nodes: Vec::new(),
+            prims: Vec::new(),
+        }
+    }
+
     /// The cells of the bar known empty (see [`Grid`]), `h` mm wide, or as wide as keeps them to
     /// [`GRID_CELLS`].
     pub fn grid(&self, h: f64) -> Grid {

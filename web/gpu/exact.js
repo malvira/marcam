@@ -923,18 +923,8 @@ export class ExactStock {
     const nodes = floats(data.nodes);
     const prims = floats(data.prims);
     this.textures = [dataTexture(THREE, pieces), dataTexture(THREE, nodes), dataTexture(THREE, prims)];
-    // (the empty cells, where the engine sent them)
+    // (the empty cells, asked of the engine once the first picture is drawn: see setGrid)
     this.grid = null;
-    if (data.grid?.length && data.grid_n) {
-      const [nx, ny, nz] = data.grid_n;
-      this.grid = new THREE.Data3DTexture(floats(data.grid), nx, ny, nz);
-      this.grid.format = THREE.RedFormat;
-      this.grid.type = THREE.FloatType;
-      this.grid.minFilter = this.grid.magFilter = THREE.NearestFilter;
-      this.grid.unpackAlignment = 1;
-      this.grid.generateMipmaps = false;
-      this.grid.needsUpdate = true;
-    }
     // (each segment's box: where playing it changes the stock)
     this.segBoxes = data.seg_boxes ? floats(data.seg_boxes) : null;
     // (what it was made from, for whoever looks: the tests)
@@ -976,8 +966,8 @@ export class ExactStock {
       exDirtyLo: { value: new THREE.Vector3(1, 1, 1) },
       exDirtyHi: { value: new THREE.Vector3(-1, -1, -1) },
       exGrid: { value: this.grid },
-      exGridLo: { value: new THREE.Vector3(...(data.grid_lo || [0, 0, 0])) },
-      exGridH: { value: data.grid_h || 1 },
+      exGridLo: { value: new THREE.Vector3() },
+      exGridH: { value: 1 },
       exGridOn: { value: 0 },
       exPieces: { value: this.textures[0] },
       exNodes: { value: this.textures[1] },
@@ -1989,6 +1979,24 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     ExactStock.stub = stub;
     ExactStock.warm = stub.compile(renderer, camera, scene).then(() => true);
     return ExactStock.warm;
+  }
+
+  /** The cells of the bar known empty ({grid: their first segments, n, lo, h}): a moving picture's
+   *  rays go through them from now on. */
+  setGrid(g) {
+    const THREE = this.THREE;
+    const t = new THREE.Data3DTexture(floats(g.grid), g.n[0], g.n[1], g.n[2]);
+    t.format = THREE.RedFormat;
+    t.type = THREE.FloatType;
+    t.minFilter = t.magFilter = THREE.NearestFilter;
+    t.unpackAlignment = 1;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    this.grid?.dispose();
+    this.grid = t;
+    this.uniforms.exGrid.value = t;
+    this.uniforms.exGridLo.value.set(...g.lo);
+    this.uniforms.exGridH.value = g.h;
   }
 
   /** Coloured by the material left on the part (true) or by the operations. */

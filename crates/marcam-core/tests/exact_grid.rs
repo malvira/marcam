@@ -123,3 +123,22 @@ fn the_texture_is_the_cells_x_fastest() {
         });
     }
 }
+
+#[test]
+fn the_cells_from_the_packed_pieces_are_the_same_ones() {
+    let (sc, _) = scene();
+    let (pieces, _, _) = sc.packed();
+    let tools: Vec<[f64; 3]> = sc
+        .tools
+        .iter()
+        .map(|t| [t.radius, f64::from(t.ball), t.cone])
+        .collect();
+    let (a, b) = (
+        sc.grid(GRID_H),
+        Scene::of_packed(sc.radius, sc.length, &tools, &pieces).grid(GRID_H),
+    );
+    assert_eq!(a.n, b.n);
+    // (32 bits: a cell at the very limit may go either way)
+    let off = a.first.iter().zip(&b.first).filter(|(x, y)| x != y).count();
+    assert!(off * 1000 < a.first.len(), "{off} of {}", a.first.len());
+}
