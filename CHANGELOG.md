@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A picked entry hovered lights up on the part (2026-11-29)
+
+Hovering a picked face, hole or edge listed in an operation's settings lights it amber on the part
+in the 3D view, fainter through whatever is in front of it (an edge: the edge itself), until the
+pointer leaves it. The camera and the layout stay as they are.
+
 ### Adaptive finishing (surface finish), vise (2026-11-29)
 
 A finishing operation for the whole surface (or the faces picked) at one scallop height: rows where
