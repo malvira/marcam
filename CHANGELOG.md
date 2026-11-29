@@ -16,6 +16,7 @@ calibration yet (the scallop factor is 1.3).
 
 Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
 finely faceted part, the same results.
+
 ### The fast suite, serious breakage only (2026-11-29)
 
 `scripts/check.sh --fast` had grown to 45 minutes. It now builds, runs the engine's unit tests,
