@@ -150,6 +150,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::Contour(_) => "contour",
         Operation::Raster3d(_) => "raster3d",
         Operation::Waterline(_) => "waterline",
+        Operation::AdaptiveFinish(_) => "adaptive_finish",
         Operation::Rough3d(_) => "rough3d",
         Operation::Engrave(_) => "engrave",
         Operation::Vcarve(_) => "vcarve",
@@ -244,6 +245,8 @@ fn uses_prior(op: &Operation) -> bool {
     match op {
         Operation::Rough3d(r) => r.rest || !r.indexes.is_empty() || r.index_count > 0,
         Operation::RotaryRough(r) => r.rest,
+        // (its rapids just over the material left)
+        Operation::AdaptiveFinish(_) => true,
         // (its approach from the bar as the moves before left it; a parting's start)
         Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
         _ => false,
@@ -1440,6 +1443,7 @@ fn is_three_axis(op: &Operation) -> bool {
             | Operation::Raster3d(_)
             | Operation::Rough3d(_)
             | Operation::Waterline(_)
+            | Operation::AdaptiveFinish(_)
             | Operation::Chamfer(_)
             | Operation::ThreadMill(_)
     )
@@ -1754,7 +1758,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 | Operation::RotaryRough(_)
                 | Operation::Raster3d(_)
                 | Operation::Rough3d(_)
-                | Operation::Waterline(_),
+                | Operation::Waterline(_)
+                | Operation::AdaptiveFinish(_),
                 shape,
             ) => Some(cutter_for(number, shape)?),
             (
@@ -2829,6 +2834,84 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             }
                             strategy::edges::thread_mill(&mut b, r, sb, safe_r, o).map_err(err)?
                         }
+                        Operation::AdaptiveFinish(o) => {
+                            // the material the operations before left: rapids go just over it
+                            let left = if three {
+                                // (coarsely: only to fly over it)
+                                let r = cutter.expect("set above").radius();
+                                let cell = (r / 4.0).clamp(0.1, 0.5);
+                                let hm = cut_heightmap(
+                                    job,
+                                    &ctx.prior,
+                                    &b.moves,
+                                    sb,
+                                    cell,
+                                    r,
+                                    "adaptive finishing",
+                                )
+                                .map_err(err)?;
+                                Some((t3::RestMap::new(&hm, r), hm))
+                            } else {
+                                None
+                            };
+                            let mesh: &Mesh = if three {
+                                ctx.mesh.ok_or_else(|| {
+                                    Error::Invalid(format!(
+                                        "program {}: adaptive finishing needs part.mesh",
+                                        prog.name
+                                    ))
+                                })?
+                            } else {
+                                ctx.surface(&prog.name)?
+                            };
+                            let turned = (index != 0.0).then(|| mesh.rotated_x(index));
+                            let c = cutter.expect("set above");
+                            let c = c.grown(o.leave_xy).ok_or_else(|| {
+                                err(format!(
+                                    "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
+                                    o.leave_xy
+                                ))
+                            })?;
+                            let dc = t3::DropCutter3::new(turned.as_ref().unwrap_or(mesh), c);
+                            let sel = if o.faces.is_empty() {
+                                None
+                            } else {
+                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
+                                Some(if index != 0.0 {
+                                    sub.rotated_x(index)
+                                } else {
+                                    sub
+                                })
+                            };
+                            let mut o = o.clone();
+                            if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
+                                // the passes need cover only the faces, and the tool beside them
+                                let r = c.radius();
+                                let clip = |v: [f64; 2], a: f64, b: f64| {
+                                    [v[0].min(v[1]).max(a - r), v[0].max(v[1]).min(b + r)]
+                                };
+                                o.x_range = clip(o.x_range, lo[0], hi[0]);
+                                o.y_range = clip(o.y_range, lo[1], hi[1]);
+                            }
+                            let seld = sel.as_ref().map(|s| t3::DropCutter3::new(s, c));
+                            let sum = strategy::adaptive_finish::plan(
+                                &mut b,
+                                &dc,
+                                &c,
+                                seld.as_ref(),
+                                left.as_ref().map(|l| &l.0),
+                                left.as_ref().map(|l| &l.1),
+                                sb.max[2],
+                                safe_r,
+                                &o,
+                            )
+                            .map_err(err)?;
+                            if sum == Default::default() && !budget::over() {
+                                b.warnings.push(
+                                    "adaptive finishing: nothing to cut in its area".to_string(),
+                                );
+                            }
+                        }
                         Operation::Raster3d(o)
                         | Operation::Rough3d(o)
                         | Operation::Waterline(o) => {
@@ -3180,6 +3263,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Raster3d(o)
                         | Operation::Rough3d(o)
                         | Operation::Waterline(o) => Some(o.plunge_feed),
+                        Operation::AdaptiveFinish(o) => Some(o.plunge_feed),
                         Operation::Engrave(o) => Some(o.plunge_feed),
                         Operation::Vcarve(o) => Some(o.plunge_feed),
                         Operation::Custom(o) => Some(o.plunge_feed),
@@ -3250,6 +3334,7 @@ fn plan_cached(
             // (rotary rest roughing; and indexed 3+1 roughing on a bar, whose angles see
             // the bar as the programs before left it)
             Operation::RotaryRough(r) => r.rest,
+            Operation::AdaptiveFinish(_) => true,
             // (a knurl comes in from the bar as the programs before left it; a parting starts there)
             Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
             _ => false,

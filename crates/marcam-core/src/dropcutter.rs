@@ -520,7 +520,7 @@ pub fn drop_triangle(cutter: &Cutter, t: &Triangle) -> f64 {
 
 /// Like [`drop_triangle`], but may skip work that cannot beat `floor` (the result is then
 /// `<= floor`).
-fn drop_triangle_above(cutter: &Cutter, t: &Triangle, floor: f64) -> f64 {
+pub fn drop_triangle_above(cutter: &Cutter, t: &Triangle, floor: f64) -> f64 {
     let r = cutter.radius();
     let mut best = floor;
     // facet: plane z = z0 + g·(p - p0)

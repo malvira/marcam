@@ -4,7 +4,7 @@
 //! top). Every pass starts and ends at the safe Z; rapids never move XY below it.
 
 use crate::det::Det;
-use crate::dropcutter::{drop_triangle, Cutter};
+use crate::dropcutter::{drop_triangle_above, Cutter};
 use crate::job::{Contour, Drill, Face, Pocket, Raster3d, StockBox};
 use crate::mesh::Mesh;
 use crate::toolpath::Builder;
@@ -1275,7 +1275,19 @@ impl DropCutter3 {
                 // sorted by top: no later triangle can be higher
                 break;
             }
-            best = best.max(drop_triangle(&self.cutter, &lt));
+            // (its top, met by the tool as far out as its box is: no higher than that)
+            let (ox, oy) = (
+                (bb[0] - x).max(x - bb[2]).max(0.0),
+                (bb[1] - y).max(y - bb[3]).max(0.0),
+            );
+            let d2 = ox * ox + oy * oy;
+            if d2 > 0.0 {
+                let top = lt.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+                if top - self.cutter.height(d2.sqrt()) <= best - 1e-9 {
+                    continue;
+                }
+            }
+            best = best.max(drop_triangle_above(&self.cutter, &lt, best));
         }
         crate::budget::spend(crate::budget::PER_QUERY + looked);
         best
@@ -1572,6 +1584,64 @@ impl RestMap {
     }
 }
 
+/// A roughing row's cuts at one level: each straight one from (t, z) to (t, z), t along the row.
+#[derive(Clone, Debug, Default)]
+struct RowCuts(Vec<([f64; 2], [f64; 2])>);
+
+impl RowCuts {
+    /// The cuts of `moves` along the row through `wk` (across it: `w`), the tool at `at` before
+    /// them. The links between rows are none of them.
+    fn of(
+        moves: &[crate::Move],
+        at: Option<[f64; 3]>,
+        u: [f64; 2],
+        w: [f64; 2],
+        wk: f64,
+    ) -> RowCuts {
+        let on = |p: [f64; 3]| (p[0] * w[0] + p[1] * w[1] - wk).abs() < 1e-6;
+        let tz = |p: [f64; 3]| [p[0] * u[0] + p[1] * u[1], p[2]];
+        let mut p = at.unwrap_or([f64::NAN; 3]);
+        let mut out = Vec::new();
+        for m in moves {
+            match *m {
+                crate::Move::Rapid3 { x, y, z } => {
+                    p = [x.unwrap_or(p[0]), y.unwrap_or(p[1]), z.unwrap_or(p[2])];
+                }
+                crate::Move::Line3 { x, y, z, .. } => {
+                    let q = [x, y, z];
+                    if on(p) && on(q) && p[2].is_finite() {
+                        out.push((tz(p), tz(q)));
+                    }
+                    p = q;
+                }
+                _ => {}
+            }
+        }
+        RowCuts(out)
+    }
+
+    /// How low the tool was over `p` (infinite: it was not).
+    fn lowest(&self, p: [f64; 2], u: [f64; 2]) -> f64 {
+        let t = p[0] * u[0] + p[1] * u[1];
+        // (the runs' ends are found to 1 um)
+        let eps = 2e-3;
+        let mut low = f64::INFINITY;
+        for &(a, c) in &self.0 {
+            let (lo, hi) = (a[0].min(c[0]), a[0].max(c[0]));
+            if t < lo - eps || t > hi + eps {
+                continue;
+            }
+            let z = if hi - lo < 1e-9 {
+                a[1].min(c[1])
+            } else {
+                a[1] + (c[1] - a[1]) * ((t - a[0]) / (c[0] - a[0])).clamp(0.0, 1.0)
+            };
+            low = low.min(z);
+        }
+        low
+    }
+}
+
 /// [`raster3d`] limited to where the tool rests on the faces in `sel` (a drop-cutter on just
 /// those faces, following the whole part through `dc`): it lifts to the safe height between
 /// runs, and links rows at depth only when the link stays on the faces.
@@ -1636,6 +1706,8 @@ pub fn raster3d_on(
     let top = stock.max[2];
     let feeds = [op.feed, op.plunge_feed];
     b.comment("--- 3D raster ---");
+    // (roughing) each row's cuts at the last level that cut there
+    let mut cut_rows: Vec<RowCuts> = vec![RowCuts::default(); n + 1];
     for level in levels(top, floor + op.leave_z, op.step_down.max(d * 0.05)) {
         if crate::budget::over() {
             break;
@@ -1656,7 +1728,7 @@ pub fn raster3d_on(
         // rest roughing: the tool left down where the material ended (see masked_row)
         let mut air: Option<[f64; 2]> = None;
         let mut emitted = 0usize;
-        for k in 0..=n {
+        for (k, cuts) in cut_rows.iter_mut().enumerate() {
             if crate::budget::over() {
                 break;
             }
@@ -1711,6 +1783,14 @@ pub fn raster3d_on(
                         })
                         && bigger.is_none_or(|g| g.cuts(p[0], p[1]))
                 };
+                // where the levels above cut lower than the block's top: as low as the tool was
+                // here (a row climbing a wall goes straight from one sample to the next, above
+                // the surface between them: the rapid down to the level's own height went
+                // through what that left)
+                let before = std::mem::take(cuts);
+                let was = |p: [f64; 2]| before.lowest(p, u);
+                let from = b.moves.len();
+                let p3 = b.p3;
                 masked_row(
                     b,
                     &inside,
@@ -1723,10 +1803,16 @@ pub fn raster3d_on(
                     rest,
                     &mut air,
                     false,
-                    rough.then_some(level + op.step_down.max(d * 0.05)),
+                    if rough { Some(&was) } else { None },
                 );
+                if rough {
+                    let now = RowCuts::of(&b.moves[from..], p3, u, w, wk);
+                    *cuts = if now.0.is_empty() { before } else { now };
+                }
                 continue;
             }
+            let from = b.moves.len();
+            let p3 = b.p3;
             let [sx, sy] = row[0];
             let z0 = z_of(sx, sy);
             // the lead-in: from `lead_in` above the surface, a little behind the pass's start,
@@ -1788,6 +1874,9 @@ pub fn raster3d_on(
                     0,
                     feeds,
                 );
+            }
+            if rough {
+                *cuts = RowCuts::of(&b.moves[from..], p3, u, w, wk);
             }
         }
         leave(b, safe);
@@ -2034,8 +2123,8 @@ fn masked_row(
     air: &mut Option<[f64; 2]>,
     // (roughing: across a gap at depth or over it, whichever is quicker, as rest roughing)
     stay: bool,
-    // (roughing: what the level above left here, so a descent comes in just above it)
-    cleared: Option<f64>,
+    // (roughing: how low the levels above cut here, so a descent comes in just above it)
+    cleared: Option<&dyn Fn([f64; 2]) -> f64>,
 ) {
     let feeds = [op.feed, op.plunge_feed];
     let lerp =
@@ -2045,7 +2134,7 @@ fn masked_row(
     // where a descent starts: above the block, or just above what is left there
     let start = |p: [f64; 2], z: f64| {
         rest.map_or(
-            cleared.map_or(top + 1.0, |c| (c + REST_CLEAR).min(top + 1.0)),
+            cleared.map_or(top + 1.0, |c| (c(p) + REST_CLEAR).min(top + 1.0)),
             |r| (r.at(p[0], p[1]) + REST_CLEAR).min(top + 1.0),
         )
         .max(z)

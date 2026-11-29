@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Adaptive finishing (surface finish), vise (2026-11-29)
+
+A finishing operation for the whole surface (or the faces picked) at one scallop height: rows where
+it is shallow, levels where it is steep, the shorter of them between (the splits at 35 and 55
+degrees), pencil passes along corners, each spaced by the slope and the curvature there. One
+slider, from the best finish (a 0.002 mm scallop) to the fastest (0.02 mm), with the finish grades
+5, 4 and 3 ticked on it as estimates, the grade and the planned time beside it. On the dome grid
+(tests/fixtures/dome_grid) with a 3.175 ball the predicted scallop is the one asked for on every
+flank of every dome, to 17%; a parallel finish at the same scallop leaves 6 to 12 times as much on
+the flanks its passes step down, and takes 3.4 times as long when made fine enough for them. No
+calibration yet (the scallop factor is 1.3).
+
+Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
+finely faceted part, the same results.
+
+### 3D roughing: rapids through stock (2026-11-29)
+
+3D roughing (zigzag, one-way) came down by rapid to just above what the level above was taken to
+have left. A row climbing a steep wall goes straight from one sample to the next, above the surface
+between them, so more stood at a wall's foot than that: the rapid went through it (3 on the dome
+grid, 150 with its points 1 mm apart). A descent now comes down by rapid only to just above the
+lowest the tool has been at that place, else to above the block. Checked by simulation over 13
+settings, in the fast suite.
+
 ### GPU tests guarded (2026-11-29)
 
 After three bluescreens from the GPU driver under browser tests: one test on the GPU at a time on

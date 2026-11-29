@@ -3788,7 +3788,36 @@ try {
         await sleep(300);
         const restingOff = await shot("material_left_off_rest_same_view");
         await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c0[0] + 6 * 19, y: c0[1] + 2 * 19, button: "left", clickCount: 1 });
-        check("M pressed mid-orbit: the next frame in the operations' colours (nearer the operations' colours at rest than material left)", differ(movingOff, restingOff) < differ(movingOff, resting), JSON.stringify({ toRestOff: +differ(movingOff, restingOff).toFixed(4), toLeft: +differ(movingOff, resting).toFixed(4) }));
+        // (Mar, shipping it choppy: by its colours only; the picture follows the turn as fast as its
+        // rays are cast) what material left colours, as it and as the operations do (the two
+        // pictures at rest, where they differ): none of it in material left's colours any more
+        const asLeft = [], asOps = [];
+        for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+          for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
+            const p = resting.at(x, y), q = restingOps.at(x, y);
+            if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) <= 60) continue;
+            const c = chroma(p), o = chroma(q);
+            if (c && o) asLeft.push(c), asOps.push(o);
+          }
+        const some = (l) => l.filter((_, i) => i % Math.ceil(l.length / 300) === 0);
+        const [inLeft, inOps] = [some(asLeft), some(asOps)];
+        const count = (img) => {
+          const bg2 = img.at(vr0[0] + 4, vr0[1] + vr0[3] - 4);
+          let all = 0, left = 0;
+          for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+            for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
+              const px = img.at(x, y);
+              if (Math.abs(px[0] - bg2[0]) + Math.abs(px[1] - bg2[1]) + Math.abs(px[2] - bg2[2]) < 24) continue;
+              const c = chroma(px);
+              if (!c) continue;
+              all++;
+              const l = Math.min(...inLeft.map((q) => dist(c, q)));
+              if (l < 0.02 && l < Math.min(...inOps.map((q) => dist(c, q)))) left++;
+            }
+          return { all, left };
+        };
+        const offNow = count(movingOff), onThen = count(moving);
+        check("M pressed mid-orbit: the next picture in the operations' colours (none of material left's)", asLeft.length > 100 && onThen.left > 100 && offNow.all > 500 && offNow.left === 0, JSON.stringify({ offNow, onThen, samples: asLeft.length, toRestOff: +differ(movingOff, restingOff).toFixed(4), toLeft: +differ(movingOff, resting).toFixed(4) }));
         // (back on, for the press below that turns it off)
         await key("m");
         await waitFor(() => read("window.__marcam.machining.state.exact?.uniforms.exLeftMode.value === 1"), "material left again", 10000).catch(() => {});
@@ -4017,6 +4046,194 @@ try {
     check("NC exports: written again from its line: the file changed, in sync again", !!text2 && text2 !== text && /in sync/.test(r5) && !/out of sync/.test(r5), JSON.stringify({ file2, r5 }));
     await shot("nc_exports");
     await clean("NC exports");
+  }
+  // ---- 3D roughing a part with steep walls, its points far apart (a rapid down to what the level
+  // above was taken to have left went through what it did leave)
+  if (want("3D roughing: no rapid through stock")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000).catch(() => {});
+      await settled();
+    };
+    if (!(await read("document.querySelectorAll('#tree .tree-op').length"))) {
+      const there = await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === '3D roughing'); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      check("3D roughing: in the operation menu by its name", there);
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length > 0"), "added", 60000).catch(() => {});
+      await planned();
+    }
+    // (the operation added is the one selected: its form is up)
+    const setTo = async (name, value) => {
+      if (!(await read(`!!document.querySelector('#opForm [name=${name}]')`))) return "no field";
+      await typeInto(`#opForm [name=${name}]`, value);
+      await planned();
+      return read(`document.querySelector('#opForm [name=${name}]')?.value`);
+    };
+    const typed = [await setTo("step_down", "1"), await setTo("sample", "1")];
+    check("3D roughing: its step down and sample typed in its form", typed.join() === "1,1", JSON.stringify(typed));
+    await click(".view-toggles button[title^='Simulated stock']");
+    const stats = () => read("(() => { const m = document.getElementById('summary').innerText.match(/Simulated stock: material left[^\\n]*through stock/); return m && m[0]; })()");
+    const line = await waitFor(stats, "simulated", 240000 * SLACK).catch(() => null);
+    const n = /(\d+) rapid\(s\) through stock/.exec(line || "");
+    check("3D roughing the dome grid, its points 1 mm apart: the simulation finds no rapid through stock", !!n && Number(n[1]) === 0, JSON.stringify({ line }));
+    await shot("rough3d_rapids");
+    await clean("3D roughing rapids");
+  }
+  // ---------------------------------------------------------------- adaptive finishing
+  // Mar's finish-speed slider: the dome grid in a vise, "Adaptive finishing (surface finish)"
+  // added by its name; its slider from Best finish to Fastest with the grades 5, 4, 3 on it
+  // (estimates, lighter), the grade and the planned time said; dragged with the mouse: planned
+  // again by itself, shorter, what was typed in the other fields kept, the slider where it was
+  // let go; a turn of the view plans nothing
+  if (want("adaptive finishing")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const addBy = async (name, toolRe) => {
+      // (by its name as the list shows it)
+      const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (!there) return false;
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", toolRe), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", toolRe);
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+      await planned();
+      return true;
+    };
+    if (!(await read("document.querySelectorAll('#tree .tree-op').length"))) await addBy("3D roughing", "Spiral O Metal 3\\.175 x 12");
+    const offered = await addBy("Adaptive finishing (surface finish)", "Ball nose 3\\.175 x 22");
+    check("adaptive finishing is in the operation menu by its name", offered);
+    await read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+    await sleep(300);
+    const form = () =>
+      read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const el = f?.querySelector('[data-slider]'); const w = el?.closest('.slider-field'); const r = el?.getBoundingClientRect(); const ticks = [...(w?.querySelectorAll('.slider-ticks span') || [])]; return { shown: !!el && vis(el), value: el ? +el.value : null, rect: r ? [r.left, r.top, r.width, r.height] : null, ticks: ticks.map((e) => e.textContent.trim()), tickVis: ticks.every((e) => e.getBoundingClientRect().width > 2), lighter: !!w?.querySelector('.slider-ticks.estimate'), ends: w?.querySelector('.slider-ends')?.innerText.replace(/\\s+/g, ' ').trim() || '', info: w?.querySelector('[data-slider-info]')?.textContent || '', feed: f?.querySelector('[name=feed]')?.value, split: f?.querySelector('[name=slope_shallow]')?.value, tool: f?.querySelector('[name=tool]')?.selectedOptions[0]?.textContent || '', folded: !!f?.querySelector('#opMore [name=slope_steep]') }; })()`);
+    const gcode = () => read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(''); let h = 0; for (let i = 0; i < g.length; i += 7) h = (h * 31 + g.charCodeAt(i)) | 0; return { n: g.length, h }; })()");
+    const f0 = await form();
+    await shot("adaptive_finish");
+    check("adaptive finishing: its slider from Best finish to Fastest, the grades 5, 4, 3 ticked on it (lighter, estimates), the splits folded under More", f0.shown && f0.ticks.join() === "5,4,3" && f0.tickVis && f0.lighter && f0.ends === "Best finish Fastest" && f0.folded, JSON.stringify(f0));
+    check("adaptive finishing: a ball, the grade and the planned time beside the slider", /ball/i.test(f0.tool) && /estimated grade 4/.test(f0.info) && /planned time/.test(f0.info), JSON.stringify(f0));
+    // (every file's tab: its verifier and gouge lines)
+    const lines = [];
+    for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+    }
+    check("adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) && lines.filter((l) => /^Gouge check/i.test(l)).every((l) => /clean|no gouge|OK|0\.00/i.test(l)), lines.join(" | "));
+    const g0 = await gcode();
+    // another field typed first
+    await click("#opForm input[name=feed]");
+    await key("a", 2);
+    for (const ch of "655") await type(ch);
+    await key("Tab");
+    await planned();
+    const g1 = await gcode();
+    const f1 = await form();
+    const dragTo = async (v) => {
+      await read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+      const f = await form();
+      const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
+      const [from, to] = [at(f.value), at(v)];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+      // (slowly: planning starts under the drag)
+      for (let i = 1; i <= 20; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
+        await sleep(90);
+      }
+      const during = await form();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      return during;
+    };
+    const during = await dragTo(0.95);
+    check("adaptive finishing: the slider follows the drag, its grade said as it moves", Math.abs(during.value - 0.95) < 0.04 && /grade 3/.test(during.info), JSON.stringify(during));
+    await planned();
+    await read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+    const f2 = await form();
+    const g2 = await gcode();
+    await shot("adaptive_finish_fastest");
+    check("adaptive finishing: dragged to Fastest: planned again by itself, a shorter program; the other fields and the slider as left", g2.h !== g1.h && g2.n < g1.n && f2.feed === "655" && f1.feed === "655" && f2.split === f0.split && f2.tool === f0.tool && Math.abs(f2.value - during.value) < 0.011 && /grade 3/.test(f2.info), JSON.stringify({ g0, g1, g2, f1, f2 }));
+    // a turn of the view: the G-code the same, nothing planned
+    const [vx, vy, vw, vh] = await viewRect();
+    await drag([vx + vw * 0.5, vy + vh * 0.85], [vx + vw * 0.53, vy + vh * 0.85]);
+    await sleep(1500);
+    const g3 = await gcode();
+    const busy = await read("document.body.dataset.state === 'busy' || [...document.querySelectorAll('#tree .op-state')].some((e) => e.dataset.state !== 'planned')");
+    check("adaptive finishing: a turn of the view plans nothing", g3.h === g2.h && !busy, JSON.stringify({ g2, g3, busy }));
+    await dragTo(0.2);
+    await planned();
+    await read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+    const f4 = await form();
+    const g4 = await gcode();
+    await shot("adaptive_finish_best");
+    check("adaptive finishing: dragged towards Best finish: a longer program, grade 5", g4.n > g2.n && /grade 5/.test(f4.info) && f4.feed === "655", JSON.stringify({ g4, f4 }));
+    // the roughing switched off: said on the screen; on again: not
+    const toggleRough = async () => {
+      await click("#tree .tree-op [data-act=enable]");
+      await planned();
+      return read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('toolWarnings'); return w && vis(w) ? w.innerText : ''; })()`);
+    };
+    const without = await toggleRough();
+    const withIt = await toggleRough();
+    check("adaptive finishing with the roughing switched off: warned on the screen (how much material, add a 3D roughing); gone with it on again", /material stands on the surface/.test(without) && /add a 3D roughing/.test(without) && !/add a 3D roughing/.test(withIt), JSON.stringify({ without, withIt }));
+    await clean("adaptive finishing");
   }
 } catch (e) {
   check(`the path could be followed (${e.message})`, false);
