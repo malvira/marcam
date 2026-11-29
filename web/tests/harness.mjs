@@ -78,9 +78,13 @@ export async function startApp(opts = {}) {
   const children = [];
   const cleanup = () => children.forEach((c) => { try { c.kill(); } catch {} });
   process.on("exit", cleanup);
-  const port = await freePort();
-  children.push(spawn(process.platform === "win32" ? "python" : "python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", serveRoot], { stdio: "ignore" }));
-  const url = `http://127.0.0.1:${port}/web/`;
+  // (`opts.url`: one already served, as after a deploy)
+  let url = opts.url;
+  if (!url) {
+    const port = await freePort();
+    children.push(spawn(process.platform === "win32" ? "python" : "python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", serveRoot], { stdio: "ignore" }));
+    url = `http://127.0.0.1:${port}/web/`;
+  }
   await waitFor(() => httpOk(url), "the web server", 15000);
   const profile = mkdtempSync(join(tmpdir(), "marcam-web-"));
   const dport = await freePort();

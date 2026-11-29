@@ -5,7 +5,7 @@ web app that runs it entirely in your browser.
 
 ![The knurled knob in the app: its toolpaths planned, played back on the stock in 3D, each operation in its colour](docs/media/app-knob.png)
 
-You load a part (STL, 3MF or STEP), set up the stock and how it is held (a bar on the 4th
+You load a part (STL, 3MF, STEP or OpenSCAD), set up the stock and how it is held (a bar on the 4th
 axis, indexed 3+1, or a block or bar in a vise), pick operations on the part, and marcam
 plans the toolpaths, posts G-code for your machine, checks it for unsafe moves and simulates
 the cut. Everything updates as you edit: there is no Generate button.

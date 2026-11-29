@@ -1866,7 +1866,7 @@ async function drawModel() {
   // (with the colours' generation: a draw begun before a colour changed is dropped)
   // (a setup whose stock the one before left: that one's stock and part too)
   const carried = v2 && setup?.stock?.shape === "from_previous";
-  const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations]), doc.models, doc.tools] : null, state.mesh?.length || 0, colorsGen]);
+  const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations]), doc.models, doc.tools] : null, state.mesh?.length || 0, state.meshesGen, state.partLook ? state.partLook.bytes.length : 0, colorsGen]);
   // the work zero's triad: where X0 Y0 Z0 of the programs is (a vise setup's own)
   const z0 = setup?.post?.origin;
   if (v.axes) v.axes.position.set(...(Array.isArray(z0) && (setup?.stock?.shape === "box" || setup?.kind === "vise") ? z0 : [0, 0, 0]));
@@ -1896,7 +1896,7 @@ async function drawModel() {
       v.drawing = (v.drawing || 0) + 1;
       let result;
       try {
-        ({ result } = await engine("meshTriangles", doc, { max_triangles: 150000, setup: setup?.id }, state.mesh));
+        ({ result } = await engine("meshTriangles", doc, { max_triangles: 150000, setup: setup?.id }, state.partLook?.file === mesh.file ? state.partLook.bytes : state.mesh));
       } finally {
         v.drawing--;
       }
@@ -2522,6 +2522,9 @@ $("mesh").addEventListener("change", async () => {
         const { readPart } = await import("./project.js");
         const part = await readPart(bytes, f.name);
         setMesh(part.step.stl, f.name, { name: f.name, bytes });
+      } else if (/\.scad$/i.test(f.name)) {
+        const { readPart, encodeStl } = await import("./project.js");
+        setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name);
       } else setMesh(bytes, f.name);
     } catch (e) {
       return showError(`${f.name}: ${e.message}`);
@@ -2994,6 +2997,7 @@ window.__marcam.liveLoaded = liveLoaded;
 window.__marcam.whenSettled = whenSettled;
 window.__marcam.planIdle = planIdle;
 window.__marcam.setHidden = setHidden;
+window.__marcam.drawModel = drawModel;
 window.__marcam.hiddenStoreKey = hiddenStoreKey;
 // what Generate plans with (the tests plan the saved project again with it)
 window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });

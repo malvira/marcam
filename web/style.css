@@ -390,3 +390,9 @@ details.menu[open] > summary { border-color: var(--accent); }
 }
 .sim-progress-label { min-height: 1.2em; }
 #tree:focus { outline: none; }
+/* an OpenSCAD part's variables */
+.scad-fields { display: flex; flex-direction: column; gap: 4px; }
+.scad-group { font-weight: 600; margin-top: 4px; }
+.scad-cap { margin: -2px 0 2px; }
+.scad-fields input.bad, .scad-bad { color: #e5786d; }
+.scad-fields #scadStatus { min-height: 1.3em; }

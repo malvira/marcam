@@ -81,12 +81,14 @@ step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
 step "meshes" node web/tests/meshes.test.mjs
 step "projects" node web/tests/project.test.mjs
+step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs
 step "web app (e2e)" node web/tests/e2e.mjs
 step "command line build (release)" cargo build --release -p marcam-cli
 step "the same plan, command line and browser" node web/tests/same_plan.mjs
 step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
 # the exact stock the same however it came to be drawn
 step "the exact stock, the same however drawn" node web/tests/exact_same.mjs --project knob_indexed
+step "OpenSCAD parts as a person sees them" node web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 step "stateful UI (stress)" node web/tests/stress.mjs
 step "viewer monkey" node web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50

@@ -21,8 +21,8 @@
     <button id="projectSave" type="button" title="Save the project and its part as one .marcam file (a zip of project.toml and the part)">Save</button>
     <button id="projectSaveAs" type="button">Save as...</button>
     <hr>
-    <button id="menuImport" type="button" title="Import an STL or a STEP file as the part (or drop it on the page)">Import part (STL, STEP)...</button>
-    <button id="menuReplace" type="button" title="A new STL or STEP for the part: placement, setups and operations stay">Replace model...</button>
+    <button id="menuImport" type="button" title="Import an STL, a STEP or an OpenSCAD file as the part (or drop it on the page)">Import part (STL, STEP, SCAD)...</button>
+    <button id="menuReplace" type="button" title="A new STL, STEP or SCAD for the part: placement, setups and operations stay">Replace model...</button>
     <button id="menuDownload" type="button" title="Save the selected program's G-code">Download .nc</button>
   </div></details>
   <details class="menu" id="menuEdit"><summary>Edit</summary><div class="menu-items">
@@ -46,8 +46,8 @@
   </div></details>
   <input id="projectOpenFile" type="file" accept=".marcam,.toml,.json,application/zip,application/json" hidden>
   <span class="projname"><span id="projectName">untitled</span><span id="projectDirty" class="dirty hidden" aria-label="unsaved changes">&#9679; unsaved</span></span>
-  <input id="importStlFile" type="file" accept=".stl,.step,.stp" hidden>
-  <input id="replaceModelFile" type="file" accept=".stl,.step,.stp" hidden>
+  <input id="importStlFile" type="file" accept=".stl,.step,.stp,.scad" hidden>
+  <input id="replaceModelFile" type="file" accept=".stl,.step,.stp,.scad" hidden>
   <label for="example" class="small">Example</label>
   <select id="example">
     <option value="knob">Knob: profile + knurl (Makera Z1 goldens)</option>
@@ -226,10 +226,10 @@
     <fieldset id="sdPartSet">
       <legend>Part</legend>
       <div class="sd-grid">
-        <label id="sdFileRow">STL or STEP <input id="sdFile" type="file" accept=".stl,.step,.stp"></label>
+        <label id="sdFileRow">STL or STEP <input id="sdFile" type="file" accept=".stl,.step,.stp,.scad"></label>
         <span id="sdFileName" class="small muted"></span>
         <label id="sdModelRow" class="hidden" title="This setup's part: its own, the same as another setup's, or another file (its operations find their picks again on it)">Model <select id="sdModel" aria-label="This setup's part"></select></label>
-        <input id="sdModelFile" type="file" accept=".stl,.step,.stp" hidden>
+        <input id="sdModelFile" type="file" accept=".stl,.step,.stp,.scad" hidden>
         <label>Units <select id="sdUnits"><option value="mm">mm</option><option value="inch">inch</option></select></label>
         <label><span id="sdAxisLabel">Part axis along X</span> <select id="sdAxis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
         <label><span id="sdOriginLabel">Front at X0, then shift</span> <input id="sdOrigin" type="number" step="any" value="0"> mm</label>

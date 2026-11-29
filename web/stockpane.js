@@ -147,6 +147,38 @@ export function stockPane(doc, s, esc, opts = {}) {
   return html + `</div>`;
 }
 
+/** What an OpenSCAD part's render is doing, or what OpenSCAD said. */
+export function scadStatus({ scad, run }, esc) {
+  if (run?.error) return `<span class="scad-bad">${esc(run.error)} (the part is as it was)</span>`;
+  if (run) return "Rendering...";
+  const said = scad.log || [];
+  return said.length ? esc(said.slice(0, 3).join(" · ")) + (said.length > 3 ? ` (and ${said.length - 3} more)` : "") : "";
+}
+
+/** The variables of an OpenSCAD part as fields, in the file's groups (`values`: as asked for).
+ *  A field's id is its variable's place in the file (and, of a vector, its number). */
+export function scadFields(file, { scad, values, run }, esc) {
+  let html = `<div class="scad-fields" id="scadFields" data-file="${esc(file)}"><div class="tree-outname">Variables <span class="muted">${esc(scad.file)}</span></div>
+    <div class="small muted" id="scadStatus" role="status">${scadStatus({ scad, run }, esc)}</div>`;
+  let group = null;
+  scad.params.forEach((p, i) => {
+    if (p.group !== group) {
+      group = p.group;
+      html += `<div class="small scad-group">${esc(group)}</div>`;
+    }
+    const v = p.name in values ? values[p.name] : p.initial;
+    const tip = [p.caption, p.min != null && p.max != null ? `${p.min} to ${p.max}` : p.max != null ? `at most ${p.max}` : "", `in the file: ${Array.isArray(p.initial) ? p.initial.join(", ") : p.initial}`].filter(Boolean).join("; ");
+    let field;
+    if (p.options) field = `<select id="scad${i}" data-scad="${i}">${p.options.map((o, k) => `<option value="${k}" ${JSON.stringify(o.value) === JSON.stringify(v) ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`;
+    else if (p.type === "boolean") field = `<input id="scad${i}" data-scad="${i}" type="checkbox" ${v ? "checked" : ""}>`;
+    else if (p.type === "string") field = `<input id="scad${i}" data-scad="${i}" type="text" ${p.maxLength ? `maxlength="${p.maxLength}"` : ""} value="${esc(v)}">`;
+    else field = (Array.isArray(v) ? v : [v]).map((n, k) => `<input id="scad${i}${Array.isArray(v) ? `_${k}` : ""}" data-scad="${i}" type="text" inputmode="decimal" value="${n}">`).join(" ");
+    html += `<label title="${esc(tip)}">${esc(p.name)} ${field}</label>${p.caption ? `<div class="small muted scad-cap">${esc(p.caption)}</div>` : ""}`;
+  });
+  if (!scad.params.length) html += `<div class="small muted">No variables in this file (assignments of plain values at its top).</div>`;
+  return html + `</div>`;
+}
+
 /** The Part pane: its model, and where it sits (typed, or the handles in the 3D view). */
 export function partPane(doc, s, esc, opts = {}) {
   const m = meshModelOf(doc, s);
@@ -157,8 +189,8 @@ export function partPane(doc, s, esc, opts = {}) {
     const own = m ? `<option value="own" selected>its own: ${esc(m.file)}</option>` : s.part?.length ? `<option value="own" selected>its revolved profile</option>` : "";
     const others = (opts.choices || []).map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("");
     html += `<label>Model <select id="ptModel" aria-label="This setup's part">${own}${others}<option value="none" ${s.part?.length ? "" : "selected"}>no model</option></select></label>
-      <div class="row small"><button type="button" id="ptReplace" title="${m ? "A new STL or STEP for the part: its placement, the setups and the operations stay; picked features are found again on it" : "An STL or STEP for this setup's part: placed on it, its stock fitted round it"}">${m ? "Replace model..." : "Import model..."}</button>
-      ${m ? '<button type="button" id="ptInch" title="The file was drawn in inches: the part made 25.4 times bigger, its stock fitted again (Undo takes it back)">File in inches (x25.4)</button>' : ""}</div>`;
+      <div class="row small"><button type="button" id="ptReplace" title="${m ? "A new STL, STEP or SCAD for the part: its placement, the setups and the operations stay; picked features are found again on it" : "An STL, STEP or SCAD for this setup's part: placed on it, its stock fitted round it"}">${m ? "Replace model..." : "Import model..."}</button>
+      ${m && !opts.scad ? '<button type="button" id="ptInch" title="The file was drawn in inches: the part made 25.4 times bigger, its stock fitted again (Undo takes it back)">File in inches (x25.4)</button>' : ""}</div>`;
   }
   // (Mar: "a way in 4th to center up a part"): on the rotary axis, placed in one click
   // (Mar: preset buttons) in the vise: centred or flush in the block, and quarter turns
@@ -189,6 +221,7 @@ export function partPane(doc, s, esc, opts = {}) {
       ${["X", "Y", "Z"].map((a) => `<button type="button" data-preset="turn" data-axis="${a}" data-deg="-90" title="A quarter turn back about ${a}">${a} −90°</button><button type="button" data-preset="turn" data-axis="${a}" data-deg="90" title="A quarter turn about ${a}">${a} +90°</button>`).join("")}
       <button type="button" data-preset="unturn" title="Not turned at all">0°</button></div>` : presets;
   if (from) return html + `<div class="muted small">It goes with the stock ${esc(from.name || from.id)} left: move and turn them together with the handles in the 3D view.</div>${carriedPresets}</div>`;
+  if (m && opts.scad) html += scadFields(m.file, opts.scad, esc);
   if (!m) return html + `<div class="muted small">${s.part?.length ? "A revolved profile stays on the rotary axis." : "This setup has no model: its operations work on the stock."}</div></div>`;
   const t = m.translate || [0, 0, 0], r = m.rotate || [0, 0, 0];
   const rotary = kindOf(s) !== "vise";
