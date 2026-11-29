@@ -917,7 +917,7 @@ pub fn simulate_block(
 /// A move cut into moves at most `step` mm (of the tip's travel, or of arc) long.
 fn sub_segments(seg: &Segment, step: f64) -> Vec<Segment> {
     let Some(from) = seg.from else {
-        return vec![seg.clone()];
+        return vec![*seg];
     };
     let n = samples(seg, step).len().saturating_sub(1).max(1);
     let a1 = seg.index_a;
@@ -932,7 +932,7 @@ fn sub_segments(seg: &Segment, step: f64) -> Vec<Segment> {
                 to: at(f[1]),
                 a_from: seg.a_from.and(turn(f[0])),
                 index_a: turn(f[1]),
-                ..seg.clone()
+                ..*seg
             }
         })
         .collect()
