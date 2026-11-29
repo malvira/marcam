@@ -4018,6 +4018,66 @@ try {
     await shot("nc_exports");
     await clean("NC exports");
   }
+  // ---- 3D roughing a part with steep walls, its points far apart (a rapid down to what the level
+  // above was taken to have left went through what it did leave)
+  if (want("3D roughing: no rapid through stock")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000).catch(() => {});
+      await settled();
+    };
+    if (!(await read("document.querySelectorAll('#tree .tree-op').length"))) {
+      const there = await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === '3D roughing'); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      check("3D roughing: in the operation menu by its name", there);
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length > 0"), "added", 60000).catch(() => {});
+      await planned();
+    }
+    // (the operation added is the one selected: its form is up)
+    const setTo = async (name, value) => {
+      if (!(await read(`!!document.querySelector('#opForm [name=${name}]')`))) return "no field";
+      await typeInto(`#opForm [name=${name}]`, value);
+      await planned();
+      return read(`document.querySelector('#opForm [name=${name}]')?.value`);
+    };
+    const typed = [await setTo("step_down", "1"), await setTo("sample", "1")];
+    check("3D roughing: its step down and sample typed in its form", typed.join() === "1,1", JSON.stringify(typed));
+    await click(".view-toggles button[title^='Simulated stock']");
+    const stats = () => read("(() => { const m = document.getElementById('summary').innerText.match(/Simulated stock: material left[^\\n]*through stock/); return m && m[0]; })()");
+    const line = await waitFor(stats, "simulated", 240000 * SLACK).catch(() => null);
+    const n = /(\d+) rapid\(s\) through stock/.exec(line || "");
+    check("3D roughing the dome grid, its points 1 mm apart: the simulation finds no rapid through stock", !!n && Number(n[1]) === 0, JSON.stringify({ line }));
+    await shot("rough3d_rapids");
+    await clean("3D roughing rapids");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message})`, false);
   await shot("failure").catch(() => {});
