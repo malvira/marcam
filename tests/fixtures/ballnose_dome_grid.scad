@@ -1,0 +1,70 @@
+// Ball nose surface finish test part for marcam
+// A block with a rectangular pocket; a grid of half domes (hemispheres)
+// stands up from the pocket floor. The dome tops sit `depth_offset` below
+// the top face of the block.
+//
+// All units mm. Origin: XY centered on the part, Z=0 at the top face
+// (the usual CAM work zero), so the part occupies Z = -stock_h .. 0.
+
+/* [Domes] */
+dome_d       = 10;   // half dome diameter
+count_x      = 4;    // domes along X
+count_y      = 3;    // domes along Y
+spacing      = 4;    // gap between neighbouring domes (edge to edge)
+depth_offset = 1;    // extra recess: dome tops sit this far below the top face
+
+/* [Pocket and stock] */
+margin       = 5;    // gap from the outer domes to the pocket wall
+wall         = 8;    // wall thickness around the pocket
+floor_t      = 5;    // material under the pocket floor
+pocket_r     = 3;    // pocket corner radius (0 = sharp corners)
+
+/* [Resolution] */
+$fn = 96;
+
+// ---- derived sizes ----
+dome_r   = dome_d / 2;
+pitch    = dome_d + spacing;                       // center to center
+grid_x   = count_x * dome_d + (count_x - 1) * spacing;
+grid_y   = count_y * dome_d + (count_y - 1) * spacing;
+pocket_x = grid_x + 2 * margin;
+pocket_y = grid_y + 2 * margin;
+pocket_d = dome_r + depth_offset;                  // pocket depth
+stock_x  = pocket_x + 2 * wall;
+stock_y  = pocket_y + 2 * wall;
+stock_h  = pocket_d + floor_t;
+
+echo(str("Stock ", stock_x, " x ", stock_y, " x ", stock_h,
+         " | pocket ", pocket_x, " x ", pocket_y, " deep ", pocket_d,
+         " | pitch ", pitch));
+
+module rounded_rect(x, y, h, r) {
+    if (r <= 0)
+        translate([-x/2, -y/2, 0]) cube([x, y, h]);
+    else
+        linear_extrude(h)
+            offset(r = r) square([x - 2*r, y - 2*r], center = true);
+}
+
+module part() {
+    union() {
+        difference() {
+            translate([0, 0, -stock_h]) rounded_rect(stock_x, stock_y, stock_h, 0);
+            // pocket, overshooting the top face for a clean cut
+            translate([0, 0, -pocket_d])
+                rounded_rect(pocket_x, pocket_y, pocket_d + 1, min(pocket_r, margin));
+        }
+        // half domes standing on the pocket floor
+        for (i = [0 : count_x - 1], j = [0 : count_y - 1])
+            translate([-grid_x/2 + dome_r + i * pitch,
+                       -grid_y/2 + dome_r + j * pitch,
+                       -pocket_d])
+                intersection() {
+                    sphere(r = dome_r);
+                    // starts a hair below the floor so the union is manifold
+                    translate([-dome_r, -dome_r, -0.01]) cube([dome_d, dome_d, dome_r + 0.01]);
+                }
+    }
+}
+
+part();

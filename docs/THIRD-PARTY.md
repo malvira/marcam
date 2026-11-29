@@ -36,6 +36,15 @@ it, through `[patch.crates-io]` in the workspace manifest, with its own stand-in
 (`crates/web-time-shim`, Apache-2.0): `std::time` natively, a clock that stands still in
 WebAssembly. This way the browser's STEP module needs no wasm-bindgen glue.
 
+## OpenSCAD parts: OpenSCAD
+
+A `.scad` part is run by [OpenSCAD](https://openscad.org) itself, in its own official WebAssembly
+build. OpenSCAD is GPL-2.0. It is a separate program: nothing of it is in this repository, marcam
+does not link to it, and the web app works without it. `scripts/get-openscad.sh` fetches the pinned
+build (its SHA-256 checked) into `web/pkg/openscad/`; the browser fetches it only when a `.scad` is
+opened and runs it in a worker, a `.scad` and arguments in, an STL out. Whoever hosts those files
+distributes OpenSCAD, under its licence (its source: https://github.com/openscad/openscad).
+
 ## Web app
 
 three.js (MIT) is loaded from a CDN by the web app; it is not in this repository.

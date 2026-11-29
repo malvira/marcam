@@ -5,7 +5,7 @@ web app that runs it entirely in your browser.
 
 ![The knurled knob in the app: its toolpaths planned, played back on the stock in 3D, each operation in its colour](docs/media/app-knob.png)
 
-You load a part (STL, 3MF or STEP), set up the stock and how it is held (a bar on the 4th
+You load a part (STL, 3MF, STEP or OpenSCAD), set up the stock and how it is held (a bar on the 4th
 axis, indexed 3+1, or a block or bar in a vise), pick operations on the part, and marcam
 plans the toolpaths, posts G-code for your machine, checks it for unsafe moves and simulates
 the cut. Everything updates as you edit: there is no Generate button.
@@ -382,10 +382,16 @@ project directly and can pass while the feature is hidden from a person.
 
 The merge checklist:
 
-1. `scripts/check.sh --fast` green.
-2. The feature's usereye check added and passing.
+1. `scripts/check.sh --fast` green (10 minutes at most, serious breakage only).
+2. The feature's usereye check added and passing: `node web/tests/usereye.mjs --only "<words of
+   its heading>"` (the core path and that section).
 3. Merged and deployed.
 4. usereye green against the deployed app.
+
+The full suite (`scripts/check.sh`) runs in the background, in CI on every push to main and every
+three hours; it runs every check whatever fails. `node scripts/full-suite.mjs` lists what its
+last run found; those go to the fix queue and are fixed in a later batch, they don't block a
+merge.
 
 Planning and simulating are bounded: an operation set too fine to plan (more than 2 million
 moves, or 300 million units of surface checking) fails in seconds with the reason, and a

@@ -8,7 +8,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 import { isPainted, setupSurfacePick } from "./surfacepick.js";
 import { describeStock, stockRadius } from "./project.js";
-import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, stockPane } from "./stockpane.js";
+import { parseField } from "./scad.js";
+import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, stockPane } from "./stockpane.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { moveSetup } from "./handles.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
@@ -313,7 +314,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const m = meshModelOf(t.doc, s);
       html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s) });
     } else if (t.focus === "part" && !t.selected) {
-      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s) });
+      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file) });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
     } else if (!t.selected) {
@@ -2491,6 +2492,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (label) await commit({ label });
       return;
     }
+    if (el.dataset?.scad) return applyScad(el);
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
       const s = setup();
       if (!s) return;
@@ -2619,6 +2621,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const el = ev.target;
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT" || el.id === "stMargin") return;
     clearTimeout(paneTimer);
+    if (el.dataset?.scad) {
+      paneTimer = setTimeout(() => el.isConnected && applyScad(el), 400);
+      return;
+    }
     paneTimer = setTimeout(async () => {
       const s = setup();
       if (!s || !el.isConnected || el.value === "" || !Number.isFinite(+el.value)) return;
@@ -2948,5 +2954,31 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const radius = (st && stockRadius(st)) || state.three?.bounds?.R;
     return radius ? { op, diameter: (tool && toolInfo(tool).diameter) || 0, radius } : null;
   }
-  return { opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
+  function scadInfo(file) {
+    const pr = window.__marcam.project;
+    const scad = pr?.scadOf?.(file);
+    return scad ? { scad, values: pr.scadValues(file), run: pr.scadState(file) } : null;
+  }
+  /** A variable's field changed: the part made again (nothing on a value half typed). */
+  function applyScad(el) {
+    const box = el.closest("#scadFields");
+    const info = box && scadInfo(box.dataset.file);
+    const p = info?.scad.params[+el.dataset.scad];
+    if (!p) return;
+    const v = p.options ? p.options[+el.value]?.value
+      : p.type === "boolean" ? el.checked
+      : parseField(p, Array.isArray(p.initial) ? [...box.querySelectorAll(`[data-scad="${el.dataset.scad}"]`)].map((e) => e.value) : el.value);
+    el.classList.toggle("bad", v === undefined);
+    if (v === undefined) return;
+    if (JSON.stringify(v) === JSON.stringify(info.values[p.name] ?? p.initial)) return;
+    window.__marcam.project.setScad(box.dataset.file, p.name, v);
+  }
+  /** The render begun, done or failed: its line in the Part pane, the fields left alone. */
+  function scadState() {
+    const box = $("scadFields"), line = $("scadStatus");
+    const info = box && scadInfo(box.dataset.file);
+    if (info && line) line.innerHTML = scadStatus(info, esc);
+  }
+  return { scadState, opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }
