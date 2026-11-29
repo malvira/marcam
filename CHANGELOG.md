@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Found by the full suite (2026-11-29)
+
+- Rotary deburring planned its edges in another order from run to run: the same project, other
+  G-code. Always the same now.
+- The last picked face unpicked left a facing cutting its area; now the whole top again.
+- The feeds calculator's note vanished as its feeds were applied, and they could miss the form.
+- Two projects loaded one over the other (the startup example, slow, over one chosen): the latest
+  stands.
+- A downloaded file's data was let go after a second: on a busy PC it might not be written.
+- Adaptive finishing panicked at the edge of its field in debug builds.
+
 ### A picked entry hovered lights up on the part (2026-11-29)
 
 Hovering a picked face, hole or edge listed in an operation's settings lights it amber on the part

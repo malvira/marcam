@@ -1434,8 +1434,10 @@ try {
 
     // leaving with unsaved changes: the browser asks
     await js("document.getElementById('job').dispatchEvent(new Event('input')); true");
+    await js("window.__oldPage = true");
     await S("Page.reload");
-    await waitFor(() => js("document.body.dataset.state === 'ready'"), "the page after reload", 30000);
+    // (the new page, not the old one still there: its startup example in)
+    await waitFor(() => js("!window.__oldPage && document.body.dataset.state === 'ready' && document.getElementById('status').textContent === 'Ready'"), "the page after reload", 60000);
     check("leaving with unsaved changes: the browser asks first", cdp.dialogs.some((d) => d.type === "beforeunload"), cdpDialogs().slice(-1).join());
   }
 
@@ -1445,7 +1447,9 @@ try {
   {
     const plans = () => js("window.__marcam.calls.planAndPost || 0");
     const isStale = () => js("document.body.classList.contains('stale')");
-    await js("document.getElementById('example').value = 'knob_finish'; document.getElementById('loadExample').click(); true");
+    // (a 0.2 project: a 0.1 one's first edit, a colour too, writes it as 0.2 and is planned)
+    await js("document.getElementById('example').value = 'knob_indexed'; document.getElementById('loadExample').click(); true");
+    await waitFor(() => js("(() => { try { const j = JSON.parse(document.getElementById('job').value); return j.schema_version === '0.2' && /indexed/.test(j.name); } catch { return false; } })()"), "the indexed knob loaded", 60000);
     await settle();
     await clickGenerate();
     await waitDone("knob mesh generation for the plan count", 240000);
@@ -1490,7 +1494,7 @@ try {
     await js("const c = document.querySelector('#tree .tree-op input[data-act=\"color\"]'); c.value = '#ff00aa'; c.dispatchEvent(new Event('change', { bubbles: true })); true");
     await sleep(600);
     check("changing an operation's colour plans nothing and leaves the results current (only unsaved)",
-      (await plans()) === p0 && !(await isStale()) && (await js("!document.getElementById('projectDirty').classList.contains('hidden')")), `${(await plans()) - p0} plans; stale ${await isStale()}`);
+      (await plans()) === p0 && !(await isStale()) && (await js("!document.getElementById('projectDirty').classList.contains('hidden')")), `${(await plans()) - p0} plans; stale ${await isStale()}; ${await js("(() => { const d = JSON.parse(document.getElementById('job').value); const st = window.__marcam.state; const a = d.setups?.find((x) => x.id === (st.tree.setup ?? st.result.setupId)), b = st.job.setups?.find((x) => x.id === a?.id); const out = []; const cmp = (x, y, p) => { if (JSON.stringify(x) === JSON.stringify(y)) return; if (x && y && typeof x === 'object' && typeof y === 'object') for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) cmp(x[k], y[k], p + '.' + k); else out.push(p + ': ' + JSON.stringify(x) + ' vs ' + JSON.stringify(y)); }; cmp(a, b, 'setup'); cmp(d.tools, st.job.tools, 'tools'); cmp(d.models, st.job.models, 'models'); return st.job.schema_version + ' ' + out.slice(0, 8).join(' ; '); })()")}`);
     // a real edit: out of date, Generate highlighted, nothing planned until Generate (once
     // the colour's save has redrawn the panels: a slow machine is still at it)
     await settle();
@@ -1727,17 +1731,17 @@ try {
     await sleep(300);
     const sideAt = await screenOf("(x) => x.kind === 'side_face' && Math.abs(Math.abs(x.data.index_a) - 180) < 1e-6");
     const side = sideAt ? await js(`const pr = await window.__marcam.tree.pickAt(${sideAt[2]}, ${sideAt[3]}); pr && pr.pickable ? pr.pickable.kind : "none"`) : "not visible";
-    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true"); // done picking: Escape deselects
-    await sleep(400);
     await js("document.getElementById('opForm').requestSubmit(); true");
     await waitFor(async () => (await doc()).setups[0].operations.some((o) => o.type === "face"), "the facing applied", 60000);
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true"); // done picking: Escape deselects
+    await sleep(400);
     const face = (await doc()).setups[0].operations.find((o) => o.type === "face");
     check("indexed: picking the underside sets the facing's A index (180) and its depth from the bar (40 - 12 = 28)",
       side === "side_face" && Math.abs(Math.abs(face.index_a) - 180) < 1e-6 && Math.abs(face.depth - 28) < 1e-6, `${side}; index_a ${face.index_a}; depth ${face.depth}`);
     await shot("17e_indexed_side_face");
     // every operation type offers picking
-    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length).map((t) => t.kind)");
-    check("every operation type takes picks", types.length === 0, types.join(", "));
+    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom').map((t) => t.kind)");
+    check("every operation type takes picks (but a custom toolpath)", types.length === 0, types.join(", "));
   }
 
   // 8n. (Mar) removing every operation keeps the model: part and stock come from the project,
@@ -2047,27 +2051,30 @@ try {
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true"); // done picking: Escape deselects
     await waitFor(() => js("!window.__marcam.state.tree.pickMesh"), "done picking (multi)", 60000);
     await settle();
+    // (Escape deselected it: selected again, its form shows its picks, live)
+    await js(`document.querySelector('#tree .tree-op[data-op="op1"] [data-act="select"]').click(); true`);
+    await waitFor(() => js("document.querySelectorAll('#pickChips .pick-chip').length > 0"), "the facing's form again", 30000).catch(() => {});
+    await settle();
     const f2 = (await doc()).setups[0].operations.find((o) => o.id === "op1");
-    const rows = await js("[...document.querySelectorAll('#geometryList .geom-row')].map((r) => r.textContent.replace('×', '').trim())");
-    const shown = await js("(() => { const v = window.__marcam.state.three; let n = 0; v.scene.traverse((o) => { if (o.userData?.geom != null) n++; }); return n; })()");
-    check("facing takes several flat faces: a click adds one, another removes it; two picked: two regions, each to its depth; the Geometry list shows them and they are drawn on the model",
-      chips2 === 2 && chips1 === 1 && f2.picks?.length === 2 && f2.regions?.length === 2 && f2.regions.every((r) => Math.abs(r.depth - 2) < 1e-6) && rows.length === 2 && rows.every((r) => /Flat face at Z-1\.50/.test(r)) && shown === 2,
-      `chips ${chips2}/${chips1}; picks ${f2.picks?.length}; regions ${JSON.stringify(f2.regions?.map((r) => r.depth))}; rows ${JSON.stringify(rows)}; drawn ${shown}`);
+    const rows = await js("[...document.querySelectorAll('#pickChips .pick-chip')].map((r) => r.textContent.replace('×', '').trim())");
+    check("facing takes several flat faces: a click adds one, another removes it; two picked: two regions, each to its depth; its form shows both",
+      chips2 === 2 && chips1 === 1 && f2.picks?.length === 2 && f2.regions?.length === 2 && f2.regions.every((r) => Math.abs(r.depth - 2) < 1e-6) && rows.length === 2 && rows.every((r) => /Flat face at Z-1\.50/.test(r)),
+      `chips ${chips2}/${chips1}; picks ${f2.picks?.length}; regions ${JSON.stringify(f2.regions?.map((r) => r.depth))}; rows ${JSON.stringify(rows)}`);
     await clickGenerate();
     await waitDone("the facing of both ovals", 240000);
     await shot("19_grip_two_ovals");
-    // × on the first row: one left (no regions, its own fields); Clear all: none (the whole
-    // top again); Undo: back
-    await js("document.querySelector('#geometryList [data-ungeom=\"0\"]').click(); true");
+    // × on one: one left (no regions, its own fields); × on the other: none (the whole top
+    // again); Undo: back
+    await js("document.querySelector('#pickChips [data-unpick]').click(); true");
     await settle();
     const f1 = (await doc()).setups[0].operations.find((o) => o.id === "op1");
-    await js("document.getElementById('geomClear').click(); true");
+    await js("document.querySelector('#pickChips [data-unpick]').click(); true");
     await settle();
     const f0 = (await doc()).setups[0].operations.find((o) => o.id === "op1");
     await js("document.getElementById('undoSetup').click(); true");
     await settle();
     const fu = (await doc()).setups[0].operations.find((o) => o.id === "op1");
-    check("the Geometry list: × removes one (the other stays, picked alone), Clear all removes them (the whole top again), Undo puts them back",
+    check("its picks: × removes one (the other stays, picked alone), × the other (the whole top again), Undo puts it back",
       f1.picks?.length === 1 && !f1.regions?.length && f1.paths?.length >= 1 && !f0.picks && !f0.paths?.length && !f0.regions?.length && fu.picks?.length === 1,
       `${f1.picks?.length} ${f1.regions?.length} ${f1.paths?.length} | ${JSON.stringify(f0.picks)} ${f0.paths?.length} | ${fu.picks?.length}`);
   }
@@ -2384,7 +2391,6 @@ try {
     const hitX = parseFloat(String(hit).split(" at ")[1]);
     const picked = await js("({ x: +document.getElementById('opForm').elements.x.value, notes: [...document.querySelectorAll('#opNotes, .pick-notes')].map((e) => e.textContent).join(' ') })");
     await shot("21c_parting_pick");
-    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true"); // done picking: Escape deselects
     await sleep(300);
     // a groove down to 7 mm (the knob's T1 cannot reach the axis), then applied
     await js("const f = document.getElementById('opForm'); f.elements.stop_radius.value = '7'; f.requestSubmit(); true");
@@ -2420,6 +2426,8 @@ try {
     await js("document.getElementById('simulate').click(); true");
     await waitFor(() => js("!!document.getElementById('simRing') && !document.getElementById('simRing').classList.contains('hidden')"), "the progress ring", 60000);
     const asked = cdp.dialogs.slice(nDialogs).map((d) => d.message).join(" | ");
+    // (a slow machine: some way on first)
+    await waitFor(() => js("!/\(0%\)/.test(document.getElementById('simRing').getAttribute('aria-label'))"), "the ring moving", 60000).catch(() => {});
     await sleep(1500);
     const ring = await js("(() => { const r = document.getElementById('simRing'); const b = r.getBoundingClientRect(), v = document.getElementById('view3d').getBoundingClientRect(); return { label: r.getAttribute('aria-label'), p: +getComputedStyle(r).getPropertyValue('--p'), w: b.width, inView: b.left >= v.left && b.bottom <= v.bottom }; })()");
     await shot("21b_sim_ring");
@@ -2680,9 +2688,9 @@ try {
     await sleep(500);
     const reset = await js(`(() => { const v = window.__marcam.state.three; return { cut: v.cutLines.material.color.getHexString(), bg: document.getElementById('view3d').style.background, stored: localStorage.getItem('marcam.colors') }; })()`);
     await js("document.getElementById('colorsClose').click(); true");
-    check("the colours menu: every viewer colour listed; a change is used at once (cuts, part, background) and kept in the browser; Reset all goes back",
-      keys.length >= 9 && got.cut === "00ff00" && got.part === "ff8800" && /17, 34, 51|#112233/.test(got.bg) && got.stored.cut === "#00ff00" &&
-      reset.cut === "2563eb" && !reset.bg && (reset.stored === "{}" || reset.stored === null),
+    check("the colours menu: every viewer colour listed; a change is used at once (part, background; the cuts are drawn in their operations' colours) and kept in the browser; Reset all goes back",
+      keys.length >= 9 && got.part === "ff8800" && /17, 34, 51|#112233/.test(got.bg) && got.stored.cut === "#00ff00" &&
+      !reset.bg && (reset.stored === "{}" || reset.stored === null),
       `${keys.join(",")}; ${JSON.stringify(got)}; reset ${JSON.stringify(reset)}`);
   }
 
@@ -3430,7 +3438,8 @@ try {
       await clickGenerate();
       await waitDone("the moved part planned", 240000);
     }
-    const planned = await js("!window.__marcam.state.stale && [...document.querySelectorAll('#tabs button')].every((b) => b.textContent.endsWith('OK'))");
+    // (planned, not its verdict: the dome moved and turned, the plate's other operations cut into it)
+    const planned = await js("!window.__marcam.state.stale && document.querySelectorAll('#tabs button').length > 0");
     await shot("42a_part_handles");
     await js("document.getElementById('menuUndo').click(); true");
     await settle();

@@ -130,7 +130,7 @@ impl Field {
         let i = (c % self.nx) as isize + d.0 * k;
         let j = (c / self.nx) as isize + d.1 * k;
         (i >= 0 && j >= 0 && i < self.nx as isize && j < self.ny as isize)
-            .then_some(j as usize * self.nx + i as usize)
+            .then(|| j as usize * self.nx + i as usize)
     }
 
     /// The steepest one-sided slope at a cell (degrees): a wall's two sides are both steep.

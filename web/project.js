@@ -779,6 +779,7 @@ export function setupProject(ctx) {
     const cfg = await dialog.open("new", { name: "untitled", machine: currentMachine()?.id, kind: p.pending?.kind ?? "rotary" }, { auto: true });
     if (cfg?.error) showError(`New project: ${cfg.error}`);
     if (!cfg || cfg.error) return false;
+    window.__marcam.loadBegun?.();
     await resetProject("No setups yet.", ["add"]);
     setStatus("New project", "ready");
     if (cfg.machine) ctx.selectMachine(cfg.machine);
@@ -828,6 +829,8 @@ export function setupProject(ctx) {
 
   async function openParsed({ project, mesh, meshName, view, extras, scad }, fileName) {
     const name = project.name || slug(fileName || "project");
+    // (an example still loading changes nothing after this)
+    window.__marcam.loadBegun?.();
     await resetProject("");
     if (extras?.length) state.extraMeshes = new Map(extras);
     writeJob(project, { load: true });
@@ -937,7 +940,7 @@ export function setupProject(ctx) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     clean(name);
     setStatus(`Saved ${p.fileName}`, "ready");
   }

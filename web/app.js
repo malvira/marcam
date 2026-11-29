@@ -608,13 +608,18 @@ async function refreshAll() {
   await drawModel();
 }
 
+// The latest load wins: one begun before it (the example at startup, with the page slow to
+// get there) changes nothing any more.
+let loadSeq = 0;
+window.__marcam.loadBegun = () => ++loadSeq;
+/** Resolves true when it is in, false when another load began meanwhile. */
 async function loadExample(name) {
   showError("");
   // busy until it is in: Generate meanwhile would plan the project being replaced
   if (state.registry) setStatus(`Loading the ${name} example...`, "busy");
   $("generate").disabled = $("simulate").disabled = true;
   try {
-    await loadExampleInto(name);
+    return await loadExampleInto(name);
   } finally {
     if (state.registry) $("generate").disabled = $("simulate").disabled = false;
   }
@@ -630,9 +635,12 @@ async function parseProjectText(text) {
 window.__marcam.parseProjectText = parseProjectText;
 
 async function loadExampleInto(name) {
+  const run = ++loadSeq;
   await resetProject("");
+  if (run !== loadSeq) return false;
   if (name === "knob") {
     const { result } = await engine("exampleJob");
+    if (run !== loadSeq) return false;
     writeJob(result, { load: true });
     setMesh(null, "");
   } else {
@@ -649,6 +657,7 @@ async function loadExampleInto(name) {
       }),
       mesh ? fetch(`../examples/${mesh}`).then((r) => (r.ok ? r.arrayBuffer() : null)) : null,
     ]);
+    if (run !== loadSeq) return false;
     writeJob(job, { load: true });
     const meshName = mesh?.split("/")[1];
     setMesh(stl ? new Uint8Array(stl) : null, stl ? `${meshName} (example)` : "");
@@ -667,6 +676,7 @@ async function loadExampleInto(name) {
   updateSimResInfo();
   if (state.registry) setStatus(autoOn() ? `Loaded the ${name} example: planning it...` : `Loaded the ${name} example: Generate to plan it`, "ready");
   liveLoaded();
+  return true;
 }
 
 /** A project just in (opened, an example, a setup changed, undone): planned by itself when
@@ -1513,7 +1523,7 @@ async function download() {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function updateScrubLabel() {
@@ -2553,10 +2563,12 @@ window.addEventListener("resize", drawSide);
     initLibraries();
     renderMachines(load("marcam.machineSel", "makera-z1-4axis"));
     renderLibraries();
-    await loadExample("knob");
-    setMesh(null, "");
-    $("generate").disabled = $("simulate").disabled = false;
-    setStatus("Ready", "ready");
+    // (another project opened meanwhile: that one stands)
+    if (!loadSeq && (await loadExample("knob"))) {
+      setMesh(null, "");
+      $("generate").disabled = $("simulate").disabled = false;
+      setStatus("Ready", "ready");
+    }
   } catch (e) {
     setStatus("Engine failed to load", "error");
     showError(`${e.message}\nBuild it first: scripts/build-wasm.sh (or .ps1)`);
@@ -2883,7 +2895,7 @@ function downloadJson(obj, file) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 $("library").addEventListener("change", () => {
