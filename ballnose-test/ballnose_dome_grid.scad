@@ -5,7 +5,11 @@
 // concave (concave = true):  hemispherical bowls are cut down into the pocket
 //          floor, which sits `depth_offset` below the top face (0 = bowls cut
 //          straight into the top face, no pocket).
-// The stock height is the same in both modes.
+// The stock height is the same in both modes. `fillet_r` blends the dome or
+// bowl into the flat: a concave fillet at the foot of a convex dome, a rounded
+// edge at the rim of a concave bowl. The spherical part keeps radius dome_d/2;
+// `spacing` and `margin` are measured from the sphere edge, so a convex fillet
+// uses up some of them.
 //
 // All units mm. Origin: XY centered on the part, Z=0 at the top face
 // (the usual CAM work zero), so the part occupies Z = -stock_h .. 0.
@@ -17,6 +21,7 @@ count_x      = 4;    // domes along X
 count_y      = 3;    // domes along Y
 spacing      = 4;    // gap between neighbouring domes (edge to edge)
 depth_offset = 1;    // extra recess below the top face (dome tops, or the floor the bowls are cut into)
+fillet_r     = 1;    // radius blending the dome/bowl into the flat floor (0 = sharp edge)
 
 /* [Pocket and stock] */
 margin       = 5;    // gap from the outer domes to the pocket wall
@@ -39,9 +44,23 @@ stock_x  = pocket_x + 2 * wall;
 stock_y  = pocket_y + 2 * wall;
 stock_h  = dome_r + depth_offset + floor_t;       // same for both modes
 
+// ---- fillet geometry (2D profile in the XZ half plane, floor at z = 0) ----
+// convex: fillet circle at (fx, +f), outside the sphere -> |c| = R + f
+// concave: fillet circle at (fx, -f), inside the sphere -> |c| = R - f
+f      = max(fillet_r, 0);
+fx     = concave ? sqrt(pow(dome_r - f, 2) - f*f) : sqrt(pow(dome_r + f, 2) - f*f);
+foot_r = f > 0 ? fx : dome_r;                      // where the blend meets the flat
+
+assert(!concave || f < dome_r / 2,
+       "fillet_r must be less than dome_d/4 for concave bowls");
+assert(concave || 2 * foot_r <= pitch + 1e-9,
+       str("fillets overlap: increase spacing to at least ", 2*foot_r - dome_d));
+assert(concave || foot_r - dome_r <= margin + 1e-9,
+       str("fillet runs into the pocket wall: increase margin to at least ", foot_r - dome_r));
+
 echo(str(concave ? "Concave" : "Convex", " | Stock ", stock_x, " x ", stock_y, " x ", stock_h,
          " | pocket ", pocket_x, " x ", pocket_y, " deep ", pocket_d,
-         " | pitch ", pitch));
+         " | pitch ", pitch, " | fillet ", f, " | footprint dia ", 2*foot_r));
 
 module rounded_rect(x, y, h, r) {
     if (r <= 0)
@@ -59,20 +78,30 @@ module dome_positions() {
             children();
 }
 
+// points on an arc, without its first point (it equals the previous segment's end)
+function arc(c, r, a0, a1, n) = [for (i = [1 : n]) c + r * [cos(a0 + (a1 - a0) * i / n),
+                                                            sin(a0 + (a1 - a0) * i / n)]];
+function segs(deg) = max(2, ceil($fn / 4 * abs(deg) / 90));
+
+// Revolved profiles: the pole and the tangent points sit exactly on the
+// design surface, so dome tops / bowl bottoms land at the nominal depth.
 module half_dome() {
-    intersection() {
-        sphere(r = dome_r);
-        // starts a hair below the floor so the union is manifold
-        translate([-dome_r, -dome_r, -0.01]) cube([dome_d, dome_d, dome_r + 0.01]);
-    }
+    phi = atan2(f, fx);                            // sphere/fillet tangent elevation
+    rotate_extrude()
+        polygon(concat(
+            [[0, -0.01], [foot_r, -0.01], [foot_r, 0]], // a hair below the floor: manifold union
+            f > 0 ? arc([fx, f], f, -90, phi - 180, segs(90 - phi)) : [],
+            arc([0, 0], dome_r, phi, 90, segs(90 - phi))));
 }
 
 module bowl() {
-    intersection() {
-        sphere(r = dome_r);
-        // extends a hair above the floor for a clean cut
-        translate([-dome_r, -dome_r, -dome_r]) cube([dome_d, dome_d, dome_r + 0.01]);
-    }
+    psi = atan2(-f, fx);                           // sphere/fillet tangent elevation
+    rotate_extrude()
+        polygon(concat(
+            [[0, 0.01], [0, -dome_r]],
+            arc([0, 0], dome_r, -90, psi, segs(psi + 90)),
+            f > 0 ? arc([fx, -f], f, psi, 90, segs(90 - psi)) : [],
+            [[foot_r, 0.01]]));                    // a hair above the floor: clean cut
 }
 
 module block_with_pocket() {
