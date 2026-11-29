@@ -116,7 +116,7 @@ vec4 exFetch(highp sampler2D s, int i) {
   return texelFetch(s, ivec2(i - (i / ${W}) * ${W}, i / ${W}), 0);
 }
 // The ray's t where it is first in a cell not known empty (t1 at most): Grid::skip in exact.rs.
-float exSkip(vec3 o, vec3 d, float t, float t1) {
+float exThrough(vec3 o, vec3 d, float t, float t1) {
   ivec3 n = textureSize(exGrid, 0);
   int most = n.x + n.y + n.z;
   for (int i = 0; i < 1024; i++) {
@@ -794,7 +794,7 @@ void exactCast() {
     exSteps += 1.0;
     // (through what is known empty without looking at a piece: the surface is where it was)
     if (exGridOn == 1 && !colourPass) {
-      t = exSkip(o, d, t, t1);
+      t = exThrough(o, d, t, t1);
       if (t >= t1) discard;
     }
     vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
@@ -1503,6 +1503,26 @@ void main() {
     this.fence = null;
     // (not looked at for a while, the view at rest: how long it took is not known)
     this.batchMs = since < 100 ? now - this.fenceAt : null;
+    this.gpuMs = this.timed(gl);
+    return true;
+  }
+
+  /** The GPU's own time of the last batch begun with `timeBegin` (ms; null: not known). A fence is
+   *  seen done a frame late, two milliseconds' work as thirty. */
+  timed(gl) {
+    const q = this.query;
+    this.query = null;
+    if (!q) return null;
+    const ok = gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) && !gl.getParameter(this.timer.GPU_DISJOINT_EXT);
+    const ms = ok ? gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6 : null;
+    gl.deleteQuery(q);
+    return ms;
+  }
+  timeBegin(gl) {
+    if (this.timer === undefined) this.timer = gl.getExtension?.("EXT_disjoint_timer_query_webgl2") || null;
+    if (!this.timer || this.query) return false;
+    this.query = gl.createQuery();
+    gl.beginQuery(this.timer.TIME_ELAPSED_EXT, this.query);
     return true;
   }
 
@@ -1543,13 +1563,13 @@ void main() {
    *  two frames' time before, cast; the last of them on the GPU, the frame shown. */
   moveBands(renderer, camera, now) {
     const mv = this.mv, u = this.uniforms;
-    // (each 16 rows' time, by the batches they were in: a batch is seen done a frame late at most,
-    // so one seen within two frames took half of that or less; dearer at once, cheaper by halves)
+    // (each 16 rows' time, by the batches they were in: dearer at once, cheaper by halves. By the
+    // GPU's own clock where it has one; else by when the batch was seen done, a frame late at most)
     const est = (this.bandMs ||= []);
-    if (this.batchOf === "move" && this.batchMs != null && this.batchBands) {
-      const ms = this.batchMs, [b0, b1] = this.batchBands;
+    if (this.batchOf === "move" && (this.gpuMs ?? this.batchMs) != null && this.batchBands) {
+      const ms = this.gpuMs ?? (this.batchMs < 26 ? 0.5 * this.batchMs : this.batchMs - 8), [b0, b1] = this.batchBands;
       this.slowestMove = Math.max(this.slowestMove || 0, ms);
-      const each = (ms < 26 ? 0.5 * ms : ms - 8) / Math.max(1, b1 - b0);
+      const each = ms / Math.max(1, b1 - b0);
       for (let b = b0; b < b1; b++) est[b] = each > (est[b] ?? BAND_MS) ? each : 0.5 * ((est[b] ?? BAND_MS) + each);
     }
     this.batchOf = null;
@@ -1573,7 +1593,10 @@ void main() {
       u.exReuseDepth.value = this.splatRt.depthTexture;
       u.exReusePos.value = this.splatRt.texture[1];
       renderer.autoClear = false;
+      const gl = renderer.getContext();
+      const timing = this.timeBegin(gl);
       this.withPose(camera, () => this.castHoles(renderer, camera, mv.rt, mv.size, Infinity, mv.y, y), mv.pose);
+      if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       [u.exCut.value, u.exReuse.value, u.exBgOn.value] = was;
       u.exDirtyLo.value.copy(box[0]);
       u.exDirtyHi.value.copy(box[1]);
