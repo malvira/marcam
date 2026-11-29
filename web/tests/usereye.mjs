@@ -2517,7 +2517,9 @@ try {
       for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: q[0], y: q[1], button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1, modifiers: mods });
       await sleep(200);
     };
+    await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
     await click("#surfTools [data-surf=patches]");
+    await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
     await waitFor(async () => (await said()).patches > 0, "the patches", 60000 * SLACK).catch(() => {});
     const coarse = await said();
     // the Patch slider dragged down: finer patches

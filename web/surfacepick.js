@@ -49,6 +49,7 @@ export function setupSurfacePick(ctx) {
   let mesh = null; // {key, next, turn, size}
   let patches = null; // {key, of, count}
   let loading = null;
+  let failed = null; // (what was asked for and refused: not asked again and again)
   let stroke = null;
   let hovered = null;
   let hoverIn = null;
@@ -100,6 +101,7 @@ export function setupSurfacePick(ctx) {
       return true;
     } catch (e) {
       if (t.pick) t.pick.notes = [e.message];
+      failed = pkey;
       return false;
     } finally {
       if (loading === mine) {
@@ -215,6 +217,11 @@ export function setupSurfacePick(ctx) {
     }
     const on = pk.tris;
     const free = painting();
+    // (picking begun again meanwhile, its answer thrown away: asked again)
+    if (free && !loading) {
+      const pkey = `${modelKey()}|${s.edge}|${s.spread}`;
+      if (failed !== pkey && (mesh?.key !== modelKey() || (s.tool === "patches" && patches?.key !== pkey))) ready().then(() => info());
+    }
     const split = free && s.tool === "patches" && patches?.key.startsWith(modelKey()) ? patches.of : null;
     for (let k = 0; k < on.length; k++) {
       if (on[k]) set(k, ctx.colors.sel);

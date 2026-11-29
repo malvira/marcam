@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Picking a surface finer than the part's faces (2026-11-29)
+
+A finishing operation on a mesh (rotary finishing, rotary parallel, 3D raster, waterline) picks with four
+tools: **Features** (as before), **Patches** (the part split where it turns, the pieces clicked; its
+Edge and Patch sliders say how finely: on a 355,710-triangle impeller each blade side is one), **Grow**
+(from a click over the surface until an edge; a small fillet is one) and **Brush** (dragged over the
+part, its size on a slider). **Erase**, or Shift, takes away. Each pick is planned again and can be
+undone; only what is picked is finished. It is kept in the project with the operation, as the part's
+triangles: another part is said so, to be painted again.
+
+Faces picked on a rotary finishing were cut short where their angles passed 360 degrees, or cut
+nothing (the part's angles taken for A); they are kept to all the way round now. Alike faces (an
+impeller's blades) had one id, which named only one of them: numbered.
+
 ### Finish test and finish profiles (2026-11-29)
 
 Tools > Finish test makes the project that calibrates adaptive finishing for a tool in a material:
