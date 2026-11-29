@@ -11,6 +11,7 @@ import { parseField } from "./scad.js";
 import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, stockPane } from "./stockpane.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { moveSetup } from "./handles.js";
+import { lightUp } from "./pickhighlight.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 
 export function setupTree({ engine, $, state, readJob, writeJob, showError, onChange, getThree, machineArg }) {
@@ -978,7 +979,22 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   /** The Geometry list's row `i` hovered (null: none): brighter in 3D. */
   function hoverUse(i) {
-    for (const m of overlay?.children || []) m.material.opacity = m.userData.geom === i ? 0.75 : 0.35;
+    for (const m of overlay?.children || []) {
+      const on = m.userData.geom === i;
+      m.material.opacity = on ? 0.75 : 0.35;
+      m.material.color.setHex(on ? 0xf59e0b : 0x3b82f6);
+    }
+  }
+  /** (Mar: hovering a picked entry lights that geometry on the part) the chip of feature `id`
+   *  hovered (null: none): lit in 3D until the pointer leaves it or it is no longer picked. */
+  let lit = null;
+  function hoverChip(id) {
+    const x = (id != null && t.pick?.sel.has(id) && t.pick.list.find((y) => y.id === id)) || null;
+    if (lit && lit.x === x && lit.pick === t.pick) return;
+    if (!lit && !x) return;
+    lit?.out();
+    lit = x ? { x, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
+    window.__marcam.kickView?.();
   }
 
   /** Remove pick `i` (or every pick) of the selected operation: the rest picked again (their
@@ -1494,7 +1510,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const x of list) for (const f of x.faces) (byFace.get(f) || byFace.set(f, []).get(f)).push(x);
     for (const l of byFace.values()) l.sort((p, q) => mode.kinds.indexOf(p.kind) - mode.kinds.indexOf(q.kind));
     if (t.picking) return;
-    t.pick = { mode, list, byFace, sel: new Set(initialSel(op, list, mode)), hover: null, notes: [], opId: op.id };
+    t.pick = { mode, list, byFace, sel: new Set(initialSel(op, list, mode)), hover: null, notes: [], opId: op.id, indexA: op.index_a ?? 0 };
     const { THREE } = v;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(t.regions.tri, 3));
@@ -1568,6 +1584,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (v && !v.failed) window.__marcam.legacyLayers?.();
     t.picking = false;
     t.pick = null;
+    hoverChip(null);
   }
 
   // colours: picked, under the pointer, can be picked, cannot
@@ -1588,6 +1605,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       for (let v = 0; v < 3; v++) col.set(c, 9 * k + 3 * v);
     }
     t.pickMesh.geometry.attributes.color.needsUpdate = true;
+    // (the hovered one just removed: out)
+    if (lit) hoverChip(lit.x.id);
   }
 
   /** The face region under a canvas point (CSS pixels relative to the canvas), or null. */
@@ -2316,6 +2335,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   $("tree").addEventListener("mouseover", (ev) => {
     const row = ev.target.closest?.(".geom-row");
     hoverUse(row ? Number(row.dataset.geom) : null);
+    hoverChip(ev.target.closest?.(".pick-chip")?.dataset.chip ?? null);
+  });
+  $("tree").addEventListener("mouseleave", () => {
+    hoverUse(null);
+    hoverChip(null);
   });
 
   // fields the user typed into keep their values when defaults are refreshed
