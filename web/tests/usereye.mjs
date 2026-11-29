@@ -3805,7 +3805,7 @@ try {
     }
     const planned = async () => {
       await settled();
-      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
     };
     const addBy = async (name, toolRe) => {
