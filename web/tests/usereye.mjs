@@ -3199,8 +3199,7 @@ try {
       await click("button", "^Fit to part$");
       await settled();
     }
-    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
-    await click("#treeAdd");
+    await click("#treeAddTool");
     await waitFor(() => where("dialog[open] #tpNew summary"), "the tool dialog", 15000);
     await click("dialog[open] #tpNew summary");
     await sleep(300);
@@ -3212,7 +3211,14 @@ try {
     }
     await shot("tool_reach_new");
     await click("#tpNewAdd");
+    await settled();
+    const details = await read("document.querySelector('#treeDetails .tool-details, .tool-details')?.textContent || ''");
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
     await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "rotary parallel added", 60000);
+    await settled();
+    await read("(() => { const e = document.querySelector('#opForm [name=tool]'); e.value = '3'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(1200);
     await settled();
     await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
@@ -3220,8 +3226,9 @@ try {
     await shot("tool_reach");
     check("a new ball typed with its flutes, shank and stickout: planned all the same, what its flutes are short for in red by operation, with the flute length that clears it",
       short.tool.flute_length === 1.5 && short.tool.shank_diameter === 3.175 && short.tool.shank_taper === 0.5 && short.tool.stickout === 20 &&
+        /Shank diameter3[.]175 mm/.test(details) && /Shank taper0[.]5 mm/.test(details) && /Stickout20 mm/.test(details) &&
         /bad/.test(short.cls) && /collision: [0-9]+/.test(short.head) && short.shown && /rotary_parallel: [0-9]+ move.*needs [0-9.]+ mm of flutes [(]it has 1[.]5 mm[)] to clear/.test(short.need) && !/exceeds/.test(short.error),
-      JSON.stringify(short));
+      JSON.stringify({ details, short }));
     const form = await read("['tfShank', 'tfTaperLen', 'tfStickout'].every((id) => /Shank|Stickout/.test(document.getElementById(id)?.closest('label')?.textContent || ''))");
     check("the tool library's form: a shank diameter and a stickout", form, JSON.stringify({ form }));
     await clean("a tool's reach on the stock as cut");
