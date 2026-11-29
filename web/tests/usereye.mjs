@@ -3784,6 +3784,8 @@ try {
         // (the stock's picture: not what is laid over it, the toolbar's buttons under the pointer,
         // the progress wheel)
         const over = await read(`(() => { const vis = ${VISIBLE}; const a = ${vr[2] * vr[3]}; return [...document.querySelectorAll('#view3d *')].filter((e) => e.tagName !== 'CANVAS' && vis(e)).map((e) => e.getBoundingClientRect()).filter((r) => r.width * r.height < 0.1 * a).map((r) => [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2]); })()`);
+        // (the ring's corner, gone by now or not: 22 px, 8 px in)
+        over.push([vr[0], vr[1] + vr[3] - 36, vr[0] + 36, vr[1] + vr[3]]);
         const exactShare = (p, q) => {
           let d = 0, n = 0;
           for (let y = vr[1]; y < vr[1] + vr[3]; y += 1)

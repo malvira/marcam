@@ -1196,20 +1196,24 @@ void main() {
         // it was while the view moves, exact, and on with it once the view is still)
         let at = cut;
         let box = this.movesBox(this.prev.cut, cut);
-        if (this.screenShare(...box, camera, work, size) > 0.1) {
-          // (as far on as cuts no more of it than that, each frame a little further)
-          let lo = this.prev.cut, hi = cut;
+        // (as much of the view as kept the frames coming: by their time, 30 to 40 ms)
+        const dt = now - (this.movedAt || 0);
+        this.movedAt = now;
+        this.share ||= 0.015;
+        if (dt > 40 && dt < 1000) this.share = Math.max(0.01, this.share * 0.6);
+        else if (dt < 28) this.share = Math.min(0.03, this.share * 1.2);
+        // (a whole frame cast meanwhile would be of a part that has turned on by the time it is
+        // done, most of it not to be seen: followed instead, as fast as the frames keep coming)
+        if (this.screenShare(...box, camera, work, size) > this.share) {
+          // (as far on as cuts no more of it than that, a move at least, each frame further)
+          let lo = this.prev.cut + 1, hi = cut;
           while (hi - lo > 1) {
             const mid = (lo + hi) >> 1;
-            if (this.screenShare(...this.movesBox(this.prev.cut, mid), camera, work, size) > 0.1) hi = mid;
+            if (this.screenShare(...this.movesBox(this.prev.cut, mid), camera, work, size) > this.share) hi = mid;
             else lo = mid;
           }
-          at = lo;
+          at = Math.min(lo, cut);
           box = this.movesBox(this.prev.cut, at);
-          if (at === this.prev.cut) box = [[1, 1, 1], [-1, -1, -1]];
-        }
-        if (at === this.prev.cut && cut > at) {
-          if (!this.job) this.job = { cut, copy: false, keep: true, vals, rect: [0, 0, size.x, size.y], cursor: 0, from: now };
         }
         this.setDirty(...box);
         const keep = this.uniforms.exCut.value;
@@ -1258,7 +1262,7 @@ void main() {
     } else {
       // (moved and come to rest, sought back, or the first: whole, after a moment's rest)
       if (this.prev && now - this.changedAt < 120) return true;
-      this.job = { cut, copy: false, keep: !this.prev, vals: this.vals, rect: [0, 0, size.x, size.y], cursor: 0, from: now };
+      this.job = { cut, copy: false, keep: !this.prev, vals: this.vals, rect: this.barRect(camera, work, size), cursor: 0, from: now };
     }
     this.key = (this.key || 0) + 1;
     this.runJob(renderer, camera, size, now, work);
@@ -1304,6 +1308,10 @@ void main() {
       // (a job's first batch waits on the last job's, over long before: not timed)
       if (jb.cursor > 0) {
         this.tickTiles = ms > 200 ? Math.max(1, this.tickTiles >> 1) : ms < 100 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
+      }
+      // (the view moving meanwhile, its own frames with it: eight at most)
+      if (jb.keep && this.prev) this.tickTiles = Math.min(8, this.tickTiles);
+      if (jb.cursor > 0) {
         this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
       }
     }
@@ -1488,6 +1496,12 @@ void main() {
     x1 = Math.min(size.x, Math.ceil(x1) + 2);
     y1 = Math.min(size.y, Math.ceil(y1) + 2);
     return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
+  }
+
+  /** The rectangle of the view the bar can be seen in: what a whole frame casts. */
+  barRect(camera, work, size) {
+    const R = this.data.radius, L = this.data.length;
+    return this.screenRect([-L - 0.01, -R, -R], [0.01, R, R], camera, work, size) || [0, 0, 1, 1];
   }
 
   /** The share of the view (0 to 1) the box lo..hi covers on the screen. */
