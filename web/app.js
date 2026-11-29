@@ -5,6 +5,7 @@ import { gpuDevice, simulateOnGpu } from "./gpu/gpusim.js";
 import { setupMachining } from "./machining.js";
 import { addViewCube } from "./viewcube.js";
 import { setupToolDialogs } from "./tooldialog.js";
+import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
 import { setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
@@ -30,7 +31,7 @@ const $ = (id) => document.getElementById(id);
 // Two workers, each with the engine: one plans and answers the editor (forms, picks, the
 // part), the other simulates (the batch simulation, the playback), so a simulation running
 // in the background never holds up an edit. A cancel ends the simulating one only.
-const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob"]);
+const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob", "finishInfo", "finishDerive"]);
 const workers = { main: null, sim: null };
 const TEST_SIM_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testSimDelayMs") || 0);
 let nextId = 1;
@@ -178,7 +179,7 @@ function showSimRing() {
 }
 /** Engine calls by command, since the page loaded (window.__marcam.calls). */
 const calls = {};
-const WITH_LIBRARIES = new Set(["exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
+const WITH_LIBRARIES = new Set(["finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
 function engine(cmd, ...args) {
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : "main", cmd, ...args);
 }
@@ -608,10 +609,6 @@ async function refreshAll() {
   await drawModel();
 }
 
-// The latest load wins: one begun before it (the example at startup, with the page slow to
-// get there) changes nothing any more.
-let loadSeq = 0;
-window.__marcam.loadBegun = () => ++loadSeq;
 /** Resolves true when it is in, false when another load began meanwhile. */
 async function loadExample(name) {
   showError("");
@@ -634,13 +631,16 @@ async function parseProjectText(text) {
 }
 window.__marcam.parseProjectText = parseProjectText;
 
+/** The example, unless another project was begun (New, Open) while it was read: that one stays
+ *  (the example came back over it). True when it is in. */
 async function loadExampleInto(name) {
-  const run = ++loadSeq;
-  await resetProject("");
-  if (run !== loadSeq) return false;
+  const reset = resetProject("");
+  const epoch = state.epoch;
+  await reset;
+  if (epoch !== state.epoch) return false;
   if (name === "knob") {
     const { result } = await engine("exampleJob");
-    if (run !== loadSeq) return false;
+    if (epoch !== state.epoch) return false;
     writeJob(result, { load: true });
     setMesh(null, "");
   } else {
@@ -657,7 +657,7 @@ async function loadExampleInto(name) {
       }),
       mesh ? fetch(`../examples/${mesh}`).then((r) => (r.ok ? r.arrayBuffer() : null)) : null,
     ]);
-    if (run !== loadSeq) return false;
+    if (epoch !== state.epoch) return false;
     writeJob(job, { load: true });
     const meshName = mesh?.split("/")[1];
     setMesh(stl ? new Uint8Array(stl) : null, stl ? `${meshName} (example)` : "");
@@ -673,6 +673,7 @@ async function loadExampleInto(name) {
   }
   clearResults("");
   await window.__marcam.tree?.refresh();
+  if (epoch !== state.epoch) return false;
   updateSimResInfo();
   if (state.registry) setStatus(autoOn() ? `Loaded the ${name} example: planning it...` : `Loaded the ${name} example: Generate to plan it`, "ready");
   liveLoaded();
@@ -2563,10 +2564,11 @@ window.addEventListener("resize", drawSide);
     initLibraries();
     renderMachines(load("marcam.machineSel", "makera-z1-4axis"));
     renderLibraries();
-    // (another project opened meanwhile: that one stands)
-    if (!loadSeq && (await loadExample("knob"))) {
+    const loaded = await loadExample("knob");
+    $("generate").disabled = $("simulate").disabled = false;
+    // (a new project begun meanwhile: its own part and status)
+    if (loaded) {
       setMesh(null, "");
-      $("generate").disabled = $("simulate").disabled = false;
       setStatus("Ready", "ready");
     }
   } catch (e) {
@@ -2592,10 +2594,39 @@ function store(key, value) {
 const userMachines = () => load("marcam.machines", []);
 const libraries = () => load("marcam.libraries", []);
 
-/** First run: "My tools" starts as a copy of the Makera starter library. */
+// the built-in library's tools before 2026-11-29, when it got the rest of Makera's
+const FIRST_TOOLS = ["spiral-o-metal-3.175x12", "spiral-o-metal-2x8", "spiral-o-metal-4x12", "spiral-o-3.175x17", "spiral-o-6x22", "ball-metal-3.175x10", "ball-3.175x22", "ball-2x12", "ball-1x4", "vbit-90-3.175", "engraving-30-0.2", "engraving-metal-30-0.3", "engraving-20-0.3-6mm", "corn-3.175x12", "drill-3.175"];
+
+/** "My tools" starts as a copy of the built-in library; what that library gets later is added
+ *  to it once (a tool taken out of My tools stays out), and the first tools' sizes and
+ *  cutting data that were not given then are filled in where My tools has none. */
 function initLibraries() {
-  if (libraries().length) return;
   const starter = state.registry.libraries.find((l) => l.id === "makera-starter");
+  const ids = starter.tools.map((t) => t.id);
+  if (libraries().length) {
+    const mine = libraries().find((l) => l.id === "my-tools");
+    if (!mine) return;
+    const seen = load("marcam.builtinSeen", null);
+    const known = new Set(seen ?? FIRST_TOOLS);
+    const have = new Map(mine.tools.map((t) => [t.id, t]));
+    const added = starter.tools.filter((t) => !known.has(t.id) && !have.has(t.id));
+    if (!seen) {
+      for (const t of starter.tools) {
+        const m = have.get(t.id);
+        if (!m || m.shape?.kind !== t.shape.kind || m.shape?.diameter !== t.shape.diameter) continue;
+        for (const k of ["shank_diameter", "shank_taper", "neck_diameter", "neck_length", "stickout", "overall_length", "product_url"]) if (m[k] == null && t[k] != null) m[k] = t[k];
+        const mats = new Set((m.presets || []).map((p) => p.material));
+        m.presets = [...(m.presets || []), ...(t.presets || []).filter((p) => !mats.has(p.material))];
+      }
+    }
+    if (added.length || !seen) {
+      mine.tools.push(...structuredClone(added));
+      saveLibrary(mine);
+      store("marcam.builtinSeen", [...new Set([...known, ...ids])]);
+    }
+    return;
+  }
+  store("marcam.builtinSeen", ids);
   store("marcam.libraries", [{ ...structuredClone(starter), id: "my-tools", name: "My tools (from Makera starter)" }]);
 }
 
@@ -2709,12 +2740,17 @@ function toJobTool(t, number) {
   if (t.flute_length) base.flute_length = t.flute_length;
   if (t.shank_diameter) base.shank_diameter = t.shank_diameter;
   if (t.shank_taper) base.shank_taper = t.shank_taper;
+  if (t.neck_diameter) base.neck_diameter = t.neck_diameter;
+  if (t.neck_length) base.neck_length = t.neck_length;
   if (t.stickout) base.stickout = t.stickout;
   if (s.kind === "flat" || s.kind === "bull") return { ...base, kind: "flat", diameter: s.diameter };
   if (s.kind === "ball") return { ...base, kind: "ball", diameter: s.diameter };
   if (s.kind === "vbit") return { ...base, kind: "vbit", angle: s.angle, diameter: s.diameter };
   if (s.kind === "tapered_ball")
     return { ...base, kind: "tapered_ball", tip_diameter: s.tip_diameter, taper_angle: s.taper_angle, diameter: s.diameter };
+  // (a drill only drills, a thread mill only mills threads)
+  if (s.kind === "drill") return { ...base, kind: "flat", diameter: s.diameter, only: "drill" };
+  if (s.kind === "thread_mill") return { ...base, kind: "vbit", angle: s.angle ?? 60, diameter: s.diameter, only: "thread_mill" };
   throw new Error(`${t.name}: ${s.kind} tools are not used by the strategies yet`);
 }
 
@@ -2798,13 +2834,15 @@ function openForm(i) {
   editing = i;
   const t = i >= 0 ? currentLibrary().tools[i] : { name: "", shape: { kind: "flat", diameter: 3.175 } };
   $("tfName").value = t.name;
-  $("tfKind").value = ["flat", "ball", "bull", "vbit", "tapered_ball", "drill"].includes(t.shape.kind) ? t.shape.kind : "ball";
+  $("tfKind").value = ["flat", "ball", "bull", "vbit", "tapered_ball", "drill", "thread_mill"].includes(t.shape.kind) ? t.shape.kind : "ball";
   $("tfTip").value = t.shape.tip_diameter ?? "";
   $("tfTaper").value = t.shape.taper_angle ?? "";
   $("tfDiameter").value = t.shape.diameter;
   $("tfAngle").value = t.shape.angle ?? "";
   $("tfCorner").value = t.shape.corner_radius ?? "";
   $("tfFlute").value = t.flute_length ?? "";
+  $("tfNeck").value = t.neck_diameter ?? "";
+  $("tfNeckLen").value = t.neck_length ?? "";
   $("tfShank").value = t.shank_diameter ?? "";
   $("tfTaperLen").value = t.shank_taper ?? "";
   $("tfStickout").value = t.stickout ?? "";
@@ -2812,6 +2850,7 @@ function openForm(i) {
   $("tfCalcNotes").textContent = "";
   $("tfNumber").value = t.number ?? "";
   renderCutting(t.presets || []);
+  $("tfFinishList").innerHTML = window.__marcam.finishTest.profilesHtml(i >= 0 ? t : null);
   // (the operation names once, on the first open)
   if (!opTypeNames) loadOpTypeNames().then(() => editing === i && renderCutting(t.presets || [])).catch(() => {});
   $("toolForm").classList.remove("hidden");
@@ -2824,10 +2863,15 @@ function saveForm(ev) {
   const lib = currentLibrary();
   const num = (id) => ($(id).value === "" ? undefined : +$(id).value);
   const kind = $("tfKind").value;
+  const old = editing >= 0 ? lib.tools[editing] : {};
   const shape = { kind, diameter: num("tfDiameter") };
   if (kind === "vbit") shape.angle = num("tfAngle") ?? 90;
   if (kind === "bull") shape.corner_radius = num("tfCorner") ?? 0;
-  if (kind === "drill") shape.point_angle = 118;
+  if (kind === "drill") shape.point_angle = old.shape?.point_angle ?? 118;
+  if (kind === "thread_mill") {
+    shape.angle = num("tfAngle") ?? 60;
+    if (old.shape?.pitch) shape.pitch = old.shape.pitch;
+  }
   if (kind === "tapered_ball") {
     shape.tip_diameter = num("tfTip") ?? shape.diameter;
     shape.taper_angle = num("tfTaper") ?? 0;
@@ -2836,14 +2880,13 @@ function saveForm(ev) {
   }
   if (!(shape.diameter > 0)) return showError("Diameter must be > 0");
   if (kind === "vbit" && !(shape.angle > 0 && shape.angle < 180)) return showError("V-bit angle must be between 0 and 180");
-  const old = editing >= 0 ? lib.tools[editing] : {};
   const name = $("tfName").value.trim() || "tool";
   const tool = { ...old, id: old.id || `${name.toLowerCase().replace(/[^a-z0-9.]+/g, "-")}-${Date.now() % 100000}`, name, shape };
   const flute = num("tfFlute");
   const number = num("tfNumber");
   if (flute) tool.flute_length = flute;
   else delete tool.flute_length;
-  for (const [k, id] of [["shank_diameter", "tfShank"], ["shank_taper", "tfTaperLen"], ["stickout", "tfStickout"]]) {
+  for (const [k, id] of [["neck_diameter", "tfNeck"], ["neck_length", "tfNeckLen"], ["shank_diameter", "tfShank"], ["shank_taper", "tfTaperLen"], ["stickout", "tfStickout"]]) {
     const v = num(id);
     if (v > 0) tool[k] = v;
     else delete tool[k];
@@ -2853,6 +2896,8 @@ function saveForm(ev) {
   else delete tool.flutes;
   if (number) tool.number = number;
   else delete tool.number;
+  if (tool.neck_diameter > shape.diameter) return showError("Neck: no wider than the cut");
+  if (tool.neck_length && tool.neck_length < (tool.flute_length ?? 0)) return showError("Neck length: from the tip, at least the flute length");
   const presets = readCutting();
   const bad = presets.find((p) => p.ramp_angle > 89);
   if (bad) return showError("Ramp angle: 0 to 89 degrees");
@@ -3161,6 +3206,40 @@ window.__marcam.tools = setupToolDialogs({
   };
 }
 $("menuToolNumbers").addEventListener("click", () => window.__marcam.tools.openNumbers());
+// ---------------------------------------------------------------- the finish test
+window.__marcam.finishTest = setupFinishTest({
+  $, state, readJob, engine, machineArg, showError, libraries,
+  writeJob: (doc) => {
+    writeJob(doc);
+    window.__marcam.tree?.refresh();
+  },
+  saveLibraries: (libs) => {
+    store("marcam.libraries", libs);
+    renderLibraries($("library").value);
+  },
+  // (a profile saved or removed: the plans that use it made again, the forms told)
+  onProfiles: () => {
+    window.__marcam.tree?.profilesChanged?.();
+    if (state.result && $("autoGen").checked && /"adaptive_finish"/.test($("job").value)) generate({ auto: true });
+  },
+});
+$("menuFinishTest").addEventListener("click", () => window.__marcam.finishTest.openWizard());
+$("menuFinishGrades").addEventListener("click", () => window.__marcam.finishTest.gradeProject());
+$("tfFinishList").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  const lib = currentLibrary();
+  const t = editing >= 0 && lib?.tools[editing];
+  if (!b || !t) return;
+  const again = () => ($("tfFinishList").innerHTML = window.__marcam.finishTest.profilesHtml(currentLibrary().tools[editing]));
+  if (b.dataset.fpGrade != null) window.__marcam.finishTest.gradeLibrary(lib.id, t.id, Number(b.dataset.fpGrade), again);
+  if (b.dataset.fpDel != null) {
+    t.finish.splice(Number(b.dataset.fpDel), 1);
+    if (!t.finish.length) delete t.finish;
+    saveLibrary(lib);
+    again();
+    window.__marcam.tree?.profilesChanged?.();
+  }
+});
 $("menuAddTool").addEventListener("click", async () => {
   if (await window.__marcam.tools.pick()) await window.__marcam.tree?.refresh();
 });

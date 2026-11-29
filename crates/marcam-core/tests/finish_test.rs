@@ -1,0 +1,293 @@
+//! The finish test: the project the wizard makes (faced, roughed, every dome with its own
+//! scallop and feed) plans clean, without a gouge or a rapid through the stock; the profile its
+//! grades give, kept with the tool for the material, is what adaptive finishing then uses.
+
+use marcam::finish_profile::{DomeGrades, FinishProfile};
+use marcam::finish_test::{DomeGrid, FinishTestProject, FinishTestWizard};
+use marcam::job::{Job, Operation};
+use marcam::profiles::{builtin_libraries, builtin_machine, ToolLibrary};
+use marcam::{limits_for, plan_with_mesh, post, verify_gcode, Move, Toolpath};
+use serde_json::{json, Value};
+
+const BALL: &str = "ball-metal-3.175x10";
+const MACHINE: &str = "makera-z1-4axis";
+
+fn wizard() -> FinishTestWizard {
+    serde_json::from_value(json!({
+        "ball": {"library": "my-tools", "tool": BALL},
+        "flat": {"library": "my-tools", "tool": "spiral-o-metal-3.175x12"},
+        "material": "Aluminium", "rpm": 12000, "feed": 400.0, "machine": MACHINE,
+    }))
+    .unwrap()
+}
+
+/// The person's own library: the starter tools, the ball's finish profiles `with` it.
+fn libraries(with: Vec<FinishProfile>) -> Vec<ToolLibrary> {
+    let mut l = builtin_libraries().remove(0);
+    l.id = "my-tools".into();
+    l.tools.iter_mut().find(|t| t.id == BALL).unwrap().finish = with;
+    // (as the browser keeps it: through JSON, checked)
+    vec![ToolLibrary::from_json(&serde_json::to_string(&l).unwrap()).unwrap()]
+}
+
+fn made() -> FinishTestProject {
+    wizard()
+        .run(&libraries(vec![]), builtin_machine(MACHINE).as_ref())
+        .unwrap()
+}
+
+fn job(p: &Value, libs: &[ToolLibrary], mesh: &marcam::Mesh) -> Job {
+    let bytes = mesh.to_stl();
+    let mut jobs =
+        marcam::project::jobs_from_any_with(&p.to_string(), libs, &|s| s.mesh(&bytes).ok())
+            .unwrap();
+    jobs.remove(0).1
+}
+
+#[test]
+fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
+    let t = made();
+    assert!(t.notes.is_empty(), "{:?}", t.notes);
+    // through its file's text and back, the layout with it
+    let text = serde_json::to_string(&t.project).unwrap();
+    let (back, _) = marcam::project::Project::from_json_any(&text).unwrap();
+    assert_eq!(back.finish_test, t.project.finish_test);
+    let toml = marcam::project_file::project_to_toml(&back).unwrap();
+    let (back, _) = marcam::project::Project::from_json_any(&toml).unwrap();
+    assert_eq!(back.finish_test, t.project.finish_test);
+    let s = &t.project.setups[0];
+    let kinds: Vec<_> = s
+        .operations
+        .iter()
+        .map(|o| marcam::ops::kind_of(&o.op))
+        .collect();
+    assert_eq!(kinds[..2], ["face", "rough3d"]);
+    assert_eq!(kinds.len(), 14);
+    // a column of domes for each scallop, a row for each feed, the first by the mark
+    let g = DomeGrid::default();
+    for (k, o) in s.operations[2..].iter().enumerate() {
+        let Operation::Raster3d(r) = &o.op else {
+            panic!("{o:?}")
+        };
+        let (c, row) = (k % 4, k / 4);
+        assert_eq!(r.scallop, [0.002, 0.005, 0.01, 0.02][c]);
+        assert_eq!(r.feed, [240.0, 400.0, 600.0][row]);
+        assert_eq!((r.pattern.as_str(), r.angle), ("one_way", 0.0));
+        let m = g.dome(c, row);
+        assert!((0.5 * (r.x_range[0] + r.x_range[1]) - m[0]).abs() < 1e-9);
+        assert!((0.5 * (r.y_range[0] + r.y_range[1]) - m[1]).abs() < 1e-9);
+        assert_eq!(
+            o.name,
+            format!(
+                "Dome {},{}: {} mm, {:.0}%",
+                c + 1,
+                row + 1,
+                r.scallop,
+                r.feed / 4.0
+            )
+        );
+    }
+    let j = job(&json!(t.project), &libraries(vec![]), &t.mesh);
+    let tps = plan_with_mesh(&j, Some(&t.mesh)).unwrap();
+    assert_eq!(tps.len(), 2);
+    let gouge = marcam::gouge_check(&j, &tps, Some(&t.mesh)).unwrap();
+    assert!(gouge.iter().all(|r| r.max_depth < 0.01), "{gouge:?}");
+    let profile = builtin_machine(MACHINE).unwrap();
+    let cutters = |n: u32| j.tool(n).and_then(|d| marcam::cutter_for(n, d.shape).ok());
+    let mut hm = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.15);
+    for tp in &tps {
+        let issues = verify_gcode(&post(tp, &profile.post), &limits_for(tp, &profile.post));
+        assert!(
+            issues.is_empty(),
+            "{:?}",
+            issues.first().map(|i| i.to_string())
+        );
+        let hits = hm.cut(tp, &cutters, 0.1);
+        assert!(hits.is_empty(), "{} rapids through stock", hits.len());
+        eprintln!(
+            "{}: {:.0} min",
+            tp.name,
+            marcam::estimate::estimate_toolpath(tp, &profile)
+                .estimate
+                .total_s
+                / 60.0
+        );
+    }
+    let limits = marcam::profiles::check_limits(&j, &tps, &profile);
+    assert!(limits.iter().all(|l| l.severity != "error"), "{limits:?}");
+    // the mark is in the block: cut down to within the roughing's leave, the corner across not
+    let at = |x: f64, y: f64| hm.at(x, y);
+    assert!(at(-37.5, -30.5) < -0.7, "{}", at(-37.5, -30.5));
+    assert!(at(37.5, 30.5).abs() < 0.01, "{}", at(37.5, 30.5));
+    // one-way passes along X, all the same way
+    let mut back = 0;
+    let mut p: Option<[f64; 3]> = None;
+    for m in &tps[1].moves {
+        match *m {
+            Move::Line3 { x, y, z, .. } => {
+                if let Some(q) = p {
+                    if (y - q[1]).abs() < 1e-9 && x > q[0] + 1e-6 {
+                        back += 1;
+                    }
+                }
+                p = Some([x, y, z]);
+            }
+            Move::Rapid3 { x, y, z } => {
+                let q = p.unwrap_or_default();
+                p = Some([x.unwrap_or(q[0]), y.unwrap_or(q[1]), z.unwrap_or(q[2])]);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(back, 0, "passes the other way");
+}
+
+#[test]
+fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
+    let mut w = wizard();
+    w.ball = json!({"description": "6 ball", "kind": "ball", "diameter": 6.0, "flute_length": 20});
+    let t = w.run(&libraries(vec![]), None).unwrap();
+    let Operation::Raster3d(r) = &t.project.setups[0].operations[2].op else {
+        panic!()
+    };
+    assert!(r.x_range[1] - r.x_range[0] > 14.0);
+    let mut w = wizard();
+    w.material = " ".into();
+    assert!(w
+        .run(&libraries(vec![]), None)
+        .unwrap_err()
+        .contains("material"));
+    let mut w = wizard();
+    w.ball = w.flat.clone();
+    assert!(w
+        .run(&libraries(vec![]), None)
+        .unwrap_err()
+        .contains("ball"));
+    let mut w = wizard();
+    w.scallops = vec![0.01, 0.005];
+    assert!(w.run(&libraries(vec![]), None).is_err());
+}
+
+/// The test graded: 5, 5, 4, 3 along the scallops, one worse at the fastest feed, the tip and
+/// the sides one worse again.
+fn profile() -> FinishProfile {
+    let mut f = made().project.finish_test.unwrap();
+    f.grades = (0..12)
+        .map(|k| {
+            let g = [5u8, 5, 4, 3][k % 4] - u8::from(k / 4 == 2);
+            DomeGrades {
+                top: Some(g - 1),
+                floor: Some(g - 1),
+                sides: Some(g - 1),
+                ..DomeGrades::all(g)
+            }
+        })
+        .collect();
+    f.derive().unwrap()
+}
+
+fn finish_moves(tp: &Toolpath) -> (f64, usize, Vec<String>) {
+    let mut on = false;
+    let (mut feed, mut n) = (0.0f64, 0);
+    let mut said = Vec::new();
+    for m in &tp.moves {
+        match m {
+            Move::Operation { kind, .. } => on = kind == "adaptive_finish",
+            Move::Line3 { feed: f, .. } if on => {
+                feed = feed.max(*f);
+                n += 1;
+            }
+            Move::Comment { text } => said.push(text.clone()),
+            _ => {}
+        }
+    }
+    (feed, n, said)
+}
+
+#[test]
+fn adaptive_finishing_takes_the_tools_profile_in_the_setups_material() {
+    let t = made();
+    let mesh = &t.mesh;
+    // an adaptive finish of one dome with the tool tested
+    let with = |material: Value, finish: f64, set: Value, profiles: Vec<FinishProfile>| {
+        let mut p = json!(t.project);
+        p["setups"][0]["material"] = material;
+        let mut o = json!({"id": "op1", "type": "adaptive_finish", "tool": 2,
+            "x_range": [-28.0, -14.0], "y_range": [-21.0, -7.0], "finish": finish,
+            "floor": -6.0, "feed": 400.0, "plunge_feed": 120.0});
+        for (k, v) in set.as_object().unwrap() {
+            o[k.as_str()] = v.clone();
+        }
+        p["setups"][0]["operations"] = json!([o]);
+        p["setups"][0]["outputs"] = json!([{"name": "a", "title": "a", "operations": ["op1"]}]);
+        let libs = libraries(profiles);
+        let j = job(&p, &libs, mesh);
+        let tps = plan_with_mesh(&j, Some(mesh)).unwrap();
+        let g = marcam::gouge_check(&j, &tps, Some(mesh)).unwrap();
+        assert!(g.iter().all(|r| r.max_depth < 0.01), "{g:?}");
+        (j, finish_moves(&tps[0]))
+    };
+    let prof = profile();
+    assert!(!prof.grades.is_empty());
+    let al = || json!("aluminium");
+    let (_, plain) = with(al(), 1.0, json!({}), vec![]);
+    let (j, cal) = with(al(), 1.0, json!({}), vec![prof.clone()]);
+    assert_eq!(j.tool(2).unwrap().finish.as_deref(), Some(&prof));
+    assert!(cal
+        .2
+        .iter()
+        .any(|s| s.contains("finish profile: Aluminium")));
+    assert!(!plain.2.iter().any(|s| s.contains("finish profile")));
+    // its feed is what the grade allows, its passes another spacing
+    let at = prof.point(1.0, 3.175 / 2.0);
+    assert!(
+        (cal.0 - prof.feed_for(at.feed, 400.0, 12000.0)).abs() < 1.0,
+        "{} {at:?}",
+        cal.0
+    );
+    assert!(cal.1 != plain.1);
+    // the slider's two ends differ, the best end finer
+    let (_, best) = with(al(), 0.0, json!({}), vec![prof.clone()]);
+    assert!(best.1 > cal.1);
+    // another material: as without one
+    let (j, other) = with(json!("brass"), 1.0, json!({}), vec![prof.clone()]);
+    assert!(j.tool(2).unwrap().finish.is_none());
+    assert_eq!((other.0, other.1), (plain.0, plain.1));
+    // a feed typed lower is never raised past it times the grade's share
+    let (_, slow) = with(al(), 1.0, json!({"feed": 100.0}), vec![prof.clone()]);
+    assert!((slow.0 - at.feed * 100.0).abs() < 1.0);
+    // (as the app asks: the tool in a setup)
+    let libs = libraries(vec![prof.clone()]);
+    let (tool, rpm) = t.project.tool_in("finish_test", 2, &libs).unwrap();
+    assert_eq!((tool.finish.as_deref(), rpm), (Some(&prof), 12000.0));
+}
+
+#[test]
+fn a_profile_out_of_order_is_refused_by_the_library() {
+    let mut p = profile();
+    p.grades.reverse();
+    let mut l = builtin_libraries().remove(0);
+    l.tools[0].finish = vec![p];
+    assert!(ToolLibrary::from_json(&serde_json::to_string(&l).unwrap()).is_err());
+}
+
+#[test]
+#[ignore]
+fn the_whole_block_timed() {
+    let t = made();
+    for (finish, profs) in [
+        (0.5, vec![]),
+        (0.5, vec![profile()]),
+        (0.0, vec![profile()]),
+    ] {
+        let mut p = json!(t.project);
+        p["setups"][0]["operations"] = json!([{"id": "op1", "type": "adaptive_finish", "tool": 2,
+            "x_range": [-39.0, 39.0], "y_range": [-32.0, 32.0], "finish": finish,
+            "floor": -11.0, "feed": 400.0, "plunge_feed": 120.0}]);
+        p["setups"][0]["outputs"] = json!([{"name": "a", "title": "a", "operations": ["op1"]}]);
+        let j = job(&p, &libraries(profs), &t.mesh);
+        let t0 = std::time::Instant::now();
+        let r = plan_with_mesh(&j, Some(&t.mesh)).map(|t| t[0].moves.len());
+        eprintln!("{finish}: {:.1} s {r:?}", t0.elapsed().as_secs_f64());
+    }
+}

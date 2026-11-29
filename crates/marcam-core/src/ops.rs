@@ -937,6 +937,11 @@ pub fn find(kind: &str) -> Option<OperationType> {
     registry().into_iter().find(|t| t.kind == kind)
 }
 
+/// A tool that is for one operation type only, and not for `kind`.
+pub(crate) fn not_for(t: &crate::job::Tool, kind: &str) -> bool {
+    kind != "custom" && t.only.as_deref().is_some_and(|o| o != kind)
+}
+
 fn tool_kind(s: &ToolShape) -> &'static str {
     match s {
         ToolShape::Flat { .. } => "flat",
@@ -1056,6 +1061,10 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
     if let (Some(tools), Some(n)) = (tools, obj.get("tool").and_then(Value::as_u64)) {
         match tools.iter().find(|x| x.number as u64 == n) {
             None => out.push(format!("{kind}: tool T{n} is not defined")),
+            Some(tl) if not_for(tl, kind) => out.push(format!(
+                "{kind}: T{n} is for {} only",
+                tl.only.as_deref().unwrap_or("").replace('_', " ")
+            )),
             Some(tl) if !t.tool_shapes.contains(&tool_kind(&tl.shape)) => out.push(format!(
                 "{kind}: T{n} is a {} tool; this operation takes {}",
                 tool_kind(&tl.shape),
@@ -1286,7 +1295,7 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
         None => job
             .tools
             .iter()
-            .find(|x| t.tool_shapes.contains(&tool_kind(&x.shape)))
+            .find(|x| !not_for(x, kind) && t.tool_shapes.contains(&tool_kind(&x.shape)))
             .ok_or(format!(
                 "{kind} needs a {} tool; the job has none",
                 t.tool_shapes.join(" or ")

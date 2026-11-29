@@ -607,6 +607,18 @@ pub struct Tool {
     /// default: none, the shank straight from the flutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shank_taper: Option<f64>,
+    /// Diameter of the neck between the flutes and the shank (or its cone), when it is ground
+    /// narrower than the cut (mm; default: the cutting diameter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neck_diameter: Option<f64>,
+    /// How far above the tip the neck reaches, where the cone or the shank starts (mm;
+    /// default: the flute length, no neck).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neck_length: Option<f64>,
+    /// The only operation type it is for (`"drill"`, `"thread_mill"`; default: any its shape
+    /// suits).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<String>,
     /// Length from the tip to the holder (default: flute length + 5 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stickout: Option<f64>,
@@ -616,6 +628,10 @@ pub struct Tool {
     /// Holder length above the stickout (default 30 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder_length: Option<f64>,
+    /// Its finish in the setup's material, from a finish test (filled in from the tool
+    /// library: see [`crate::finish_profile`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<Box<crate::finish_profile::FinishProfile>>,
 }
 
 impl Tool {
@@ -628,9 +644,13 @@ impl Tool {
             flute_length: None,
             shank_diameter: None,
             shank_taper: None,
+            neck_diameter: None,
+            neck_length: None,
+            only: None,
             stickout: None,
             holder_diameter: None,
             holder_length: None,
+            finish: None,
         }
     }
 }

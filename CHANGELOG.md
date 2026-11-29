@@ -8,16 +8,47 @@
   G-code. Always the same now.
 - The last picked face unpicked left a facing cutting its area; now the whole top again.
 - The feeds calculator's note vanished as its feeds were applied, and they could miss the form.
-- Two projects loaded one over the other (the startup example, slow, over one chosen): the latest
-  stands.
 - A downloaded file's data was let go after a second: on a busy PC it might not be written.
 - Adaptive finishing panicked at the edge of its field in debug builds.
+
+### Finish test and finish profiles (2026-11-29)
+
+Tools > Finish test makes the project that calibrates adaptive finishing for a tool in a material:
+the dome grid block (a step off the corner by dome 1,1 says which way round it is) faced, roughed,
+and each of 12 domes finished by one-way passes along X with its own scallop (0.002 to 0.02 mm) and
+feed (60 to 150%); a layout sheet to print. Tools > Finish test grades takes the grades read off it,
+1 to 5 for five zones of each dome (one tap fills a dome), shows the finish profile they give
+(scallop and feed for each grade, the tip's zone, where levels take over, the scallop factor) and
+saves it with the tool in the tool library, one for each material. Adaptive finishing in that
+material then has the calibrated grades on its slider and takes its stepover and feed from them,
+never past what was tested.
+
+Drop-cutter queries pass over groups of triangles, and for a ball the triangles whose plane cannot
+hold it: adaptive finishing of a part of 150,000 triangles, refused as too fine, is planned.
 
 ### A picked entry hovered lights up on the part (2026-11-29)
 
 Hovering a picked face, hole or edge listed in an operation's settings lights it amber on the part
 in the 3D view, fainter through whatever is in front of it (an edge: the edge itself), until the
 pointer leaves it. The camera and the layout stay as they are.
+
+### Why an operation is not added (2026-11-29)
+
+A new operation that cannot join the list yet says why beside Add operation: nothing picked (what
+to pick), no G-code, a field refused, or waiting behind the toolpaths being planned. Left before it
+was complete, it says it was not added. An add waiting while a plan landed was dropped: fixed.
+
+New or Open while an example was still loading: the example came back over it. Fixed.
+
+### All of Makera's tools in the library (2026-11-29)
+
+The built-in library holds all 129 cutters Makera sells (it had 15): single flute and corn end
+mills, ball nose (metal and not), ball nose engraving, engraving, chamfering, drills and thread
+mills, each with its flutes, neck, cone, shank and stickout, and speeds, feeds and depths by
+material. Tools have a neck (`neck_diameter`, `neck_length`), checked like the shank. A drill is
+for drilling only and a thread mill for thread milling only; both were refused before. The
+Fusion 360 import reads necks, shank cones, thread mills and drills' feeds. The tool picker's
+search takes words in any order.
 
 ### Adaptive finishing (surface finish), vise (2026-11-29)
 

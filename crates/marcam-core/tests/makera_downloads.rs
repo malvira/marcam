@@ -77,5 +77,5 @@ fn imports_makera_fusion_downloads_when_cached() {
         }
     }
     eprintln!("imported {total} tools from Makera's Fusion libraries");
-    assert!(total > 100, "{total}");
+    assert_eq!(total, 124);
 }

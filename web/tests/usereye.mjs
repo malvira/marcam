@@ -3233,6 +3233,88 @@ try {
     check("the tool library's form: a shank diameter and a stickout", form, JSON.stringify({ form }));
     await clean("a tool's reach on the stock as cut");
   }
+  // ---------------------------------------------------------------- Makera's tools in the library
+  // (Mar: the 2 mm ball with 6 mm of reach for metal was not in the library) a new project,
+  // rotary parallel added: the picker finds that ball by its words, its cone and shank beside
+  // it; picked, it is the operation's, its sizes in the tree. The drills and the thread mills
+  // there by type
+  if (want("Makera's tools in the library")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "overhang_ledge.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await click("#treeAddTool");
+    await waitFor(() => where("dialog[open] #tpSearch"), "the tool dialog", 15000);
+    const kinds = {};
+    const pickKind = (k) => read(`(() => { const s = document.getElementById('tpKind'); s.value = '${k}'; s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelectorAll('#tpList .tp-row').length; })()`);
+    for (const k of ["drill", "thread_mill", ""]) kinds[k || "all"] = await pickKind(k);
+    check("the tool picker: all of Makera's tools, its drills and thread mills by type", kinds.all === 130 && kinds.drill === 30 && kinds.thread_mill === 8, JSON.stringify(kinds));
+    await click("#tpSearch");
+    for (const ch of "ball metal 2x6") await type(ch);
+    await sleep(300);
+    const rows = await read("JSON.stringify([...document.querySelectorAll('#tpList .tp-row')].map((e) => e.textContent))").then(JSON.parse);
+    await shot("makera_tools");
+    check("the 2 x 6 mm metal ball found by its words, its flutes, cone, shank and stickout beside it", rows.length === 1 && /Ball nose metal 2 x 6 mm/.test(rows[0]) && /flutes 6, cone 3[.]5, shank Ø3[.]175, stickout 19/.test(rows[0]), JSON.stringify(rows));
+    await click("#tpList .tp-row");
+    await settled();
+    const det = await read("document.querySelector('#treeDetails .tool-details, .tool-details')?.innerText || ''");
+    await shot("makera_tool_details");
+    check("picked, its sizes in the tree: flutes, shank, cone, stickout", /Flute length\s+6 mm/.test(det) && /Shank diameter\s+3[.]175 mm/.test(det) && /Shank taper\s+3[.]5 mm/.test(det) && /Stickout\s+19 mm/.test(det), det);
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_parallel'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_parallel')"), "rotary parallel added", 60000);
+    await settled();
+    await read("(() => { const d = JSON.parse(document.getElementById('job').value); const e = document.querySelector('#opForm [name=tool]'); e.value = String(d.tools[d.tools.length - 1].number); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(1200);
+    await settled();
+    await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    const got = await read("(() => { const d = JSON.parse(document.getElementById('job').value); return JSON.stringify({ t: d.tools[d.tools.length - 1], op: d.setups[0].operations[0].tool, error: document.getElementById('error')?.textContent || '', holder: document.getElementById('holderCheck')?.textContent || '' }); })()").then(JSON.parse);
+    check("an operation takes it: planned and checked", got.t.tool === "ball-metal-2x6" && got.op === got.t.number && !got.error && /Holder\/shank/.test(got.holder), JSON.stringify(got));
+    // My tools as it was saved before (the first 15, one renamed, one taken out): the rest are
+    // added, the name and the one taken out kept; a tool taken out since stays out
+    const mine = await read(`(async () => {
+      const libs = JSON.parse(localStorage.getItem('marcam.libraries'));
+      const first = ["spiral-o-metal-3.175x12", "ball-2x12", "corn-3.175x12"];
+      const m = libs.find((l) => l.id === 'my-tools');
+      m.tools = m.tools.filter((t) => first.includes(t.id)).map(({ stickout, ...t }) => ({ ...t, presets: t.presets.slice(0, 1) }));
+      m.tools[0].name = 'Mine';
+      localStorage.setItem('marcam.libraries', JSON.stringify(libs));
+      localStorage.removeItem('marcam.builtinSeen');
+      return m.tools.length;
+    })()`);
+    const reload = async () => {
+      await S("Page.navigate", { url });
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy' && !!localStorage.getItem('marcam.builtinSeen')"), "the app", 120000);
+      await sleep(500);
+      return read("(() => { const m = JSON.parse(localStorage.getItem('marcam.libraries')).find((l) => l.id === 'my-tools'); return JSON.stringify({ n: m.tools.length, option: [...document.getElementById('library').options].find((o) => o.value === 'my-tools')?.textContent, first: m.tools[0].name, stickout: m.tools[0].stickout, mats: m.tools[0].presets.length, ball: m.tools.some((t) => t.id === 'ball-metal-2x6'), out: m.tools.some((t) => t.id === 'ball-1x4') }); })()").then(JSON.parse);
+    };
+    const grown = await reload();
+    await read("(() => { const libs = JSON.parse(localStorage.getItem('marcam.libraries')); const m = libs.find((l) => l.id === 'my-tools'); m.tools = m.tools.filter((t) => t.id !== 'drill-0.5'); localStorage.setItem('marcam.libraries', JSON.stringify(libs)); return true; })()");
+    const kept = await reload();
+    check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 118 && /[(]118[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 117, JSON.stringify({ mine, grown, kept }));
+    await clean("Makera's tools in the library");
+  }
   // ---------------------------------------------------------------- a dense model, typed in
   // (Mar's impeller from OpenSCAD, 355,710 triangles: its indexed roughing refused, "set too fine
   // to plan", the work counted as if every triangle near each point were looked at) the finned
@@ -4178,6 +4260,110 @@ try {
   // (estimates, lighter), the grade and the planned time said; dragged with the mouse: planned
   // again by itself, shorter, what was typed in the other fields kept, the slider where it was
   // let go; a turn of the view plans nothing
+  // ---------------------------------------------------------------- why an operation is not added
+  // (Mar added a Pocket with nothing picked: the list stayed empty and nothing said why) the
+  // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
+  // that it was not added; picked on the part, it is in the list and the warning is gone. An
+  // operation that needs no pick is listed at once, with no warning
+  if (want("New while an example loads")) {
+    // (New clicked while the example was still loading: the example came back over it) held back
+    // as a slow disk would: its file answered only after New is done
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await S("Fetch.enable", { patterns: [{ urlPattern: "*/examples/plate/*" }] });
+    const held = () => events.filter((e) => e.method === "Fetch.requestPaused").map((e) => e.params.requestId);
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await click("#loadExample");
+    await waitFor(() => held().length >= 2, "the example's files asked for", 20000);
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await waitFor(() => read("/No setups yet/.test(document.getElementById('emptyState')?.textContent || '')"), "the new project", 30000).catch(() => {});
+    for (const requestId of held()) await S("Fetch.continueRequest", { requestId });
+    await sleep(3000);
+    await S("Fetch.disable");
+    await settled();
+    const after = await read(`({ setups: document.querySelectorAll('#tree .tree-setup').length, empty: document.getElementById('emptyState')?.textContent || '', status: document.getElementById('status').textContent })`);
+    await shot("new_while_example_loads");
+    check("New while an example loads: the new project stays (the example does not come back over it)", after.setups === 0 && /No setups yet/.test(after.empty), JSON.stringify(after));
+  }
+  if (want("why an operation is not added")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    const add = async (name) => {
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12");
+      await settled();
+    };
+    const state = () => read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('addWhy'); if (w && !w.classList.contains('hidden')) w.scrollIntoView({ block: 'nearest' }); return { ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), why: vis(w) ? w.textContent : '' }; })()`);
+    await add("Pocket (3-axis)");
+    const w0 = await state();
+    await shot("add_why_pocket");
+    check("a Pocket added with nothing picked: not in the list, a warning says why and what to pick", w0.ops.length === 0 && /^Pocket \(3-axis\) is not in the list yet\. Nothing picked\. Pick .*pocket/.test(w0.why), JSON.stringify(w0));
+    await click("#tree [data-act=stock]");
+    await settled();
+    const w1 = await state();
+    check("left without a pick: the warning says it was not added", w1.ops.length === 0 && /^Pocket \(3-axis\) was not added: nothing was picked for it\.$/.test(w1.why), JSON.stringify(w1));
+    await add("Custom toolpath (G-code)");
+    const wc = await state();
+    check("a custom toolpath with no G-code: the warning says so", wc.ops.length === 0 && /^Custom toolpath \(G-code\) is not in the list yet: it has no G-code/.test(wc.why), JSON.stringify(wc));
+    await add("Pocket (3-axis)");
+    // (the pocket's wall and floor: where the view says they are)
+    const at = await viewRect();
+    let w2 = null;
+    for (const [fx, fy] of [[0.5, 0.5], [0.47, 0.52], [0.53, 0.48], [0.5, 0.45], [0.5, 0.55]]) {
+      const p = [at[0] + at[2] * fx, at[1] + at[3] * fy];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await settled();
+      w2 = await state();
+      if (w2.ops.length) break;
+    }
+    await shot("add_why_picked");
+    check("picked on the part: the Pocket is in the list, the warning gone", w2.ops.length === 1 && /^Pocket/.test(w2.ops[0]) && !w2.why, JSON.stringify(w2));
+    await add("Facing (3-axis)");
+    const w3 = await state();
+    check("an operation that needs no pick: in the list at once, no warning", w3.ops.length === 2 && w3.ops.some((x) => /^Facing/.test(x)) && !w3.why, JSON.stringify(w3));
+    // one added while another is being planned: it comes by itself once that is done (the plan
+    // landing dropped it without a word), the wait said meanwhile
+    const pickType = (name) => read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await pickType("3D roughing");
+    await click("#treeAdd");
+    await waitFor(() => read("document.body.dataset.state === 'busy' && document.querySelectorAll('#tree .tree-op').length === 3"), "the roughing being planned", 20000).catch(() => {});
+    await pickType("3D waterline finishing");
+    await click("#treeAdd");
+    let waited = "";
+    for (let i = 0; i < 600 && (await read("document.querySelectorAll('#tree .tree-op').length")) < 4; i++) {
+      waited ||= (/waiting for the toolpaths being planned/.exec((await state()).why) || [""])[0];
+      await sleep(200);
+    }
+    const w4 = await state();
+    check("one added while another is being planned: in the list once that is done", w4.ops.length === 4 && /waterline/i.test(w4.ops[3]), JSON.stringify({ w4, waited }));
+    await settled();
+    await clean("why an operation is not added");
+  }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
@@ -4433,6 +4619,131 @@ try {
     const edgeOff = await look("hover_edge_off");
     check("the pointer off the edge's entry: the part as it was", edgeOff.n === edgeRest.n && edgeOff.still === edgeRest.still, JSON.stringify({ rest: edgeRest.n, off: edgeOff.n }));
     await key("Escape");
+  }
+  // ---------------------------------------------------------------- finish test and its profile
+  // Mar's calibration: Tools > Finish test makes the test block's project for a tool and a
+  // material, its layout shown; Tools > Finish test grades takes the grades (a number fills a
+  // dome, the exceptions changed), shows the profile and saves it with the tool in the library;
+  // adaptive finishing in that material then has the calibrated grades on its slider, solid,
+  // and says what the profile gives; the profile is in the tool's form, after a reload too
+  if (want("finish test and its profile")) {
+    const open = async () => {
+      await S("Page.navigate", { url });
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+    };
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const menu = async (name) => {
+      await click("#menuTools > summary");
+      await sleep(250);
+      await click("#menuTools button", name);
+      await sleep(500);
+    };
+    await open();
+    await menu("^Finish test\\.\\.\\.$");
+    check("finish test: its wizard opens from the Tools menu", !!(await where("#finishWizard h3", "^Finish test$")));
+    const ballOpt = await read("(() => { const s = document.querySelector('#finishWizard [name=ball]'); const o = [...s.options].find((o) => /Ball nose for metal 3\\.175|Ball.*metal.*3\\.175/i.test(o.textContent)) || [...s.options].find((o) => /3\\.175/.test(o.textContent)); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()");
+    await click("#finishWizard [name=material]");
+    for (const ch of "aluminium") await type(ch);
+    await key("Tab");
+    await sleep(1500);
+    await shot("finish_wizard");
+    const feedNote = await read("document.getElementById('ftFeedNote').textContent");
+    check("finish test: the feed calculated for the tool in the material", /mm\/min calculated/.test(feedNote), `${ballOpt}; ${feedNote}`);
+    await click("#ftCreate");
+    await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
+    await sleep(600);
+    const layout = await read("(() => { const d = document.getElementById('finishLayout'); return { open: d.open, text: [...d.querySelectorAll('svg text')].map((e) => e.textContent), said: d.innerText, sheet: !!d.querySelector('#flPrint') }; })()");
+    await shot("finish_layout");
+    check("finish test: its layout shows every dome with its scallop and feed, the step that says which way round, the passes' way",
+      layout.open && layout.text.filter((x) => /^[1-4],[1-3]$/.test(x)).length === 12 && layout.text.filter((x) => /^0\.002 mm$/.test(x)).length === 3 && layout.text.filter((x) => /^150% /.test(x)).length === 4 && layout.text.some((x) => /front left/.test(x)) && /uphill flank is its right side/.test(layout.said) && layout.sheet, JSON.stringify(layout).slice(0, 700));
+    await click("#finishLayout button", "^Close$");
+    await planned();
+    const made = await read("({ ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), files: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent) })");
+    await shot("finish_project");
+    check("finish test: the project faces, roughs and finishes twelve domes, each named by its settings, in two files",
+      made.ops.length === 14 && made.ops.some((x) => /Face the top/.test(x)) && made.ops.some((x) => /Dome 1,1: 0\.002 mm, 60%/.test(x)) && made.ops.some((x) => /Dome 4,3: 0\.02 mm, 150%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 900));
+    const lines = [];
+    for (const t of made.files) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+    }
+    check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
+    // the grades
+    await menu("^Finish test grades");
+    check("finish test grades: the scale said, the twelve domes as the block lies", !!(await where("#finishGrades h3", "grades")) && /no lines visible/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && /felt with a fingernail/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && (await read("document.querySelectorAll('#finishGrades .fg-dome').length")) === 12 && (await read("document.getElementById('fgSave').disabled")) === true);
+    for (let k = 0; k < 12; k++) {
+      const g = Math.max(1, [5, 5, 4, 3][k % 4] - (k >= 8 ? 1 : 0));
+      await click(`#finishGrades [data-all="${k}"][data-g="${g}"]`);
+      await sleep(60);
+    }
+    const one = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
+    check("finish test grades: one tap fills a dome's five zones", one === "44444", one);
+    // an exception: dome 3,1's side flanks one worse
+    const changeTo = async (zone, v) => {
+      const p = await where(`#finishGrades select[data-dome="2"][data-zone="${zone}"]`);
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await read(`(() => { const s = document.querySelector('#finishGrades select[data-dome="2"][data-zone="${zone}"]'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await sleep(700);
+    };
+    await changeTo("sides", "3");
+    const two = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
+    const prof = await read("document.getElementById('fgProfile').innerText");
+    await shot("finish_grades");
+    check("finish test grades: an exception changes its zone only; the profile they give is shown", two === "44434" && /12 of 12 domes graded/.test(prof) && /grades: 5, 4, 3/.test(prof) && /Scallop factor/.test(prof), `${two}; ${prof}`);
+    await click("#fgSave");
+    await sleep(800);
+    const saved = await read("document.getElementById('fgSaved')?.textContent || document.getElementById('fgError').textContent");
+    check("finish test grades: saved to the tool library", /^Saved: .*aluminium/i.test(saved), saved);
+    await click("#finishGrades button", "^Close$");
+    await planned();
+    // (the grades are in the project: there when opened again)
+    await menu("^Finish test grades");
+    const again = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
+    check("finish test grades: kept in the project", again === "44434", again);
+    await click("#finishGrades button", "^Close$");
+    await sleep(400);
+    // adaptive finishing in that material
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === 'Adaptive finishing (surface finish)'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 15"), "added", 60000).catch(() => {});
+    await planned();
+    const slider = () => read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const el = f?.querySelector('[data-slider]'); el?.scrollIntoView({ block: 'center' }); const w = el?.closest('.slider-field'); const r = el?.getBoundingClientRect(); const ticks = [...(w?.querySelectorAll('.slider-ticks span') || [])]; return { shown: !!el && vis(el), value: el ? +el.value : null, rect: r ? [r.left, r.top, r.width, r.height] : null, ticks: ticks.map((e) => e.textContent.trim()), lefts: ticks.map((e) => e.style.left), estimate: !!w?.querySelector('.slider-ticks.estimate'), info: w?.querySelector('[data-slider-info]')?.textContent || '', feed: f?.querySelector('[name=feed]')?.value }; })()`);
+    await waitFor(async () => /profile: aluminium/i.test((await slider()).info), "the profile's slider", 60000 * SLACK).catch(() => {});
+    const s0 = await slider();
+    await shot("finish_calibrated");
+    check("adaptive finishing with the profile: the calibrated grades on its slider, solid, not where the estimates are; grade, scallop, stepover and feed said", s0.shown && !s0.estimate && s0.ticks.join() === "5,4,3" && s0.lefts[1] !== "39.80%" && /^grade [345] · scallop [0-9.]+ mm · stepover [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s0.info), JSON.stringify(s0));
+    // dragged: what it says follows, the feed typed stays
+    const f = s0;
+    const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(f.value)[0], y: at(0)[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at(f.value)[0], y: at(0)[1], button: "left", clickCount: 1 });
+    for (let i = 1; i <= 10; i++) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(f.value)[0] + ((at(1)[0] - at(f.value)[0]) * i) / 10, y: at(0)[1], button: "left", buttons: 1 });
+      await sleep(80);
+    }
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at(1)[0], y: at(0)[1], button: "left", clickCount: 1 });
+    await planned();
+    const s1 = await slider();
+    const gc = await read("(window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').match(/finish profile: [a-z]+/i)?.[0] || ''");
+    check("adaptive finishing with the profile: at Fastest grade 3, the G-code says the profile, the feed field as it was", /^grade 3 /.test(s1.info) && /finish profile: aluminium/i.test(gc) && s1.feed === s0.feed, JSON.stringify({ s1, gc }));
+    await clean("finish test");
+    // the tool library's form, after a reload
+    await open();
+    await click("#tree .tree-lib .tree-label, #tree [data-act=library]");
+    await sleep(800);
+    const row = await read("[...document.querySelectorAll('#toolTable tr')].findIndex((r) => " + JSON.stringify(ballOpt) + " === r.querySelector('td')?.textContent)");
+    await click(`#toolTable tr:nth-child(${row + 1}) [data-edit]`);
+    await sleep(500);
+    const inForm = await read("(() => { const e = document.getElementById('tfFinishList'); e.scrollIntoView({ block: 'center' }); return e.innerText; })()");
+    await shot("finish_library");
+    check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4, 3/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
   }
 } catch (e) {
   check(`the path could be followed (${e.message})`, false);

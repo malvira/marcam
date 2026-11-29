@@ -199,6 +199,9 @@ All calls take and return JSON. No wasm-bindgen is needed.
     `marcam.replace_model(project, mesh, file, model=None)`; Rust:
     `marcam::replace::replace_model`; CLI: `marcam replace-model`;
   - `wizardKnurl(doc, params, mesh)` runs the knurl wizard.
+  - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part;
+    `finishDerive(test)` the finish profile its grades give; `finishInfo(doc, {setup, tool,
+    libraries})` what an adaptive finish's slider gives.
 - **Simulation:**
   - `gpuOpen(doc, {res, dx, na, cell, setup}, mesh)` / `gpuStats(opts, keyBytes)`: inputs
     for the WebGPU stock simulation (`web/gpu/stamp.wgsl`, run by `web/gpu/gpusim.js`) and

@@ -32,6 +32,8 @@
   <details class="menu" id="menuTools"><summary>Tools</summary><div class="menu-items">
     <button id="menuAddTool" type="button" title="Add a tool from the libraries (or a new one) to the project">Add tool from library...</button>
     <button id="menuToolNumbers" type="button" title="Give the project's tools their T numbers">Tool numbers...</button>
+    <button id="menuFinishTest" type="button" title="A test block that says how fine a tool finishes in a material">Finish test...</button>
+    <button id="menuFinishGrades" type="button" title="Grade the cut finish test and save what it says with the tool">Finish test grades...</button>
     <hr>
     <button id="generate" type="button" title="Plan every operation now (the toolpaths update by themselves after each edit; unchanged operations are reused)" disabled>Replan all</button>
     <label class="menu-check" title="Plan again by itself half a second after an edit (never while dragging), only what the edit touched"><input id="autoGen" type="checkbox" checked> Update automatically</label>
@@ -93,13 +95,16 @@
           <option value="flat">flat</option><option value="ball">ball</option>
           <option value="bull">bull nose</option><option value="vbit">V-bit</option>
           <option value="tapered_ball">tapered ball</option>
-          <option value="drill">drill</option></select></label>
+          <option value="drill">drill</option>
+          <option value="thread_mill">thread mill</option></select></label>
         <label>Diameter <input id="tfDiameter" type="number" step="any" required></label>
         <label>Angle (V) <input id="tfAngle" type="number" step="any"></label>
         <label>Corner r <input id="tfCorner" type="number" step="any"></label>
         <label>Tip Ø (tapered) <input id="tfTip" type="number" step="any"></label>
         <label>Taper °/side <input id="tfTaper" type="number" step="any"></label>
         <label>Flute length <input id="tfFlute" type="number" step="any"></label>
+        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø <input id="tfNeck" type="number" step="any" min="0" placeholder="auto"></label>
+        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length <input id="tfNeckLen" type="number" step="any" min="0" placeholder="none"></label>
         <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank Ø <input id="tfShank" type="number" step="any" min="0" placeholder="auto"></label>
         <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper <input id="tfTaperLen" type="number" step="any" min="0" placeholder="none"></label>
         <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout <input id="tfStickout" type="number" step="any" min="0" placeholder="auto"></label>
@@ -112,6 +117,7 @@
           <div id="tfCalcNotes" class="small muted" aria-live="polite"></div>
           <datalist id="tfMaterials"></datalist>
         </fieldset>
+        <fieldset id="tfFinish" class="tf-cutting"><legend>Finish profiles</legend><div id="tfFinishList"></div></fieldset>
         <div class="row"><button id="tfSave" type="submit" class="primary">Save tool</button>
           <button id="tfCancel" type="button">Cancel</button></div>
       </form>

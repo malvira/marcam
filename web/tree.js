@@ -54,7 +54,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (t.retype && !exists(t.retype.op.id)) t.retype = null;
     // a draft whose id has since been taken (an undo brought one back): dropped
     if (t.draft && exists(t.draft.op.id)) t.draft = null;
-    if (t.selected && !exists(t.selected) && !(t.draft && t.draft.op.id === t.selected)) {
+    // (one being added, its defaults waiting behind this plan: still selected; deselected here,
+    // the add was dropped without a word)
+    if (t.selected && !exists(t.selected) && !(t.draft && t.draft.op.id === t.selected) && !(t.adding && t.addingId === t.selected)) {
       if (t.picking) endPicking(false);
       t.selected = null;
     }
@@ -88,10 +90,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** A project tool as it is: inline, or looked up in its library (built-in or the
    *  person's): { number, kind, diameter, name }. */
   function toolInfo(x) {
-    if (!x.library) return { number: x.number, kind: x.kind, diameter: x.diameter ?? x.tip_diameter, name: x.description, shape: x, shank_diameter: x.shank_diameter, shank_taper: x.shank_taper, stickout: x.stickout, flutes: x.flutes, flute_length: x.flute_length };
+    if (!x.library) return { number: x.number, kind: x.only || x.kind, diameter: x.diameter ?? x.tip_diameter, name: x.description, shape: x, neck_diameter: x.neck_diameter, neck_length: x.neck_length, shank_diameter: x.shank_diameter, shank_taper: x.shank_taper, stickout: x.stickout, flutes: x.flutes, flute_length: x.flute_length };
     const libs = [...(state.registry?.libraries || []), ...(window.__marcam.planArgs?.().libraries || [])];
     const t = libs.find((l) => l.id === x.library)?.tools.find((y) => y.id === x.tool);
-    return { number: x.number, kind: t?.shape?.kind, diameter: t?.shape?.diameter ?? t?.shape?.tip_diameter, name: t?.name || x.tool, shape: t?.shape, shank_diameter: t?.shank_diameter, shank_taper: t?.shank_taper, stickout: t?.stickout, flutes: t?.flutes, flute_length: t?.flute_length };
+    return { number: x.number, kind: t?.shape?.kind, diameter: t?.shape?.diameter ?? t?.shape?.tip_diameter, name: t?.name || x.tool, shape: t?.shape, neck_diameter: t?.neck_diameter, neck_length: t?.neck_length, shank_diameter: t?.shank_diameter, shank_taper: t?.shank_taper, stickout: t?.stickout, flutes: t?.flutes, flute_length: t?.flute_length };
   }
   /** The operation form's feeds from the calculator: its tool, stepover and depth per pass,
    *  in the setup's material at the setup's spindle speed. The fields are set, not applied. */
@@ -158,6 +160,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** Why tool `x` does not suit type `ty` ("" when it does). */
   function toolMisfit(ty, x) {
     const kind = toolInfo(x).kind;
+    // (a drill only drills, a thread mill only mills threads)
+    if (ty && (kind === "drill" || kind === "thread_mill")) {
+      return ty.kind === kind || ty.kind === "custom" ? "" : `${ty.title} does not take a ${kind.replace("_", " ")}`;
+    }
     if (!ty?.tool_shapes?.length || !kind || ty.tool_shapes.includes(kind)) return "";
     return `${ty.title} takes ${ty.tool_shapes.join(" or ")} tools`;
   }
@@ -300,7 +306,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     html += `<div class="row small"><select id="treeAddType" aria-label="Operation type">${opts}</select>
       <button type="button" id="treeAdd">Add operation</button></div>`;
     if (t.problems.length) html += `<div class="error small">${t.problems.map(esc).join("<br>")}</div>`;
-    if (t.draft) html += `<div class="muted small">New operation ${esc(t.draft.op.id)}: added once its fields are complete</div>`;
+    noteDropped();
+    html += `<div id="addWhy" class="add-why small hidden" role="status"></div>`;
     html += `</div></div>`;
     // the setups after the one being worked on
     for (const x of t.doc.setups.slice(t.doc.setups.indexOf(s) + 1)) html += setupHead(x, false) + otherOps(x) + `</div>`;
@@ -340,6 +347,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     html += `<div id="opEditor"></div></div>`;
     setTree(html);
     box.dataset.ops = String(n);
+    showAddWhy();
     renderStates();
     renderEditor();
     // the setup's settings (stock, part, holding, output) in its details; the library's
@@ -555,6 +563,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       ["Tip diameter", sh.tip_diameter != null ? `${sh.tip_diameter} mm` : ""],
       ["Angle", sh.angle != null ? `${sh.angle}°` : ""],
       ["Flute length", i.flute_length != null ? `${i.flute_length} mm` : ""],
+      ["Neck diameter", i.neck_diameter != null ? `${i.neck_diameter} mm` : ""],
+      ["Neck length (from the tip)", i.neck_length != null ? `${i.neck_length} mm` : ""],
       ["Shank diameter", i.shank_diameter != null ? `${i.shank_diameter} mm` : ""],
       ["Shank taper", i.shank_taper != null ? `${i.shank_taper} mm` : ""],
       ["Flutes", i.flutes != null ? String(i.flutes) : ""],
@@ -1136,9 +1146,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // (its place set after it is drawn, see syncSliders: a drag is not cut short by the
         // form drawn anew under it)
         const at = (x) => `left:${((100 * (x - p.min)) / (p.max - p.min)).toFixed(2)}%`;
+        const info = finishInfoOf(op);
+        const ticks = info?.ticks ?? p.slider.ticks;
+        const estimate = info ? !info.calibrated : p.slider.estimate;
         html += `<div class="slider-field" title="${esc(p.help)}"><div class="muted">${label}</div>
           <input type="range" name="${p.name}" data-slider min="${p.min}" max="${p.max}" step="${(p.max - p.min) / 100}" aria-label="${esc(label)}">
-          <div class="slider-ticks ${p.slider.estimate ? "estimate" : ""}" aria-hidden="true">${p.slider.ticks.map((k) => `<span style="${at(k.at)}">${esc(k.label)}</span>`).join("")}</div>
+          <div class="slider-ticks ${estimate ? "estimate" : ""}" aria-hidden="true">${ticks.map((k) => `<span style="${at(k.at)}">${esc(k.label)}</span>`).join("")}</div>
           <div class="slider-ends small"><span>${esc(p.slider.ends[0])}</span><span>${esc(p.slider.ends[1])}</span></div>
           <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
@@ -1255,6 +1268,36 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     showUses(op);
   }
 
+  /** What an adaptive finish's slider gives in its setup's material (the tool's finish profile
+   *  there, or the defaults): asked of the engine, the form drawn again when it comes; null
+   *  until then. */
+  const finishInfos = new Map();
+  function finishInfoOf(op) {
+    if (op?.type !== "adaptive_finish") return null;
+    const s = setup();
+    const entry = t.doc?.tools?.find((x) => x.number === op.tool);
+    if (!s || !entry) return null;
+    const key = JSON.stringify([s.id, s.material, s.spindle_rpm, entry, op.feed, t.profileGen || 0]);
+    const got = finishInfos.get(key);
+    if (got) return got.info;
+    if (finishInfos.size > 40) finishInfos.clear();
+    const was = { info: null };
+    finishInfos.set(key, was);
+    engine("finishInfo", t.doc, { setup: s.id, tool: op.tool, feed: op.feed })
+      .then(({ result }) => {
+        was.info = result;
+        if (t.selected === op.id && !t.sliding) renderEditor();
+      })
+      // (asked again when next drawn)
+      .catch(() => finishInfos.delete(key));
+    return null;
+  }
+  /** A finish profile saved or removed. */
+  state.tree.profilesChanged = () => {
+    t.profileGen = (t.profileGen || 0) + 1;
+    if (t.selected) renderEditor();
+  };
+
   /** The sliders of the form at the operation's values (not one being moved), and what each
    *  gives: the finish grade, and the time planned. */
   function syncSliders(op) {
@@ -1271,10 +1314,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   function sliderInfo(op, p, el) {
     const info = $("opForm")?.querySelector(`[data-slider-info="${p.name}"]`);
     if (!info) return;
+    const fi = finishInfoOf(op);
+    const cal = fi?.calibrated ? fi.points[Math.round((100 * (el.value - p.min)) / (p.max - p.min))] : null;
     const grade = p.slider.ticks.filter((k) => k.at <= Number(el.value) + 1e-9).pop();
+    // (with a finish profile: what it gives there)
+    const said = cal
+      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"} · scallop ${+cal.scallop.toPrecision(2)} mm · stepover ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
+      : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : "";
     const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
     const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;
-    const text = `${grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : ""}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
+    const text = `${said}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
     if (info.textContent !== text) info.textContent = text;
   }
 
@@ -1418,6 +1467,37 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** The types whose geometry is a placeholder until something is picked (a contour round
    *  the whole bar, a pocket's rectangle): a new one is not planned before a pick. */
   const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
+  /** Why an operation asked for is not in the list (Mar: "there needs to be a warning message
+   *  as to why ... not just a no response failure"): waiting behind a running plan, nothing
+   *  picked, a field refused; or why the last one asked for never came. "" when there is none. */
+  function addWhy() {
+    if (t.adding) return document.body.dataset.state === "busy" ? `${t.adding}: not added yet, waiting for the toolpaths being planned.` : "";
+    const d = t.draft;
+    if (!d) return t.addNote || "";
+    const ty = typeOf(d.op.type);
+    const name = ty?.title || d.op.type;
+    if (unpicked(d.op)) {
+      if (d.op.type === "custom") return `${name} is not in the list yet: it has no G-code. Load or type its program below.`;
+      const mode = pickModeOf(ty);
+      return `${name} is not in the list yet. ${mode ? nothingPicked(d.op, ty, mode) : "Nothing picked."} (Or type its coordinates under Advanced.)`;
+    }
+    return d.refused ? `${name} is not in the list yet: ${d.refused}` : "";
+  }
+  function showAddWhy() {
+    const el = $("addWhy");
+    if (!el) return;
+    const text = addWhy();
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle("hidden", !text);
+  }
+  /** A new operation left before it was complete (another thing selected): said, not just gone. */
+  function noteDropped() {
+    const was = t.lastDraft;
+    t.lastDraft = t.draft ? { draft: t.draft, gen: t.gen, title: typeOf(t.draft.op.type)?.title || t.draft.op.type, picked: !unpicked(t.draft.op) } : null;
+    if (!was || t.draft || was.gen !== t.gen || was.draft.done) return;
+    t.addNote = `${was.title} was not added: ${was.draft.refused || (was.picked ? "it was left before its fields were complete" : was.draft.op.type === "custom" ? "it had no G-code" : "nothing was picked for it")}.`.replace(/\.\.$/, ".");
+  }
+
   /** (Mar's picking rule) a new operation of those types with nothing picked and no
    *  coordinates typed under Advanced: its form and the one-line prompt only, not planned (a
    *  contour round the whole bar showed a red holder collision before its pick). */
@@ -1803,14 +1883,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (setup() === s && $("detected")) $("detected").innerHTML = html ? `<span class="muted">Detected:</span> ${html}` : "";
   }
 
-  /** The project's flat tool of a hole's size (drilling), or null. */
+  /** The project's drill (else flat tool) of a hole's size, or null. */
   function drillTool(d) {
-    return (t.doc.tools || []).find((x) => x.kind === "flat" && Math.abs((x.diameter ?? -1) - d) <= 0.05)?.number ?? null;
+    const of = (kind) => (t.doc.tools || []).map(toolInfo).find((x) => x.kind === kind && Math.abs((x.diameter ?? -1) - d) <= 0.05)?.number;
+    return of("drill") ?? of("flat") ?? null;
   }
 
   /** The project's largest flat tool that fits a hole with room to bore it, or undefined. */
   function boreTool(d) {
-    const fits = (t.doc.tools || []).filter((x) => x.kind === "flat" && x.diameter && x.diameter <= d - 0.2);
+    const fits = (t.doc.tools || []).map(toolInfo).filter((x) => x.kind === "flat" && x.diameter && x.diameter <= d - 0.2);
     return fits.sort((a, b) => b.diameter - a.diameter)[0]?.number;
   }
 
@@ -1881,23 +1962,41 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.selected = id;
       t.edited = new Set();
       const gen = t.gen;
+      t.draft = null;
+      t.lastDraft = null;
+      t.addNote = null;
+      // (the engine may be planning: said while it waits, see addWhy)
+      const adding = (t.adding = ty.title);
+      t.addingId = id;
+      const addingTick = setInterval(showAddWhy, 300);
+      const ended = () => {
+        clearInterval(addingTick);
+        if (t.adding === adding) t.adding = null;
+      };
+      showAddWhy();
       try {
         const { result } = await engine("opDefaults", t.doc, { type: kind, setup: s.id, machine: machineArg?.() ?? null }, state.mesh);
         // the project was replaced meanwhile (New, Open, an example), another operation or
         // setup selected, or the id taken (an undo brought one back). (A plan landing
         // meanwhile reads the same project again: t.doc is a new copy, not another project.)
-        if (gen !== t.gen || t.selected !== id || t.setup !== s.id || setup()?.operations.some((o) => o.id === id)) return;
+        ended();
+        if (gen !== t.gen) return showAddWhy();
+        if (t.selected !== id || t.setup !== s.id || setup()?.operations.some((o) => o.id === id)) {
+          t.addNote = `${ty.title} was not added: something else was selected before it was ready. Press Add operation again.`;
+          return showAddWhy();
+        }
         t.draft = { op: { id, ...result, ...(indexed ? { name: "Indexed roughing (3+1)", pattern: "adaptive", index_count: 6, indexes: [] } : {}) }, out, title: ty.title };
         render();
         await applyForm({ quiet: true });
       } catch (e) {
+        ended();
         t.draft = null;
         t.selected = null;
         render();
         // (the walkthrough: a knurl in a setup with no V-bit said so, below the fold) the
         // library opened on the tools that suit it; one picked, the operation is added
         if (/needs an? [\w ]+ tool; the job has none/.test(e.message) && window.__marcam.tools?.pick && !ev.__retried) {
-          const n = await window.__marcam.tools.pick(ty.tool_shapes);
+          const n = await window.__marcam.tools.pick(ty.tool_shapes, ty.kind);
           await refresh();
           if (n) {
             $("treeAddType").value = picked;
@@ -2084,7 +2183,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (t.picking) endPicking(false);
       // a new operation goes; an applied one keeps its type and stays selected
       if (t.draft && t.draft.op.id === t.selected) {
+        // (taken back by the person: nothing to say)
         t.draft = null;
+        t.lastDraft = null;
         t.selected = null;
       }
       t.retype = null;
@@ -2386,7 +2487,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // the tool: kept if its shape suits the new type
     const tool = (t.doc.tools || []).find((x) => x.number === cur.tool);
     const toolKind = tool && toolInfo(tool).kind;
-    const shapeOk = !toolKind || !ty.tool_shapes?.length || ty.tool_shapes.includes(toolKind);
+    const shapeOk = !toolKind || !toolMisfit(ty, tool);
     // picked faces: kept if the new type bounds itself by faces
     const facesMode = pickModeOf(ty)?.faces;
     const geometry = (cur.geometry || []).filter((g) => (g.kind === "faces" ? facesMode : g.kind === "axial_range" ? !!pickModeOf(ty)?.legacy : true));
@@ -2599,7 +2700,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // the library browser; the tool it adds becomes this operation's
       const op = opById(t.selected);
       const ty = op && typeOf(op.type);
-      const n = await window.__marcam.tools?.pick(ty?.tool_shapes);
+      const n = await window.__marcam.tools?.pick(ty?.tool_shapes, ty?.kind);
       await refresh();
       if (!n) return renderEditor();
       if (t.draft && t.draft.op.id === t.selected) {
@@ -2755,6 +2856,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // (still being typed: nothing planned, nothing said, the last plan kept; said when the
       // field is left so)
       if (e.halfTyped && opts.typing && !opts.left) return showFormError(null);
+      if (t.draft && t.draft.op.id === t.selected) t.draft.refused = e.message;
+      showAddWhy();
       return showFormError(e.message, opts);
     }
     const doc = structuredClone(t.doc);
@@ -2762,7 +2865,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (!s) return false;
     const isNew = !!(t.draft && t.draft.op.id === op.id);
     if (isNew && unpicked(op)) {
+      t.draft.refused = null;
       showFormError(null);
+      showAddWhy();
       return false;
     }
     if (!isNew) {
@@ -2796,6 +2901,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const { result } = await engine("checkProject", doc);
       if (result.problems.length) throw new Error(result.problems.join("; "));
       t.doc = result.project;
+      if (isNew && t.draft) t.draft.done = true;
+      if (isNew) t.addNote = null;
       t.draft = null;
       t.retype = null;
       if (!opts.keepNote) t.typeNote = null;
@@ -2807,7 +2914,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       return true;
     } catch (e) {
       t.displayOnly = false;
-      return showFormError(e.message.replace(/^project 0\.2: /, ""), opts);
+      const why = e.message.replace(/^project 0\.2: /, "");
+      if (isNew && t.draft?.op.id === op.id) t.draft.refused = why;
+      showAddWhy();
+      return showFormError(why, opts);
     }
   }
   /** The reason a form's values are refused, shown under the form and at the field it names
@@ -2925,7 +3035,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.pickMesh = null;
     }
     if (v && !v.failed) window.__marcam.legacyLayers?.();
-    Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, gen: t.gen + 1 });
+    Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, gen: t.gen + 1 });
     detected = { key: null, list: [] };
     setTree("");
   }
