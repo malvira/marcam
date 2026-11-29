@@ -1765,6 +1765,14 @@ pub struct RotaryFlowline {
     /// wall's top to the next (the passes climbing the walls along their twist).
     #[serde(default)]
     pub span: FlowSpan,
+    /// The channels' walls finished with the tool off the axis in Y, one or both sides of each
+    /// blade (a pass then spans a wall, from its top to the middle of the channel's floor).
+    #[serde(default, skip_serializing_if = "is_default_sides")]
+    pub sides: FlowSides,
+    /// How far off the axis (mm, for `sides`). 0: worked out for each side, the least that
+    /// reaches all that can be.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub y_offset: f64,
     /// Radial stock to leave (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
@@ -1915,6 +1923,25 @@ pub enum FlowSpan {
     Floor,
     /// From one wall's top to the next: over the walls too.
     Sector,
+}
+
+/// The blade sides a rotary flowline finishes with the tool off the axis.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowSides {
+    /// The tool over the axis, across each channel.
+    #[default]
+    OverAxis,
+    /// The wall at each channel's A+ end.
+    Plus,
+    /// The wall at its A- end.
+    Minus,
+    /// Both, one after the other.
+    Both,
+}
+
+fn is_default_sides(s: &FlowSides) -> bool {
+    *s == FlowSides::OverAxis
 }
 
 fn default_flow_sample() -> f64 {

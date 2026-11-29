@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Rotary flowline on either side of the blades (2026-11-29)
+
+A blade that leans over its channel hides that side from a tool over the axis: one side of an
+impeller's blades was finished, the other kept the terraces of the operation before. Rotary
+flowline's **Blade sides** (over_axis, as before; plus; minus; both): the wall at each channel's A+
+or A- end, or the one and then the other, the tool off the axis in Y, with passes a stepover apart
+along the wall itself. **Y offset** 0: the least that reaches what can be reached, worked out for
+each side. A ball tool. On a 20 mm impeller with a 2 mm ball: 0.003 mm left on both sides of the
+blades (0.10 on the one before), 3 minutes more.
+
+The simulated stock took a move with the tool off the axis, A turning, at the A it ended at: cuts
+of 0.1 to 0.5 mm into the part that were not there ("deepest gouge"), and material left wrong by as
+much. The G-code was right. Rotary wall finishing with a Y offset showed it too.
+
 ### The command line and the browser plan the same (2026-11-29)
 
 Indexed roughing's start angle was looked for over the part by the browser's workers (parts over

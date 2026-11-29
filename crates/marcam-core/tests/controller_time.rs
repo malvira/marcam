@@ -59,6 +59,10 @@ fn job() -> Job {
             "step_down": 3.0, "stepover": 0.4, "leave_radial": 0.3, "feed": 300.0, "plunge_feed": 60.0}),
         ),
         f(
+            json!({"type": "rotary_flowline", "tool": 2, "x_range": [-12.0, -4.0], "stepover_mm": 1.0,
+            "sides": "both", "y_offset": 1.0, "feed": 375.0, "plunge_feed": 60.0}),
+        ),
+        f(
             json!({"type": "parting", "tool": 1, "x": -31.0, "stop_radius": 4.0, "depth_per_rev": 0.3,
             "feed": 180.0, "plunge_feed": 60.0}),
         ),

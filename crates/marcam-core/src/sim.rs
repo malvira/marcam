@@ -289,7 +289,11 @@ pub fn work_estimate(
         let pieces = clip_height(from, seg.to, k, low, top).unwrap_or_else(|| vec![(from, seg.to)]);
         for (p, q) in pieces {
             let len = if seg.index_a.is_some() {
-                ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt()
+                let da = match (seg.a_from, seg.index_a) {
+                    (Some(a0), Some(a)) => a - a0,
+                    _ => 0.0,
+                };
+                turned_len(p, q, da)
             } else {
                 let arc = (0.5 * (p[1] + q[1])).abs() * (q[2] - p[2]).to_radians().abs();
                 (q[0] - p[0]).abs().max((q[1] - p[1]).abs()).max(arc)
@@ -781,6 +785,17 @@ fn sample_rotary(
     }
 }
 
+/// How far the tool goes from `p` to `q` (machine X, Y, Z) with A turning `da` degrees, at most.
+fn turned_len(p: [f64; 3], q: [f64; 3], da: f64) -> f64 {
+    let len = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt();
+    let arc = p[1].hypot(p[2]).max(q[1].hypot(q[2])) * da.to_radians().abs();
+    if arc > 0.0 {
+        len.max(arc)
+    } else {
+        len
+    }
+}
+
 /// An indexed 3-axis segment: the tool (axis +Z) moves in machine X/Y/Z with A held at `a`.
 fn apply_indexed(
     stock: &mut Band,
@@ -796,15 +811,22 @@ fn apply_indexed(
     // only where the tip is below the bar's top; far below the axis it cuts what it would
     // just under the bar
     let low = -(stock.top + c.height(c.radius()) + 0.01);
-    let pieces =
-        clip_height(from, seg.to, 2, low, stock.top).unwrap_or_else(|| vec![(from, seg.to)]);
+    // (a pose that turns: A with it, the whole of it)
+    let a0 = seg.a_from.unwrap_or(a);
+    let pieces = match seg.a_from {
+        Some(_) if from[2].min(seg.to[2]) > stock.top => Vec::new(),
+        Some(_) => vec![(from, seg.to)],
+        None => {
+            clip_height(from, seg.to, 2, low, stock.top).unwrap_or_else(|| vec![(from, seg.to)])
+        }
+    };
     for (p, q) in pieces {
-        let len = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt();
+        let len = turned_len(p, q, a - a0);
         let n = ((len / step).ceil() as usize).max(1);
         for k in 0..=n {
             let t = k as f64 / n as f64;
             let at = [0, 1, 2].map(|i| p[i] + (q[i] - p[i]) * t);
-            let (cut, rows, deep) = stamp_indexed(stock, c, at, a, seg.op);
+            let (cut, rows, deep) = stamp_indexed(stock, c, at, a0 + (a - a0) * t, seg.op);
             e.samples += 1;
             if let Some((lo, hi)) = rows {
                 e.rows = Some(e.rows.map_or((lo, hi), |(u, v)| (u.min(lo), v.max(hi))));

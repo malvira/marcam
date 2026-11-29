@@ -53,7 +53,7 @@ pub use mesh::Mesh;
 pub use toolpath::{Move, Toolpath};
 pub use verify::{Issue, IssueKind, Limits};
 
-use dropcutter::{Cutter, DropCutter};
+use dropcutter::{Cutter, DropCutter, OffsetDrop};
 use geom::RevolvedProfile;
 use job::{Operation, Program, ToolShape};
 use std::fmt;
@@ -2182,9 +2182,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryFlowline(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let dc = DropCutter::new(mesh, c);
-                let r_min = strategy::rotary_flowline(&mut b, &dc, safe_r, o)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                let r_min = if o.sides == job::FlowSides::OverAxis {
+                    strategy::rotary_flowline(&mut b, &DropCutter::new(mesh, c), safe_r, o)
+                } else {
+                    strategy::rotary_flowline_sides(&mut b, mesh, c, safe_r, o)
+                }
+                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 check_flute(
                     tool,
                     job.stock.radius,
@@ -3633,29 +3636,26 @@ pub fn gouge_check(
         let mut tool: Option<u32> = None;
         // (rotary wall finishing with the tool upright off the axis: its poses dropped on
         // along the tool's own line)
-        let reach = prog
-            .operations
-            .iter()
-            .filter_map(|o| match o {
-                Operation::RotaryWall(w) => Some(w.y_offset.abs()),
-                _ => None,
-            })
-            .fold(0.0f64, f64::max);
-        let mut offset_dc: std::collections::HashMap<u32, DropCutter> = Default::default();
+        let off_axis = prog.operations.iter().any(|o| match o {
+            Operation::RotaryWall(w) => w.y_offset != 0.0,
+            Operation::RotaryFlowline(f) => f.sides != job::FlowSides::OverAxis,
+            _ => false,
+        });
+        let mut offset_dc: std::collections::HashMap<u32, OffsetDrop> = Default::default();
         for m in &tp.moves {
             if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
-                if reach > 0.0 {
+                if off_axis {
                     if let Ok(na) = kinematics::solve_a(*axis, a) {
                         a = na;
+                        let q = kinematics::to_machine(*tip, na);
                         if let std::collections::hash_map::Entry::Vacant(e) = offset_dc.entry(t) {
                             if let Some(c) = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok()) {
-                                e.insert(DropCutter::reaching(surface, c, reach));
+                                e.insert(OffsetDrop::new(surface, c));
                             }
                         }
                         if let Some(dc) = offset_dc.get(&t) {
-                            let q = kinematics::to_machine(*tip, na);
                             rep.moves_checked += 1;
-                            let deficit = dc.radius_at_offset(q[0], na, q[1], 0.0) - q[2];
+                            let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
                             if deficit > deepest.0 {
                                 deepest = (deficit, (q[0], na));
                             }

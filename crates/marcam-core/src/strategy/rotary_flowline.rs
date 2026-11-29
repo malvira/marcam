@@ -8,8 +8,10 @@
 //! rasters along X).
 
 use super::rotary_finish::refine;
-use crate::dropcutter::DropCutter;
-use crate::job::{FlowSpan, RotaryFlowline};
+use super::rotary_wall::{descent_feed, upright, MAX_DA};
+use crate::det::Det;
+use crate::dropcutter::{DropCutter, OffsetDrop};
+use crate::job::{FlowSides, FlowSpan, RotaryFlowline};
 use crate::toolpath::{Builder, Move};
 
 /// Angular resolution of the channel search (degrees).
@@ -280,4 +282,417 @@ pub fn rotary_flowline(
             _ => None,
         })
         .fold(f64::INFINITY, f64::min))
+}
+
+/// The offsets tried for [`RotaryFlowline::sides`] (mm, this far apart, up to this share of the
+/// part's radius), and the points of a side tried at each.
+const OFFSET_STEP: f64 = 0.5;
+const OFFSET_SHARE: f64 = 0.8;
+const OFFSET_POINTS: usize = 400;
+/// The tip this near where it would touch a point: it reaches it (mm).
+const REACHED: f64 = 0.03;
+
+/// A point of the part a side's passes are to finish: where the tool's ball would have its
+/// centre, and the area it stands for.
+struct Wanted {
+    centre: [f64; 3],
+    area: f64,
+}
+
+/// The part's walls over `x` that face round the axis to A `plus` or less, as points (evenly by
+/// area: deterministic).
+fn wanted(mesh: &crate::mesh::Mesh, x: [f64; 2], ball: f64, plus: bool) -> Vec<Wanted> {
+    let mut faces: Vec<([f64; 3], [f64; 3], f64)> = Vec::new();
+    for t in &mesh.triangles {
+        let d = |k: usize| [0, 1, 2].map(|i| t[k][i] - t[0][i]);
+        let (u, v) = (d(1), d(2));
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let c = [0, 1, 2].map(|i| (t[0][i] + t[1][i] + t[2][i]) / 3.0);
+        let r = c[1].hypot(c[2]);
+        if l < 1e-12 || r < 0.5 || c[0] < x[0] || c[0] > x[1] {
+            continue;
+        }
+        let n = n.map(|q| q / l);
+        // (toward larger angles round X, against A: the part turned to A puts the angle 90 - A
+        // under the tool)
+        let round = (n[2] * c[1] - n[1] * c[2]) / r;
+        if round.abs() < WALL_ROUND || (round > 0.0) != plus {
+            continue;
+        }
+        faces.push(([0, 1, 2].map(|i| c[i] + ball * n[i]), n, 0.5 * l));
+    }
+    let total: f64 = faces.iter().map(|f| f.2).sum();
+    let each = total / OFFSET_POINTS as f64;
+    let mut out = Vec::new();
+    let mut sum = 0.0;
+    for (centre, _, area) in faces {
+        sum += area;
+        if sum >= each {
+            out.push(Wanted { centre, area: sum });
+            sum = 0.0;
+        }
+    }
+    out
+}
+
+/// A wall faces round the axis: its normal's part along the turn at least this.
+const WALL_ROUND: f64 = 0.5;
+
+/// The share of `pts` the tool `y` off the axis reaches.
+fn reached(dc: &OffsetDrop, pts: &[Wanted], ball: f64, y: f64, floor: f64) -> f64 {
+    let (mut got, mut all) = (0.0, 0.0);
+    for p in pts {
+        all += p.area;
+        let [x, cy, cz] = p.centre;
+        let rho = cy.hypot(cz);
+        if rho <= y.abs() {
+            continue;
+        }
+        // turned so that the centre is `y` off, above the axis
+        let a = ((rho * rho - y * y).sqrt().datan2(y) - cz.datan2(cy)).to_degrees();
+        let z = (rho * rho - y * y).sqrt() - ball;
+        if dc.tip(x, a, y, floor) <= z + REACHED {
+            got += p.area;
+        }
+    }
+    if all > 0.0 {
+        got / all
+    } else {
+        0.0
+    }
+}
+
+/// The offset for one side: the least that reaches what can be, of those up to `most`; and the
+/// share it reaches.
+fn best_offset(
+    dc: &OffsetDrop,
+    pts: &[Wanted],
+    ball: f64,
+    sign: f64,
+    most: f64,
+    floor: f64,
+) -> (f64, f64) {
+    let n = (most / OFFSET_STEP).floor() as usize;
+    let mut best = 0.0f64;
+    let mut tries: Vec<(f64, f64)> = Vec::new();
+    for k in 0..=n {
+        let y = sign * k as f64 * OFFSET_STEP;
+        let got = reached(dc, pts, ball, y, floor);
+        tries.push((y, got));
+        best = best.max(got);
+        // (all of it; or past the best, the walls behind in the way)
+        if best > 0.995 || got < best - 0.1 {
+            break;
+        }
+    }
+    // (the least that reaches nearly as much as the best)
+    *tries
+        .iter()
+        .find(|t| t.1 >= best - 0.02)
+        .expect("one tried at least")
+}
+
+/// The search's drops this many apart where the part is level between them (mm).
+const COARSE: usize = 4;
+const LEVEL: f64 = 0.05;
+
+/// The nearest together a wall's points are looked for (degrees).
+const STEEP_DEG: f64 = 0.05;
+
+/// How far a point of a pass moves back from a wall before it climbs instead (mm).
+const BACK_OFF: f64 = 0.3;
+
+/// One side's passes: the tool `y` off the axis, `inward` the way round (A) from its wall.
+struct Side<'a> {
+    dc: &'a OffsetDrop,
+    op: &'a RotaryFlowline,
+    floor: f64,
+    y: f64,
+    inward: f64,
+    tol: f64,
+    feeds: (f64, f64, f64),
+}
+
+impl Side<'_> {
+    fn cl(&self, x: f64, a: f64) -> f64 {
+        self.dc.tip(x, a, self.y, self.floor) + self.op.leave_radial
+    }
+
+    /// Whether the part is above a tip at `z` (quicker than how high it is).
+    fn above(&self, x: f64, a: f64, z: f64) -> bool {
+        let z = (z - self.op.leave_radial).max(self.floor);
+        self.dc.tip(x, a, self.y, z) > z
+    }
+
+    /// The nearest to `a`, back from the wall, where the tip at `z` is clear of the part (up to
+    /// `most` degrees).
+    fn clear(&self, x: f64, a: f64, z: f64, most: f64) -> Option<f64> {
+        let (mut bad, mut good) = (0.0, most);
+        if self.above(x, a + self.inward * most, z) {
+            return None;
+        }
+        for _ in 0..6 {
+            let m = 0.5 * (bad + good);
+            if self.above(x, a + self.inward * m, z) {
+                bad = m;
+            } else {
+                good = m;
+            }
+        }
+        Some(a + self.inward * good)
+    }
+
+    /// A feed move from `p0` to `p1` (X, tip Z, A), split where the part rises above it: there,
+    /// back from the wall at the same height, else up.
+    fn feed(&self, out: &mut Vec<Move>, p0: [f64; 3], p1: [f64; 3], depth: u32) {
+        let at = |t: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * t);
+        // (a short move is furthest off the part in its middle)
+        let long = (p1[0] - p0[0]).hypot(p1[1] - p0[1]) > 2.0 * self.op.sample_mm;
+        let checks: &[f64] = if long { &[0.25, 0.5, 0.75] } else { &[0.5] };
+        let rises = checks.iter().any(|&t| {
+            let p = at(t);
+            self.above(p[0], p[2], p[1] + self.tol)
+        });
+        if (rises && depth < 12) || (p1[2] - p0[2]).abs() > MAX_DA {
+            let mut m = at(0.5);
+            let z = self.cl(m[0], m[2]);
+            if z > m[1] {
+                let most = (BACK_OFF / self.y.hypot(m[1]).max(0.5)).to_degrees();
+                match self.clear(m[0], m[2], m[1], most) {
+                    Some(a) if z - m[1] > 2.0 * self.tol => m[2] = a,
+                    _ => m[1] = z,
+                }
+            }
+            self.feed(out, p0, m, depth + 1);
+            self.feed(out, m, p1, depth + 1);
+            return;
+        }
+        let f = descent_feed(p0, p1, self.y, self.feeds);
+        out.push(upright(p1[0], self.y, p1[1], p1[2], Some(f)));
+    }
+
+    /// At `x`, from the wall's top at `top` to the middle `mid` (degrees): the tip's points a
+    /// small turn apart, each with the length of the line to it.
+    fn profile(&self, x: f64, top: f64, mid: f64) -> Vec<(f64, f64, f64)> {
+        let n = (((mid - top).abs() / SEARCH_DEG).ceil() as usize).max(1);
+        // (nearer together down the wall, so that the passes are a stepover apart there)
+        fn between(s: &Side, x: f64, p: (f64, f64), q: (f64, f64), out: &mut Vec<(f64, f64)>) {
+            if (p.1 - q.1).abs() > 0.5 * s.op.stepover_mm && (q.0 - p.0).abs() > STEEP_DEG {
+                let a = 0.5 * (p.0 + q.0);
+                let m = (a, s.cl(x, a));
+                between(s, x, p, m, out);
+                between(s, x, m, q, out);
+            } else {
+                out.push(q);
+            }
+        }
+        let mut pts = vec![(top, self.cl(x, top))];
+        for k in 1..=n {
+            let a = top + (mid - top) * k as f64 / n as f64;
+            let p = pts[pts.len() - 1];
+            between(self, x, p, (a, self.cl(x, a)), &mut pts);
+        }
+        let mut out: Vec<(f64, f64, f64)> = Vec::with_capacity(pts.len());
+        let mut len = 0.0;
+        for (a, z) in pts {
+            if let Some(&(pa, pz, _)) = out.last() {
+                let r = self.y.hypot(0.5 * (z + pz) + self.dc.cutter().radius());
+                len += (z - pz).hypot(r * (a - pa).to_radians());
+            }
+            out.push((a, z, len));
+        }
+        out
+    }
+
+    /// The point `v` (0 to 1) of the way along a profile, the tip on the part (down a wall it
+    /// cannot get under: at its height, as near the wall as the part lets it).
+    fn on(&self, x: f64, prof: &[(f64, f64, f64)], v: f64) -> [f64; 3] {
+        let want = v * prof[prof.len() - 1].2;
+        let k = prof
+            .iter()
+            .position(|p| p.2 >= want)
+            .unwrap_or(prof.len() - 1)
+            .max(1);
+        let (p, q) = (prof[k - 1], prof[k]);
+        let t = if q.2 - p.2 > 1e-12 {
+            ((want - p.2) / (q.2 - p.2)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (a, z) = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
+        if p.1 - q.1 > self.op.stepover_mm {
+            if let Some(a) = self.clear(x, p.0, z, (q.0 - p.0).abs()) {
+                return [x, z, a];
+            }
+        }
+        [x, self.cl(x, a), a]
+    }
+}
+
+/// The flowline passes on the channels' walls, one side or both, the tool upright off the axis
+/// in Y: a wall leaning over its channel (Mar's impeller: one side of each blade) is hidden from
+/// a tool over the axis. Each pass keeps its share of the way along the wall and the floor's
+/// half below it, at every X: the passes a stepover apart along the surface, not round the axis
+/// (which leaves terraces on a steep wall). Returns the lowest tip radius used.
+pub fn rotary_flowline_sides(
+    b: &mut Builder,
+    mesh: &crate::mesh::Mesh,
+    cutter: crate::dropcutter::Cutter,
+    safe_r: f64,
+    op: &RotaryFlowline,
+) -> Result<f64, String> {
+    use crate::dropcutter::Cutter;
+    if op.stepover_mm <= 0.0 || op.sample_mm <= 0.0 {
+        return Err("stepover_mm and sample_mm must be > 0".into());
+    }
+    let ball = match cutter {
+        Cutter::Ball { radius } => radius,
+        Cutter::TaperedBall { tip_radius, .. } => tip_radius,
+        _ => return Err("a rotary flowline on blade sides needs a ball tool".into()),
+    };
+    let floor = op.min_radius.max(0.0);
+    let [x0, x1] = [
+        op.x_range[0].min(op.x_range[1]),
+        op.x_range[0].max(op.x_range[1]),
+    ];
+    let m = ((x1 - x0) / op.sample_mm).ceil().max(1.0) as usize;
+    let xs: Vec<f64> = (0..=m)
+        .map(|i| x0 + (x1 - x0) * i as f64 / m as f64)
+        .collect();
+    let most = OFFSET_SHARE * mesh.max_radius();
+    let signs: &[f64] = match op.sides {
+        FlowSides::OverAxis => return Err("no blade side to finish".into()),
+        FlowSides::Plus => &[1.0],
+        FlowSides::Minus => &[-1.0],
+        FlowSides::Both => &[1.0, -1.0],
+    };
+    if op.y_offset < 0.0 || op.y_offset > mesh.max_radius() {
+        return Err(format!(
+            "a Y offset of {} mm: from 0 to the part's radius, {:.2} mm",
+            op.y_offset,
+            mesh.max_radius()
+        ));
+    }
+    let dc = OffsetDrop::new(mesh, cutter);
+    let ys: Vec<f64> = if op.y_offset > 0.0 {
+        signs.iter().map(|s| s * op.y_offset).collect()
+    } else {
+        signs
+            .iter()
+            .map(|&s| {
+                let pts = wanted(mesh, [x0, x1], ball, s > 0.0);
+                best_offset(&dc, &pts, ball, s, most, floor).0
+            })
+            .collect()
+    };
+    let mut out: Vec<Move> = Vec::new();
+    let mut lowest = f64::INFINITY;
+    let mut at: Option<([f64; 3], f64)> = None;
+    for (&y, &sign) in ys.iter().zip(signs) {
+        let side = Side {
+            dc: &dc,
+            op,
+            floor,
+            y,
+            inward: -sign,
+            tol: op.tolerance.max(1e-4),
+            feeds: (
+                op.feed,
+                op.plunge_feed,
+                op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+            ),
+        };
+        // (the search's drops, once; between two about as high, between them)
+        let na = (360.0 / SEARCH_DEG).round() as usize;
+        let rows: Vec<Vec<f64>> = xs
+            .iter()
+            .map(|&x| {
+                let mut row = vec![0.0; na];
+                for k in (0..na).step_by(COARSE) {
+                    row[k] = side.cl(x, k as f64 * SEARCH_DEG);
+                }
+                for k in (0..na).step_by(COARSE) {
+                    let (p, q) = (row[k], row[(k + COARSE) % na]);
+                    for j in 1..COARSE {
+                        row[k + j] = if (p - q).abs() < LEVEL {
+                            p + (q - p) * j as f64 / COARSE as f64
+                        } else {
+                            side.cl(x, (k + j) as f64 * SEARCH_DEG)
+                        };
+                    }
+                }
+                row
+            })
+            .collect();
+        let dxs = (x1 - x0) / m as f64;
+        let cached = |x: f64, a: f64| {
+            let i = (((x - x0) / dxs.max(1e-12)).round().max(0.0) as usize).min(rows.len() - 1);
+            rows[i][((a.rem_euclid(360.0) / SEARCH_DEG).round() as usize) % na]
+        };
+        let chans = channels(&cached, &xs, op.wall_height.max(0.0), true);
+        for c in &chans {
+            if crate::budget::over() {
+                break;
+            }
+            let profs: Vec<Vec<(f64, f64, f64)>> = (0..c.xs.len())
+                .map(|i| {
+                    let (top, mid) = (
+                        if sign > 0.0 { c.hi[i] } else { c.lo[i] },
+                        0.5 * (c.lo[i] + c.hi[i]),
+                    );
+                    side.profile(c.xs[i], top, mid)
+                })
+                .collect();
+            let longest = profs.iter().fold(0.0f64, |m, p| m.max(p[p.len() - 1].2));
+            let n = ((longest / op.stepover_mm).ceil() as usize).max(1);
+            let start = side.on(c.xs[0], &profs[0], 0.0);
+            let a0 = match at {
+                Some((p, py)) => {
+                    out.push(upright(p[0], py, safe_r, p[2], None));
+                    start[2] + ((p[2] - start[2]) / 360.0).round() * 360.0
+                }
+                None => start[2] + ((b.a - start[2]) / 360.0).round() * 360.0,
+            };
+            let turn = a0 - start[2];
+            out.push(upright(start[0], y, safe_r, a0, None));
+            out.push(upright(start[0], y, start[1] + 0.5, a0, None));
+            out.push(upright(start[0], y, start[1], a0, Some(op.plunge_feed)));
+            let mut p = [start[0], start[1], a0];
+            for k in 0..=n {
+                if crate::budget::over() {
+                    break;
+                }
+                let idx: Vec<usize> = if k % 2 == 0 {
+                    (0..c.xs.len()).collect()
+                } else {
+                    (0..c.xs.len()).rev().collect()
+                };
+                for &i in &idx {
+                    let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
+                    q[2] += turn;
+                    side.feed(&mut out, p, q, 0);
+                    lowest = lowest.min(y.hypot(q[1]));
+                    p = q;
+                }
+            }
+            out.push(upright(p[0], y, safe_r, p[2], None));
+            at = Some((p, y));
+        }
+    }
+    let Some((p, _)) = at else {
+        b.warnings.push(
+            "rotary flowline: no channel between walls in its X range, nothing to follow".into(),
+        );
+        return Ok(f64::INFINITY);
+    };
+    // back over the axis at the safe height
+    out.push(upright(p[0], 0.0, safe_r, p[2], None));
+    b.moves.extend(out);
+    b.rapid(Some(p[0]), Some(safe_r), Some(p[2]));
+    Ok(lowest)
 }

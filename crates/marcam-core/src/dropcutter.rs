@@ -327,30 +327,185 @@ impl DropCutter {
             if tri.x_max < x - r || tri.x_min > x + r {
                 continue;
             }
-            // rotate into the tool frame: local (u, v, w) = (x - x_tool, y', z')
-            let mut lt = [[0.0; 3]; 3];
-            for (q, p) in lt.iter_mut().zip(&tri.t) {
-                *q = [p[0] - x, p[1] * c - p[2] * s - y, p[1] * s + p[2] * c];
+            best = drop_turned(&self.cutter, &tri.t, [x, y], [s, c], best);
+        }
+        crate::budget::spend(looked);
+        best
+    }
+}
+
+/// The higher of `best` and the tip's height over the part's triangle `t` with the part turned
+/// (sine and cosine `turn`), the tool's axis at `at` (X, Y).
+fn drop_turned(cutter: &Cutter, t: &Triangle, at: [f64; 2], turn: [f64; 2], best: f64) -> f64 {
+    let ([x, y], [s, c]) = (at, turn);
+    let r = cutter.radius();
+    // rotate into the tool frame: local (u, v, w) = (x - x_tool, y', z')
+    let mut lt = [[0.0; 3]; 3];
+    for (q, p) in lt.iter_mut().zip(t) {
+        *q = [p[0] - x, p[1] * c - p[2] * s - y, p[1] * s + p[2] * c];
+    }
+    let zmax = lt[0][2].max(lt[1][2]).max(lt[2][2]);
+    if zmax <= best {
+        return best;
+    }
+    let ymin = lt[0][1].min(lt[1][1]).min(lt[2][1]);
+    let ymax = lt[0][1].max(lt[1][1]).max(lt[2][1]);
+    if ymin > r || ymax < -r {
+        return best;
+    }
+    // bound: no contact can be higher than zmax - h(closest approach)
+    let dmin = origin_distance_2d([
+        [lt[0][0], lt[0][1]],
+        [lt[1][0], lt[1][1]],
+        [lt[2][0], lt[2][1]],
+    ]);
+    if dmin > r || zmax - cutter.height(dmin) <= best {
+        return best;
+    }
+    best.max(drop_triangle_above(cutter, &lt, best))
+}
+
+/// A drop-cutter for one tool upright off the axis at any Y, over a fine mesh: the part's
+/// triangles in a tree of boxes, those passed over whole where nothing in them can be as high as
+/// what is already found. Answers as [`DropCutter::radius_at_offset`].
+pub struct OffsetDrop {
+    cutter: Cutter,
+    tris: Vec<Triangle>,
+    nodes: Vec<Node>,
+}
+
+/// A box (its middle, its half sizes) of the triangles [start, end); its halves the two nodes
+/// from `kids` (0: a leaf).
+struct Node {
+    mid: [f64; 3],
+    half: [f64; 3],
+    tris: [u32; 2],
+    kids: u32,
+}
+
+/// The triangles a leaf may have.
+const LEAF: usize = 6;
+
+impl OffsetDrop {
+    pub fn new(mesh: &Mesh, cutter: Cutter) -> OffsetDrop {
+        let mut of: Vec<([f64; 3], u32)> = mesh
+            .triangles
+            .iter()
+            .enumerate()
+            .map(|(k, t)| ([0, 1, 2].map(|i| t[0][i] + t[1][i] + t[2][i]), k as u32))
+            .collect();
+        let mut nodes = Vec::new();
+        if !of.is_empty() {
+            nodes.push(OffsetDrop::node(mesh, &of, 0));
+            let mut k = 0;
+            while k < nodes.len() {
+                let [a, b] = nodes[k].tris.map(|q| q as usize);
+                if b - a > LEAF {
+                    // halved along the longest side, by the triangles' middles
+                    let h: [f64; 3] = nodes[k].half;
+                    let ax = (0..3).fold(0, |m, i| if h[i] > h[m] { i } else { m });
+                    let m = (b - a) / 2;
+                    of[a..b].select_nth_unstable_by(m, |p, q| {
+                        p.0[ax].total_cmp(&q.0[ax]).then(p.1.cmp(&q.1))
+                    });
+                    nodes[k].kids = nodes.len() as u32;
+                    let kids = [(a, a + m), (a + m, b)];
+                    for (p, q) in kids {
+                        let n = OffsetDrop::node(mesh, &of[p..q], p);
+                        nodes.push(n);
+                    }
+                }
+                k += 1;
             }
-            let zmax = lt[0][2].max(lt[1][2]).max(lt[2][2]);
-            if zmax <= best {
+        }
+        OffsetDrop {
+            cutter,
+            tris: of
+                .iter()
+                .map(|&(_, k)| mesh.triangles[k as usize])
+                .collect(),
+            nodes,
+        }
+    }
+
+    fn node(mesh: &Mesh, of: &[([f64; 3], u32)], at: usize) -> Node {
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for &(_, k) in of {
+            for p in &mesh.triangles[k as usize] {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(p[i]);
+                    hi[i] = hi[i].max(p[i]);
+                }
+            }
+        }
+        Node {
+            mid: [0, 1, 2].map(|i| 0.5 * (lo[i] + hi[i])),
+            half: [0, 1, 2].map(|i| 0.5 * (hi[i] - lo[i]) + 1e-9),
+            tris: [at as u32, (at + of.len()) as u32],
+            kids: 0,
+        }
+    }
+
+    pub fn cutter(&self) -> Cutter {
+        self.cutter
+    }
+
+    /// The tip's height (machine Z) of the tool upright `y` mm off the axis in Y, at X `x` with
+    /// the part at A `a_deg`, dropped onto it from above; never below `floor` (which must be
+    /// >= 0: the far side of the part is ignored).
+    pub fn tip(&self, x: f64, a_deg: f64, y: f64, floor: f64) -> f64 {
+        if crate::budget::over() || self.nodes.is_empty() {
+            return floor;
+        }
+        let (s, c) = a_deg.to_radians().dsin_cos();
+        let (sa, ca) = (s.abs(), c.abs());
+        let r = self.cutter.radius();
+        // the highest the tip can stand on a box
+        let bound = |n: &Node| {
+            let dx = ((n.mid[0] - x).abs() - n.half[0]).max(0.0);
+            let dy = ((n.mid[1] * c - n.mid[2] * s - y).abs() - (n.half[1] * ca + n.half[2] * sa))
+                .max(0.0);
+            let d2 = dx * dx + dy * dy;
+            if d2 > r * r {
+                return f64::NEG_INFINITY;
+            }
+            let top = n.mid[1] * s + n.mid[2] * c + n.half[1] * sa + n.half[2] * ca;
+            top - self.cutter.height(d2.sqrt()) + 1e-9
+        };
+        let mut looked = crate::budget::PER_QUERY;
+        let mut best = floor;
+        let mut todo: Vec<(f64, u32)> = Vec::with_capacity(48);
+        todo.push((bound(&self.nodes[0]), 0));
+        while let Some((top, k)) = todo.pop() {
+            if top <= best {
                 continue;
             }
-            let ymin = lt[0][1].min(lt[1][1]).min(lt[2][1]);
-            let ymax = lt[0][1].max(lt[1][1]).max(lt[2][1]);
-            if ymin > r || ymax < -r {
+            let n = &self.nodes[k as usize];
+            looked += 1;
+            if n.kids == 0 {
+                looked += (n.tris[1] - n.tris[0]) as u64;
+                for t in &self.tris[n.tris[0] as usize..n.tris[1] as usize] {
+                    best = drop_turned(&self.cutter, t, [x, y], [s, c], best);
+                }
                 continue;
             }
-            // bound: no contact can be higher than zmax - h(closest approach)
-            let dmin = origin_distance_2d([
-                [lt[0][0], lt[0][1]],
-                [lt[1][0], lt[1][1]],
-                [lt[2][0], lt[2][1]],
-            ]);
-            if dmin > r || zmax - self.cutter.height(dmin) <= best {
-                continue;
+            // (the one that may be higher first)
+            let (p, q) = (n.kids, n.kids + 1);
+            let (bp, bq) = (
+                bound(&self.nodes[p as usize]),
+                bound(&self.nodes[q as usize]),
+            );
+            let [first, last] = if bp >= bq {
+                [(bp, p), (bq, q)]
+            } else {
+                [(bq, q), (bp, p)]
+            };
+            if last.0 > best {
+                todo.push(last);
             }
-            best = best.max(drop_triangle_above(&self.cutter, &lt, best));
+            if first.0 > best {
+                todo.push(first);
+            }
         }
         crate::budget::spend(looked);
         best
@@ -587,6 +742,36 @@ mod tests {
                         "{cutter:?} x={x} a={a}: {got} vs {brute}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_offset_drop_answers_as_the_binned_one() {
+        let m = Mesh::load(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/finned_hub.stl"
+        )))
+        .unwrap();
+        let (lo, hi) = m.bounds().unwrap();
+        for cutter in [
+            Cutter::Flat { radius: 1.2 },
+            Cutter::Ball { radius: 1.0 },
+            Cutter::Cone {
+                radius: 2.0,
+                half_angle: PI / 4.0,
+            },
+        ] {
+            let (dc, od) = (
+                DropCutter::reaching(&m, cutter, 5.0),
+                OffsetDrop::new(&m, cutter),
+            );
+            for i in 0..1500 {
+                let f = |k: f64| (i as f64 * k).rem_euclid(1.0);
+                let x = lo[0] - 3.0 + f(0.618_034) * (hi[0] - lo[0] + 6.0);
+                let (a, y) = (f(0.414_214) * 720.0 - 360.0, f(0.732_051) * 10.0 - 5.0);
+                let (p, q) = (dc.radius_at_offset(x, a, y, 0.0), od.tip(x, a, y, 0.0));
+                assert!((p - q).abs() < 1e-12, "{cutter:?} {x} {a} {y}: {p} {q}");
             }
         }
     }

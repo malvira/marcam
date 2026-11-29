@@ -185,6 +185,13 @@ pub fn short_turns(moves: &mut [Move]) {
                 at = *a;
                 begun = true;
             }
+            // (a pose: the turn nearest where A is, as it is posted)
+            Move::Pose { axis, .. } => {
+                if let Ok(a) = crate::kinematics::solve_a(*axis, at) {
+                    at = a;
+                    begun = true;
+                }
+            }
             _ => {}
         }
     }
