@@ -8,6 +8,10 @@ A parting selected has handles in the 3D view: a red one slides its line along t
 part's ends, marked green), a blue one sets how deep it goes (never right through); the
 groove is drawn at its width, on the side it goes. New **Tool's side**: left of the line (as
 before), right, or centered. Its X, side and depth are in its form, not under Advanced.
+A parting starts from what the operations before left over its groove (in 3D), not from the bar, and
+never rapids below it, whatever `top` is typed. A rotary pocket's cuts are kept out of the part (at one
+point of 75,000 it was 0.5 mm into a fin).
+
 A parting never goes right through: a new one stops at a neck of 0.5 mm radius (or as deep as the
 flutes reach), to saw by hand; a depth under 0.2 mm typed is kept at 0.2, with a note, and one in
 a project is planned at 0.2, with a warning. Other necks are as they were.

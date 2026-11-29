@@ -188,3 +188,25 @@ rest = {rest}"
         st.rapid_hits
     );
 }
+
+/// At one point of 75,000 a pass was 0.5 mm into a fin (a cell of its grid): the gouge check by
+/// operation found it.
+#[test]
+fn no_point_of_it_is_in_a_fin() {
+    let (job, mesh) = job("x_range = [-30.0, 0.0]\na_range = [0.0, 360.0]\nstep_down = 0.4\nstepover = 0.15\nleave_radial = 0.15");
+    let mut v = serde_json::to_value(&job).unwrap();
+    v["stock"]["radius"] = serde_json::json!(13.0);
+    let job: marcam::Job = serde_json::from_value(v).unwrap();
+    let tps = marcam::plan_with_mesh(&job, mesh.as_ref()).unwrap();
+    let g = marcam::gouge_check(&job, &tps, mesh.as_ref()).unwrap();
+    eprintln!("{:?}", g[0]);
+    assert!(g[0].ops.is_empty() && g[0].max_depth < 0.02, "{:?}", g[0]);
+    let sim = marcam::simulate_job(&job, &tps, mesh.as_ref(), 0.1, 720, 0.05).unwrap();
+    let (st, dev) = (&sim.programs[0].1, &sim.programs[0].2);
+    eprintln!("sim {} {}", dev.max_gouge, dev.gouge_cells);
+    assert!(
+        dev.max_gouge < 0.1 && st.rapid_hits.is_empty(),
+        "{}",
+        dev.max_gouge
+    );
+}
