@@ -687,7 +687,7 @@ impl Project {
         } else {
             Some(crate::geometry::boundary(
                 geometry,
-                &|m| self.model_regions(m, meshes),
+                &|m, ids| self.model_regions_with(m, ids, meshes),
                 radius,
             )?)
         };
@@ -889,6 +889,37 @@ impl Project {
         Some(crate::geometry::face_regions(&mesh, 30.0).0)
     }
 
+    /// [`Project::model_regions`], with the painted ones of `ids` (as `tri:` ids) as well.
+    fn model_regions_with(
+        &self,
+        model: &str,
+        ids: &[String],
+        meshes: &dyn Fn(&str) -> Option<crate::Mesh>,
+    ) -> Result<Option<Vec<crate::geometry::FaceRegion>>, String> {
+        let Some(m) = self.models.iter().find(|m| m.id == model) else {
+            return Ok(None);
+        };
+        let mesh = match &m.kind {
+            ModelKind::Profile(p) => crate::Mesh::revolve(p, 360),
+            ModelKind::Mesh(_) => match meshes(model) {
+                Some(m) => m,
+                None => return Ok(None),
+            },
+        };
+        // (painted ones only: the faces not looked for)
+        let mut out = if ids.iter().all(|i| i.starts_with(crate::surface::PAINTED)) {
+            Vec::new()
+        } else {
+            crate::geometry::face_regions(&mesh, 30.0).0
+        };
+        for id in ids {
+            if let Some(tris) = crate::surface::painted(id, mesh.triangles.len()) {
+                out.push(crate::geometry::painted_region(&mesh, id, &tris?));
+            }
+        }
+        Ok(Some(out))
+    }
+
     /// Like [`Project::setup_job`], with mesh models available for face selections.
     pub fn setup_job_with(
         &self,
@@ -914,7 +945,7 @@ impl Project {
                 })
                 .unwrap_or(0.0);
             let b =
-                crate::geometry::boundary(&o.geometry, &|m| self.model_regions(m, meshes), radius)
+                crate::geometry::boundary(&o.geometry, &|m, ids| self.model_regions_with(m, ids, meshes), radius)
                     .map_err(|e| format!("operation {:?}: {e}", o.id))?;
             // faces of the part's mesh model become a contact mask (profiles' faces are axial
             // bands, which the X range bounds exactly)

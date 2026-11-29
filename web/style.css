@@ -216,6 +216,9 @@ body.stale #gcode, body.stale #view3d, body.stale #side { opacity: 0.45; }
 
 /* picking: chips for what is picked, notes from the engine, detected features */
 .pick-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.surf-tools button.on { background: var(--accent); color: #fff; }
+.surf-slider { display: flex; align-items: center; gap: 6px; }
+.surf-slider input { flex: 1; }
 .pick-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 4px 1px 9px; font-size: 12px; }
 .pick-chip button { background: transparent; border: none; color: #fff; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 4px; }
 .pick-notes { color: #b45309; margin: 2px 0 4px; }

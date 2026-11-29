@@ -1749,6 +1749,10 @@ pub mod api {
         b64(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
     }
 
+    fn u32s(v: &[u32]) -> String {
+        b64(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
+    }
+
     fn u16s(v: &[u16]) -> String {
         b64(&v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
     }
@@ -2334,6 +2338,47 @@ pub mod api {
         json!({"regions": regions, "triangles": f32s(&tri), "region_of": u16s(&idx)})
     }
 
+    /// For picking finer than faces: each triangle's neighbours (`next`, i32 base64) and how much
+    /// the part turns over each of its edges (`turn`, f32 base64, degrees), and, with
+    /// `{"edge", "spread"}` in `opts`, its patches (`patch_of`, u32 base64; `patches`, how many).
+    /// The triangles are those of [`face_regions`], in its order.
+    pub fn surface_patches(doc: &str, opts: &str, mesh: &[u8]) -> Value {
+        let opts: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
+        let (p, _) = match marcam::project::Project::from_json_any(doc) {
+            Ok(x) => x,
+            Err(e) => return err(e),
+        };
+        let model = opts.get("model").and_then(Value::as_str).unwrap_or("");
+        let setup = opts.get("setup").and_then(Value::as_str);
+        let Some(m) = p.models.iter().find(|m| m.id == model) else {
+            return err(format!("no model {model:?}"));
+        };
+        let held = setup
+            .and_then(|id| p.setups.iter().find(|x| x.id == id))
+            .and_then(|x| p.model_source_in(x, model));
+        let mesh = match &m.kind {
+            marcam::project::ModelKind::Profile(prof) => Mesh::revolve(prof, 360),
+            marcam::project::ModelKind::Mesh(src) => {
+                match held.as_ref().unwrap_or(src).mesh(mesh) {
+                    Ok(x) => x,
+                    Err(e) => return err(e),
+                }
+            }
+        };
+        let s = marcam::surface::Surface::of(&mesh);
+        let mut out = json!({
+            "next": u32s(&s.next.iter().map(|&k| k as u32).collect::<Vec<u32>>()),
+            "turn": f32s(&s.turn),
+        });
+        let num = |k: &str| opts.get(k).and_then(Value::as_f64);
+        if let (Some(edge), Some(spread)) = (num("edge"), num("spread")) {
+            let (of, n) = s.patches(&mesh, edge, spread);
+            out["patch_of"] = json!(u32s(&of));
+            out["patches"] = json!(n);
+        }
+        out
+    }
+
     /// (a setup that takes what a setup before left, with no model of its own) the cut piece
     /// it takes, as a mesh in its frame: what is picked on there.
     fn carried_piece(doc: &str, setup: &str, mesh: &[u8]) -> Result<Mesh, String> {
@@ -2819,6 +2864,7 @@ pub mod api {
             "sim_heavy" => sim_heavy(&d(a), &s(b), c),
             "profile_list" => profile_list(),
             "face_regions" => face_regions(&d(a), &s(b), c),
+            "surface_patches" => surface_patches(&d(a), &s(b), c),
             "wizard_knurl" => wizard_knurl(&d(a), &s(b), c),
             "body_project" => body_project(&s(a), b),
             "op_defaults" => op_defaults(&d(a), &s(b), c),

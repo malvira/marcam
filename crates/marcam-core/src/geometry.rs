@@ -220,13 +220,23 @@ fn describe(tris: &[Triangle], normals: &[Option<[f64; 3]>], members: &[usize]) 
     }
 }
 
+/// A painted set of triangles (by index) as a face region, under its `id`.
+pub fn painted_region(mesh: &Mesh, id: &str, members: &[usize]) -> FaceRegion {
+    let normals: Vec<Option<[f64; 3]>> = mesh.triangles.iter().map(unit_normal).collect();
+    FaceRegion {
+        id: id.to_string(),
+        ..describe(&mesh.triangles, &normals, members)
+    }
+}
+
 /// What an operation is limited to.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Selection {
     /// Everything (the default).
     WholeModel,
-    /// Face regions of a model, by id (see [`face_regions`]).
+    /// Face regions of a model, by id (see [`face_regions`]); or triangles of it painted, as one
+    /// id ([`crate::surface::painted_id`]).
     Faces { model: String, ids: Vec<String> },
     /// Only where the tool tip is between these X positions.
     AxialRange { x: [f64; 2] },
@@ -253,7 +263,7 @@ fn intersect(a: Option<[f64; 2]>, b: [f64; 2]) -> Option<[f64; 2]> {
 /// angular extents, grown by `tool_radius` in X so the tool can reach their edges.
 pub fn boundary(
     sel: &[Selection],
-    regions_of: &dyn Fn(&str) -> Option<Vec<FaceRegion>>,
+    regions_of: &dyn Fn(&str, &[String]) -> Result<Option<Vec<FaceRegion>>, String>,
     tool_radius: f64,
 ) -> Result<Boundary, String> {
     let mut b = Boundary::default();
@@ -264,7 +274,7 @@ pub fn boundary(
             Selection::AngularRange { a } => b.a = intersect(b.a, *a),
             Selection::Faces { model, ids } => {
                 let regions =
-                    regions_of(model).ok_or(format!("model {model:?} has no faces to select"))?;
+                    regions_of(model, ids)?.ok_or(format!("model {model:?} has no faces to select"))?;
                 let mut xr: Option<[f64; 2]> = None;
                 let mut ar: Option<[f64; 2]> = None;
                 let mut full_turn = false;

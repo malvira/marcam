@@ -6,6 +6,7 @@
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+import { isPainted, setupSurfacePick } from "./surfacepick.js";
 import { describeStock, stockRadius } from "./project.js";
 import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, stockPane } from "./stockpane.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
@@ -271,7 +272,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         if (!op) return;
         const i = s.operations.indexOf(op);
         const ot = opTime(id);
-        const geo = op.geometry?.length ? ` · ${op.geometry.map((g) => (g.kind === "faces" ? `${g.ids.length} face${g.ids.length > 1 ? "s" : ""}` : g.kind.replace("_", " "))).join(", ")}` : "";
+        const geo = op.geometry?.length ? ` · ${op.geometry.map((g) => (g.kind === "faces" ? facesLabel(g.ids) : g.kind.replace("_", " "))).join(", ")}` : "";
         html += `<div class="tree-op ${t.selected === id || t.multi?.has(id) ? "sel" : ""} ${op.enabled === false ? "off" : ""}" data-op="${esc(id)}" draggable="true" title="Drag to reorder (or Alt+Up / Alt+Down; Ctrl-click to pick several, for an NC export)">
           <input type="checkbox" data-act="enable" ${op.enabled === false ? "" : "checked"} aria-label="Enable ${esc(id)}">
           <input type="color" data-act="color" value="${colorOf(op, i)}" aria-label="Colour of ${esc(id)}">
@@ -1004,7 +1005,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     } else if (mode?.faces) {
       // faces: the ones the rest cover
       const { result: found } = await engine("resolvePicks", t.doc, { setup: s.id, model, index_a: op.index_a ?? 0, signatures: keep }, state.mesh);
-      const ids = [...new Set(found.picks.flatMap((p) => p.faces || []))];
+      const ids = [...new Set(found.picks.flatMap((p) => p.faces || [])), ...(op.geometry || []).flatMap((g) => (g.kind === "faces" ? g.ids.filter(isPainted) : []))];
       op.geometry = (op.geometry || []).filter((g) => g.kind !== "faces");
       if (ids.length) op.geometry.push({ kind: "faces", model, ids });
       if (!op.geometry.length) delete op.geometry;
@@ -1176,6 +1177,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         ${pk && pk.sel.size && !mode.single ? '<button type="button" id="pickSimilar" title="Add every feature like the ones picked">Select all similar</button>' : ""}
         <span id="pickInfo">${esc(pickInfoText(op, mode))}</span>
         ${mode.faces && faces ? '<button type="button" id="clearFaces">Clear</button>' : ""}</div>`;
+      html += surf.html(op);
       // nothing picked: said in one line (what to pick, or what it uses meanwhile)
       if (!op.picks?.length && !faces && !pk?.sel.size) html += `<div class="small muted" id="pickNone">${esc(nothingPicked(op, ty, mode))}</div>`;
       // what it uses (when not picking): a row per pick, × to remove it, hover to see it
@@ -1334,7 +1336,29 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return text;
   }
 
+  /** What a faces selection has, in words. */
+  function facesLabel(ids) {
+    const n = ids.filter((id) => !isPainted(id)).length;
+    return [n ? `${n} face${n > 1 ? "s" : ""}` : "", n < ids.length ? "a painted surface" : ""].filter(Boolean).join(", ");
+  }
+
   // ------------------------------------------------------------ picking
+  const surf = setupSurfacePick({
+    t, state, engine, $, setup, opById,
+    modelOf: () => t.doc?.models.find((m) => m.id === partModel(setup())),
+    get colors() {
+      return COLORS;
+    },
+    regionsDone: () => {
+      paintPicked();
+      renderEditor();
+    },
+    after: async (what) => {
+      if (!t.draft) await commit({ label: `Painted for ${t.selected} (${what}).` });
+      renderEditor();
+      if (t.draft) await applyForm({ quiet: true, keepPicking: true });
+    },
+  });
   // One picking mode for every operation: the features it takes light up, a click toggles one
   // (pocket, contour and face take one), "select all similar" adds the ones alike. Finishing
   // operations record the picked faces (a faces selection); the others take the fields the
@@ -1397,7 +1421,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (pk) return pk.sel.size ? `${pk.sel.size} picked` : `click ${mode.kinds.map((k) => k.replace(/_/g, " ")).join(" / ")}`;
     if (mode.faces) {
       const f = op.geometry?.find((g) => g.kind === "faces");
-      return f ? `${f.ids.length} face(s): ${f.ids.join(", ")}` : "whole model";
+      return f ? facesLabel(f.ids) : "whole model";
     }
     return "";
   }
@@ -1551,6 +1575,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       for (let v = 0; v < 3; v++) col.set(c, 9 * k + 3 * v);
     }
     t.pickMesh.geometry.attributes.color.needsUpdate = true;
+    if (surf.allowed(opById(t.selected))) surf.paint();
   }
 
   /** The face region under a canvas point (CSS pixels relative to the canvas), or null. */
@@ -1583,6 +1608,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     keepPicks(op, pk.list, [...pk.sel]);
     if (mode.faces) {
       const ids = [...new Set([...pk.sel].flatMap((id) => pk.list.find((x) => x.id === id)?.faces || []))];
+      ids.push(...((op.geometry || []).find((g) => g.kind === "faces" && g.model === t.regions.model)?.ids || []).filter(isPainted));
       op.geometry = (op.geometry || []).filter((g) => !(g.kind === "faces" && g.model === t.regions.model));
       if (ids.length) op.geometry.push({ kind: "faces", model: t.regions.model, ids });
       if (!op.geometry.length) delete op.geometry;
@@ -1779,6 +1805,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   // ------------------------------------------------------------ events
+  // (the surface tools' sliders are not the operation's fields)
+  for (const kind of ["input", "change"]) {
+    $("tree").addEventListener(kind, (ev) => {
+      if (!ev.target.dataset?.surfSet) return;
+      ev.stopImmediatePropagation();
+      if (kind === "input") surf.onInput(ev.target);
+    }, true);
+  }
   $("tree").addEventListener("click", async (ev) => {
     // empty space of the tree (no row, no form): the operation deselected, picking ended
     if (t.selected && ev.target.matches?.("#tree, .tree-list, .tree-setupbody, .tree-setup")) return deselect();
@@ -2050,6 +2084,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (op) delete op.tab_at;
       return commit();
     }
+    if (surf.onClick(el)) return;
     if (el.id === "pickSimilar") return pickSimilar();
     if (el.id === "boreInstead") return boreInstead();
     if (el.dataset?.unpick && t.pick) {
@@ -2745,12 +2780,29 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // clicks on the 3D view pick faces while picking; a drag (orbit, pan) is not a pick
   const host = $("view3d");
   let down = null;
+  // (the brush: a press on the part paints, before the view's own controls see it)
+  host.addEventListener("pointerdown", (ev) => {
+    if (!t.picking || ev.target !== state.three?.renderer?.domElement) return;
+    const r = ev.target.getBoundingClientRect();
+    if (surf.down(ev, ev.clientX - r.left, ev.clientY - r.top)) {
+      ev.target.setPointerCapture?.(ev.pointerId);
+      ev.stopPropagation();
+      down = [ev.clientX, ev.clientY];
+    }
+  }, true);
+  for (const kind of ["pointerup", "pointercancel", "lostpointercapture"]) host.addEventListener(kind, () => surf.up(), true);
   host.addEventListener("pointerdown", (ev) => {
     down = [ev.clientX, ev.clientY];
   });
   host.addEventListener("pointermove", (ev) => {
+    if (surf.stroke) {
+      const r = state.three.renderer.domElement.getBoundingClientRect();
+      surf.move(ev.clientX - r.left, ev.clientY - r.top);
+      return;
+    }
     if (!t.picking || ev.buttons) return;
     const r = state.three.renderer.domElement.getBoundingClientRect();
+    if (surf.hover(ev.clientX - r.left, ev.clientY - r.top)) return;
     hoverAt(ev.clientX - r.left, ev.clientY - r.top);
   });
   host.addEventListener("click", (ev) => {
@@ -2763,6 +2815,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (ev.target === state.three.renderer.domElement) deselect();
       return;
     }
+    if (surf.click(ev, ev.clientX - r.left, ev.clientY - r.top)) return;
     pickAt(ev.clientX - r.left, ev.clientY - r.top);
   });
 
