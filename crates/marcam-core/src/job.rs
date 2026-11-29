@@ -616,6 +616,10 @@ pub struct Tool {
     /// Holder length above the stickout (default 30 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder_length: Option<f64>,
+    /// Its finish in the setup's material, from a finish test (filled in from the tool
+    /// library: see [`crate::finish_profile`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<Box<crate::finish_profile::FinishProfile>>,
 }
 
 impl Tool {
@@ -631,6 +635,7 @@ impl Tool {
             stickout: None,
             holder_diameter: None,
             holder_length: None,
+            finish: None,
         }
     }
 }

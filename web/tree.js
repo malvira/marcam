@@ -1130,9 +1130,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // (its place set after it is drawn, see syncSliders: a drag is not cut short by the
         // form drawn anew under it)
         const at = (x) => `left:${((100 * (x - p.min)) / (p.max - p.min)).toFixed(2)}%`;
+        const info = finishInfoOf(op);
+        const ticks = info?.ticks ?? p.slider.ticks;
+        const estimate = info ? !info.calibrated : p.slider.estimate;
         html += `<div class="slider-field" title="${esc(p.help)}"><div class="muted">${label}</div>
           <input type="range" name="${p.name}" data-slider min="${p.min}" max="${p.max}" step="${(p.max - p.min) / 100}" aria-label="${esc(label)}">
-          <div class="slider-ticks ${p.slider.estimate ? "estimate" : ""}" aria-hidden="true">${p.slider.ticks.map((k) => `<span style="${at(k.at)}">${esc(k.label)}</span>`).join("")}</div>
+          <div class="slider-ticks ${estimate ? "estimate" : ""}" aria-hidden="true">${ticks.map((k) => `<span style="${at(k.at)}">${esc(k.label)}</span>`).join("")}</div>
           <div class="slider-ends small"><span>${esc(p.slider.ends[0])}</span><span>${esc(p.slider.ends[1])}</span></div>
           <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
@@ -1249,6 +1252,36 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     showUses(op);
   }
 
+  /** What an adaptive finish's slider gives in its setup's material (the tool's finish profile
+   *  there, or the defaults): asked of the engine, the form drawn again when it comes; null
+   *  until then. */
+  const finishInfos = new Map();
+  function finishInfoOf(op) {
+    if (op?.type !== "adaptive_finish") return null;
+    const s = setup();
+    const entry = t.doc?.tools?.find((x) => x.number === op.tool);
+    if (!s || !entry) return null;
+    const key = JSON.stringify([s.id, s.material, s.spindle_rpm, entry, op.feed, t.profileGen || 0]);
+    const got = finishInfos.get(key);
+    if (got) return got.info;
+    if (finishInfos.size > 40) finishInfos.clear();
+    const was = { info: null };
+    finishInfos.set(key, was);
+    engine("finishInfo", t.doc, { setup: s.id, tool: op.tool, feed: op.feed })
+      .then(({ result }) => {
+        was.info = result;
+        if (t.selected === op.id && !t.sliding) renderEditor();
+      })
+      // (asked again when next drawn)
+      .catch(() => finishInfos.delete(key));
+    return null;
+  }
+  /** A finish profile saved or removed. */
+  state.tree.profilesChanged = () => {
+    t.profileGen = (t.profileGen || 0) + 1;
+    if (t.selected) renderEditor();
+  };
+
   /** The sliders of the form at the operation's values (not one being moved), and what each
    *  gives: the finish grade, and the time planned. */
   function syncSliders(op) {
@@ -1265,10 +1298,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   function sliderInfo(op, p, el) {
     const info = $("opForm")?.querySelector(`[data-slider-info="${p.name}"]`);
     if (!info) return;
+    const fi = finishInfoOf(op);
+    const cal = fi?.calibrated ? fi.points[Math.round((100 * (el.value - p.min)) / (p.max - p.min))] : null;
     const grade = p.slider.ticks.filter((k) => k.at <= Number(el.value) + 1e-9).pop();
+    // (with a finish profile: what it gives there)
+    const said = cal
+      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"} · scallop ${+cal.scallop.toPrecision(2)} mm · stepover ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
+      : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : "";
     const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
     const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;
-    const text = `${grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : ""}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
+    const text = `${said}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
     if (info.textContent !== text) info.textContent = text;
   }
 

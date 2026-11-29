@@ -559,6 +559,9 @@ pub struct LibTool {
     pub flutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<Preset>,
+    /// Its finish profiles, one a material (see [`crate::finish_profile`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finish: Vec<crate::finish_profile::FinishProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -607,6 +610,7 @@ impl LibTool {
             stickout: self.stickout,
             holder_diameter: None,
             holder_length: None,
+            finish: None,
         })
     }
 }
@@ -703,6 +707,11 @@ impl ToolLibrary {
             }
             if t.flute_length.is_some_and(|f| !(f > 0.0)) {
                 return e("flute_length must be > 0");
+            }
+            for f in &t.finish {
+                if let Err(m) = f.validate() {
+                    return e(&m);
+                }
             }
             for p in &t.presets {
                 if !(p.rpm >= 0.0 && p.feed >= 0.0 && p.plunge >= 0.0) {
@@ -1431,6 +1440,7 @@ fn fusion_tools(v: &Value, stem: &str) -> Result<Import, String> {
             stickout: mm("LB"),
             flutes: num(g, "NOF").map(|n| n as u32),
             presets,
+            finish: Vec::new(),
             product_url: t
                 .get("product-link")
                 .and_then(Value::as_str)

@@ -83,6 +83,12 @@ export async function load(source, opts = {}) {
     checkProject: (doc) => call("check_project", doc),
     faceRegions: (doc, model, meshBytes) => call("face_regions", doc, model, meshBytes),
     wizardKnurl: (doc, params, meshBytes) => call("wizard_knurl", doc, params || {}, meshBytes),
+    // the finish test's project: {params, machine?, libraries?} -> {project, file, stl, notes}
+    wizardFinishTest: (opts) => call("wizard_finish_test", opts || {}),
+    // the finish profile a test's grades give: {graded, profile, ticks, scale, zones}
+    finishDerive: (test) => call("finish_derive", test),
+    // what an adaptive finish's slider gives: {setup, tool, feed?, libraries?}
+    finishInfo: (doc, opts) => call("finish_info", doc, opts || {}),
     // a new operation with every field filled: opts {type, setup, tool, geometry, machine}
     opDefaults: (doc, opts, meshBytes) => call("op_defaults", doc, opts || {}, meshBytes),
     // a setup's stock and part as its job has them (carried from the setup before: turned)

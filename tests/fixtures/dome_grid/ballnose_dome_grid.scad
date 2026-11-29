@@ -24,6 +24,10 @@ wall         = 8;    // wall thickness around the pocket
 floor_t      = 5;    // material under the pocket floor
 pocket_r     = 3;    // pocket corner radius (0 = sharp corners)
 
+/* [Orientation mark] */
+mark         = 6;    // legs of the step off the corner by dome (1,1) (the -X -Y one); 0 = none
+mark_depth   = 1;    // how deep it is, from the top face
+
 /* [Resolution] */
 $fn = 96;
 
@@ -85,7 +89,22 @@ module block_with_pocket() {
     }
 }
 
+// a step off the block's corner: which way round it is
+module orientation_mark() {
+    if (mark > 0)
+        translate([-stock_x/2, -stock_y/2, -mark_depth])
+            linear_extrude(mark_depth + 1)
+                polygon([[-1, -1], [mark + 1, -1], [-1, mark + 1]]);
+}
+
 module part() {
+    difference() {
+        block_and_domes();
+        orientation_mark();
+    }
+}
+
+module block_and_domes() {
     if (concave)
         difference() {
             block_with_pocket();
