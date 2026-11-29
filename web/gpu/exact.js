@@ -1435,6 +1435,8 @@ void main() {
    *  hi when they cut nothing. */
   movesBox(a, b) {
     const bx = this.segBoxes;
+    // (not known: anywhere)
+    if (!bx) return b > a ? [[-1e6, -1e6, -1e6], [1e6, 1e6, 1e6]] : [[1, 1, 1], [-1, -1, -1]];
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let k = a; k < b && 6 * k + 5 < bx.length; k++) {
       if (!(bx[6 * k] <= bx[6 * k + 3])) continue;
