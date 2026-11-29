@@ -3790,9 +3790,9 @@ try {
         await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c0[0] + 6 * 19, y: c0[1] + 2 * 19, button: "left", clickCount: 1 });
         // (Mar, shipping it choppy: by its colours only; the picture follows the turn as fast as its
         // rays are cast) what material left colours, as it and as the operations do (the two
-        // pictures at rest, where they differ): none of it in material left's colours any more
+        // pictures at rest, where they differ; below the toolbar's blue buttons): none of it in material left's colours any more
         const asLeft = [], asOps = [];
-        for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+        for (let y = vr0[1] + 50; y < vr0[1] + vr0[3] - 30; y += 2)
           for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
             const p = resting.at(x, y), q = restingOps.at(x, y);
             if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) <= 60) continue;
@@ -3804,7 +3804,7 @@ try {
         const count = (img) => {
           const bg2 = img.at(vr0[0] + 4, vr0[1] + vr0[3] - 4);
           let all = 0, left = 0;
-          for (let y = vr0[1] + 30; y < vr0[1] + vr0[3] - 30; y += 2)
+          for (let y = vr0[1] + 50; y < vr0[1] + vr0[3] - 30; y += 2)
             for (let x = vr0[0] + 10; x < vr0[0] + vr0[2] - 60; x += 2) {
               const px = img.at(x, y);
               if (Math.abs(px[0] - bg2[0]) + Math.abs(px[1] - bg2[1]) + Math.abs(px[2] - bg2[2]) < 24) continue;
