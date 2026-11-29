@@ -4292,7 +4292,7 @@ try {
       if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12");
       await settled();
     };
-    const state = () => read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('addWhy'); if (w && !w.classList.contains('hidden')) w.scrollIntoView({ block: 'nearest' }); return { ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\s+/g, ' ')), why: vis(w) ? w.textContent : '' }; })()`);
+    const state = () => read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('addWhy'); if (w && !w.classList.contains('hidden')) w.scrollIntoView({ block: 'nearest' }); return { ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), why: vis(w) ? w.textContent : '' }; })()`);
     await add("Pocket (3-axis)");
     const w0 = await state();
     await shot("add_why_pocket");
