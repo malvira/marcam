@@ -16,6 +16,7 @@ calibration yet (the scallop factor is 1.3).
 
 Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
 finely faceted part, the same results.
+
 ### GPU tests guarded (2026-11-29)
 
 After three bluescreens from the GPU driver under browser tests: one test on the GPU at a time on
