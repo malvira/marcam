@@ -115,7 +115,7 @@ export async function writeExport({ name, key, pick = false, current, whenSettle
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   return { fingerprint: r.fingerprint, file: handle?.name || `${name}.nc`, lines: r.lines };
 }

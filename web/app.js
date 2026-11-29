@@ -609,6 +609,7 @@ async function refreshAll() {
   await drawModel();
 }
 
+/** Resolves true when it is in, false when another load began meanwhile. */
 async function loadExample(name) {
   showError("");
   // busy until it is in: Generate meanwhile would plan the project being replaced
@@ -1523,7 +1524,7 @@ async function download() {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function updateScrubLabel() {
@@ -2939,7 +2940,7 @@ function downloadJson(obj, file) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 $("library").addEventListener("change", () => {

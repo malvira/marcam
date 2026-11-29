@@ -16,6 +16,15 @@ Faces picked on a rotary finishing were cut short where their angles passed 360 
 nothing (the part's angles taken for A); they are kept to all the way round now. Alike faces (an
 impeller's blades) had one id, which named only one of them: numbered.
 
+### Found by the full suite (2026-11-29)
+
+- Rotary deburring planned its edges in another order from run to run: the same project, other
+  G-code. Always the same now.
+- The last picked face unpicked left a facing cutting its area; now the whole top again.
+- The feeds calculator's note vanished as its feeds were applied, and they could miss the form.
+- A downloaded file's data was let go after a second: on a busy PC it might not be written.
+- Adaptive finishing panicked at the edge of its field in debug builds.
+
 ### Finish test and finish profiles (2026-11-29)
 
 Tools > Finish test makes the project that calibrates adaptive finishing for a tool in a material:

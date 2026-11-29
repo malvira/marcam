@@ -945,7 +945,7 @@ export function setupProject(ctx) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     clean(name);
     setStatus(`Saved ${p.fileName}`, "ready");
   }

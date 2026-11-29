@@ -100,8 +100,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  in the setup's material at the setup's spindle speed. The fields are set, not applied. */
   async function calcOpFeeds() {
     const f = $("opForm");
-    const out = $("opFeedsNotes");
     const op = opById(t.selected);
+    // (kept: the feeds it sets are applied as typed, and the form drawn again without it)
+    const say = (text) => {
+      t.feedsNote = { op: op.id, text };
+      if ($("opFeedsNotes")) $("opFeedsNotes").textContent = text;
+    };
     const s = setup();
     if (!f || !op || !s) return;
     const ty = typeOf(op.type);
@@ -132,18 +136,20 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         rpm: s.spindle_rpm || undefined,
         machine: typeof m === "string" || m?.id ? m : null,
       });
+      // (the form as it is now: drawn again meanwhile, as by a plan landing)
       const set = (k, v) => {
-        if (!f.elements[k]) return;
-        f.elements[k].value = v;
-        f.elements[k].dispatchEvent(new Event("input", { bubbles: true }));
+        const e = t.selected === op.id ? $("opForm")?.elements[k] : null;
+        if (!e) return;
+        e.value = v;
+        e.dispatchEvent(new Event("input", { bubbles: true }));
       };
       set("feed", op.type === "drill" ? r.plunge : r.feed);
       set("rough_feed", r.feed);
       set("finish_feed", Math.round(0.85 * r.feed));
       set("plunge_feed", r.plunge);
-      if (out) out.textContent = feedsSummary(r);
+      say(feedsSummary(r));
     } catch (e) {
-      if (out) out.textContent = e.message;
+      say(e.message);
     }
   }
   /** A project tool: "T3 · Spiral O Metal 3.175 (flat 3.175)", "— · ..." without a T number. */
@@ -1242,7 +1248,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (mode?.legacy) adv += `<label>axial range (mm)<input name="__axial" value="${ax ? ax.x.join(", ") : ""}" placeholder="all"></label>`;
     if (adv) html += `<details class="op-advanced" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary>${adv}</details>`;
     const feedy = ty.params.some((p) => ["feed", "rough_feed", "finish_feed", "plunge_feed"].includes(p.name));
-    html += `<div id="opErrors" class="error small hidden"></div>${feedy ? '<div id="opFeedsNotes" class="small muted" aria-live="polite"></div>' : ""}<div class="row">${feedy ? '<button type="button" id="opCalcFeeds" title="Calculate the feeds for this tool, its stepover and depth in the setup\'s material at the setup\'s spindle speed (chip load, chip thinning), within the machine\'s cap">Calculate feeds</button>' : ""}</div></form>`;
+    html += `<div id="opErrors" class="error small hidden"></div>${feedy ? '<div id="opFeedsNotes" class="small muted" aria-live="polite">' + (t.feedsNote?.op === op.id ? esc(t.feedsNote.text) : "") + "</div>" : ""}<div class="row">${feedy ? '<button type="button" id="opCalcFeeds" title="Calculate the feeds for this tool, its stepover and depth in the setup\'s material at the setup\'s spindle speed (chip load, chip thinning), within the machine\'s cap">Calculate feeds</button>' : ""}</div></form>`;
     const cur = kept?.el || ed;
     const focus = kept?.focus || focusIn(ed);
     if (cur.__html === html) {
@@ -1769,6 +1775,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       } catch (e) {
         pk.notes = [e.message];
       }
+    } else {
+      // the last one unpicked: back to the fields alone (a facing: the whole top again)
+      if (op.type === "face") delete op.paths;
+      delete op.regions;
+      pk.notes = [];
     }
     paintPicked();
     // each pick an edit of its own (one undo step), planned again as it is made
@@ -2190,7 +2201,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       } catch (e) {
         showError(`The incoming stock: ${e.message}`);
       } finally {
@@ -2484,6 +2495,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   $("tree").addEventListener("input", (ev) => {
     const f = ev.target.closest("#opForm");
     if (f && ev.target.name && t.edited) t.edited.add(ev.target.name);
+    // (a field typed in: the calculator's note was for what it was)
+    if (f && ev.isTrusted) t.feedsNote = null;
   });
 
   // what a type takes from picks: cleared (with a note) when the new type has no such field

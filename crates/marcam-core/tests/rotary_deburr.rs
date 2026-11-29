@@ -158,3 +158,15 @@ fn on_the_whole_bar_it_goes_nowhere_and_says_so() {
         tps[0].notes
     );
 }
+
+#[test]
+fn the_edges_come_in_the_same_order_every_time() {
+    // (a map's order changed from run to run, and the G-code with it)
+    let (_, mesh) = job("x_range = [-30.0, 0.0]
+depth = 0.3");
+    let m = mesh.as_ref().unwrap();
+    let first = marcam::strategy::deburr_edges(m, -30.0, 0.0, 45.0);
+    for _ in 0..5 {
+        assert!(first == marcam::strategy::deburr_edges(m, -30.0, 0.0, 45.0));
+    }
+}

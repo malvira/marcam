@@ -93,6 +93,8 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
         }
         sharp.push((a, b));
     }
+    // (in an order of their own: the map's changes from run to run, and the G-code with it)
+    sharp.sort_unstable();
     // chained: through vertices two sharp edges share
     let mut by: HashMap<VKey, Vec<usize>> = HashMap::new();
     for (i, &(a, b)) in sharp.iter().enumerate() {
