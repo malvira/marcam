@@ -168,3 +168,28 @@ export async function startApp(opts = {}) {
   await app.open();
   return app;
 }
+
+/** A binary STL's triangles each cut in four `times` times over (the same shape, 4^times as
+ *  many triangles: a model as finely made as one from OpenSCAD). */
+export function denserStl(bytes, times) {
+  let tris = [];
+  const n = bytes.readUInt32LE(80);
+  for (let k = 0; k < n; k++) {
+    const o = 84 + 50 * k + 12;
+    tris.push([0, 1, 2].map((v) => [0, 1, 2].map((i) => bytes.readFloatLE(o + 12 * v + 4 * i))));
+  }
+  const mid = (a, b) => [0, 1, 2].map((i) => (a[i] + b[i]) / 2);
+  for (let t = 0; t < times; t++) {
+    const out = [];
+    for (const [a, b, c] of tris) {
+      const [ab, bc, ca] = [mid(a, b), mid(b, c), mid(c, a)];
+      out.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+    }
+    tris = out;
+  }
+  const buf = Buffer.alloc(84 + 50 * tris.length);
+  buf.write("marcam test: a dense model", 0);
+  buf.writeUInt32LE(tris.length, 80);
+  tris.forEach((tr, k) => tr.forEach((v, j) => v.forEach((x, i) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * i))));
+  return buf;
+}

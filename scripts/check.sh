@@ -27,6 +27,8 @@ if [ "$1" = "--fast" ]; then
   node web/tests/meshes.test.mjs
   node web/tests/project.test.mjs
   MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
+  # the same project, the command line and the browser: the same G-code
+  node web/tests/same_plan.mjs
   # (Mar) the app as a person sees it: real clicks and typing, only what is on the screen
   node web/tests/usereye.mjs
   node web/tests/stress.mjs --only monkey --seeds 1,2 --steps 30
@@ -69,6 +71,8 @@ sh scripts/test-python.sh
 node web/tests/meshes.test.mjs
 node web/tests/project.test.mjs
 node web/tests/e2e.mjs
+cargo build --release -p marcam-cli
+node web/tests/same_plan.mjs
 node web/tests/usereye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 node web/tests/stress.mjs

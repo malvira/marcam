@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The command line and the browser plan the same (2026-11-29)
+
+Indexed roughing's start angle was looked for over the part by the browser's workers (parts over
+20,000 triangles) and over 5 mm of bar past its ends as well by the planner: other angles, so other
+toolpaths, on the command line. Both look over the part. A test compares every line of G-code.
+
 ### A parting dragged into place; cuts into the part said by operation (2026-11-28)
 
 A parting selected has handles in the 3D view: a red one slides its line along the bar (held at the
