@@ -246,7 +246,7 @@ impl Gpu {
         let out = bytemuck::cast_slice::<u8, u32>(&rk.slice(..).get_mapped_range()).to_vec();
         let hits = bytemuck::cast_slice::<u8, u32>(&rh.slice(..).get_mapped_range())
             .iter()
-            .map(|&h| h != 0)
+            .map(|&h| h >= 2)
             .collect();
         Ok((out, hits))
     }
