@@ -81,6 +81,8 @@ export async function load(source, opts = {}) {
     // operation registry, and a 0.1/0.2 document upgraded + checked against it
     opTypes: () => call("op_types"),
     checkProject: (doc) => call("check_project", doc),
+    // picking finer than faces: opts {model, setup?, edge?, spread?} -> {next, turn, patch_of, patches}
+    surfacePatches: (doc, opts, meshBytes) => call("surface_patches", doc, opts || {}, meshBytes),
     faceRegions: (doc, model, meshBytes) => call("face_regions", doc, model, meshBytes),
     wizardKnurl: (doc, params, meshBytes) => call("wizard_knurl", doc, params || {}, meshBytes),
     // the finish test's project: {params, machine?, libraries?} -> {project, file, stl, notes}

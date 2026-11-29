@@ -44,6 +44,7 @@ pub mod sim3;
 pub mod smoothing;
 pub mod solid_play;
 pub mod strategy;
+pub mod surface;
 pub mod toolpath;
 pub mod verify;
 pub mod wizards;
@@ -1217,20 +1218,36 @@ impl Ctx<'_> {
 /// The triangles of `mesh` in its face regions `ids` ([`geometry::face_regions`] at 30°,
 /// the same regions a face selection names).
 pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
-    let (regions, label) = geometry::face_regions(mesh, 30.0);
-    let want: Vec<usize> = ids
-        .iter()
-        .map(|id| {
-            regions
-                .iter()
-                .position(|r| &r.id == id)
-                .ok_or(format!("the part has no face {id:?}"))
-        })
-        .collect::<Result<_, _>>()?;
+    // painted triangles, and whole faces
+    let mut on = vec![false; mesh.triangles.len()];
+    let mut named: Vec<&String> = Vec::new();
+    for id in ids {
+        match surface::painted(id, mesh.triangles.len()) {
+            Some(tris) => {
+                for k in tris? {
+                    on[k] = true;
+                }
+            }
+            None => named.push(id),
+        }
+    }
+    if !named.is_empty() {
+        let (regions, label) = geometry::face_regions(mesh, 30.0);
+        let want: Vec<usize> = named
+            .iter()
+            .map(|id| {
+                regions
+                    .iter()
+                    .position(|r| &r.id == *id)
+                    .ok_or(format!("the part has no face {id:?}"))
+            })
+            .collect::<Result<_, _>>()?;
+        for (k, l) in label.iter().enumerate() {
+            on[k] |= want.contains(l);
+        }
+    }
     // the triangles of those faces (with their B-rep faces, for a STEP import)
-    let keep: Vec<usize> = (0..mesh.triangles.len())
-        .filter(|&i| want.contains(&label[i]))
-        .collect();
+    let keep: Vec<usize> = (0..mesh.triangles.len()).filter(|&i| on[i]).collect();
     Ok(Mesh {
         triangles: keep.iter().map(|&i| mesh.triangles[i]).collect(),
         faces: if mesh.faces.len() == mesh.triangles.len() {

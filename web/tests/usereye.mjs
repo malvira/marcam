@@ -2467,6 +2467,130 @@ try {
       sidesY.op[0] === "both" && sidesY.op[1] === 1.5 && sidesY.plus > 0 && sidesY.minus > 0 && okSides(sidesY), JSON.stringify(sidesY));
     await clean("rotary flowline on blade sides");
   }
+  // ---------------------------------------------------------------- picking finer than faces
+  // (Mar: smooth blades merge into one face) the finned hub's finishing: Patches split where the
+  // part turns (finer with its slider), a click picks one and Erase takes it away; Grow from a
+  // click until an edge; the Brush painted over the part by a drag, the view not turning; each
+  // planned again, only what is picked finished; undone, redone and cleared
+  if (want("picking finer than faces")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const libP = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (libP) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_finish')"), "rotary finishing added", 60000);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    // what the form and the project say: triangles picked, patches, the painted id, G-code lines
+    const said = () => read(`(() => { const vis = ${VISIBLE}; const i = document.getElementById('surfInfo'); const text = i && vis(i) ? i.textContent : ''; const num = (re) => { const m = re.exec(text); return m ? +m[1].replace(/,/g, '') : 0; }; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_finish'); const ids = (op.geometry || []).flatMap((g) => g.ids || []); const e = document.getElementById('error'); return { text, picked: num(/^([0-9,]+) of/), of: num(/of ([0-9,]+) tri/), patches: num(/([0-9,]+) patches/), painted: ids.filter((x) => x.startsWith('tri:')).length, faces: ids.length, lines: (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').split(String.fromCharCode(10)).length, error: vis(e) ? e.textContent : '' }; })()`);
+    const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 15000).catch(() => null);
+    const whole = await said();
+    const [vx, vy, vw, vh] = await viewRect();
+    // (the part's middle on the screen)
+    const at = [vx + vw * 0.5, vy + vh * 0.5];
+    const clickAt = async (q, mods = 0) => {
+      for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: q[0], y: q[1], button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1, modifiers: mods });
+      await sleep(200);
+    };
+    await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+    await click("#surfTools [data-surf=patches]");
+    await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+    await waitFor(async () => (await said()).patches > 0, "the patches", 60000 * SLACK).catch(() => {});
+    const coarse = await said();
+    // the Patch slider dragged down: finer patches
+    const sl = await read("(() => { const e = document.querySelector('[data-surf-set=spread]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width, (+e.value - +e.min) / (+e.max - +e.min)]; })()");
+    await drag([sl[0] + 8 + (sl[2] - 16) * sl[3], sl[1]], [sl[0] + 10, sl[1]]);
+    await waitFor(async () => (await said()).patches > coarse.patches, "finer patches", 60000 * SLACK).catch(() => {});
+    const fine = await said();
+    await shot("surface_patches");
+    check("a finishing operation on a mesh: Patches splits the part where it turns, finer with its slider",
+      !!toolsSeen && coarse.patches > 4 && fine.patches > coarse.patches && fine.picked === 0, JSON.stringify({ toolsSeen: !!toolsSeen, coarse: coarse.patches, fine: fine.patches }));
+    await drag([sl[0] + 10, sl[1]], [sl[0] + 8 + (sl[2] - 16) * sl[3], sl[1]]);
+    await sleep(600);
+    await waitFor(async () => !/looking/.test((await said()).text), "the patches again", 60000 * SLACK).catch(() => {});
+    await clickAt(at);
+    await planned();
+    const one = await said();
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: vx + 30, y: vy + vh - 30 });
+    await sleep(400);
+    const img = await shot("surface_patch_picked");
+    const px = img.at(Math.round(at[0]), Math.round(at[1]));
+    const blue = px[2] > px[0] + 40;
+    check("a patch clicked: blue, in the operation's faces, only it finished",
+      one.picked > 0 && one.picked < one.of && one.painted === 1 && blue && one.lines < whole.lines && !one.error, JSON.stringify({ one, px, whole: whole.lines }));
+    await click("#surfTools [data-surf-erase]");
+    await clickAt(at);
+    await planned();
+    const none = await said();
+    check("Erase, and the same click: none left, the whole part finished again", none.picked === 0 && none.faces === 0 && none.lines === whole.lines && !none.error, JSON.stringify(none));
+    await click("#surfTools [data-surf-erase]");
+    await click("#surfTools [data-surf=grow]");
+    await sleep(500);
+    await clickAt(at);
+    await planned();
+    const grown = await said();
+    await shot("surface_grown");
+    check("Grow, from a click until an edge: some of the part, not all of it", grown.picked > 0 && grown.picked < grown.of && grown.painted === 1 && !grown.error, JSON.stringify(grown));
+    await click("#clearFaces");
+    await planned();
+    const cleared = await said();
+    await click("#surfTools [data-surf=brush]");
+    await sleep(500);
+    const before = await shot("surface_before_brush");
+    await drag([at[0] - 50, at[1]], [at[0] + 50, at[1] + 6], 20);
+    await planned();
+    const brushed = await said();
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: vx + 30, y: vy + vh - 30 });
+    await sleep(400);
+    const after = await shot("surface_brushed");
+    // (the view did not turn: its cube, top right, as it was)
+    let moved = 0;
+    for (let y = vy + 10; y < vy + 100; y += 2) for (let x = vx + vw - 100; x < vx + vw - 10; x += 2) if (Math.abs(before.at(Math.round(x), Math.round(y))[0] - after.at(Math.round(x), Math.round(y))[0]) > 60) moved++;
+    check("the Brush dragged over the part: what it went over picked, the view not turned",
+      cleared.picked === 0 && brushed.picked > 0 && brushed.picked < brushed.of && brushed.painted === 1 && moved < 60 && !brushed.error, JSON.stringify({ cleared: cleared.picked, brushed, moved }));
+    // Shift held: the brush erases
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0] - 50, y: at[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0] - 50, y: at[1], button: "left", clickCount: 1, modifiers: 8 });
+    for (let k = 1; k <= 20; k++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0] - 50 + k * 2, y: at[1], button: "left", buttons: 1, modifiers: 8 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0] - 10, y: at[1], button: "left", clickCount: 1, modifiers: 8 });
+    await planned();
+    const less = await said();
+    check("with Shift held it takes away", less.picked > 0 && less.picked < brushed.picked, JSON.stringify([brushed.picked, less.picked]));
+    await read("document.activeElement?.blur?.(), true");
+    await key("z", 2);
+    await planned();
+    const undone = await said();
+    check("undone: what was painted before", undone.picked === brushed.picked, JSON.stringify([undone.picked, brushed.picked]));
+    await clean("picking finer than faces");
+  }
   // ---------------------------------------------------------------- rotary wall finishing (4-axis simultaneous)
   // (Mar's impeller: its blade faces left 0.1 to 0.2 mm by every radial finish) the finned
   // hub on the 4th axis: Rotary wall finishing picked from the menu with a ball, as it comes:

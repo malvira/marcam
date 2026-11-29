@@ -700,7 +700,7 @@ impl Project {
         } else {
             Some(crate::geometry::boundary(
                 geometry,
-                &|m| self.model_regions(m, meshes),
+                &|m, ids| self.model_regions_with(m, ids, meshes),
                 radius,
             )?)
         };
@@ -902,6 +902,37 @@ impl Project {
         Some(crate::geometry::face_regions(&mesh, 30.0).0)
     }
 
+    /// [`Project::model_regions`], with the painted ones of `ids` (as `tri:` ids) as well.
+    fn model_regions_with(
+        &self,
+        model: &str,
+        ids: &[String],
+        meshes: &dyn Fn(&str) -> Option<crate::Mesh>,
+    ) -> Result<Option<Vec<crate::geometry::FaceRegion>>, String> {
+        let Some(m) = self.models.iter().find(|m| m.id == model) else {
+            return Ok(None);
+        };
+        let mesh = match &m.kind {
+            ModelKind::Profile(p) => crate::Mesh::revolve(p, 360),
+            ModelKind::Mesh(_) => match meshes(model) {
+                Some(m) => m,
+                None => return Ok(None),
+            },
+        };
+        // (painted ones only: the faces not looked for)
+        let mut out = if ids.iter().all(|i| i.starts_with(crate::surface::PAINTED)) {
+            Vec::new()
+        } else {
+            crate::geometry::face_regions(&mesh, 30.0).0
+        };
+        for id in ids {
+            if let Some(tris) = crate::surface::painted(id, mesh.triangles.len()) {
+                out.push(crate::geometry::painted_region(&mesh, id, &tris?));
+            }
+        }
+        Ok(Some(out))
+    }
+
     /// Like [`Project::setup_job`], with mesh models available for face selections.
     pub fn setup_job_with(
         &self,
@@ -926,9 +957,31 @@ impl Project {
                     job::ToolShape::TaperedBall { tip_diameter, .. } => tip_diameter / 2.0,
                 })
                 .unwrap_or(0.0);
-            let b =
-                crate::geometry::boundary(&o.geometry, &|m| self.model_regions(m, meshes), radius)
-                    .map_err(|e| format!("operation {:?}: {e}", o.id))?;
+            let b = crate::geometry::boundary(
+                &o.geometry,
+                &|m, ids| self.model_regions_with(m, ids, meshes),
+                radius,
+            )
+            .map_err(|e| format!("operation {:?}: {e}", o.id))?;
+            // (the mask below keeps to a mesh's faces, all the way round: their angles are the
+            // part's, not A, and a face past 360 degrees was cut short)
+            let mut b = b;
+            if o.geometry.iter().any(|s| {
+                matches!(s, crate::geometry::Selection::Faces { model, .. } if self
+                    .models
+                    .iter()
+                    .any(|m| &m.id == model && matches!(m.kind, ModelKind::Mesh(_))))
+            }) {
+                let rest: Vec<_> = o
+                    .geometry
+                    .iter()
+                    .filter(|s| !matches!(s, crate::geometry::Selection::Faces { .. }))
+                    .cloned()
+                    .collect();
+                b.a = crate::geometry::boundary(&rest, &|_, _| Ok(None), radius)
+                    .map_err(|e| format!("operation {:?}: {e}", o.id))?
+                    .a;
+            }
             // faces of the part's mesh model become a contact mask (profiles' faces are axial
             // bands, which the X range bounds exactly)
             let mut face_ids: Vec<String> = Vec::new();
