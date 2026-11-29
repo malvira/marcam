@@ -812,9 +812,99 @@ impl Scene {
         (t0 < t1).then_some((t0, t1, n0))
     }
 
+    /// The cells of the bar known empty (see [`Grid`]), `h` mm wide, or as wide as keeps them to
+    /// [`GRID_CELLS`].
+    pub fn grid(&self, h: f64) -> Grid {
+        let (lx, ly) = (self.length, 2.0 * self.radius);
+        let mut h = h.max(1e-3);
+        let cells = |h: f64| (lx / h).ceil() * (ly / h).ceil() * (ly / h).ceil();
+        while cells(h) > GRID_CELLS as f64 {
+            h *= 1.1;
+        }
+        let n = [
+            ((lx / h).ceil() as usize).max(1),
+            ((ly / h).ceil() as usize).max(1),
+            ((ly / h).ceil() as usize).max(1),
+        ];
+        let lo = [-lx, -self.radius, -self.radius];
+        let mut first = vec![u32::MAX; n[0] * n[1] * n[2]];
+        // (a cell is inside a pose of the tool where its middle is deeper in it than its corners
+        // are far, and the hair the pictures' 32 bits may be off)
+        let deep = 0.5 * 3f64.sqrt() * h + GRID_MARGIN;
+        let mut order: Vec<usize> = (0..self.pieces.len()).collect();
+        order.sort_by_key(|&i| (self.pieces[i].seg, i));
+        for i in order {
+            let pc = &self.pieces[i];
+            let tool = &self.tools[pc.tool as usize];
+            if tool.radius <= deep {
+                continue;
+            }
+            let travel = pc.turn.map_or(norm(pc.v), |t| t.speed);
+            let poses = (travel / h).ceil().clamp(1.0, 4096.0) as usize;
+            for k in 0..=poses {
+                let f = k as f64 / poses as f64;
+                let (tip, a) = match &pc.turn {
+                    Some(t) => t.at(f),
+                    None => (add(pc.p, mul(pc.v, f)), pc.a),
+                };
+                let (blo, bhi) = tool_box(tool, tip, a, pc.len);
+                let at = |v: f64, c: usize, up: bool| -> i64 {
+                    let q = (v - lo[c]) / h - 0.5;
+                    if up {
+                        q.floor() as i64
+                    } else {
+                        q.ceil() as i64
+                    }
+                };
+                let range = |c: usize| {
+                    (
+                        at(blo[c], c, false).max(0),
+                        at(bhi[c], c, true).min(n[c] as i64 - 1),
+                    )
+                };
+                let (rx, ry, rz) = (range(0), range(1), range(2));
+                for x in rx.0..=rx.1 {
+                    for y in ry.0..=ry.1 {
+                        let row = (x as usize * n[1] + y as usize) * n[2];
+                        for z in rz.0..=rz.1 {
+                            let cell = &mut first[row + z as usize];
+                            if *cell != u32::MAX {
+                                continue;
+                            }
+                            let m = [
+                                lo[0] + (x as f64 + 0.5) * h,
+                                lo[1] + (y as f64 + 0.5) * h,
+                                lo[2] + (z as f64 + 0.5) * h,
+                            ];
+                            if sd_tool(tool, tip, a, pc.len, m) <= -deep {
+                                *cell = pc.seg;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Grid { lo, h, n, first }
+    }
+
+    /// [`Scene::cast`], through the cells `grid` knows empty without looking at a piece.
+    pub fn cast_through(
+        &self,
+        grid: Option<&Grid>,
+        o: [f64; 3],
+        d: [f64; 3],
+        cutoff: u32,
+    ) -> Option<Hit> {
+        self.cast_from(grid, o, d, cutoff)
+    }
+
     /// The ray's visible point on the stock cut up to segment `cutoff` (`d` unit): its `t`, the
     /// piece that cut it there (None: the bar's own surface) and its normal (towards the ray).
     pub fn cast(&self, o: [f64; 3], d: [f64; 3], cutoff: u32) -> Option<Hit> {
+        self.cast_from(None, o, d, cutoff)
+    }
+
+    fn cast_from(&self, grid: Option<&Grid>, o: [f64; 3], d: [f64; 3], cutoff: u32) -> Option<Hit> {
         let (t0, t1, n0) = self.bar_span(o, d)?;
         let t0 = t0.max(0.0);
         if t0 >= t1 {
@@ -831,6 +921,12 @@ impl Scene {
         };
         let eps = 1e-9 * (1.0 + t0.abs());
         loop {
+            if let Some(g) = grid {
+                t = g.skip(o, d, t, t1, cutoff);
+                if t >= t1 {
+                    return None;
+                }
+            }
             let p = add(o, mul(d, t));
             let mut best = t + eps;
             let mut found: Option<(usize, [f64; 3])> = None;
@@ -882,6 +978,55 @@ impl Scene {
             });
         }
         Some(hit)
+    }
+}
+
+/// The most cells a [`Grid`] has (each 4 bytes, and as much again on the GPU).
+pub const GRID_CELLS: usize = 1_500_000;
+/// How much deeper in a tool than its corners a cell is known empty by (mm): the GPU's 32 bits.
+const GRID_MARGIN: f64 = 0.02;
+
+/// Cells over the bar, each with the first segment one pose of whose tool holds all of it: empty
+/// in every picture cut that far. A ray goes through them without looking at a piece, and lands
+/// where it would have.
+pub struct Grid {
+    pub lo: [f64; 3],
+    pub h: f64,
+    /// Along X, Y, Z (Z fastest).
+    pub n: [usize; 3],
+    /// `u32::MAX`: not known empty by any.
+    pub first: Vec<u32>,
+}
+
+impl Grid {
+    /// The ray's `t` where it is first in a cell not known empty (`t1` at most).
+    pub fn skip(&self, o: [f64; 3], d: [f64; 3], t: f64, t1: f64, cutoff: u32) -> f64 {
+        let mut t = t;
+        for _ in 0..(self.n[0] + self.n[1] + self.n[2]) {
+            if t >= t1 {
+                return t1;
+            }
+            // (the cell just past the ray's point: on a face between two, the one it goes into)
+            let e = t + 1e-7 * (1.0 + t.abs());
+            let mut c = [0usize; 3];
+            let mut out = f64::INFINITY;
+            for k in 0..3 {
+                let q = (o[k] + d[k] * e - self.lo[k]) / self.h;
+                if q < 0.0 || q >= self.n[k] as f64 {
+                    return t;
+                }
+                c[k] = q as usize;
+                if d[k] != 0.0 {
+                    let side = self.lo[k] + (c[k] as f64 + f64::from(d[k] > 0.0)) * self.h;
+                    out = out.min((side - o[k]) / d[k]);
+                }
+            }
+            if self.first[(c[0] * self.n[1] + c[1]) * self.n[2] + c[2]] >= cutoff {
+                return t;
+            }
+            t = out.max(e);
+        }
+        t
     }
 }
 
