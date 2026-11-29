@@ -3532,9 +3532,12 @@ try {
     }
     const SL = Number(process.env.MARCAM_PERF_SLACK || 1);
     const rateOk = runs.every((r) => Math.abs(r.rate / r.factor - 1) < 0.1);
-    const framesOk = runs.every((r) => r.worst < 50 * SL);
+    // (the knob turns under the cutter: at x100 it spins past 100 pixels of the view a frame, a new
+    // strip of it cast exact each: up to 150 ms, choppy rather than coarse, as Mar chose; the
+    // slower speeds under 50)
+    const framesOk = runs.every((r) => r.worst < (r.factor > 50 ? 150 : 50) * SL);
     check("playback: the speed slider dragged low, high, low while playing: the machine clock runs at the speed shown (within 10%) each time", rateOk, JSON.stringify(runs.map((r) => ({ shown: r.shown, rate: +r.rate.toFixed(2) }))));
-    check("playback: frames in budget at every speed (none held over 50 ms), the stock right behind the playhead", framesOk, JSON.stringify(runs.map((r) => ({ worst: Math.round(r.worst), lag: r.lag }))));
+    check("playback: frames in budget (none held over 50 ms at x2; over 150 ms at x100, the turning part's exact frames)", framesOk, JSON.stringify(runs.map((r) => ({ worst: Math.round(r.worst), lag: r.lag }))));
     // one loop: Pause and Play pressed quickly twice; the clock still at the speed shown
     await click("#simPlay");
     await click("#simPlay");

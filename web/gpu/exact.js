@@ -959,7 +959,7 @@ uniform vec3 exDirtyHi;
 uniform vec4 exViewport;
 uniform int exNoFill;
 uniform int exIdentity;
-// (blocks of 8 pixels round which, as far as anything moved, the frame before had stock)
+// (blocks of 4 pixels round which, as far as anything moved, the frame before had stock)
 uniform highp sampler2D exBgMask;
 uniform int exBgOn;
 uniform int exFrame;
@@ -999,7 +999,7 @@ uniform int exFrame;
     }
     // (background the stock cannot have come to: no ray; a sixteenth of it looked at each frame all
     // the same, for what was thinner than a pixel)
-    if (!near && exBgOn == 1 && texelFetch(exBgMask, q / 8, 0).x < 0.5 && ((q.x + 7 * q.y + exFrame) & 15) != 0) near = true;
+    if (!near && exBgOn == 1 && texelFetch(exBgMask, q / 4, 0).x < 0.5 && ((q.x + 7 * q.y + exFrame) & 15) != 0) near = true;
     if (near) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     else gl_Position = vec4((vec2(q) + 0.5) / exViewport.zw * 2.0 - 1.0, 0.0, 1.0);
     return;
@@ -1191,11 +1191,14 @@ void main() {
       this.complete = false;
       this.key = (this.key || 0) + 1;
       if (this.job) this.runJob(renderer, camera, size, now, work);
-      if (this.prev && sizeSame && cut >= this.prev.cut && !globalThis.__marcam?.exactNoReuse) {
+      // (sought back: what is shown, exact, of where it was, until the frame of where it is is cast)
+      const back = !!this.prev && cut < this.prev.cut;
+      if (back && sizeSame && !this.job) this.job = { cut, copy: false, keep: true, vals, rect: this.barRect(camera, work, size), cursor: 0, from: now };
+      if (this.prev && sizeSame && !globalThis.__marcam?.exactNoReuse) {
         // (played on meanwhile: what the new moves cut cast again; much of the view, the stock as
         // it was while the view moves, exact, and on with it once the view is still)
-        let at = cut;
-        let box = this.movesBox(this.prev.cut, cut);
+        let at = back ? this.prev.cut : cut;
+        let box = this.movesBox(this.prev.cut, at);
         // (as much of the view as kept the frames coming: by their time, 30 to 40 ms)
         const dt = now - (this.movedAt || 0);
         this.movedAt = now;
@@ -1358,7 +1361,7 @@ void main() {
     }
     this.rt.scissorTest = false;
     this.progress = jb.cursor / (cols * rows);
-    if (jb.cursor >= cols * rows && jb.vals !== this.vals && this.prev && this.prev.cut >= jb.cut) {
+    if (jb.cursor >= cols * rows && jb.vals !== this.vals && this.prev && this.prev.cut >= jb.cut && this.prev.cut <= keep) {
       // (what is shown has got further meanwhile)
       this.job = null;
       this.castPose = null;
@@ -1644,7 +1647,7 @@ void main() {
 
   /** Where the background cannot have become stock since the frame before `prev`: nothing of the
    *  bar moved on the screen further than `reach` pixels, and no stock was within that of it. A
-   *  mask of 8 pixel blocks (1: stock that near). Off when the move is long, or part of the bar
+   *  mask of 4 pixel blocks (1: stock that near). Off when the move is long, or part of the bar
    *  is beside or behind the camera. */
   backgroundMask(renderer, prev, size, pw, ph) {
     const THREE = this.THREE, u = this.uniforms;
@@ -1667,16 +1670,17 @@ void main() {
     // (between those points too, and a pixel's own size)
     reach = 1.25 * reach + 3;
     if (!(reach < 120)) return;
-    const w = Math.ceil(size.x / 8), h = Math.ceil(size.y / 8);
+    const w = Math.ceil(size.x / 4), h = Math.ceil(size.y / 4);
     if (!this.bgRts || this.bgRts[0].width !== w || this.bgRts[0].height !== h) {
       for (const r of this.bgRts || []) r.dispose();
       const mk = () => new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
-      this.bgRts = [mk(), mk()];
+      this.bgRts = [mk(), mk(), mk()];
     }
     if (!this.bgQuads) {
       const quad = (body) => {
-        const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { t: { value: null }, n: { value: 1 } }, vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: `uniform highp sampler2D t;
+        const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { t: { value: null }, n: { value: 1 }, d: { value: new THREE.Vector2(1, 0) } }, vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: `uniform highp sampler2D t;
 uniform int n;
+uniform ivec2 d;
 layout(location = 0) out highp vec4 o;
 void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 1; float any = 0.0; ${body} o = vec4(any); }` });
         const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
@@ -1686,8 +1690,8 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
         return { sc, m };
       };
       this.bgQuads = [
-        quad("for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { ivec2 k = 8 * q + ivec2(i, j); if (k.x <= lim.x && k.y <= lim.y && texelFetch(t, k, 0).w > 0.5) any = 1.0; }"),
-        quad("for (int j = -n; j <= n; j++) for (int i = -n; i <= n; i++) { ivec2 k = q + ivec2(i, j); if (k.x >= 0 && k.y >= 0 && k.x <= lim.x && k.y <= lim.y && texelFetch(t, k, 0).x > 0.5) any = 1.0; }"),
+        quad("for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { ivec2 k = 4 * q + ivec2(i, j); if (k.x <= lim.x && k.y <= lim.y && texelFetch(t, k, 0).w > 0.5) any = 1.0; }"),
+        quad("for (int i = -n; i <= n; i++) { ivec2 k = q + i * d; if (k.x >= 0 && k.y >= 0 && k.x <= lim.x && k.y <= lim.y && texelFetch(t, k, 0).x > 0.5) any = 1.0; }"),
       ];
     }
     const pr = renderer.getRenderTarget(), auto = renderer.autoClear;
@@ -1696,13 +1700,17 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     q1.m.uniforms.t.value = prev.rt.texture[1];
     renderer.setRenderTarget(this.bgRts[0]);
     renderer.render(q1.sc, this.bgCam || (this.bgCam = new THREE.Camera()));
-    q2.m.uniforms.t.value = this.bgRts[0].texture;
-    q2.m.uniforms.n.value = Math.ceil(reach / 8) + 1;
-    renderer.setRenderTarget(this.bgRts[1]);
-    renderer.render(q2.sc, this.bgCam);
+    // (widened across, then up and down)
+    q2.m.uniforms.n.value = Math.ceil(reach / 4) + 1;
+    for (const k of [0, 1]) {
+      q2.m.uniforms.t.value = this.bgRts[k].texture;
+      q2.m.uniforms.d.value.set(1 - k, k);
+      renderer.setRenderTarget(this.bgRts[k + 1]);
+      renderer.render(q2.sc, this.bgCam);
+    }
     renderer.autoClear = auto;
     renderer.setRenderTarget(pr);
-    u.exBgMask.value = this.bgRts[1].texture;
+    u.exBgMask.value = this.bgRts[2].texture;
     u.exBgOn.value = 1;
     this.bgReach = reach;
   }
