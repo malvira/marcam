@@ -155,6 +155,14 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
 .opform label { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); }
 .opform input, .opform select { width: 140px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
 .opform input[type=checkbox] { width: auto; }
+.slider-field { display: grid; gap: 1px; margin: 2px 0; }
+.opform .slider-field input[type=range] { width: 100%; box-sizing: border-box; margin: 0; padding: 0; border: 0; background: none; }
+/* (the thumb's middle goes from half its width to half its width short of the end) */
+.slider-ticks { position: relative; height: 18px; margin: 0 8px; font-size: 12px; }
+.slider-ticks span { position: absolute; transform: translateX(-50%); padding-top: 4px; }
+.slider-ticks span::before { content: ""; position: absolute; left: 50%; top: 0; height: 5px; border-left: 1px solid currentColor; }
+.slider-ticks.estimate { color: var(--muted); opacity: 0.65; }
+.slider-ends { display: flex; justify-content: space-between; color: var(--muted); }
 .oplegend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; }
 .oprow { display: inline-flex; align-items: center; gap: 6px; }
 .oprow input[type=color] { width: 28px; height: 20px; padding: 0; border: 1px solid var(--line); background: none; }

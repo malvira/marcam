@@ -41,11 +41,6 @@ pub fn stop() -> (u64, u64) {
     (USED.with(|u| u.get()), MOVES.with(|u| u.get()))
 }
 
-/// What has been used so far.
-pub fn used() -> u64 {
-    USED.with(|u| u.get())
-}
-
 /// Count one move; false once [`MOVE_LIMIT`] is passed (the move is then not kept).
 #[inline]
 pub fn keep_move() -> bool {

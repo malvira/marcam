@@ -112,7 +112,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A together): passes along X, rings or a spiral; passes that follow the channels between an
   impeller's blades; waterlines on the blades' faces along their twist.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
-  `raster3d`, `rough3d`, `waterline`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
+  `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise). A `contour` is cut `climb` (the default, or the
   machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:

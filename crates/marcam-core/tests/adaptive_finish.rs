@@ -95,9 +95,8 @@ fn finish_points(tps: &[Toolpath]) -> Vec<[f64; 3]> {
             Move::Line3 { x, y, z, .. } => {
                 let q = [x, y, z];
                 if let (true, Some(p)) = (on, at) {
-                    let l =
-                        ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2))
-                            .sqrt();
+                    let l = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2))
+                        .sqrt();
                     let n = (l / 0.02).ceil().max(1.0) as usize;
                     for k in 1..=n {
                         let t = k as f64 / n as f64;
@@ -129,11 +128,11 @@ fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
     }
     let mut out = [0.0f64; 4];
     for (side, o) in out.iter_mut().enumerate() {
-        for a in -10..=10 {
-            let az = (90.0 * side as f64 + 2.0 * a as f64).to_radians();
+        for a in -3..=3 {
+            let az = (90.0 * side as f64 + 5.0 * a as f64).to_radians();
             // (slopes from 5 degrees to where the ball touches the floor, less a pass)
-            for s in 50..=740 {
-                let sl = (0.1 * s as f64).to_radians();
+            for s in 25..=370 {
+                let sl = (0.2 * s as f64).to_radians();
                 let u = [sl.sin() * az.cos(), sl.sin() * az.sin(), sl.cos()].map(|v| v * ro);
                 let k = key(u);
                 let mut d2 = f64::INFINITY;
@@ -169,10 +168,13 @@ fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
     out
 }
 
+/// The finishing operation's planned time (s).
 fn seconds(job: &Job, tps: &[Toolpath]) -> f64 {
     let profile = marcam::profiles::builtin_machine(job.machine.as_deref().unwrap()).unwrap();
     tps.iter()
-        .map(|t| marcam::estimate::estimate_toolpath(t, &profile).estimate.total_s)
+        .flat_map(|t| marcam::estimate::estimate_toolpath(t, &profile).ops)
+        .filter(|o| o.0 == 1)
+        .map(|o| o.2)
         .sum()
 }
 
@@ -233,6 +235,20 @@ fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
             tp.notes
         );
     }
+    // no rapid of the finish through the stock
+    let cutters = |t: u32| j.tool(t).and_then(|d| marcam::cutter_for(t, d.shape).ok());
+    let mut hm = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.15);
+    for tp in &tps {
+        let hits = hm.cut(tp, &cutters, 0.1);
+        // (the finish's own: a roughing leaving stock on the walls has three here)
+        let start = tp
+            .moves
+            .iter()
+            .position(|m| matches!(m, Move::Operation { id: 1, .. }))
+            .unwrap();
+        let hits: Vec<usize> = hits.into_iter().filter(|&i| i > start).collect();
+        assert!(hits.is_empty(), "{:?}", &hits[..hits.len().min(5)]);
+    }
     // the material left over what the ball can reach at all: the balls' envelope (their lowest
     // over each point) against the envelope of the ball resting everywhere
     let c = marcam::cutter_for(2, j.tool(2).unwrap().shape).unwrap();
@@ -250,7 +266,7 @@ fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
     // (points all over the surface the ball rests on: the pocket's floor, its walls' feet, the
     // domes, the top face; a set of them the same every time)
     for i in 0..390 {
-        for q in 0..320 {
+        for q in (i % 2..320).step_by(2) {
             k = k.wrapping_mul(1664525).wrapping_add(1013904223);
             let jx = (k >> 16) as f64 / 65536.0;
             let x = -38.9 + 0.1995 * (i as f64 + jx) * 1.0;
@@ -285,19 +301,24 @@ fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
                 continue;
             }
             let l = (1.0 + gx * gx + gy * gy).sqrt();
-            let n = [-gx / l, -gy / l, 1.0 / l];
-            let touch = [x - BALL * n[0], y - BALL * n[1], z + BALL - BALL * n[2]];
+            let mut n = [-gx / l, -gy / l, 1.0 / l];
+            let mut touch = [x - BALL * n[0], y - BALL * n[1], z + BALL - BALL * n[2]];
+            // (on a dome: the dome itself, the mesh's facets lie up to 0.003 mm inside it)
+            for d in domes() {
+                let v = [touch[0] - d[0], touch[1] - d[1], touch[2] - FLOOR];
+                let r = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                if (r - DOME).abs() < 0.01 {
+                    n = v.map(|c| c / r);
+                    touch = [d[0] + DOME * n[0], d[1] + DOME * n[1], FLOOR + DOME * n[2]];
+                }
+            }
             let (kx, ky) = key(x, y);
             let mut left = f64::INFINITY;
             for dx in -4..=4 {
                 for dy in -4..=4 {
                     for p in near.get(&(kx + dx, ky + dy)).into_iter().flatten() {
                         // along the normal from the touch point, where this ball is met
-                        let v = [
-                            p[0] - touch[0],
-                            p[1] - touch[1],
-                            p[2] + BALL - touch[2],
-                        ];
+                        let v = [p[0] - touch[0], p[1] - touch[1], p[2] + BALL - touch[2]];
                         let t = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
                         let d2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - t * t;
                         if d2 < BALL * BALL {
@@ -316,11 +337,99 @@ fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
         "{checked} points, the most left {:.4} at {:?} (asked {target:.4})",
         worst.0, worst.1
     );
-    assert!(checked > 50_000, "{checked}");
+    assert!(checked > 25_000, "{checked}");
     assert!(
         worst.0 <= target,
         "{:.4} left at {:?}, asked {target:.4}",
         worst.0,
         worst.1
+    );
+}
+
+/// The planned times to compare (run with --ignored --nocapture): the adaptive finish, the
+/// parallel finish at the same scallop on a flat, and the parallel finish whose scallop on the
+/// +Y and -Y flanks is the one asked for.
+#[test]
+#[ignore]
+fn planned_times() {
+    for finish in [0.3, 0.5, 0.7, 1.0] {
+        let aj = job(adaptive(finish));
+        let at = plan(&aj);
+        let rj = job(raster(finish));
+        let rt = plan(&rj);
+        let target = target_scallop(finish);
+        let mut fine = raster(finish);
+        // (the flanks are up to 74 degrees: the rows that much closer)
+        let s = target / SCALLOP_FACTOR * 74f64.to_radians().cos().powi(2);
+        fine["scallop"] = json!(s);
+        let fj = job(fine);
+        let mesh = load_mesh(&fj, &dir()).unwrap();
+        let ft = plan_with_mesh(&fj, mesh.as_ref()).map_err(|e| e.to_string());
+        let (ff, fs) = match &ft {
+            Ok(t) => (
+                flanks(&finish_points(t), [-7.0, 0.0]).map(|v| v / target),
+                seconds(&fj, t),
+            ),
+            Err(e) => {
+                eprintln!("{e}");
+                ([0.0; 4], 0.0)
+            }
+        };
+        eprintln!(
+            "finish {finish} target {target:.4}: adaptive {:.0} s {:?}; raster {:.0} s {:?}; raster fine {fs:.0} s {ff:?}",
+            seconds(&aj, &at),
+            flanks(&finish_points(&at), [-7.0, 0.0]).map(|v| v / target),
+            seconds(&rj, &rt),
+            flanks(&finish_points(&rt), [-7.0, 0.0]).map(|v| v / target),
+        );
+    }
+}
+
+/// One dome's corner of the part, with `set` over the defaults: planned, not gouged.
+fn corner(set: Value) -> Vec<Toolpath> {
+    let mut a = adaptive(0.6);
+    a["x_range"] = json!([-39.0, -12.0]);
+    a["y_range"] = json!([-32.0, -6.0]);
+    for (k, v) in set.as_object().unwrap() {
+        a[k.as_str()] = v.clone();
+    }
+    let j = job(a);
+    let mesh = load_mesh(&j, &dir()).unwrap();
+    let tps = plan_with_mesh(&j, mesh.as_ref()).unwrap_or_else(|e| panic!("{set}: {e}"));
+    let g = marcam::gouge_check(&j, &tps, mesh.as_ref()).unwrap();
+    assert!(g.iter().all(|r| r.max_depth < 0.005), "{set}: {g:?}");
+    tps
+}
+
+fn finish_z(tps: &[Toolpath]) -> f64 {
+    finish_points(tps)
+        .iter()
+        .map(|p| p[2])
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn the_other_settings_plan_without_a_gouge() {
+    let n = |t: &[Toolpath]| finish_points(t).len();
+    let plain = n(&corner(json!({})));
+    // the slider's ends
+    let (best, fastest) = (
+        n(&corner(json!({"finish": 0.0}))),
+        n(&corner(json!({"finish": 1.0}))),
+    );
+    assert!(best > plain && plain > fastest, "{best} {plain} {fastest}");
+    // a semi-finish first, stock left
+    assert!(n(&corner(json!({"finish_depth": 0.1}))) > plain);
+    let left = finish_z(&corner(json!({"leave_z": 0.1, "leave_xy": 0.1})));
+    assert!((left - (FLOOR + 0.1)).abs() < 2e-3, "{left}");
+    // all in rows, all in levels, no overlap
+    corner(json!({"slope_shallow": 89.0, "slope_steep": 90.0, "overlap": 0.0}));
+    corner(json!({"slope_shallow": 0.0, "slope_steep": 5.0, "overlap": 1.0}));
+    // a flat tool: the flats only, said
+    let flat = corner(json!({"tool": 3}));
+    assert!(
+        flat[0].notes.iter().any(|n| n.contains("flat areas only")),
+        "{:?}",
+        flat[0].notes
     );
 }

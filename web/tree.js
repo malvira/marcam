@@ -1107,6 +1107,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // a tool from the libraries (or a new one), added to the project
         opts.push(`<option value="__add">Add tool from library...</option>`);
         html += `<label>${label}<select name="tool">${opts.join("")}</select></label>`;
+      } else if (p.slider) {
+        // (its place set after it is drawn, see syncSliders: a drag is not cut short by the
+        // form drawn anew under it)
+        const at = (x) => `left:${((100 * (x - p.min)) / (p.max - p.min)).toFixed(2)}%`;
+        html += `<div class="slider-field" title="${esc(p.help)}"><div class="muted">${label}</div>
+          <input type="range" name="${p.name}" data-slider min="${p.min}" max="${p.max}" step="${(p.max - p.min) / 100}" aria-label="${esc(label)}">
+          <div class="slider-ticks ${p.slider.estimate ? "estimate" : ""}" aria-hidden="true">${p.slider.ticks.map((k) => `<span style="${at(k.at)}">${esc(k.label)}</span>`).join("")}</div>
+          <div class="slider-ends small"><span>${esc(p.slider.ends[0])}</span><span>${esc(p.slider.ends[1])}</span></div>
+          <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
         html += `<label>${label}<select name="${p.name}">${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
       } else if (p.kind === "boolean") {
@@ -1206,6 +1215,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // nothing it shows changed: the same form, as the person left it
       if (cur !== ed) ed.replaceWith(cur);
       refocus(cur, focus);
+      syncSliders(op);
       showUses(op);
       return;
     }
@@ -1216,7 +1226,31 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     ed.__op = `${op.id}:${op.type}`;
     carryEdits(before, ed.querySelector("#opForm"));
     refocus(ed, focus);
+    syncSliders(op);
     showUses(op);
+  }
+
+  /** The sliders of the form at the operation's values (not one being moved), and what each
+   *  gives: the finish grade, and the time planned. */
+  function syncSliders(op) {
+    for (const el of $("opForm")?.querySelectorAll("input[data-slider]") || []) {
+      const p = typeOf(op.type)?.params.find((x) => x.name === el.name);
+      if (!p) continue;
+      const v = op[p.name] ?? p.default ?? p.min;
+      // (moved by the person and not in the project yet: left there)
+      if (el.dataset.moved && Math.abs(el.dataset.moved - v) < 1e-9) delete el.dataset.moved;
+      if (!el.dataset.moved && t.sliding !== el.name) el.value = v;
+      sliderInfo(op, p, el);
+    }
+  }
+  function sliderInfo(op, p, el) {
+    const info = $("opForm")?.querySelector(`[data-slider-info="${p.name}"]`);
+    if (!info) return;
+    const grade = p.slider.ticks.filter((k) => k.at <= Number(el.value) + 1e-9).pop();
+    const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
+    const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;
+    const text = `${grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : ""}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
+    if (info.textContent !== text) info.textContent = text;
   }
 
   function readForm() {
@@ -1262,6 +1296,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         out[p.name] = nums.length ? nums : undefined;
       } else {
         out[p.name] = el.value === "" ? undefined : Number(el.value);
+        // (a slider not moved: its value as it was, not at the nearest of its steps)
+        if (p.slider && typeof op[p.name] === "number" && !el.dataset.moved) out[p.name] = op[p.name];
         if (out[p.name] !== undefined && !Number.isFinite(out[p.name])) halfTyped.push(p.name);
       }
       if (out[p.name] === undefined) delete out[p.name];
@@ -1339,7 +1375,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (pocket, contour and face take one), "select all similar" adds the ones alike. Finishing
   // operations record the picked faces (a faces selection); the others take the fields the
   // engine fills from the picks (drill points and depth, a pocket's outline, ...).
-  const FACE_TYPES = ["raster3d", "rough3d", "waterline", "rotary_finish", "rotary_parallel"];
+  const FACE_TYPES = ["raster3d", "rough3d", "waterline", "adaptive_finish", "rotary_finish", "rotary_parallel"];
   const SINGLE = ["helical_knurl", "flank_chamfer", "engrave", "vcarve"];
   /** The parameters that are geometry typed as numbers (paths, points, corners, ranges, the
    *  body's ends, an edge, a cut's place, tabs' places): under Advanced, not in the form. */
@@ -2617,6 +2653,19 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (el.isConnected) applyForm({ typing: true });
     }, 500);
   });
+  // a slider: what it gives said as it moves
+  $("tree").addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (!el.matches?.("#opForm input[data-slider]")) return;
+    el.dataset.moved = el.value;
+    const op = opById(t.selected);
+    const p = op && typeOf(op.type)?.params.find((x) => x.name === el.name);
+    if (p) sliderInfo(op, p, el);
+  }, true);
+  $("tree").addEventListener("pointerdown", (ev) => {
+    if (ev.target.matches?.("#opForm input[data-slider]")) t.sliding = ev.target.name;
+  });
+  addEventListener("pointerup", () => (t.sliding = null));
   // (the operation form's More: kept open or shut as the person left it)
   $("tree").addEventListener("toggle", (ev) => {
     if (ev.target.id === "opMore") t.moreOpen = ev.target.open;

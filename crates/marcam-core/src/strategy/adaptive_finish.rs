@@ -273,16 +273,16 @@ fn average_bends(f: &mut Field) {
                     continue;
                 };
                 if f.on[k] && (old[k][0] - old[c][0]).abs() + (old[k][1] - old[c][1]).abs() < 0.35 {
-                    for q in 0..3 {
-                        s[q] += old[k][2 + q];
+                    for (a, v) in s.iter_mut().zip(&old[k][2..]) {
+                        *a += v;
                     }
                     n += 1.0;
                 }
             }
         }
         if n > 0.0 {
-            for q in 0..3 {
-                f.d[c][2 + q] = s[q] / n;
+            for (v, a) in f.d[c][2..].iter_mut().zip(s) {
+                *v = a / n;
             }
         }
     }
@@ -612,7 +612,7 @@ fn contours(
     let mut point = |e: usize| -> [f64; 2] {
         *known.entry(e).or_insert_with(|| {
             let k = e / 2;
-            let n = if e % 2 == 0 { k + 1 } else { k + nx };
+            let n = if e.is_multiple_of(2) { k + 1 } else { k + nx };
             let (a, c) = if f.z[k] > z { (k, n) } else { (n, k) };
             let (pa, pc) = (f.pos(a), f.pos(c));
             let mix = |t: f64| [pa[0] + (pc[0] - pa[0]) * t, pa[1] + (pc[1] - pa[1]) * t];
@@ -627,22 +627,36 @@ fn contours(
             }
             let t0 = ((f.z[a] - z) / (f.z[a] - f.z[c]).max(1e-12)).clamp(0.0, 1.0);
             let e0 = over(t0);
-            if e0.abs() <= cx.tol {
+            // (off the surface, not up it)
+            let tol = cx.tol * ((f.z[a] - f.z[c]) / f.h).min(6.0).dhypot(1.0);
+            if e0.abs() <= tol {
                 return mix(t0);
             }
-            let (mut lo, mut hi) = if e0 > 0.0 { (t0, 1.0) } else { (0.0, t0) };
-            for _ in 0..12 {
-                let m = 0.5 * (lo + hi);
-                let v = over(m);
-                if v > 0.0 {
-                    lo = m;
+            let (mut lo, mut hi) = ((0.0, f.z[a] - z), (1.0, f.z[c] - z));
+            if e0 > 0.0 {
+                lo = (t0, e0);
+            } else {
+                hi = (t0, e0);
+            }
+            // (by false position where it is smooth, by halves at a wall)
+            for k in 0..14 {
+                let m = if k < 2 {
+                    let u = lo.1 / (lo.1 - hi.1).max(1e-12);
+                    lo.0 + (hi.0 - lo.0) * u.clamp(0.02, 0.98)
                 } else {
-                    hi = m;
-                    if v > -cx.tol {
-                        return mix(m);
-                    }
+                    0.5 * (lo.0 + hi.0)
+                };
+                let v = over(m);
+                if v.abs() <= tol {
+                    return mix(m);
+                }
+                if v > 0.0 {
+                    lo = (m, v);
+                } else {
+                    hi = (m, v);
                 }
             }
+            let hi = hi.0;
             // (a wall: a hair off it, the straight moves between points must not touch it)
             let t = (hi + 0.002 / f.h).min(1.0);
             walls.insert(e, t);
@@ -701,7 +715,11 @@ fn contours(
                 if k < pts.len() && k + 2 < pts.len() {
                     let (a, b, c) = (pts[k], pts[k + 1], pts[k + 2]);
                     let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
-                    turn = turn.max((u[0] * v[1] - u[1] * v[0]).abs().datan2(u[0] * v[0] + u[1] * v[1]));
+                    turn = turn.max(
+                        (u[0] * v[1] - u[1] * v[0])
+                            .abs()
+                            .datan2(u[0] * v[0] + u[1] * v[1]),
+                    );
                 }
             }
             if 0.125 * l * turn > cx.tol {
@@ -783,8 +801,7 @@ fn next_level(cx: &Ctx, z: f64, passes: &[Pass], guess: f64) -> f64 {
             };
             let Some(o1) = out(delta) else { continue };
             let k = out(2.0 * delta).map_or(0.0, |o2| {
-                let sides =
-                    delta.dhypot(o1) * delta.dhypot(o2 - o1) * (2.0 * delta).dhypot(o2);
+                let sides = delta.dhypot(o1) * delta.dhypot(o2 - o1) * (2.0 * delta).dhypot(o2);
                 2.0 * (2.0 * o1 - o2) * delta / sides
             });
             best = best.min(cx.centres(k) * delta / delta.dhypot(o1));
@@ -836,9 +853,13 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
             }
             let reach = cx.band * stagger(level) + f.h;
             level += 1;
-            let passes = contours(cx, z, cells, &|c| {
-                own[c] as usize == g + 1 && (dist[c] as f64) <= reach
-            }, &mut walls);
+            let passes = contours(
+                cx,
+                z,
+                cells,
+                &|c| own[c] as usize == g + 1 && (dist[c] as f64) <= reach,
+                &mut walls,
+            );
             dz = next_level(cx, z, &passes, dz);
             // each ring after the one it lies under
             let mut grown = vec![false; open.len()];
@@ -936,12 +957,7 @@ fn turned_to(p: &Pass, q: [f64; 2]) -> Pass {
 
 /// The way from a ring's end (`at`) on round it and over to the next ring; and the next ring
 /// begun where it arrives. None when it would not stay on the surface.
-fn ring_link(
-    cx: &Ctx,
-    from: &Pass,
-    to: &Pass,
-    at: [f64; 3],
-) -> Option<(Vec<[f64; 3]>, Pass)> {
+fn ring_link(cx: &Ctx, from: &Pass, to: &Pass, at: [f64; 3]) -> Option<(Vec<[f64; 3]>, Pass)> {
     let len = 2.0 * cx.lead_size().1;
     let total: f64 = from.pts.windows(2).map(|w| d3(w[0], w[1])).sum();
     if total < 1.5 * len {
@@ -1003,12 +1019,15 @@ fn ring_link(
     Some((way, turned))
 }
 
+/// A corner: the cells along its bottom, each with the direction across it.
+type Corner = Vec<(usize, (isize, isize))>;
+
 /// The corners the ball cannot get into, as chains of cells along their bottoms (each with the
 /// direction across it), and the cells by them.
-fn corners(f: &Field) -> (Vec<Vec<(usize, (isize, isize))>>, Vec<bool>) {
+fn corners(f: &Field) -> (Vec<Corner>, Vec<bool>) {
     const DIRS: [(isize, isize); 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
     let mut sharp = vec![(0.0f64, 0usize); f.len()];
-    for c in 0..f.len() {
+    for (c, s) in sharp.iter_mut().enumerate() {
         if !f.on[c] {
             continue;
         }
@@ -1018,8 +1037,8 @@ fn corners(f: &Field) -> (Vec<Vec<(usize, (isize, isize))>>, Vec<bool>) {
                 continue;
             };
             let a = ((f.z[p] - f.z[c]) / l).datan() - ((f.z[c] - f.z[m]) / l).datan();
-            if a > sharp[c].0 {
-                sharp[c] = (a, q);
+            if a > s.0 {
+                *s = (a, q);
             }
         }
     }
@@ -1106,7 +1125,7 @@ fn corners(f: &Field) -> (Vec<Vec<(usize, (isize, isize))>>, Vec<bool>) {
 }
 
 /// A corner's pass: each point where the surface leaves what its flatter side would go on as.
-fn corner_pass(cx: &Ctx, chain: &[(usize, (isize, isize))]) -> Option<Pass> {
+fn corner_pass(cx: &Ctx, chain: &Corner) -> Option<Pass> {
     let f = &cx.f;
     let mut pts: Vec<[f64; 3]> = Vec::new();
     for &(c, d) in chain {
@@ -1168,12 +1187,7 @@ fn corner_pass(cx: &Ctx, chain: &[(usize, (isize, isize))]) -> Option<Pass> {
 }
 
 /// Corners the ball cannot get into: along the bottom of each, the ball resting on both sides.
-fn pencil(
-    b: &mut Builder,
-    cx: &Ctx,
-    chains: &[Vec<(usize, (isize, isize))>],
-    first: &mut bool,
-) -> f64 {
+fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64 {
     let f = &cx.f;
     let mut passes: Vec<Pass> = chains.iter().filter_map(|c| corner_pass(cx, c)).collect();
     let mut length = 0.0;
@@ -1481,14 +1495,14 @@ fn classify(cx: &Ctx, slope: &[f64]) -> Vec<Kind> {
         }
     }
     // a sharp edge the ball rolls over: the surface there is one point of the part
-    for c in 0..f.len() {
+    for (c, k) in kind.iter_mut().enumerate() {
         let [zx, zy, ..] = f.d[c];
         let l = zx.dhypot(zy);
-        if matches!(kind[c], Kind::Shallow | Kind::Transition)
+        if matches!(k, Kind::Shallow | Kind::Transition)
             && l > 0.05
             && f.curvature(c, zx / l, zy / l) > 0.85 / cx.r
         {
-            kind[c] = Kind::None;
+            *k = Kind::None;
         }
     }
     kind
@@ -1583,7 +1597,6 @@ pub fn plan(
     if nx < 8 || ny < 8 {
         return Err("adaptive finishing: the area is smaller than the tool".into());
     }
-    let u0 = crate::budget::used();
     let mut f = Field {
         // (centred, so both edges of the range are as near)
         x0: x0 + 0.5 * ((x1 - x0) - (nx - 1) as f64 * h),
@@ -1612,7 +1625,6 @@ pub fn plan(
             });
         }
     }
-    if std::env::var("AF_DEBUG").is_ok() { eprintln!("before {u0} grid {:?}", crate::budget::used()); }
     let m = ((0.3 * r / h).ceil() as usize).clamp(2, 3);
     f.d = fit(&f.z, nx, ny, h, m);
     let target = target_scallop(op.finish);
@@ -1676,9 +1688,6 @@ pub fn plan(
     ));
     let sum = regions(b, &cx, &kind, ball.is_some(), &mut first);
     b.rapid3(None, None, Some(safe));
-    if std::env::var("AF_DEBUG").is_ok() {
-        eprintln!("af h {h:.3} {nx}x{ny} flat {flat:.3} sample {:.3} {sum:?} used {:?} moves {}", cx.sample, crate::budget::used(), b.moves.len());
-    }
     Ok(sum)
 }
 
@@ -1688,9 +1697,7 @@ fn regions(b: &mut Builder, cx: &Ctx, kind: &[Kind], ball: bool, first: &mut boo
     let mut sum = Summary::default();
     if ball {
         sum.levels = steep(b, cx, &part(Kind::Steep), first);
-        if std::env::var("AF_DEBUG").is_ok() { eprintln!("{:?} {}", crate::budget::used(), b.moves.len()); }
         let (chains, near) = corners(&cx.f);
-        if std::env::var("AF_DEBUG").is_ok() { eprintln!("{:?} {}", crate::budget::used(), b.moves.len()); }
         sum.corners = pencil(b, cx, &chains, first);
         sum.rows = shallow(
             b,
@@ -1702,14 +1709,7 @@ fn regions(b: &mut Builder, cx: &Ctx, kind: &[Kind], ball: bool, first: &mut boo
         );
     } else {
         let near = vec![false; cx.f.len()];
-        sum.rows = shallow(
-            b,
-            cx,
-            &part(Kind::Shallow),
-            &near,
-            &|_, _| cx.flat,
-            first,
-        );
+        sum.rows = shallow(b, cx, &part(Kind::Shallow), &near, &|_, _| cx.flat, first);
     }
     sum
 }

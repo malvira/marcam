@@ -4,7 +4,7 @@
 //! top). Every pass starts and ends at the safe Z; rapids never move XY below it.
 
 use crate::det::Det;
-use crate::dropcutter::{drop_triangle, Cutter};
+use crate::dropcutter::{drop_triangle_above, Cutter};
 use crate::job::{Contour, Drill, Face, Pocket, Raster3d, StockBox};
 use crate::mesh::Mesh;
 use crate::toolpath::Builder;
@@ -1275,7 +1275,19 @@ impl DropCutter3 {
                 // sorted by top: no later triangle can be higher
                 break;
             }
-            best = best.max(drop_triangle(&self.cutter, &lt));
+            // (its top, met by the tool as far out as its box is: no higher than that)
+            let (ox, oy) = (
+                (bb[0] - x).max(x - bb[2]).max(0.0),
+                (bb[1] - y).max(y - bb[3]).max(0.0),
+            );
+            let d2 = ox * ox + oy * oy;
+            if d2 > 0.0 {
+                let top = lt.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+                if top - self.cutter.height(d2.sqrt()) <= best - 1e-9 {
+                    continue;
+                }
+            }
+            best = best.max(drop_triangle_above(&self.cutter, &lt, best));
         }
         crate::budget::spend(crate::budget::PER_QUERY + looked);
         best

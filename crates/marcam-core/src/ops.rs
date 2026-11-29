@@ -1271,6 +1271,18 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
     // tool: the one asked for, else the first the operation accepts
     let tool = match cx.tool {
         Some(n) => job.tool(n).ok_or(format!("tool T{n} is not defined"))?,
+        // (an adaptive finish takes a flat tool for flats only: a ball first)
+        None if kind == "adaptive_finish"
+            && job
+                .tools
+                .iter()
+                .any(|x| matches!(tool_kind(&x.shape), "ball" | "tapered_ball")) =>
+        {
+            job.tools
+                .iter()
+                .find(|x| matches!(tool_kind(&x.shape), "ball" | "tapered_ball"))
+                .expect("found above")
+        }
         None => job
             .tools
             .iter()
@@ -1797,11 +1809,7 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
         _ => return Err(format!("no defaults for {kind:?}")),
     }
     // smoothing: finishing 0.005 mm, roughing 0.01
-    if t.params
-        .iter()
-        .any(|p| p.name == "smoothing" && !p.auto)
-        && !v.contains_key("smoothing")
-    {
+    if t.params.iter().any(|p| p.name == "smoothing" && !p.auto) && !v.contains_key("smoothing") {
         let finishing = !matches!(
             kind,
             "rotary_turning" | "rotary_rough" | "rough3d" | "pocket"

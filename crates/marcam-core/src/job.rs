@@ -1497,10 +1497,7 @@ impl Operation {
             // (a small part of the scallop: it must not show on the surface)
             Operation::AdaptiveFinish(o) => {
                 let scallop = crate::strategy::adaptive_finish::target_scallop(o.finish);
-                return o
-                    .smoothing
-                    .unwrap_or((0.15 * scallop).min(0.002))
-                    .max(0.0);
+                return o.smoothing.unwrap_or((0.15 * scallop).min(0.002)).max(0.0);
             }
             Operation::Engrave(o) => (o.smoothing, true),
             Operation::Vcarve(o) => (o.smoothing, true),
