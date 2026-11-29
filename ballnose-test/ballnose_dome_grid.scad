@@ -8,7 +8,7 @@
 // The stock height is the same in both modes. `fillet_r` blends the dome or
 // bowl into the flat: a concave fillet at the foot of a convex dome, a rounded
 // edge at the rim of a concave bowl. The spherical part keeps radius dome_d/2;
-// `spacing` and `margin` are measured from the sphere edge, so a convex fillet
+// `spacing` and `margin` are measured from the sphere edge, so the fillet
 // uses up some of them.
 //
 // All units mm. Origin: XY centered on the part, Z=0 at the top face
@@ -45,17 +45,16 @@ stock_y  = pocket_y + 2 * wall;
 stock_h  = dome_r + depth_offset + floor_t;       // same for both modes
 
 // ---- fillet geometry (2D profile in the XZ half plane, floor at z = 0) ----
-// convex: fillet circle at (fx, +f), outside the sphere -> |c| = R + f
-// concave: fillet circle at (fx, -f), inside the sphere -> |c| = R - f
+// The fillet circle sits in the material, outside the sphere -> |c| = R + f:
+// convex at (fx, +f) (concave blend at the foot), concave at (fx, -f)
+// (rounded rim, no undercut).
 f      = max(fillet_r, 0);
-fx     = concave ? sqrt(pow(dome_r - f, 2) - f*f) : sqrt(pow(dome_r + f, 2) - f*f);
+fx     = sqrt(pow(dome_r + f, 2) - f*f);
 foot_r = f > 0 ? fx : dome_r;                      // where the blend meets the flat
 
-assert(!concave || f < dome_r / 2,
-       "fillet_r must be less than dome_d/4 for concave bowls");
-assert(concave || 2 * foot_r <= pitch + 1e-9,
+assert(2 * foot_r <= pitch + 1e-9,
        str("fillets overlap: increase spacing to at least ", 2*foot_r - dome_d));
-assert(concave || foot_r - dome_r <= margin + 1e-9,
+assert(foot_r - dome_r <= margin + 1e-9,
        str("fillet runs into the pocket wall: increase margin to at least ", foot_r - dome_r));
 
 echo(str(concave ? "Concave" : "Convex", " | Stock ", stock_x, " x ", stock_y, " x ", stock_h,
@@ -100,7 +99,7 @@ module bowl() {
         polygon(concat(
             [[0, 0.01], [0, -dome_r]],
             arc([0, 0], dome_r, -90, psi, segs(psi + 90)),
-            f > 0 ? arc([fx, -f], f, psi, 90, segs(90 - psi)) : [],
+            f > 0 ? arc([fx, -f], f, 180 + psi, 90, segs(90 + psi)) : [],
             [[foot_r, 0.01]]));                    // a hair above the floor: clean cut
 }
 
