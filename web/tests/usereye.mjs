@@ -3024,7 +3024,8 @@ try {
               const frame = () => new Promise((r) => requestAnimationFrame(() => r(performance.now())));
               let frames = 0, exact = 0, moved = 0, last = await frame(), cut0 = m.exact?.uniforms.exCut.value;
               const dts = [];
-              for (let i = 0; i < 60; i++) {
+              // (2.5 s of it, 60 frames at least: at x1 a move takes a second and more)
+              for (const t0 = last; frames < 60 || last - t0 < 2500; ) {
                 const t = await frame();
                 dts.push(t - last);
                 last = t;

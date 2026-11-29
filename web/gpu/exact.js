@@ -1184,25 +1184,25 @@ void main() {
         } else this.moveBands(renderer, camera, now);
       }
       if (this.mv) {
-        if (!camSame) {
-          this.vals = vals;
-          this.changedAt = now;
-          this.complete = false;
-          this.moveAgain = true;
-        }
+        if (!camSame) this.movedOn(vals, now);
         this.key = (this.key || 0) + 1;
         return true;
       }
     }
     const moved = !camSame || !!this.moveAgain;
     if (gen !== (this.colorSeen || 0)) {
-      // (what is on the GPU first, as everything)
-      if (!moved && this.prev && !this.gpuDone(renderer, now)) return true;
+      // (what is on the GPU first, as everything; the view moving as well, the picture shown is
+      // lit again in the new colours at once, its rays those it has)
+      if (this.prev && !this.gpuDone(renderer, now)) {
+        if (!camSame) this.movedOn(vals, now);
+        return true;
+      }
       this.colorSeen = gen;
-      if (!moved && this.prev) {
+      if (this.prev && fixed === this.fixed) {
         this.relight(renderer, camera, size);
         this.fenced(renderer, now, null);
         this.key = (this.key || 0) + 1;
+        if (moved) this.movedOn(camSame ? this.vals : vals, now);
         return true;
       }
     }
@@ -1330,7 +1330,7 @@ void main() {
   relight(renderer, camera, size) {
     this.setDirty([1, 1, 1], [-1, -1, -1]);
     this.identity = true;
-    this.withPose(camera, () => this.reproject(renderer, camera, size, { cut: this.prev.cut }));
+    this.withPose(camera, () => this.reproject(renderer, camera, size, { cut: this.prev.cut }), this.prev.pose ?? this.castPose);
     this.identity = false;
     this.uniforms.exIdentity.value = 0;
   }
@@ -1406,6 +1406,9 @@ void main() {
       if (jb.vals === this.vals) {
         this.prevExact = true;
         this.rtCut = jb.cut;
+        this.shows = (this.shows || 0) + 1;
+        this.shownVals = this.vals;
+        this.shownAt = now;
         this.relight(renderer, camera, size);
         this.complete = keep === jb.cut;
         // (the holes' program, built by the driver at its first draw, six seconds of it, whatever
@@ -1464,6 +1467,20 @@ void main() {
     gl.flush();
   }
 
+  /** The view is another (`vals`) than the one shown, and waits its turn to be cast. */
+  movedOn(vals, now) {
+    this.vals = vals;
+    this.changedAt = now;
+    this.complete = false;
+    this.moveAgain = true;
+  }
+
+  /** How long ago the view the picture shown is of was the view (ms; 0: it is), for the tests. */
+  lagMs(now) {
+    if (!this.showing || (this.shownVals === this.vals && this.rtCut === this.uniforms.exCut.value)) return 0;
+    return now - (this.shownAt ?? now);
+  }
+
   /** The moving frame being cast given up: what is shown stays, its samples still the ones moved
    *  on next. */
   dropMove() {
@@ -1520,7 +1537,10 @@ void main() {
     this.mvDropped = false;
     this.reprojFrames = (this.reprojFrames || 0) + 1;
     u.exMVP.value.copy(mv.mvp);
-    this.show(mv.rt, 1, mv.size, mv.cut);
+    this.show(mv.rt, 1, mv.size, mv.cut, mv.pose);
+    this.shows = (this.shows || 0) + 1;
+    this.shownVals = mv.vals;
+    this.shownAt = mv.at;
     this.rtCut = mv.cut;
     this.prevExact = false;
     this.showing = true;
@@ -1757,7 +1777,7 @@ void main() {
       this.backgroundMask(renderer, prev, size, pw, ph);
       const [, y0, , h] = this.barRect(camera, this.mesh, size);
       frame = {
-        rt, cut, y0, y1: y0 + h, y: y0, bgOn: u.exBgOn.value, mvp: u.exMVP.value.clone(), size: size.clone(),
+        rt, cut, vals: this.vals, at: now, y0, y1: y0 + h, y: y0, bgOn: u.exBgOn.value, mvp: u.exMVP.value.clone(), size: size.clone(),
         dirty: [u.exDirtyLo.value.clone(), u.exDirtyHi.value.clone()],
         pose: { mwi: camera.matrixWorldInverse.clone(), mw: camera.matrixWorld.clone(), pm: camera.projectionMatrix.clone(), wm: this.mesh.matrixWorld.clone() },
       };
@@ -1850,10 +1870,10 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
 
   /** The quad shows `rt`, drawn at `scale` of the view's `size` (and it is kept, with the
    *  view it was drawn for, for the next frame's splat). */
-  show(rt, scale, size, cut = this.uniforms.exCut.value) {
+  show(rt, scale, size, cut = this.uniforms.exCut.value, pose = this.prev?.pose) {
     const u = this.quadMat.uniforms;
     this.shownRt = rt;
-    this.prev = { rt, cut, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
+    this.prev = { rt, cut, pose, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
     u.tColor.value = colorOf(rt);
     u.tDepth.value = rt.depthTexture;
     u.uScale.value.set(rt.width / size.x, rt.height / size.y);

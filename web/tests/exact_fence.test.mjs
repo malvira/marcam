@@ -41,7 +41,7 @@ function run(cost, frames, turns) {
     show() { log.shown.push(now); this.prev = { cut: 10 }; },
     reproject() {
       log.begun++;
-      this.mv = { rt: {}, cut: 10, y0: 0, y1: 600, y: 0, bgOn: 0, mvp: {}, size: { x: 800, y: 600 }, dirty: [V(), V()], pose: {} };
+      this.mv = { vals: this.vals, at: now, rt: {}, cut: 10, y0: 0, y1: 600, y: 0, bgOn: 0, mvp: {}, size: { x: 800, y: 600 }, dirty: [V(), V()], pose: {} };
       this.moveBands(renderer, cam, now);
     },
   });

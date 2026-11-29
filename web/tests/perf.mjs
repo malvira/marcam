@@ -27,6 +27,14 @@ const BUDGET = { longTask: 50 * SLACK, medianFrame: SOFT_GL ? Infinity : 20 * SL
 // the median under 60 ms; the long tasks as everywhere
 const SHARP = { medianFrame: SOFT_GL ? Infinity : 60 * SLACK, worstFrame: SOFT_GL ? Infinity : 500 * SLACK };
 
+// what is on the screen meanwhile, not only how often the page could draw: the new exact pictures
+// shown, how long ago the view (or the playhead) each frame's picture is of was the view, and how
+// many moves behind the playhead its cut was
+const EXACT_SEEN = `(P) => { const e = window.__marcam.state.machining.exact, now = performance.now(); P.ex ||= { t0: now, shows: e?.shows || 0, obj: e, lag: [], cut: [], seen: 0, all: 0 }; const x = P.ex; x.all++; x.t1 = now; if (!e || !e.quad.visible) return; x.seen++; if (e === x.obj) x.last = (e.shows || 0) - x.shows; x.lag.push(e.lagMs ? e.lagMs(now) : 0); x.cut.push(Math.abs(e.uniforms.exCut.value - (e.rtCut ?? e.uniforms.exCut.value))); }`;
+const exactReport = async () => {
+  const r = JSON.parse(await app.js(`(() => { const x = window.__probe.ex; if (!x) return '{}'; const s = (l) => l.slice().sort((a, b) => a - b); const q = (l, p) => (l.length ? l[Math.min(l.length - 1, Math.floor(p * l.length))] : 0); const l = s(x.lag), c = s(x.cut); return JSON.stringify({ shown: x.last || 0, perS: (x.last || 0) / Math.max(0.001, (x.t1 - x.t0) / 1000), seen: x.seen, all: x.all, lagMed: q(l, 0.5), lagWorst: l[l.length - 1] || 0, cutMed: q(c, 0.5), cutWorst: c[c.length - 1] || 0 }); })()`));
+  return r.all ? `        exact: on the screen in ${r.seen} of ${r.all} frames, ${r.shown} new pictures (${r.perS.toFixed(1)} a second), behind the view: median ${r.lagMed.toFixed(0)} ms, worst ${r.lagWorst.toFixed(0)}; moves behind the playhead: median ${r.cutMed}, worst ${r.cutWorst}` : "";
+};
 const app = await startApp(ROOT ? { root: ROOT } : {});
 const { js } = app;
 const rows = [];
@@ -56,11 +64,13 @@ try {
       // the probe: each frame's time and where the tool is (and the work's turn)
       await js(`(() => {
         const v = window.__marcam.state.three, m = window.__marcam.state.machining;
+        window.__exactSeen = ${EXACT_SEEN};
         const P = (window.__probe = { frames: [], long: [], tool: [], stop: false });
         try { P.obs = new PerformanceObserver((l) => { for (const e of l.getEntries()) P.long.push(e.duration); }); P.obs.observe({ type: 'longtask' }); } catch {}
         const tick = (t) => {
           if (P.stop) return;
           P.frames.push(t);
+          window.__exactSeen(P);
           const tm = v.groups.toolModel, w = v.groups.work;
           P.tool.push([tm.position.x, tm.position.y, tm.position.z, w.rotation.x, m.pos]);
           requestAnimationFrame(tick);
@@ -94,6 +104,7 @@ try {
       const label = OLD ? `${sp} moves/s` : `x${Math.round(10 ** +sp)}`;
       rows.push({ ex, speed: label, ...r });
       console.log(`${ex.padEnd(6)} ${label.padEnd(14)} frames ${String(r.frames).padStart(4)}  median ${r.median.toFixed(1).padStart(5)} ms  p95 ${r.p95.toFixed(1).padStart(5)}  worst ${r.worst.toFixed(0).padStart(4)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms)  tool jump p95 ${r.jumpP95.toFixed(2)} mm, max ${r.jumpMax.toFixed(1)}  turn p95 ${r.turnP95.toFixed(1)}°  still ${(100 * r.stillShare).toFixed(0)}%  moves ${r.moves}`);
+      console.log(await exactReport());
       const at = ex === "knob" && label === "x1000" ? SHARP : BUDGET;
       if (GATE && (r.longMax > BUDGET.longTask || r.median > at.medianFrame || r.worst > (at.worstFrame ?? Infinity))) {
         failed = true;
@@ -119,12 +130,14 @@ try {
     await waitFor(() => js("!!window.__marcam.state.machining.warming"), "the snapshots building", 240000);
     await js(`(() => {
       const v = window.__marcam.state.three, m = window.__marcam.state.machining;
+      window.__exactSeen = ${EXACT_SEEN};
       const P = (window.__probe = { frames: [], long: [], waits: [], stop: false });
       try { P.obs = new PerformanceObserver((l) => { for (const e of l.getEntries()) P.long.push(e.duration); }); P.obs.observe({ type: 'longtask' }); } catch {}
       let k = 0, asked = null;
       const tick = (t) => {
         if (P.stop) return;
         P.frames.push(t);
+        window.__exactSeen(P);
         const c = v.camera, tg = v.controls?.target || { x: 0, y: 0, z: 0 };
         const dx = c.position.x - tg.x, dy = c.position.y - tg.y;
         const a = 0.02, cs = Math.cos(a), sn = Math.sin(a);
@@ -153,6 +166,7 @@ try {
       return { frames: d.length, median: q(0.5), p95: q(0.95), worst: d[d.length - 1] || 0, long: P.long.length, longMax: Math.max(0, ...P.long), waitMax: Math.max(0, ...P.waits), scrubs: P.waits.length,
         built: (m.snapshots || []).length, wanted: m.snapshotInfo?.wanted ?? -1, mb: m.snapshotInfo?.mb ?? 0 }; })()`);
     console.log(`knob, snapshots built in the background (${builtIn.toFixed(1)} s, ${r.built}/${r.wanted}, ${r.mb.toFixed(1)} MB), orbiting and scrubbing: frames ${r.frames}  median ${r.median.toFixed(1)} ms  p95 ${r.p95.toFixed(1)}  worst ${r.worst.toFixed(0)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms)  scrubs ${r.scrubs}, longest wait ${r.waitMax.toFixed(0)} ms`);
+    console.log(await exactReport());
     if (GATE && (r.longMax > BUDGET.longTask || r.median > SHARP.medianFrame || r.worst > SHARP.worstFrame || r.built !== r.wanted || r.wanted < 2)) {
       failed = true;
       console.log(`FAIL  snapshots in the background: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame}), ${r.built} of ${r.wanted} snapshots`);
@@ -169,12 +183,14 @@ try {
     await waitFor(() => js("(() => { const m = window.__marcam.state.machining; return !!(m.open && m.session && !m.busy); })()"), "the playback", 240000);
     await js(`(() => {
       const v = window.__marcam.state.three, m = window.__marcam.state.machining;
+      window.__exactSeen = ${EXACT_SEEN};
       const P = (window.__probe = { frames: [], long: [], stop: false });
       try { P.obs = new PerformanceObserver((l) => { for (const e of l.getEntries()) P.long.push(e.duration); }); P.obs.observe({ type: 'longtask' }); } catch {}
       let k = 0;
       const tick = (t) => {
         if (P.stop) return;
         P.frames.push(t);
+        window.__exactSeen(P);
         // orbit: the camera round the target
         const c = v.camera, tg = v.controls?.target || { x: 0, y: 0, z: 0 };
         const dx = c.position.x - tg.x, dy = c.position.y - tg.y;
@@ -204,6 +220,7 @@ try {
       const q = (p) => d[Math.min(d.length - 1, Math.floor(p * d.length))] || 0;
       return { frames: d.length, median: q(0.5), p95: q(0.95), worst: d[d.length - 1] || 0, long: P.long.length, longMax: Math.max(0, ...P.long), longs: P.long.slice().sort((a, b) => b - a).slice(0, 5).map(Math.round) }; })()`);
     console.log(`knob, replan + simulation in the background (${busyFor.toFixed(1)} s), orbiting and scrubbing: frames ${r.frames}  median ${r.median.toFixed(1)} ms  p95 ${r.p95.toFixed(1)}  worst ${r.worst.toFixed(0)}  long tasks ${r.long} (max ${r.longMax.toFixed(0)} ms; ${r.longs.join(", ")})`);
+    console.log(await exactReport());
     if (GATE && (r.longMax > BUDGET.longTask || r.median > SHARP.medianFrame || r.worst > SHARP.worstFrame)) {
       failed = true;
       console.log(`FAIL  background work: longest task ${r.longMax.toFixed(0)} ms (budget ${BUDGET.longTask}), median frame ${r.median.toFixed(1)} ms (budget ${SHARP.medianFrame}), worst ${r.worst.toFixed(0)} ms (budget ${SHARP.worstFrame})`);
