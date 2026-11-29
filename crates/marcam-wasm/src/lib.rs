@@ -615,7 +615,11 @@ pub mod api {
             PLAN_CACHE.with(|c| c.borrow_mut().take_counts())
         };
         let gouges = gouge_check(&job, &tps, mesh.as_ref()).unwrap_or_default();
-        let collisions = marcam::collision_check(&job, &tps, &machine).unwrap_or_default();
+        // (a check that could not run says so: not shown, it read as nothing found)
+        let (collisions, check_error) = match marcam::collision_check(&job, &tps, &machine) {
+            Ok(c) => (c, None),
+            Err(e) => (Vec::new(), Some(e.to_string())),
+        };
         marcam::phase("machine limits");
         let limits = profiles::check_limits(&job, &tps, &profile);
         let jaws = marcam::jaw_check(&job, &tps);
@@ -644,7 +648,31 @@ pub mod api {
                     .map(ToString::to_string)
                     .collect();
                 let g = gouges.iter().find(|g| g.program == tp.name);
-                let c = collisions.iter().find(|c| c.program == tp.name);
+                let c = match collisions.iter().find(|c| c.program == tp.name) {
+                    Some(c) => {
+                        let mut v = json!(c);
+                        // (what each operation's tool needs: the operation by its project id)
+                        let needs: Vec<Value> = c
+                            .needs
+                            .iter()
+                            .map(|n| {
+                                let body = job.tool(n.tool).map(marcam::collision::ToolBody::of);
+                                let id = n.op.and_then(|o| {
+                                    op_ids.as_ref().and_then(|ids| ids.get(o as usize)).cloned()
+                                });
+                                json!({
+                                    "op": id.map_or_else(|| n.op.map_or(String::new(), |o| format!("op {}", o + 1)), |i| i.to_string()),
+                                    "kind": n.kind,
+                                    "count": n.count,
+                                    "said": body.map_or(String::new(), |b| n.said(&b)),
+                                })
+                            })
+                            .collect();
+                        v["needs"] = json!(needs);
+                        v
+                    }
+                    None => json!(check_error.as_ref().map(|e| json!({"error": e}))),
+                };
                 let (points, total, thinned, starts) = polyline(tp, max_points, job.stock_box.is_some());
                 // each operation's first point in `points` (by planning index and project id)
                 let op_starts: Vec<Value> = starts

@@ -822,6 +822,19 @@ fn run_setup(
                         k.a
                     );
                 }
+                for n in &c.needs {
+                    if let Some(t) = job.tool(n.tool) {
+                        let said = n.said(&marcam::collision::ToolBody::of(t));
+                        if !said.is_empty() {
+                            println!(
+                                "    op {} {}: {} move(s): {said} to clear",
+                                n.op.map_or("?".to_string(), |o| (o + 1).to_string()),
+                                n.kind,
+                                n.count
+                            );
+                        }
+                    }
+                }
                 bad += 1;
             } else if c.near > 0 {
                 println!(

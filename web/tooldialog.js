@@ -32,6 +32,8 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
       <div class="row small"><label>Type <select id="tpNewKind">${KINDS.slice(0, 3).map((k) => `<option>${k}</option>`).join("")}</select></label>
         <label>Diameter (mm) <input id="tpNewDia" type="number" step="0.001" value="3.175" size="6"></label>
         <label>Flute (mm) <input id="tpNewFlute" type="number" step="0.1" value="12" size="5"></label>
+        <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank (mm) <input id="tpNewShank" type="number" step="0.001" min="0" placeholder="auto" size="5"></label>
+        <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout (mm) <input id="tpNewStickout" type="number" step="0.1" min="0" placeholder="auto" size="5"></label>
         <label>Angle (deg, V) <input id="tpNewAngle" type="number" step="1" value="90" size="4"></label></div>
       <div class="row small"><input id="tpNewName" placeholder="Description" aria-label="New tool description"> <button type="button" id="tpNewAdd">Add this tool</button></div>
     </details>
@@ -76,6 +78,8 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
     const kind = $("tpNewKind").value;
     const d = Number($("tpNewDia").value) || 3.175;
     const t = { description: $("tpNewName").value.trim() || `${d} mm ${kind}`, kind, diameter: d, flute_length: Number($("tpNewFlute").value) || 12 };
+    if (Number($("tpNewShank").value) > 0) t.shank_diameter = Number($("tpNewShank").value);
+    if (Number($("tpNewStickout").value) > 0) t.stickout = Number($("tpNewStickout").value);
     if (kind === "vbit") t.angle = Number($("tpNewAngle").value) || 90;
     const n = addToProject(t);
     dlg.close();

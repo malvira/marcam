@@ -1364,7 +1364,10 @@ function moveOfLine(p, line) {
 }
 
 function collisionHtml(c, prog) {
+  const esc = (x) => String(x ?? "").replace(/[&<>]/g, (k) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[k]);
   if (!c) return "";
+  // (the check did not run: said, not shown as nothing found)
+  if (c.error) return `<div class="issues bad" id="holderCheck">Holder/shank check could not run: ${esc(c.error)}</div>`;
   // (a near miss: the shank or holder within half a mm of the stock or the chuck, in yellow)
   if (!c.count && c.near) {
     const link = c.near_first != null;
@@ -1372,6 +1375,8 @@ function collisionHtml(c, prog) {
   }
   if (!c.count) return `<div class="small" id="holderCheck">Holder/shank check: clear</div>`;
   const rows = c.collisions.slice(0, 20).map((k) => jumpLi(prog, k.move_index, `line ${k.line ?? "?"}: T${k.tool} ${k.contact} ${k.depth.toFixed(3)} mm into the stock${k.rapid ? " (rapid)" : ""}`));
+  // (by operation, what clears it: the flute length, the stickout)
+  for (const n of (c.needs || []).filter((x) => x.said).reverse()) rows.unshift(`<li class="holder-need">${esc(n.op)} ${esc(n.kind)}: ${n.count} move(s). ${esc(n.said)} to clear</li>`);
   return foldHtml(`${state.result?.programs?.[prog]?.name}|holder`, "issues bad", "holderCheck", `Holder/shank collision: ${c.count}${c.more ? "+" : ""} move(s), deepest ${c.max_depth.toFixed(3)} mm`, rows);
 }
 
@@ -1384,7 +1389,7 @@ function renderTabs() {
     b.setAttribute("role", "tab");
     b.dataset.index = i;
     // (and cuts into the part)
-    const n = p.issues.length + (p.collisions?.count ? 1 : 0) + (p.warnings || []).filter((w) => /^GOUGE: /.test(w)).length;
+    const n = p.issues.length + (p.collisions?.count || p.collisions?.error ? 1 : 0) + (p.warnings || []).filter((w) => /^GOUGE: /.test(w)).length;
     b.innerHTML = `${p.name}<span class="badge ${n ? "bad" : "ok"}">${n ? `${n} issue${n > 1 ? "s" : ""}` : "OK"}</span>`;
     b.addEventListener("click", () => selectTab(i));
     tabs.appendChild(b);
@@ -2787,6 +2792,8 @@ function openForm(i) {
   $("tfAngle").value = t.shape.angle ?? "";
   $("tfCorner").value = t.shape.corner_radius ?? "";
   $("tfFlute").value = t.flute_length ?? "";
+  $("tfShank").value = t.shank_diameter ?? "";
+  $("tfStickout").value = t.stickout ?? "";
   $("tfFlutes").value = t.flutes ?? "";
   $("tfCalcNotes").textContent = "";
   $("tfNumber").value = t.number ?? "";
@@ -2822,6 +2829,11 @@ function saveForm(ev) {
   const number = num("tfNumber");
   if (flute) tool.flute_length = flute;
   else delete tool.flute_length;
+  for (const [k, id] of [["shank_diameter", "tfShank"], ["stickout", "tfStickout"]]) {
+    const v = num(id);
+    if (v > 0) tool[k] = v;
+    else delete tool[k];
+  }
   const flutes = num("tfFlutes");
   if (flutes >= 1) tool.flutes = Math.round(flutes);
   else delete tool.flutes;

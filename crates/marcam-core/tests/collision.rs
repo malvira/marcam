@@ -6,7 +6,7 @@ use marcam::collision::{contact_block, contact_radial, Contact, ToolBody};
 use marcam::job::{StockBox, Tool, ToolShape};
 use marcam::sim::{Grid, RadialMap};
 use marcam::sim3::Heightmap3;
-use marcam::{collision_check, plan_with_mesh, post, profiles::builtin_machine, Job};
+use marcam::{collision_check, plan_with_mesh, post, profiles::builtin_machine, Job, Move};
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
@@ -35,7 +35,10 @@ fn body(flute: f64, shank_d: f64, stickout: f64) -> ToolBody {
 fn defaults_fill_every_field() {
     let b = ToolBody::of(&Tool::new(1, "t", ToolShape::Ball { diameter: 2.0 }));
     assert_eq!(b.flute_length, 6.0);
-    assert_eq!(b.shank_radius, 1.0);
+    // (a small cutter on a 1/8 in shank; a larger one as wide as it)
+    assert_eq!(b.shank_radius, 3.175 / 2.0);
+    let wide = ToolBody::of(&Tool::new(1, "t", ToolShape::Flat { diameter: 6.0 }));
+    assert_eq!(wide.shank_radius, 3.0);
     assert_eq!(b.stickout, 11.0);
     assert_eq!(b.holder_radius, 10.0);
     assert_eq!(b.holder_length, 30.0);
@@ -564,4 +567,105 @@ fn a_knurl_on_a_bar_not_turned_down_comes_in_from_the_bar() {
             .sum::<usize>(),
         0
     );
+}
+
+/// A slot along a bar 10 mm round, the tool (3.175 flat, its shank as wide, 5 mm of flutes) at
+/// each of `depths` (radii) in turn.
+fn slot(depths: &[f64], plunge: bool) -> marcam::collision::CollisionReport {
+    let job = Job::from_json(
+        r#"{"schema_version": "0.1", "name": "slot", "stock": {"radius": 10, "length": 30},
+            "clearance": 3, "spindle_rpm": 12000, "part": {},
+            "tools": [{"number": 1, "description": "f", "kind": "flat", "diameter": 3.175,
+                "flute_length": 5, "stickout": 20}],
+            "programs": []}"#,
+    )
+    .unwrap();
+    let mut moves = vec![
+        Move::Operation {
+            id: 0,
+            kind: "slot".into(),
+            arcs: None,
+            cycle: None,
+            verbatim: None,
+        },
+        Move::ToolChange {
+            tool: 1,
+            rpm: 12000,
+        },
+        Move::Rapid {
+            x: None,
+            r: Some(13.0),
+            a: None,
+        },
+        Move::Rapid {
+            x: Some(5.0),
+            r: None,
+            a: Some(0.0),
+        },
+    ];
+    for &r in depths {
+        let x = if plunge { -15.0 } else { 5.0 };
+        moves.push(Move::Rapid {
+            x: Some(x),
+            r: None,
+            a: None,
+        });
+        moves.push(Move::Plunge { r, feed: 60.0 });
+        // (in small moves: a tenth of a mm each)
+        for k in 0..if plunge { 0 } else { 200 } {
+            moves.push(Move::Cut {
+                x: 5.0 - 0.1 * k as f64,
+                r,
+                a: 0.0,
+                feed: 300.0,
+                plunge_cap: 60.0,
+            });
+        }
+        moves.push(Move::Rapid {
+            x: None,
+            r: Some(13.0),
+            a: None,
+        });
+    }
+    let tp = marcam::Toolpath {
+        name: "p".into(),
+        title: "p".into(),
+        tool: None,
+        notes: vec![],
+        reset_a: false,
+        safe_r: 13.0,
+        moves,
+        origin_comment: None,
+        plunge_limit: None,
+        ramp_angle: None,
+        post: None,
+    };
+    let m = builtin_machine("makera-z1-4axis").unwrap();
+    collision_check(&job, &[tp], &m.post).unwrap().remove(0)
+}
+
+#[test]
+fn a_cut_above_the_flutes_is_a_collision_and_a_deep_slot_in_steps_is_not() {
+    // 8 mm at once with 5 mm of flutes: the shank, as wide as the cut, in the cut
+    let deep = slot(&[2.0], false);
+    assert!(deep.count > 0);
+    assert!(
+        deep.collisions
+            .iter()
+            .all(|c| c.contact == Contact::AboveFlutes),
+        "{deep:?}"
+    );
+    let n = deep.needs[0].flute_length.unwrap();
+    assert!((7.7..8.2).contains(&n), "{n}");
+    // the same slot 2 mm a pass: every pass is the flutes'; its walls, the shank beside them
+    // with no room, a near miss
+    let steps = slot(&[8.0, 6.0, 4.0, 2.0], false);
+    assert_eq!(steps.count, 0, "{:?}", steps.collisions.first());
+    assert!(steps.near > 0, "{steps:?}");
+    // 4 mm: the flutes' all the way, with room
+    let shallow = slot(&[6.0], false);
+    assert_eq!((shallow.count, shallow.near), (0, 0), "{shallow:?}");
+    // a plunge 8 mm down: the flutes went through all of it before the shank came
+    let plunge = slot(&[2.0], true);
+    assert_eq!(plunge.count, 0, "{:?}", plunge.collisions.first());
 }

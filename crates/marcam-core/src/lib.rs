@@ -73,15 +73,6 @@ pub enum Error {
         operation: &'static str,
         needs: &'static str,
     },
-    FluteTooShort {
-        tool: u32,
-        depth: f64,
-        flute_length: f64,
-        /// The operation, as its place in the job and its type ("op 2 rotary_parallel").
-        op: String,
-        /// Where its path is deepest: X (mm) and A (degrees), when it has been planned.
-        at: Option<(f64, f64)>,
-    },
     /// Anything else wrong with the job.
     Invalid(String),
 }
@@ -106,22 +97,6 @@ impl fmt::Display for Error {
                 f,
                 "program {program}: {operation} needs a {needs} tool, T{tool} is not one"
             ),
-            Error::FluteTooShort {
-                tool,
-                depth,
-                flute_length,
-                op,
-                at,
-            } => {
-                write!(
-                    f,
-                    "{op}: T{tool}: radial depth {depth:.3} mm exceeds usable flute length ({flute_length} mm - 1 mm)"
-                )?;
-                if let Some((x, a)) = at {
-                    write!(f, ", deepest at X {x:.2} A {:.1}", a.rem_euclid(360.0))?;
-                }
-                Ok(())
-            }
             Error::Invalid(s) => write!(f, "{s}"),
         }
     }
@@ -1264,49 +1239,6 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
     })
 }
 
-/// The tool's flutes against the deepest its path reaches (`r_min`); `moves`: the operation's,
-/// for where that is.
-fn check_flute(
-    tool: &job::Tool,
-    stock_r: f64,
-    r_min: f64,
-    op: &str,
-    moves: &[Move],
-) -> Result<(), Error> {
-    if let Some(flute) = tool.flute_length {
-        let depth = stock_r - r_min;
-        if depth >= flute - 1.0 {
-            let (mut x0, mut a0, mut at) = (None, 0.0, None::<(f64, f64, f64)>);
-            for m in moves {
-                let r = match m {
-                    Move::Rapid { x, a, .. } => {
-                        x0 = x.or(x0);
-                        a0 = a.unwrap_or(a0);
-                        continue;
-                    }
-                    Move::Cut { x, r, a, .. } => {
-                        (x0, a0) = (Some(*x), *a);
-                        *r
-                    }
-                    Move::Plunge { r, .. } => *r,
-                    _ => continue,
-                };
-                if let Some(x) = x0.filter(|_| at.is_none_or(|b| r < b.0)) {
-                    at = Some((r, x, a0));
-                }
-            }
-            return Err(Error::FluteTooShort {
-                tool: tool.number,
-                depth,
-                flute_length: flute,
-                op: op.to_string(),
-                at: at.map(|(_, x, a)| (x, a)),
-            });
-        }
-    }
-    Ok(())
-}
-
 /// A 4th-axis operation's X range over the part and the bar: refused when it is over neither
 /// (nothing under the tool: it would go down to the axis), and what is past the part's end
 /// with bar beyond it left out (the tool down the end face into the bar), when no `min_radius`
@@ -1727,13 +1659,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // validate before emitting anything
         let cutter = match (op, tool.shape) {
             (Operation::RotaryTurning(_), ToolShape::Flat { .. }) => {
-                let geom = ctx.profile.as_ref().ok_or_else(|| {
-                    Error::Invalid(format!(
+                if ctx.profile.is_none() {
+                    return Err(Error::Invalid(format!(
                         "program {}: rotary_turning needs part.profile",
                         prog.name
-                    ))
-                })?;
-                check_flute(tool, job.stock.radius, geom.min_radius(), &op_label, &[])?;
+                    )));
+                }
                 None
             }
             (Operation::RotaryTurning(_), _) => return Err(wrong("flat")),
@@ -2055,20 +1986,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 } else {
                     0.0
                 };
-                let r_min = strategy::parting(&mut b, t, job.stock.radius, safe_r, &o, Some(left))
+                strategy::parting(&mut b, t, job.stock.radius, safe_r, &o, Some(left))
                     .map_err(|e| Error::Invalid(format!("program {}: parting: {e}", prog.name)))?;
-                check_flute(
-                    tool,
-                    job.stock.radius,
-                    r_min,
-                    &op_label,
-                    &b.moves[cache_from..],
-                )?;
             }
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let r_min = if o.y_offset != 0.0 {
+                if o.y_offset != 0.0 {
                     // (the tool upright off the axis: the drop along its own line)
                     let dc = DropCutter::reaching(mesh, c, o.y_offset.abs());
                     strategy::rotary_wall_offset(&mut b, &dc, safe_r, o)
@@ -2077,13 +2001,6 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     strategy::rotary_wall(&mut b, &dc, safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                check_flute(
-                    tool,
-                    job.stock.radius,
-                    r_min,
-                    &op_label,
-                    &b.moves[cache_from..],
-                )?;
             }
             (Operation::RotaryDeburr(o), _) => {
                 // the shank and the holder over the tip, dropped on the part as flat cylinders,
@@ -2174,32 +2091,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         rep.plunges
                     ));
                 }
-                if rep.levels > 0 {
-                    check_flute(
-                        tool,
-                        job.stock.radius,
-                        rep.floor,
-                        &op_label,
-                        &b.moves[cache_from..],
-                    )?;
-                }
             }
             (Operation::RotaryFlowline(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let r_min = if o.sides == job::FlowSides::OverAxis {
+                if o.sides == job::FlowSides::OverAxis {
                     strategy::rotary_flowline(&mut b, &DropCutter::new(mesh, c), safe_r, o)
                 } else {
                     strategy::rotary_flowline_sides(&mut b, mesh, c, safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                check_flute(
-                    tool,
-                    job.stock.radius,
-                    r_min,
-                    &op_label,
-                    &b.moves[cache_from..],
-                )?;
             }
             (Operation::RotaryFinish(o) | Operation::RotaryParallel(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
@@ -2236,26 +2137,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y, ball_r });
                 }
-                let r_min = strategy::rotary_finish_on(
-                    &mut b,
-                    &dc,
-                    sel.as_ref(),
-                    mesh.max_radius(),
-                    safe_r,
-                    o,
-                )
-                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                strategy::rotary_finish_on(&mut b, &dc, sel.as_ref(), mesh.max_radius(), safe_r, o)
+                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 if let Some((_, ball_r)) = offset {
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y: 0.0, ball_r });
                 }
-                check_flute(
-                    tool,
-                    job.stock.radius,
-                    r_min,
-                    &op_label,
-                    &b.moves[cache_from..],
-                )?;
             }
             (Operation::RotaryRough(o), _) => {
                 // (Mar's impeller: the hub under the blades, which no index of the roughing
@@ -2438,7 +2325,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         1.5 * normal
                     })
                 });
-                let r_min = strategy::rotary_rough(
+                strategy::rotary_rough(
                     &mut b,
                     &dc,
                     job.stock.radius,
@@ -2454,13 +2341,6 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     }),
                 )
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                check_flute(
-                    tool,
-                    job.stock.radius,
-                    r_min,
-                    &op_label,
-                    &b.moves[cache_from..],
-                )?;
             }
             (Operation::Engrave(_) | Operation::Vcarve(_), shape) => {
                 use strategy::engrave as eg;
@@ -4051,6 +3931,8 @@ pub fn collision_check(
             b.holder_radius += collision::NEAR_MISS;
             // (and the holder that much lower: the stock under it as near)
             b.stickout = (b.stickout - collision::NEAR_MISS).max(b.flute_length);
+            // (and the flutes that much shorter: the shank, and the cut's top, as near)
+            b.flute_length = (b.flute_length - collision::NEAR_MISS).max(0.0);
             b
         })
     };
@@ -4060,6 +3942,9 @@ pub fn collision_check(
     if job.stock_box.is_none() && job.carried.is_none() && job.stock.section.is_none() {
         confirm_in_3d(job, tps, &mut out, &bodies);
         confirm_in_3d(job, tps, &mut near, &fat);
+    }
+    for (rep, tp) in out.iter_mut().zip(tps) {
+        rep.needs = collision::needs(rep, tp, &bodies);
     }
     for (rep, n) in out.iter_mut().zip(near) {
         if rep.count == 0 && n.count > 0 {
@@ -4117,7 +4002,23 @@ fn confirm_in_3d(
 ) {
     use collision::Contact;
     use std::collections::HashSet;
-    let on_stock = |c: &collision::Collision| matches!(c.contact, Contact::Shank | Contact::Holder);
+    let on_stock = |c: &collision::Collision| {
+        matches!(
+            c.contact,
+            Contact::Shank | Contact::Holder | Contact::AboveFlutes
+        )
+    };
+    // (a cut above the flutes is told by what it takes, not by what stands there)
+    let cuts: HashSet<(usize, usize)> = reps
+        .iter()
+        .enumerate()
+        .flat_map(|(p, r)| {
+            r.all
+                .iter()
+                .filter(|c| c.contact == Contact::AboveFlutes)
+                .map(move |c| (p, c.move_index))
+        })
+        .collect();
     let flagged: HashSet<(usize, usize)> = reps
         .iter()
         .enumerate()
@@ -4146,11 +4047,49 @@ fn confirm_in_3d(
         if !flagged.contains(&key(s)) {
             continue;
         }
-        dexel::replay(&mut dx, &segs[done..k], &tool, 0.25, 0.0);
-        done = k;
         let Some(b) = s.tool.and_then(bodies) else {
             continue;
         };
+        if cuts.contains(&key(s)) {
+            // the stretch it was flagged over: this move and those before it, cut pose by
+            // pose; what each takes above the flutes is in the stock there just before it
+            let mut first = k;
+            let mut len = s.from.map_or(0.0, |f| dexel::seg_len(s, f));
+            while first > done && len < 2.0 * collision::FLUTE_WINDOW {
+                let q = &segs[first - 1];
+                let same = !q.rapid && q.tool == s.tool && q.program == s.program;
+                let Some(f) = q.from.filter(|_| same) else {
+                    break;
+                };
+                first -= 1;
+                len += dexel::seg_len(q, f);
+            }
+            dexel::replay(&mut dx, &segs[done..first], &tool, 0.25, 0.0);
+            done = k + 1;
+            let neck = dexel::ToolSolid {
+                radius: b.cut_radius,
+                ball: false,
+                height: 40.0,
+                cone: 0.0,
+            };
+            let Some(cutter) = s.tool.and_then(tool) else {
+                continue;
+            };
+            let mut took = 0.0;
+            for q in &segs[first..=k] {
+                for (tip, d) in dexel::seg_poses(q, 0.25) {
+                    let up = [0, 1, 2].map(|i| tip[i] + d[i] * b.flute_length);
+                    took += dx.inside(&neck, up, d);
+                    dx.subtract(&cutter, tip, d);
+                }
+            }
+            if took <= collision::FLUTE_AREA * len.max(collision::FLUTE_WINDOW) {
+                clear.insert(key(s));
+            }
+            continue;
+        }
+        dexel::replay(&mut dx, &segs[done..k], &tool, 0.25, 0.0);
+        done = k;
         let holder = dexel::ToolSolid {
             radius: b.holder_radius + m,
             ball: false,
@@ -4236,7 +4175,7 @@ fn collision_pass(
         for (k, tp) in tps.iter().enumerate() {
             // the last program's stock is not needed after its last move that can touch
             let last = k + 1 == tps.len();
-            let (_, rep) = collision::simulate_rotary(
+            let (_, rep) = collision::simulate_rotary_flutes(
                 &mut stock,
                 tp,
                 &cutters,
@@ -4245,6 +4184,7 @@ fn collision_pass(
                 bar,
                 last,
                 job.fixture.as_ref(),
+                true,
             );
             out.push(rep);
         }

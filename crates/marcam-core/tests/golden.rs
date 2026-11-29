@@ -129,16 +129,16 @@ fn unknown_tool_is_rejected() {
 }
 
 #[test]
-fn short_flute_is_rejected() {
+fn short_flutes_are_for_the_check_on_the_cut_stock() {
+    // (a 10 mm flute was refused for the knob's 9.5 mm to the bar's outside: its passes are
+    // shallow and the bar beside them is cut away) planned, and the check finds nothing
     let mut job = knob_job();
-    // knob needs 12.5 - 3 = 9.5 mm radial depth; a 10 mm flute leaves only 9 mm usable
     job.tools[0].flute_length = Some(10.0);
-    assert!(matches!(
-        plan(&job),
-        Err(Error::FluteTooShort { tool: 1, .. })
-    ));
-    job.tools[0].flute_length = Some(10.6);
-    assert!(plan(&job).is_ok());
+    let tps = plan(&job).unwrap();
+    let m = Machine::makera_z1();
+    for r in marcam::collision_check(&job, &tps, &m).unwrap() {
+        assert_eq!(r.count, 0, "{}: {:?}", r.program, r.collisions.first());
+    }
     assert!(matches!(job.tools[0].shape, ToolShape::Flat { .. }));
 }
 

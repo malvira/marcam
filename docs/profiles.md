@@ -155,7 +155,7 @@ A tool's body above the cutting edge is checked against the stock (see `marcam r
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `flute_length` | cutting length from the tip | 3 cutting diameters |
-| `shank_diameter` | shank above the flutes | the cutting diameter |
+| `shank_diameter` | shank above the flutes | the cutting diameter, 3.175 mm for a smaller cutter |
 | `stickout` | tip to holder | flute length + 5 mm (never less than the flute length) |
 | `holder_diameter` | holder / collet nut | 20 mm (inline tools only for now) |
 | `holder_length` | holder length above the stickout | 30 mm (inline tools only for now) |
@@ -175,13 +175,14 @@ The check does not model chucks, tailstocks or vises.
 The rotary stock map stores only each ray's outer radius. A hole the tool cuts along its own
 axis therefore still reads as solid inside. To avoid false alarms there, on rotary stock the
 shank is checked only outside the cutting radius, where the flutes have not already cut.
-The cost: a shank no wider than the cut is not flagged for a slot deeper than the flutes on
-rotary stock. Planning's flute-length rule covers that for rotary operations. The 3-axis
-heightmap is exact and checks the whole shank.
+Inside it, the check looks at what each move takes: stock
+taken above the flutes is a collision ("cutting above the flutes"). A slot deeper than the
+flutes cut in passes is not; a shank as wide as the slot beside its walls is a near miss.
+The 3-axis heightmap is exact and checks the whole shank.
 
-For rotary operations, planning already requires the flute length to be at least the radial
-depth plus 1 mm. That keeps the shank and holder above the bar there, so in practice the
-check matters for 3-axis and indexed work, where walls rise beside the tool.
+An operation is never refused for its flutes: how deep it goes in the bar says nothing of what
+earlier operations left there. With a collision, each operation is named with the flute length
+or the stickout that clears it. Passing within 0.5 mm, beside or above, is a near miss.
 
 The library does not depend on the machine type. A job uses a library tool either inline, or
 by reference:
