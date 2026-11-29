@@ -7,6 +7,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root, sleep, startApp, waitFor } from "./harness.mjs";
+import { softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 
 const results = [];
 function check(name, ok, detail = "") {

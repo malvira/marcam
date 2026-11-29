@@ -10,6 +10,9 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, write
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { denserStl, sleep, startApp, waitFor } from "./harness.mjs";
+import { softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 
 const root = resolve(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "../..");
 const exe = process.env.MARCAM_BIN || join(root, "target", "release", process.platform === "win32" ? "marcam.exe" : "marcam");

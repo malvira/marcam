@@ -2836,7 +2836,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         }
                         Operation::AdaptiveFinish(o) => {
                             // the material the operations before left: rapids go just over it
-                            let rest = if three {
+                            let left = if three {
                                 // (coarsely: only to fly over it)
                                 let r = cutter.expect("set above").radius();
                                 let cell = (r / 4.0).clamp(0.1, 0.5);
@@ -2850,7 +2850,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     "adaptive finishing",
                                 )
                                 .map_err(err)?;
-                                Some(t3::RestMap::new(&hm, r))
+                                Some((t3::RestMap::new(&hm, r), hm))
                             } else {
                                 None
                             };
@@ -2899,7 +2899,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 &dc,
                                 &c,
                                 seld.as_ref(),
-                                rest.as_ref(),
+                                left.as_ref().map(|l| &l.0),
+                                left.as_ref().map(|l| &l.1),
                                 sb.max[2],
                                 safe_r,
                                 &o,

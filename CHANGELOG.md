@@ -16,6 +16,11 @@ calibration yet (the scallop factor is 1.3).
 
 Drop-cutter queries pass over the triangles that cannot be the highest: about twice as fast on a
 finely faceted part, the same results.
+### GPU tests guarded (2026-11-29)
+
+After three bluescreens from the GPU driver under browser tests: one test on the GPU at a time on
+the whole machine, stopped with its browser killed when the driver logs a reset (nvlddmkm 153);
+the suites that time no frames run in software GL.
 
 ### The fast suite, serious breakage only (2026-11-29)
 

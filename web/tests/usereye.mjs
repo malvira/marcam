@@ -25,6 +25,9 @@ import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
+import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const shots = join(root, "web", "tests", "screenshots", "usereye");
@@ -93,7 +96,8 @@ async function start() {
   const dport = await freePort();
   // (the File System Access API off: a page can't drive the file chooser it opens, Chrome
   // headless cancels it at once; NC exports then download their files, as in Firefox)
-  children.push(spawn(findBrowser(), ["--headless=new", "--disable-blink-features=FileSystemAccessLocal", `--remote-debugging-port=${dport}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", ...(process.env.MARCAM_E2E_SOFTWARE_GL ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : []), "about:blank"], { stdio: "ignore" }));
+  await gpuGuard();
+  children.push(onGpu(spawn(findBrowser(), ["--headless=new", "--disable-blink-features=FileSystemAccessLocal", `--remote-debugging-port=${dport}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", ...glFlags(), "about:blank"], { stdio: "ignore" })));
   const version = await waitFor(async () => { try { return (await httpGet(`http://127.0.0.1:${dport}/json/version`)).json(); } catch { return null; } }, "the browser", 20000);
   const ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r, { once: true }));
@@ -3883,6 +3887,15 @@ try {
     const g4 = await gcode();
     await shot("adaptive_finish_best");
     check("adaptive finishing: dragged towards Best finish: a longer program, grade 5", g4.n > g2.n && /grade 5/.test(f4.info) && f4.feed === "655", JSON.stringify({ g4, f4 }));
+    // the roughing switched off: said on the screen; on again: not
+    const toggleRough = async () => {
+      await click("#tree .tree-op [data-act=enable]");
+      await planned();
+      return read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('toolWarnings'); return w && vis(w) ? w.innerText : ''; })()`);
+    };
+    const without = await toggleRough();
+    const withIt = await toggleRough();
+    check("adaptive finishing with the roughing switched off: warned on the screen (how much material, add a 3D roughing); gone with it on again", /material stands on the surface/.test(without) && /add a 3D roughing/.test(without) && !/add a 3D roughing/.test(withIt), JSON.stringify({ without, withIt }));
     await clean("adaptive finishing");
   }
 } catch (e) {

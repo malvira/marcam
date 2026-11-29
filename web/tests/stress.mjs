@@ -17,6 +17,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
+import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+
+softwareGl();
 // a GET over node:http, the body read to its end (Node's fetch has crashed on Windows CI in
 // undici, `assert(!this.paused)`, on a response whose body was left unread)
 function httpGet(u) {
@@ -94,12 +97,13 @@ const url = `http://127.0.0.1:${port}/web/`;
 await waitFor(() => httpOk(url), "the web server", 15000);
 const profile = mkdtempSync(join(tmpdir(), "marcam-stress-"));
 const dport = await freePort();
+await gpuGuard();
 const browser = spawn(findBrowser(), [
   "--headless=new", `--remote-debugging-port=${dport}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
   "--disable-extensions", "--window-size=1400,900",
-  ...(process.env.MARCAM_E2E_SOFTWARE_GL ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : []), "about:blank",
+  ...glFlags(), "about:blank",
 ], { stdio: "ignore" });
-children.push(browser);
+children.push(onGpu(browser));
 const version = await waitFor(() => httpGet(`http://127.0.0.1:${dport}/json/version`).then((r) => r.json()), "the browser", 20000);
 const ws = new WebSocket(version.webSocketDebuggerUrl);
 await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("CDP connect failed")); });

@@ -39,6 +39,7 @@ fn job(finish: Value) -> Job {
             {"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": 3.175, "flute_length": 15},
             {"number": 2, "description": "3.175 ball", "kind": "ball", "diameter": 3.175, "flute_length": 15},
             {"number": 3, "description": "6 flat", "kind": "flat", "diameter": 6.0, "flute_length": 15},
+            {"number": 4, "description": "3 tapered ball", "kind": "tapered_ball", "tip_diameter": 2.0, "taper_angle": 4.0, "diameter": 3.175, "flute_length": 15},
         ],
         "setups": [{
             "id": "vise", "machine": "makera-carvera-4axis",
@@ -114,12 +115,17 @@ fn finish_points(tps: &[Toolpath]) -> Vec<[f64; 3]> {
 /// The scallop (mm, times the scallop factor: what is predicted of the machine) on each of a
 /// dome's four flanks (+X, +Y, -X, -Y): the largest between neighbouring passes.
 fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
-    let ro = DOME + BALL;
+    flanks_of(points, dome, BALL, 74.0)
+}
+
+/// [`flanks`] of a ball of radius `rb`, up to `steepest` degrees.
+fn flanks_of(points: &[[f64; 3]], dome: [f64; 2], rb: f64, steepest: f64) -> [f64; 4] {
+    let ro = DOME + rb;
     let cell = 0.25;
     let key = |p: [f64; 3]| p.map(|v| (v / cell).floor() as i32);
     let mut near: HashMap<[i32; 3], Vec<[f64; 3]>> = HashMap::new();
     for p in points {
-        let c = [p[0] - dome[0], p[1] - dome[1], p[2] + BALL - FLOOR];
+        let c = [p[0] - dome[0], p[1] - dome[1], p[2] + rb - FLOOR];
         let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
         if (l - ro).abs() < 0.02 {
             let q = c.map(|v| v * ro / l);
@@ -131,7 +137,7 @@ fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
         for a in -3..=3 {
             let az = (90.0 * side as f64 + 5.0 * a as f64).to_radians();
             // (slopes from 5 degrees to where the ball touches the floor, less a pass)
-            for s in 25..=370 {
+            for s in 25..=(steepest * 5.0) as usize {
                 let sl = (0.2 * s as f64).to_radians();
                 let u = [sl.sin() * az.cos(), sl.sin() * az.sin(), sl.cos()].map(|v| v * ro);
                 let k = key(u);
@@ -157,7 +163,7 @@ fn flanks(points: &[[f64; 3]], dome: [f64; 2]) -> [f64; 4] {
                 let left = if d2.is_finite() {
                     let cos = 1.0 - d2 / (2.0 * ro * ro);
                     let sin2 = (1.0 - cos * cos).max(0.0);
-                    ro * cos - (BALL * BALL - ro * ro * sin2).max(0.0).sqrt() - DOME
+                    ro * cos - (rb * rb - ro * ro * sin2).max(0.0).sqrt() - DOME
                 } else {
                     1.0
                 };
@@ -432,4 +438,99 @@ fn the_other_settings_plan_without_a_gouge() {
         "{:?}",
         flat[0].notes
     );
+}
+
+#[test]
+fn no_roughing_before_it_is_said() {
+    // roughed: nothing said (the other tests); the roughing switched off: how much stands there
+    let mut j = job(adaptive(0.8));
+    for p in &mut j.programs {
+        p.operations
+            .retain(|o| !matches!(o, marcam::job::Operation::Rough3d(_)));
+    }
+    let mesh = load_mesh(&j, &dir()).unwrap();
+    let tps = plan_with_mesh(&j, mesh.as_ref()).unwrap();
+    let said: Vec<_> = tps[0]
+        .notes
+        .iter()
+        .filter(|n| n.contains("add a 3D roughing"))
+        .collect();
+    assert!(
+        said.len() == 1 && said[0].contains("up to 6.0 mm"),
+        "{:?}",
+        tps[0].notes
+    );
+    // (with it: not said)
+    let tps = plan(&job(adaptive(0.8)));
+    assert!(!tps[0]
+        .notes
+        .iter()
+        .any(|n| n.contains("3D roughing before")));
+}
+
+#[test]
+fn picked_faces_one_dome_only() {
+    // the dome at (-7, 0), its own face on the mesh
+    let base = job(adaptive(0.6));
+    let mesh = load_mesh(&base, &dir()).unwrap().unwrap();
+    let (regions, of) = marcam::geometry::face_regions(&mesh, 30.0);
+    let dome = [-7.0, 0.0];
+    let top = mesh
+        .triangles
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| {
+            t.iter()
+                .all(|p| (p[0] - dome[0]).hypot(p[1] - dome[1]) < 1.0 && p[2] > FLOOR + 4.0)
+        })
+        .map(|(k, _)| of[k])
+        .next()
+        .unwrap();
+    let mut a = adaptive(0.6);
+    a["geometry"] = json!([{"kind": "faces", "model": "part", "ids": [regions[top].id]}]);
+    let j = job(a);
+    let tps = plan(&j);
+    let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+    assert!(g.iter().all(|r| r.max_depth < 0.005), "{g:?}");
+    let pts = finish_points(&tps);
+    assert!(pts.len() > 1000, "{}", pts.len());
+    // on that dome and nowhere else (below the block's top; a lead goes a little past)
+    for p in pts.iter().filter(|p| p[2] < -0.5) {
+        let off = (p[0] - dome[0]).hypot(p[1] - dome[1]);
+        assert!(off < DOME + BALL + 1.8, "{p:?}");
+    }
+    // and its scallop the same as on the whole part
+    let f = flanks(&pts, dome);
+    let target = target_scallop(0.6);
+    for v in f {
+        assert!(
+            (v / target - 1.0).abs() <= 0.2,
+            "{:?}",
+            f.map(|v| v / target)
+        );
+    }
+}
+
+#[test]
+fn a_tapered_ball_finishes_the_domes_to_the_scallop_too() {
+    let mut a = adaptive(0.6);
+    a["tool"] = json!(4);
+    a["x_range"] = json!([-39.0, -13.0]);
+    let j = job(a);
+    let mesh = load_mesh(&j, &dir()).unwrap().unwrap();
+    let tps = plan(&j);
+    let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+    assert!(g.iter().all(|r| r.max_depth < 0.005), "{g:?}");
+    let pts = finish_points(&tps);
+    let target = target_scallop(0.6);
+    for d in domes().into_iter().filter(|d| d[0] < -20.0) {
+        let f = flanks_of(&pts, d, 1.0, 66.0);
+        for v in f {
+            assert!(
+                (v / target - 1.0).abs() <= 0.2,
+                "dome {d:?}: {:?}",
+                f.map(|v| v / target)
+            );
+        }
+    }
 }

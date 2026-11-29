@@ -70,6 +70,9 @@ const HYSTERESIS: f64 = 3.0;
 /// A bend inwards of the drop-cutter surface sharper than this (degrees, over two grid steps
 /// each way) is a corner the ball cannot get into.
 const CORNER_ANGLE: f64 = 25.0;
+/// Thicker material over the surface than this (of the tool's diameter) is said: there is no
+/// roughing before the finish, or not enough.
+const THICK: f64 = 0.75;
 /// A flat tool finishes what is no steeper than this (degrees).
 const FLAT_SLOPE: f64 = 1.5;
 
@@ -1557,7 +1560,7 @@ pub struct Summary {
 }
 
 /// Plan an adaptive finish: `sel` the picked faces (their own drop-cutter), `rest` the material
-/// the operations before left, `top` the stock's top.
+/// the operations before left, `stock` that material itself, `top` the stock's top.
 #[allow(clippy::too_many_arguments)]
 pub fn plan(
     b: &mut Builder,
@@ -1565,6 +1568,7 @@ pub fn plan(
     cutter: &Cutter,
     sel: Option<&DropCutter3>,
     rest: Option<&RestMap>,
+    stock: Option<&crate::sim3::Heightmap3>,
     top: f64,
     safe: f64,
     op: &AdaptiveFinish,
@@ -1671,6 +1675,9 @@ pub fn plan(
             })
             .collect()
     };
+    if let Some(hm) = stock {
+        too_thick(b, &cx, &kind, hm, 2.0 * r);
+    }
     let mut first = true;
     if op.finish_depth > 0.0 {
         // the same regions, that much higher, a third of the tool's radius apart
@@ -1689,6 +1696,37 @@ pub fn plan(
     let sum = regions(b, &cx, &kind, ball.is_some(), &mut first);
     b.rapid3(None, None, Some(safe));
     Ok(sum)
+}
+
+/// The material over the surface to be finished, along its normal: more than a finish should
+/// take (over an area as big as the tool's) is said. (The whole depth is cut in one pass.)
+fn too_thick(b: &mut Builder, cx: &Ctx, kind: &[Kind], hm: &crate::sim3::Heightmap3, d: f64) {
+    let f = &cx.f;
+    let (mut n, mut most) = (0usize, 0.0f64);
+    for (c, &k) in kind.iter().enumerate() {
+        let [zx, zy, ..] = f.d[c];
+        let l = (1.0 + zx * zx + zy * zy).sqrt();
+        // (not up a wall, whose stock is beside it)
+        if k == Kind::None || l > 2.0 {
+            continue;
+        }
+        let p = f.pos(c);
+        let touch = [
+            p[0] + cx.r * zx / l,
+            p[1] + cx.r * zy / l,
+            f.z[c] + cx.r * (1.0 - 1.0 / l),
+        ];
+        let t = (hm.at(touch[0], touch[1]) - touch[2]) / l;
+        if t > THICK * d {
+            n += 1;
+            most = most.max(t);
+        }
+    }
+    if n as f64 * f.h * f.h > d * d {
+        b.warnings.push(format!(
+            "adaptive finishing: up to {most:.1} mm of material stands on the surface, cut in one pass by a {d:.2} mm tool: add a 3D roughing before it"
+        ));
+    }
 }
 
 /// The regions cut: steep, corners, shallow.
