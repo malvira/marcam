@@ -902,10 +902,14 @@ function castTarget(THREE, w, h) {
   for (const t of rt.texture) t.type = THREE.FloatType;
   return rt;
 }
-/** A moving frame's batch: its rows' time on the GPU, as estimated, at most (ms); 16 rows never
- *  timed yet, taken as. */
-const MOVE_MS = 40;
-const BAND_MS = 12;
+/** A moving frame's batch: about this long on the GPU (ms). */
+const MOVE_MS = 60;
+/** 16 rows never timed yet are taken as (ms); and the most a batch may come to, its rows' times one
+ *  after another. */
+const BAND_MS = 130;
+const MOST_MS = 400;
+/** The fewest rows in one. */
+const MIN_ROWS = 16;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
 /** A target's colour texture (a cast target's first). */
@@ -993,9 +997,12 @@ export class ExactStock {
     });
     this.recolor(opColor);
     // three programs of one shader: the cast (a whole view, at rest), the moved samples' (no ray
-    // in it: relit, the rest discarded) and the holes' (drawn as points at the pixels no sample
-    // landed in, a ray each): a branch round the ray in one program was not taken on this GPU,
-    // every pixel paying for the ray
+    // in it: relit, the rest discarded) and the holes' (the pixels no sample landed in, a ray
+    // each): a branch round the ray in one program was not taken on this GPU, every pixel paying
+    // for the ray. The holes are drawn view-wide at the far plane where the depth is still its
+    // clear, every pixel that wants no ray marked nearer first (a pass of its own): turned away
+    // before the program is run, as it writes no depth. (They were points: a pixel a point is
+    // shaded as four, and half a million points a frame cost 20 ms with no ray in them.)
     const variant = (kind) => {
       const m = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.15, side: THREE.BackSide });
       m.onBeforeCompile = (sh) => build(sh, kind);
@@ -1003,69 +1010,83 @@ export class ExactStock {
       m.customProgramCacheKey = () => `marcam-exact-stock${kind ? "-" + kind : ""}`;
       return m;
     };
-    const HOLES_VERTEX = `uniform highp sampler2D exReuseDepth;
-uniform highp sampler2D exReusePos;
-uniform vec3 exDirtyLo;
-uniform vec3 exDirtyHi;
-uniform vec4 exViewport;
-uniform int exNoFill;
-uniform int exIdentity;
-// (blocks of 4 pixels round which, as far as anything moved, the frame before had stock)
-uniform highp sampler2D exBgMask;
-uniform int exBgOn;
-uniform int exFrame;
-`;
     const build = (sh, kind) => {
       Object.assign(sh.uniforms, u);
-      if (kind === "EX_HOLES")
-        sh.vertexShader = sh.vertexShader.replace("void main() {", HOLES_VERTEX + `void main() {
-  {
-    // (a point at each pixel no sample landed in: the others off the view)
-    int W = int(exViewport.z);
-    ivec2 q = ivec2(gl_VertexID % W, gl_VertexID / W);
-    float z = texelFetch(exReuseDepth, q, 0).x;
-    vec4 pos = texelFetch(exReusePos, q, 0);
-    bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
-    gl_PointSize = 1.0;
-    bool near = z < 1.0 && pos.w > 0.5 && (pos.w < 1.5 || (exIdentity == 1 && pos.w < 2.5)) && !dirty;
-    // (a moved sample within 2 pixels: the pixel is filled from it, see EX_REUSE_ONLY; only
-    // where none is, a ray: the view's edges coming in, the gaps zooming in opens, the cap)
-    if (!near && exNoFill == 0 && !(pos.w > 0.5 && dirty)) {
-      ivec2 lim = textureSize(exReusePos, 0) - 1;
-      bool hl = false, hr = false, hu = false, hd = false;
-      for (int j = -2; j <= 2; j++)
-        for (int i = -2; i <= 2; i++) {
-          ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
-          if (qn != q + ivec2(i, j) || (i == 0 && j == 0)) continue;
-          vec4 pn = texelFetch(exReusePos, qn, 0);
-          if (pn.w > 0.5 && pn.w < 1.5 && texelFetch(exReuseDepth, qn, 0).x < 1.0 && !(all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi)))) {
-            if (j == 0 && i < 0) hl = true;
-            if (j == 0 && i > 0) hr = true;
-            if (i == 0 && j < 0) hd = true;
-            if (i == 0 && j > 0) hu = true;
-          }
-        }
-      // (the same rule as the fill's: samples on opposite sides)
-      near = near || (hl && hr && hu && hd);
-    }
-    // (background the stock cannot have come to: no ray; a sixteenth of it looked at each frame all
-    // the same, for what was thinner than a pixel)
-    if (!near && exBgOn == 1 && texelFetch(exBgMask, q / 4, 0).x < 0.5 && ((q.x + 7 * q.y + exFrame) & 15) != 0) near = true;
-    if (near) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    else gl_Position = vec4((vec2(q) + 0.5) / exViewport.zw * 2.0 - 1.0, 0.0, 1.0);
-    return;
-  }`);
+      if (kind === "EX_HOLES") sh.vertexShader = sh.vertexShader.replace("void main() {", "void main() {\n  gl_Position = vec4(position.xy, 1.0, 1.0);\n  return;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\n" + CAST)
         .replace("void main() {", "void main() {\n\texactCast();")
         .replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.rgb = exColor;")
         .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n\tnormal = exNormalView;\n\tnonPerturbedNormal = exNormalView;")
         .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replaceAll("vViewPosition", "exViewPos"))
-        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tif (exReused) gl_FragColor = vec4(exReuseCol, 1.0);\n\texPosOut = exPosV;\n\texNrmOut = exNrmV;\n\tgl_FragDepth = exDepth;");
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tif (exReused) gl_FragColor = vec4(exReuseCol, 1.0);\n\texPosOut = exPosV;\n\texNrmOut = exNrmV;\n#ifndef EX_HOLES\n\tgl_FragDepth = exDepth;\n#endif");
     };
     const mat = variant(null);
     this.matReuse = variant("EX_REUSE_ONLY");
     this.matHoles = variant("EX_HOLES");
+    this.matHoles.side = THREE.DoubleSide;
+    this.matHoles.depthFunc = THREE.EqualDepth;
+    this.matHoles.depthWrite = false;
+    // (where no ray is wanted: a sample landed there, or one within 2 pixels stands for it, the
+    // same rule as the fill's, or background the stock cannot have come to (a sixty-fourth of it
+    // looked at each frame all the same, for what was thinner than a pixel))
+    this.matMark = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: u,
+      depthTest: true,
+      depthFunc: THREE.AlwaysDepth,
+      depthWrite: true,
+      colorWrite: false,
+      vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `uniform highp sampler2D exReuseDepth;
+uniform highp sampler2D exReusePos;
+uniform vec3 exDirtyLo;
+uniform vec3 exDirtyHi;
+uniform int exNoFill;
+uniform int exIdentity;
+// (blocks of 4 pixels round which, as far as anything moved, the frame before had stock)
+uniform highp sampler2D exBgMask;
+uniform int exBgOn;
+uniform int exFrame;
+layout(location = 0) out highp vec4 pcOut;
+layout(location = 1) out highp vec4 pcPos;
+layout(location = 2) out highp vec4 pcNrm;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float z = texelFetch(exReuseDepth, q, 0).x;
+  vec4 pos = texelFetch(exReusePos, q, 0);
+  bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
+  bool near = z < 1.0 && pos.w > 0.5 && (pos.w < 1.5 || (exIdentity == 1 && pos.w < 2.5)) && !dirty;
+  if (!near && exNoFill == 0 && !(pos.w > 0.5 && dirty)) {
+    ivec2 lim = textureSize(exReusePos, 0) - 1;
+    bool hl = false, hr = false, hu = false, hd = false;
+    for (int j = -2; j <= 2; j++)
+      for (int i = -2; i <= 2; i++) {
+        if ((i == 0) == (j == 0)) continue;
+        ivec2 qn = clamp(q + ivec2(i, j), ivec2(0), lim);
+        if (qn != q + ivec2(i, j)) continue;
+        vec4 pn = texelFetch(exReusePos, qn, 0);
+        if (pn.w > 0.5 && pn.w < 1.5 && texelFetch(exReuseDepth, qn, 0).x < 1.0 && !(all(greaterThanEqual(pn.xyz, exDirtyLo)) && all(lessThanEqual(pn.xyz, exDirtyHi)))) {
+          if (j == 0 && i < 0) hl = true;
+          if (j == 0 && i > 0) hr = true;
+          if (i == 0 && j < 0) hd = true;
+          if (i == 0 && j > 0) hu = true;
+        }
+      }
+    near = near || (hl && hr && hu && hd);
+  }
+  if (!near && exBgOn == 1 && texelFetch(exBgMask, q / 4, 0).x < 0.5 && ((5 * q.x + 19 * q.y + exFrame) & 63) != 0) near = true;
+  if (!near) discard;
+  pcOut = vec4(0.0);
+  pcPos = vec4(0.0);
+  pcNrm = vec4(0.0);
+  gl_FragDepth = 0.5;
+}`,
+    });
+    this.markScene = new THREE.Scene();
+    const markQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.matMark);
+    markQuad.frustumCulled = false;
+    this.markScene.add(markQuad);
     const r = data.radius + 1, len = data.length + 2;
     const geo = new THREE.BoxGeometry(len, 2 * r, 2 * r).translate(-data.length / 2, 0, 0);
     const mesh = (this.mesh = new THREE.Mesh(geo, mat));
@@ -1074,38 +1095,22 @@ uniform int exFrame;
     // the exact view, once drawn whole, in the main scene: its colour and depth as drawn
     this.quadMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) } },
+      uniforms: { tColor: { value: null }, tPos: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) } },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
-      // (a coarser drawing, while the view moves: its depth the nearest sample's, its colour
-      // blended from the samples round the pixel that drew the stock)
+      // (its depth where its points are in the view it was drawn for)
       fragmentShader: `uniform sampler2D tColor;
-uniform sampler2D tDepth;
+uniform highp sampler2D tPos;
+uniform mat4 uMVP;
 uniform vec2 uScale;
 uniform vec2 uSize;
 layout(location = 0) out highp vec4 pcOut;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy * uScale);
-  float z = texelFetch(tDepth, p, 0).x;
-  if (z >= 1.0) discard;
+  vec4 at = texelFetch(tPos, p, 0);
+  if (at.w < 0.5) discard;
+  vec4 clip = uMVP * vec4(at.xyz, 1.0);
+  float z = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 0.999999);
   vec4 c = texelFetch(tColor, p, 0);
-  if (uScale.x < 0.999) {
-    // (its colour from the four samples round it at the nearest one's depth only: an outline or
-    // an edge between operations stays where the nearest sample puts it, not blurred over)
-    vec2 f = gl_FragCoord.xy * uScale - 0.5;
-    ivec2 b0 = ivec2(floor(f));
-    vec2 w = f - floor(f);
-    ivec2 lim = textureSize(tDepth, 0) - 1;
-    vec3 sum = vec3(0.0);
-    float ws = 0.0;
-    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
-      ivec2 q = clamp(b0 + ivec2(i, j), ivec2(0), lim);
-      float zq = texelFetch(tDepth, q, 0).x;
-      vec4 cq = texelFetch(tColor, q, 0);
-      float wq = (i == 0 ? 1.0 - w.x : w.x) * (j == 0 ? 1.0 - w.y : w.y);
-      if (zq < 1.0 && abs(zq - z) < 2e-4 && cq.a > 0.5) { sum += cq.rgb * wq; ws += wq; }
-    }
-    if (ws > 0.0) c = vec4(sum / ws, 1.0);
-  }
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
@@ -1184,9 +1189,9 @@ void main() {
     this.reuseMesh.onBeforeRender = this.mesh.onBeforeRender;
     this.reuseScene.add(this.reuseMesh);
     this.holeScene = lit();
-    this.holeGeo = new THREE.BufferGeometry();
-    this.holeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3));
-    this.holePts = new THREE.Points(this.holeGeo, this.matHoles);
+    this.holeGeo = new THREE.PlaneGeometry(2, 2);
+    this.holePts = new THREE.Mesh(this.holeGeo, this.matHoles);
+    this.holePts.matrixAutoUpdate = false;
     this.holePts.frustumCulled = false;
     this.holePts.onBeforeRender = this.mesh.onBeforeRender;
     this.holeScene.add(this.holePts);
@@ -1226,9 +1231,7 @@ void main() {
         // (the view gone on, and long to go: its bands dropped, begun again for where the view is;
         // not twice running, so that frames keep coming however it turns; a short one is done
         // sooner than another is)
-        let rest = 0;
-        for (let b = this.mv.y >> 4; b << 4 < this.mv.y1; b++) rest += this.bandMs?.[b] ?? BAND_MS;
-        if (!camSame && !this.mvDropped && rest > STALE_MS) {
+        if (!camSame && !this.mvDropped && (this.rowMs || 0) * (this.mv.y1 - this.mv.y) > STALE_MS) {
           this.dropMove();
           this.mvDropped = true;
         } else this.moveBands(renderer, camera, now);
@@ -1467,7 +1470,7 @@ void main() {
         if (!this.holesDrawn) {
           this.holesDrawn = true;
           u.exReuse.value = 1;
-          this.castHoles(renderer, camera, this.moveRts[0] === this.shownRt ? this.moveRts[1] : this.moveRts[0], size, 1);
+          this.castHoles(renderer, camera, this.moveRts[0] === this.shownRt ? this.moveRts[1] : this.moveRts[0], size, true);
           u.exReuse.value = 0;
         }
       } else {
@@ -1563,22 +1566,31 @@ void main() {
    *  two frames' time before, cast; the last of them on the GPU, the frame shown. */
   moveBands(renderer, camera, now) {
     const mv = this.mv, u = this.uniforms;
-    // (each 16 rows' time, by the batches they were in: dearer at once, cheaper by halves. By the
-    // GPU's own clock where it has one; else by when the batch was seen done, a frame late at most)
+    // (how long the last batch took: by the GPU's own clock where it has one, else by when it was
+    // seen done, a frame late at most. Its pixels run at once, so a batch takes as long as its
+    // slowest ray, and many small ones take that each: as many rows together as stay well within
+    // what the driver and the page bear)
     const est = (this.bandMs ||= []);
     if (this.batchOf === "move" && (this.gpuMs ?? this.batchMs) != null && this.batchBands) {
-      const ms = this.gpuMs ?? (this.batchMs < 26 ? 0.5 * this.batchMs : this.batchMs - 8), [b0, b1] = this.batchBands;
+      const ms = this.gpuMs ?? (this.batchMs < 26 ? 0.5 * this.batchMs : this.batchMs - 8);
       this.slowestMove = Math.max(this.slowestMove || 0, ms);
-      const each = ms / Math.max(1, b1 - b0);
-      for (let b = b0; b < b1; b++) est[b] = each > (est[b] ?? BAND_MS) ? each : 0.5 * ((est[b] ?? BAND_MS) + each);
+      if (ms > 2.5 * MOVE_MS) this.mvRows = Math.max(MIN_ROWS, this.mvRows >> 2);
+      else if (ms > 1.5 * MOVE_MS) this.mvRows = Math.max(MIN_ROWS, this.mvRows >> 1);
+      else if (ms < 0.75 * MOVE_MS) this.mvRows = Math.min(4096, this.mvRows * 2);
+      this.rowMs = this.lastRows ? ms / this.lastRows : 0;
+      // (what each 16 rows were, were their rays one after another: the most a batch may come to)
+      const [b0, b1] = this.batchBands, each = ms / Math.max(1, b1 - b0);
+      for (let b = b0; b < b1; b++) est[b] = each > (est[b] ?? 0) ? each : 0.5 * (est[b] + each);
     }
     this.batchOf = null;
+    this.mvRows ||= 64;
     let y = mv.y;
-    for (let sum = 0; y < mv.y1; ) {
+    for (let sum = 0; y < mv.y1 && y - mv.y < this.mvRows; ) {
       sum += est[y >> 4] ?? BAND_MS;
-      if (y > mv.y && sum > MOVE_MS) break;
+      if (y > mv.y && sum > MOST_MS) break;
       y = Math.min(mv.y1, ((y >> 4) + 1) << 4);
     }
+    this.lastRows = y - mv.y;
     this.batchBands = [mv.y >> 4, (y + 15) >> 4];
     if (y > mv.y) {
       const pr = renderer.getRenderTarget(), auto = renderer.autoClear;
@@ -1595,7 +1607,7 @@ void main() {
       renderer.autoClear = false;
       const gl = renderer.getContext();
       const timing = this.timeBegin(gl);
-      this.withPose(camera, () => this.castHoles(renderer, camera, mv.rt, mv.size, Infinity, mv.y, y), mv.pose);
+      this.withPose(camera, () => this.castHoles(renderer, camera, mv.rt, mv.size, false, mv.y, y), mv.pose);
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       [u.exCut.value, u.exReuse.value, u.exBgOn.value] = was;
       u.exDirtyLo.value.copy(box[0]);
@@ -1671,23 +1683,27 @@ void main() {
     return [lo, hi];
   }
 
-  /** The pixels of `rt` no moved sample covers, cast: a point each (the others' points off the
-   *  view), in bands of 16 rows, one draw a band (never one long draw): rows `y0` to `y1`. */
-  castHoles(renderer, camera, rt, size, points = Infinity, y0 = 0, y1 = size.y) {
-    const n = size.x * size.y;
-    if (this.holeGeo.attributes.position.count !== n) {
-      this.holeGeo.setAttribute("position", new this.THREE.BufferAttribute(new Float32Array(3 * n), 3));
-      this.holeGeo.attributes.position.needsUpdate = true;
-    }
+  /** Where of `rt` no ray is wanted, marked in its depth (see matMark): once a frame, before its
+   *  holes. */
+  markHoles(renderer, rt) {
+    renderer.setRenderTarget(rt);
+    renderer.render(this.markScene, this.bgCam || (this.bgCam = new this.THREE.Camera()));
+  }
+
+  /** The pixels of `rt` no moved sample covers, cast: rows `y0` to `y1` (a pixel of them only, to
+   *  have the program built: `one`), in bands of 16 rows, one draw a band (never one long draw). */
+  castHoles(renderer, camera, rt, size, one = false, y0 = 0, y1 = size.y) {
     this.holePts.matrix.copy(this.mesh.matrix);
     this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
     const band = 16;
-    for (let y = y0; y < y1 && (y - y0) * size.x < points; y += band) {
-      this.holeGeo.setDrawRange(y * size.x, Math.min(points, Math.min(band, y1 - y) * size.x));
+    const was = rt.scissorTest;
+    rt.scissorTest = true;
+    for (let y = y0; y < (one ? y0 + 1 : y1); y += band) {
+      rt.scissor.set(0, y, one ? 1 : size.x, one ? 1 : Math.min(band, y1 - y));
       renderer.setRenderTarget(rt);
       renderer.render(this.holeScene, camera);
     }
-    this.holeGeo.setDrawRange(0, Infinity);
+    rt.scissorTest = was;
   }
 
   /** The rectangle of the view ([x, y, w, h], pixels) the box lo..hi (the stock's frame) covers
@@ -1848,6 +1864,7 @@ void main() {
     let frame = null;
     if (!this.identity) {
       this.backgroundMask(renderer, prev, size, pw, ph);
+      this.markHoles(renderer, rt);
       const [, y0, , h] = this.barRect(camera, this.mesh, size);
       frame = {
         rt, cut, vals: this.vals, at: now, y0, y1: y0 + h, y: y0, bgOn: u.exBgOn.value, mvp: u.exMVP.value.clone(), size: size.clone(),
@@ -1948,7 +1965,8 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.shownRt = rt;
     this.prev = { rt, cut, pose, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
     u.tColor.value = colorOf(rt);
-    u.tDepth.value = rt.depthTexture;
+    u.tPos.value = rt.texture[1];
+    u.uMVP.value.copy(this.prev.mvp);
     u.uScale.value.set(rt.width / size.x, rt.height / size.y);
     u.uSize.value.set(size.x, size.y);
     this.shownScale = scale;
@@ -2028,6 +2046,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.mesh.material.dispose();
     this.matReuse.dispose();
     this.matHoles.dispose();
+    this.matMark.dispose();
     this.holeGeo?.dispose();
     this.grid?.dispose();
     for (const t of this.textures) t.dispose();
