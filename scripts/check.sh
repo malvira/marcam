@@ -42,13 +42,14 @@ if [ "$1" = "--fast" ]; then
   step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
   # (golden.rs and the CLI's knob run: every golden G-code, byte for byte)
   step "engine: unit tests, golden G-code, export, gouges, collisions, simulation" \
-    cargo test --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim
+    cargo test --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim --test rough_rapids
   step "command line" cargo test --release -p marcam-cli --test cli
   step "WebAssembly build" sh scripts/build-wasm.sh
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
   step "meshes" node web/tests/meshes.test.mjs
   step "projects" node web/tests/project.test.mjs
   step "surface picking" node web/tests/surfacepick.test.mjs
+  step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
   step "web app: the core path as a person drives it" node web/tests/usereye.mjs --fast
@@ -90,11 +91,14 @@ step "Python wheel" sh scripts/test-python.sh
 step "meshes" node web/tests/meshes.test.mjs
 step "projects" node web/tests/project.test.mjs
 step "surface picking" node web/tests/surfacepick.test.mjs
+step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
 step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs
 step "web app (e2e)" node web/tests/e2e.mjs
 step "command line build (release)" cargo build --release -p marcam-cli
 step "the same plan, command line and browser" node web/tests/same_plan.mjs
 step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
+# the exact stock the same however it came to be drawn
+step "the exact stock, the same however drawn" node web/tests/exact_same.mjs --project knob_indexed
 step "OpenSCAD parts as a person sees them" node web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 step "stateful UI (stress)" node web/tests/stress.mjs

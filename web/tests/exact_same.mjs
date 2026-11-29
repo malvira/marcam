@@ -1,0 +1,181 @@
+// The exact stock the same however it came to be drawn: coloured again, turned and come to rest,
+// played on, sought back, each against the same view cast whole afresh, sample by sample (read
+// back from the GPU). Nothing allowed a large difference: no pixel's stock there in one and not
+// the other, none's operation, none's hit point 0.02 mm away, none's colour.
+//
+//   node web/tests/exact_same.mjs [--project <file | example>]
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
+
+const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
+const project = arg("--project", "knob");
+const T0 = new Date();
+const app = await startApp();
+const { js, S } = app;
+const fails = [];
+const stage = (w) => console.log(`-- ${((Date.now() - T0.getTime()) / 1000).toFixed(0)} s: ${w}`);
+const check = (name, ok, detail) => {
+  console.log(`${((Date.now() - T0.getTime()) / 1000).toFixed(0)} s ${ok ? "PASS" : "FAIL"}  ${name}  (${JSON.stringify(detail)})`);
+  if (!ok) fails.push(name);
+  if (gpuResets(T0)) throw new Error("the GPU was reset: stopped");
+};
+try {
+  await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
+  const planned = () => waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result && window.__marcam.state.result !== window.__r0 && window.__marcam.planIdle?.() !== false"), "planned", 900000);
+  // (the example the app starts with first, so its plan is not taken for the one asked for)
+  await planned();
+  await js("window.__r0 = window.__marcam.state.result; true");
+  if (existsSync(project)) {
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [resolve(project)], nodeId });
+    await sleep(1500);
+    // (an opened project plans by itself: one that stays unplanned has no operation to plan)
+    for (let i = 0; i < 10 && (await js("document.body.dataset.state === 'ready'")); i++) await sleep(1000);
+    if (await js("document.body.dataset.state === 'ready'")) throw new Error("opened, and nothing planned: a project without operations?");
+  } else if (project !== "knob") await js(`document.getElementById('example').value = '${project}'; document.getElementById('loadExample').click(); true`);
+  if (project !== "knob") await planned();
+  stage("planned");
+  const drawn = (what) => waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && !m.busy; })()"), what, 300000);
+  await sleep(1000);
+  await drawn("the stock at rest");
+  stage("drawn at rest");
+  // (a program's rounding changed once, about a second after it was first drawn, on the machine
+  // this was found on: a point moved by some ten-thousandths of a millimetre; both pictures of
+  // a comparison from after it)
+  await sleep(3000);
+  await js(`(() => {
+    const v = window.__marcam.state.three, R = v.renderer, gl = R.getContext();
+    const ex = () => window.__marcam.state.machining.exact;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const grab = () => { const rt = ex().prev.rt, out = []; gl.bindFramebuffer(gl.FRAMEBUFFER, R.properties.get(rt).__webglFramebuffer); for (const a of [0, 1, 2]) { gl.readBuffer(gl.COLOR_ATTACHMENT0 + a); const b = new Float32Array(4 * rt.width * rt.height); gl.readPixels(0, 0, rt.width, rt.height, gl.RGBA, gl.FLOAT, b); out.push(b); } gl.bindFramebuffer(gl.FRAMEBUFFER, null); R.setRenderTarget(null); return out; };
+    const rest = async () => { for (let i = 0; i < 5000; i++) { await frame(); if (ex().complete) return true; } return false; };
+    // the view as it is, cast whole afresh: how many casts finished meanwhile
+    const fresh = async () => { const e = ex(), n = e.swaps || 0; e.job = null; e.prev = null; e.prevExact = false; e.vals = null; e.complete = false; window.__marcam.kickView?.(); const ok = await rest(); return { ok, whole: !e.lastJob?.copy, casts: (e.swaps || 0) - n, data: grab() }; };
+    window.__same = async () => {
+      const ok0 = await rest(); const copied = !!ex().lastJob?.copy, A = grab(); const f = await fresh(); const B = f.data;
+      const r = { copied, drawn: ok0 && f.ok && f.whole, freshCasts: f.casts, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, far: 0, colour: 0, filled: 0, worstMm: 0, worstColour: 0 };
+      for (let k = 0; k < A[0].length; k += 4) {
+        const a = A[0][k + 3] > 0.5, b = B[0][k + 3] > 0.5;
+        if (!a && !b) continue;
+        r.stock++;
+        if (a !== b) { r.coverage++; continue; }
+        if (A[1][k + 3] > 1.2 && A[1][k + 3] < 1.5) r.filled++;
+        if (A[2][k + 3] !== B[2][k + 3]) r.op++;
+        const d = Math.hypot(A[1][k] - B[1][k], A[1][k + 1] - B[1][k + 1], A[1][k + 2] - B[1][k + 2]);
+        const c = Math.abs(A[0][k] - B[0][k]) + Math.abs(A[0][k + 1] - B[0][k + 1]) + Math.abs(A[0][k + 2] - B[0][k + 2]);
+        if (d > 0.02) r.far++;
+        if (c > 0.05) r.colour++;
+        r.worstMm = Math.max(r.worstMm, d);
+        r.worstColour = Math.max(r.worstColour, c);
+      }
+      r.worstMm = +r.worstMm.toFixed(5);
+      r.worstColour = +r.worstColour.toFixed(4);
+      return JSON.stringify(r);
+    };
+    window.__grab0 = () => { window.__g0 = grab(); return true; };
+    // (how many values of each picture differ: colour, point, normal; the most any does)
+    window.__same0 = () => { const B = grab(), A = window.__g0, n = [0, 0, 0], w = [0, 0, 0]; for (const t of [0, 1, 2]) for (let k = 0; k < A[t].length; k++) if (A[t][k] !== B[t][k]) { n[t]++; w[t] = Math.max(w[t], Math.abs(A[t][k] - B[t][k])); } return { n, worst: w }; };
+    // (the same as a person sees it, and where the samples are: the pixels of the stock whose shown
+    // colour, of 255, differs; those there in one only, or of another operation; how far a point is)
+    window.__near0 = () => { const B = grab(), A = window.__g0, r = { stock: 0, pixels: 0, coverage: 0, op: 0, mm: 0 }; for (let k = 0; k < A[0].length; k += 4) { const a = A[0][k + 3] > 0.5, b = B[0][k + 3] > 0.5; if (!a && !b) continue; r.stock++; if (a !== b) { r.coverage++; continue; } if (A[2][k + 3] !== B[2][k + 3]) r.op++; let d = false; for (let q = 0; q < 3; q++) if (Math.round(255 * A[0][k + q]) !== Math.round(255 * B[0][k + q])) d = true; if (d) r.pixels++; r.mm = Math.max(r.mm, Math.hypot(A[1][k] - B[1][k], A[1][k + 1] - B[1][k + 1], A[1][k + 2] - B[1][k + 2])); } r.all = A[0].length / 4; r.share = r.pixels / r.all; return r; };
+    window.__diff0 = () => { const B = grab(), A = window.__g0, W = ex().prev.rt.width, first = []; let pixels = 0; for (let k = 0; k < A[0].length; k += 4) { let d = false; for (const t of [0, 1, 2]) for (let q = 0; q < 4; q++) if (A[t][k + q] !== B[t][k + q]) d = true; if (!d) continue; pixels++; if (first.length < 2000) first.push({ x: (k / 4) % W, y: Math.floor(k / 4 / W), before: [0, 1, 2].map((t) => [...A[t].slice(k, k + 4)]), after: [0, 1, 2].map((t) => [...B[t].slice(k, k + 4)]) }); } return JSON.stringify({ pixels, W, first }); };
+    window.__png0 = (which) => { const P = which === "before" ? window.__g0 : grab(), W = ex().prev.rt.width, H = ex().prev.rt.height, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), im = x.createImageData(W, H); for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) { const s = 4 * (y * W + i), d = 4 * ((H - 1 - y) * W + i); for (let q = 0; q < 3; q++) im.data[d + q] = 255 * Math.min(1, Math.max(0, P[0][s + q])); im.data[d + 3] = P[0][s + 3] > 0.5 ? 255 : 0; } x.putImageData(im, 0, 0); return c.toDataURL("image/png"); };
+    return true;
+  })()`);
+  // (Mar: "allow it") the GPU answers the same cast, its program's every value the same, one of two
+  // ways: 85 of 551,586 pixels shown differently, a point 0.00051 mm off at most (measured on the
+  // knob, 20 moves of the view away and back). Up to 0.05% of the view's pixels and 0.001 mm;
+  // none of the stock there in one only, none another operation's
+  const ALLOWED = 0.0005, ALLOWED_MM = 0.001;
+  const same = async (what) => {
+    const r = JSON.parse(await js("await window.__same()"));
+    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour <= ALLOWED * r.all && r.filled === 0, r);
+    return r;
+  };
+  await same("at rest");
+  // material left on, its extents changed, and off: the same picture back
+  const set = async (f) => {
+    await js(`(() => { window.__marcam.${f}; return true; })()`);
+    await sleep(400);
+    await drawn(f);
+  };
+  await js("window.__grab0()");
+  await set("machining.toggle('left')");
+  const changed = await js("window.__same0()");
+  await set("setLeftRange(0, 0.2)");
+  await set("setLeftRange(0, 0.5)");
+  await set("machining.toggle('left')");
+  const back = await js("window.__same0()");
+  const near = await js("window.__near0()");
+  if (!back.n.every((x) => x === 0)) {
+    // (kept for whoever looks: both pictures, and the pixels that differ, what and by how much)
+    const dir = mkdtempSync(join(tmpdir(), "marcam-exact-same-"));
+    const px = JSON.parse(await js("window.__diff0()"));
+    writeFileSync(join(dir, "differ.json"), JSON.stringify(px));
+    for (const w of ["before", "after"]) writeFileSync(join(dir, `${w}.png`), Buffer.from((await js(`window.__png0("${w}")`)).split(",")[1], "base64"));
+    console.log(`-- the pictures and the ${px.pixels} differing pixels: ${dir}; first ${JSON.stringify(px.first.slice(0, 5))}`);
+  }
+  check("material left on, its extents changed and back, off: as before (and changed meanwhile)", near.coverage === 0 && near.op === 0 && near.share <= ALLOWED && near.mm <= ALLOWED_MM && changed.n[0] > 1000, { near, back, whileOn: changed });
+  await set("machining.toggle('left')");
+  await same("material left");
+  await set("setLeftRange(0, 3)");
+  await same("material left, its top at 3 mm (looked for further)");
+  await set("setLeftRange(0, 0.5)");
+  await set("machining.toggle('left')");
+  // turned by a drag, come to rest
+  const c = await js("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.55]; })()");
+  await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
+  await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c[0], y: c[1], button: "left", clickCount: 1 });
+  for (let i = 1; i <= 20; i++) {
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + 4 * i, y: c[1] + i, button: "left", buttons: 1 });
+    await sleep(16);
+  }
+  await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c[0] + 80, y: c[1] + 20, button: "left", clickCount: 1 });
+  await sleep(500);
+  await drawn("come to rest");
+  await same("turned, come to rest");
+  // the playback: sought on by little and by much, and back
+  await js("(() => { document.getElementById('simOpen')?.click(); return true; })()");
+  await waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && m.solid && !m.busy); })()"), "the playback", 300000);
+  const n = await js("window.__marcam.machining.state.session.segments");
+  const at = Math.floor(n * 0.3), back4 = Math.floor(n * 0.4);
+  let copies = 0;
+  stage(`the playback, ${n} moves`);
+  // where the part is still while it is cut (a part that turns under the cutter is a view moved)
+  const stills = [];
+  const pose = async (k) => {
+    await js(`await window.__marcam.machining.seek(${k}); true`);
+    await sleep(150);
+    return js("(() => { const m = window.__marcam.state.machining.exact.mesh.matrixWorld.elements; return [...m]; })()");
+  };
+  // (from the end, in a few moves: an indexed program may have no more)
+  const tries = [...[26, 22, 18, 14, 10].map((x) => [n - x, 3, 8]), ...Array.from({ length: 39 }, (_, f) => [Math.floor((n * (39 - f)) / 40), 30, 100])];
+  for (const [k, p, q] of tries) {
+    if (stills.length || k < 0) continue;
+    const a = await pose(k), b = await pose(k + p), d = await pose(k + q);
+    if (a.every((x, i) => Math.abs(x - b[i]) < 1e-9 && Math.abs(x - d[i]) < 1e-9)) stills.push(["where the part is still, sought to", k], [`played on ${p} there`, k + p], [`played on ${q - p} more there`, k + q]);
+  }
+  for (const [what, to] of [["sought to", at], ["played on 20 moves", at + 20], ["played on 300 more", at + 320], ["played on much", Math.floor(n * 0.6)], ["sought back", back4], ["played on 50", back4 + 50], ...stills]) {
+    await js(`await window.__marcam.machining.seek(${to}); true`);
+    await sleep(300);
+    await drawn(what);
+    const r = await same(`the playback, ${what}`);
+    if (r.copied) copies++;
+  }
+  if (project !== "knob") check("played on with the part still: what was not cut copied, the rest cast", copies > 0, { copies, stills });
+} catch (e) {
+  fails.push(e.message);
+  console.log("FAIL ", e.message);
+} finally {
+  const errs = app.pageErrors();
+  if (errs.length) {
+    fails.push("page errors");
+    console.log("FAIL  page errors", JSON.stringify(errs).slice(0, 800));
+  }
+  console.log(fails.length ? `${fails.length} FAILED` : "ALL PASS");
+  await app.close();
+  process.exit(fails.length ? 1 : 0);
+}

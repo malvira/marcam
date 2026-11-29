@@ -398,6 +398,19 @@ pub enum LibShape {
         #[serde(default = "default_point_angle")]
         point_angle: f64,
     },
+    /// A single-form thread mill: `diameter` its teeth's, `angle` their included angle.
+    ThreadMill {
+        diameter: f64,
+        #[serde(default = "default_thread_angle")]
+        angle: f64,
+        /// The pitches it cuts, mm (smallest, largest).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pitch: Option<[f64; 2]>,
+    },
+}
+
+fn default_thread_angle() -> f64 {
+    60.0
 }
 
 fn default_point_angle() -> f64 {
@@ -412,7 +425,8 @@ impl LibShape {
             | LibShape::Bull { diameter, .. }
             | LibShape::Vbit { diameter, .. }
             | LibShape::TaperedBall { diameter, .. }
-            | LibShape::Drill { diameter, .. } => diameter,
+            | LibShape::Drill { diameter, .. }
+            | LibShape::ThreadMill { diameter, .. } => diameter,
         }
     }
 }
@@ -549,6 +563,16 @@ pub struct LibTool {
     pub overall_length: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shank_diameter: Option<f64>,
+    /// Length of the cone above the flutes, from the cutting diameter to the shank's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shank_taper: Option<f64>,
+    /// Diameter of the neck above the flutes, narrower than the cut (default: as wide).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neck_diameter: Option<f64>,
+    /// From the tip to the neck's end, where the cone or the shank starts (default: the flute
+    /// length).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neck_length: Option<f64>,
     /// Length sticking out of the holder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stickout: Option<f64>,
@@ -556,6 +580,9 @@ pub struct LibTool {
     pub flutes: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<Preset>,
+    /// Its finish profiles, one a material (see [`crate::finish_profile`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finish: Vec<crate::finish_profile::FinishProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -564,8 +591,9 @@ pub struct LibTool {
 
 impl LibTool {
     /// The tool as a job tool with `number`. Bull-nose tools are planned as flat end mills
-    /// (conservative: a flat drop-cutter never goes lower than the bull nose could); drills
-    /// are not usable by the strategies yet.
+    /// (conservative: a flat drop-cutter never goes lower than the bull nose could); a drill
+    /// as a flat tool only drilling takes (its point at the hole's depth), a thread mill as a
+    /// V-bit only thread milling takes.
     pub fn to_job_tool(&self, number: u32) -> Result<Tool, String> {
         let shape = match self.shape {
             LibShape::Flat { diameter } | LibShape::Bull { diameter, .. } => {
@@ -587,12 +615,18 @@ impl LibTool {
                 taper_angle,
                 diameter,
             },
-            LibShape::Drill { .. } => {
-                return Err(format!(
-                    "tool {:?} ({}): this shape is not supported by the strategies yet",
-                    self.id, self.name
-                ))
-            }
+            LibShape::Drill { diameter, .. } => ToolShape::Flat { diameter },
+            LibShape::ThreadMill {
+                diameter, angle, ..
+            } => ToolShape::Vbit {
+                angle,
+                diameter: Some(diameter),
+            },
+        };
+        let only = match self.shape {
+            LibShape::Drill { .. } => Some("drill".to_string()),
+            LibShape::ThreadMill { .. } => Some("thread_mill".to_string()),
+            _ => None,
         };
         Ok(Tool {
             number,
@@ -600,9 +634,14 @@ impl LibTool {
             shape,
             flute_length: self.flute_length,
             shank_diameter: self.shank_diameter,
+            shank_taper: self.shank_taper,
+            neck_diameter: self.neck_diameter,
+            neck_length: self.neck_length,
+            only,
             stickout: self.stickout,
             holder_diameter: None,
             holder_length: None,
+            finish: None,
         })
     }
 }
@@ -678,6 +717,14 @@ impl ToolLibrary {
                         return e("tip_diameter must be smaller than the diameter");
                     }
                 }
+                LibShape::ThreadMill { angle, pitch, .. } => {
+                    if !(angle > 0.0 && angle < 180.0) {
+                        return e("thread angle must be between 0 and 180 degrees");
+                    }
+                    if pitch.is_some_and(|[a, b]| !(a > 0.0 && a <= b)) {
+                        return e("pitch must be [smallest, largest], both > 0");
+                    }
+                }
                 LibShape::Bull { corner_radius, .. } => {
                     if !(corner_radius >= 0.0 && corner_radius <= d / 2.0) {
                         return e("corner_radius must be between 0 and half the diameter");
@@ -699,6 +746,19 @@ impl ToolLibrary {
             }
             if t.flute_length.is_some_and(|f| !(f > 0.0)) {
                 return e("flute_length must be > 0");
+            }
+            for f in &t.finish {
+                if let Err(m) = f.validate() {
+                    return e(&m);
+                }
+            }
+            if t.neck_diameter.is_some_and(|n| !(n > 0.0 && n <= d)) {
+                return e("neck_diameter must be > 0 and no more than the diameter");
+            }
+            if t.neck_length
+                .is_some_and(|n| !(n > 0.0 && n >= t.flute_length.unwrap_or(0.0)))
+            {
+                return e("neck_length (from the tip) must be at least the flute length");
             }
             for p in &t.presets {
                 if !(p.rpm >= 0.0 && p.feed >= 0.0 && p.plunge >= 0.0) {
@@ -1365,6 +1425,14 @@ fn fusion_tools(v: &Value, stem: &str) -> Result<Import, String> {
                 diameter: dc,
                 point_angle: num(g, "SIG").unwrap_or(118.0),
             },
+            "thread mill" => LibShape::ThreadMill {
+                diameter: dc,
+                angle: num(g, "thread-profile-angle").unwrap_or(60.0),
+                pitch: mm("TPN")
+                    .zip(mm("TPX"))
+                    .filter(|(a, b)| *a > 0.0 && a <= b)
+                    .map(|(a, b)| [a, b]),
+            },
             other => {
                 notes.push(format!(
                     "skipped {name:?}: Fusion tool type {other:?} is not supported"
@@ -1399,17 +1467,33 @@ fn fusion_tools(v: &Value, stem: &str) -> Result<Import, String> {
                         .unwrap_or("default")
                         .to_string(),
                     rpm: num(p, "n")?.round(),
-                    feed: (num(p, "v_f")? * k).round(),
+                    // (a drill's has a plunge feed only)
+                    feed: num(p, "v_f").map_or(0.0, |f| (f * k).round()),
                     plunge: (num(p, "v_f_plunge").unwrap_or(0.0) * k).round(),
                     stepdown: num(p, "stepdown").map(|x| x * k),
                     stepover: num(p, "stepover").map(|x| x * k),
                     op: None,
-                    ramp_angle: None,
+                    ramp_angle: num(p, "ramp-angle").filter(|a| (0.0..=89.0).contains(a)),
                     leave_xy: None,
                     leave_z: None,
                 })
             })
             .collect();
+        // its body: the neck up to the shoulder, then the shaft's first cone out to the shank
+        let shank = mm("SFDM");
+        let flute = mm("LCF");
+        let neck_diameter = mm("shoulder-diameter").filter(|n| *n > 0.0 && *n < dc);
+        let neck_length = mm("shoulder-length").filter(|n| {
+            flute.is_some_and(|f| *n > f + 1e-9)
+                && (neck_diameter.is_some() || shank.is_some_and(|s| s > dc))
+        });
+        let shank_taper = t["shaft"]["segments"]
+            .as_array()
+            .and_then(|s| s.first())
+            .filter(|s| num(s, "upper-diameter") > num(s, "lower-diameter"))
+            .and_then(|s| num(s, "height"))
+            .map(|h| h * k)
+            .filter(|h| *h > 0.0);
         tools.push(LibTool {
             id,
             number: t["post-process"]["number"].as_u64().map(|n| n as u32),
@@ -1420,12 +1504,16 @@ fn fusion_tools(v: &Value, stem: &str) -> Result<Import, String> {
                 .unwrap_or("")
                 .to_string(),
             shape,
-            flute_length: mm("LCF"),
+            flute_length: flute,
             overall_length: mm("OAL"),
-            shank_diameter: mm("SFDM"),
+            shank_diameter: shank,
+            shank_taper,
+            neck_diameter,
+            neck_length,
             stickout: mm("LB"),
             flutes: num(g, "NOF").map(|n| n as u32),
             presets,
+            finish: Vec::new(),
             product_url: t
                 .get("product-link")
                 .and_then(Value::as_str)
@@ -1745,6 +1833,31 @@ mod tests {
     }
 
     #[test]
+    fn every_makera_tool() {
+        let lib = &builtin_libraries()[0];
+        let count =
+            |f: &dyn Fn(&LibShape) -> bool| lib.tools.iter().filter(|t| f(&t.shape)).count();
+        assert_eq!(lib.tools.len(), 130);
+        assert_eq!(count(&|s| matches!(s, LibShape::Drill { .. })), 30);
+        assert_eq!(count(&|s| matches!(s, LibShape::ThreadMill { .. })), 8);
+        for t in &lib.tools {
+            t.to_job_tool(1).unwrap();
+            assert!(!t.presets.is_empty(), "{}", t.id);
+        }
+        let ball = lib.tool("ball-metal-2x6").unwrap();
+        let b = crate::collision::ToolBody::of(&ball.to_job_tool(1).unwrap());
+        // (Mar: 2 mm for a real 6 mm, then a 3.5 mm taper to 3.175)
+        assert_eq!((b.cut_radius, b.flute_length, b.taper), (1.0, 6.0, 3.5));
+        assert_eq!((b.shank_radius, b.stickout), (1.5875, 19.0));
+        let m3 = lib.tool("thread-m3").unwrap().to_job_tool(2).unwrap();
+        assert_eq!(m3.only.as_deref(), Some("thread_mill"));
+        // flutes to 2, a 1.554 mm neck to 9, a 4 mm cone to the 3.175 mm shank
+        let parts = crate::collision::ToolBody::of(&m3).shank_parts();
+        assert_eq!(parts[0], (2.0, 9.0, 0.777));
+        assert_eq!(*parts.last().unwrap(), (13.0, 19.0, 1.5875));
+    }
+
+    #[test]
     fn job_tools_resolve_from_library() {
         let libs = builtin_libraries();
         let mut v = json!({"tools": [
@@ -1770,9 +1883,9 @@ mod tests {
             .contains("not loaded"));
         let mut drill =
             json!({"tools": [{"number": 1, "library": "makera-starter", "tool": "drill-3.175"}]});
-        assert!(resolve_job_tools(&mut drill, &libs)
-            .unwrap_err()
-            .contains("not supported"));
+        resolve_job_tools(&mut drill, &libs).unwrap();
+        assert_eq!(drill["tools"][0]["kind"], "flat");
+        assert_eq!(drill["tools"][0]["only"], "drill");
     }
 
     fn fusion_tool(kind: &str, desc: &str, geometry: Value) -> Value {
@@ -1806,7 +1919,7 @@ mod tests {
             panic!()
         };
         assert_eq!(lib.id, "makera-metal-tools");
-        assert_eq!(lib.tools.len(), 5, "{:?}", imp.notes);
+        assert_eq!(lib.tools.len(), 6, "{:?}", imp.notes);
         assert_eq!(lib.tools[0].shape, LibShape::Flat { diameter: 3.175 });
         assert_eq!(lib.tools[0].flute_length, Some(12.0));
         assert_eq!(lib.tools[0].presets[0].feed, 500.0);
@@ -1825,7 +1938,7 @@ mod tests {
                 corner_radius: 1.0
             }
         );
-        assert!(imp.notes.iter().any(|n| n.contains("thread mill")));
+        assert!(matches!(lib.tools[5].shape, LibShape::ThreadMill { .. }));
         assert!(imp.notes.iter().any(|n| n.contains("holder only")));
         // the same JSON zipped as a .tools file
         let zip = crate::archive::tests::make_zip(&[("tools.json", text.as_bytes(), true)]);

@@ -779,7 +779,11 @@ export function setupProject(ctx) {
     const cfg = await dialog.open("new", { name: "untitled", machine: currentMachine()?.id, kind: p.pending?.kind ?? "rotary" }, { auto: true });
     if (cfg?.error) showError(`New project: ${cfg.error}`);
     if (!cfg || cfg.error) return false;
-    await resetProject("No setups yet.", ["add"]);
+    const reset = resetProject("No setups yet.", ["add"]);
+    const epoch = state.epoch;
+    await reset;
+    // (another project begun meanwhile: that one stays)
+    if (epoch !== state.epoch) return false;
     setStatus("New project", "ready");
     if (cfg.machine) ctx.selectMachine(cfg.machine);
     const doc = { schema_version: "0.2", name: cfg.name || "untitled", models: [], tools: [], setups: [] };
@@ -828,7 +832,10 @@ export function setupProject(ctx) {
 
   async function openParsed({ project, mesh, meshName, view, extras, scad }, fileName) {
     const name = project.name || slug(fileName || "project");
-    await resetProject("");
+    const reset = resetProject("");
+    const epoch = state.epoch;
+    await reset;
+    if (epoch !== state.epoch) return;
     if (extras?.length) state.extraMeshes = new Map(extras);
     writeJob(project, { load: true });
     const wanted = meshFileOf(project);
@@ -845,6 +852,7 @@ export function setupProject(ctx) {
         showError(`${meshName}: ${e.message}`);
       }
     }
+    if (epoch !== state.epoch) return;
     if (part?.step) setMesh(part.step.stl, `${meshName} (in the project; ${partSummary(part)})`, { name: meshName, bytes: mesh });
     else setMesh(mesh, mesh ? `${meshName} (in the project)` : "", scad ? { name: meshName, bytes: mesh, scad } : null);
     p.fileName = fileName || null;
@@ -1858,5 +1866,5 @@ export function setupProject(ctx) {
     await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": ${how === "carry" ? "continues from the setup before" : "independent"}.`, job: before });
   }
 
-  return { changed, clean, mayDiscard, newProject, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
+  return { changed, clean, mayDiscard, newProject, openParsed, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
 }

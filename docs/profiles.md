@@ -145,7 +145,8 @@ These are the shapes a tool can have, and how the strategies use each:
 | `bull` | `diameter`, `corner_radius` | a flat end mill (conservative: a flat cutter never goes lower than the bull nose could) |
 | `vbit` | `angle` (included), `diameter`, optional `tip_diameter` | a sharp cone (the tip flat is ignored) |
 | `tapered_ball` | `tip_diameter`, `taper_angle` (each side from the axis, deg), `diameter` | a ball of the tip's size blending (tangent) into a cone up to the diameter; drop-cutter, scallop stepover and simulation use the true shape (a taper of 0 is a plain ball). The GPU simulation has no such shape, so these programs run on the CPU |
-| `drill` | `diameter`, `point_angle` | stored only; not usable yet |
+| `drill` | `diameter`, `point_angle` | a flat tool only drilling takes (its point at the hole's depth) |
+| `thread_mill` | `diameter`, `angle`, optional `pitch` ([smallest, largest]) | a V-bit only thread milling takes |
 
 ### What is above the flutes: shank, stickout, holder
 
@@ -155,7 +156,10 @@ A tool's body above the cutting edge is checked against the stock (see `marcam r
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `flute_length` | cutting length from the tip | 3 cutting diameters |
-| `shank_diameter` | shank above the flutes | the cutting diameter |
+| `shank_diameter` | shank above the flutes | the cutting diameter, 3.175 mm for a smaller cutter |
+| `shank_taper` | length of the cone above the flutes, from the cutting diameter to the shank | none: straight |
+| `neck_diameter` | neck above the flutes, ground narrower than the cut | the cutting diameter |
+| `neck_length` | from the tip to the neck's end, where the cone or the shank starts | the flute length: no neck |
 | `stickout` | tip to holder | flute length + 5 mm (never less than the flute length) |
 | `holder_diameter` | holder / collet nut | 20 mm (inline tools only for now) |
 | `holder_length` | holder length above the stickout | 30 mm (inline tools only for now) |
@@ -175,13 +179,14 @@ The check does not model chucks, tailstocks or vises.
 The rotary stock map stores only each ray's outer radius. A hole the tool cuts along its own
 axis therefore still reads as solid inside. To avoid false alarms there, on rotary stock the
 shank is checked only outside the cutting radius, where the flutes have not already cut.
-The cost: a shank no wider than the cut is not flagged for a slot deeper than the flutes on
-rotary stock. Planning's flute-length rule covers that for rotary operations. The 3-axis
-heightmap is exact and checks the whole shank.
+Inside it, the check looks at what each move takes: stock
+taken above the flutes is a collision ("cutting above the flutes"). A slot deeper than the
+flutes cut in passes is not; a shank as wide as the slot beside its walls is a near miss.
+The 3-axis heightmap is exact and checks the whole shank.
 
-For rotary operations, planning already requires the flute length to be at least the radial
-depth plus 1 mm. That keeps the shank and holder above the bar there, so in practice the
-check matters for 3-axis and indexed work, where walls rise beside the tool.
+An operation is never refused for its flutes: how deep it goes in the bar says nothing of what
+earlier operations left there. With a collision, each operation is named with the flute length
+or the stickout that clears it. Passing within 0.5 mm, beside or above, is a near miss.
 
 The library does not depend on the machine type. A job uses a library tool either inline, or
 by reference:
@@ -207,10 +212,14 @@ reads any of these formats:
   - chamfer, engrave and spot tools → `vbit` (Fusion `TA` is the half angle, so `angle = 2*TA`;
     `tip-diameter` is kept);
   - tapered mills → `tapered_ball`;
-  - drills → `drill`.
+  - drills → `drill`;
+  - thread mills → `thread_mill`.
+
+  The body above the flutes comes from the shoulder (the neck, where it is narrower than the
+  cut or longer than the flutes) and the shaft's first cone (`shank_taper`).
 
   Presets keep the material name, `n` (rpm), `v_f` (feed), `v_f_plunge`, stepdown and
-  stepover. Holders, thread mills and other tools are skipped, with a note.
+  stepover. Holders, lasers and other tools are skipped, with a note.
 - **Fusion 360 machine definition:** `.mch` JSON, or a `.f3d` design that embeds one, as in
   Makera's downloads. The import reads:
   - the kinematic tree: linear axes with travels and per-axis feeds, and rotary axes with
@@ -245,6 +254,12 @@ repository:
 - The tests use synthetic files in the same format (`tests/fixtures/`).
 - `crates/marcam-core/tests/makera_downloads.rs` runs against the real files when they are
   cached in `profiles/_downloads/` (ignored by git).
+
+**The tool library** (`makera-starter`, "Makera tools", 2026-11-29): all 129 cutters Makera sells
+and the knob's V-bit, written by `scripts/makera-tools.py` from the facts in the Fusion 360
+libraries (the script says what they lack or have wrong, and where the rest comes from). The id
+stays from when it held 15 of them, so projects that use it still load. The stickouts are those
+of a Carvera tool holder; set your own for a Z1's collet. The lasers and the holders are left out.
 
 **What the Makera files say:**
 

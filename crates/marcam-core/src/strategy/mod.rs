@@ -1,6 +1,7 @@
 //! Toolpath strategies. Each one appends moves to a [`Builder`].
 
 pub mod adaptive;
+pub mod adaptive_finish;
 pub mod bore;
 pub mod custom;
 pub mod edges;
