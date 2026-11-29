@@ -24,14 +24,434 @@
 //!
 //! The same is done per pixel on the GPU (web/gpu/exact.js); this is its reference.
 
+use crate::det::Det;
 use crate::dexel::{seg_at, ToolSolid};
+use crate::dropcutter::Cutter;
 use crate::sim::Segment;
+use crate::{Job, Toolpath};
 
 /// How far (mm) any point of the tool may stray from its real path in a turning move's pieces.
 pub const TOL: f64 = 0.0005;
 
 /// A straight piece is cut at most this many tool diameters long (the hierarchy's boxes tight).
 const MAX_LEN_DIAMETERS: f64 = 2.0;
+
+/// A tool's solid (tip at the origin, axis up): a flat end, a ball, a V or a tapered ball.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Solid {
+    pub radius: f64,
+    pub ball: bool,
+    /// How much of it cuts, from its tip.
+    pub height: f64,
+    /// A V's, or a tapered ball's cone: the tangent of its half angle (0: none).
+    pub cone: f64,
+    /// A tapered ball: its ball's radius (0: not one; `ball` is false for it).
+    pub tip: f64,
+}
+
+impl From<ToolSolid> for Solid {
+    fn from(t: ToolSolid) -> Solid {
+        Solid {
+            radius: t.radius,
+            ball: t.ball,
+            height: t.height,
+            cone: t.cone,
+            tip: 0.0,
+        }
+    }
+}
+
+impl Solid {
+    /// As a 3-axis job's stock takes it (see [`crate::sim3`]): what is over it, cut as well.
+    pub fn of_cutter(c: &Cutter) -> Solid {
+        let flat = |radius: f64| Solid {
+            radius,
+            ball: false,
+            height: f64::INFINITY,
+            cone: 0.0,
+            tip: 0.0,
+        };
+        match *c {
+            Cutter::Flat { radius } => flat(radius),
+            Cutter::Ball { radius } => Solid {
+                ball: true,
+                ..flat(radius)
+            },
+            Cutter::Cone { radius, half_angle } => Solid {
+                cone: half_angle.dtan(),
+                ..flat(radius)
+            },
+            Cutter::TaperedBall {
+                tip_radius,
+                half_angle,
+                radius,
+            } => {
+                if half_angle > 1e-9 && radius > tip_radius {
+                    Solid {
+                        cone: half_angle.dtan(),
+                        tip: tip_radius,
+                        ..flat(radius)
+                    }
+                } else {
+                    Solid {
+                        ball: true,
+                        ..flat(tip_radius)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Its ball's radius (0: none).
+    fn ball_radius(&self) -> f64 {
+        if self.tip > 0.0 {
+            self.tip
+        } else if self.ball {
+            self.radius
+        } else {
+            0.0
+        }
+    }
+
+    /// Its cone: where its (extended) point is along the axis, where it starts and where it
+    /// reaches the radius.
+    fn cone_at(&self) -> (f64, f64, f64) {
+        if self.tip > 0.0 {
+            let k = self.cone;
+            let c = 1.0 / (1.0 + k * k).sqrt();
+            let sn = k * c;
+            let apex = self.tip * (1.0 - 1.0 / sn);
+            (apex, self.tip * (1.0 - sn), apex + self.radius / k)
+        } else {
+            (0.0, 0.0, self.radius / self.cone)
+        }
+    }
+}
+
+/// A rigid move: a point `p` goes to `r p + t`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub r: [[f64; 3]; 3],
+    pub t: [f64; 3],
+}
+
+impl Frame {
+    pub const HERE: Frame = Frame {
+        r: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        t: [0.0; 3],
+    };
+    /// What a stock goes on to the next setup by.
+    pub fn of_carry(c: &crate::job::Carry) -> Frame {
+        let t = c.map([0.0; 3]);
+        let col = Frame::HERE.r.map(|e| sub(c.map(e), t));
+        Frame {
+            r: [0, 1, 2].map(|i| [col[0][i], col[1][i], col[2][i]]),
+            t,
+        }
+    }
+    pub fn dir(&self, v: [f64; 3]) -> [f64; 3] {
+        self.r.map(|row| dot(row, v))
+    }
+    pub fn at(&self, p: [f64; 3]) -> [f64; 3] {
+        add(self.dir(p), self.t)
+    }
+    /// The other way: a direction, a point.
+    pub fn back_dir(&self, v: [f64; 3]) -> [f64; 3] {
+        [0, 1, 2].map(|k| self.r[0][k] * v[0] + self.r[1][k] * v[1] + self.r[2][k] * v[2])
+    }
+    pub fn back(&self, p: [f64; 3]) -> [f64; 3] {
+        self.back_dir(sub(p, self.t))
+    }
+    /// This one after `f`.
+    fn after(&self, f: &Frame) -> Frame {
+        let col = [0, 1, 2].map(|k| self.dir([f.r[0][k], f.r[1][k], f.r[2][k]]));
+        Frame {
+            r: [0, 1, 2].map(|i| [col[0][i], col[1][i], col[2][i]]),
+            t: self.at(f.t),
+        }
+    }
+    /// The box round a box so moved.
+    fn boxed(&self, lo: [f64; 3], hi: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+        let c = self.at(mul(add(lo, hi), 0.5));
+        let h = mul(sub(hi, lo), 0.5);
+        let e = self
+            .r
+            .map(|row| row[0].abs() * h[0] + row[1].abs() * h[1] + row[2].abs() * h[2]);
+        (sub(c, e), add(c, e))
+    }
+}
+
+/// The stock before any cut: what is inside every plane (`n . p <= d`: n and d) and the cylinder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    /// A point of the cylinder's axis, the axis (unit) and the radius.
+    pub round: Option<([f64; 3], [f64; 3], f64)>,
+    pub planes: Vec<[f64; 4]>,
+    /// A box round it.
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+}
+
+/// The most planes a stock has (the shader's).
+pub const MOST_PLANES: usize = 32;
+/// The most tools and frames (the shader's).
+pub const MOST_TOOLS: usize = 32;
+pub const MOST_FRAMES: usize = 8;
+
+impl Shape {
+    /// A round bar, X from `-length` to 0.
+    pub fn bar(radius: f64, length: f64) -> Shape {
+        Shape {
+            round: Some(([0.0; 3], [1.0, 0.0, 0.0], radius)),
+            planes: vec![[-1.0, 0.0, 0.0, length], [1.0, 0.0, 0.0, 0.0]],
+            lo: [-length, -radius, -radius],
+            hi: [0.0, radius, radius],
+        }
+    }
+
+    pub fn block(lo: [f64; 3], hi: [f64; 3]) -> Shape {
+        let mut planes = Vec::new();
+        for k in 0..3 {
+            for (sign, d) in [(-1.0, -lo[k]), (1.0, hi[k])] {
+                let mut n = [0.0; 4];
+                n[k] = sign;
+                n[3] = d;
+                planes.push(n);
+            }
+        }
+        Shape {
+            round: None,
+            planes,
+            lo,
+            hi,
+        }
+    }
+
+    /// A job's stock as it comes (not what a setup before it left).
+    pub fn of_job(job: &Job) -> Result<Shape, String> {
+        let st = &job.stock;
+        // the bar's axis: along which, a point of it, its section's Y and Z, its ends
+        let (along, at, u, v, sb) = match job.stock_box {
+            None => (0, [0.0; 3], 1, 2, None),
+            Some(sb) => {
+                let Some([a, b]) = job.stock_axis else {
+                    return Ok(Shape::block(sb.min, sb.max));
+                };
+                match job.stock_along.as_deref() {
+                    Some("y") => (1, [a, 0.0, b], 0, 2, Some(sb)),
+                    Some("z") => (2, [a, b, 0.0], 0, 1, Some(sb)),
+                    _ => (0, [0.0, a, b], 1, 2, Some(sb)),
+                }
+            }
+        };
+        let mut axis = [0.0; 3];
+        axis[along] = 1.0;
+        let ends = sb.map_or((-st.length, 0.0), |b| (b.min[along], b.max[along]));
+        let round = match st.section {
+            Some(s) if st.radius >= s.corner_radius() - 1e-9 => None,
+            _ => Some((at, axis, st.radius)),
+        };
+        let mut planes = Vec::new();
+        for (sign, d) in [(-1.0, -ends.0), (1.0, ends.1)] {
+            let mut n = [0.0; 4];
+            n[along] = sign;
+            n[3] = d;
+            planes.push(n);
+        }
+        // (the flats: each one's normal round the axis and its distance)
+        let mut flat = |phi: f64, d: f64| {
+            let mut n = [0.0; 4];
+            n[u] = phi.dcos();
+            n[v] = phi.dsin();
+            n[3] = d + n[u] * at[u] + n[v] * at[v];
+            planes.push(n);
+        };
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        match st.section {
+            Some(crate::job::Section::Polygon {
+                sides,
+                across_flats,
+                angle,
+            }) => {
+                let n = sides.max(3);
+                for k in 0..n {
+                    flat(
+                        FRAC_PI_2 + angle.to_radians() + k as f64 * TAU / n as f64,
+                        across_flats / 2.0,
+                    );
+                }
+            }
+            Some(crate::job::Section::Rect {
+                width,
+                height,
+                angle,
+            }) => {
+                for k in 0..4 {
+                    let d = if k % 2 == 0 { width } else { height };
+                    flat(angle.to_radians() + k as f64 * FRAC_PI_2, d / 2.0);
+                }
+            }
+            None => {}
+        }
+        if planes.len() > MOST_PLANES {
+            return Err(format!("a bar with {} flats", planes.len() - 2));
+        }
+        let (mut lo, mut hi) = ([0.0; 3], [0.0; 3]);
+        for k in 0..3 {
+            (lo[k], hi[k]) = if k == along {
+                ends
+            } else {
+                (at[k] - st.radius, at[k] + st.radius)
+            };
+        }
+        Ok(Shape {
+            round,
+            planes,
+            lo,
+            hi,
+        })
+    }
+
+    pub fn moved(&self, f: &Frame) -> Shape {
+        let (lo, hi) = f.boxed(self.lo, self.hi);
+        Shape {
+            round: self.round.map(|(p, a, r)| (f.at(p), f.dir(a), r)),
+            planes: self
+                .planes
+                .iter()
+                .map(|q| {
+                    let n = f.dir([q[0], q[1], q[2]]);
+                    [n[0], n[1], n[2], q[3] + dot(n, f.t)]
+                })
+                .collect(),
+            lo,
+            hi,
+        }
+    }
+
+    /// Whether a point is in it.
+    pub fn holds(&self, p: [f64; 3]) -> bool {
+        self.planes
+            .iter()
+            .all(|q| dot([q[0], q[1], q[2]], p) <= q[3])
+            && self.round.is_none_or(|(at, ax, r)| {
+                let w = sub(p, at);
+                norm(sub(w, mul(ax, dot(w, ax)))) <= r
+            })
+    }
+
+    /// Where the ray `o + t d` (`d` unit) enters it and leaves it, and its outward normal where
+    /// it enters.
+    pub fn span(&self, o: [f64; 3], d: [f64; 3]) -> Option<(f64, f64, [f64; 3])> {
+        let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
+        let mut n0 = [0.0; 3];
+        if let Some((at, ax, r)) = self.round {
+            let w = sub(o, at);
+            let (wp, dp) = (sub(w, mul(ax, dot(w, ax))), sub(d, mul(ax, dot(d, ax))));
+            let a = dot(dp, dp);
+            let b = dot(wp, dp);
+            let c = dot(wp, wp) - r * r;
+            if a < 1e-14 {
+                if c > 0.0 {
+                    return None;
+                }
+            } else {
+                let disc = b * b - a * c;
+                if disc < 0.0 {
+                    return None;
+                }
+                let q = disc.sqrt();
+                t0 = (-b - q) / a;
+                t1 = (-b + q) / a;
+                n0 = unit(add(wp, mul(dp, t0)));
+            }
+        }
+        for q in &self.planes {
+            let n = [q[0], q[1], q[2]];
+            let (nd, side) = (dot(n, d), q[3] - dot(n, o));
+            if nd.abs() < 1e-14 {
+                if side < 0.0 {
+                    return None;
+                }
+                continue;
+            }
+            let t = side / nd;
+            if nd < 0.0 {
+                if t > t0 {
+                    t0 = t;
+                    n0 = n;
+                }
+            } else {
+                t1 = t1.min(t);
+            }
+        }
+        (t0 < t1).then_some((t0, t1, n0))
+    }
+
+    /// The furthest any of it is from the A axis (X), at most.
+    fn round_x(&self) -> f64 {
+        if let Some((p, a, r)) = self.round {
+            if a[0].abs() > 1.0 - 1e-12 {
+                return r + (p[1] * p[1] + p[2] * p[2]).sqrt();
+            }
+        }
+        let y = self.lo[1].abs().max(self.hi[1].abs());
+        let z = self.lo[2].abs().max(self.hi[2].abs());
+        (y * y + z * z).sqrt()
+    }
+}
+
+/// Where a tool is of any use: near the stock.
+#[derive(Clone, Copy, Debug)]
+pub enum Near {
+    /// Round the A axis, X from and to.
+    Bar {
+        radius: f64,
+        x0: f64,
+        x1: f64,
+    },
+    Box {
+        lo: [f64; 3],
+        hi: [f64; 3],
+    },
+}
+
+impl Near {
+    /// Where the line `tip + s dir` last is within `r` of it (about), or None.
+    fn exit(&self, tip: [f64; 3], dir: [f64; 3], r: f64) -> Option<f64> {
+        match self {
+            Near::Bar { radius, .. } => exit_along(tip, dir, radius + r),
+            Near::Box { lo, hi } => {
+                let (mut s0, mut s1) = (f64::NEG_INFINITY, f64::INFINITY);
+                for k in 0..3 {
+                    let (l, h) = (lo[k] - r - tip[k], hi[k] + r - tip[k]);
+                    if dir[k].abs() < 1e-12 {
+                        if l > 0.0 || h < 0.0 {
+                            return None;
+                        }
+                        continue;
+                    }
+                    let (a, b) = (l / dir[k], h / dir[k]);
+                    s0 = s0.max(a.min(b));
+                    s1 = s1.min(a.max(b));
+                }
+                (s0 <= s1).then_some(s1)
+            }
+        }
+    }
+    fn radius(&self) -> f64 {
+        match self {
+            Near::Bar { radius, .. } => *radius,
+            Near::Box { lo, hi } => norm([0, 1, 2].map(|k| lo[k].abs().max(hi[k].abs()))),
+        }
+    }
+    fn x(&self) -> (f64, f64) {
+        match self {
+            Near::Bar { x0, x1, .. } => (*x0, *x1),
+            Near::Box { lo, hi } => (lo[0], hi[0]),
+        }
+    }
+}
 
 /// A tool moved in a straight line, its axis held, in the part's frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +472,8 @@ pub struct Piece {
     pub seg: u32,
     /// A piece that turns: its motion exactly (then `p`, `v` and `a` are its chord, for show).
     pub turn: Option<Turn>,
+    /// What its coordinates are turned and moved by ([`Scene::frames`]; 0: nothing).
+    pub frame: u8,
 }
 
 /// A turning piece's motion: the machine's tip from `m0` by `dm` and A from `a0` by `da`
@@ -92,11 +514,15 @@ pub struct Node {
     pub min_seg: u32,
 }
 
-/// The bar and the pieces that cut it.
+/// The stock and the pieces that cut it.
 pub struct Scene {
-    pub radius: f64,
-    pub length: f64,
-    pub tools: Vec<ToolSolid>,
+    pub shape: Shape,
+    /// What pieces' coordinates are turned and moved by (the first: nothing).
+    pub frames: Vec<Frame>,
+    /// The segments before the playback's first: 1 where a setup before cut the stock (its pieces
+    /// are of segment 0, the playback's from 1), else 0.
+    pub base: u32,
+    pub tools: Vec<Solid>,
     pub pieces: Vec<Piece>,
     pub nodes: Vec<Node>,
     /// The hierarchy's leaves' boxes: each a stretch of a piece's tool ([`piece_boxes`]), the
@@ -115,6 +541,13 @@ fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 fn mul(a: [f64; 3], k: f64) -> [f64; 3] {
     [a[0] * k, a[1] * k, a[2] * k]
+}
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 fn norm(a: [f64; 3]) -> f64 {
     dot(a, a).sqrt()
@@ -145,11 +578,10 @@ fn exit_along(tip: [f64; 3], dir: [f64; 3], rc: f64) -> Option<f64> {
     Some((-b + disc.sqrt()) / a)
 }
 
-/// How much of a tool moved from `tip` by `v` along `dir` can reach the bar (radius `rb`):
-/// the furthest its axis is inside the cylinder the tool's radius wider, anywhere along the
-/// move (None: nowhere).
-fn reach(tip: [f64; 3], v: [f64; 3], dir: [f64; 3], rc: f64) -> Option<f64> {
-    let at = |f: f64| exit_along(add(tip, mul(v, f)), dir, rc);
+/// How much of a tool of radius `r` moved from `tip` by `v` along `dir` can reach the stock:
+/// the furthest its axis is near it, anywhere along the move (None: nowhere).
+fn reach(near: &Near, tip: [f64; 3], v: [f64; 3], dir: [f64; 3], r: f64) -> Option<f64> {
+    let at = |f: f64| near.exit(add(tip, mul(v, f)), dir, r);
     // (the set of (f, s) inside is convex: the furthest s concave in f, its maximum found by a
     // golden search where the ends do not hold it)
     let mut best = [0.0, 0.5, 1.0]
@@ -193,21 +625,21 @@ fn machine_at(seg: &Segment, from: [f64; 3], f: f64) -> ([f64; 3], f64) {
 /// How far (mm) the tool moves between a turning piece's poses at most: what keeps a ray that
 /// meets the tool between two of them from passing both by more than `tol` (a scallop of
 /// `tol` on the tool's radius).
-fn pose_step(t: &ToolSolid, tol: f64) -> f64 {
+fn pose_step(t: &Solid, tol: f64) -> f64 {
     (8.0 * t.radius.max(0.05) * tol).sqrt()
 }
 
-/// The pieces of the cutting moves of `segs` (the playback's, in order) on a bar of `radius`,
-/// X from `-length` to 0. `tool_of`: a tool number's solid, as the tri-dexel takes it.
+/// The pieces of the cutting moves of `segs` (the playback's, in order) on a stock where `near`
+/// says. `tool_of`: a tool number's solid.
 pub fn pieces(
-    radius: f64,
-    length: f64,
+    near: &Near,
     segs: &[Segment],
-    tool_of: &dyn Fn(u32) -> Option<ToolSolid>,
+    tool_of: &dyn Fn(u32) -> Option<Solid>,
     tol: f64,
-) -> (Vec<ToolSolid>, Vec<Piece>) {
+) -> (Vec<Solid>, Vec<Piece>) {
+    let (near_x0, near_x1) = near.x();
     let mut numbers: Vec<u32> = Vec::new();
-    let mut tools: Vec<ToolSolid> = Vec::new();
+    let mut tools: Vec<Solid> = Vec::new();
     let mut out = Vec::new();
     for (k, seg) in segs.iter().enumerate() {
         if seg.rapid {
@@ -228,7 +660,7 @@ pub fn pieces(
             },
         };
         let t = tools[ti];
-        let rc = radius + t.radius;
+        let rc = near.radius() + t.radius;
         // (how far it turns: a rotary move's A, a turning pose's)
         let turn = match seg.index_a {
             Some(a) => seg.a_from.map_or(0.0, |a0| (a - a0).to_radians().abs()),
@@ -245,7 +677,7 @@ pub fn pieces(
             for j in 0..parts {
                 let p = add(p0, mul(v, j as f64 / parts as f64));
                 let w = mul(v, 1.0 / parts as f64);
-                let Some(r) = reach(p, w, a, rc) else {
+                let Some(r) = reach(near, p, w, a, t.radius) else {
                     continue;
                 };
                 if r < 0.0 {
@@ -254,7 +686,7 @@ pub fn pieces(
                 let len = r.min(t.height);
                 let lo = p[0].min(p[0] + w[0]) - t.radius - len;
                 let hi = p[0].max(p[0] + w[0]) + t.radius + len;
-                if hi < -length || lo > 0.0 {
+                if hi < near_x0 || lo > near_x1 {
                     continue;
                 }
                 out.push(Piece {
@@ -266,6 +698,7 @@ pub fn pieces(
                     op: seg.op,
                     seg: k as u32,
                     turn: None,
+                    frame: 0,
                 });
             }
             continue;
@@ -297,7 +730,7 @@ pub fn pieces(
             let mut len = f64::NEG_INFINITY;
             for j in 0..=8 {
                 let (tip, dir) = tr.at(j as f64 / 8.0);
-                if let Some(e) = exit_along(tip, dir, rc) {
+                if let Some(e) = near.exit(tip, dir, t.radius) {
                     len = len.max(e);
                 }
             }
@@ -306,7 +739,8 @@ pub fn pieces(
                 // most, so the bar further than that: nothing cut)
                 let near = (0..=8).any(|j| {
                     let (tip, dir) = tr.at(j as f64 / 8.0);
-                    exit_along(tip, dir, rc + speed / np as f64 / 8.0).is_some()
+                    near.exit(tip, dir, t.radius + speed / np as f64 / 8.0)
+                        .is_some()
                 });
                 if !near {
                     continue;
@@ -328,6 +762,7 @@ pub fn pieces(
                 op: seg.op,
                 seg: k as u32,
                 turn: Some(tr),
+                frame: 0,
             });
         }
     }
@@ -335,8 +770,8 @@ pub fn pieces(
 }
 
 /// A static tool's box.
-fn tool_box(t: &ToolSolid, tip: [f64; 3], a: [f64; 3], len: f64) -> ([f64; 3], [f64; 3]) {
-    let len = if t.ball { len.max(2.0 * t.radius) } else { len };
+fn tool_box(t: &Solid, tip: [f64; 3], a: [f64; 3], len: f64) -> ([f64; 3], [f64; 3]) {
+    let len = len.max(2.0 * t.ball_radius());
     let top = add(tip, mul(a, len));
     let mut lo = [0.0; 3];
     let mut hi = [0.0; 3];
@@ -349,7 +784,7 @@ fn tool_box(t: &ToolSolid, tip: [f64; 3], a: [f64; 3], len: f64) -> ([f64; 3], [
 }
 
 /// A piece's box.
-pub fn piece_box(pc: &Piece, t: &ToolSolid) -> ([f64; 3], [f64; 3]) {
+pub fn piece_box(pc: &Piece, t: &Solid) -> ([f64; 3], [f64; 3]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     let mut grow = |b: ([f64; 3], [f64; 3]), m: f64| {
@@ -396,12 +831,8 @@ fn chunk_box(tip: [f64; 3], a: [f64; 3], z0: f64, z1: f64, r: f64) -> ([f64; 3],
 /// whole tools (shanks leaning over a channel) held it in hundreds.
 const CHUNK_RADII: f64 = 2.0;
 
-pub fn piece_boxes(pc: &Piece, t: &ToolSolid) -> Vec<([f64; 3], [f64; 3])> {
-    let top = if t.ball {
-        pc.len.max(2.0 * t.radius)
-    } else {
-        pc.len
-    };
+pub fn piece_boxes(pc: &Piece, t: &Solid) -> Vec<([f64; 3], [f64; 3])> {
+    let top = pc.len.max(2.0 * t.ball_radius());
     let step = (CHUNK_RADII * t.radius).max(0.5);
     let k = ((top / step).ceil() as usize).max(1);
     let zs: Vec<(f64, f64)> = (0..k)
@@ -438,11 +869,117 @@ pub fn piece_boxes(pc: &Piece, t: &ToolSolid) -> Vec<([f64; 3], [f64; 3])> {
     out
 }
 
+/// What cut a stock before it was carried into a job: the setup before, its programs, and how it
+/// goes on.
+pub struct Before {
+    pub job: Job,
+    pub toolpaths: std::sync::Arc<Vec<Toolpath>>,
+    pub carry: crate::job::Carry,
+}
+
+impl std::fmt::Debug for Before {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Before({:?})", self.carry)
+    }
+}
+
+impl PartialEq for Before {
+    fn eq(&self, o: &Before) -> bool {
+        self.carry == o.carry && self.job == o.job
+    }
+}
+
+/// A stock's shape, the tools and pieces that cut it, and the frames they are in.
+struct Cut {
+    shape: Shape,
+    frames: Vec<Frame>,
+    base: u32,
+    tools: Vec<Solid>,
+    pieces: Vec<Piece>,
+}
+
+/// A job's stock and what cuts it: the setups before it whose stock it goes on from too.
+fn cut_of(job: &Job, tps: &[Toolpath]) -> Result<Cut, String> {
+    let mut c = match &job.before {
+        Some(b) => {
+            let mut c = cut_of(&b.job, &b.toolpaths)?;
+            let f = Frame::of_carry(&b.carry);
+            c.shape = c.shape.moved(&f);
+            let mut frames = vec![Frame::HERE];
+            frames.extend(c.frames.iter().map(|g| f.after(g)));
+            c.frames = frames;
+            for p in &mut c.pieces {
+                p.seg = 0;
+                p.op = 0;
+                if p.turn.is_some() {
+                    // (a piece that turns turns about its own setup's A)
+                    p.frame += 1;
+                } else {
+                    p.p = f.at(p.p);
+                    p.v = f.dir(p.v);
+                    p.a = f.dir(p.a);
+                }
+            }
+            c.base = 1;
+            c
+        }
+        None if job.carried.is_some() => {
+            return Err("a stock carried in, its cuts not known".into())
+        }
+        None => Cut {
+            shape: Shape::of_job(job)?,
+            frames: vec![Frame::HERE],
+            base: 0,
+            tools: Vec::new(),
+            pieces: Vec::new(),
+        },
+    };
+    let (tools, pieces) = if job.stock_box.is_some() {
+        let near = Near::Box {
+            lo: c.shape.lo,
+            hi: c.shape.hi,
+        };
+        pieces(
+            &near,
+            &crate::sim3::segments3(tps),
+            &|t| {
+                let cutter = crate::cutter_for(t, job.tool(t)?.shape).ok()?;
+                Some(Solid::of_cutter(&cutter))
+            },
+            TOL,
+        )
+    } else {
+        let near = Near::Bar {
+            radius: c.shape.round_x(),
+            x0: c.shape.lo[0],
+            x1: c.shape.hi[0],
+        };
+        pieces(
+            &near,
+            &crate::sim::segments(tps),
+            &|t| crate::left3d::solid(job, t).map(Solid::from),
+            TOL,
+        )
+    };
+    let (nt, base) = (c.tools.len() as u16, c.base);
+    c.tools.extend(tools);
+    c.pieces.extend(pieces.into_iter().map(|p| Piece {
+        tool: p.tool + nt,
+        seg: p.seg + base,
+        ..p
+    }));
+    if c.tools.len() > MOST_TOOLS || c.frames.len() > MOST_FRAMES {
+        return Err("more tools or setups than the exact view takes".into());
+    }
+    Ok(c)
+}
+
 impl Scene {
-    pub fn new(radius: f64, length: f64, tools: Vec<ToolSolid>, pieces: Vec<Piece>) -> Scene {
+    pub fn new(shape: Shape, tools: Vec<Solid>, pieces: Vec<Piece>) -> Scene {
         let mut s = Scene {
-            radius,
-            length,
+            shape,
+            frames: vec![Frame::HERE],
+            base: 0,
             tools,
             pieces,
             nodes: Vec::new(),
@@ -452,15 +989,69 @@ impl Scene {
         s
     }
 
-    /// The job's bar and the cutting moves of `segs`.
+    /// A round bar and the cutting moves of `segs`.
     pub fn of(
         radius: f64,
         length: f64,
         segs: &[Segment],
         tool_of: &dyn Fn(u32) -> Option<ToolSolid>,
     ) -> Scene {
-        let (tools, pieces) = pieces(radius, length, segs, tool_of, TOL);
-        Scene::new(radius, length, tools, pieces)
+        let near = Near::Bar {
+            radius,
+            x0: -length,
+            x1: 0.0,
+        };
+        let (tools, pieces) = pieces(&near, segs, &|t| tool_of(t).map(Solid::from), TOL);
+        Scene::new(Shape::bar(radius, length), tools, pieces)
+    }
+
+    /// A job's stock (a bar, a block, or what the setup before left) and its programs' moves.
+    pub fn of_job(job: &Job, tps: &[Toolpath]) -> Result<Scene, String> {
+        let c = cut_of(job, tps)?;
+        let mut s = Scene {
+            shape: c.shape,
+            frames: c.frames,
+            base: c.base,
+            tools: c.tools,
+            pieces: c.pieces,
+            nodes: Vec::new(),
+            prims: Vec::new(),
+        };
+        s.build();
+        Ok(s)
+    }
+
+    /// A piece's boxes ([`piece_boxes`]) where it is.
+    pub fn boxes(&self, pc: &Piece) -> Vec<([f64; 3], [f64; 3])> {
+        let mut b = piece_boxes(pc, &self.tools[pc.tool as usize]);
+        if pc.frame > 0 {
+            let f = &self.frames[pc.frame as usize];
+            for (lo, hi) in &mut b {
+                (*lo, *hi) = f.boxed(*lo, *hi);
+            }
+        }
+        b
+    }
+
+    /// [`holds`], of a piece where it is.
+    pub fn held(&self, pc: &Piece, x: [f64; 3], eps: f64) -> Option<f64> {
+        let x = if pc.frame == 0 {
+            x
+        } else {
+            self.frames[pc.frame as usize].back(x)
+        };
+        holds(pc, &self.tools[pc.tool as usize], x, eps)
+    }
+
+    /// [`exit_from`], of a piece where it is.
+    fn exit(&self, pc: &Piece, o: [f64; 3], d: [f64; 3], f: f64) -> Option<(f64, [f64; 3])> {
+        let tool = &self.tools[pc.tool as usize];
+        if pc.frame == 0 {
+            return exit_from(pc, tool, o, d, f);
+        }
+        let g = &self.frames[pc.frame as usize];
+        let (t, n) = exit_from(pc, tool, g.back(o), g.back_dir(d), f)?;
+        Some((t, g.dir(n)))
     }
 
     /// The hierarchy: binned surface-area splits, at most 4 pieces a leaf.
@@ -468,7 +1059,7 @@ impl Scene {
         let mut boxes: Vec<([f64; 3], [f64; 3])> = Vec::new();
         let mut owner: Vec<u32> = Vec::new();
         for (i, p) in self.pieces.iter().enumerate() {
-            for b in piece_boxes(p, &self.tools[p.tool as usize]) {
+            for b in self.boxes(p) {
                 boxes.push(b);
                 owner.push(i as u32);
             }
@@ -643,6 +1234,24 @@ impl Scene {
         self.nodes = nodes;
     }
 
+    /// The stock as the page takes it: `lo`, `hi`, `planes`, `round` ([point, axis, radius] or
+    /// null), and the `frames` (each 9 of its rotation, by rows, and 3 of its shift) and `base`.
+    pub fn stock_json(&self) -> serde_json::Value {
+        let frames: Vec<Vec<f64>> = self
+            .frames
+            .iter()
+            .map(|f| f.r.iter().flatten().chain(&f.t).copied().collect())
+            .collect();
+        serde_json::json!({
+            "lo": self.shape.lo,
+            "hi": self.shape.hi,
+            "planes": self.shape.planes,
+            "round": self.shape.round,
+            "frames": frames,
+            "base": self.base,
+        })
+    }
+
     /// The scene as the GPU takes it (web/gpu/exact.js): the pieces, 16 floats each (tip, or a
     /// turning one's machine tip, and the tool's reach; its move, or the machine's, and its
     /// segment; its axis, or a turning one's A from (within one turn), A by and speed, and
@@ -687,7 +1296,7 @@ impl Scene {
                     toolop,
                     tr.samples as f32,
                     1.0,
-                    0.0,
+                    pc.frame as f32,
                     0.0,
                 ]),
             }
@@ -724,11 +1333,11 @@ impl Scene {
             }
         }
         for pc in &self.pieces {
-            let k = pc.seg as usize;
+            let k = pc.seg.wrapping_sub(self.base) as usize;
             if k >= n {
                 continue;
             }
-            for (lo, hi) in piece_boxes(pc, &self.tools[pc.tool as usize]) {
+            for (lo, hi) in self.boxes(pc) {
                 for c in 0..3 {
                     b[6 * k + c] = b[6 * k + c].min(lo[c] as f32);
                     b[6 * k + 3 + c] = b[6 * k + 3 + c].max(hi[c] as f32);
@@ -766,62 +1375,24 @@ impl Scene {
         }
     }
 
-    /// Where the ray `o + t d` (`d` unit) enters the bar and leaves it, and the bar's outward
-    /// normal where it enters.
-    pub fn bar_span(&self, o: [f64; 3], d: [f64; 3]) -> Option<(f64, f64, [f64; 3])> {
-        let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
-        let mut n0 = [0.0; 3];
-        // the cylinder
-        let a = d[1] * d[1] + d[2] * d[2];
-        let b = o[1] * d[1] + o[2] * d[2];
-        let c = o[1] * o[1] + o[2] * o[2] - self.radius * self.radius;
-        if a < 1e-14 {
-            if c > 0.0 {
-                return None;
-            }
-        } else {
-            let disc = b * b - a * c;
-            if disc < 0.0 {
-                return None;
-            }
-            let q = disc.sqrt();
-            t0 = (-b - q) / a;
-            t1 = (-b + q) / a;
-            let p = add(o, mul(d, t0));
-            n0 = unit([0.0, p[1], p[2]]);
-        }
-        // the ends
-        if d[0].abs() < 1e-14 {
-            if o[0] < -self.length || o[0] > 0.0 {
-                return None;
-            }
-        } else {
-            let (mut e0, mut e1) = ((-self.length - o[0]) / d[0], (0.0 - o[0]) / d[0]);
-            let (mut n_e0, mut n_e1) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
-            if e0 > e1 {
-                std::mem::swap(&mut e0, &mut e1);
-                std::mem::swap(&mut n_e0, &mut n_e1);
-            }
-            let _ = n_e1;
-            if e0 > t0 {
-                t0 = e0;
-                n0 = n_e0;
-            }
-            t1 = t1.min(e1);
-        }
-        (t0 < t1).then_some((t0, t1, n0))
-    }
-
     /// A scene of [`Scene::packed`]'s pieces, in their 32 bits (no hierarchy: for its [`Grid`]);
-    /// `tools`: each one's radius, 1 for a ball, its cone.
-    pub fn of_packed(radius: f64, length: f64, tools: &[[f64; 3]], packed: &[f32]) -> Scene {
+    /// `tools`: each one's radius, 1 for a ball, its cone, a tapered ball's tip; `lo` to `hi`: a box
+    /// round the stock.
+    pub fn of_packed(
+        lo: [f64; 3],
+        hi: [f64; 3],
+        frames: Vec<Frame>,
+        tools: &[[f64; 4]],
+        packed: &[f32],
+    ) -> Scene {
         let tools = tools
             .iter()
-            .map(|t| ToolSolid {
+            .map(|t| Solid {
                 radius: t[0],
                 ball: t[1] > 0.5,
                 height: 0.0,
                 cone: t[2],
+                tip: t[3],
             })
             .collect();
         let pieces = packed
@@ -848,12 +1419,14 @@ impl Scene {
                         samples: q[12] as u32,
                         speed: q[10] as f64,
                     }),
+                    frame: if turns { q[14] as u8 } else { 0 },
                 }
             })
             .collect();
         Scene {
-            radius,
-            length,
+            shape: Shape::block(lo, hi),
+            frames,
+            base: 0,
             tools,
             pieces,
             nodes: Vec::new(),
@@ -864,18 +1437,14 @@ impl Scene {
     /// The cells of the bar known empty (see [`Grid`]), `h` mm wide, or as wide as keeps them to
     /// [`GRID_CELLS`].
     pub fn grid(&self, h: f64) -> Grid {
-        let (lx, ly) = (self.length, 2.0 * self.radius);
+        let size = sub(self.shape.hi, self.shape.lo);
         let mut h = h.max(1e-3);
-        let cells = |h: f64| (lx / h).ceil() * (ly / h).ceil() * (ly / h).ceil();
+        let cells = |h: f64| (size[0] / h).ceil() * (size[1] / h).ceil() * (size[2] / h).ceil();
         while cells(h) > GRID_CELLS as f64 {
             h *= 1.1;
         }
-        let n = [
-            ((lx / h).ceil() as usize).max(1),
-            ((ly / h).ceil() as usize).max(1),
-            ((ly / h).ceil() as usize).max(1),
-        ];
-        let lo = [-lx, -self.radius, -self.radius];
+        let n = size.map(|l| ((l / h).ceil() as usize).max(1));
+        let lo = self.shape.lo;
         let mut first = vec![u32::MAX; n[0] * n[1] * n[2]];
         // (a cell is inside a pose of the tool where its middle is deeper in it than its corners
         // are far, and the hair the pictures' 32 bits may be off)
@@ -895,6 +1464,12 @@ impl Scene {
                 let (tip, a) = match &pc.turn {
                     Some(t) => t.at(f),
                     None => (add(pc.p, mul(pc.v, f)), pc.a),
+                };
+                let (tip, a) = if pc.frame > 0 {
+                    let g = &self.frames[pc.frame as usize];
+                    (g.at(tip), g.dir(a))
+                } else {
+                    (tip, a)
                 };
                 let (blo, bhi) = tool_box(tool, tip, a, pc.len);
                 let at = |v: f64, c: usize, up: bool| -> i64 {
@@ -954,7 +1529,7 @@ impl Scene {
     }
 
     fn cast_from(&self, grid: Option<&Grid>, o: [f64; 3], d: [f64; 3], cutoff: u32) -> Option<Hit> {
-        let (t0, t1, n0) = self.bar_span(o, d)?;
+        let (t0, t1, n0) = self.shape.span(o, d)?;
         let t0 = t0.max(0.0);
         if t0 >= t1 {
             return None;
@@ -984,9 +1559,8 @@ impl Scene {
             self.query(p, cutoff, &mut |i| {
                 let pc = &self.pieces[i];
                 tests[pc.turn.is_some() as usize] += 1;
-                let tool = &self.tools[pc.tool as usize];
-                if let Some(f) = holds(pc, tool, x, eps) {
-                    if let Some((exit, n)) = exit_from(pc, tool, o, d, f) {
+                if let Some(f) = self.held(pc, x, eps) {
+                    if let Some((exit, n)) = self.exit(pc, o, d, f) {
                         if exit > best {
                             best = exit;
                             found = Some((i, n));
@@ -1020,7 +1594,7 @@ impl Scene {
             let mut first = self.pieces[i0].seg;
             self.query(x, cutoff, &mut |i| {
                 let pc = &self.pieces[i];
-                if pc.seg < first && holds(pc, &self.tools[pc.tool as usize], x, eps).is_some() {
+                if pc.seg < first && self.held(pc, x, eps).is_some() {
                     first = pc.seg;
                     hit.colour = Some(i);
                 }
@@ -1269,55 +1843,49 @@ fn extent(q: &Quad, lines: &[[f64; 3]]) -> Option<(Extreme, Extreme)> {
 }
 
 /// The parts of a tool: its cylinder (from `zlo`, whether its floor is the tool's own), its
-/// ball or its cone.
+/// ball or its cone (from `zlo`, its point, where it would be, at `apex`).
 #[derive(Clone, Copy)]
 enum Part {
     Cyl { zlo: f64, zhi: f64, floor: bool },
-    Ball,
-    Cone { zhi: f64 },
+    Ball { r: f64 },
+    Cone { apex: f64, zlo: f64, zhi: f64 },
 }
 
-fn parts(t: &ToolSolid, len: f64) -> ([Option<Part>; 2], usize) {
-    if t.ball {
-        let r = t.radius;
-        (
-            [
-                Some(Part::Ball),
-                (len > r).then_some(Part::Cyl {
-                    zlo: r,
-                    zhi: len,
-                    floor: false,
-                }),
-            ],
-            2,
-        )
-    } else if t.cone > 0.0 {
-        let zc = t.radius / t.cone;
-        (
-            [
-                Some(Part::Cone {
-                    zhi: zc.min(len.max(0.0)),
-                }),
-                (len > zc).then_some(Part::Cyl {
-                    zlo: zc,
-                    zhi: len,
-                    floor: false,
-                }),
-            ],
-            2,
-        )
+fn parts(t: &Solid, len: f64) -> [Option<Part>; 3] {
+    let br = t.ball_radius();
+    let ball = (br > 0.0).then_some(Part::Ball { r: br });
+    if t.cone > 0.0 {
+        let (apex, zlo, zc) = t.cone_at();
+        let zhi = zc.min(len.max(0.0));
+        [
+            ball,
+            (zhi >= zlo).then_some(Part::Cone { apex, zlo, zhi }),
+            (len > zc).then_some(Part::Cyl {
+                zlo: zc,
+                zhi: len,
+                floor: false,
+            }),
+        ]
+    } else if t.ball {
+        [
+            ball,
+            (len > br).then_some(Part::Cyl {
+                zlo: br,
+                zhi: len,
+                floor: false,
+            }),
+            None,
+        ]
     } else {
-        (
-            [
-                Some(Part::Cyl {
-                    zlo: 0.0,
-                    zhi: len,
-                    floor: true,
-                }),
-                None,
-            ],
-            1,
-        )
+        [
+            Some(Part::Cyl {
+                zlo: 0.0,
+                zhi: len,
+                floor: true,
+            }),
+            None,
+            None,
+        ]
     }
 }
 
@@ -1346,11 +1914,36 @@ fn sd_poly(p: [f64; 2], v: &[[f64; 2]]) -> f64 {
 /// A point's signed distance to the tool at `tip` along `a`, `len` long: in the plane through
 /// its axis, to its profile (exact outside; inside, its sign right and no further from the
 /// surface than it says).
-pub fn sd_tool(t: &ToolSolid, tip: [f64; 3], a: [f64; 3], len: f64, x: [f64; 3]) -> f64 {
+pub fn sd_tool(t: &Solid, tip: [f64; 3], a: [f64; 3], len: f64, x: [f64; 3]) -> f64 {
     let q = sub(x, tip);
     let z = dot(q, a);
     let r = norm(sub(q, mul(a, z)));
     let rr = t.radius;
+    if t.tip > 0.0 {
+        let disc = (r * r + (z - t.tip).powi(2)).sqrt() - t.tip;
+        let (apex, zt, zc) = t.cone_at();
+        if len <= zt {
+            return disc;
+        }
+        let (w0, top) = (t.cone * (zt - apex), zc.min(len));
+        let w1 = t.cone * (top - apex);
+        let body = if len > zc {
+            sd_poly(
+                [r, z],
+                &[
+                    [-w0, zt],
+                    [w0, zt],
+                    [rr, zc],
+                    [rr, len],
+                    [-rr, len],
+                    [-rr, zc],
+                ],
+            )
+        } else {
+            sd_poly([r, z], &[[-w0, zt], [w0, zt], [w1, top], [-w1, top]])
+        };
+        return disc.min(body);
+    }
     if t.ball {
         let disc = (r * r + (z - rr).powi(2)).sqrt() - rr;
         if len <= rr {
@@ -1451,7 +2044,7 @@ fn z_range(z0: f64, dz: f64, lo_z: f64, hi_z: f64, lo: f64, hi: f64) -> (f64, f6
 /// Whether the point `x` is in the straight piece's swept volume (`eps` inside, about): there
 /// is a place `s` along its move where the tool holds `x`. Each part of the tool is a quadric
 /// in s (and a range of s its height allows): the least of it over that range said.
-fn holds_straight(pc: &Piece, t: &ToolSolid, x: [f64; 3], eps: f64) -> bool {
+fn holds_straight(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64) -> bool {
     let a = pc.a;
     let q0 = sub(x, pc.p);
     let (z0, vz) = (dot(q0, a), dot(pc.v, a));
@@ -1461,33 +2054,29 @@ fn holds_straight(pc: &Piece, t: &ToolSolid, x: [f64; 3], eps: f64) -> bool {
     // |q0p - s vp|² - r² (the cylinder round the axis)
     let (ca, cb, cc) = (dot(vp, vp), -2.0 * dot(q0p, vp), dot(q0p, q0p) - r * r);
     let tol = 0.0;
-    if t.ball {
+    let br = t.ball_radius();
+    if br > 0.0 {
         // the ball: |q0 - R a - s v|² <= r²
-        let w = sub(q0, mul(a, t.radius));
+        let w = sub(q0, mul(a, br));
         if quad_le(
             dot(pc.v, pc.v),
             -2.0 * dot(w, pc.v),
-            dot(w, w) - r * r,
+            dot(w, w) - (br - eps) * (br - eps),
             0.0,
             1.0,
             tol,
         ) {
             return true;
         }
-        if pc.len > t.radius {
-            let (lo, hi) = z_range(z0, vz, t.radius, pc.len - eps, 0.0, 1.0);
-            return quad_le(ca, cb, cc, lo, hi, tol);
-        }
-        return false;
     }
     if t.cone > 0.0 {
-        let zc = t.radius / t.cone;
-        // the cone: |q0p - s vp|² - k² (z0 - s vz)² <= 0, z from 0 to zc (eps in: its
+        let (apex, zt, zc) = t.cone_at();
+        // the cone: |q0p - s vp|² - k² (z0 - s vz)² <= 0, z from its point (eps in: its
         // surface moved in by eps, about)
         let k2 = t.cone * t.cone;
         let shift = eps * (1.0 + k2).sqrt() / t.cone;
-        let zs = z0 - shift;
-        let (lo, hi) = z_range(z0, vz, shift, zc.min(pc.len), 0.0, 1.0);
+        let zs = z0 - apex - shift;
+        let (lo, hi) = z_range(z0, vz, (apex + shift).max(zt), zc.min(pc.len), 0.0, 1.0);
         if quad_le(
             ca - k2 * vz * vz,
             cb + 2.0 * k2 * zs * vz,
@@ -1504,6 +2093,13 @@ fn holds_straight(pc: &Piece, t: &ToolSolid, x: [f64; 3], eps: f64) -> bool {
         }
         return false;
     }
+    if t.ball {
+        if pc.len > br {
+            let (lo, hi) = z_range(z0, vz, br, pc.len - eps, 0.0, 1.0);
+            return quad_le(ca, cb, cc, lo, hi, tol);
+        }
+        return false;
+    }
     let (lo, hi) = z_range(z0, vz, eps, pc.len - eps, 0.0, 1.0);
     quad_le(ca, cb, cc, lo, hi, tol)
 }
@@ -1513,7 +2109,7 @@ fn holds_straight(pc: &Piece, t: &ToolSolid, x: [f64; 3], eps: f64) -> bool {
 /// changes no faster along it than [`Turn::speed`], so its poses show `x` out of it (every
 /// one further than half a pose's step), or in it: at the pose nearest (the deepest), between
 /// poses found by a golden search.
-pub fn holds(pc: &Piece, t: &ToolSolid, x: [f64; 3], eps: f64) -> Option<f64> {
+pub fn holds(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64) -> Option<f64> {
     let Some(tr) = pc.turn else {
         return holds_straight(pc, t, x, eps).then_some(0.0);
     };
@@ -1575,7 +2171,7 @@ pub fn holds(pc: &Piece, t: &ToolSolid, x: [f64; 3], eps: f64) -> Option<f64> {
 /// in the volume all that way, if not as far on as the volume takes it: the next look goes on).
 pub fn exit_from(
     pc: &Piece,
-    t: &ToolSolid,
+    t: &Solid,
     o: [f64; 3],
     d: [f64; 3],
     f: f64,
@@ -1641,7 +2237,7 @@ pub fn exit_from(
 }
 
 /// Where the ray `o + t d` (`d` unit) meets the volume a straight piece's tool sweeps.
-pub fn span(pc: &Piece, t: &ToolSolid, o: [f64; 3], d: [f64; 3]) -> Option<Span> {
+pub fn span(pc: &Piece, t: &Solid, o: [f64; 3], d: [f64; 3]) -> Option<Span> {
     // (t counted from the ray's point nearest the piece's middle: small numbers)
     let mid = add(pc.p, mul(pc.v, 0.5));
     let tc = dot(sub(mid, o), d);
@@ -1654,7 +2250,7 @@ pub fn span(pc: &Piece, t: &ToolSolid, o: [f64; 3], d: [f64; 3]) -> Option<Span>
     let dp = sub(d, mul(a, dz));
     let vp = sub(v, mul(a, vz));
     let r = t.radius;
-    let (ps, _) = parts(t, pc.len);
+    let ps = parts(t, pc.len);
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
     let mut n1 = [0.0; 3];
@@ -1675,7 +2271,7 @@ pub fn span(pc: &Piece, t: &ToolSolid, o: [f64; 3], d: [f64; 3]) -> Option<Span>
                 ]),
                 vec![s_lines[0], s_lines[1], z_ge(zlo), z_le(zhi)],
             ),
-            Part::Ball => {
+            Part::Ball { r } => {
                 let wc = sub(w, mul(a, r));
                 (
                     Quad([
@@ -1689,18 +2285,20 @@ pub fn span(pc: &Piece, t: &ToolSolid, o: [f64; 3], d: [f64; 3]) -> Option<Span>
                     vec![s_lines[0], s_lines[1]],
                 )
             }
-            Part::Cone { zhi } => {
+            Part::Cone { apex, zlo, zhi } => {
                 let k2 = t.cone * t.cone;
+                // (from its point)
+                let cz = wz - apex;
                 (
                     Quad([
                         dot(dp, dp) - k2 * dz * dz,
                         -dot(dp, vp) + k2 * dz * vz,
                         dot(vp, vp) - k2 * vz * vz,
-                        dot(dp, wp) - k2 * dz * wz,
-                        -dot(vp, wp) + k2 * vz * wz,
-                        dot(wp, wp) - k2 * wz * wz,
+                        dot(dp, wp) - k2 * dz * cz,
+                        -dot(vp, wp) + k2 * vz * cz,
+                        dot(wp, wp) - k2 * cz * cz,
                     ]),
-                    vec![s_lines[0], s_lines[1], z_ge(0.0), z_le(zhi)],
+                    vec![s_lines[0], s_lines[1], z_ge(zlo), z_le(zhi)],
                 )
             }
         };
@@ -1711,9 +2309,29 @@ pub fn span(pc: &Piece, t: &ToolSolid, o: [f64; 3], d: [f64; 3]) -> Option<Span>
         // the normal where it leaves
         let qp = sub(add(w, mul(d, t1)), mul(v, s1));
         let z = dot(qp, a);
+        // (on an edge of the profile, a flat's rim: a sloping move sweeps it along a surface of
+        // its own, neither its floor nor its wall)
+        let perp = unit(sub(qp, mul(a, z)));
+        let off = norm(sub(qp, mul(a, z)))
+            - match *part {
+                Part::Cone { apex, .. } => t.cone * (z - apex),
+                _ => r,
+            };
+        let rim = if tag >= 3 && off.abs() <= 1e-7 * (1.0 + r) {
+            let m = cross(v, cross(a, perp));
+            let l = norm(m);
+            (l > 1e-9 * norm(v) && l > 0.0).then(|| {
+                let towards = if tag == 3 { sub(perp, a) } else { perp };
+                mul(m, if dot(m, towards) < 0.0 { -1.0 } else { 1.0 } / l)
+            })
+        } else {
+            None
+        };
         let (n, real) = match (*part, tag) {
+            (Part::Cyl { floor: true, .. }, 3) if rim.is_some() => (rim.unwrap_or(a), true),
+            (Part::Cone { .. }, 4) if rim.is_some() => (rim.unwrap_or(a), true),
             (Part::Cyl { .. }, 0) => (unit(sub(qp, mul(a, z))), true),
-            (Part::Ball, _) => (unit(sub(qp, mul(a, r))), true),
+            (Part::Ball { r }, _) => (unit(sub(qp, mul(a, r))), true),
             (Part::Cone { .. }, 0) => {
                 let perp = unit(sub(qp, mul(a, z)));
                 (unit(sub(perp, mul(a, t.cone))), true)
@@ -1812,28 +2430,39 @@ pub fn part_bvh(tris: &[[[f64; 3]; 3]]) -> (Vec<f32>, Vec<f32>) {
 mod tests {
     use super::*;
 
-    fn flat(r: f64) -> ToolSolid {
-        ToolSolid {
+    fn flat(r: f64) -> Solid {
+        Solid {
             radius: r,
             ball: false,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         }
     }
-    fn ball(r: f64) -> ToolSolid {
-        ToolSolid {
+    fn ball(r: f64) -> Solid {
+        Solid {
             radius: r,
             ball: true,
             height: 20.0,
             cone: 0.0,
+            tip: 0.0,
         }
     }
 
     /// Whether `x` is in the tool at `tip` along `a` (its length `len`).
-    fn in_tool(t: &ToolSolid, tip: [f64; 3], a: [f64; 3], len: f64, x: [f64; 3]) -> bool {
+    fn in_tool(t: &Solid, tip: [f64; 3], a: [f64; 3], len: f64, x: [f64; 3]) -> bool {
         let q = sub(x, tip);
         let z = dot(q, a);
         let rr = norm(sub(q, mul(a, z)));
+        if t.tip > 0.0 {
+            // (its ball, its cone tangent to it, its shank)
+            let k = t.cone;
+            let sn = k / (1.0 + k * k).sqrt();
+            let zt = t.tip * (1.0 - sn);
+            let at = t.tip * (1.0 - sn * sn).sqrt() + (z - zt) * k;
+            return norm(sub(q, mul(a, t.tip))) <= t.tip
+                || (z >= zt && z <= len && rr <= at.min(t.radius));
+        }
         if z < 0.0 || z > len.max(if t.ball { 2.0 * t.radius } else { 0.0 }) {
             return false;
         }
@@ -1853,7 +2482,7 @@ mod tests {
     /// many places along the piece.
     fn brute(
         pc: &Piece,
-        t: &ToolSolid,
+        t: &Solid,
         o: [f64; 3],
         d: [f64; 3],
         t_lo: f64,
@@ -1889,16 +2518,24 @@ mod tests {
         let tools = [
             flat(1.5),
             ball(1.5),
-            ToolSolid {
+            Solid {
                 radius: 1.5,
                 ball: false,
                 height: 20.0,
                 cone: 1.0,
+                tip: 0.0,
+            },
+            Solid {
+                radius: 1.5,
+                ball: false,
+                height: 20.0,
+                cone: 0.3,
+                tip: 0.8,
             },
         ];
         let mut checked = 0;
         for _ in 0..300 {
-            let t = tools[(rnd() * 3.0) as usize % 3];
+            let t = tools[(rnd() * 4.0) as usize % 4];
             let a = unit([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
             let pc = Piece {
                 p: [rnd() * 2.0 - 1.0, rnd() * 2.0 - 1.0, rnd() * 2.0 - 1.0],
@@ -1909,6 +2546,7 @@ mod tests {
                 op: 1,
                 seg: 0,
                 turn: None,
+                frame: 0,
             };
             let o = [rnd() * 20.0 - 10.0, rnd() * 20.0 - 10.0, 15.0];
             let target = [rnd() * 4.0 - 2.0, rnd() * 4.0 - 2.0, rnd() * 4.0 - 2.0];
@@ -1953,8 +2591,9 @@ mod tests {
             op: 7,
             seg: 0,
             turn: None,
+            frame: 0,
         };
-        let sc = Scene::new(r, 30.0, vec![flat(2.0)], vec![pc]);
+        let sc = Scene::new(Shape::bar(r, 30.0), vec![flat(2.0)], vec![pc]);
         let down = [0.0, 0.0, -1.0];
         // in the slot: its floor at z = 8, op 7, normal up
         let h = sc.cast([-10.5, 0.0, 50.0], down, 1).unwrap();
@@ -1993,14 +2632,22 @@ mod tests {
         let tools = [
             flat(1.5),
             ball(1.5),
-            ToolSolid {
+            Solid {
                 radius: 1.5875,
                 ball: false,
                 height: 20.0,
                 cone: 1.0,
+                tip: 0.0,
             },
             flat(0.4),
             ball(0.5),
+            Solid {
+                radius: 1.5875,
+                ball: false,
+                height: 20.0,
+                cone: 0.0875,
+                tip: 1.0,
+            },
         ];
         let tol = 1.5 * TOL;
         let (mut checked, mut inside_checked, mut cases) = (0, 0, 0);
@@ -2044,6 +2691,7 @@ mod tests {
                 op: 1,
                 seg: 0,
                 turn: Some(tr),
+                frame: 0,
             };
             // the reference: the tool every 0.01 degrees (and 2 µm of the tip's travel)
             let nref =

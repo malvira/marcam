@@ -20,7 +20,7 @@ fn rays_land_where_they_did_through_the_empty_cells() {
     let g = sc.grid(GRID_H);
     let known = g.first.iter().filter(|v| **v != u32::MAX).count();
     assert!(known * 20 > g.first.len(), "{known} of {}", g.first.len());
-    let (r, l) = (sc.radius, sc.length);
+    let (r, l) = (sc.shape.hi[1], -sc.shape.lo[0]);
     let mut seed = 7u64;
     let mut rnd = || {
         seed = seed
@@ -128,14 +128,14 @@ fn the_texture_is_the_cells_x_fastest() {
 fn the_cells_from_the_packed_pieces_are_the_same_ones() {
     let (sc, _) = scene();
     let (pieces, _, _) = sc.packed();
-    let tools: Vec<[f64; 3]> = sc
+    let tools: Vec<[f64; 4]> = sc
         .tools
         .iter()
-        .map(|t| [t.radius, f64::from(t.ball), t.cone])
+        .map(|t| [t.radius, f64::from(t.ball), t.cone, t.tip])
         .collect();
     let (a, b) = (
         sc.grid(GRID_H),
-        Scene::of_packed(sc.radius, sc.length, &tools, &pieces).grid(GRID_H),
+        Scene::of_packed(sc.shape.lo, sc.shape.hi, sc.frames.clone(), &tools, &pieces).grid(GRID_H),
     );
     assert_eq!(a.n, b.n);
     // (32 bits: a cell at the very limit may go either way)

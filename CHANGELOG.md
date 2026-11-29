@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### The sharp stock view in a vise and for carried pieces (2026-11-29)
+
+The stock is drawn exact, from the tool's own sweeps, for every setup: a vise's block, a bar lying or
+standing in the vise, a square or hexagonal bar (it was drawn round), and a piece a setup before cut,
+turned over, tipped, or moved between the vise and the 4th axis. The cuts of the setup before are drawn
+from its own moves, not from samples of them. At rest, as the view turns and as it plays. In a vise,
+material left is coloured over the part (beside it the stock is plain).
+
+A flat tool's sloping moves (a ramp's floor) are shaded as the surface the tool's edge sweeps. With no
+operation in a setup yet, a carried piece is still drawn from its samples.
+
 ### Picking a surface finer than the part's faces (2026-11-29)
 
 A finishing operation on a mesh (rotary finishing, rotary parallel, 3D raster, waterline) picks with four

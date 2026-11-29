@@ -51,6 +51,10 @@ pub struct Job {
     /// and the simulation start from.
     #[serde(skip)]
     pub carried: Option<std::sync::Arc<crate::carry::Carried>>,
+    /// And what cut it, moves and all (not saved): what the exact view draws it from
+    /// ([`crate::exact`]).
+    #[serde(skip)]
+    pub before: Option<std::sync::Arc<crate::exact::Before>>,
 }
 
 /// A setup's own G-code options, on top of the machine's post.

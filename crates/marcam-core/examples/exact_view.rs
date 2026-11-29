@@ -2,7 +2,7 @@
 //!
 //! `cargo run --release -p marcam-core --example exact_view -- <project> [--ppm out.ppm] [--w 320]`
 //!
-//! For each rotary setup: its moves, the pieces, the hierarchy's size, the time to build it,
+//! For each setup (or the one `--setup` names), its stock as carried: its moves, the pieces, the hierarchy's size, the time to build it,
 //! and a view of the whole job cast on the CPU (rays, point queries per ray, ms); `--ppm`
 //! writes that view (shaded, by operation) as an image.
 
@@ -43,17 +43,22 @@ fn main() {
         )
     };
     let meshes = |src: &marcam::job::MeshSource| src.load(&dir).ok();
-    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &meshes).expect("project");
+    let mut jobs = marcam::project::jobs_from_any_with(&text, &libs, &meshes).expect("project");
+    let of = |j: &marcam::Job| load_mesh(j, &dir).ok().flatten();
+    marcam::carry::carry_stock(&mut jobs, &of, None).expect("carried");
     for (setup, job) in &jobs {
-        if job.stock_box.is_some() || job.carried.is_some() {
-            println!("{setup:?}: not a bar (skipped)");
+        if opt("--setup").is_some_and(|k| k != *setup) {
             continue;
         }
         let t = Instant::now();
         let mesh = load_mesh(job, &dir).expect("mesh");
         let tps = plan_with_mesh(job, mesh.as_ref()).expect("plan");
         let plan_ms = t.elapsed().as_millis();
-        let segs = marcam::sim::segments(&tps);
+        let segs = if job.stock_box.is_some() {
+            marcam::sim3::segments3(&tps)
+        } else {
+            marcam::sim::segments(&tps)
+        };
         {
             // the moves by kind: straight with A held, turning (radial, rotary), turning poses
             let (mut held, mut rot, mut posed) = (0usize, 0usize, 0usize);
@@ -87,9 +92,7 @@ fn main() {
             }
         }
         let t = Instant::now();
-        let sc = Scene::of(job.stock.radius, job.stock.length, &segs, &|n| {
-            marcam::left3d::solid(job, n)
-        });
+        let sc = Scene::of_job(job, &tps).expect("the exact stock");
         let build_ms = t.elapsed().as_millis();
         if std::env::var("PIECE_STATS").is_ok() {
             let turns: Vec<f64> = sc
@@ -131,17 +134,16 @@ fn main() {
         );
         // a view from the front and above, the whole bar (or `--cam px,py,pz,tx,ty,tz`,
         // `--fov` degrees, as three.js's camera with Z up)
-        let (r, l) = (job.stock.radius, job.stock.length);
+        let (lo, hi) = (sc.shape.lo, sc.shape.hi);
+        let m = [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]));
+        let l = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
         let h: usize = opt("--h").map_or(w * 9 / 16, |s| s.parse().unwrap());
         let (eye, target) = match opt("--cam") {
             Some(c) => {
                 let v: Vec<f64> = c.split(',').map(|x| x.parse().unwrap()).collect();
                 ([v[0], v[1], v[2]], [v[3], v[4], v[5]])
             }
-            None => (
-                [-l / 2.0, -2.2 * l.max(2.0 * r), 1.2 * l.max(2.0 * r)],
-                [-l / 2.0, 0.0, 0.0],
-            ),
+            None => ([m[0] + 0.5 * l, m[1] - 1.6 * l, m[2] + 1.1 * l], m),
         };
         let fov: f64 = opt("--fov").map_or(40.0, |s| s.parse().unwrap());
         let unit = |a: [f64; 3]| {
@@ -160,12 +162,11 @@ fn main() {
         let up = cross(zc, right);
         let fwd = [-zc[0], -zc[1], -zc[2]];
         let half = (fov.to_radians() / 2.0).tan();
-        let _ = (l, r);
         let t = Instant::now();
         let mut img = vec![0u8; w * h * 3];
         let (mut rays, mut steps, mut most) = (0u64, 0u64, 0u32);
         let mut tests = [0u64; 2];
-        let ncut: u32 = opt("--cut").map_or(segs.len() as u32, |s| s.parse().unwrap());
+        let ncut: u32 = opt("--cut").map_or(segs.len() as u32, |s| s.parse().unwrap()) + sc.base;
         // per pixel: the operation seen (-1 nothing, 0 the bar's own) and the ray's t
         let mut cut_ref: Vec<f64> = vec![-1.0; w * h * 2];
         for y in 0..h {
@@ -225,15 +226,15 @@ fn main() {
         if let Some(out) = opt("--dump") {
             // the scene as the GPU takes it, the camera, and what the CPU saw at each pixel
             let (pieces, nodes, prims) = sc.packed();
-            let tools: Vec<[f64; 3]> = sc
+            let tools: Vec<[f64; 4]> = sc
                 .tools
                 .iter()
-                .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone])
+                .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone, t.tip])
                 .collect();
             let j = serde_json::json!({
-                "radius": sc.radius, "length": sc.length, "tools": tools, "count": sc.pieces.len(),
+                "stock": sc.stock_json(), "tools": tools, "count": sc.pieces.len(),
                 "pieces": pieces, "nodes": nodes, "prims": prims,
-                "camera": {"eye": eye, "target": target, "fov": fov}, "w": w, "h": h, "cut": ncut,
+                "camera": {"eye": eye, "target": target, "fov": fov}, "w": w, "h": h, "cut": ncut - sc.base,
                 "ref": cut_ref,
             });
             std::fs::write(&out, j.to_string()).unwrap();

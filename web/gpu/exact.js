@@ -45,9 +45,17 @@ uniform highp sampler3D exGrid;
 uniform vec3 exGridLo;
 uniform float exGridH;
 uniform int exGridOn;
-uniform vec4 exTools[16];
-uniform float exRadius;
-uniform float exLength;
+uniform vec4 exTools[32];
+// (the stock before any cut: inside every plane (n . p <= w) and, its radius above 0, a cylinder)
+uniform vec4 exPlanes[32];
+uniform int exPlaneCount;
+uniform vec4 exRound;
+uniform vec3 exRoundAxis;
+uniform vec3 exMid;
+// (what the turning pieces of a setup before are turned and moved by; the first: nothing)
+uniform mat4 exFrames[8];
+// (a vise's block: material left only where the part is under it)
+uniform int exLeftUnder;
 uniform float exCut;
 uniform float exOpCount;
 uniform mat4 exMVP;
@@ -248,8 +256,22 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
 
 struct ExSpan { bool ok; float t0; float t1; vec3 n1; };
 
-// Where the ray o + t d meets the volume of the tool (radius, ball, cone) from tip P along A,
-// len long, moved straight by V.
+// A tool's ball's radius (0: none), and its cone: where its (extended) point is along the axis, where
+// it starts and where it reaches the radius (Solid in exact.rs).
+float exBallR(vec4 tool) {
+  return tool.w > 0.0 ? tool.w : tool.y > 0.5 ? tool.x : 0.0;
+}
+vec3 exConeAt(vec4 tool) {
+  if (tool.w > 0.0) {
+    float sn = tool.z / sqrt(1.0 + tool.z * tool.z);
+    float apex = tool.w * (1.0 - 1.0 / sn);
+    return vec3(apex, tool.w * (1.0 - sn), apex + tool.x / tool.z);
+  }
+  return vec3(0.0, 0.0, tool.x / tool.z);
+}
+
+// Where the ray o + t d meets the volume of the tool (radius, ball, cone, a tapered ball's tip)
+// from tip P along A, len long, moved straight by V.
 ExSpan exSpanStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 o, vec3 d) {
   ExSpan sp;
   sp.ok = false; sp.t0 = 0.0; sp.t1 = 0.0; sp.n1 = vec3(0.0);
@@ -260,25 +282,33 @@ ExSpan exSpanStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 o, vec3
   float wz = dot(w, A), dz = dot(d, A), vz = dot(V, A);
   vec3 wp = w - A * wz, dp = d - A * dz, vp = V - A * vz;
   float r = tool.x;
-  bool ball = tool.y > 0.5;
+  float br = exBallR(tool);
   float cone = tool.z;
+  vec3 cn = cone > 0.0 ? exConeAt(tool) : vec3(0.0);
   float lo = EX_INF, hi = -EX_INF;
   bool hiReal = false;
   vec3 n1 = vec3(0.0);
   vec3 S0 = vec3(0.0, 1.0, 0.0), S1 = vec3(0.0, -1.0, 1.0);
-  for (int part = 0; part < 2 * exLoop; part++) {
+  for (int part = 0; part < 3 * exLoop; part++) {
     // 0 cylinder, 1 ball, 2 cone
     int kind = 0;
     float zlo = 0.0, zhi = len;
     bool floorReal = true;
-    if (ball) {
+    int pk = part;
+    if (br > 0.0) {
       if (part == 0) kind = 1;
-      else { if (len <= r) break; zlo = r; floorReal = false; }
-    } else if (cone > 0.0) {
-      float zc = r / cone;
-      if (part == 0) { kind = 2; zhi = min(zc, max(len, 0.0)); }
-      else { if (len <= zc) break; zlo = zc; floorReal = false; }
-    } else if (part == 1) break;
+      pk = part - 1;
+    }
+    if (kind == 0) {
+      if (cone > 0.0) {
+        if (pk == 0) { kind = 2; zlo = cn.y; zhi = min(cn.z, max(len, 0.0)); if (zhi < zlo) break; }
+        else { if (pk > 1 || len <= cn.z) break; zlo = cn.z; floorReal = false; }
+      } else if (br > 0.0) {
+        if (pk > 0 || len <= br) break;
+        zlo = br;
+        floorReal = false;
+      } else if (pk > 0) break;
+    }
     float q[6];
     vec3 L[4];
     int nl = 4;
@@ -288,14 +318,15 @@ ExSpan exSpanStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 o, vec3
       L[2] = vec3(dz, -vz, wz - zlo);
       L[3] = vec3(-dz, vz, zhi - wz);
     } else if (kind == 1) {
-      vec3 wc = w - A * r;
-      q = float[6](1.0, -dot(d, V), dot(V, V), dot(d, wc), -dot(V, wc), dot(wc, wc) - r * r);
+      vec3 wc = w - A * br;
+      q = float[6](1.0, -dot(d, V), dot(V, V), dot(d, wc), -dot(V, wc), dot(wc, wc) - br * br);
       nl = 2;
       L[2] = vec3(0.0); L[3] = vec3(0.0);
     } else {
       float k2 = cone * cone;
-      q = float[6](dot(dp, dp) - k2 * dz * dz, -dot(dp, vp) + k2 * dz * vz, dot(vp, vp) - k2 * vz * vz, dot(dp, wp) - k2 * dz * wz, -dot(vp, wp) + k2 * vz * wz, dot(wp, wp) - k2 * wz * wz);
-      L[2] = vec3(dz, -vz, wz);
+      float cz = wz - cn.x;
+      q = float[6](dot(dp, dp) - k2 * dz * dz, -dot(dp, vp) + k2 * dz * vz, dot(vp, vp) - k2 * vz * vz, dot(dp, wp) - k2 * dz * cz, -dot(vp, wp) + k2 * vz * cz, dot(wp, wp) - k2 * cz * cz);
+      L[2] = vec3(dz, -vz, wz - zlo);
       L[3] = vec3(-dz, vz, zhi - wz);
     }
     ExExt e = exExtent(q, L, nl);
@@ -305,7 +336,19 @@ ExSpan exSpanStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 o, vec3
     float z = dot(qp, A);
     vec3 n;
     bool real = true;
-    if (kind == 1) n = normalize(qp - A * r);
+    // (on an edge of the profile, a flat's rim: a sloping move sweeps it along a surface of its own)
+    vec3 rimN = vec3(0.0);
+    if (e.tag1 >= 3 && (kind == 2 || (kind == 0 && floorReal))) {
+      vec3 pr = qp - A * z;
+      float pl = length(pr);
+      if (pl > 0.0 && abs(pl - (kind == 2 ? cone * (z - cn.x) : r)) <= 5e-5 * (1.0 + r)) {
+        vec3 m = cross(V, cross(A, pr / pl));
+        float ml = length(m);
+        if (ml > 1e-6 * length(V) && ml > 0.0) rimN = m * ((dot(m, e.tag1 == 3 ? pr / pl - A : pr) < 0.0 ? -1.0 : 1.0) / ml);
+      }
+    }
+    if (rimN != vec3(0.0) && (kind == 0 ? e.tag1 == 3 : e.tag1 == 4)) n = rimN;
+    else if (kind == 1) n = normalize(qp - A * br);
     else if (e.tag1 == 0 && kind == 0) n = normalize(qp - A * z);
     else if (e.tag1 == 0 && kind == 2) n = normalize(normalize(qp - A * z) - A * cone);
     else if (e.tag1 == 3) { n = -A; real = kind == 0 && floorReal; }
@@ -327,10 +370,10 @@ float exSdBox(vec2 p, vec2 c, vec2 h) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
 }
 
-float exSdPoly(vec2 p, vec2 v[5], int n) {
+float exSdPoly(vec2 p, vec2 v[6], int n) {
   float d = EX_INF;
   bool inside = true;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 6; i++) {
     if (i >= n) break;
     vec2 a = v[i], b = v[i + 1 < n ? i + 1 : 0];
     vec2 e = b - a, w = p - a;
@@ -348,6 +391,20 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
   float z = dot(q, a);
   float r = length(q - a * z);
   float R = tool.x;
+  if (tool.w > 0.0) {
+    float disc = length(vec2(r, z - tool.w)) - tool.w;
+    vec3 c = exConeAt(tool);
+    if (len <= c.y) return disc;
+    float w0 = tool.z * (c.y - c.x), top = min(c.z, len), w1 = tool.z * (top - c.x);
+    vec2 v[6];
+    v[0] = vec2(-w0, c.y); v[1] = vec2(w0, c.y); v[2] = vec2(w1, top);
+    if (len > c.z) {
+      v[3] = vec2(R, len); v[4] = vec2(-R, len); v[5] = vec2(-w1, top);
+      return min(disc, exSdPoly(vec2(r, z), v, 6));
+    }
+    v[3] = vec2(-w1, top); v[4] = vec2(0.0); v[5] = vec2(0.0);
+    return min(disc, exSdPoly(vec2(r, z), v, 4));
+  }
   if (tool.y > 0.5) {
     float disc = length(vec2(r, z - R)) - R;
     if (len <= R) return disc;
@@ -355,7 +412,8 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
   }
   if (tool.z > 0.0) {
     float zc = R / tool.z;
-    vec2 v[5];
+    vec2 v[6];
+    v[5] = vec2(0.0);
     if (len <= zc) {
       float w = tool.z * len;
       v[0] = vec2(0.0); v[1] = vec2(w, len); v[2] = vec2(-w, len); v[3] = vec2(0.0); v[4] = vec2(0.0);
@@ -393,19 +451,23 @@ bool exHoldsStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 x, float
   vec3 q0p = q0 - A * z0, vp = V - A * vz;
   float R = tool.x, r = R - eps;
   float ca = dot(vp, vp), cb = -2.0 * dot(q0p, vp), cc = dot(q0p, q0p) - r * r;
-  if (tool.y > 0.5) {
-    vec3 w = q0 - A * R;
-    if (exQuadLe(dot(V, V), -2.0 * dot(w, V), dot(w, w) - r * r, 0.0, 1.0)) return true;
-    if (len > R) { vec2 zr = exZRange(z0, vz, R, len - eps, 0.0, 1.0); return exQuadLe(ca, cb, cc, zr.x, zr.y); }
-    return false;
+  float br = exBallR(tool);
+  if (br > 0.0) {
+    vec3 w = q0 - A * br;
+    if (exQuadLe(dot(V, V), -2.0 * dot(w, V), dot(w, w) - (br - eps) * (br - eps), 0.0, 1.0)) return true;
   }
   if (tool.z > 0.0) {
-    float k = tool.z, k2 = k * k, zc = R / k;
+    float k = tool.z, k2 = k * k;
+    vec3 cn = exConeAt(tool);
     float shift = eps * sqrt(1.0 + k2) / k;
-    float zs = z0 - shift;
-    vec2 zr = exZRange(z0, vz, shift, min(zc, len), 0.0, 1.0);
+    float zs = z0 - cn.x - shift;
+    vec2 zr = exZRange(z0, vz, max(cn.x + shift, cn.y), min(cn.z, len), 0.0, 1.0);
     if (exQuadLe(ca - k2 * vz * vz, cb + 2.0 * k2 * zs * vz, dot(q0p, q0p) - k2 * zs * zs, zr.x, zr.y)) return true;
-    if (len > zc) { zr = exZRange(z0, vz, zc, len - eps, 0.0, 1.0); return exQuadLe(ca, cb, cc, zr.x, zr.y); }
+    if (len > cn.z) { zr = exZRange(z0, vz, cn.z, len - eps, 0.0, 1.0); return exQuadLe(ca, cb, cc, zr.x, zr.y); }
+    return false;
+  }
+  if (tool.y > 0.5) {
+    if (len > br) { vec2 zr = exZRange(z0, vz, br, len - eps, 0.0, 1.0); return exQuadLe(ca, cb, cc, zr.x, zr.y); }
     return false;
   }
   vec2 zr = exZRange(z0, vz, eps, len - eps, 0.0, 1.0);
@@ -413,12 +475,17 @@ bool exHoldsStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 x, float
 }
 
 // A turning piece's tool at f: its tip and axis (the machine's tip m0 + f dm turned back by A).
-void exPose(vec4 T0, vec4 T1, vec4 T2, float f, out vec3 tip, out vec3 axis) {
+void exPose(vec4 T0, vec4 T1, vec4 T2, float frame, float f, out vec3 tip, out vec3 axis) {
   vec3 m = T0.xyz + T1.xyz * f;
   float ang = -(T2.x + T2.y * f);
   float sn = sin(ang), cs = cos(ang);
   tip = vec3(m.x, cs * m.y - sn * m.z, sn * m.y + cs * m.z);
   axis = vec3(0.0, -sn, cs);
+  if (frame > 0.5) {
+    mat4 F = exFrames[int(frame)];
+    tip = (F * vec4(tip, 1.0)).xyz;
+    axis = mat3(F) * axis;
+  }
 }
 
 // Whether x is in the piece's volume (holds in exact.rs): the pose to leave it from (0 for a
@@ -446,7 +513,7 @@ float exHolds(int pi, vec3 x, float eps) {
   for (int it = 0; it < 160 * exLoop; it++) {
     float f = phase == 0 ? 0.5 : phase == 1 ? float(k) * h : gx;
     vec3 tip, axis;
-    exPose(T0, T1, T2, f, tip, axis);
+    exPose(T0, T1, T2, T3.z, f, tip, axis);
     float dd = exSdTool(tool, tip, axis, len, x);
     if (phase == 0) {
       if (dd > 0.5 * speed + eps) return -1.0;
@@ -520,7 +587,7 @@ bool exExit(int pi, float f, vec3 o, vec3 d, out float t1, out vec3 n1) {
   for (int it = 0; it < 40 * exLoop; it++) {
     vec3 P = T0.xyz, V = T1.xyz, A = T2.xyz;
     if (turning) {
-      exPose(T0, T1, T2, phase == 0 ? f : float(k) * h, P, A);
+      exPose(T0, T1, T2, T3.z, phase == 0 ? f : float(k) * h, P, A);
       V = vec3(0.0);
     }
     ExSpan s = exSpanStraight(P, V, A, len, tool, o, d);
@@ -606,6 +673,49 @@ float exLeftAt(vec3 p) {
   }
   if (!found) return exLeftR;
   return inside ? 0.0 : best;
+}
+
+// Whether the part is under or over p (its outline from above holds it).
+bool exOverPart(vec2 p) {
+  int stack[48];
+  int sp = 0;
+  stack[sp++] = 0;
+  for (int guard = 0; guard < 20000 * exLoop; guard++) {
+    if (sp == 0) break;
+    int ni = stack[--sp];
+    vec4 N0 = exFetch(exPartNodes, 2 * ni);
+    vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
+    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) continue;
+    int first = int(N0.w), count = int(N1.w);
+    if (count == 0) {
+      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
+      continue;
+    }
+    for (int k = 0; k < 4; k++) {
+      if (k >= count) break;
+      int ti = first + k;
+      vec2 a = exFetch(exPartTris, 3 * ti).xy, b = exFetch(exPartTris, 3 * ti + 1).xy, c = exFetch(exPartTris, 3 * ti + 2).xy;
+      vec2 ab = b - a, bc = c - b, ca = a - c;
+      float u = ab.x * (p.y - a.y) - ab.y * (p.x - a.x);
+      float v = bc.x * (p.y - b.y) - bc.y * (p.x - b.x);
+      float w = ca.x * (p.y - c.y) - ca.y * (p.x - c.x);
+      if ((u > 0.0 && v > 0.0 && w > 0.0) || (u < 0.0 && v < 0.0 && w < 0.0)) return true;
+    }
+  }
+  return false;
+}
+
+// Whether material left is measured at p: within the part's ends (a bar's), or over it (a block's;
+// a wall beside it by a tenth of a millimetre still: its own).
+bool exLeftHere(vec3 p) {
+  if (exPartCount == 0 || p.x < exPartX.x - 0.25 || p.x > exPartX.y + 0.25) return false;
+  if (exLeftUnder == 0) return true;
+  if (exOverPart(p.xy)) return true;
+  for (int k = 0; k < 4; k++) {
+    vec2 q = k == 0 ? vec2(0.1, 0.0) : k == 1 ? vec2(-0.1, 0.0) : k == 2 ? vec2(0.0, 0.1) : vec2(0.0, -0.1);
+    if (exOverPart(p.xy + q)) return true;
+  }
+  return false;
 }
 
 // The material-left ramp (app.js ramp: blue, cyan, yellow, red over 0 to 0.5 mm).
@@ -733,31 +843,40 @@ void exactCast() {
   // (by the camera's axes in the stock's frame, worked out in double precision on the page: an
   // inverse matrix in 32 bits here moved the ray some thousandths of a pixel)
   vec3 d = normalize(exRayF + ndc.x * exRayX + ndc.y * exRayY);
-  // (counted from the ray's point nearest the bar's middle: small numbers)
-  float tb = dot(vec3(-0.5 * exLength, 0.0, 0.0) - o, d);
+  // (counted from the ray's point nearest the stock's middle: small numbers)
+  float tb = dot(exMid - o, d);
   o = o + d * tb;
   float t0 = -EX_INF, t1 = EX_INF;
   vec3 n0 = vec3(0.0);
-  float a = d.y * d.y + d.z * d.z, b = o.y * d.y + o.z * d.z, c = o.y * o.y + o.z * o.z - exRadius * exRadius;
-  if (a < 1e-12) {
-    if (c > 0.0) discard;
-  } else {
-    float disc = b * b - a * c;
-    if (disc < 0.0) discard;
-    float q = sqrt(disc);
-    t0 = (-b - q) / a;
-    t1 = (-b + q) / a;
-    vec3 p = o + d * t0;
-    n0 = normalize(vec3(0.0, p.y, p.z));
+  if (exRound.w > 0.0) {
+    vec3 w = o - exRound.xyz;
+    vec3 wp = w - exRoundAxis * dot(w, exRoundAxis), dp = d - exRoundAxis * dot(d, exRoundAxis);
+    float a = dot(dp, dp), b = dot(wp, dp), c = dot(wp, wp) - exRound.w * exRound.w;
+    if (a < 1e-12) {
+      if (c > 0.0) discard;
+    } else {
+      float disc = b * b - a * c;
+      if (disc < 0.0) discard;
+      float q = sqrt(disc);
+      t0 = (-b - q) / a;
+      t1 = (-b + q) / a;
+      n0 = normalize(wp + dp * t0);
+    }
   }
-  if (abs(d.x) < 1e-12) {
-    if (o.x < -exLength || o.x > 0.0) discard;
-  } else {
-    float e0 = (-exLength - o.x) / d.x, e1 = -o.x / d.x;
-    vec3 ne = vec3(-1.0, 0.0, 0.0);
-    if (e0 > e1) { float sw = e0; e0 = e1; e1 = sw; ne = vec3(1.0, 0.0, 0.0); }
-    if (e0 > t0) { t0 = e0; n0 = ne; }
-    t1 = min(t1, e1);
+  for (int k = 0; k < 32; k++) {
+    if (k >= exPlaneCount) break;
+    vec4 pl = exPlanes[k];
+    float nd = dot(pl.xyz, d), side = pl.w - dot(pl.xyz, o);
+    if (abs(nd) < 1e-12) {
+      if (side < 0.0) discard;
+      continue;
+    }
+    float tp = side / nd;
+    if (nd < 0.0) {
+      if (tp > t0) { t0 = tp; n0 = pl.xyz; }
+    } else {
+      t1 = min(t1, tp);
+    }
   }
   // (from the near plane on: what is nearer the camera is cut away, as drawing clips it; the
   // camera inside the stock sees a flat cap there, not the solid it sits in)
@@ -874,15 +993,16 @@ void exactCast() {
   } else {
     exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
-  // (material left: past the part's ends, the uncut stock's colour, as left3d's)
+  // (material left: where it is not measured, the uncut stock's colour, as left3d's. The distance
+  // to the part is kept with the operation's tag, in the point's w past its flag: what its colour
+  // is worked out from as it is drawn, by whichever is shown)
+  float leftD = 15.0;
+  if (exLeftHere(hitObj)) leftD = exLeftAt(hitObj);
   if (exLeftMode == 1 && exPartCount > 0) {
-    if (hitObj.x >= exPartX.x - 0.25 && hitObj.x <= exPartX.y + 0.25) exColor = exRamp((exLeftAt(hitObj) - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
+    if (leftD < 14.5) exColor = exRamp((leftD - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
-  // (its operation's tag, and its distance to the part: what its colour is worked out from as
-  // it is drawn, by whichever is shown; the distance kept in the point's w, past its flag)
-  float leftD = 15.0;
-  if (exPartCount > 0 && hitObj.x >= exPartX.x - 0.25 && hitObj.x <= exPartX.y + 0.25) leftD = min(exLeftAt(hitObj), 14.0);
+  if (leftD < 14.5) leftD = min(leftD, 14.0);
   exNrmV = vec4(n, exOp);
   exPosV = vec4(hitObj, (capped && hitPiece < 0 ? 2.0 : 1.0) + leftD / 512.0);
   exNormalView = normalize(mat3(exMV) * n);
@@ -902,6 +1022,8 @@ function castTarget(THREE, w, h) {
   for (const t of rt.texture) t.type = THREE.FloatType;
   return rt;
 }
+/** Whether a stock is narrower along Y than half its length. */
+const stockThin = (lo, hi, k) => hi[k] - lo[k] < 0.5 * (hi[0] - lo[0]);
 /** A moving frame's batch: about this long on the GPU (ms). */
 const MOVE_MS = 60;
 /** 16 rows never timed yet are taken as (ms); and the most a batch may come to, its rows' times one
@@ -925,14 +1047,22 @@ export class ExactStock {
     this.textures = [dataTexture(THREE, pieces), dataTexture(THREE, nodes), dataTexture(THREE, prims)];
     // (the empty cells, asked of the engine once the first picture is drawn: see setGrid)
     this.grid = null;
+    this.base = data.stock.base || 0;
     // (each segment's box: where playing it changes the stock)
     this.segBoxes = data.seg_boxes ? floats(data.seg_boxes) : null;
     // (what it was made from, for whoever looks: the tests)
-    this.data = { pieces, nodes, prims, tools: data.tools, radius: data.radius, length: data.length, count: data.count };
+    this.data = { pieces, nodes, prims, tools: data.tools, stock: data.stock, count: data.count };
+    const stock = data.stock;
+    const planes = new Array(32).fill(null).map((_, k) => new THREE.Vector4(...(stock.planes[k] || [0, 0, 0, 0])));
+    const frames = new Array(8).fill(null).map((_, k) => {
+      const f = stock.frames[k];
+      const M = new THREE.Matrix4();
+      return f ? M.set(f[0], f[1], f[2], f[9], f[3], f[4], f[5], f[10], f[6], f[7], f[8], f[11], 0, 0, 0, 1) : M;
+    });
     this.maxTag = 0;
     for (let i = 0; i < data.count; i++) this.maxTag = Math.max(this.maxTag, pieces[16 * i + 11] % 65536);
-    const tools = new Array(16).fill(null).map(() => new THREE.Vector4());
-    (data.tools || []).slice(0, 16).forEach((t, i) => tools[i].set(t[0], t[1], t[2], 0));
+    const tools = new Array(32).fill(null).map(() => new THREE.Vector4());
+    (data.tools || []).slice(0, 32).forEach((t, i) => tools[i].set(t[0], t[1], t[2], t[3] || 0));
     this.opsTex = null;
     // (the part, for material left: its triangles and the hierarchy over them)
     const pn = data.part_nodes ? floats(data.part_nodes) : new Float32Array(8);
@@ -974,8 +1104,13 @@ export class ExactStock {
       exPrims: { value: this.textures[2] },
       exOps: { value: null },
       exTools: { value: tools },
-      exRadius: { value: data.radius },
-      exLength: { value: data.length },
+      exPlanes: { value: planes },
+      exPlaneCount: { value: Math.min(32, stock.planes.length) },
+      exRound: { value: stock.round ? new THREE.Vector4(...stock.round[0], stock.round[2]) : new THREE.Vector4(0, 0, 0, -1) },
+      exRoundAxis: { value: new THREE.Vector3(...(stock.round ? stock.round[1] : [1, 0, 0])) },
+      exMid: { value: new THREE.Vector3(...[0, 1, 2].map((k) => 0.5 * (stock.lo[k] + stock.hi[k]))) },
+      exFrames: { value: frames },
+      exLeftUnder: { value: data.left_under ? 1 : 0 },
       exCut: { value: 0 },
       exOpCount: { value: 0 },
       exMVP: { value: new THREE.Matrix4() },
@@ -1077,8 +1212,8 @@ void main() {
     const markQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.matMark);
     markQuad.frustumCulled = false;
     this.markScene.add(markQuad);
-    const r = data.radius + 1, len = data.length + 2;
-    const geo = new THREE.BoxGeometry(len, 2 * r, 2 * r).translate(-data.length / 2, 0, 0);
+    const { lo: bl, hi: bh } = stock;
+    const geo = new THREE.BoxGeometry(bh[0] - bl[0] + 2, bh[1] - bl[1] + 2, bh[2] - bl[2] + 2).translate((bl[0] + bh[0]) / 2, (bl[1] + bh[1]) / 2, (bl[2] + bh[2]) / 2);
     const mesh = (this.mesh = new THREE.Mesh(geo, mat));
     mesh.userData.exactStock = true;
     mesh.frustumCulled = false;
@@ -1668,7 +1803,7 @@ void main() {
     // (not known: anywhere)
     if (!bx) return b > a ? [[-1e6, -1e6, -1e6], [1e6, 1e6, 1e6]] : [[1, 1, 1], [-1, -1, -1]];
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let k = a; k < b && 6 * k + 5 < bx.length; k++) {
+    for (let k = Math.max(0, a - this.base); k < b - this.base && 6 * k + 5 < bx.length; k++) {
       if (!(bx[6 * k] <= bx[6 * k + 3])) continue;
       for (let c = 0; c < 3; c++) {
         lo[c] = Math.min(lo[c], bx[6 * k + c]);
@@ -1729,10 +1864,10 @@ void main() {
     return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
   }
 
-  /** The rectangle of the view the bar can be seen in: what a whole frame casts. */
+  /** The rectangle of the view the stock can be seen in: what a whole frame casts. */
   barRect(camera, work, size) {
-    const R = this.data.radius, L = this.data.length;
-    return this.screenRect([-L - 0.01, -R, -R], [0.01, R, R], camera, work, size) || [0, 0, 1, 1];
+    const { lo, hi } = this.data.stock;
+    return this.screenRect(lo.map((v) => v - 0.01), hi.map((v) => v + 0.01), camera, work, size) || [0, 0, 1, 1];
   }
 
   /** The share of the view (0 to 1) the box lo..hi covers on the screen. */
@@ -1896,18 +2031,21 @@ void main() {
     const THREE = this.THREE, u = this.uniforms;
     u.exBgOn.value = 0;
     if (globalThis.__marcam?.exactAllRays || !prev.mvp || pw !== size.x || ph !== size.y) return;
-    const R = this.data.radius, L = this.data.length;
+    const { lo, hi } = this.data.stock;
+    const along = (k, f) => lo[k] + f * (hi[k] - lo[k]);
+    const least = 0.2 * (hi[0] - lo[0] + 0.5 * Math.max(hi[1] - lo[1], hi[2] - lo[2]));
     const p = this._bp || (this._bp = new THREE.Vector4());
     const a = prev.mvp, b = u.exMVP.value;
     let reach = 0;
-    for (const x of [-L, -0.75 * L, -0.5 * L, -0.25 * L, 0])
-      for (const y of [-R, 0, R])
-        for (const z of [-R, 0, R]) {
+    const fs = [0, 0.25, 0.5, 0.75, 1];
+    for (const x of fs.map((f) => along(0, f)))
+      for (const y of (stockThin(lo, hi, 1) ? [0, 0.5, 1] : fs).map((f) => along(1, f)))
+        for (const z of [0, 0.5, 1].map((f) => along(2, f))) {
           p.set(x, y, z, 1).applyMatrix4(a);
-          if (p.w < 0.2 * (R + L)) return;
+          if (p.w < least) return;
           const ax = p.x / p.w, ay = p.y / p.w;
           p.set(x, y, z, 1).applyMatrix4(b);
-          if (p.w < 0.2 * (R + L)) return;
+          if (p.w < least) return;
           reach = Math.max(reach, Math.hypot(((p.x / p.w - ax) / 2) * size.x, ((p.y / p.w - ay) / 2) * size.y));
         }
     // (between those points too, and a pixel's own size)
@@ -1977,7 +2115,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
   static prewarm(THREE, renderer, camera, scene) {
     if (ExactStock.warm) return ExactStock.warm;
     const one = new Float32Array(16);
-    const stub = new ExactStock(THREE, { count: 0, pieces: one, nodes: new Float32Array(12), prims: new Float32Array(4), tools: [[1, 0, 0]], radius: 1, length: 1 }, () => [0, 0, 0]);
+    const stub = new ExactStock(THREE, { count: 0, pieces: one, nodes: new Float32Array(12), prims: new Float32Array(4), tools: [[1, 0, 0, 0]], stock: { lo: [-1, -1, -1], hi: [0, 1, 1], planes: [[-1, 0, 0, 1], [1, 0, 0, 0]], round: [[0, 0, 0], [1, 0, 0], 1], frames: [], base: 0 } }, () => [0, 0, 0]);
     ExactStock.stub = stub;
     ExactStock.warm = stub.compile(renderer, camera, scene).then(() => true);
     return ExactStock.warm;
@@ -2025,7 +2163,8 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
 
   /** Show the stock cut by the segments before `n`. */
   setCut(n) {
-    this.uniforms.exCut.value = n;
+    // (a setup before's cuts, where the stock was carried in, come first)
+    this.uniforms.exCut.value = n + this.base;
   }
 
   /** The operations' colours again (tag -> [r, g, b]; 0 the uncut stock's). */

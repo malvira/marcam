@@ -519,7 +519,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
   async function ensureExact(session) {
     // (window.__marcam.noExact: the tiles only, as before the exact stock; for comparisons)
-    if (!session || m.xyz || window.__marcam?.noExact || !m.exactArgs) return;
+    if (!session || window.__marcam?.noExact || !m.exactArgs) return;
     const key = exactKey();
     if (m.exactFor === key) return attachExact();
     m.exactFor = key;
@@ -554,7 +554,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     attachExact();
     // (shown once its program is built: the tiles meanwhile)
     const t0 = performance.now();
-    await ex.compile(v.renderer, v.camera, v.scene);
+    ex.building = ex.compile(v.renderer, v.camera, v.scene);
+    await ex.building;
+    ex.building = null;
     if (m.exact !== ex) return;
     ex.ready = true;
     ex.readyMs = performance.now() - t0;
@@ -582,8 +584,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
   function dropExact() {
     if (!m.exact) return;
-    m.exact.dispose();
+    const ex = m.exact;
     m.exact = null;
+    ex.quad.parent?.remove(ex.quad);
+    // (its program still being built: three looks at it until it is, gone only then)
+    if (ex.building) ex.building.then(() => ex.dispose(), () => ex.dispose());
+    else ex.dispose();
   }
   /** Each frame, before the view is drawn: the exact stock drawn on, a share at a time, while
    *  the view rests; shown instead of the tiles once whole. Whether it is still at it (the view
@@ -592,7 +598,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  rest with the stock on (the whole job's, the part's own screen and editing aside). */
   function exactWanted() {
     if (!m.exact?.ready || !m.open || !m.session || !stockOn() || m.exact.key0 !== exactKey()) return false;
-    return m.expanded ? !!m.solid : !partScreen() && !m.editing;
+    return m.expanded || (!partScreen() && !m.editing);
   }
   function exactStep() {
     const v = state.three, ex = m.exact;
@@ -616,10 +622,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  simulating one's seeks wait for no one), for the pictures while the view moves. */
   async function askGrid(ex) {
     ex.gridAsked = true;
-    const { radius, length, tools, pieces } = ex.data;
+    const { stock, tools, pieces } = ex.data;
     const t0 = performance.now();
     try {
-      const { result } = await engineOn("pool0", "exactGrid", { radius, length, tools }, new Uint8Array(pieces.buffer.slice(pieces.byteOffset, pieces.byteOffset + pieces.byteLength)));
+      const { result } = await engineOn("pool0", "exactGrid", { stock, tools }, new Uint8Array(pieces.buffer.slice(pieces.byteOffset, pieces.byteOffset + pieces.byteLength)));
       if (m.exact !== ex) return;
       ex.setGrid(result);
       ex.gridMs = performance.now() - t0;
@@ -738,6 +744,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     m.ghost = ghost;
     next.add(ghost);
     swap();
+    // (a block, a bar of another section or a piece carried in: drawn exact as well)
+    ensureExact(s);
+    attachExact();
     m.toolNumber = null;
     showMachining(true);
     placeTool();

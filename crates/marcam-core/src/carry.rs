@@ -296,10 +296,11 @@ pub fn carry_stock(
         if let Some(c) = MEMO.with(|m| {
             m.borrow()
                 .iter()
-                .find(|(k, _)| *k == key)
-                .map(|(_, c)| c.clone())
+                .find(|(k, _, _)| *k == key)
+                .map(|(_, c, b)| (c.clone(), b.clone()))
         }) {
-            set_carried(&mut jobs[k].1, c);
+            set_carried(&mut jobs[k].1, c.0);
+            jobs[k].1.before = Some(c.1);
             continue;
         }
         // (what it left, however it goes on: planned and simulated once, then only turned and
@@ -309,16 +310,18 @@ pub fn carry_stock(
             crate::job_key(&prev, mesh.as_ref()),
             serde_json::to_string(&prev.programs).unwrap_or_default(),
         ));
-        let left = match LEFT.with(|m| {
+        let (left, tps) = match LEFT.with(|m| {
             m.borrow()
                 .iter()
-                .find(|(k, _)| *k == left_key)
-                .map(|(_, l)| l.clone())
+                .find(|(k, _, _)| *k == left_key)
+                .map(|(_, l, t)| (l.clone(), t.clone()))
         }) {
             Some(l) => l,
             None => {
-                let tps = crate::plan_with_mesh(&prev, mesh.as_ref())
-                    .map_err(|e| format!("setup {:?} (its stock goes on): {e}", jobs[p].0))?;
+                let tps = std::sync::Arc::new(
+                    crate::plan_with_mesh(&prev, mesh.as_ref())
+                        .map_err(|e| format!("setup {:?} (its stock goes on): {e}", jobs[p].0))?,
+                );
                 let cutters = |t: u32| {
                     prev.tool(t)
                         .and_then(|d| crate::cutter_for(t, d.shape).ok())
@@ -331,7 +334,7 @@ pub fn carry_stock(
                             Some(c) => c.bottoms(&hm),
                             None => vec![hm.bottom; hm.nx * hm.ny],
                         };
-                        for tp in &tps {
+                        for tp in tps.iter() {
                             crate::sim3::simulate3(&mut hm, tp, &cutters, (cell * 2.0).min(0.1));
                         }
                         std::sync::Arc::new(Left::Block(hm, bot))
@@ -339,7 +342,7 @@ pub fn carry_stock(
                     None => {
                         let grid = bar_grid(&prev.stock);
                         let mut map = RadialMap::of_job(grid, &prev);
-                        for tp in &tps {
+                        for tp in tps.iter() {
                             crate::sim::simulate(&mut map, tp, &cutters, 0.2);
                         }
                         std::sync::Arc::new(Left::Bar(map))
@@ -350,9 +353,9 @@ pub fn carry_stock(
                     if m.len() >= 4 {
                         m.remove(0);
                     }
-                    m.push((left_key, l.clone()));
+                    m.push((left_key, l.clone(), tps.clone()));
                 });
-                l
+                (l, tps)
             }
         };
         let carried = match &*left {
@@ -377,14 +380,21 @@ pub fn carry_stock(
             }
         };
         let carried = std::sync::Arc::new(carried);
+        // (and what cut it, for the exact view: the moves themselves, no samples)
+        let before = std::sync::Arc::new(crate::exact::Before {
+            job: prev,
+            toolpaths: tps,
+            carry,
+        });
         MEMO.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() >= MEMO_SIZE {
                 m.remove(0);
             }
-            m.push((key, carried.clone()));
+            m.push((key, carried.clone(), before.clone()));
         });
         set_carried(&mut jobs[k].1, carried);
+        jobs[k].1.before = Some(before);
     }
     Ok(())
 }
@@ -431,6 +441,9 @@ fn sampled(m: &Mesh, to: &Job) -> Carried {
     }
 }
 
+/// A setup's programs.
+type Programs = std::sync::Arc<Vec<crate::Toolpath>>;
+
 /// What a setup's programs left of its stock, simulated (a block's tops and bottoms, or a
 /// bar's radii), before it is turned or moved into the next setup.
 enum Left {
@@ -440,10 +453,16 @@ enum Left {
 
 thread_local! {
     /// What the setups before left lately (by the setup and its programs).
-    static LEFT: std::cell::RefCell<Vec<(u64, std::sync::Arc<Left>)>> =
+    static LEFT: std::cell::RefCell<Vec<(u64, std::sync::Arc<Left>, Programs)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// A carried stock worked out, and what cut it.
+type Memo = (
+    u64,
+    std::sync::Arc<Carried>,
+    std::sync::Arc<crate::exact::Before>,
+);
 /// Carried stocks worked out lately (by the setup before and the carry).
 const MEMO_SIZE: usize = 8;
 thread_local! {
@@ -507,8 +526,7 @@ pub fn sampled_volume(c: &Carried) -> f64 {
     }
 }
 thread_local! {
-    static MEMO: std::cell::RefCell<Vec<(u64, std::sync::Arc<Carried>)>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    static MEMO: std::cell::RefCell<Vec<Memo>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn set_carried(job: &mut Job, carried: std::sync::Arc<Carried>) {

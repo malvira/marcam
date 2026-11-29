@@ -4392,6 +4392,118 @@ try {
   // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
   // that it was not added; picked on the part, it is in the list and the warning is gone. An
   // operation that needs no pick is listed at once, with no warning
+  // ---------------------------------------------------------------- sharp in the vise
+  // (Mar: "where are we with the clear render everywhere?") a vise's block, and a piece a setup
+  // before cut, turned over: the stock drawn exact as a bar's is, at rest, as the view turns and as
+  // it plays, its columns never shown instead
+  if (want("sharp in the vise")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    const open = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "planned, its playback ready", 240000 * SLACK).catch(() => {});
+    await open();
+    await sleep(2000);
+    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    if (soft) console.log(`      (the exact stock skipped: ${soft})`);
+    else {
+      const now = () => read("(() => { const m = window.__marcam.machining.state; const seen = () => { let o = m.exact?.quad; if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; }; return JSON.stringify({ exact: seen(), complete: !!m.exact?.complete, columns: !!m.stockMesh?.visible, base: m.exact?.base, pieces: m.exact?.count }); })()").then(JSON.parse);
+      const drawn = (what) => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!(m.exact?.complete && m.exact.quad.visible); })()"), what, 180000 * SLACK).catch(() => {});
+      // the view turned frame by frame: every one the exact stock, drawn for it
+      const turned = () => read(`(async () => {
+        const v = window.__marcam.state.three, m = window.__marcam.machining.state;
+        const seen = () => { let o = m.exact?.quad; if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };
+        const T = v.controls.target.clone(), ax = new v.THREE.Vector3(0, 0, 1);
+        let frames = 0, exact = 0;
+        const shows0 = m.exact?.shows || 0;
+        for (let i = 0; i < 60; i++) {
+          v.camera.position.sub(T).applyAxisAngle(ax, 0.01).add(T);
+          v.controls.update();
+          window.__marcam.kickView?.();
+          await new Promise((r) => requestAnimationFrame(r));
+          frames++;
+          if (seen() && !m.stockMesh?.visible) exact++;
+        }
+        return JSON.stringify({ frames, exact, pictures: (m.exact?.shows || 0) - shows0 });
+      })()`).then(JSON.parse);
+      // played from its start: every frame the exact stock, cut to the playhead
+      const played = async (speed) => {
+        await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+        await click(".view-toggles button[title^='Play']");
+        await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
+        await read(`(() => { const s = document.getElementById('simSpeed'); s.value = '${speed}'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()`);
+        if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+        await drawn("the playback's stock exact");
+        await read("window.__marcam.machining.seek(0).then(() => true)");
+        await sleep(500);
+        await drawn("the start");
+        await waitFor(() => read("!window.__marcam.machining.state.busy"), "the playback at its start", 60000 * SLACK).catch(() => {});
+        if (!(await read("window.__marcam.machining.state.playing"))) await click("#simPlay");
+        await waitFor(() => read("window.__marcam.machining.state.playing"), "playing", 10000 * SLACK).catch(() => {});
+        const r = await read(`(async () => {
+          const m = window.__marcam.machining.state;
+          const seen = () => { let o = m.exact?.quad; if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };
+          const frame = () => new Promise((res) => requestAnimationFrame(() => res(performance.now())));
+          let frames = 0, exact = 0, last = await frame();
+          const cut0 = m.exact?.uniforms.exCut.value ?? 0;
+          for (const t0 = last; frames < 60 || last - t0 < 2500; ) {
+            last = await frame();
+            if (!m.playing) break;
+            frames++;
+            if (seen() && !m.stockMesh?.visible) exact++;
+          }
+          return JSON.stringify({ frames, exact, moved: (m.exact?.uniforms.exCut.value ?? 0) - cut0 });
+        })()`).then(JSON.parse);
+        if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+        return r;
+      };
+      const stop = async () => {
+        await click("#simEnd");
+        await sleep(1000);
+        await drawn("the end");
+      };
+      await drawn("the block drawn exact");
+      let r = await now();
+      await shot("vise_exact");
+      check("a vise's block at rest: its stock drawn exact, not its columns", r.exact && r.complete && !r.columns && r.base === 0 && r.pieces > 100, JSON.stringify(r));
+      r = await turned();
+      check("a vise's block, the view turned: every frame the exact stock", r.frames === 60 && r.exact === 60 && r.pictures > 3, JSON.stringify(r));
+      r = await played("1.5");
+      await shot("vise_exact_playing");
+      check("a vise's block played: every frame the exact stock, cut to the playhead", r.frames >= 50 && r.exact === r.frames && r.moved > 0, JSON.stringify(r));
+      await stop();
+      r = await now();
+      check("a vise's block played to its end: exact, not its columns", r.exact && !r.columns, JSON.stringify(r));
+      // a setup added (what the first left, cut), faced
+      await click("#treeAddSetup");
+      await settled();
+      await sleep(1500);
+      const there = await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
+      await settled();
+      // (its setup selected again: an operation being picked for shows the part instead)
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await settled();
+      await open();
+      await waitFor(() => read("window.__marcam.machining.state.exact?.base === 1"), "the carried piece's exact stock", 120000 * SLACK).catch(() => {});
+      await drawn("the carried piece drawn exact");
+      r = await now();
+      await shot("carried_exact");
+      check("a piece a setup before cut, carried on and faced: its stock drawn exact, that setup's cuts in it", there && r.exact && r.complete && !r.columns && r.base === 1 && r.pieces > 100, JSON.stringify(r));
+      r = await turned();
+      check("a carried piece, the view turned: every frame the exact stock", r.frames === 60 && r.exact === 60 && r.pictures > 3, JSON.stringify(r));
+      r = await played("1");
+      await shot("carried_exact_playing");
+      check("a carried piece played: every frame the exact stock, cut to the playhead", r.frames >= 20 && r.exact === r.frames && r.moved > 0, JSON.stringify(r));
+      await stop();
+    }
+    await clean("sharp in the vise");
+  }
   if (want("New while an example loads")) {
     // (New clicked while the example was still loading: the example came back over it) held back
     // as a slow disk would: its file answered only after New is done

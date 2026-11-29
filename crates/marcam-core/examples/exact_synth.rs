@@ -7,7 +7,7 @@
 //! `cargo run --release -p marcam-core --example exact_synth -- <out dir> [--w 200 --h 120]`
 
 use marcam::dexel::{seg_at, ToolSolid};
-use marcam::exact::{sd_tool, Scene};
+use marcam::exact::{sd_tool, Scene, Shape};
 use marcam::sim::Segment;
 use rayon::prelude::*;
 
@@ -197,7 +197,7 @@ impl Brute {
             let from = s.from.unwrap();
             let d = |f: f64| {
                 let (tip, a) = seg_at(s, from, f);
-                sd_tool(t, tip, a, 20.0, x)
+                sd_tool(&(*t).into(), tip, a, 20.0, x)
             };
             let (mut bi, mut bv) = (0, f64::INFINITY);
             for (i, &f) in fs.iter().enumerate() {
@@ -227,8 +227,7 @@ impl Brute {
     /// Where the ray meets the stock: (t, op: 0 the bar's own), marched through the air (each
     /// step the depth inside a tool: never past its boundary) and refined by bisection.
     fn cast(&self, o: [f64; 3], d: [f64; 3]) -> Option<(f64, u16)> {
-        let sc = Scene::new(R, L, vec![], vec![]);
-        let (t0, t1, _) = sc.bar_span(o, d)?;
+        let (t0, t1, _) = Shape::bar(R, L).span(o, d)?;
         let mut t = t0.max(0.0);
         let mut steps = 0;
         loop {
@@ -357,14 +356,14 @@ fn main() {
         }
         println!("{name}: CPU exact vs reference: {diff} pixels' operation differ, {far} beyond a pixel; depth worst {worst:.3} px, {deep} pixels over 1 px");
         let (pieces, nodes, prims) = sc.packed();
-        let tl: Vec<[f64; 3]> = sc
+        let tl: Vec<[f64; 4]> = sc
             .tools
             .iter()
-            .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone])
+            .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone, t.tip])
             .collect();
         let r: Vec<f64> = refs.iter().flat_map(|&(op, t)| [op, t]).collect();
         let j = serde_json::json!({
-            "radius": R, "length": L, "tools": tl, "count": sc.pieces.len(),
+            "stock": sc.stock_json(), "tools": tl, "count": sc.pieces.len(),
             "pieces": pieces, "nodes": nodes, "prims": prims,
             "camera": {"eye": eye, "target": target, "fov": fov}, "w": w, "h": h, "cut": segs.len(), "ref": r,
         });

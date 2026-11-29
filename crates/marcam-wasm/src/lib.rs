@@ -2071,7 +2071,7 @@ pub mod api {
         })
     }
 
-    /// The exact view's stock for a rotary job straight from its plan (see [`sim_exact`]: the
+    /// The exact view's stock for a job straight from its plan (see [`sim_exact`]: the
     /// same pieces, in the playback's segments' order), with no playback open and no
     /// simulation: the stock shown at rest the moment the plan is there. With the part's
     /// triangles and a hierarchy over them (`part_nodes`, `part_tris`, `part_x`: its X range),
@@ -2088,9 +2088,6 @@ pub mod api {
             Ok(j) => j,
             Err(e) => return err(e),
         };
-        if job.stock_box.is_some() || job.carried.is_some() {
-            return err("the exact view draws a bar's stock only");
-        }
         let mesh = match parse_mesh(&job, mesh) {
             Ok(m) => m,
             Err(e) => return err(e),
@@ -2099,16 +2096,17 @@ pub mod api {
             Ok(t) => t,
             Err(e) => return err(e),
         };
-        let segs = sim::segments(&tps);
-        let sc = marcam::exact::Scene::of(job.stock.radius, job.stock.length, &segs, &|t| {
-            marcam::left3d::solid(&job, t)
-        });
+        let segments = if job.stock_box.is_some() {
+            sim3::segments3(&tps).len()
+        } else {
+            sim::segments(&tps).len()
+        };
+        let sc = match marcam::exact::Scene::of_job(&job, &tps) {
+            Ok(s) => s,
+            Err(e) => return err(e),
+        };
         let (pieces, nodes, prims) = sc.packed();
-        let tools: Vec<[f64; 3]> = sc
-            .tools
-            .iter()
-            .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone])
-            .collect();
+        let tools = exact_tools(&sc);
         // (a revolved profile's part, no mesh sent: revolved here, as the planner does, for the
         // material left measured on it)
         let revolved = match (&mesh, job.part.profile.as_ref()) {
@@ -2134,12 +2132,13 @@ pub mod api {
             None => (Vec::new(), Vec::new(), None, 1.0),
         };
         json!({
-            "radius": sc.radius,
-            "length": sc.length,
+            "stock": sc.stock_json(),
             "tools": tools,
             "count": sc.pieces.len(),
             "node_count": sc.nodes.len(),
-            "segments": segs.len(),
+            "segments": segments,
+            // (a vise's block: material left only where the part is under it)
+            "left_under": job.stock_box.is_some(),
             "pieces": f32s(&pieces),
             "nodes": f32s(&nodes),
             "prims": f32s(&prims),
@@ -2147,25 +2146,46 @@ pub mod api {
             "part_tris": f32s(&pt),
             "part_x": px,
             "part_sign": sign,
-            "seg_boxes": f32s(&sc.seg_boxes(segs.len())),
+            "seg_boxes": f32s(&sc.seg_boxes(segments)),
         })
     }
 
-    /// The cells of the bar known empty (see [`marcam::exact::Grid`]) for the pieces `exact_job` sent
-    /// (`pieces`, f32 little-endian; `opts`: {radius, length, tools}): X fastest, as a 3D texture has
+    /// A scene's tools as the page takes them: radius, 1 for a ball, the cone's slope and a tapered
+    /// ball's tip radius.
+    fn exact_tools(sc: &marcam::exact::Scene) -> Vec<[f64; 4]> {
+        sc.tools
+            .iter()
+            .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone, t.tip])
+            .collect()
+    }
+
+    /// The cells of the stock known empty (see [`marcam::exact::Grid`]) for the pieces `exact_job` sent
+    /// (`pieces`, f32 little-endian; `opts`: {stock, tools}): X fastest, as a 3D texture has
     /// them. Asked for once the exact view is drawn, of a worker with nothing else to do.
     pub fn exact_grid(opts: &str, pieces: &[u8]) -> Value {
         let opts: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
-        let num = |k: &str| opts.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-        let tools: Vec<[f64; 3]> =
+        let corner = |k: &str| -> [f64; 3] {
+            serde_json::from_value(opts["stock"][k].clone()).unwrap_or_default()
+        };
+        let tools: Vec<[f64; 4]> =
             serde_json::from_value(opts["tools"].clone()).unwrap_or_default();
+        let frames: Vec<[f64; 12]> =
+            serde_json::from_value(opts["stock"]["frames"].clone()).unwrap_or_default();
+        let frames = frames
+            .iter()
+            .map(|f| marcam::exact::Frame {
+                r: [0, 1, 2].map(|i| [f[3 * i], f[3 * i + 1], f[3 * i + 2]]),
+                t: [f[9], f[10], f[11]],
+            })
+            .collect();
         let floats: Vec<f32> = pieces
             .as_chunks::<4>()
             .0
             .iter()
             .map(|c| f32::from_le_bytes(*c))
             .collect();
-        let sc = marcam::exact::Scene::of_packed(num("radius"), num("length"), &tools, &floats);
+        let sc =
+            marcam::exact::Scene::of_packed(corner("lo"), corner("hi"), frames, &tools, &floats);
         let g = sc.grid(marcam::exact::GRID_H);
         json!({"grid": f32s(&g.texture()), "n": g.n, "lo": g.lo, "h": g.h})
     }
@@ -2187,15 +2207,9 @@ pub mod api {
             };
             let sc = pb.exact_scene();
             let (pieces, nodes, prims) = sc.packed();
-            let tools: Vec<[f64; 3]> = sc
-                .tools
-                .iter()
-                .map(|t| [t.radius, if t.ball { 1.0 } else { 0.0 }, t.cone])
-                .collect();
             json!({
-                "radius": sc.radius,
-                "length": sc.length,
-                "tools": tools,
+                "stock": sc.stock_json(),
+                "tools": exact_tools(&sc),
                 "count": sc.pieces.len(),
                 "node_count": sc.nodes.len(),
                 "pieces": f32s(&pieces),

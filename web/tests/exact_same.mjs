@@ -3,7 +3,7 @@
 // back from the GPU). Nothing allowed a large difference: no pixel's stock there in one and not
 // the other, none's operation, none's hit point 0.02 mm away, none's colour.
 //
-//   node web/tests/exact_same.mjs [--project <file | example>]
+//   node web/tests/exact_same.mjs [--project <file | example>] [--setup <id>]
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +11,7 @@ import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const project = arg("--project", "knob");
+const setup = arg("--setup", "");
 const T0 = new Date();
 const app = await startApp();
 const { js, S } = app;
@@ -37,6 +38,11 @@ try {
     if (await js("document.body.dataset.state === 'ready'")) throw new Error("opened, and nothing planned: a project without operations?");
   } else if (project !== "knob") await js(`document.getElementById('example').value = '${project}'; document.getElementById('loadExample').click(); true`);
   if (project !== "knob") await planned();
+  if (setup) {
+    await js("window.__r0 = window.__marcam.state.result; true");
+    await js(`(() => { const s = document.getElementById('treeSetup'); s.value = '${setup}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await planned();
+  }
   stage("planned");
   const drawn = (what) => waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && !m.busy; })()"), what, 300000);
   await sleep(1000);
@@ -139,7 +145,7 @@ try {
   await same("turned, come to rest");
   // the playback: sought on by little and by much, and back
   await js("(() => { document.getElementById('simOpen')?.click(); return true; })()");
-  await waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && m.solid && !m.busy); })()"), "the playback", 300000);
+  await waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && !m.busy); })()"), "the playback", 300000);
   const n = await js("window.__marcam.machining.state.session.segments");
   const at = Math.floor(n * 0.3), back4 = Math.floor(n * 0.4);
   let copies = 0;
