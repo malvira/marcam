@@ -13,6 +13,7 @@ while moving too (never the operations' colours over it). With Material left on,
 in the view's corner says what the colours mean; click its ends to type other extents (mm),
 ↺ puts back 0 to 0.5 mm. Orbiting the largest views is slower than before while the rays
 there are made faster.
+
 ### An X range off the part is said so (2026-11-28)
 
 An operation on the 4th axis whose X range is not over the part (or not over the bar) is refused
