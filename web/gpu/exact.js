@@ -1282,8 +1282,11 @@ void main() {
       const ms = now - this.fenceAt;
       // (tiles drawn together run at once, so one slow ray holds one tile or eight as long: more
       // of them while a batch is under a tenth of a second, fewer past a fifth)
-      this.tickTiles = ms > 200 ? Math.max(1, this.tickTiles >> 1) : ms < 100 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
-      this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
+      // (a job's first batch waits on the last job's, over long before: not timed)
+      if (jb.cursor > 0) {
+        this.tickTiles = ms > 200 ? Math.max(1, this.tickTiles >> 1) : ms < 100 ? Math.min(64, this.tickTiles * 2) : this.tickTiles;
+        this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
+      }
     }
     this.tickTiles ||= 4;
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
