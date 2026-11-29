@@ -4,8 +4,9 @@
 // the other, none's operation, none's hit point 0.02 mm away, none's colour.
 //
 //   node web/tests/exact_same.mjs [--project <file | example>]
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
 
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
@@ -77,6 +78,8 @@ try {
     window.__grab0 = () => { window.__g0 = grab(); return true; };
     // (how many values of each picture differ: colour, point, normal; the most any does)
     window.__same0 = () => { const B = grab(), A = window.__g0, n = [0, 0, 0], w = [0, 0, 0]; for (const t of [0, 1, 2]) for (let k = 0; k < A[t].length; k++) if (A[t][k] !== B[t][k]) { n[t]++; w[t] = Math.max(w[t], Math.abs(A[t][k] - B[t][k])); } return { n, worst: w }; };
+    window.__diff0 = () => { const B = grab(), A = window.__g0, W = ex().prev.rt.width, first = []; let pixels = 0; for (let k = 0; k < A[0].length; k += 4) { let d = false; for (const t of [0, 1, 2]) for (let q = 0; q < 4; q++) if (A[t][k + q] !== B[t][k + q]) d = true; if (!d) continue; pixels++; if (first.length < 2000) first.push({ x: (k / 4) % W, y: Math.floor(k / 4 / W), before: [0, 1, 2].map((t) => [...A[t].slice(k, k + 4)]), after: [0, 1, 2].map((t) => [...B[t].slice(k, k + 4)]) }); } return JSON.stringify({ pixels, W, first }); };
+    window.__png0 = (which) => { const P = which === "before" ? window.__g0 : grab(), W = ex().prev.rt.width, H = ex().prev.rt.height, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), im = x.createImageData(W, H); for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) { const s = 4 * (y * W + i), d = 4 * ((H - 1 - y) * W + i); for (let q = 0; q < 3; q++) im.data[d + q] = 255 * Math.min(1, Math.max(0, P[0][s + q])); im.data[d + 3] = P[0][s + 3] > 0.5 ? 255 : 0; } x.putImageData(im, 0, 0); return c.toDataURL("image/png"); };
     return true;
   })()`);
   const same = async (what) => {
@@ -98,6 +101,14 @@ try {
   await set("setLeftRange(0, 0.5)");
   await set("machining.toggle('left')");
   const back = await js("window.__same0()");
+  if (!back.n.every((x) => x === 0)) {
+    // (kept for whoever looks: both pictures, and the pixels that differ, what and by how much)
+    const dir = mkdtempSync(join(tmpdir(), "marcam-exact-same-"));
+    const px = JSON.parse(await js("window.__diff0()"));
+    writeFileSync(join(dir, "differ.json"), JSON.stringify(px));
+    for (const w of ["before", "after"]) writeFileSync(join(dir, `${w}.png`), Buffer.from((await js(`window.__png0("${w}")`)).split(",")[1], "base64"));
+    console.log(`-- the pictures and the ${px.pixels} differing pixels: ${dir}; first ${JSON.stringify(px.first.slice(0, 5))}`);
+  }
   check("material left on, its extents changed and back, off: every value as before (and changed meanwhile)", back.n.every((x) => x === 0) && changed.n[0] > 1000, { back, whileOn: changed });
   await set("machining.toggle('left')");
   await same("material left");
