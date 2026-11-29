@@ -380,6 +380,10 @@ After deploying, run usereye again against the deployed app
 until that passes. Engine tests and `e2e.mjs` are not enough on their own: they set the
 project directly and can pass while the feature is hidden from a person.
 
+On Windows the browser suites run in software GL; only the timing ones (`perf.mjs`, the probes)
+use the GPU, one at a time on the whole machine, and stop (exit 86) when the GPU driver resets
+(`web/tests/gpu_guard.mjs`). `MARCAM_E2E_GPU=1` runs a suite on the GPU, with the same guard.
+
 The merge checklist:
 
 1. `scripts/check.sh --fast` green (10 minutes at most, serious breakage only).
