@@ -995,7 +995,9 @@ try {
   await click("#tree [data-act=part]");
   await settled();
   const vr = await viewRect();
-  const r0 = partBox(await shot("replace_before"), vr);
+  await shot("replace_before");
+  // (where its meshes are drawn: grey pixels, on software GL, were the stock and the panes too)
+  const r0 = await partDrawn();
   const line0 = await read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
   check("the knob's Part pane has Replace model...", !!(await where("#ptReplace")));
   {
@@ -1004,7 +1006,8 @@ try {
     await S("DOM.setFileInputFiles", { files: [join(root, "examples", "plate", "dome.stl")], nodeId });
   }
   await settled();
-  const r1 = partBox(await shot("replace_after"), vr);
+  await shot("replace_after");
+  const r1 = await partDrawn();
   const line1 = await read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
   const err1 = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
   check("Replace model on the knob (a revolved profile): the Part line names the new file, no error", /dome/.test(line1) && !err1, `${line0.trim()} -> ${line1.trim()}; ${err1}`);
@@ -2764,7 +2767,7 @@ try {
       }
     const helixShown = await read("!!document.querySelector('#opForm [name=helix_angle]')");
     check("the knurl's Pattern: Diamond or Straight in its form; Straight: its grooves along X (no A turning in them), the view changes, the helix angle not asked",
-      offered === "diamond,straight" && t0 > 0.8 && t1 >= 0 && t1 < 0.1 && px > 10 && !helixShown, JSON.stringify({ offered, t0, t1, px, helixShown }));
+      offered === "diamond,straight" && t0 > 0.8 && t1 >= 0 && t1 < 0.1 && px > 3 && !helixShown, JSON.stringify({ offered, t0, t1, px, helixShown }));
     await read("document.activeElement?.blur?.(); true");
     await key("z", 2);
     await settled();

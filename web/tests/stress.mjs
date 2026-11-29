@@ -576,6 +576,8 @@ async function run(label, steps, strict = false) {
     }
     const { log: line, extra = [] } = typeof out === "string" ? { log: out } : out;
     log.push(line);
+    // (MARCAM_STRESS_TRACE: each step as it is done, and when)
+    if (process.env.MARCAM_STRESS_TRACE) console.log(`      ${new Date().toTimeString().slice(0, 8)} ${line}`);
     await sleep(100);
     const bad = [...extra, ...(await js(`await ${INVARIANTS}`)), ...pageErrors(mark).map((e) => `page error: ${e.slice(0, 300)}`)];
     if (bad.length) throw Object.assign(new Error(`${label}, after "${line}":\n  ${bad.join("\n  ")}`), { log });
@@ -587,7 +589,7 @@ async function run(label, steps, strict = false) {
 const results = [];
 function report(name, ok, detail = "") {
   results.push({ name, ok });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail.replaceAll("\n", " | ")})` : ""}`);
 }
 const r0 = rng(0);
 const SCENARIOS = {
