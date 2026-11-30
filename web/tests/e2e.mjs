@@ -2374,7 +2374,7 @@ try {
     const lines = g.trim().split(String.fromCharCode(10));
     const post = JSON.parse(await js("JSON.stringify(JSON.parse(document.getElementById('job').value).setups[0].post)"));
     check("the setup's G-code options: work offset, start and end lines, numbered lines",
-      JSON.stringify(post) === JSON.stringify({ work_offset: "G55", header: ["M8"], footer: ["M9"], line_numbers: true }) &&
+      JSON.stringify(post, Object.keys(post).sort()) === JSON.stringify({ footer: ["M9"], header: ["M8"], line_numbers: true, work_offset: "G55" }) &&
       lines.every((l, i) => l.startsWith(`N${10 * (i + 1)} `)) && lines.some((l) => / G55$/.test(l)) && lines.some((l) => / M8$/.test(l)) && lines.some((l) => / M9$/.test(l)),
       `${JSON.stringify(post)}; ${lines.slice(0, 6).join(" | ")}`);
   }
@@ -3203,7 +3203,7 @@ try {
     const axes = await js("window.__marcam.state.three.axes.position.toArray()");
     const firstX = (g) => +(/\bX(-?[\d.]+)/.exec(g.split("\n").find((l) => /^G[01] .*X/.test(l)) || "")?.[1]);
     check("work zero: a point of the stock (its top centre), the axes there, the G-code written from it (X and Y 30 and 20 less), said in it",
-      JSON.stringify(saved) === JSON.stringify({ zero: { on: "stock", at: ["mid", "mid", "max"] } }) && JSON.stringify(axes) === "[30,20,0]" && /\(Zero: stock top, centre/.test(g1) && Math.abs(firstX(g0) - 30 - firstX(g1)) < 0.002,
+      JSON.stringify(Object.keys(saved ?? {})) === '["zero"]' && saved.zero.on === "stock" && saved.zero.at.join() === "mid,mid,max" && axes.join() === "30,20,0" && /\(Zero: stock top, centre/.test(g1) && Math.abs(firstX(g0) - 30 - firstX(g1)) < 0.002,
       `saved ${JSON.stringify(saved)}, axes ${axes}, first X ${firstX(g0)} -> ${firstX(g1)}`);
     await shot("34_work_zero");
   }
