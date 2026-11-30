@@ -1,0 +1,190 @@
+# Testing
+
+| | Fast suite | Full suite | User-eye check |
+| --- | --- | --- | --- |
+| Command | `sh scripts/check.sh --fast` | `sh scripts/check.sh` | `node web/tests/usereye.mjs --only "<heading words>"` |
+| For | serious breakage only | everything | one feature, as a person uses it |
+| Time | 10 minutes at most | long (CI allows almost 6 hours) | minutes |
+| Gates a merge | **yes** | **never** | **yes**, for that feature |
+| On a failure | stops | runs on, lists them all at the end | lists its FAILs |
+
+Before a feature merges: the fast suite and its own user-eye check. After it is deployed: its
+user-eye check against `:8000` ([release.md](release.md)).
+
+The browser suites need the engine built (`sh scripts/build-wasm.sh`, which `check.sh` does) and
+Chrome, Edge or Chromium. They use no npm packages.
+
+## The fast suite (the gate)
+
+```bash
+sh scripts/check.sh --fast
+```
+
+[fast.yml](../.github/workflows/fast.yml) runs the same on every push and PR (Ubuntu). It covers:
+
+- format and clippy;
+- the engine's unit tests, goldens, export, gouge, collision and simulation tests, and 3D
+  roughing's rapids;
+- the command line, and the WebAssembly build under Node;
+- the web app's JS unit tests;
+- `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
+- `usereye.mjs --fast` (the core path as a person drives it).
+
+Rules:
+
+- It stays under 10 minutes. A new feature's check goes in the full suite unless its failure means
+  the app is broken.
+- Read the result, not a wrapper's exit code. The log must end with `FAST CHECKS PASSED in N s`. In
+  the background, record the code: `sh scripts/check.sh --fast > fast.log 2>&1; echo "check exit $?"`.
+- Don't edit or update a checkout while a suite runs in it: the browser tests serve it live.
+- Stopping a background run can leave its children building. End the whole process tree (on
+  Windows, `taskkill /T` on that run's own PID) before starting another.
+
+## The full suite (behind the work)
+
+```bash
+sh scripts/check.sh
+```
+
+It adds to the fast suite's ground: every Rust test (with seeded fuzzing of planning and
+simulation), the GPU crate, the SolidCraft plugin, the C ABI, the embedding examples, the FreeCAD
+adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_same`, `scad_eye`,
+`stress`, `viewmonkey`, `simfuzz`, `perf --gate`, and STEP import (`scripts/check-step.sh`;
+`MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
+first failure.
+
+[ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, with STEP as its own Ubuntu
+job: on each push to `main`, on PRs, every three hours and on demand. A run in progress is not
+cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
+merge.
+
+Sweep it at every merge and every couple of hours:
+
+```bash
+node scripts/full-suite.mjs
+```
+
+It lists the last finished run's failures on `main` (exit 1 if red; `--run <id>` for another run).
+They go to the fix queue and are fixed in a batch. The checks that need a hardware GPU, or the
+`fixtures-local` folder, only run on the PC: run the whole suite there when it is idle.
+
+While fixing, rerun only what failed. Each suite runs alone:
+
+| Suite | Run it |
+| --- | --- |
+| one Rust test file | `cargo test -p marcam-core --test <name>` |
+| command line | `cargo test --release -p marcam-cli --test cli` |
+| engine in WebAssembly | `node crates/marcam-wasm/js/test.mjs` |
+| JS unit tests | `node web/tests/meshes.test.mjs`, `project.test.mjs`, `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs` (all in `web/tests/`) |
+| web app | `node web/tests/e2e.mjs` |
+| the CLI and the browser plan the same G-code | `node web/tests/same_plan.mjs` (needs the release CLI) |
+| stateful UI | `node web/tests/stress.mjs --only scenarios --match "<words>"`; a failure prints `--seeds` to replay |
+| viewer monkey | `node web/tests/viewmonkey.mjs --seed <n> --actions <n>` |
+| simulation fuzz | `node web/tests/simfuzz.mjs` |
+| frame budget | `node web/tests/perf.mjs --gate` |
+| exact stock | `node web/tests/exact_same.mjs --project knob_indexed` |
+| STEP | `sh scripts/check-step.sh` |
+| C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
+
+## Goldens
+
+`tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,
+the knob's parting, and a LinuxCNC finishing. The CLI, MCP, C, WASM, Python and browser tests compare
+**byte for byte**. (One test in `golden.rs` accepts a difference of one unit in the last printed
+digit; the 0.2 project test beside it, and the CLI's, do not.)
+
+A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
+is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
+the programs that were cut. The generated C header is the same idea: `MARCAM_BLESS=1` on
+`cargo test -p marcam-capi`.
+
+Example and fixture parts are written by `cargo run -p marcam-fixtures`; `-- --check` fails when a
+committed one differs.
+
+## User-eye checks
+
+`web/tests/usereye.mjs` drives the app only as a person does, and believes only what is on the
+screen. **Every new feature needs a check in it before it merges.** Engine tests and `e2e.mjs` set
+the project directly, so they can pass while the feature is hidden from a person (it happened).
+
+The path, in a fresh page:
+
+1. Come to it as a person does: a fresh load, New project, or an imported part. Cover each way in
+   that the feature can be reached by.
+2. Find the feature by its name on screen.
+3. See its fields, filled in.
+4. Use it.
+5. See its result on screen.
+
+Rules:
+
+- Real mouse and key events at the screen coordinates of visible things (`click`, `drag`, `type`,
+  `where`), files through the file chooser. No app internals, no state set directly. (A few older
+  checks read `window.__marcam`; don't add more.)
+- Assert on visible pixels (screenshots) and on what `document.elementFromPoint` says is there, not
+  on the app's variables. `clean()` checks there is no dialog, no Generate card, no red error.
+- **Never type path coordinates.** They are a hidden Advanced option. Drive operations by picking
+  model features, with the defaults.
+- Wrap the section in `if (want("its heading"))`, so `--only` finds it.
+
+```bash
+node web/tests/usereye.mjs                        # all of it (the full suite)
+node web/tests/usereye.mjs --fast                 # the core path (the fast suite)
+node web/tests/usereye.mjs --only "rotary wall"   # the core path and that section
+node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"   # after a deploy
+```
+
+Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
+`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`).
+
+## Ports
+
+Test instances never use port 8000: that is Mar's. The suites pick a random free port
+(`freePort()` in `web/tests/harness.mjs` never returns 8000); a server you start by hand uses 8001
+or above. Only a post-deploy check goes to `:8000`, with `--url`.
+
+## 3D left material
+
+The standard check for any operation that cuts to the part: judge it on the part, not on its path.
+
+- `marcam left3d <project>` replays every program through a tri-dexel of the bar and measures the
+  stock's surface to the part's mesh; exit 1 when more than 0.05 mm is left where a tool can reach
+  (rotary jobs).
+- In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
+- In the app: Material left, coloured over the part.
+
+Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
+no overloaded move.
+
+## GPU and WebGL
+
+- On Windows `e2e`, `usereye`, `stress`, `viewmonkey`, `simfuzz`, `same_plan`, `scad_eye` and `step`
+  run in software GL by default, as they do on CI. `MARCAM_E2E_GPU=1` puts them on the GPU.
+- In software GL the app draws the simulated stock as tiles, not the sharp view. Checks of the
+  sharp view, of frame times and of WebGPU need a **real GPU: the PC**. Cloud containers and CI
+  have none.
+- `perf.mjs`, the `exact_*` scripts and the rest take the machine-wide lock of
+  `web/tests/gpu_guard.mjs`: one GPU test at a time, and a driver reset (event 153) ends it with
+  exit 86, which stops `check.sh`. The guard is there because resets bluescreened the PC; don't
+  bypass it. A native command goes through it as
+  `node scripts/gpu-run.mjs cargo test -p marcam-gpu -- --test-threads=1`, and a script that starts
+  its own browser must use it.
+
+## Environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `MARCAM_E2E_GPU=1` | browser suites on the GPU (default: software GL) |
+| `MARCAM_E2E_SOFTWARE_GL=1` | a suite in software GL (the suites above set it) |
+| `MARCAM_PERF_SLACK=<n>` | loosens time limits on slow machines |
+| `MARCAM_FIXTURES_LOCAL=<folder>` | local-only parts (default: `fixtures-local` beside the checkout) |
+| `MARCAM_FUZZ_CASES`, `MARCAM_FUZZ_SEED` | more fuzz cases, or one replayed (`crates/marcam-wasm/tests/fuzz.rs`) |
+| `MARCAM_THREADS` | native simulation threads |
+| `MARCAM_BIN` | the command line `same_plan.mjs` runs |
+| `MARCAM_STRESS_TRACE` | a trace from `stress.mjs` |
+
+## Reporting
+
+- State only what was read from logs: the command, its result line, the failing check's text.
+- A skip is reported as a skip, not a pass.
+- While fixing, rerun only what failed; run the whole gate once at the end.

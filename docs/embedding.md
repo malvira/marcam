@@ -93,8 +93,8 @@ Put `marcam_c.dll` next to the add-in, or on the DLL search path.
 ## Python
 
 ```python
-import json, marcam
-project = json.load(open("knob.marcam.toml"))
+import marcam
+project = open("knob.marcam.toml", encoding="utf-8").read()   # TOML or JSON text, or a dict
 result = marcam.plan_and_post(project, mesh=None)   # mesh: a path or bytes
 for p in result["programs"]:
     print(p["name"], p["lines"], "lines,", len(p["issues"]), "issues")
@@ -131,6 +131,8 @@ marcam ops defaults rotary_finish knob.marcam.toml
 
 ## Threads and memory
 
-- The engine has no global state. Calls are independent and can run in parallel.
+- Planning, posting and simulating are independent calls and can run in parallel. The engine
+  keeps only per-thread caches (the plan cache, carried stock) and a progress hook. Playback and
+  GPU sessions (`simOpen`/`simSeek`, `gpuOpen`) belong to the thread that opened them.
 - Simulations take memory in proportion to their grid, and refuse grids over 40 million
   cells. `simGrid` gives a grid's size before you run it.

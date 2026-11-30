@@ -53,8 +53,9 @@ the operations share one entry and the plugin describes them at run time:
 | `plan-project` | The marcam project at `project` (a path in the `project` folder; its mesh files beside it): every setup's programs, written as `<program>.nc` |
 | `rotary-rough`, `rotary-finish`, `helical-knurl`, `flank-chamfer` | `plan` for that operation, its fields at the top level (as the earlier one-entry-per-operation plugin took them) |
 
-`plan` takes every operation but `rotary_turning`, which needs a revolved profile; the
-plugin gets a mesh, and `rotary_rough` covers the same work on one. A new operation costs the
+`plan` takes every operation but `rotary_turning`, which needs a revolved profile (the
+plugin gets a mesh, and `rotary_rough` covers the same work on one), and `custom`, whose
+G-code is its own program. A new operation costs the
 manifest only its name; the manifest is about 6.7 KiB.
 
 ```json

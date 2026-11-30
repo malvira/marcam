@@ -1,7 +1,7 @@
 # Machine profiles and tool libraries
 
 marcam keeps what it knows about machines and cutters in two versioned JSON formats. Built-in
-ones live in `profiles/`. Your own go in the user profile folder (`marcam profiles dir`) or, in
+ones live in `crates/marcam-core/profiles/`. Your own go in the user profile folder (`marcam profiles dir`) or, in
 the web app, in browser storage.
 
 ## Machine profile (`"format": "marcam-machine"`, `"version": 1`)
@@ -170,11 +170,11 @@ position along it against the stock as the earlier moves left it:
 - rotary stock: the whole bar, where the bar beyond the simulated range is taken as uncut;
 - 3-axis stock: the block heightmap.
 
+It also checks the vise's jaws, and the chuck and the tailstock where the setup describes them.
+
 It reports each move where the shank or holder reaches into material: the program, the
 G-code line, the tool, which part touched, how deep, and where. The check covers rotary,
 indexed 3+1 and vise programs, rapids included.
-
-The check does not model chucks, tailstocks or vises.
 
 The rotary stock map stores only each ray's outer radius. A hole the tool cuts along its own
 axis therefore still reads as solid inside. To avoid false alarms there, on rotary stock the

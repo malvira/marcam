@@ -88,8 +88,8 @@ An example exchange, asking for an adaptive pocket on the plate:
 
 ## Resources
 
-- `marcam://docs/<name>`: this page, `api.md`, `profiles.md`, `embedding.md`, `roadmap.md`,
-  `solidcraft.md`;
+- `marcam://docs/<name>`: this page, `custom-toolpaths.md`, `api.md`, `profiles.md`,
+  `embedding.md`, `roadmap.md`, `solidcraft.md`;
 - `marcam://examples/<name>`: the example projects (knob, indexed knob, two setups, plate,
   plaque, ring). Their mesh and image files are in the repository's `examples` folder; copy
   the folder into an allowed one to plan them.

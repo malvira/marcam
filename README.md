@@ -38,8 +38,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   left (carried over, turned any way), so a part can be cut in a vise and finished on the
   4th axis.
 - **Rotary operations:** turning a profile, roughing and finishing a mesh, rotary parallel,
-  flowline and wall finishing (4-axis simultaneous, for an impeller's channels and blades),
-  diamond or straight knurls, V-bit flank chamfers, parting off.
+  flowline and wall finishing, pocket roughing and deburring (4-axis simultaneous, for an
+  impeller's channels and blades), diamond or straight knurls, V-bit flank chamfers, parting off.
 - **3-axis operations:** facing, pockets, 2D contours with tabs, drilling and pecking,
   boring, chamfers and deburring, thread milling, 3D roughing (adaptive), 3D parallel and
   waterline finishing, engraving, V-carving, and custom toolpaths from your own G-code.
@@ -110,7 +110,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   no `part.mesh`, `rotary_finish` uses `part.profile`, revolved into a 720-facet mesh.
 - `rotary_parallel`, `rotary_flowline`, `rotary_wall`: 4-axis simultaneous finishing (X and
   A together): passes along X, rings or a spiral; passes that follow the channels between an
-  impeller's blades; waterlines on the blades' faces along their twist.
+  impeller's blades, or its blade sides; waterlines on the blades' faces along their twist. Each
+  takes a tool offset in Y where that helps.
+- `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
+  cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
@@ -322,7 +325,10 @@ const res = cam.planAndPost(cam.exampleJob(), "makera-z1");
 - `cargo fmt` and `cargo clippy`;
 - the Rust tests;
 - the WebAssembly package under Node, checked against the golden G-code;
-- the Python wheel, installed in a fresh venv and tested.
+- the Python wheel, installed in a fresh venv and tested;
+- the C ABI, the embedding examples, the adapters, and the web app's suites.
+
+`scripts/check.sh --fast` is the merge gate. See [docs/testing.md](docs/testing.md).
 
 ## Examples
 
@@ -411,11 +417,14 @@ progress ring in the 3D view that cancels on a click).
 - `crates/marcam-cli`: the `marcam` binary.
 - `crates/marcam-wasm`: the WebAssembly build and its JSON API (`js/marcam.js` wraps it).
 - `crates/marcam-py`: the Python bindings (pyo3, abi3, Python 3.9 or later).
-- `web/`: the browser app (`index.html`, `app.js`, `worker.js`) and its end-to-end test.
+- `crates/marcam-capi`: the C ABI. `crates/marcam-step`: STEP import. `crates/marcam-gpu`: the
+  optional GPU simulation. `adapters/`: SolidCraft and FreeCAD.
+- `web/`: the browser app (`index.html`, `app.js`, `worker.js`) and its test suites.
 - `scripts/`: the build and check scripts.
 - `crates/marcam-core/profiles/`: built-in machine profiles and tool libraries
   (`profiles/_downloads/` at the root is a git-ignored cache of vendor files).
-- `docs/`: the profile formats, Makera sources and the roadmap;
+- `docs/`: the profile formats, Makera sources and the roadmap; start at
+  [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md);
   [docs/embedding.md](docs/embedding.md) for embedding marcam (Rust, C/C++, C#/.NET, Python,
   JavaScript; runnable examples in `examples/embed/`) and
   [docs/packaging.md](docs/packaging.md) for the crates, wheel and npm package (prepared,
