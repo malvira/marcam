@@ -18,9 +18,9 @@ below; JSON reads too). It holds:
 
   Stock is a bar on the rotary axis (`{"shape": "cylinder", ...}`), the previous setup's
   result (`"from_previous"`), or a block in a vise (`{"shape": "box", "min": [x, y, z],
-  "max": [x, y, z]}`, work coordinates, Z up, Z0 normally the top). Box setups take the 3-axis
-  operation types (`face`, `pocket` (a rectangle, or any closed `paths` with islands),
-  `drill`, `contour`, `raster3d`); bar setups take the
+  "max": [x, y, z]}`, work coordinates, Z up, Z0 normally the top). Bars can be square, hexagonal
+  or rectangular too. Box setups take the 3-axis operation types (`opTypes` says which an
+  operation needs; [architecture.md](architecture.md#operations) lists them); bar setups take the
   rotary ones, and also the 3-axis types with `index_a` (deg): indexed 3+1, cut with the
   part turned to that A. A vise setup rejects a non-zero `index_a`. Example: `examples/plate/plate.marcam.toml`.
 
@@ -223,15 +223,19 @@ All calls take and return JSON. No wasm-bindgen is needed.
 
 ## Python (`import marcam`)
 
-The same JSON API is available from Python as `plan_and_post`, `simulate`, `example_job`,
-`machine` and `version`.
+The same JSON API is available from Python as `plan_and_post`, `simulate`, `estimate`,
+`pickables`, `apply_picks`, `replace_model`, `add_custom_toolpath`, `body_project`, `to_toml`,
+`example_job`, `machine` and `version`; `call` reaches any engine function by name.
 
 ## CLI (`marcam`)
 
 The CLI covers the same features:
 
-- `run`, `simulate` and `verify`;
-- `upgrade`;
+- `run`, `simulate`, `verify`, `estimate` and `toolpath`;
+- `left3d` (what is left on a rotary part, in 3D);
+- `upgrade` and `convert`;
+- `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
+- `mcp` (see [mcp.md](mcp.md));
 - `ops list|show|check|defaults`;
 - `faces`;
 - `pickables` (`--type drill` lists only what drilling takes, `--json` for programs);

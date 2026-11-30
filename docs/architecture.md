@@ -1,0 +1,180 @@
+# Architecture
+
+How marcam is built now. Paths are relative to `crates/marcam-core/src/` unless they say otherwise.
+The supported API is [api.md](api.md); embedding it, per language, is [embedding.md](embedding.md).
+
+## Goals
+
+1. **One engine, embeddable.** Every host (CLI, browser, Python, C, .NET, CAD plugins, agents) gets
+   the same engine, defaults and checks, as slicers embed a slicing engine. The API is small and
+   versioned; nothing in the core assumes a host. Everything [api.md](api.md) does not name is
+   internal.
+2. **The same G-code everywhere.** Planning is deterministic: transcendental math comes from `libm`
+   (`det.rs`), order never depends on hashing or threads, and no GPU result reaches a toolpath
+   ([gpu.md](gpu.md)).
+3. **Data, not code, for machines, tools and posts.** Operations describe themselves.
+4. **Checked.** Every program is verified, gouge-checked, collision-checked, simulated and timed.
+
+## Pipeline
+
+```text
+project file (TOML / JSON / .marcam)      project_file.rs
+  -> Project > Setups > Operations        project.rs  (schema 0.2; 0.1 jobs upgrade)
+  -> one Job per setup                    job.rs      (schema 0.1: what is planned)
+  -> Toolpaths (machine-neutral moves)    lib.rs plan_with_mesh, strategy/
+  -> G-code                               post.rs, with a machine profile
+  -> checks, simulation, time             verify, gouge_check, collision, sim*, dexel, estimate
+```
+
+## Documents
+
+**Project (schema `"0.2"`, `project.rs`).** `models`, `tools` (inline or a library reference),
+`setups`. A **setup** has a machine, a kind (`rotary`, `indexed`, `vise`), stock (cylinder, square,
+hex or rectangular bar, box, or `from_previous`), holding (chuck, tailstock, vise jaws), the part's
+placement, operations in order, **outputs** (one G-code file each) and named **exports** (some of
+the operations posted together, `export.rs`). Operation ids are strings, unique in the project:
+colours, simulation tags and picks key off them.
+
+**Job (schema `"0.1"`, `job.rs`).** What a setup is lowered to before planning. A test holds the
+knob's G-code identical either way. Old job files still open.
+
+**Files (`project_file.rs`).** TOML is written, TOML and JSON are read; `.marcam` is a zip of
+`project.toml` and the part files. Old names (`.4cam.json`, ...) still open.
+
+**Carried stock (`carry.rs`, `carry_mesh.rs`).** A setup can start from what any earlier one left,
+turned, moved, or passed between the vise and the 4th axis.
+
+## Operations
+
+**Registry (`ops.rs`).** `registry()` lists every `OperationType`: its parameters (kind, unit,
+default, limits, help, whether folded under More), tool shapes, geometry kinds, machine needs, and whether
+it cuts below the part on purpose. `defaults()` fills a new operation, every field, from the tool,
+its cutting data, the machine and the part. Hosts draw forms and validate from this; the
+defaults live in the engine, not in the page.
+
+| Group | Types |
+| --- | --- |
+| Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `parting` |
+| 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_pocket`, `rotary_deburr` |
+| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
+| Either | `engrave`, `vcarve`, `custom` |
+
+Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
+3+1 plans a 3-axis type at fixed A angles.
+
+**Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
+through the drop-cutter (`dropcutter.rs`). Rest operations work on the stock the operations before
+them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
+tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason.
+
+**Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
+recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields
+from them; `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
+again on a new version of the part. Coordinates typed by hand are an Advanced option.
+
+**Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
+depends on changed. The key covers the operation, tool, stock, part, frame and start position, and
+the cuts before it where it uses them.
+
+**Parting** stops at a neck (`strategy/parting.rs`: 0.5 mm radius for a new one, never under 0.2).
+
+**Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
+(`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
+proposal ([operation-plugins.md](operation-plugins.md)).
+
+## Conventions
+
+- A rotates the part about X, in degrees, right-handed about +X.
+- X0 is the part's front face; it extends toward -X. On a rotary setup Z is the radius at the tool
+  tip and Y0/Z0 is the rotation axis. On a vise, Z0 is normally the top of the stock.
+- Units: mm, degrees, mm/min.
+- Moves are machine-neutral: rotary moves carry `(x, r, a)`, 3-axis `Line3` work XYZ, and `Pose` a
+  tip and tool direction, which `kinematics.rs` solves for the machine's A.
+- X, Y and Z describe the tool's motion relative to the work. The profile's axis map gives each
+  machine its own letters and signs.
+
+## Machines, tools and posts
+
+Profiles are JSON data ([profiles.md](profiles.md)), in `crates/marcam-core/profiles/`: Makera Z1, Carvera,
+Carvera Air, and generic LinuxCNC, plus the Makera tool library. The post is a set of templates
+and a feed mode: no per-machine code. The modes are `degrees_as_length`, `linear_only`,
+`inverse_time` (G93) and `surface_speed`.
+
+**Makera Z1.** A tool change is `M6 T<n>` **before** `M3`: the post always writes the tool change
+first, then the spindle start. The Z1 counts A degrees as distance in F (`degrees_as_length`, seen
+on the real machine), so F is the length of the (X, Z, A) vector per minute, with degrees as mm.
+The post converts the toolpath's surface feed to that.
+
+## Simulation
+
+| Module | Stock | Used for |
+| --- | --- | --- |
+| `sim.rs` | radial heightmap (X by angle) | fast bar simulation, reports, playback's numbers |
+| `sim3.rs` | Z heightmap of a block | vise setups |
+| `dexel.rs`, `solid_play.rs` | tri-dexel (3D solid intervals) | rest roughing, rapids confirmed, overloaded moves, the 3D playback, 3D left material |
+| `exact.rs` | none: the tool's swept volumes | the sharp stock view (CPU reference for `web/gpu/exact.js`) |
+| `gpu_input.rs` | inputs for the GPU heightmap | `crates/marcam-gpu`, `web/gpu/gpusim.js` |
+
+Radial maps hold only the outer surface along each ray, so undercuts need the tri-dexel. Tool shapes
+used are the true ones (ball, cone, tapered ball).
+
+## Verification
+
+- **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.
+- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
+- **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
+  the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm.
+- **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
+- **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
+- **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
+
+## Hosts and bindings
+
+`crates/marcam-wasm`'s `api` module is the JSON API; the C ABI, Python and the browser all call it.
+
+| Host | Where | Interface |
+| --- | --- | --- |
+| Command line | `crates/marcam-cli` | `marcam <command>`; `marcam` with no arguments lists them |
+| Agents (MCP) | `crates/marcam-cli/src/mcp.rs` | `marcam mcp`, [mcp.md](mcp.md) |
+| C and others | `crates/marcam-capi` | `marcam.h`, JSON in and out, `marcam_abi_version` |
+| Python | `crates/marcam-py` | pyo3, one abi3 wheel |
+| Browser, Node | `crates/marcam-wasm` | raw exports `fc_alloc`, `fc_free`, `fc_call`; `js/marcam.js` wraps them, no wasm-bindgen |
+| SolidCraft, FreeCAD | `adapters/` | plugins; both use `body.rs` |
+
+**STEP** (`crates/marcam-step`) reads B-rep files through SolidCraft's kernel, pinned to one git
+commit. It registers a reader with the core (`mesh::set_step_reader`), so `marcam-core` does not
+depend on it; the published `marcam` is without it, and the `marcam-step` command has it. In the browser
+its own WebAssembly module is fetched only when a STEP file is opened (`web/step.js`). Triangles carry
+B-rep face ids, so face regions are the file's faces. **OpenSCAD** parts run in OpenSCAD's own
+WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`);
+licences: [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## The web app
+
+`web/` is plain ES modules served as static files; three.js comes from a CDN. Nothing is uploaded.
+
+| File | What |
+| --- | --- |
+| `app.js` | state, workers, live planning, results, the 3D scene |
+| `tree.js` | the project tree, operation forms (from the registry), picking |
+| `project.js`, `setupdialog.js`, `stockpane.js` | open, save, import, setups, stock and part |
+| `machining.js`, `gpu/exact.js`, `gpu/gpusim.js` | playback, the sharp stock, the GPU simulation |
+| `worker.js` | the engine in a worker, results as transferred arrays |
+| `handles.js`, `protractor.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |
+| `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
+| `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
+
+- **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
+  stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
+  simulating one. `worker.js` tells the page where a long call has got to (`marcam_phase`).
+- **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
+  touched. A newer request supersedes a running one. Old results stay on screen until the new
+  ones come; exports wait for the current results. View actions plan nothing.
+- **One source of truth.** The project in the editor; the tree rewrites it on each edit.
+- **Debug hook.** `window.__marcam` is for tests and diagnostics only.
+
+## Adding to the architecture
+
+An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
+profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.

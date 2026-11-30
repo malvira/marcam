@@ -256,11 +256,13 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   it there. That tool gives the normal and its operation gives the colour. A BVH over the
   tools' stretches (each node holding the first segment under it, so the playback's place is
   just a cutoff) finds the pieces a point is in.
-- **When.** While the view moves (orbiting, scrubbing, playing) the tri-dexel's tiles show. Once
-  it has rested 150 ms the exact view is drawn into a target of its own, in 128 px tiles under a
-  per-frame pixel budget, so the GPU is never handed a whole frame at once. When it is whole it
-  replaces the tiles. Drawing the knob takes about 55 ms, impeller-small about 0.5 µs a pixel
-  (RTX 5080). A browser without a GPU (SwiftShader, llvmpipe) keeps the tiles.
+- **When.** Always, for every setup (a bar of any section, a vise's block, a carried piece), at
+  rest, while the view moves and while it plays; a coarser picture is never scaled up. Each
+  pixel's hit point, normal and colour are kept; as the view moves they are moved to where they
+  now land and lit again, and only pixels no sample reaches are cast. The rays are cast in batches
+  as large as the GPU bears by its own clock, one batch on the GPU at a time, straight through
+  cells known to be empty; the picture steps rather than holding the page when a view is dear. A
+  browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
 - **The GPU compiler.** On Windows, WebGL goes through ANGLE to D3D11's FXC, which inlines every
   call. The shader is therefore written with one call site for each costly function (loops
   over the work instead of calls in many places), which took the first build from 87 s to about
