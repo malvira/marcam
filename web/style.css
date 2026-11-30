@@ -428,3 +428,10 @@ details.menu[open] > summary { border-color: var(--accent); }
 .scad-cap { margin: -2px 0 2px; }
 .scad-fields input.bad, .scad-bad { color: #e5786d; }
 .scad-fields #scadStatus { min-height: 1.3em; }
+
+/* the setup's work zero (WCS): its pane, and picking it in the view */
+.wcs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#wcsZero { flex: 1; min-width: 0; }
+.stock-pane .wcs-row input[inputmode="decimal"] { width: 4.2em; }
+#wcsPick.on { background: var(--accent); color: #fff; }
+body[data-wcspick] #view3d canvas { cursor: crosshair; }

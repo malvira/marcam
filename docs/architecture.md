@@ -72,6 +72,13 @@ recognises features (holes, pockets, faces, edge loops, bands) and fills an oper
 from them; `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
 again on a new version of the part. Coordinates typed by hand are an Advanced option.
 
+**Work zero (`work_zero.rs`).** Where X0 Y0 Z0 of a setup's programs is: an anchor on the stock, the
+part or a picked point of the model (kept in the model's own coordinates), plus a typed offset.
+`plan_program` works it out and hands it on as the toolpath's `post.origin`; only `post.rs`
+(`shift_work_zero`) and the verifier's safe height read it. Moves, the simulation and the plan
+cache's key never depend on it. On the 4th axis it stays on the rotation axis (X only). The web
+app's side is `web/wcs.js`: the pane, the triad, and picking in the view.
+
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and
 the cuts before it where it uses them.
@@ -86,7 +93,8 @@ proposal ([operation-plugins.md](operation-plugins.md)).
 
 - A rotates the part about X, in degrees, right-handed about +X.
 - X0 is the part's front face; it extends toward -X. On a rotary setup Z is the radius at the tool
-  tip and Y0/Z0 is the rotation axis. On a vise, Z0 is normally the top of the stock.
+  tip and Y0/Z0 is the rotation axis. On a vise, Z0 is the top of the stock. A setup's
+  work zero moves the G-code's numbers from there, not these.
 - Units: mm, degrees, mm/min.
 - Moves are machine-neutral: rotary moves carry `(x, r, a)`, 3-axis `Line3` work XYZ, and `Pose` a
   tip and tool direction, which `kinematics.rs` solves for the machine's A.

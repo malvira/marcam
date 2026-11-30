@@ -48,6 +48,7 @@ pub mod surface;
 pub mod toolpath;
 pub mod verify;
 pub mod wizards;
+pub mod work_zero;
 
 use crate::det::Det;
 pub use job::Job;
@@ -1559,6 +1560,8 @@ const INDEXED_REACH: f64 = 5.0;
 
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
     let job = ctx.job;
+    // where the programs' zero is (the G-code is written from there; nothing planned changes)
+    let zero = work_zero::resolve(job, ctx.mesh).map_err(Error::Invalid)?;
     // a vise setup (box stock) runs only 3-axis operations; a rotary setup runs both, the
     // 3-axis ones indexed to a fixed A (3+1)
     let three = job.stock_box.is_some();
@@ -3153,9 +3156,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         reset_a: prog.reset_a,
         safe_r,
         moves: b.moves,
-        post: job.post.clone(),
-        origin_comment: three.then(|| {
-            "Zero: the setup's work coordinates, Z up (Z0 = top of the stock)".to_string()
+        post: job.post.clone().map(|p| job::PostOptions {
+            origin: zero,
+            zero: None,
+            ..p
+        }),
+        origin_comment: work_zero::comment(job, zero).or_else(|| {
+            three.then(|| {
+                "Zero: the setup's work coordinates, Z up (Z0 = top of the stock)".to_string()
+            })
         }),
         plunge_limit: prog
             .operations

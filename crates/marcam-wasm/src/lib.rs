@@ -868,6 +868,31 @@ pub mod api {
         }
     }
 
+    /// A setup's work zero (`opts.setup`): where it is (`origin`, in the setup's coordinates, or
+    /// why it has none, `error`), what it is anchored to, and the points it can be put at: the
+    /// stock's and the part's, and (`opts.faces`) the part's faces' (see marcam::work_zero).
+    pub fn work_zero(job_json: &str, opts: &str, mesh: &[u8]) -> Value {
+        let opts: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        let libs = match libraries(&opts) {
+            Ok(l) => l,
+            Err(e) => return err(e),
+        };
+        let job = match with_setup(&opts, || job_plain(job_json, &libs, mesh)) {
+            Ok(j) => j,
+            Err(e) => return err(e),
+        };
+        // (no model in this setup: its stock alone)
+        let m = match &job.part.mesh {
+            Some(_) => match parse_mesh(&job, mesh) {
+                Ok(m) => m,
+                Err(e) => return err(e),
+            },
+            None => None,
+        };
+        marcam::work_zero::describe(&job, m.as_ref(), opts["faces"].as_bool() == Some(true))
+    }
+
     /// The stock a setup starts with when it takes what a setup before left (`opts.setup`):
     /// that cut result, turned and moved into this setup, as triangles (flattened xyz, f32)
     /// for drawing, and (`opts.stl`) as a binary STL (base64).
@@ -3043,6 +3068,7 @@ pub mod api {
             "body_project" => body_project(&s(a), b),
             "op_defaults" => op_defaults(&d(a), &s(b), c),
             "setup_frame" => setup_frame(&d(a), &s(b)),
+            "work_zero" => work_zero(&d(a), &s(b), c),
             "feeds_calc" => feeds_calc(&s(a)),
             "set_material" => set_material(&d(a), &s(b)),
             "pickables" => pickables(&d(a), &s(b), c),

@@ -12,7 +12,7 @@ It works in any setup: 3-axis on a vise, and on the 4th axis.
 
 | Setup | Axes | Meaning |
 | --- | --- | --- |
-| Vise (3-axis) | X Y Z | The tool tip in the setup's work coordinates (its WCS): Z0 is the top of the stock unless the setup moves its zero |
+| Vise (3-axis) | X Y Z | The tool tip in the setup's own coordinates: X0 Y0 the stock's low corner, Z0 its top (a moved work zero does not change them: only what is posted) |
 | 4th axis | X Z A | X along the bar (0 at its front, negative towards the chuck), Z the radius from the axis, A degrees about +X. Y stays 0: moves off the axis are refused |
 
 Units are mm (G21) unless the program says G20 (inches, read and turned into mm).
@@ -25,7 +25,7 @@ Units are mm (G21) unless the program says G20 (inches, read and turned into mm)
 - Modes: `G90 G91`, `G20 G21`; `F` (mm/min), `S`, `A`.
 - Tools and spindle: `T`, `M6`, `M3 M4 M5` (M4 is read as M3, with a warning); coolant
   `M7 M8 M9`; `M0 M1` (no stop when planning).
-- Work offsets `G54..G59`: read as the setup's WCS (noted once).
+- Work offsets `G54..G59`: read as the setup's own coordinates (noted once).
 - Harmless modal codes: `G40 G43 G49 G61 G64 G80 G94`.
 - `G4` (a dwell), comments `( )` and `;`, block numbers `N`, program names `O`, `%`;
   `M2`/`M30` ends it (lines after are not read, with a warning).
@@ -52,7 +52,8 @@ in the same frame and units.
 - By default the moves are posted through the machine's post (its axis words, its decimals,
   its feed mode). With `verbatim: true` the program's own lines are written instead (less
   `%` and `M2`/`M30`, and with `G90 G21 G17 G94` after them if it changed those modes);
-  they are still simulated and checked as read.
+  they are still simulated and checked as read. (In a setup whose work zero is moved, they are
+  re-posted from that zero all the same, with a warning: their own numbers are the setup's.)
 
 ## How to add one
 

@@ -262,6 +262,17 @@ const bracket = readFileSync(join(root, "tests", "fixtures", "picking", "bracket
 const bstl = readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl"));
 const pk = cam.pickables(bracket, {}, bstl);
 assert.ok(!pk.error, pk.error);
+// the work zero: the points it can be put at; one of the stock's, then the programs from there
+const zeros = cam.workZero(bracket, { faces: true }, bstl);
+assert.deepEqual(zeros.origin, [0, 0, 0]);
+const wzTop = zeros.points.find((p) => p.label === "stock top, centre");
+assert.deepEqual(wzTop.at, [30, 20, 0]);
+assert.ok(zeros.faces.some((p) => /^hole axis/.test(p.label)) && zeros.points.some((p) => p.kind === "part"));
+{
+  const doc = JSON.parse(bracket);
+  doc.setups[0].post = { zero: wzTop.zero, origin: [0, 0, 1] };
+  assert.deepEqual(cam.workZero(doc, {}, bstl).origin, [30, 20, 1]);
+}
 const holes = pk.pickables.filter((x) => x.kind === "hole");
 assert.equal(holes.length, 5);
 assert.deepEqual(pk.accepts.drill, ["hole"]);

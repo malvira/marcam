@@ -534,6 +534,16 @@ export function placePart(tris, opts = {}) {
   return { axis: ax, rotate: opts.rotate, translate, stock: barStock(shape, dims, length), size, chuck: spec?.chuck };
 }
 
+/** Setup `s`'s G-code options as the form has them (`own`: header and footer lines, numbering,
+ *  comments); its work zero and register are the details' own and stay (`keepZero` false: the
+ *  zero goes back to the setup's). */
+export function setPost(s, own, keepZero) {
+  const { work_offset, zero, origin } = s.post || {};
+  const post = { ...(work_offset ? { work_offset } : {}), ...(keepZero && zero ? { zero } : {}), ...(keepZero && origin ? { origin } : {}), ...own };
+  if (Object.keys(post).length) s.post = post;
+  else delete s.post;
+}
+
 /** The setup's kind: its own, else from its stock (a block: vise; a bar: rotary). */
 export function kindOf(setup) {
   return setup?.kind ?? (setup?.stock?.shape === "box" ? "vise" : "rotary");
@@ -1035,6 +1045,7 @@ export function setupProject(ctx) {
    */
   async function applySetup(doc, s, cfg, tris) {
     const kind = cfg.kind;
+    const was = kindOf(s);
     s.kind = kind;
     // the material first: the operations' defaults below are for it
     if ("material" in cfg) {
@@ -1043,8 +1054,8 @@ export function setupProject(ctx) {
     }
     if (cfg.machine) s.machine = cfg.machine;
     if (cfg.setupName) s.name = cfg.setupName;
-    if (cfg.post && Object.keys(cfg.post).length) s.post = cfg.post;
-    else if (cfg.post) delete s.post;
+    // (a block made a bar, or back: its work zero was the other's, on it or off the axis)
+    if (cfg.post) setPost(s, cfg.post, (was === "vise") === (kind === "vise"));
     const held = s.holding;
     s.holding = { kind: kind === "vise" ? "vise" : "rotary_chuck", tailstock: kind !== "vise" && !!cfg.tailstock };
     const model = ownModel(doc, s);
@@ -1406,9 +1417,9 @@ export function setupProject(ctx) {
       return showError(e.message);
     }
     if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
-    const s = doc.setups.find((x) => x.id === (id ?? state.tree?.setup)) ?? doc.setups[0];
+    let s = doc.setups.find((x) => x.id === (id ?? state.tree?.setup)) ?? doc.setups[0];
     if (!s) return showError("No setup yet: import an STL first.");
-    const m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
+    let m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
     // a revolved profile: its surface for the dialog's preview and Fit (not placed again)
     const prof = !m ? doc.models.find((x) => s.part.includes(x.id) && x.kind === "profile") : null;
     let previewTris = null;
@@ -1419,23 +1430,6 @@ export function setupProject(ctx) {
     }
     const kind = kindOf(s);
     const axis = kind === "vise" ? Object.entries(UP_AXIS).find(([, v]) => v === (m?.axis ?? "x"))?.[0] ?? "z" : m?.axis ?? "x";
-    // the stock's and the part's boxes, as the setup has them (the work zero's presets)
-    let stockBox = null, partBox = null;
-    try {
-      const { result: fr } = await engine("setupFrame", doc, { setup: s.id });
-      stockBox = fr.stock_box ?? null;
-      if (m && window.__marcam.meshFor(m.file)) {
-        const { result: mt } = await engine("meshTriangles", doc, { setup: s.id, max_triangles: 20000 }, state.mesh);
-        // (the part's own box: its thinned triangles stop short of it)
-        if (mt.bounds) partBox = { min: mt.bounds[0], max: mt.bounds[1] };
-        else {
-          const t = mt.triangles;
-          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-          for (let i = 0; i < t.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], t[i + k]); hi[k] = Math.max(hi[k], t[i + k]); }
-          if (lo[0] <= hi[0]) partBox = { min: lo, max: hi };
-        }
-      }
-    } catch {}
     if (opts.host && !opts.host.isConnected) {
       // (the details drawn again meanwhile: into their new place, if it is this setup's)
       const again = document.getElementById("setupHost");
@@ -1443,7 +1437,6 @@ export function setupProject(ctx) {
       opts = { ...opts, host: again };
     }
     const cfg = await dialog.open("edit", {
-      stockBox, partBox,
       kind, machine: s.machine ?? currentMachine()?.id, setupName: s.name, axis, tailstock: !!s.holding?.tailstock, material: s.material,
       stock: s.stock, chuck: s.holding?.chuck, jaws: s.holding?.jaws, hasMesh: !!(m && window.__marcam.meshFor(m.file)), tris: m && window.__marcam.meshFor(m.file) ? parseStl(window.__marcam.meshFor(m.file)).tris : null, previewTris, post: s.post,
       canCarry: doc.setups.indexOf(s) > 0, setupId: s.id, rotate: s.stock?.shape === "from_previous" ? s.stock.rotate : m?.rotate,
@@ -1462,6 +1455,17 @@ export function setupProject(ctx) {
       carrySources: doc.setups.slice(0, doc.setups.indexOf(s)).map((x) => ({ id: x.id, name: x.name || x.id })),
     }, { host: opts.host });
     if (!cfg) return false;
+    // (the form stays open while the panes beside it are edited: those edits, its stock and work
+    // zero, are in the project by now, not in what it was opened with)
+    try {
+      const now = readJob();
+      const s1 = now.schema_version === "0.2" && now.setups.find((x) => x.id === s.id);
+      if (s1) {
+        doc = now;
+        s = s1;
+        m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
+      }
+    } catch {}
     // nothing about the placement changed (only the name or the material): the operations
     // keep their values; a new material changes only the ones not typed over
     const machine0 = s.machine ?? currentMachine()?.id;
@@ -1477,8 +1481,7 @@ export function setupProject(ctx) {
       if (cfg.setupName) s1.name = cfg.setupName;
       // its G-code options (nothing planned changes: the G-code is written again)
       if (cfg.postChanged) {
-        if (Object.keys(cfg.post).length) s1.post = cfg.post;
-        else delete s1.post;
+        setPost(s1, cfg.post, true);
       }
       // the jaws' grip (nothing moves: the warnings change)
       if (kind === "vise") {

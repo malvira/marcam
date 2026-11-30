@@ -131,6 +131,7 @@ Rules:
 node web/tests/usereye.mjs                        # all of it (the full suite)
 node web/tests/usereye.mjs --fast                 # the core path (the fast suite)
 node web/tests/usereye.mjs --only "rotary wall"   # the core path and that section
+node web/tests/usereye.mjs --only "work zero (WCS)"   # a setup's work zero
 node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"   # after a deploy
 ```
 

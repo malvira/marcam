@@ -1871,7 +1871,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  nothing to play (a piece carried in, no operation yet): until it is drawn exact. */
   function steppedAside() {
     const t = state.tree;
-    if (t && (t.draft || t.tabMode)) return true;
+    if (t && (t.draft || t.tabMode || t.wcsPick)) return true;
     if (t?.picking && !m.expanded && !stockOn()) return true;
     return nothingToPlay() && !(exactWanted() && m.exact.showing);
   }

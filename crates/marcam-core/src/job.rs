@@ -47,6 +47,9 @@ pub struct Job {
     /// lines, line numbers, comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post: Option<PostOptions>,
+    /// A carried bar's ends along X (not saved); None: from -length to 0.
+    #[serde(skip)]
+    pub stock_x: Option<[f64; 2]>,
     /// That stock, once worked out ([`crate::carry::carry_stock`]; not saved): what planning
     /// and the simulation start from.
     #[serde(skip)]
@@ -76,9 +79,13 @@ pub struct PostOptions {
     /// Leave out the comments (a controller that dislikes them).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_comments: bool,
-    /// Where the work zero (X0 Y0 Z0 of the program) is, in the setup's coordinates (a vise
-    /// setup's: the block's low X and Y corner and its top when it is not given): the G-code's
-    /// numbers are written from there; nothing planned changes (Mar: the WCS).
+    /// What the work zero (X0 Y0 Z0 of the program) is anchored to: the stock, the part, or a
+    /// point picked on the model (see [`crate::work_zero`]). None: the setup's own zero (a vise's:
+    /// the block's low X and Y corner and its top; the 4th axis's: the bar's front on the axis).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero: Option<crate::work_zero::WorkZero>,
+    /// The work zero's offset from that, in the setup's coordinates (on the 4th axis: X only):
+    /// the G-code's numbers are written from there; nothing planned changes (Mar: the WCS).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub origin: [f64; 3],
 }

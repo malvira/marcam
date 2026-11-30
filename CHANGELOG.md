@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### A setup's work zero (WCS), picked in the view (2026-11-29)
+
+Mar: "need a way to pick / edit the WCS for a setup". A setup's details have its **Work zero**: what
+X0 Y0 Z0 is on, an offset from there, and the register (G54 and on). **Pick** shows the stock's and
+the part's corners and centres as dots in the 3D view; a click on one, on a face (its centre), or
+on a hole or a cylinder (its axis) puts the zero there. A triad stands at it while the setup is
+selected. It follows the stock and the part as they change; the toolpaths don't change, the G-code's
+numbers do. On the 4th axis the zero stays on the rotation axis: the bar's or the part's ends, or a
+picked face's X. (The form that had it before was hidden in the setup's details, its presets were
+fixed numbers, and a 4th-axis setup had none.)
+
+`marcam work-zero`, `workZero()` and `marcam.work_zero()` give and set the same; see docs/api.md. A
+setup without it posts exactly as before. A custom toolpath posted as its own lines is re-posted
+from a moved zero, with a warning: its lines were left unmoved. The setup's form (its name, machine
+and material) no longer puts back edits made beside it since it was opened.
+
 ### Finish test: cut by adaptive finishing itself (2026-11-29)
 
 Mar: the finish test's default settings "are not going to produce good surface finishes". Each dome

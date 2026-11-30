@@ -13,6 +13,7 @@ import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQ
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { moveSetup } from "./handles.js";
 import { lightUp } from "./pickhighlight.js";
+import { setupWcs } from "./wcs.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 
 export function setupTree({ engine, $, state, readJob, writeJob, showError, onChange, getThree, machineArg }) {
@@ -219,7 +220,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (the Stock and Part panes: the field being typed in kept as typed, focus and caret; Mar
     // typed a stock length and the pane drawn again after the first digit kept only it)
     let paneFocus = null;
-    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#exportPane")) && fa.id && fa.tagName === "INPUT") {
+    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane")) && fa.id && fa.tagName === "INPUT") {
       paneFocus = { id: fa.id, v: fa.value, s: fa.selectionStart, e: fa.selectionEnd };
     }
     const scrolls = [];
@@ -341,6 +342,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         ${t.setupNotes?.[s.id] ? `<div class="small setup-note" id="setupNote">${esc(t.setupNotes[s.id])}</div>` : ""}
         ${sourcePick(s)}
         ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s) })}
+        ${wcs.pane(s)}
         <div class="row small">${kindOfSetup(s) === "vise" ? "" : '<button type="button" id="treeWizard" title="Add turning, knurl and chamfer from the model\'s faces">Knurl wizard</button> <select id="treeWizardPattern" aria-label="The knurl the wizard adds" title="The knurl the wizard adds: diamond (helices crossing) or straight (along the axis)"><option value="diamond">diamond</option><option value="straight">straight</option></select>'}
         ${s.stock?.shape === "from_previous" ? `<button type="button" id="treeStockStl" title="The stock this setup starts with (what the setup before left, turned as here) as an STL">Incoming stock STL</button>` : ""}</div>
         <div id="setupHost" class="setup-host"></div>`;
@@ -369,6 +371,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     // (the 3D view's handles: on the selected Part, or hidden)
     window.__marcam.handles?.refresh?.();
+    wcs.check();
+    wcs.refresh();
   }
 
   /** A carried piece's length on the 4th axis (for its stick-out): known after the engine
@@ -1453,6 +1457,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   // ------------------------------------------------------------ picking
+  const wcs = setupWcs({ t, state, engine, $, esc, setup, commit, getThree, partModel, endPicking, showError });
+  t.wcs = wcs;
   const surf = setupSurfacePick({
     t, state, engine, $, setup, opById,
     modelOf: () => t.doc?.models.find((m) => m.id === partModel(setup())),
@@ -2094,6 +2100,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       await window.__marcam.project.scalePart(t.setup, 25.4);
       return;
     }
+    if (el.id === "wcsPick") return wcs.picking ? wcs.endPick() : wcs.startPick();
     if (el.id === "ptReplace") {
       $("replaceModelFile").click();
       return;
@@ -2712,6 +2719,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (label) await commit({ label });
       return;
     }
+    if (await wcs.onField(el)) return;
     if (el.dataset?.scad) return applyScad(el);
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
       const s = setup();
@@ -2837,6 +2845,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // planned a moment later as any edit is),
   // as the other forms do; the field typed in keeps the focus
   let paneTimer = null;
+  $("tree").addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (!el.closest?.("#wcsPane") || el.tagName !== "INPUT") return;
+    clearTimeout(paneTimer);
+    paneTimer = setTimeout(() => el.isConnected && wcs.onField(el, true), 150);
+  });
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT" || el.id === "stMargin") return;
@@ -3126,6 +3140,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  pick highlight, and forget the selection and any unsaved new operation. */
   function reset() {
     dropOverlay();
+    wcs.reset();
     const v = state.three;
     dropPickMesh();
     if (v && !v.failed) window.__marcam.legacyLayers?.();

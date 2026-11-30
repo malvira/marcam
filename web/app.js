@@ -179,7 +179,7 @@ function showSimRing() {
 }
 /** Engine calls by command, since the page loaded (window.__marcam.calls). */
 const calls = {};
-const WITH_LIBRARIES = new Set(["finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
+const WITH_LIBRARIES = new Set(["finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
 function engine(cmd, ...args) {
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : "main", cmd, ...args);
 }
@@ -1886,9 +1886,8 @@ async function drawModel() {
   // (a setup whose stock the one before left: that one's stock and part too)
   const carried = v2 && setup?.stock?.shape === "from_previous";
   const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations]), doc.models, doc.tools] : null, state.mesh?.length || 0, state.meshesGen, state.partLook ? state.partLook.bytes.length : 0, colorsGen]);
-  // the work zero's triad: where X0 Y0 Z0 of the programs is (a vise setup's own)
-  const z0 = setup?.post?.origin;
-  if (v.axes) v.axes.position.set(...(Array.isArray(z0) && (setup?.stock?.shape === "box" || setup?.kind === "vise") ? z0 : [0, 0, 0]));
+  // the work zero's triad: where X0 Y0 Z0 of the programs is
+  state.tree?.wcs?.refresh();
   if (v.modelKey === key) return;
   v.modelKey = key;
   // built aside and swapped in at once when complete: the old part stays shown meanwhile
@@ -2326,12 +2325,14 @@ function legacyLayers() {
   const tool = view ? view.tool : true;
   // (the part's own screen: the part, never the simulated stock over it)
   const partScreen = state.tree?.focus === "part" && !state.tree?.selected;
-  const simShown = !!groups.sim.children.length && sim && !partScreen;
-  groups.sim.visible = sim && !partScreen;
+  // (the work zero picked: on the part's faces and the stock's box, the toolpaths aside)
+  const wcs = !!state.tree?.wcsPick;
+  const simShown = !!groups.sim.children.length && sim && !partScreen && !wcs;
+  groups.sim.visible = sim && !partScreen && !wcs;
   // (picking: the faces to pick on stand in for the part)
-  groups.part.visible = part && !simShown && !state.tree?.pickMesh;
-  groups.stock.visible = $("showStock").checked && (view ? view.part || view.stock : true) && !simShown;
-  groups.path.visible = paths;
+  groups.part.visible = part && !simShown && !state.tree?.pickMesh && !state.tree?.wcsPick?.mesh;
+  groups.stock.visible = wcs || $("showStock").checked && (view ? view.part || view.stock : true) && !simShown;
+  groups.path.visible = paths && !wcs;
   if (v.rapLines) v.rapLines.visible = rapids;
   groups.tool.visible = tool;
   // (the 4th axis's chuck and tailstock: their toggles, off by default)
@@ -2341,7 +2342,7 @@ function legacyLayers() {
   if (groups.draft) groups.draft.visible = paths && !!state.tree?.draft;
   // the playback shown (not stepped aside for picking or a new operation): it draws them
   const t = state.tree;
-  const editing = window.__marcam.machining?.steppedAside ? window.__marcam.machining.steppedAside() : !!(t && (t.picking || t.draft || t.tabMode));
+  const editing = window.__marcam.machining?.steppedAside ? window.__marcam.machining.steppedAside() : !!(t && (t.picking || t.draft || t.tabMode || t.wcsPick));
   // (shown while it opens, too: its scene is drawn before it counts as open)
   if (!editing && groups.machining?.visible) for (const k of ["part", "stock", "sim", "path", "tool"]) groups[k].visible = false;
 }

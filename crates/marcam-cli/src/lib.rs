@@ -51,6 +51,14 @@ USAGE:
       The features of a setup's part an operation can be pointed at: holes,
       pockets, flat faces, edge loops, surfaces (vise, indexed at --index) or
       cylindrical and revolved bands (rotary). --type: only those it takes.
+  marcam work-zero <project> [--setup <id>] [--faces] [--json]
+                  [--set <point>] [--offset <x,y,z>] [--wcs <G54..>] [--out <file>]
+      A setup's work zero (its WCS): where it is, and the points it can be put at
+      (the stock's and the part's corners and centres; --faces: the part's faces'
+      centres, holes' and cylinders' axes; on the 4th axis: ends along X). --set
+      anchors it to one by its name or face id (\"setup\" takes the anchor off),
+      --offset moves it from there (4th axis: X only), --wcs picks the register.
+      Writes the project (--out, else in place).
   marcam wizard knurl <job-or-project.json> [--params <p.json>] [--out <file>]
       Add turning, a diamond knurl on the body face and a V-bit front chamfer,
       derived from the model's faces (defaults: the Z1 knob).
@@ -660,6 +668,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "verify" => cmd_verify(&parse(rest, &["plunge", "safe", "ramp"])?),
         "estimate" => cmd_estimate(&parse(rest, &["machine"])?),
         "pickables" => cmd_pickables(&parse(rest, &["setup", "model", "index", "type", "json?"])?),
+        "work-zero" => cmd_work_zero(&parse(
+            rest,
+            &["setup", "faces?", "json?", "set", "offset", "wcs", "out"],
+        )?),
         "toolpath" => cmd_toolpath(&parse(rest, &[])?),
         "upgrade" => cmd_upgrade(&parse(rest, &["out", "json?"])?),
         "convert" => cmd_convert(&parse(rest, &["out", "json?", "bundle"])?),
@@ -904,6 +916,127 @@ fn cmd_pickables(o: &Opts) -> Result<ExitCode, String> {
     println!("setup {setup}: {} pickable(s)", list.len());
     for x in &list {
         println!("  {:<40} {}", x.id, x.label);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// A project's setup as a job (`--setup`, else the first), and its part.
+fn job_of_setup(
+    o: &Opts,
+    path: &str,
+    text: &str,
+) -> Result<(String, Job, Option<marcam::Mesh>), String> {
+    let dir = project_dir(path);
+    let libs = profiles_cmd::Registry::load().libraries();
+    let mut jobs = marcam::project::jobs_from_any_with(text, &libs, &|src| src.load(&dir).ok())
+        .map_err(|e| format!("{path}: {e}"))?;
+    let k = match o.flag("setup") {
+        Some(id) => jobs
+            .iter()
+            .position(|(s, _)| s == id)
+            .ok_or(format!("no setup {id:?}"))?,
+        None => 0,
+    };
+    if jobs.is_empty() {
+        return Err(format!("{path}: no setups"));
+    }
+    let (id, job) = jobs.swap_remove(k);
+    let mesh = load_mesh(&job, &dir).map_err(|e| format!("{path}: {e}"))?;
+    Ok((id, job, mesh))
+}
+
+fn cmd_work_zero(o: &Opts) -> Result<ExitCode, String> {
+    use marcam::work_zero;
+    let path = o.one_input()?;
+    let text = read(path)?;
+    let (id, mut job, mut mesh) = job_of_setup(o, path, &text)?;
+    if ["set", "offset", "wcs"].iter().any(|f| o.has(f)) {
+        let (mut p, _) = marcam::project::Project::from_json_any(&text)?;
+        let s = p
+            .setups
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or(format!("no setup {id:?}"))?;
+        let post = s.post.get_or_insert_with(Default::default);
+        if let Some(want) = o.flag("set") {
+            post.zero = if want == "setup" {
+                None
+            } else {
+                let mut points = work_zero::box_points(&job, mesh.as_ref());
+                if let Some(m) = &mesh {
+                    points.extend(work_zero::face_points(&job, m));
+                }
+                let found = points
+                    .into_iter()
+                    .find(|q| q.label == want || q.face.as_deref() == Some(want))
+                    .ok_or(format!(
+                        "no point {want:?} (marcam work-zero --faces lists them)"
+                    ))?;
+                Some(found.zero)
+            };
+        }
+        if let Some(v) = o.flag("offset") {
+            let n: Vec<f64> = v
+                .split(',')
+                .map(|x| x.trim().parse::<f64>())
+                .collect::<Result<_, _>>()
+                .map_err(|_| format!("--offset: not x,y,z: {v}"))?;
+            post.origin = n
+                .try_into()
+                .map_err(|_| format!("--offset: not x,y,z: {v}"))?;
+        }
+        if let Some(w) = o.flag("wcs") {
+            post.work_offset = (!w.is_empty()).then(|| w.to_string());
+        }
+        post.check()?;
+        let target = o.flag("out").unwrap_or(path);
+        let out = if target.ends_with(".json") {
+            serde_json::to_string_pretty(&p).map_err(|e| e.to_string())? + "\n"
+        } else {
+            marcam::project_file::project_to_toml(&p)?
+        };
+        (_, job, mesh) = job_of_setup(o, path, &out)?;
+        // (refused before it is written: a Y or Z offset on the 4th axis)
+        work_zero::resolve(&job, mesh.as_ref())?;
+        std::fs::write(target, out).map_err(|e| format!("{target}: {e}"))?;
+        eprintln!("wrote {target}");
+    }
+    let v = work_zero::describe(&job, mesh.as_ref(), o.has("faces"));
+    if o.has("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let xyz = |a: &serde_json::Value| {
+        let k = |i: usize| a[i].as_f64().unwrap_or(0.0);
+        format!("X{:.3} Y{:.3} Z{:.3}", k(0), k(1), k(2))
+    };
+    let at = match v["error"].as_str() {
+        Some(e) => format!("error: {e}"),
+        None => xyz(&v["origin"]),
+    };
+    println!(
+        "setup {id}: work zero at {} ({at} from the setup's), {}",
+        v["words"].as_str().unwrap_or(""),
+        v["work_offset"]
+            .as_str()
+            .unwrap_or("the machine's current offset")
+    );
+    for q in ["points", "faces"]
+        .iter()
+        .flat_map(|k| v[k].as_array().into_iter().flatten())
+    {
+        println!(
+            "  {:<36} {}{}",
+            q["label"].as_str().unwrap_or(""),
+            xyz(&q["at"]),
+            q["face"]
+                .as_str()
+                .map(|f| format!("  {f}"))
+                .unwrap_or_default()
+        );
     }
     Ok(ExitCode::SUCCESS)
 }

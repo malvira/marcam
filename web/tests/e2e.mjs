@@ -523,7 +523,7 @@ try {
   const inDetails = async (fill, until, what) => {
     await js("document.querySelector('#tree .tree-setup.active [data-act=setup]').click(); true");
     await waitFor(() => js("!!document.querySelector('#setupHost #setupDialog[open]')"), "the setup's form in its details", 60000);
-    await js(`(() => { ${fill}; for (const id of ['sdMaterial', 'sdWork', 'sdLineNums', 'sdHeader', 'sdFooter']) document.getElementById(id)?.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await js(`(() => { ${fill}; for (const id of ['sdMaterial', 'sdLineNums', 'sdHeader', 'sdFooter']) document.getElementById(id)?.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await waitFor(() => js(until), what, 120000);
     await settle();
   };
@@ -2357,13 +2357,19 @@ try {
     await settle();
     await clickGenerate();
     await waitDone("the plate generated", 240000);
-    await inDetails(`document.getElementById('sdPostBox').open = true; document.getElementById('sdWork').value = 'G55';
+    await inDetails(`document.getElementById('sdPostBox').open = true;
       document.getElementById('sdHeader').value = 'M8'; document.getElementById('sdFooter').value = 'M9'; document.getElementById('sdLineNums').checked = true`, "!!JSON.parse(document.getElementById('job').value).setups[0].post", "the G-code options in the setup's details");
     await shot("33a_gcode_options");
     await waitFor(() => js("!!JSON.parse(document.getElementById('job').value).setups[0].post"), "the options saved", 60000);
     await settle();
     await clickGenerate();
     await waitDone("generation with the options", 240000);
+    // (the register: with the work zero, in the details; the form's options kept)
+    await js("const r = document.getElementById('wcsReg'); r.value = 'G55'; r.dispatchEvent(new Event('change', { bubbles: true })); true");
+    await waitFor(() => js("JSON.parse(document.getElementById('job').value).setups[0].post.work_offset === 'G55'"), "the register saved", 60000);
+    await settle();
+    await clickGenerate();
+    await waitDone("generation with the register", 240000);
     const g = await js("window.__marcam.state.result.programs[0].gcode");
     const lines = g.trim().split(String.fromCharCode(10));
     const post = JSON.parse(await js("JSON.stringify(JSON.parse(document.getElementById('job').value).setups[0].post)"));
@@ -3186,20 +3192,19 @@ try {
     await waitDone("the plate planned", 240000);
     const g0 = await js("window.__marcam.state.result.programs[0].gcode");
     await js("document.querySelector('#tree .tree-setup.active [data-act=setup]').click(); true");
-    await waitFor(() => js("document.getElementById('setupDialog').classList.contains('embedded') && document.getElementById('setupDialog').open"), "the setup's form", 30000);
-    await js("const z = document.getElementById('sdZeroAt'); z.value = 'top-c'; z.dispatchEvent(new Event('change', { bubbles: true })); true");
-    const typed = await js("['sdZeroX', 'sdZeroY', 'sdZeroZ'].map((id) => +document.getElementById(id).value)");
-    await js("document.getElementById('sdOk').click(); true");
+    await waitFor(() => js("[...(document.getElementById('wcsZero')?.options || [])].some((o) => o.textContent === 'Stock top, centre')"), "the work zero's points", 60000);
+    await js("const z = document.getElementById('wcsZero'); z.value = [...z.options].find((o) => o.textContent === 'Stock top, centre').value; z.dispatchEvent(new Event('change', { bubbles: true })); true");
+    await waitFor(() => js("!!JSON.parse(document.getElementById('job').value).setups[0].post?.zero"), "the work zero saved", 60000).catch(() => {});
     await settle();
-    await waitFor(async () => JSON.stringify((await js("JSON.parse(document.getElementById('job').value).setups[0].post?.origin || null"))) === "[30,20,0]", "the work zero saved", 60000).catch(() => {});
-    const saved = await js("JSON.parse(document.getElementById('job').value).setups[0].post?.origin || null");
+    const saved = await js("JSON.parse(document.getElementById('job').value).setups[0].post || null");
     await clickGenerate();
     await waitDone("the plate planned from the new zero", 240000);
     const g1 = await js("window.__marcam.state.result.programs[0].gcode");
+    const axes = await js("window.__marcam.state.three.axes.position.toArray()");
     const firstX = (g) => +(/\bX(-?[\d.]+)/.exec(g.split("\n").find((l) => /^G[01] .*X/.test(l)) || "")?.[1]);
-    check("work zero: a preset on the stock (its top centre), the G-code written from it (X and Y 30 and 20 less), said in it",
-      JSON.stringify(typed) === "[30,20,0]" && JSON.stringify(saved) === "[30,20,0]" && /Work zero/.test(g1) && Math.abs(firstX(g0) - 30 - firstX(g1)) < 0.002,
-      `typed ${JSON.stringify(typed)}, saved ${JSON.stringify(saved)}, first X ${firstX(g0)} -> ${firstX(g1)}`);
+    check("work zero: a point of the stock (its top centre), the axes there, the G-code written from it (X and Y 30 and 20 less), said in it",
+      JSON.stringify(saved) === JSON.stringify({ zero: { on: "stock", at: ["mid", "mid", "max"] } }) && JSON.stringify(axes) === "[30,20,0]" && /\(Zero: stock top, centre/.test(g1) && Math.abs(firstX(g0) - 30 - firstX(g1)) < 0.002,
+      `saved ${JSON.stringify(saved)}, axes ${axes}, first X ${firstX(g0)} -> ${firstX(g1)}`);
     await shot("34_work_zero");
   }
 

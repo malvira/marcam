@@ -18,7 +18,7 @@
 // Screenshots go to web/tests/screenshots/usereye/ (kept on a failure for CI).
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5201,6 +5201,253 @@ try {
     const edgeOff = await look("hover_edge_off");
     check("the pointer off the edge's entry: the part as it was", edgeOff.n === edgeRest.n && edgeOff.still === edgeRest.still, JSON.stringify({ rest: edgeRest.n, off: edgeOff.n }));
     await key("Escape");
+  }
+  // ---------------------------------------------------------------- the work zero (WCS)
+  // (Mar: "need a way to pick / edit the WCS for a setup") the setup's name clicked: its work
+  // zero in its details, its triad in the view; Pick, the dots of the stock and the part, a hole;
+  // the triad goes there and the G-code's numbers are from there (the saved .nc file's); an
+  // offset and the register typed; it follows the stock; on the 4th axis only along X
+  if (want("a setup's work zero (WCS)")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-wcs-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    const open = async () => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+    };
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => !/pending|planning/.test(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    /** The program's G-code, as a person gets it: Download .nc. */
+    const gcode = async () => {
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await click("#download");
+      const f = await waitFor(() => readdirSync(dl).find((x) => x.endsWith(".nc")), "the .nc file", 30000);
+      await sleep(400);
+      return readFileSync(join(dl, f), "utf8");
+    };
+    const xyz = (g) => g.split("\n").filter((l) => !/^[(;]/.test(l)).flatMap((l) => [...l.replace(/\([^)]*\)/g, "").matchAll(/\b([XYZ])(-?[\d.]+)/g)].map((m) => [m[1], +m[2]]));
+    /** How far every X, Y and Z word of `b` is from `a`'s: the same for all of an axis, or null. */
+    const shiftOf = (a, b) => {
+      const [p, q] = [xyz(a), xyz(b)];
+      if (p.length !== q.length || !p.length) return null;
+      const out = {};
+      for (let i = 0; i < p.length; i++) {
+        if (p[i][0] !== q[i][0]) return null;
+        const d = p[i][1] - q[i][1];
+        if (out[p[i][0]] === undefined) out[p[i][0]] = d;
+        else if (Math.abs(out[p[i][0]] - d) > 0.0021) return null;
+      }
+      return ["X", "Y", "Z"].map((k) => Math.round((out[k] ?? 0) * 100) / 100);
+    };
+    const move = (x, y) => S("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, buttons: 0 });
+    const press = async (x, y) => {
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    };
+    /** Pixels of one colour in the view: how many, and their middle. */
+    const coloured = (img, [x0, y0, w, h], of) => {
+      let n = 0, sx = 0, sy = 0;
+      const pts = [];
+      for (let y = y0; y < y0 + h; y++)
+        for (let x = x0; x < x0 + w; x++)
+          if (of(...img.at(x, y))) {
+            n++;
+            sx += x;
+            sy += y;
+            pts.push([x, y]);
+          }
+      return { n, at: n ? [Math.round(sx / n), Math.round(sy / n)] : null, pts };
+    };
+    // the triad's three arms (drawn over everything, their own colours)
+    const near = (r, g, b) => (p, q, s) => Math.abs(p - r) < 14 && Math.abs(q - g) < 14 && Math.abs(s - b) < 14;
+    const ARMS = [near(0xe5, 0x48, 0x4d), near(0x46, 0xa7, 0x58), near(0x3e, 0x8f, 0xff)];
+    const triad = async (name) => {
+      const img = await shot(name);
+      const r = await viewRect();
+      const arms = ARMS.map((f) => coloured(img, r, f));
+      return { n: arms.map((a) => a.n), at: arms.every((a) => a.n > 15) ? [0, 1].map((k) => Math.round(arms.reduce((s, a) => s + a.at[k], 0) / 3)) : null };
+    };
+    /** The dots of one colour: their middles. */
+    const dots = async (name, of) => {
+      const img = await shot(name);
+      const { pts } = coloured(img, await viewRect(), of);
+      const out = [];
+      for (const p of pts) {
+        const d = out.find((c) => Math.hypot(c.x - p[0], c.y - p[1]) < 9);
+        if (d) (d.n++, (d.x += (p[0] - d.x) / d.n), (d.y += (p[1] - d.y) / d.n));
+        else out.push({ x: p[0], y: p[1], n: 1 });
+      }
+      return out.filter((d) => d.n >= 12).map((d) => [Math.round(d.x), Math.round(d.y)]);
+    };
+    const orange = (r, g, b) => r > 235 && g > 150 && g < 200 && b < 70;
+    const teal = (r, g, b) => r < 80 && g > 190 && b > 165 && b < 215;
+    const chip = () => read("(() => { const e = document.getElementById('wcsChip'); return e && !e.classList.contains('hidden') ? e.textContent : ''; })()");
+    /** The dots hovered one after another until one says `re`; where it is. */
+    const find = async (list, re) => {
+      for (const [x, y] of list) {
+        await move(x - 1, y);
+        await move(x, y);
+        await sleep(120);
+        if (re.test(await chip())) return [x, y];
+      }
+      return null;
+    };
+    const camera = () => read("JSON.stringify([window.__marcam.state.three.camera.position.toArray(), window.__marcam.state.three.controls.target.toArray()])");
+    const note = () => read("document.getElementById('wcsNote')?.textContent || ''");
+    const pane = () => read("(() => { const z = document.getElementById('wcsZero'); return z ? { at: z.selectedOptions[0]?.textContent, points: z.options.length, fields: [...document.querySelectorAll('#wcsPane input')].map((e) => e.getAttribute('aria-label').slice(-1) + e.value).join(' '), reg: document.getElementById('wcsReg').value } : null; })()");
+    const openSetup = async () => {
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await waitFor(() => read("!!document.getElementById('wcsPane')"), "the setup's details", 30000);
+      await read("(() => { document.getElementById('wcsPane').scrollIntoView({ block: 'center' }); return true; })()");
+      await waitFor(() => read("document.getElementById('wcsZero')?.options.length > 3"), "the points of the stock and the part", 60000);
+      await sleep(800);
+    };
+    const typeIn = async (css, text) => {
+      const p = await where(css);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await key("a", 2);
+      for (const c of text) await type(c);
+    };
+    await open();
+    {
+      const fx = join(root, "tests", "fixtures", "picking");
+      const file = join(mkdtempSync(join(tmpdir(), "marcam-wcs-")), "bracket.marcam.json");
+      const project = JSON.parse(readFileSync(join(fx, "bracket.project.json"), "utf8"));
+      // (a block wider than the part: the stock's and the part's points apart)
+      Object.assign(project.setups[0].stock, { min: [0, 0, -14], max: [64, 44, 0] });
+      writeFileSync(file, JSON.stringify({ format: "marcam-project", version: 1, project, meshes: { "bracket.stl": readFileSync(join(fx, "bracket.stl")).toString("base64") } }));
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => where("#detected .detected-btn", "^Drill 4"), "the detected holes", 60000);
+    await click("#detected .detected-btn", "^Drill 4");
+    await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length === 4"), "the holes' entries", 60000);
+    await planned();
+    const g0 = await gcode();
+    await openSetup();
+    const p0 = await pane();
+    const t0 = await triad("wcs_pane");
+    const cam0 = await camera();
+    const usable = await where("#wcsPick");
+    check("the setup's details have its work zero: the usual, the points of the stock and the part in a list, offsets X Y Z at 0, the register, Pick", !!usable && /usual/.test(p0.at) && p0.points > 20 && p0.fields === "X0 Y0 Z0" && p0.reg === "", JSON.stringify(p0));
+    check("its triad is in the view", !!t0.at, JSON.stringify(t0));
+    // picked on the stock: its top centre
+    await click("#wcsPick");
+    await waitFor(() => read("document.getElementById('wcsPick')?.getAttribute('aria-pressed') === 'true'"), "picking the work zero", 60000);
+    await sleep(700);
+    const stockDots = await dots("wcs_dots", orange);
+    const partDots = await dots("wcs_dots", teal);
+    check("Pick: the stock's and the part's points are dots in the view", stockDots.length >= 8 && partDots.length >= 5, `${stockDots.length} of the stock, ${partDots.length} of the part`);
+    const top = await find(stockDots, /^Stock top, centre$/);
+    await shot("wcs_hover_stock_top");
+    check("a dot under the pointer says what it is", !!top, top ? "Stock top, centre" : "not found");
+    if (top) await press(...top);
+    await planned();
+    const p1 = await pane();
+    const t1 = await triad("wcs_stock_top");
+    const n1 = await note();
+    const g1 = await gcode();
+    const s1 = shiftOf(g0, g1);
+    check("picked: the list says it, the triad moved there, the camera did not", /^Stock top, centre$/.test(p1.at) && t1.at && Math.hypot(t1.at[0] - t0.at[0], t1.at[1] - t0.at[1]) > 40 && (await camera()) === cam0, JSON.stringify({ p1, t0: t0.at, t1: t1.at, n1 }));
+    check("picked: the G-code's numbers are from there (X 32 and Y 22 less, Z the same), said in it", JSON.stringify(s1) === "[32,22,0]" && /\(Zero: stock top, centre, X32\.000 Y22\.000 Z0\.000/.test(g1), JSON.stringify(s1));
+    await clean("the work zero on the stock's top centre");
+    // a hole of the part: its axis
+    await click("#wcsPick");
+    await waitFor(() => read("document.getElementById('wcsPick')?.getAttribute('aria-pressed') === 'true'"), "picking the work zero again", 60000);
+    await sleep(600);
+    const [vx, vy, vw, vh] = await viewRect();
+    let hole = null;
+    for (let y = Math.round(vy + vh * 0.2); y < vy + vh * 0.85 && !hole; y += 6)
+      for (let x = Math.round(vx + vw * 0.15); x < vx + vw * 0.85; x += 6) {
+        await move(x, y);
+        await sleep(16);
+        if (/^Hole axis/.test(await chip())) {
+          // (well on it, not on its edge)
+          const on = [];
+          for (const dx of [0, 3, 6]) {
+            await move(x + dx, y);
+            await sleep(150);
+            on.push(/^Hole axis/.test(await chip()));
+          }
+          if (on.every((v) => v)) {
+            hole = [x + 3, y, await chip()];
+            break;
+          }
+        }
+      }
+    await shot("wcs_hover_hole");
+    check("a hole's wall under the pointer gives its axis", !!hole, JSON.stringify(hole));
+    if (hole) await press(hole[0], hole[1]);
+    await planned();
+    const p2 = await pane();
+    const t2 = await triad("wcs_hole");
+    const g2 = await gcode();
+    const s2 = shiftOf(g0, g2);
+    const at = /\(Zero: hole axis[^)]*X(-?[\d.]+) Y(-?[\d.]+) Z(-?[\d.]+)/.exec(g2)?.slice(1).map(Number);
+    check("a hole picked: the zero is its axis, the G-code from there (a drilled hole now at X0 Y0)", /^Hole axis/.test(p2.at) && !!s2 && !!at && s2.every((v, k) => Math.abs(v - at[k]) < 0.011) && /X-?0\.000 Y-?0\.000/.test(g2), JSON.stringify({ at: p2.at, s2, zero: at, triad: t2.at }));
+    // an offset typed, and the register
+    await typeIn("#wcsZ", "2.5");
+    await planned();
+    const p3 = await pane();
+    const g3 = await gcode();
+    const s3 = shiftOf(g2, g3);
+    check("an offset typed in Z: kept as typed, the G-code from there, nothing pressed", /Z2\.5$/.test(p3.fields) && JSON.stringify(s3) === "[0,0,2.5]", JSON.stringify({ p3, s3 }));
+    await read("(() => { const s = document.getElementById('wcsReg'); s.value = 'G55'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
+    const g4 = await gcode();
+    await triad("wcs_g55");
+    check("the register chosen: G55 in the G-code", /^G55$/m.test(g4) && !/^G55$/m.test(g3) && (await camera()) === cam0);
+    // Undo brings the register back; the pick left with Escape
+    await click("#wcsPick");
+    await waitFor(() => read("document.getElementById('wcsPick')?.getAttribute('aria-pressed') === 'true'"), "picking the work zero", 60000);
+    await key("Escape");
+    await sleep(300);
+    const left = await dots("wcs_escape", teal);
+    check("Escape leaves the pick, nothing changed", (await read("document.getElementById('wcsPick').getAttribute('aria-pressed')")) === "false" && left.length === 0 && /^Hole axis/.test((await pane()).at), `${left.length} dots`);
+    // it follows the stock: the stock's top centre again, the block made longer
+    await read("(() => { const z = document.getElementById('wcsZero'); z.value = [...z.options].find((o) => /^Stock top, X\\+ Y- corner$/.test(o.textContent)).value; z.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
+    const n5 = await note();
+    const p5 = await pane();
+    await read("(() => { document.getElementById('stX').scrollIntoView({ block: 'center' }); return true; })()");
+    await typeIn("#stX", "70");
+    await planned();
+    await read("(() => { document.getElementById('wcsPane').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(1500);
+    const n6 = await note();
+    const t6 = await triad("wcs_follows_stock");
+    const g6 = await gcode();
+    check("a choice from the list takes the typed offset off; the zero follows the stock made longer", p5.fields === "X0 Y0 Z0" && /At X64 Y0 Z0/.test(n5) && /At X67 Y0 Z0/.test(n6) && /Zero: stock top, X\+ Y- corner, X67\.000/.test(g6) && !!t6.at, JSON.stringify({ n5, n6, p5 }));
+    await clean("the work zero following the stock");
+    // the 4th axis: X only
+    await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 3"), "the knob", 60000);
+    await planned();
+    const k0 = await gcode();
+    await openSetup();
+    const q0 = await pane();
+    await click("#wcsPick");
+    await waitFor(() => read("document.getElementById('wcsPick')?.getAttribute('aria-pressed') === 'true'"), "picking on the 4th axis", 60000);
+    await sleep(700);
+    const barDots = await dots("wcs_rotary_dots", orange);
+    const back = await find(barDots, /^Bar back$/);
+    const said = await note();
+    if (back) await press(...back);
+    await planned();
+    const q1 = await pane();
+    const n7 = await note();
+    const k1 = await gcode();
+    const s7 = shiftOf(k0, k1);
+    const t7 = await triad("wcs_rotary_back");
+    check("on the 4th axis: an X offset only, the bar's ends to pick, the zero on the rotation axis (said); the G-code moved along X only", q0.fields === "X0" && !!back && /on the axis/.test(said) && /^Bar back$/.test(q1.at) && /Y0 Z0 on the rotation axis/.test(n7) && s7 && s7[0] < -5 && s7[1] === 0 && s7[2] === 0 && /Zero: bar back/.test(k1) && !!t7.at, JSON.stringify({ q0, q1, said, n7, s7 }));
+    await clean("the work zero on the 4th axis");
   }
   // ---------------------------------------------------------------- finish test and its profile
   // Mar's calibration: Tools > Finish test makes the test block's project for a tool and a

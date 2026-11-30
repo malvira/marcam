@@ -50,6 +50,24 @@ below; JSON reads too). It holds:
   simulation and the checks are the same; the verifier and the G-code time estimate read
   the cycles as the moves they make.
 
+  The work zero (WCS origin) is in the same `post`: `"zero"` is what X0 Y0 Z0 is anchored to,
+  `"origin": [x, y, z]` an offset from it (mm). With neither, it is the setup's own zero: a
+  vise's is the block's low X and Y corner and its top, the 4th axis's the bar's front on the
+  axis. Anchors:
+
+  - `{"on": "stock", "at": ["mid", "mid", "max"]}`: a point of the stock's box (`min`, `mid` or
+    `max` along X, Y and Z; here its top centre);
+  - `{"on": "part", "at": [...]}`: the same of the part's box;
+  - `{"on": "point", "at": [x, y, z], "label": "hole axis, D5.00"}`: a point picked on the
+    model, in the model's own coordinates (as in its file).
+
+  An anchor is worked out when the setup is planned, so it follows the stock and the part as they
+  are resized, moved, turned or carried on. Nothing planned depends on the zero: the post writes
+  the G-code's numbers from it and says where it is in a comment. On the 4th axis an anchor gives
+  X only, the zero stays on the rotation axis, and an `origin` with a Y or Z is an error. A custom
+  toolpath posted `verbatim` is written as its moves when the zero is moved. Files without `zero`
+  post as before.
+
 0.1 jobs upgrade automatically. Machine profiles and tool libraries are separate JSON files
 (`docs/profiles.md`).
 
@@ -198,6 +216,13 @@ All calls take and return JSON. No wasm-bindgen is needed.
     `{project, operations: [{setup, op, ok, picks, error}]}`. Python:
     `marcam.replace_model(project, mesh, file, model=None)`; Rust:
     `marcam::replace::replace_model`; CLI: `marcam replace-model`;
+  - `workZero(doc, {setup, faces}, mesh)` returns a setup's work zero: `{origin, words, axis, zero,
+    offset, work_offset, points, faces}` (`error` instead of `origin` when it cannot be worked
+    out). `points` are the stock's and the part's (corners, centres; on the 4th axis the two ends),
+    `faces` (when asked for) the part's faces' (a flat face's centre, a hole's or a cylinder's axis
+    at its upper end, the top of any other surface), each with a `label`, where it is (`at`) and
+    the `zero` to write in the setup's `post`. Python: `marcam.work_zero(project, mesh, setup=...,
+    faces=...)`; Rust: `marcam::work_zero`; CLI: `marcam work-zero`;
   - `wizardKnurl(doc, params, mesh)` runs the knurl wizard.
   - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part;
     `finishDerive(test)` the finish profile its grades give; `finishInfo(doc, {setup, tool,
@@ -224,7 +249,7 @@ All calls take and return JSON. No wasm-bindgen is needed.
 ## Python (`import marcam`)
 
 The same JSON API is available from Python as `plan_and_post`, `simulate`, `estimate`,
-`pickables`, `apply_picks`, `replace_model`, `add_custom_toolpath`, `body_project`, `to_toml`,
+`pickables`, `work_zero`, `apply_picks`, `replace_model`, `add_custom_toolpath`, `body_project`, `to_toml`,
 `example_job`, `machine` and `version`; `call` reaches any engine function by name.
 
 ## CLI (`marcam`)
@@ -239,6 +264,8 @@ The CLI covers the same features:
 - `ops list|show|check|defaults`;
 - `faces`;
 - `pickables` (`--type drill` lists only what drilling takes, `--json` for programs);
+- `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
+  `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
 - `wizard knurl`;
 - `profiles list|show|import|export`;

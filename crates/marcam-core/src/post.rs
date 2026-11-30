@@ -145,10 +145,12 @@ fn fit_arc(p0: [f64; 3], moves: &[Move], tol: f64) -> Option<Arc> {
 
 /// The toolpath with its work zero at `o` (in its own coordinates): every work XYZ position
 /// less `o` (its rapids, cuts, poses and drilling cycles, and the safe height). The rotary
-/// moves (X along the axis, the radius) are not moved: a rotary setup's zero is the bar's
-/// front on its axis.
+/// moves (X along the axis, the radius) only along X: a rotary setup's zero stays on its axis
+/// ([`crate::work_zero::resolve`]). A custom toolpath's own lines are written from the setup's
+/// zero, so they are posted as its moves instead.
 pub fn shift_work_zero(tp: &Toolpath, o: [f64; 3]) -> Toolpath {
     let mut t = tp.clone();
+    let mut own_lines = false;
     for m in &mut t.moves {
         match m {
             Move::Rapid3 { x, y, z } => {
@@ -166,26 +168,45 @@ pub fn shift_work_zero(tp: &Toolpath, o: [f64; 3]) -> Toolpath {
                     tip[k] -= o[k];
                 }
             }
-            Move::Operation { cycle: Some(c), .. } => {
-                for p in &mut c.points {
-                    p[0] -= o[0];
-                    p[1] -= o[1];
+            Move::Rapid { x: Some(x), .. } | Move::Cut { x, .. } => *x -= o[0],
+            Move::Operation {
+                cycle, verbatim, ..
+            } => {
+                if let Some(c) = cycle {
+                    for p in &mut c.points {
+                        p[0] -= o[0];
+                        p[1] -= o[1];
+                    }
+                    c.bottom -= o[2];
+                    c.r -= o[2];
+                    c.safe -= o[2];
                 }
-                c.bottom -= o[2];
-                c.r -= o[2];
-                c.safe -= o[2];
+                own_lines |= verbatim.take().is_some();
             }
             _ => {}
         }
     }
     t.safe_r -= o[2];
-    t.notes.insert(
-        0,
-        format!(
-            "Work zero: X{:.3} Y{:.3} Z{:.3} from the setup's (the stock's low X and Y corner, its top)",
-            o[0], o[1], o[2]
-        ),
-    );
+    // (the comment says where the zero is when it is anchored, or on the 4th axis)
+    if !tp
+        .origin_comment
+        .as_deref()
+        .is_some_and(|c| c.contains("from the setup's"))
+    {
+        t.notes.insert(
+            0,
+            format!(
+                "Work zero: X{:.3} Y{:.3} Z{:.3} from the setup's: the stock's low X and Y corner, its top",
+                o[0], o[1], o[2]
+            ),
+        );
+    }
+    if own_lines {
+        t.notes.push(
+            "Warning: the work zero is moved: a custom toolpath is written from it, not as its own lines"
+                .into(),
+        );
+    }
     t
 }
 

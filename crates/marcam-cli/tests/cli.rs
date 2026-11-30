@@ -544,6 +544,56 @@ fn pickables_lists_the_brackets_features() {
 }
 
 #[test]
+fn work_zero_lists_the_points_and_sets_one() {
+    let dir = std::env::temp_dir().join(format!("marcam-wz-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("bracket.project.json");
+    for f in ["bracket.project.json", "bracket.stl"] {
+        std::fs::copy(root().join("tests/fixtures/picking").join(f), dir.join(f)).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let o = bin()
+            .arg("work-zero")
+            .arg(&file)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr),
+        )
+    };
+    let (ok, text) = run(&["--faces"]);
+    assert!(
+        ok && text.contains("stock top, centre")
+            && text.contains("part bottom, X- Y- corner")
+            && text.contains("hole axis, D"),
+        "{text}"
+    );
+    let (ok, text) = run(&[
+        "--set",
+        "stock top, centre",
+        "--offset",
+        "0,0,1",
+        "--wcs",
+        "G55",
+    ]);
+    assert!(
+        ok && text.contains("X30.000 Y20.000 Z1.000") && text.contains("G55"),
+        "{text}"
+    );
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(
+        v["setups"][0]["post"],
+        serde_json::json!({"work_offset": "G55", "zero": {"on": "stock", "at": ["mid", "mid", "max"]}, "origin": [0.0, 0.0, 1.0]})
+    );
+    let (ok, text) = run(&["--set", "nowhere"]);
+    assert!(!ok && text.contains("no point"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn the_old_command_name_still_works() {
     // `4cam` (the name before the rename) runs marcam with the same arguments
     let o = Command::new(env!("CARGO_BIN_EXE_4cam"))

@@ -26,7 +26,7 @@ input, so a project replans the same way).
 ## The context (in)
 
 JSON, version 1. Units mm, degrees, mm/min; the setup's frame (vise: X Y Z, the tool tip,
-the setup's WCS; 4th axis: X along the bar, Z the radius, A degrees about +X).
+the setup's own coordinates; 4th axis: X along the bar, Z the radius, A degrees about +X).
 
 ```json
 {

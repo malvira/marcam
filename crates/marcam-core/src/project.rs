@@ -142,6 +142,8 @@ struct SetupFrame {
     stock: Stock,
     stock_box: Option<job::StockBox>,
     stock_axis: Option<[f64; 2]>,
+    /// A carried bar's ends along X.
+    stock_x: Option<[f64; 2]>,
     carry: Option<job::Carry>,
 }
 
@@ -1218,6 +1220,7 @@ impl Project {
                 stock,
                 stock_box,
                 stock_axis,
+                stock_x: (!block).then(|| [lo(0) + t[0], hi(0) + t[0]]),
                 carry: Some(carry),
             });
         }
@@ -1260,6 +1263,7 @@ impl Project {
             stock,
             stock_box,
             stock_axis,
+            stock_x: None,
             carry: None,
         })
     }
@@ -1370,7 +1374,10 @@ impl Project {
         }
         self.number_tools(&mut v);
         self.finish_tools(&mut v, setup, libraries)?;
-        serde_json::from_value(v).map_err(|e| format!("setup {:?}: {e}", setup.id))
+        let mut job: Job =
+            serde_json::from_value(v).map_err(|e| format!("setup {:?}: {e}", setup.id))?;
+        job.stock_x = frame.stock_x;
+        Ok(job)
     }
 
     /// The job's tools (as JSON) from their libraries, each with its finish profile in the
@@ -1652,6 +1659,7 @@ fn mesh_carry_frame(
         stock,
         stock_box,
         stock_axis: None,
+        stock_x: (!to_block).then(|| [lo(0) + t[0], hi(0) + t[0]]),
         carry: Some(carry),
     }
 }

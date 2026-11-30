@@ -22,6 +22,7 @@ export interface Marcam {
   finishInfo(doc: Doc, opts: object): Json;
   opDefaults(doc: Doc, request: object, mesh?: Bytes): Json;
   setMaterial(doc: Doc, request: { setup?: string; material: string | null; machine?: string | object; libraries?: object[] }): Json;
+  workZero(doc: Doc, request?: { setup?: string; faces?: boolean; libraries?: object[] }, mesh?: Bytes): Json;
   pickables(doc: Doc, request?: { setup?: string; model?: string; index_a?: number }, mesh?: Bytes): Json;
   applyPicks(doc: Doc, request: { type: string; ids: string[]; setup?: string; model?: string; index_a?: number; tool?: number }, mesh?: Bytes): Json;
   importProfile(bytes: Bytes, name: string): Json;

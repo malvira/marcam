@@ -1,4 +1,5 @@
 """Tests for the installed `marcam` wheel (plain asserts; run with python)."""
+import json
 from pathlib import Path
 
 import marcam
@@ -74,6 +75,13 @@ def test_picking():
     pocket = next(x for x in pk["pickables"] if x["kind"] == "pocket")
     res = marcam.apply_picks(project, "pocket", [pocket["id"]], stl, tool=2)
     assert res["params"]["depth"] == 5.0 and len(res["params"]["paths"]) == 2
+    # the work zero: the points it can be put at, and where one puts it
+    wz = marcam.work_zero(project, stl, faces=True)
+    top = next(p for p in wz["points"] if p["label"] == "stock top, centre")
+    assert wz["origin"] == [0, 0, 0] and any(p["label"].startswith("hole axis") for p in wz["faces"])
+    moved = json.loads(project)
+    moved["setups"][0]["post"] = {"zero": top["zero"]}
+    assert marcam.work_zero(moved, stl)["origin"] == top["at"] == [30, 20, 0]
     # the generic call reaches it too
     assert marcam.call("pickables", project, {}, stl)["setup"] == "vise"
 

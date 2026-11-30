@@ -170,6 +170,24 @@ fn pickables(
     to_py(py, v)
 }
 
+/// A setup's work zero: where it is (`origin`), what it is anchored to, and the points it can
+/// be put at, each with the `zero` to write in the setup's `post` (`faces`: the part's faces' too).
+#[pyfunction]
+#[pyo3(signature = (project, mesh = None, setup = None, faces = false))]
+fn work_zero(
+    py: Python<'_>,
+    project: &Bound<'_, PyAny>,
+    mesh: Option<&Bound<'_, PyAny>>,
+    setup: Option<&str>,
+    faces: bool,
+) -> PyResult<Py<PyAny>> {
+    let doc = json_text(py, project)?;
+    let mesh = mesh_bytes(mesh)?;
+    let req = serde_json::json!({"setup": setup, "faces": faces}).to_string();
+    let v = py.detach(|| api::work_zero(&doc, &req, &mesh));
+    to_py(py, v)
+}
+
 /// A project (dict, TOML or JSON text) as TOML text, the way marcam writes project files.
 #[pyfunction]
 fn to_toml(py: Python<'_>, project: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -286,6 +304,7 @@ fn marcam(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(call, m)?)?;
     m.add_function(wrap_pyfunction!(body_project, m)?)?;
     m.add_function(wrap_pyfunction!(pickables, m)?)?;
+    m.add_function(wrap_pyfunction!(work_zero, m)?)?;
     m.add_function(wrap_pyfunction!(apply_picks, m)?)?;
     m.add_function(wrap_pyfunction!(add_custom_toolpath, m)?)?;
     m.add_function(wrap_pyfunction!(replace_model, m)?)?;
