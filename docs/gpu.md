@@ -257,12 +257,23 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   tools' stretches (each node holding the first segment under it, so the playback's place is
   just a cutoff) finds the pieces a point is in.
 - **When.** Always, for every setup (a bar of any section, a vise's block, a carried piece), at
-  rest, while the view moves and while it plays; a coarser picture is never scaled up. Each
+  rest and while it plays, and while the view moves until its mesh (below) is there; a coarser
+  picture is never scaled up. Each
   pixel's hit point, normal and colour are kept; as the view moves they are moved to where they
   now land and lit again, and only pixels no sample reaches are cast. The rays are cast in batches
   as large as the GPU bears by its own clock, one batch on the GPU at a time, straight through
   cells known to be empty; the picture steps rather than holding the page when a view is dear. A
   browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
+- **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
+  playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in
+  up to 8 workers of its own (`web/gpu/exactmesh.js`): dual contouring on a grid of 0.4, then 0.2,
+  then 0.1 mm, each shown as it is done, in chunks that stand alone. Which grid points are stock,
+  where the grid's lines cross the surface and its normal there come from the exact scene (a
+  turning piece by its poses); a foil thinner than the grid is found along the lines in the air,
+  both its sides, out to its rim, and in the last grid on one twice as fine. The view orbits and
+  zooms with the mesh where 99% of it is within 1.5 pixels of the exact surface (closer in: rays
+  as before), and comes to rest on the exact picture. While it plays, and coloured by material
+  left: rays. `window.__marcam.noExactMesh = true` turns it off.
 - **The GPU compiler.** On Windows, WebGL goes through ANGLE to D3D11's FXC, which inlines every
   call. The shader is therefore written with one call site for each costly function (loops
   over the work instead of calls in many places), which took the first build from 87 s to about
@@ -273,7 +284,8 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
   helix into a bar and works out each pixel by brute force from the tool's poses. The CPU cast
   matches it exactly, and `web/tests/exact_probe.mjs` holds the GPU's within 1 px at operation
-  boundaries at four views, extreme zoom included.
+  boundaries at four views, extreme zoom included. `web/tests/exact_mesh.mjs` holds the mesh to the
+  exact picture pixel by pixel (mm, pixels, what only one of them has) and times both.
 
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.

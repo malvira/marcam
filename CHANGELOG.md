@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The sharp stock turns and zooms smoothly (2026-11-30)
+
+A fine mesh of the sharp stock is made in the background, from the tools' own sweeps, once its picture stands
+(some seconds: coarse first, finer as it goes) and is what the view turns and zooms with; at rest the picture
+is the exact one, as before. Close in, where the mesh would show, and while it plays, it is drawn as before.
+
 ### A setup's work zero (WCS), picked in the view (2026-11-29)
 
 Mar: "need a way to pick / edit the WCS for a setup". A setup's details have its **Work zero**: what

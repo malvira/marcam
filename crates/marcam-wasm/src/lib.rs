@@ -2215,6 +2215,80 @@ pub mod api {
         json!({"grid": f32s(&g.texture()), "n": g.n, "lo": g.lo, "h": g.h})
     }
 
+    thread_local! {
+        /// The scene this worker meshes, by its key ([`exact_mesh`]).
+        static MESH_SCENE: std::cell::RefCell<Option<(String, marcam::exact::Scene)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Chunks `from` to `to` of the exact stock's mesh ([`marcam::exact_mesh`]) on a grid `h` apart,
+    /// cut up to segment `cut`. `opts`: {key, cut, h, foils, from, to}, and the first time a worker is asked
+    /// for `key` {stock, tools} with exactJob's pieces (`missing` when it has not got them). Their
+    /// positions (f32), normals (i8, 4), operations (u16) and indices (u32), one chunk behind the
+    /// other, their box, and how many chunks there are in all.
+    pub fn exact_mesh(opts: &str, pieces: &[u8]) -> Value {
+        let o: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
+        let key = o["key"].as_str().unwrap_or("").to_string();
+        MESH_SCENE.with(|held| {
+            let mut held = held.borrow_mut();
+            if !held.as_ref().is_some_and(|(k, _)| *k == key) {
+                if pieces.is_empty() && o["stock"].is_null() {
+                    return json!({"missing": true});
+                }
+                let tools: Vec<[f64; 4]> =
+                    serde_json::from_value(o["tools"].clone()).unwrap_or_default();
+                let floats: Vec<f32> = pieces
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from_le_bytes(*c))
+                    .collect();
+                match marcam::exact::Scene::of_packed_stock(&o["stock"], &tools, &floats) {
+                    Ok(sc) => *held = Some((key, sc)),
+                    Err(e) => return err(e),
+                }
+            }
+            let (_, sc) = held.as_ref().expect("set above");
+            let cut = o["cut"]
+                .as_u64()
+                .unwrap_or(u32::MAX as u64)
+                .min(u32::MAX as u64) as u32;
+            let h = o["h"].as_f64().unwrap_or(0.4).max(0.01);
+            let mut m = marcam::exact_mesh::Mesher::new(sc, cut, h);
+            m.foils = o["foils"].as_bool().unwrap_or(true);
+            let at = |k: &str| o[k].as_u64().unwrap_or(0) as usize;
+            let (mut pos, mut nrm, mut op, mut idx) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+            for c in (at("from")..at("to").min(m.chunks())).filter_map(|c| m.chunk(c)) {
+                let first = op.len() as u32;
+                for p in c.pos.as_chunks::<3>().0 {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k]);
+                        hi[k] = hi[k].max(p[k]);
+                    }
+                }
+                for n in c.nrm.as_chunks::<3>().0 {
+                    nrm.extend(n.map(|v| (v * 127.0).round() as i8 as u8));
+                    nrm.push(0);
+                }
+                pos.extend(c.pos);
+                op.extend(c.op);
+                idx.extend(c.idx.iter().map(|i| i + first));
+            }
+            json!({
+                "chunks": m.chunks(),
+                "count": op.len(),
+                "pos": f32s(&pos),
+                "nrm": b64(&nrm),
+                "op": u16s(&op),
+                "idx": b64(&idx.iter().flat_map(|x: &u32| x.to_le_bytes()).collect::<Vec<u8>>()),
+                "lo": if op.is_empty() { [0.0; 3] } else { lo },
+                "hi": if op.is_empty() { [0.0; 3] } else { hi },
+            })
+        })
+    }
+
     /// The open 3D playback's stock for the exact view (see [`marcam::exact`]): the bar
     /// (`radius`, `length`), its tools (`[radius, ball, cone]` each), the tool's swept pieces
     /// (`pieces`: base64 f32, 16 a piece) and the hierarchy over them (`nodes`: base64 f32, 12
@@ -3096,6 +3170,7 @@ pub mod api {
             "sim_close" => sim_close(),
             "sim_exact" => sim_exact(),
             "exact_grid" => exact_grid(&s(a), c),
+            "exact_mesh" => exact_mesh(&s(a), c),
             "exact_job" => exact_job(&d(a), &s(b), c),
             "import_profile" => import_profile(a, &s(b)),
             "mesh_triangles" => mesh_triangles(&d(a), &s(b), c),

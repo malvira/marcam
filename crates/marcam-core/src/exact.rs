@@ -1021,6 +1021,42 @@ impl Scene {
         Ok(s)
     }
 
+    /// [`Scene::of_packed`]'s pieces on a stock as [`Scene::stock_json`] says it, with the hierarchy
+    /// over them again: to cast in, and to mesh ([`crate::exact_mesh`]).
+    pub fn of_packed_stock(
+        stock: &serde_json::Value,
+        tools: &[[f64; 4]],
+        packed: &[f32],
+    ) -> Result<Scene, String> {
+        let get = |k: &str| serde_json::from_value(stock[k].clone()).map_err(|e| e.to_string());
+        let (lo, hi): ([f64; 3], [f64; 3]) = (
+            get("lo")?,
+            serde_json::from_value(stock["hi"].clone()).map_err(|e| e.to_string())?,
+        );
+        let err = |e: serde_json::Error| e.to_string();
+        let planes = serde_json::from_value(stock["planes"].clone()).map_err(err)?;
+        let round = serde_json::from_value(stock["round"].clone()).map_err(err)?;
+        let frames: Vec<[f64; 12]> =
+            serde_json::from_value(stock["frames"].clone()).map_err(err)?;
+        let frames = frames
+            .iter()
+            .map(|f| Frame {
+                r: [0, 1, 2].map(|i| [f[3 * i], f[3 * i + 1], f[3 * i + 2]]),
+                t: [f[9], f[10], f[11]],
+            })
+            .collect();
+        let mut s = Scene::of_packed(lo, hi, frames, tools, packed);
+        s.shape = Shape {
+            round,
+            planes,
+            lo,
+            hi,
+        };
+        s.base = stock["base"].as_u64().unwrap_or(0) as u32;
+        s.build();
+        Ok(s)
+    }
+
     /// A piece's boxes ([`piece_boxes`]) where it is.
     pub fn boxes(&self, pc: &Piece) -> Vec<([f64; 3], [f64; 3])> {
         let mut b = piece_boxes(pc, &self.tools[pc.tool as usize]);

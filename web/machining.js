@@ -8,6 +8,7 @@
 import { blockSolid, heightmapSolid, stockObject, STOCK_LEFT, WALL_BAND } from "./meshes.js";
 import { GpuStock } from "./gpu/gpusim.js";
 import { ExactStock } from "./gpu/exact.js";
+import { ExactMesh } from "./gpu/exactmesh.js";
 import { colorNum, colorRgb } from "./colors.js";
 
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
@@ -586,6 +587,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (!m.exact) return;
     const ex = m.exact;
     m.exact = null;
+    m.exactMesh?.dispose();
+    m.exactMesh = null;
     ex.quad.parent?.remove(ex.quad);
     // (its program still being built: three looks at it until it is, gone only then)
     if (ex.building) ex.building.then(() => ex.dispose(), () => ex.dispose());
@@ -604,7 +607,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   function exactStep() {
     const v = state.three, ex = m.exact;
     if (!v || v.failed || !v.groups.work || !exactWanted()) {
-      if (ex?.quad.visible) applyLayers();
+      if (ex?.quad.visible || m.exactMesh?.group.visible) {
+        m.meshShown = false;
+        applyLayers();
+      }
       return false;
     }
     // (at rest the whole job, coloured by material left when that is on; playing, the playhead)
@@ -613,10 +619,67 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     ex.setLeftRange(view.leftLo, view.leftHi);
     // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
     // or the playback playing
+    const meshed = meshInstead(v, ex);
+    if (meshed !== !!m.meshShown) {
+      m.meshShown = meshed;
+      applyLayers();
+    }
+    // (the mesh in its place while the view moves: no ray cast, and none behind it)
+    if (meshed && !m.meshStill) {
+      ex.complete = false;
+      return false;
+    }
     const busy = ex.step(v.renderer, v.camera, v.scene, v.groups.work);
     if (ex.complete && !ex.gridAsked) askGrid(ex);
-    if (ex.quad.visible !== !!ex.showing) applyLayers();
+    if (ex.quad.visible !== (!!ex.showing && !m.meshShown)) applyLayers();
     return busy;
+  }
+
+  /** Whether the exact stock's mesh (gpu/exactmesh.js) is the one to show: the view moving (and until
+   *  the exact picture of where it came to rest is whole), the mesh there for the stock as it is cut,
+   *  fine enough for this view. Made once the exact picture of the stock as it is stands. */
+  function meshInstead(v, ex) {
+    const now = performance.now();
+    const cut = ex.uniforms.exCut.value;
+    const size = v.renderer.getDrawingBufferSize(m.meshSize || (m.meshSize = new v.THREE.Vector2()));
+    const sig = [...v.camera.matrixWorld.elements, ...v.camera.projectionMatrix.elements, v.groups.work.rotation.x, size.x, size.y];
+    const same = m.meshSig && sig.every((x, i) => Math.abs(x - m.meshSig[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
+    if (!same) {
+      m.meshSig = sig;
+      m.meshMoved = now;
+    }
+    m.meshStill = now - (m.meshMoved ?? -1e9) >= 120;
+    if (window.__marcam?.noExactMesh) return false;
+    // (asked for once the stock is as it will be a while: the whole job at rest, or the playback
+    // paused; its workers busy with nothing else)
+    const settled = !m.playing && !m.busy && ex.complete && ex.prev?.cut === cut;
+    if (settled && m.exactMesh?.wanted !== cut && window.__marcam?.planIdle?.() !== false) {
+      if (!m.exactMesh) {
+        const n = Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+        const { stock, tools, pieces } = ex.data;
+        m.exactMesh = new ExactMesh(v.THREE, { stock, tools, pieces }, ex.uniforms.exOps, engineOn, Array.from({ length: n }, (_, i) => `mesh${i}`), {
+          idle: () => window.__marcam?.planIdle?.() !== false,
+          // (its program built before the view first moves with it)
+          shown: (g) => v.renderer.compileAsync(g, v.camera, v.scene).catch(() => {}),
+        });
+        v.groups.work.add(m.exactMesh.group);
+      }
+      m.exactMesh.build(cut);
+    }
+    const xm = m.exactMesh;
+    // (the colour by material left is the rays' own)
+    if (!xm || m.playing || ex.uniforms.exLeftMode.value === 1) return false;
+    if (xm.group.parent !== v.groups.work) v.groups.work.add(xm.group);
+    if (!xm.fits(cut, pixelsPerMm(v, ex, size))) return false;
+    return !m.meshStill || !(ex.complete && ex.showing);
+  }
+
+  /** How many pixels a millimetre is where the stock is nearest the view. */
+  function pixelsPerMm(v, ex, size) {
+    const { lo, hi } = ex.data.stock;
+    const p = v.groups.work.worldToLocal(v.camera.position.clone());
+    const d = Math.hypot(...["x", "y", "z"].map((k, i) => Math.max(lo[i] - p[k], 0, p[k] - hi[i])));
+    return (size.y * v.camera.zoom) / (2 * Math.tan((v.camera.fov * Math.PI) / 360) * Math.max(d, v.camera.near));
   }
 
   /** The first picture drawn: the cells known empty asked of a worker with nothing else to do (the
@@ -660,6 +723,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const swap = () => {
       for (const c of [...work.children]) {
         work.remove(c);
+        // (the exact stock's mesh goes with the exact stock, not with a playback: see dropExact)
+        if (c === m.exactMesh?.group) continue;
         disposeTree(c);
       }
       for (const c of [...next.children]) work.add(c);
@@ -836,11 +901,13 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // (the exact stock, once there, instead of the tri-dexel's tiles: see ensureExact)
     // (the exact stock once drawn whole for the view as it is; the tiles meanwhile, or at rest
     // the background simulation's stock)
-    const exact = exactWanted() && !!m.exact.showing;
+    const meshed = exactWanted() && !!m.meshShown;
+    const exact = exactWanted() && (!!m.exact.showing || meshed);
     // (at rest with material left on: never the playback's tiles in the operations' colours,
     // the stock coloured by material left shown instead while the view moves)
     if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && view.left);
-    if (m.exact) m.exact.quad.visible = exact;
+    if (m.exact) m.exact.quad.visible = exact && !meshed;
+    if (m.exactMesh) m.exactMesh.group.visible = meshed;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;
     // at rest with the stock on: the background simulation's stock instead of the part
@@ -914,7 +981,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       }
       applyLayers();
     }
-    v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !(m.exact?.quad.visible && !m.expanded);
+    v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !((m.exact?.quad.visible || m.exactMesh?.group.visible) && !m.expanded);
   }
 
   /** Only the machining view while it is open. */
@@ -1621,6 +1688,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const v = state.three;
     if (v && !v.failed && v.groups.machining) {
       v.scene.remove(v.groups.machining);
+      m.exactMesh?.group.removeFromParent();
       disposeTree(v.groups.machining);
       delete v.groups.machining;
       delete v.groups.work;
@@ -1930,5 +1998,5 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
 
   renderToggles();
-  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, state: m };
+  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.group.visible), state: m };
 }

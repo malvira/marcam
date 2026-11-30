@@ -83,6 +83,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | simulation fuzz | `node web/tests/simfuzz.mjs` |
 | frame budget | `node web/tests/perf.mjs --gate` |
 | exact stock | `node web/tests/exact_same.mjs --project knob_indexed` |
+| exact stock's mesh (with the GPU: `MARCAM_E2E_GPU=1`) | `node web/tests/exact_mesh.mjs --project knob` |
 | STEP | `sh scripts/check-step.sh` |
 | C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
 

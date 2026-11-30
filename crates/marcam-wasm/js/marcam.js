@@ -153,6 +153,8 @@ export async function load(source, opts = {}) {
     // the exact view's stock straight from a rotary job's plan, with the part for material left
     // the cells of the bar known empty: {radius, length, tools}, exactJob's pieces (their bytes)
     exactGrid: (opts, pieces) => call("exact_grid", opts, {}, pieces),
+    // chunks of its triangles: {key, cut, h, from, to}; the first time {stock, tools} and the pieces
+    exactMesh: (opts, pieces) => call("exact_mesh", opts, {}, pieces),
     exactJob: (job, opts, meshBytes) => call("exact_job", job, opts || {}, meshBytes),
     // polylines (mm, Y up) from SVG text, placed with its box at opts.at and opts.height tall
     svgPaths: (svgText, opts) => call("svg_paths", svgText, opts || {}),

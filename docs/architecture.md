@@ -146,6 +146,7 @@ The post converts the toolpath's surface feed to that.
 | `sim3.rs` | Z heightmap of a block | vise setups |
 | `dexel.rs`, `solid_play.rs` | tri-dexel (3D solid intervals) | rest roughing, rapids confirmed, overloaded moves, the 3D playback, 3D left material |
 | `exact.rs` | none: the tool's swept volumes | the sharp stock view (CPU reference for `web/gpu/exact.js`) |
+| `exact_mesh.rs` | triangles of the same volumes | the sharp stock view while it moves (`web/gpu/exactmesh.js`) |
 | `gpu_input.rs` | inputs for the GPU heightmap | `crates/marcam-gpu`, `web/gpu/gpusim.js` |
 
 Radial maps hold only the outer surface along each ray, so undercuts need the tri-dexel. Tool shapes
@@ -192,7 +193,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `app.js` | state, workers, live planning, results, the 3D scene |
 | `tree.js` | the project tree, operation forms (from the registry), picking |
 | `project.js`, `setupdialog.js`, `stockpane.js` | open, save, import, setups, stock and part |
-| `machining.js`, `gpu/exact.js`, `gpu/gpusim.js` | playback, the sharp stock, the GPU simulation |
+| `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback, the sharp stock, the GPU simulation |
 | `worker.js` | the engine in a worker, results as transferred arrays |
 | `handles.js`, `protractor.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
