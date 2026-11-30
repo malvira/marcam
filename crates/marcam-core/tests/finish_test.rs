@@ -122,6 +122,34 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
     let at = |x: f64, y: f64| hm.at(x, y);
     assert!(at(-44.5, -23.5) < -0.7, "{}", at(-44.5, -23.5));
     assert!(at(44.5, 23.5).abs() < 0.01, "{}", at(44.5, 23.5));
+    // what the roughing left for the ball: nowhere more than half of it
+    let mut rough = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.15);
+    rough.cut(&tps[0], &cutters, 0.1);
+    let mut most = 0.0f64;
+    for k in 0..rough.nx * rough.ny {
+        let (i, q) = (k % rough.nx, k / rough.nx);
+        let (x, y) = rough.centre(i, q);
+        // (over the domes, the dishes and the floor between them: not up the pockets' walls)
+        let cell = (0..8).any(|c| {
+            let m = g.dome(c >= 4, c % 2, c % 4 / 2);
+            (x - m[0]).abs() < 7.0 && (y - m[1]).abs() < 7.0
+        });
+        // (measured up: where the surface is no steeper than 45 degrees)
+        let flat = i > 1
+            && q > 1
+            && i + 2 < hm.nx
+            && q + 2 < hm.ny
+            && [(1i64, 0i64), (0, 1)].iter().all(|&(a, b)| {
+                let n = (a + b * hm.nx as i64) * 2;
+                let (p, m) = (hm.z[(k as i64 + n) as usize], hm.z[(k as i64 - n) as usize]);
+                (p - m).abs() < 4.0 * hm.cell && (p - hm.z[k]).abs() < 2.0 * hm.cell
+            });
+        if cell && flat {
+            most = most.max(rough.z[k] - hm.z[k]);
+        }
+    }
+    eprintln!("the most the roughing left, up: {most:.2} mm");
+    assert!(most < 1.6, "{most}");
     // a dome stands, a dish is as deep
     let (d, b) = (g.dome(false, 0, 0), g.dome(true, 0, 0));
     assert!((at(d[0], d[1]) + 1.0).abs() < 0.05, "{}", at(d[0], d[1]));
@@ -154,6 +182,14 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
     let mut w = wizard();
     w.ball = json!({"description": "6 ball", "kind": "ball", "diameter": 6.0, "flute_length": 20});
     let t = w.run(&libraries(vec![]), None).unwrap();
+    // (its flat no bigger than the ball)
+    let mut f = wizard();
+    f.flat = json!({"description": "6 flat", "kind": "flat", "diameter": 6.0, "flute_length": 20});
+    let e = f.run(&libraries(vec![]), None).unwrap_err();
+    assert!(
+        e.contains("too big") && e.contains("between the domes"),
+        "{e}"
+    );
     let mut big = wizard();
     big.ball =
         json!({"description": "9 ball", "kind": "ball", "diameter": 9.0, "flute_length": 20});

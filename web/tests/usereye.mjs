@@ -5106,6 +5106,16 @@ try {
     const feedNote = await read("document.getElementById('ftFeedNote').textContent");
     const feed0 = await read("[document.querySelector('#finishWizard [name=feed]').value, document.querySelector('#finishWizard [name=rpm]').value].join(' @ ')");
     check("finish test: 100% is Makera's feed for the tool in the material, at Makera's speed", feed0 === "500 @ 12000" && /^Makera's for this tool in aluminium: 500 mm\/min at 12000 rpm/.test(feedNote), `${ballOpt}; ${feed0}; ${feedNote}`);
+    const flat0 = await read("document.querySelector('#finishWizard [name=flat]').selectedOptions[0].textContent");
+    check("finish test: roughed with a flat no bigger than the ball", /3\.175/.test(flat0), flat0);
+    // a flat too big to rough between the domes: refused, with why; then back
+    const pickFlat = (re) => read(`(() => { const s = document.querySelector('#finishWizard [name=flat]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+    const bigFlat = await pickFlat("/Spiral O Metal 6 x/");
+    await click("#ftCreate");
+    await sleep(2500);
+    const refused = await read("document.getElementById('ftError').classList.contains('hidden') ? '' : document.getElementById('ftError').textContent");
+    check("finish test: a flat too big to rough between the domes is refused, with why", /too big: it leaves [0-9.]+ mm between the domes/.test(refused) && (await read("document.getElementById('finishWizard').open")), `${bigFlat}; ${refused}`);
+    await pickFlat(JSON.stringify(flat0).replace(/^"(.*)"$/, (_, x) => `/^${x.replace(/[^A-Za-z0-9]/g, ".")}$/`));
     // a material Makera has nothing for: calculated, and said so; then back
     const material = async (m) => {
       await click("#finishWizard [name=material]");

@@ -106,6 +106,18 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     showError("");
     const balls = toolsOf(["ball", "tapered_ball"]), flats = toolsOf(["flat"]);
     const opt = (x) => `<option value="${esc(keyOf(x))}">${esc(x.t.name)}</option>`;
+    /** The flat it is roughed with: the biggest no bigger than the ball, one with cutting data
+     *  for the material if there is one (its flutes past the block's 6.5 mm). */
+    function flatFor() {
+      const [library, tool] = JSON.parse(f.elements.ball.value || "[]");
+      const b = libTool({ library, tool });
+      const d = b?.shape.kind === "tapered_ball" ? b.shape.tip_diameter : b?.shape.diameter;
+      const m = matKey(f.elements.material.value);
+      const fits = flats.filter((x) => x.t.shape.diameter <= d * 1.02 && !(x.t.flute_length < 7) && (!x.t.only || x.t.only === "flat"));
+      const has = (x) => (x.t.presets || []).some((p) => matKey(p.material) === m);
+      const list = (m && fits.some(has) ? fits.filter(has) : fits).sort((p, q) => q.t.shape.diameter - p.t.shape.diameter);
+      if (!typedFlat && list[0]) f.elements.flat.value = keyOf(list[0]);
+    }
     const sel = $("tree") && state.tree?.doc?.setups?.find((s) => s.id === state.tree.setup);
     wiz.innerHTML = `<form method="dialog" id="finishWizardForm"><h3>Finish test</h3>
       <div class="muted small">Makes a project that cuts a test block: faced, its pocket roughed, then 4 domes and 4 dishes, each with its own scallop and feed. Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
@@ -123,7 +135,8 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       <div id="ftError" class="error small hidden"></div>
       <div class="row"><button type="submit" class="primary" id="ftCreate" value="go">Make the test</button> <button type="button" id="ftCancel">Cancel</button></div></form>`;
     const f = wiz.querySelector("form");
-    let typed = false, typedRpm = false, plunge = null;
+    let typed = false, typedRpm = false, typedFlat = false, plunge = null;
+    f.elements.flat.addEventListener("change", () => (typedFlat = true));
     f.elements.feed.addEventListener("input", () => (typed = true));
     f.elements.rpm.addEventListener("input", () => (typedRpm = true));
     const matKey = (m) => String(m || "").toLowerCase().replace(/[\s_-]/g, "").replace(/^aluminum$/, "aluminium");
@@ -139,6 +152,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     async function suggest() {
       const material = f.elements.material.value.trim();
       const note = wiz.querySelector("#ftFeedNote");
+      flatFor();
       if (!material) return;
       const [library, tool] = JSON.parse(f.elements.ball.value || "[]");
       const t = libTool({ library, tool });

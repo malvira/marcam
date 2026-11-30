@@ -93,6 +93,19 @@ impl Plate {
     pub fn foot(&self) -> f64 {
         (self.dome_r * self.dome_r + 2.0 * self.dome_r * self.fillet).sqrt()
     }
+    /// What a flat of diameter `d` leaves over the floor halfway between two domes: as low as its
+    /// edge clears both.
+    pub fn left_between(&self, d: f64) -> f64 {
+        let q = 0.5 * (self.pitch - d);
+        let (r, f, x) = (self.dome_r, self.fillet, self.foot());
+        if q >= x {
+            0.0
+        } else if q >= r * x / (r + f) {
+            f - (f * f - (x - q).powi(2)).max(0.0).sqrt()
+        } else {
+            (r * r - q.max(0.0).powi(2)).max(0.0).sqrt()
+        }
+    }
     /// A dome's outline from its foot to its top, or a dish's from its rim to its bottom: how far
     /// from its middle, how high over the flat round it.
     fn outline(&self, dish: bool) -> Vec<P2> {
@@ -307,6 +320,9 @@ fn ring(t: &mut Vec<Triangle>, outer: &[P2], zo: f64, inner: &[P2], zi: f64, abo
     }
 }
 
+/// The most the flat may leave for the ball, of the ball's diameter.
+const MOST_LEFT: f64 = 0.35;
+
 /// What the wizard asks: the tool tested, the material, a flat tool for the roughing, and the
 /// test's settings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -429,11 +445,14 @@ impl FinishTestWizard {
             grades: Vec::new(),
         };
         test.validate()?;
-        let mut notes = Vec::new();
-        let gap = g.pitch - 2.0 * g.dome_r;
-        if flat + 0.4 > gap {
-            notes.push(format!(
-                "the {flat} mm flat does not fit between the domes ({gap:.1} mm apart): the ball takes what it leaves there; a smaller one roughs better"
+        let notes = Vec::new();
+        // (Mar's 6 mm flat, the first of the list: it left 3 mm standing between the domes for the
+        // ball to cut in one pass) what the flat leaves at the domes' feet, where two are nearest
+        let left = g.left_between(flat);
+        if left > MOST_LEFT * 2.0 * radius || flat > 2.0 * (g.corner_r - 0.15) {
+            return Err(format!(
+                "finish test: the {flat} mm flat is too big: it leaves {left:.1} mm between the domes for the ball to cut in one pass. Rough with a flat no bigger than the ball ({:.3} mm)",
+                2.0 * radius
             ));
         }
         let [bx, by] = g.block();
@@ -484,12 +503,14 @@ impl FinishTestWizard {
         if self.over > 0.0 {
             rough.push(add("face", 1, "Face the top", json!({"depth": self.over}))?);
         }
+        // (rows a quarter of the flat apart: further, they leave 2 mm on the fronts and backs of the
+        // domes and dishes, for the ball to take in one pass)
         rough.push(add(
             "rough3d",
             1,
             "Rough the pockets, the dishes and the mark",
             json!({"x_range": [-bx, bx], "y_range": [-by, by], "floor": g.lowest(),
-                   "leave_z": 0.15, "leave_xy": 0.15}),
+                   "stepover": (25.0 * flat).round() / 100.0, "leave_z": 0.15, "leave_xy": 0.15}),
         )?);
         let mut finish = Vec::new();
         let h = 0.5 * g.pitch;
