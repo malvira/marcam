@@ -4715,6 +4715,138 @@ try {
     }
     await clean("sharp in the vise");
   }
+  // (Mar: "yes i want them") an operation selected, its faces to pick on: the stock drawn exact as
+  // without it, at rest, turned and played, the picks over it and still picked by a click (through
+  // the stock as well); a piece a setup before cut, in a setup with no operation yet: drawn exact
+  if (want("sharp with an operation selected")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "planned", 240000 * SLACK).catch(() => {});
+    await sleep(2000);
+    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const SEEN = "const seenOf = (o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };";
+    const now = () => read(`(() => { const st = window.__marcam.state, m = window.__marcam.machining.state, v = st.three; ${SEEN} return JSON.stringify({ exact: seenOf(m.exact?.quad), complete: !!m.exact?.complete, columns: seenOf(m.stockMesh), sampled: (v.groups.sim.visible && v.groups.sim.children.length > 0) || (seenOf(v.groups.simFinal) && v.groups.simFinal.children.length > 0), picks: seenOf(st.tree.pickMesh), over: !!st.tree.pickMesh && st.tree.pickMesh.material === st.tree.pickMesh.userData.pick?.over, sel: st.tree.selected, base: m.exact?.base ?? null, pieces: m.exact?.count, playing: !!m.playing, segments: m.session?.segments, play: document.getElementById('vtPlay')?.disabled }); })()`).then(JSON.parse);
+    const drawn = (what) => waitFor(() => read(`(() => { const m = window.__marcam.machining.state; ${SEEN} return !!(m.exact?.complete && seenOf(m.exact.quad)); })()`), what, 180000 * SLACK).catch(() => {});
+    if (soft) console.log(`      (the exact stock skipped: ${soft})`);
+    // the dome's finishing selected in the tree, as a person clicks it
+    await click("#tree .tree-op", "Dome");
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh"), "picking on it", 60000 * SLACK).catch(() => {});
+    await settled();
+    if (!soft) await drawn("the stock exact with the operation selected");
+    let r = await now();
+    await shot("selected_sharp");
+    check("an operation selected, its faces to pick on: they are over the simulated stock, see-through", r.picks && r.over && !!r.sel, JSON.stringify(r));
+    if (!soft) {
+      check("an operation selected: the stock drawn exact, not sampled nor its columns", r.exact && r.complete && !r.columns && !r.sampled, JSON.stringify(r));
+      const turned = await read(`(async () => {
+        const v = window.__marcam.state.three, m = window.__marcam.machining.state;
+        ${SEEN}
+        const T = v.controls.target.clone(), ax = new v.THREE.Vector3(0, 0, 1);
+        let exact = 0;
+        for (let i = 0; i < 60; i++) {
+          v.camera.position.sub(T).applyAxisAngle(ax, 0.005).add(T);
+          v.controls.update();
+          window.__marcam.kickView?.();
+          await new Promise((z) => requestAnimationFrame(z));
+          if (seenOf(m.exact?.quad)) exact++;
+        }
+        return exact;
+      })()`);
+      check("an operation selected, the view turned: every frame the exact stock", turned === 60, String(turned));
+    }
+    // a face clicked on the view through the stock: the pick changes, and back
+    const spot = await read(`(() => {
+      const t = window.__marcam.state.tree, v = window.__marcam.state.three;
+      const el = v.renderer.domElement, b = el.getBoundingClientRect(), ray = new v.THREE.Raycaster();
+      for (let i = 4; i < 60; i++) for (let j = 4; j < 60; j++) {
+        const x = i / 64, y = j / 64;
+        const hits = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].map(([dx, dy]) => { ray.setFromCamera(new v.THREE.Vector2(2 * (x + dx / b.width) - 1, 1 - 2 * (y + dy / b.height)), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; return h ? t.pick.byFace.get(t.regions.list[t.regions.of[h.faceIndex]].id)?.[0]?.id : null; });
+        if (hits[0] && hits.every((h) => h === hits[0]) && document.elementFromPoint(b.left + x * b.width, b.top + y * b.height) === el) return { x: b.left + x * b.width, y: b.top + y * b.height, id: hits[0], had: t.pick.sel.has(hits[0]) };
+      }
+      return null;
+    })()`);
+    const press = async () => {
+      for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: spot.x, y: spot.y, button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 120000 * SLACK).catch(() => {});
+      await sleep(1000);
+      return read(`window.__marcam.state.tree.pick?.sel.has(${JSON.stringify(spot?.id)}) ?? null`);
+    };
+    const one = spot ? await press() : null;
+    await shot("selected_picked");
+    const two = spot ? await press() : null;
+    check("a face clicked on the stock: picked (or not any more), and by a second click as it was", !!spot && one === !spot.had && two === spot.had, JSON.stringify({ spot, one, two }));
+    if (!soft) {
+      await drawn("the stock exact again");
+      r = await now();
+      check("after the picks, planned again: the exact stock, the picks over it", r.exact && !r.sampled && r.picks && r.over, JSON.stringify(r));
+      // played with the operation selected
+      await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+      await click(".view-toggles button[title^='Play']");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && !!m.stock && m.expanded && !m.busy; })()"), "the playback with its stock", 240000 * SLACK).catch(() => {});
+      await read("(() => { const s = document.getElementById('simSpeed'); s.value = '1.5'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()");
+      // (it plays by itself once opened: paused then)
+      await waitFor(() => read("window.__marcam.machining.state.playing"), "playing by itself", 15000 * SLACK).catch(() => {});
+      if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+      await waitFor(() => read("!window.__marcam.machining.state.playing"), "paused", 15000 * SLACK).catch(() => {});
+      await sleep(500);
+      await drawn("the playback's stock exact");
+      r = await now();
+      check("the playback's controls open and paused: the exact stock, the picks over it", r.exact && !r.columns && r.picks && r.over, JSON.stringify(r));
+      await read("window.__marcam.machining.seek(0).then(() => true)");
+      await sleep(500);
+      await drawn("the start");
+      await waitFor(() => read("!window.__marcam.machining.state.busy"), "at its start", 60000 * SLACK).catch(() => {});
+      if (!(await read("window.__marcam.machining.state.playing"))) await click("#simPlay");
+      await waitFor(() => read("window.__marcam.machining.state.playing"), "playing", 10000 * SLACK).catch(() => {});
+      const pl = await read(`(async () => {
+        const m = window.__marcam.machining.state, t = window.__marcam.state.tree;
+        ${SEEN}
+        const frame = () => new Promise((z) => requestAnimationFrame(() => z(performance.now())));
+        let frames = 0, exact = 0, picks = 0, last = await frame();
+        const cut0 = m.exact?.uniforms.exCut.value ?? 0;
+        for (const t0 = last; frames < 60 || last - t0 < 2500; ) {
+          last = await frame();
+          if (!m.playing) break;
+          frames++;
+          if (seenOf(m.exact?.quad) && !seenOf(m.stockMesh)) exact++;
+          if (seenOf(t.pickMesh)) picks++;
+        }
+        return JSON.stringify({ frames, exact, picks, moved: (m.exact?.uniforms.exCut.value ?? 0) - cut0, sel: t.selected });
+      })()`).then(JSON.parse);
+      await shot("selected_playing");
+      check("played with the operation selected: every frame the exact stock, cut to the playhead, the picks out of the way", pl.frames >= 50 && pl.exact === pl.frames && pl.picks === 0 && pl.moved > 0 && !!pl.sel, JSON.stringify(pl));
+      if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+      await click("#simEnd");
+      await sleep(1000);
+      await drawn("the end");
+    }
+    // a setup added, continuing: its piece, nothing cut yet
+    await click("#treeAddSetup");
+    await settled();
+    await waitFor(() => read("document.body.dataset.state === 'done'"), "planned", 120000 * SLACK).catch(() => {});
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (!soft) {
+      await waitFor(() => read("window.__marcam.machining.state.exact?.base === 1"), "the carried piece's exact stock", 120000 * SLACK).catch(() => {});
+      await drawn("the carried piece drawn exact");
+      r = await now();
+      await shot("carried_no_operation");
+      check("a setup continuing, no operation in it yet: the piece it got drawn exact, its earlier cuts in it, nothing to play", r.exact && r.complete && !r.columns && r.base === 1 && r.pieces > 100 && r.segments === 0 && r.play === true, JSON.stringify(r));
+    }
+    // its Part: the piece's own screen, as before
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    await sleep(800);
+    const pt = await read(`(() => { const v = window.__marcam.state.three, m = window.__marcam.machining.state; ${SEEN} return JSON.stringify({ exact: seenOf(m.exact?.quad), piece: v.groups.stock.visible && v.groups.stock.children.some((c) => c.userData.carried && c.visible) }); })()`).then(JSON.parse);
+    check("its Part selected: the carried piece itself, to move, not the exact stock over it", !pt.exact && pt.piece, JSON.stringify(pt));
+    await clean("sharp with an operation selected");
+  }
   if (want("New while an example loads")) {
     // (New clicked while the example was still loading: the example came back over it) held back
     // as a slow disk would: its file answered only after New is done

@@ -923,8 +923,10 @@ async function generate(opts = {}) {
     if (hadSim && opts.auto) setTimeout(backgroundSimulate, 0);
     // the viewer (the playback) shows the new toolpaths, at the same place
     setTimeout(() => {
-      // (nothing planned for this setup: no playback; the one of the setup before stays shut)
-      if (run === state.genRun && result.programs.length) window.__marcam.machining?.open({ auto: true });
+      // (nothing planned for this setup: no playback; the one of the setup before stays shut. A
+      // piece a setup before cut: opened with nothing to play, to draw it exact)
+      const here = state.tree?.doc?.setups?.find((x) => x.id === state.tree.setup);
+      if (run === state.genRun && (result.programs.length || here?.stock?.shape === "from_previous")) window.__marcam.machining?.open({ auto: true });
     }, 0);
   } catch (e) {
     if (run === state.genRun) {
@@ -1444,8 +1446,9 @@ function selectTab(i) {
     $("codeInfo").textContent = "";
     $("download").disabled = true;
     // (and the playback of the setup before: closed, its session dropped; open, it hid this
-    // setup's own carried piece)
-    window.__marcam.machining?.reset?.();
+    // setup's own carried piece; the one opened for these very results, with nothing to play, is
+    // that piece drawn exact)
+    if (window.__marcam.machining?.state?.openedFor !== state.result) window.__marcam.machining?.reset?.();
     updateView();
     return;
   }
@@ -2338,7 +2341,7 @@ function legacyLayers() {
   if (groups.draft) groups.draft.visible = paths && !!state.tree?.draft;
   // the playback shown (not stepped aside for picking or a new operation): it draws them
   const t = state.tree;
-  const editing = !!(t && (t.picking || t.draft || t.tabMode));
+  const editing = window.__marcam.machining?.steppedAside ? window.__marcam.machining.steppedAside() : !!(t && (t.picking || t.draft || t.tabMode));
   // (shown while it opens, too: its scene is drawn before it counts as open)
   if (!editing && groups.machining?.visible) for (const k of ["part", "stock", "sim", "path", "tool"]) groups[k].visible = false;
 }

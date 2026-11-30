@@ -1629,6 +1629,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(t.regions.tri.length).fill(0.7), 3));
     g.computeVertexNormals();
     t.pickMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    makeOverlay(THREE, t.pickMesh);
     v.scene.add(t.pickMesh);
     v.groups.part.visible = false;
     // nothing generated yet, so the view was never framed: frame the part
@@ -1647,6 +1648,53 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     dropOverlay();
     paintPicked();
     renderEditor();
+  }
+
+  /** The faces to pick on, as they are over the simulated stock: see-through (what is picked, or
+   *  under the pointer, nearly solid), drawn after the rest with a depth of their own, so that what
+   *  the stock still covers can be picked as well. */
+  function makeOverlay(THREE, mesh) {
+    const solid = mesh.material;
+    const over = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true });
+    const base = { value: 0.2 };
+    over.onBeforeCompile = (sh) => {
+      sh.uniforms.pickBase = base;
+      sh.fragmentShader = "uniform float pickBase;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.a = mix(pickBase, 0.8, smoothstep(0.5, 0.65, abs(vColor.b - vColor.r)));");
+    };
+    const depth = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, transparent: true }));
+    depth.renderOrder = 998;
+    depth.visible = false;
+    depth.raycast = () => {};
+    depth.onBeforeRender = (renderer) => {
+      renderer.state.buffers.depth.setMask(true);
+      renderer.clearDepth();
+    };
+    mesh.add(depth);
+    mesh.userData.pick = { solid, over, depth, base };
+  }
+
+  /** How the faces to pick on are drawn: over the playback's stock (`over`), turned as the work is
+   *  (`angle`), or not (`hide`: while it plays). Called every frame. */
+  function showPicks({ over = false, hide = false, angle = 0 } = {}) {
+    const mesh = t.pickMesh, u = mesh?.userData.pick;
+    if (!u) return;
+    mesh.visible = !hide;
+    mesh.rotation.x = angle;
+    u.base.value = t.surf?.tool === "patches" ? 0.45 : 0.2;
+    if (u.depth.visible === over) return;
+    u.depth.visible = over;
+    mesh.material = over ? u.over : u.solid;
+    mesh.renderOrder = over ? 999 : 0;
+  }
+  t.showPicks = showPicks;
+
+  function dropPickMesh() {
+    if (!t.pickMesh) return;
+    state.three?.scene?.remove(t.pickMesh);
+    t.pickMesh.geometry.dispose();
+    const u = t.pickMesh.userData.pick;
+    for (const m of [u?.solid, u?.over, u?.depth.material, t.pickMesh.material]) m?.dispose();
+    t.pickMesh = null;
   }
 
   /** Picking follows the selection: on while an operation that takes picks is selected (its
@@ -1687,12 +1735,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (t.pickedChanged && write) writeJob(t.doc);
     t.pickedChanged = false;
     const v = state.three;
-    if (t.pickMesh) {
-      v.scene.remove(t.pickMesh);
-      t.pickMesh.geometry.dispose();
-      t.pickMesh.material.dispose();
-      t.pickMesh = null;
-    }
+    dropPickMesh();
     if (v && !v.failed) window.__marcam.legacyLayers?.();
     t.picking = false;
     t.pick = null;
@@ -1731,7 +1774,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const ray = new v.THREE.Raycaster();
     ray.setFromCamera(ndc, v.camera);
     const hit = ray.intersectObject(t.pickMesh)[0];
-    return hit ? { ...t.regions.list[t.regions.of[hit.faceIndex]], point: hit.point } : null;
+    // (in the part's own frame: the mesh turned with the work while the playback is open)
+    return hit ? { ...t.regions.list[t.regions.of[hit.faceIndex]], point: t.pickMesh.worldToLocal(hit.point) } : null;
   }
 
   /** What an operation keeps of its picks: each feature's signature (kind, position, size). */
@@ -2986,7 +3030,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   let down = null;
   // (the brush: a press on the part paints, before the view's own controls see it)
   host.addEventListener("pointerdown", (ev) => {
-    if (!t.picking || ev.target !== state.three?.renderer?.domElement) return;
+    if (!t.picking || state.machining?.playing || ev.target !== state.three?.renderer?.domElement) return;
     const r = ev.target.getBoundingClientRect();
     if (surf.down(ev, ev.clientX - r.left, ev.clientY - r.top)) {
       ev.target.setPointerCapture?.(ev.pointerId);
@@ -3004,13 +3048,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       surf.move(ev.clientX - r.left, ev.clientY - r.top);
       return;
     }
-    if (!t.picking || ev.buttons) return;
+    if (!t.picking || state.machining?.playing || ev.buttons) return;
     const r = state.three.renderer.domElement.getBoundingClientRect();
     if (surf.hover(ev.clientX - r.left, ev.clientY - r.top)) return;
     hoverAt(ev.clientX - r.left, ev.clientY - r.top);
   });
   host.addEventListener("click", (ev) => {
     if (!t.picking && !t.tabMode) return;
+    // (playing: the picks are out of the way, a click in the view changes none)
+    if (state.machining?.playing && !t.tabMode) return;
     if (down && Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
     const r = state.three.renderer.domElement.getBoundingClientRect();
     if (t.tabMode) return tabAt(ev.clientX - r.left, ev.clientY - r.top);
@@ -3081,12 +3127,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   function reset() {
     dropOverlay();
     const v = state.three;
-    if (t.pickMesh) {
-      v?.scene?.remove(t.pickMesh);
-      t.pickMesh.geometry.dispose();
-      t.pickMesh.material.dispose();
-      t.pickMesh = null;
-    }
+    dropPickMesh();
     if (v && !v.failed) window.__marcam.legacyLayers?.();
     Object.assign(t, { doc: null, problems: [], setup: null, selected: null, picking: false, pickedChanged: false, regions: null, pick: null, draft: null, retype: null, typeNote: null, edited: null, upgraded: false, adding: null, addNote: null, lastDraft: null, gen: t.gen + 1 });
     detected = { key: null, list: [] };

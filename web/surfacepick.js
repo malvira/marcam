@@ -333,7 +333,10 @@ export function setupSurfacePick(ctx) {
     const ndc = new v.THREE.Vector2((px / el.clientWidth) * 2 - 1, -(py / el.clientHeight) * 2 + 1);
     const ray = new v.THREE.Raycaster();
     ray.setFromCamera(ndc, v.camera);
-    return ray.intersectObject(t.pickMesh)[0] || null;
+    const h = ray.intersectObject(t.pickMesh)[0] || null;
+    // (in the part's own frame)
+    if (h) t.pickMesh.worldToLocal(h.point);
+    return h;
   }
 
   function apply(list, erase) {

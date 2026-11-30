@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The sharp stock with an operation selected, and before a setup's first (2026-11-29)
+
+With the simulated stock shown, an operation being picked for leaves it as it is: drawn exact, at rest, as the
+view turns and as it plays. The faces to pick on are over it, see-through, and are picked by a click as before;
+while it plays they are out of the way. A setup that goes on from the one before shows the piece it gets drawn
+exact, with no operation in it yet.
+
 ### Finish test: domes and dishes (2026-11-29)
 
 The finish test's block is four half domes standing in a pocket and four dishes cut in beside them

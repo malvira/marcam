@@ -262,7 +262,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       b.querySelector(".vt-sub").textContent = k === "paths" ? (view.paths === "playhead" ? "▸" : "") : "";
     }
     const play = $("vtPlay");
-    play.disabled = !m.session;
+    play.disabled = !m.session?.segments;
     // (Mar: "the play stop and rewind controls are gone") hidden only while the playback's own
     // controls are on the screen: never both gone
     play.classList.toggle("hidden", !!m.expanded && !$("simControls").classList.contains("hidden"));
@@ -307,7 +307,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** The small play button: the playback's controls open (from the start if at the end) and
    *  it plays; again: pause. */
   async function playButton() {
-    if (!m.session) return;
+    if (!m.session?.segments) return;
     if (!m.expanded || $("simControls").classList.contains("hidden")) {
       // (its opening dropped by a newer plan: the playback after it opens unfolded)
       try {
@@ -598,7 +598,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  rest with the stock on (the whole job's, the part's own screen and editing aside). */
   function exactWanted() {
     if (!m.exact?.ready || !m.open || !m.session || !stockOn() || m.exact.key0 !== exactKey()) return false;
-    return m.expanded || (!partScreen() && !m.editing);
+    if (m.expanded) return true;
+    return !partScreen() && (nothingToPlay() ? !(state.tree?.draft || state.tree?.tabMode) : !m.editing);
   }
   function exactStep() {
     const v = state.three, ex = m.exact;
@@ -1395,6 +1396,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** Open (or open again, at the same place) the playback. `opts.auto`: by itself after a
    *  plan (nothing asked, the status left alone, at the end the first time). */
   async function open(opts = {}) {
+    m.openedFor = state.result;
     if (!opts.auto) showError("");
     // (the exact stock's program built ahead, while the engine plays the job: see ensureExact)
     getThree().then((v) => v && !v.failed && v.renderer.capabilities.isWebGL2 && !softwareGl(v) && ExactStock.prewarm(v.THREE, v.renderer, v.camera, v.scene)).catch(() => {});
@@ -1608,6 +1610,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
 
   /** A new project: close the playback and forget its session, GPU stock and meshes. */
   function reset() {
+    m.openedFor = null;
     epoch++;
     close();
     dropExact();
@@ -1859,6 +1862,20 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
   }
 
+  /** Whether the playback is open with no operation in the setup (a piece carried in). */
+  const nothingToPlay = () => !!m.session && !m.session.segments && !state.result?.programs?.length;
+
+  /** Whether the playback steps aside: a new operation's preview, placing tabs; picking on the
+   *  model with the stock not shown and nothing being played. (Mar: "yes i want them") With the
+   *  stock shown, or the playback's controls open, it stays, the faces to pick on over it. And with
+   *  nothing to play (a piece carried in, no operation yet): until it is drawn exact. */
+  function steppedAside() {
+    const t = state.tree;
+    if (t && (t.draft || t.tabMode)) return true;
+    if (t?.picking && !m.expanded && !stockOn()) return true;
+    return nothingToPlay() && !(exactWanted() && m.exact.showing);
+  }
+
   /** Picking on the model, a new operation's preview, placing tabs: they are drawn in the
    *  part's own frame, so the work is shown at A0 (and the tool hidden) meanwhile. Called
    *  every frame (cheap). */
@@ -1866,7 +1883,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const v = state.three;
     // the vise's jaws go with the part and the stock, a playback open or not
     if (v?.groups?.jaws) v.groups.jaws.visible = view.part || view.stock;
-    if (!m.open || !v || v.failed || !v.groups.work) return;
+    if (!m.open || !v || v.failed || !v.groups.work) {
+      state.tree?.showPicks?.();
+      return;
+    }
     syncPartCopies(v);
     // (a test's chosen layers, View hooks: they stand until it clears them)
     if (state.viewShow) {
@@ -1874,12 +1894,13 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       return;
     }
     const t = state.tree;
-    const editing = !!(t && (t.picking || t.draft || t.tabMode));
+    const editing = steppedAside();
     // the part and stock as they are (the playback steps aside), and back after (each
     // frame: other views set these too; while a new playback is built as well)
     const was = m.editing;
     m.editing = editing;
     showMachining(!editing);
+    t?.showPicks?.({ over: !editing, hide: !editing && !!m.playing, angle: !editing && m.expanded ? m.angle || 0 : 0 });
     // (the part stands in for the simulated stock while that steps aside: as the toggles say)
     if (was !== editing) applyLayers();
     // (a new playback being built: the old one shown as it is meanwhile)
@@ -1909,5 +1930,5 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
 
   renderToggles();
-  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, state: m };
+  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, state: m };
 }
