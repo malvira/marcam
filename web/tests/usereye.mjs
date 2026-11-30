@@ -4779,7 +4779,11 @@ try {
           gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, P);
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           v.renderer.resetState();
+          // (the work zero's triad, drawn over the stock while a setup is selected: not the stock's)
+          const triad = v.scene.getObjectByName('wcsTriad'), shown = triad?.visible;
+          if (triad) triad.visible = false;
           v.renderer.render(v.scene, v.camera);
+          if (triad) triad.visible = shown;
           const px = new Uint8Array(4 * w * h);
           gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
           const out = [];
