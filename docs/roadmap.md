@@ -30,7 +30,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 
 `adaptive_finish` finishes the whole surface at one scallop height, with rows, levels and pencil
 passes by slope and curvature. Its calibration is the **finish test**: a block of domes and dishes,
-cut, graded by eye, and turned into a finish profile kept with the tool for that material.
+each cut by `adaptive_finish` itself (as it comes but for the scallop and the feed, without the
+tool's profile), graded by eye, and turned into a finish profile kept with the tool for that material.
 
 | Step | Status |
 | --- | --- |
