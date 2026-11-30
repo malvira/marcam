@@ -205,6 +205,7 @@ export class ExactMesh {
     if (moves >= 50) k.perMove += 0.5 * (ms / moves - k.perMove);
     const first = k.cut == null;
     k.cut = cut;
+    k.asked = t0; // (when: the playhead as it was then)
     k.batches++;
     k.chunks += chunks;
     k.ms.push(ms);

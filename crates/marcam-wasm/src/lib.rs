@@ -2281,7 +2281,10 @@ pub mod api {
                 let at = at.unwrap_or_else(|| {
                     let of = int("of").unwrap_or(1).max(1) as usize;
                     let share = int("share").unwrap_or(0) as usize;
-                    let p = marcam::exact_patch::Patcher::new(sc, h, share, of);
+                    let p = match ps.first() {
+                        Some(other) => other.2.beside(sc, h, share, of),
+                        None => marcam::exact_patch::Patcher::new(sc, h, share, of),
+                    };
                     ps.push((key, h, p));
                     ps.len() - 1
                 });

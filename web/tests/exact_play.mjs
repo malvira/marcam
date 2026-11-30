@@ -65,11 +65,13 @@ try {
         if (shown !== cutWas) { steps++; cutWas = shown; }
         // (how long ago the playhead was at what is shown: 0, it is there)
         if (shown != null && shown !== want) {
+          // (the mesh: since the playhead left where it was as this one was asked for; the rays: since
+          // it was last at the stock shown)
           let k = hist.length - 1;
-          while (k > 0 && hist[k][1] !== shown && !(hist[k - 1][1] <= shown && shown < hist[k][1]) && !(hist[k - 1][1] >= shown && shown > hist[k][1])) k--;
-// (on a place the playhead has not been at yet, scrubbed back: no time behind it)
-          lag.push(k === 0 && hist[0][1] !== shown ? 0 : t - (k < hist.length - 1 ? hist[Math.min(hist.length - 1, hist[k][1] === shown ? k + 1 : k)][0] : t));
-          behind.push(Math.abs(want - shown)); (window.__tr ||= []).push([Math.round(t - t0), want, shown, Math.round(lag[lag.length - 1])]);
+          if (mesh && xm.patch?.visible && xm.on.asked != null) while (k > 0 && hist[k][0] > xm.on.asked) k--;
+          else while (k > 0 && hist[k][1] !== shown && !(hist[k - 1][1] <= shown && shown < hist[k][1]) && !(hist[k - 1][1] >= shown && shown > hist[k][1])) k--;
+          lag.push(k < hist.length - 1 ? t - hist[k + 1][0] : 0);
+          behind.push(Math.abs(want - shown)); (window.__tr ||= []).push([Math.round(t - t0), want, shown, Math.round(lag[lag.length - 1]), xm?.on === xm?.fine ? 1 : 0]);
         } else { lag.push(0); behind.push(0); }
         if (!m.playing && !each) break;
       }
@@ -109,7 +111,7 @@ try {
     return r;
   })()`);
   say("scrubbed there and back", r);
-  if (process.argv.includes("--trace")) console.log(JSON.stringify(await js("window.__tr.slice(-220).filter((x, i) => i % 6 === 0 || x[3] > 300)")).slice(0, 4000));
+  if (process.argv.includes("--trace")) console.log(JSON.stringify(await js("window.__tr.slice(-240).filter((x, i) => i % 6 === 0 || x[3] > 200)")).slice(0, 4000));
   // and let go: how long until the stock shown is the one there
   const t = await js(`await (async () => {
     const m = window.__marcam.machining.state, s = document.getElementById('simScrub'), n = m.session.segments, t0 = performance.now();

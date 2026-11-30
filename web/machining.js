@@ -698,8 +698,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
     if (m.meshStill && ex.complete && ex.showing) return null;
     if (xm.fits(cut, ppm)) return xm.group;
-    // (come to rest: until the rays have the stock as it is, rather than as it was when they were last cast)
-    return playable && xm.patchCut === cut && xm.patchFits(ppm, ex.rtCut !== cut) ? xm.patch : null;
+    if (!playable || xm.patchCut == null) return null;
+    // (come to rest: until the rays have the stock as it is, rather than as it was when they were last cast,
+    // the nearest to it there is)
+    const late = !ex.showing || ex.rtCut == null ? Infinity : Math.abs(ex.rtCut - cut);
+    if (Math.abs(xm.patchCut - cut) < late) return xm.patchFits(ppm, true) ? xm.patch : null;
+    return xm.patchCut === cut && xm.patchFits(ppm) ? xm.patch : null;
   }
 
   /** How many pixels a millimetre is where the stock is nearest the view. */

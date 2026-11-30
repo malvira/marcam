@@ -5,9 +5,8 @@
 use crate::dexel::ToolSolid;
 use crate::exact::{exit_from, holds, Piece, Scene, Solid, COLOUR_DEPTH};
 use crate::exact_mesh::{emit, Chunk, Cross, Mesher, N};
-use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// How far off the exact surface a chunk's triangles may be (mm) before it is made finer.
 const OFF: f64 = 0.01;
@@ -51,18 +50,31 @@ impl Grid {
     }
 }
 
-/// A pose of a turning piece: its tip, its axis.
+/// A pose: its tip, its axis.
 type Pose = ([f64; 3], [f64; 3]);
+/// A turning piece's, as it is kept: its tip, its axis across X (Y and Z).
+type Kept = [f32; 5];
+
+#[inline]
+fn posed_at(k: &Kept) -> Pose {
+    let v = k.map(f64::from);
+    ([v[0], v[1], v[2]], [0.0, v[3], v[4]])
+}
 
 /// The turning pieces' poses, each worked out once.
-struct Poses(Vec<OnceCell<Box<[Pose]>>>);
+struct Poses(Vec<OnceLock<Box<[Kept]>>>);
 
 impl Poses {
-    fn of(&self, i: u32, pc: &Piece) -> &[Pose] {
+    fn of(&self, i: u32, pc: &Piece) -> &[Kept] {
         self.0[i as usize].get_or_init(|| match pc.turn {
             Some(tr) => {
                 let n = tr.samples.max(2) as usize;
-                (0..n).map(|k| tr.at(k as f64 / (n - 1) as f64)).collect()
+                (0..n)
+                    .map(|k| {
+                        let (t, a) = tr.at(k as f64 / (n - 1) as f64);
+                        [t[0], t[1], t[2], a[1], a[2]].map(|v| v as f32)
+                    })
+                    .collect()
             }
             None => Box::new([]),
         })
@@ -102,13 +114,13 @@ fn near_tool(t: &Solid, (tip, a): Pose, len: f64, x: [f64; 3]) -> f64 {
 
 /// Whether `x` (its own frame's) is in the piece, and which pose holds it (as [`crate::exact_mesh`]'s).
 #[inline]
-fn inside(pc: &Piece, t: &Solid, poses: &[Pose], x: [f64; 3], eps: f64) -> Option<usize> {
+fn inside(pc: &Piece, t: &Solid, poses: &[Kept], x: [f64; 3], eps: f64) -> Option<usize> {
     let Some(tr) = pc.turn else {
         return holds(pc, t, x, eps).map(|_| 0);
     };
     let n = poses.len();
     let mid = n / 2;
-    let v = near_tool(t, poses[mid], pc.len, x);
+    let v = near_tool(t, posed_at(&poses[mid]), pc.len, x);
     if v <= -eps {
         return Some(mid);
     }
@@ -120,7 +132,7 @@ fn inside(pc: &Piece, t: &Solid, poses: &[Pose], x: [f64; 3], eps: f64) -> Optio
     let (reach, per) = (0.5 * step + eps, 1.0 / step.max(1e-12));
     let mut k = 0;
     while k < n {
-        let v = near_tool(t, poses[k], pc.len, x);
+        let v = near_tool(t, posed_at(&poses[k]), pc.len, x);
         if v <= -eps {
             return Some(k);
         }
@@ -134,7 +146,7 @@ fn inside(pc: &Piece, t: &Solid, poses: &[Pose], x: [f64; 3], eps: f64) -> Optio
 fn leave(
     pc: &Piece,
     t: &Solid,
-    poses: &[Pose],
+    poses: &[Kept],
     (o, d): ([f64; 3], [f64; 3]),
     from: f64,
     k: usize,
@@ -149,7 +161,7 @@ fn leave(
     let mut best = from;
     let mut at = None;
     for q in (k..poses.len()).chain((0..k).rev()) {
-        let (tip, a) = poses[q];
+        let (tip, a) = posed_at(&poses[q]);
         if let Some((x, y)) = ts.along(tip, a, o, d) {
             if x <= best + 1e-9 && y > best {
                 best = y;
@@ -163,7 +175,7 @@ fn leave(
 }
 
 /// How near a piece comes to `x`: its nearest pose looked at, how near any can be, and which that was.
-fn nearness(pc: &Piece, t: &Solid, poses: &[Pose], x: [f64; 3]) -> (f64, f64, usize) {
+fn nearness(pc: &Piece, t: &Solid, poses: &[Kept], x: [f64; 3]) -> (f64, f64, usize) {
     let (mut best, mut pose) = (f64::INFINITY, 0);
     match pc.turn {
         Some(tr) => {
@@ -172,7 +184,7 @@ fn nearness(pc: &Piece, t: &Solid, poses: &[Pose], x: [f64; 3]) -> (f64, f64, us
             let mut k = by / 2;
             let mut last = 0;
             while k < n {
-                let d = near_tool(t, poses[k], pc.len, x);
+                let d = near_tool(t, posed_at(&poses[k]), pc.len, x);
                 if d < best {
                     (best, pose) = (d, k);
                 }
@@ -212,6 +224,33 @@ struct Edge {
     two: Option<Hit>,
 }
 
+/// A crossing as it is kept.
+#[derive(Clone, Copy, Debug)]
+struct Packed {
+    at: u32,
+    t: f32,
+    n: [f32; 3],
+    op: u16,
+}
+
+impl Packed {
+    fn of(at: u32, h: &Hit) -> Packed {
+        Packed {
+            at,
+            t: h.t as f32,
+            n: h.n,
+            op: h.op,
+        }
+    }
+    fn hit(&self) -> Hit {
+        Hit {
+            t: self.t.into(),
+            n: self.n,
+            op: self.op,
+        }
+    }
+}
+
 /// A chunk as it is.
 #[derive(Debug)]
 struct Patch {
@@ -219,7 +258,9 @@ struct Patch {
     /// Whether any of its points is stock, and whether all are.
     some: bool,
     all: bool,
-    edges: Vec<Edge>,
+    edges: Box<[Packed]>,
+    /// The foils' other sides, by their edge's place in those.
+    twos: Box<[(u32, Packed)]>,
     /// Which one it is, of all made: told apart by it.
     id: u64,
 }
@@ -237,13 +278,36 @@ impl Work {
 }
 
 impl Patch {
+    fn edges(&self) -> Vec<Edge> {
+        let mut out: Vec<Edge> = self
+            .edges
+            .iter()
+            .map(|p| Edge {
+                at: p.at,
+                one: p.hit(),
+                two: None,
+            })
+            .collect();
+        for (k, p) in &self.twos {
+            out[*k as usize].two = Some(p.hit());
+        }
+        out
+    }
+
+    fn keep(&mut self, edges: &[Edge]) {
+        self.edges = edges.iter().map(|e| Packed::of(e.at, &e.one)).collect();
+        let two = |(k, e): (usize, &Edge)| Some((k as u32, Packed::of(e.at, &e.two?)));
+        self.twos = edges.iter().enumerate().filter_map(two).collect();
+    }
+
     /// All of it stock, or none, of `m` points a side.
     fn blank(m: usize, stock: bool) -> Arc<Patch> {
         Arc::new(Patch {
             solid: vec![if stock { u64::MAX } else { 0 }; (m * m * m).div_ceil(64)],
             some: stock,
             all: stock,
-            edges: Vec::new(),
+            edges: Box::new([]),
+            twos: Box::new([]),
             id: 0,
         })
     }
@@ -274,7 +338,7 @@ pub struct Patcher {
     /// Snapshots, the first the uncut stock, by their cut.
     snaps: Vec<State>,
     next: u64,
-    poses: Poses,
+    poses: Arc<Poses>,
     /// The chunks as they were told last (see [`Patcher::changed`]).
     told: Vec<u64>,
     /// Those of them looked at since, and told on a finer grid if they are to be (see [`Patcher::refine`]).
@@ -297,6 +361,16 @@ struct Work {
 
 impl Patcher {
     pub fn new(sc: &Scene, h: f64, share: usize, of: usize) -> Patcher {
+        let poses = Poses((0..sc.pieces.len()).map(|_| OnceLock::new()).collect());
+        Self::with(sc, h, share, of, Arc::new(poses))
+    }
+
+    /// The same scene's on another grid (what both work out of its pieces kept once).
+    pub fn beside(&self, sc: &Scene, h: f64, share: usize, of: usize) -> Patcher {
+        Self::with(sc, h, share, of, self.poses.clone())
+    }
+
+    fn with(sc: &Scene, h: f64, share: usize, of: usize, poses: Arc<Poses>) -> Patcher {
         let m = Mesher::new(sc, u32::MAX, h);
         let mine: Vec<u32> = (0..m.chunks())
             .filter(|c| (c / m.n[2] + c % m.n[2]) % of == share)
@@ -329,7 +403,7 @@ impl Patcher {
             },
             snaps: Vec::new(),
             next: 1,
-            poses: Poses((0..sc.pieces.len()).map(|_| OnceCell::new()).collect()),
+            poses,
             told: vec![0; mine.len()],
             refined: vec![0; mine.len()],
             mine,
@@ -378,9 +452,11 @@ impl Patcher {
             solid,
             some: true,
             all: false,
-            edges: Vec::new(),
+            edges: Box::new([]),
+            twos: Box::new([]),
             id: 0,
         };
+        let mut edges = Vec::new();
         for k in 0..g.points() {
             let q = g.cell(k);
             for ax in 0..3 {
@@ -390,13 +466,14 @@ impl Patcher {
                     continue;
                 }
                 let one = self.walk(m, g.h, g.at(q), ax, p.is(k), None, (&[], 0));
-                p.edges.push(Edge {
+                edges.push(Edge {
                     at: (3 * k + ax) as u32,
                     one,
                     two: None,
                 });
             }
         }
+        p.keep(&edges);
         Arc::new(p)
     }
 
@@ -428,7 +505,7 @@ impl Patcher {
             let p = self.cur.chunks[k].clone();
             let c = self.mine[k];
             self.refined[k] = p.id;
-            if !p.edges.iter().any(|e| e.two.is_some()) && !self.off(&m, c as usize, &p) {
+            if p.twos.is_empty() && !self.off(&m, c as usize, &p) {
                 continue;
             }
             let g = Grid::new(&m, c as usize, self.h, 2);
@@ -490,7 +567,7 @@ impl Patcher {
         for s in self.snaps.iter().chain(std::iter::once(&self.cur)) {
             for c in &s.chunks {
                 if seen.insert(Arc::as_ptr(c)) {
-                    n += 8 * c.solid.len() + std::mem::size_of::<Edge>() * c.edges.len();
+                    n += 8 * c.solid.len() + std::mem::size_of::<Packed>() * c.edges.len();
                 }
             }
         }
@@ -757,7 +834,7 @@ impl Patcher {
                 }
             }
         }
-        for e in was.edges.iter().filter(|e| e.two.is_some()) {
+        for (_, e) in &was.twos {
             let l = g.cell(e.at as usize / 3).map(|v| (v / LEAF).min(b - 1));
             full[top][(l[0] * b + l[1]) * b + l[2]] = true;
         }
@@ -851,7 +928,7 @@ impl Patcher {
         for (j, e) in was.edges.iter().enumerate() {
             w.of[e.at as usize] = j as u32;
         }
-        let mut edges: Vec<Edge> = was.edges.clone();
+        let mut edges = was.edges();
         let mut gone = vec![false; edges.len()];
         let mut any = !w.newly.is_empty();
         let held = |i: &[u32], x: [f64; 3]| i.iter().any(|&i| self.held(m, i, x, 0.0).is_some());
@@ -960,8 +1037,12 @@ impl Patcher {
                 }
             }
         }
-        for e in edges.iter().chain(was.edges.iter()) {
-            w.of[e.at as usize] = u32::MAX;
+        for e in edges
+            .iter()
+            .map(|e| e.at)
+            .chain(was.edges.iter().map(|e| e.at))
+        {
+            w.of[e as usize] = u32::MAX;
         }
         let out = any.then(|| {
             let mut solid = vec![0u64; (g.points()).div_ceil(64)];
@@ -977,13 +1058,16 @@ impl Patcher {
                 k += 1;
                 !gone[k - 1]
             });
-            Patch {
+            let mut p = Patch {
                 solid,
                 some: count > 0,
                 all: count == g.points(),
-                edges,
+                edges: Box::new([]),
+                twos: Box::new([]),
                 id: 0,
-            }
+            };
+            p.keep(&edges);
+            p
         });
         for &k in &w.newly {
             w.by[k as usize] = (u32::MAX, 0);
@@ -1015,7 +1099,7 @@ impl Patcher {
         let t = &m.sc.tools[pc.tool as usize];
         let x = m.loc(pc, x);
         match pc.turn {
-            Some(_) => near_tool(t, self.poses.of(i, pc)[k as usize], pc.len, x) <= 0.0,
+            Some(_) => near_tool(t, posed_at(&self.poses.of(i, pc)[k as usize]), pc.len, x) <= 0.0,
             None => holds(pc, t, x, 0.0).is_some(),
         }
     }
@@ -1032,7 +1116,7 @@ impl Patcher {
         }
         let mut cross: Vec<Cross> = Vec::with_capacity(p.edges.len());
         let mut foil: HashMap<usize, u32> = HashMap::new();
-        for e in &p.edges {
+        for e in &p.edges() {
             let at = e.at as usize;
             let q = g.cell(at / 3);
             let of = |hit: &Hit| {
