@@ -514,7 +514,6 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
       ["sdRotX", "sdRotY", "sdRotZ"].forEach((id, i) => ($(id).value = String(preset.rotate?.[i] ?? 0)));
       cur.presetRotate = JSON.stringify(preset.rotate ?? [0, 0, 0]);
       $("sdMaterials").innerHTML = (state.registry?.materials ?? []).map((m) => `<option value="${m}">`).join("");
-      $("sdMaterial").value = preset.material ?? "";
       const st = preset.stock;
       const ex = preset.explicit;
       $("sdStockUnits").value = "mm";
@@ -557,16 +556,6 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
         setMm("sdBz", d.z);
         setMm("sdLen", sp.length);
       }
-      // the setup's G-code options
-      const po = preset.post || {};
-      $("sdLineNums").checked = !!po.line_numbers;
-      $("sdNoComments").checked = !!po.no_comments;
-      $("sdHeader").value = (po.header || []).join("\n");
-      $("sdFooter").value = (po.footer || []).join("\n");
-      $("sdPostBox").open = !!(po.line_numbers || po.no_comments || po.header?.length || po.footer?.length);
-      // (the work zero and its register are the details' own, not the form's: see wcs.js)
-      const { work_offset, zero, origin, ...own } = po;
-      cur.presetPost = JSON.stringify(own);
       setMm("sdChuck", preset.chuck);
       setMm("sdJaws", preset.jaws);
       setMm("sdChuckFit", preset.chuck);
@@ -645,16 +634,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
         $("sdWarn").classList.remove("hidden");
         return;
       }
-      // G-code options: only what is set
-      const post = {};
-      const linesOf = (id) => $(id).value.split("\n").map((l) => l.trim()).filter(Boolean);
-      if (linesOf("sdHeader").length) post.header = linesOf("sdHeader");
-      if (linesOf("sdFooter").length) post.footer = linesOf("sdFooter");
-      if ($("sdLineNums").checked) post.line_numbers = true;
-      if ($("sdNoComments").checked) post.no_comments = true;
       const cfg = {
-        post,
-        postChanged: JSON.stringify(post) !== c.presetPost,
         mode: c.mode,
         name: c.mode === "new" ? $("sdName").value.trim() || "untitled" : undefined,
         setupName: c.mode === "new" ? undefined : $("sdName").value.trim() || undefined,
@@ -671,7 +651,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
         // (the stock changed: given sizes, another shape, a margin typed)
         stockChanged: carry ? JSON.stringify([carry.turn, carry.offset, carry.from, carry.rotate]) !== c.presetCarry : !!ex || shape() !== c.presetShape || c.presetCarry !== null || STOCK_FIELDS.some((id) => id !== "sdJaws" && $(id).dataset.edited),
         tailstock: bar(k) && $("sdTail").checked,
-        material: $("sdMaterial").value.trim() || null,
+        material: c.preset.material || null,
         // the placement fields typed in (others are the type's defaults)
         edited: ["sdMargin", "sdOrigin", "sdAxis"].filter((id) => $(id).dataset.edited).concat(JSON.stringify(rotate()) !== c.presetRotate ? ["sdRotate"] : [], c.modelPick ? ["sdModel"] : []),
         model: c.modelPick ? { kind: c.modelPick.kind, id: c.modelPick.id, file: c.modelPick.file, parsed: c.modelPick.parsed } : null,

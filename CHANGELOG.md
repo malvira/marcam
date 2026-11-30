@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A setup's material and G-code output shown (2026-11-30)
+
+Mar: "yes show the things hidden by the css bug". The setup's details show its **Material** and its
+**G-code output** (numbered lines, no comments, start and end lines). They were in a part of the
+form hidden there since the stock got its own pane. They apply as typed, like the panes beside them.
+
 ### The sharp stock turns and zooms smoothly (2026-11-30)
 
 A fine mesh of the sharp stock is made in the background, from the tools' own sweeps, once its picture stands

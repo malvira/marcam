@@ -435,3 +435,4 @@ details.menu[open] > summary { border-color: var(--accent); }
 .stock-pane .wcs-row input[inputmode="decimal"] { width: 4.2em; }
 #wcsPick.on { background: var(--accent); color: #fff; }
 body[data-wcspick] #view3d canvas { cursor: crosshair; }
+.stock-pane .sd-lines { flex-direction: column; align-items: stretch; gap: 2px; }

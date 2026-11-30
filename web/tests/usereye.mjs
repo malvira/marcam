@@ -5689,6 +5689,96 @@ try {
     check("on the 4th axis: an X offset only, the bar's ends to pick, the zero on the rotation axis (said); the G-code moved along X only", q0.fields === "X0" && !!back && /on the axis/.test(said) && /^Bar back$/.test(q1.at) && /Y0 Z0 on the rotation axis/.test(n7) && s7 && s7[0] < -5 && s7[1] === 0 && s7[2] === 0 && /Zero: bar back/.test(k1) && !!t7.at, JSON.stringify({ q0, q1, said, n7, s7 }));
     await clean("the work zero on the 4th axis");
   }
+  // ---------------------------------------------------------------- material and G-code output
+  // (Mar: "yes show the things hidden by the css bug") the setup's details have its material and
+  // its G-code output: typed and ticked there, kept, and in the saved .nc file
+  if (want("a setup's material and G-code output")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-opts-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length >= 4"), "the plate", 60000);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => !/pending|planning/.test(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const gcode = async () => {
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await click("#download");
+      const f = await waitFor(() => readdirSync(dl).find((x) => x.endsWith(".nc")), "the .nc file", 30000);
+      await sleep(400);
+      return readFileSync(join(dl, f), "utf8").trim().split("\n");
+    };
+    const show = async (css) => {
+      await read(`(() => { document.querySelector(${JSON.stringify(css)})?.scrollIntoView({ block: 'center' }); return true; })()`);
+      await sleep(250);
+    };
+    const openSetup = async () => {
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await waitFor(() => read("!!document.getElementById('setupOptions')"), "the setup's details", 30000);
+      await show("#setupOptions");
+    };
+    const fields = () => read("(() => { const v = (id) => document.getElementById(id); return v('sdHeader') ? { open: v('sdPostBox').open, material: v('sdMaterial').value, header: v('sdHeader').value, footer: v('sdFooter').value, nums: v('sdLineNums').checked, quiet: v('sdNoComments').checked } : null; })()");
+    const types = async (text) => {
+      for (const c of text) await type(c);
+    };
+    await planned();
+    const g0 = await gcode();
+    await openSetup();
+    check("the setup's details show its material and G-code output", !!(await where("#sdMaterial")) && !!(await where("#sdPostBox > summary", "G-code output")), JSON.stringify(await fields()));
+    await click("#sdPostBox > summary");
+    await sleep(300);
+    await show("#sdFooter");
+    const seen = [];
+    for (const id of ["#sdLineNums", "#sdNoComments", "#sdHeader", "#sdFooter"]) seen.push(!!(await where(id)));
+    await shot("setup_gcode_output");
+    check("G-code output opened: number the lines, no comments, start lines, end lines", seen.every(Boolean), seen.join());
+    // typed in one, then at once in the other, with no wait: nothing of either lost
+    await click("#sdHeader");
+    await types("M8");
+    await click("#sdFooter");
+    await types("M9");
+    await planned();
+    await show("#sdLineNums");
+    await click("#sdLineNums");
+    await planned();
+    const f1 = await fields();
+    const g1 = await gcode();
+    check("typed and ticked: kept, the box still open, M8, M9 and N10, N20 in the G-code", f1.open && f1.header === "M8" && f1.footer === "M9" && f1.nums && g1.every((l, i) => l.startsWith(`N${10 * (i + 1)} `)) && g1.some((l) => / M8$/.test(l)) && g1.some((l) => / M9$/.test(l)) && !g0.some((l) => /^N10 /.test(l)), JSON.stringify({ f1, head: g1.slice(0, 3) }));
+    await show("#sdNoComments");
+    await click("#sdNoComments");
+    await planned();
+    const g2 = await gcode();
+    check("no comments: none in the G-code", g0.some((l) => /^\(/.test(l)) && !g2.some((l) => /\(/.test(l)), g2.slice(0, 3).join(" | "));
+    // the material, typed
+    await show("#sdMaterial");
+    await click("#sdMaterial");
+    await types("aluminium");
+    await planned();
+    const f3 = await fields();
+    await shot("setup_material");
+    // the setup's name changed after: the material and the rest not put back
+    await read("(() => { document.getElementById('sdName').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
+    await click("#sdName");
+    await key("End");
+    await types("2");
+    await key("Tab");
+    await read("(() => { document.activeElement?.blur(); return true; })()");
+    await planned();
+    const name = await read("document.querySelector('#tree .tree-setup.active [data-act=setup]')?.textContent || ''");
+    // an operation selected and the setup again: as they were
+    await click("#tree .tree-setup.active .tree-op .tree-label");
+    await sleep(1500);
+    await openSetup();
+    const f4 = await fields();
+    check("a material typed and the setup renamed: all of it as typed, after an operation was selected too", f3.material === "aluminium" && /2/.test(name) && f4.material === "aluminium" && f4.header === "M8" && f4.footer === "M9" && f4.nums && f4.quiet && f4.open, JSON.stringify({ f3, f4, name }));
+    await clean("material and G-code output");
+  }
   // ---------------------------------------------------------------- finish test and its profile
   // Mar's calibration: Tools > Finish test makes the test block's project for a tool and a
   // material, its layout shown; Tools > Finish test grades takes the grades (a number fills a

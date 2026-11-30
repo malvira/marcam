@@ -315,17 +315,6 @@
       </div>
       <div id="sdJawsRow" class="sd-dims"><label title="How much of the stock the vise's jaws hold, up from its bottom (blank: 3 mm or a third of a block, 40% of a bar)">Gripped by the jaws <input id="sdJaws" type="number" step="any" min="0"> <span class="u">mm</span></label></div>
       <canvas id="sdEnd" width="170" height="170" aria-label="The stock's section with the part's outline (looking along X)"></canvas>
-      <div><label>Material <input id="sdMaterial" list="sdMaterials" placeholder="not set" autocomplete="off" size="16"></label>
-        <span class="small muted">picks the tools' cutting data for it (feeds, depths, stepovers)</span></div>
-      <datalist id="sdMaterials"></datalist>
-      <details id="sdPostBox" class="sd-post"><summary>G-code output</summary>
-        <div class="sd-dims">
-          <label><input type="checkbox" id="sdLineNums"> number the lines (N10, N20...)</label>
-          <label><input type="checkbox" id="sdNoComments"> no comments</label>
-        </div>
-        <label class="sd-lines">Start lines (after the machine's; {tool}, {rpm}, {safe} filled in) <textarea id="sdHeader" rows="2" spellcheck="false" aria-label="Lines written at the start"></textarea></label>
-        <label class="sd-lines">End lines (before the machine's) <textarea id="sdFooter" rows="2" spellcheck="false" aria-label="Lines written at the end"></textarea></label>
-      </details>
     </fieldset>
     <div id="sdWarn" class="error hidden" role="alert"></div>
     <div class="row sd-buttons">
@@ -334,6 +323,7 @@
     </div>
   </form>
 </dialog>
+<datalist id="sdMaterials"></datalist>
 <script type="module" src="app.js"></script>
 </body>
 </html>

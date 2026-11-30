@@ -534,14 +534,12 @@ export function placePart(tris, opts = {}) {
   return { axis: ax, rotate: opts.rotate, translate, stock: barStock(shape, dims, length), size, chuck: spec?.chuck };
 }
 
-/** Setup `s`'s G-code options as the form has them (`own`: header and footer lines, numbering,
- *  comments); its work zero and register are the details' own and stay (`keepZero` false: the
- *  zero goes back to the setup's). */
-export function setPost(s, own, keepZero) {
-  const { work_offset, zero, origin } = s.post || {};
-  const post = { ...(work_offset ? { work_offset } : {}), ...(keepZero && zero ? { zero } : {}), ...(keepZero && origin ? { origin } : {}), ...own };
-  if (Object.keys(post).length) s.post = post;
-  else delete s.post;
+/** Setup `s`'s work zero back to its own (its register and its G-code options kept). */
+export function dropZero(s) {
+  if (!s.post) return;
+  delete s.post.zero;
+  delete s.post.origin;
+  if (!Object.keys(s.post).length) delete s.post;
 }
 
 /** The setup's kind: its own, else from its stock (a block: vise; a bar: rotary). */
@@ -1055,7 +1053,7 @@ export function setupProject(ctx) {
     if (cfg.machine) s.machine = cfg.machine;
     if (cfg.setupName) s.name = cfg.setupName;
     // (a block made a bar, or back: its work zero was the other's, on it or off the axis)
-    if (cfg.post) setPost(s, cfg.post, (was === "vise") === (kind === "vise"));
+    if ((was === "vise") !== (kind === "vise")) dropZero(s);
     const held = s.holding;
     s.holding = { kind: kind === "vise" ? "vise" : "rotary_chuck", tailstock: kind !== "vise" && !!cfg.tailstock };
     const model = ownModel(doc, s);
@@ -1409,6 +1407,11 @@ export function setupProject(ctx) {
     else if (vise && bar && along === "y") cfg.carry = { ...cfg.carry, rotate: [0, 0, -90] };
   }
 
+  /** Setup `id`'s material set in `doc` (the cutting values not typed over follow): { project,
+   *  changed }, and what is said of it once it is in. */
+  const materialFor = async (doc, id, material) => (await engine("setMaterial", doc, { setup: id, material, machine: engineMachine() })).result;
+  const saidMaterial = (material, n) => n && setStatus(`Material ${material ?? "not set"}: ${n} cutting value${n > 1 ? "s" : ""} updated (typed ones kept)`, "ready");
+
   async function editSetup(id, opts = {}) {
     let doc;
     try {
@@ -1466,32 +1469,20 @@ export function setupProject(ctx) {
         m = doc.models.find((x) => s.part.includes(x.id) && x.kind === "mesh");
       }
     } catch {}
-    // nothing about the placement changed (only the name or the material): the operations
-    // keep their values; a new material changes only the ones not typed over
+    cfg.material = s.material ?? null;
+    // nothing about the placement changed (only the name): the operations keep their values
     const machine0 = s.machine ?? currentMachine()?.id;
     if (cfg.kind === kind && cfg.axis === axis && !!cfg.tailstock === !!s.holding?.tailstock && !cfg.stockChanged && !cfg.explicit && !cfg.edited?.length && (cfg.machine ?? null) === (machine0 ?? null)) {
       const before = $("job").value;
-      let changed = [];
-      if ((cfg.material ?? null) !== (s.material ?? null)) {
-        const { result } = await engine("setMaterial", doc, { setup: s.id, material: cfg.material, machine: engineMachine() });
-        doc = result.project;
-        changed = result.changed;
-      }
       const s1 = doc.setups.find((x) => x.id === s.id);
       if (cfg.setupName) s1.name = cfg.setupName;
-      // its G-code options (nothing planned changes: the G-code is written again)
-      if (cfg.postChanged) {
-        setPost(s1, cfg.post, true);
-      }
       // the jaws' grip (nothing moves: the warnings change)
       if (kind === "vise") {
         if (cfg.jaws != null) s1.holding = { ...s1.holding, jaws: r3(cfg.jaws) };
         else if (s1.holding) delete s1.holding.jaws;
       }
-      const what = (cfg.material ?? null) !== (s.material ?? null) ? `material ${cfg.material ?? "not set"}` : cfg.postChanged ? "G-code options" : "renamed";
-      await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s1.name || s1.id}": ${what}.`, job: before });
-      if (changed.length) setStatus(`Material ${cfg.material ?? "not set"}: ${changed.length} cutting value${changed.length > 1 ? "s" : ""} updated (typed ones kept). Generate to plan it again`, "ready");
-      return { removed: [], added: [], recomputed: [], material: changed };
+      await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s1.name || s1.id}": renamed.`, job: before });
+      return { removed: [], added: [], recomputed: [], material: [] };
     }
     setStatus(`Changing the setup to ${KINDS[cfg.kind]}...`, "busy");
     const before = $("job").value;
@@ -1869,5 +1860,5 @@ export function setupProject(ctx) {
     await commitSetupChange(doc, { removed: [], added: [] }, { label: `Setup "${s.name || s.id}": ${how === "carry" ? "continues from the setup before" : "independent"}.`, job: before });
   }
 
-  return { changed, clean, mayDiscard, newProject, openParsed, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
+  return { changed, clean, mayDiscard, newProject, openParsed, openText, openBundle, openFile, save, importMesh, replaceModel, scadOf, scadState, scadValues, setScad, editSetup, materialFor, saidMaterial, hostSetup, addSetup, scalePart, setSource, undo, redo, dropUndo, keepUndo, nameEdit, resetHistory, meshSet, history: h, dialog, state: p, settings };
 }
