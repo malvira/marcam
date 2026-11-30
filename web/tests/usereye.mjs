@@ -4181,6 +4181,10 @@ try {
       check("the toolpaths turned off on the view's toolbar", (await pathsMode()) === "off", await pathsMode());
       await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && !!m.exact.quad.visible; })()"), "drawn again", 30000 * SLACK).catch(() => {});
       await sleep(300);
+      // (the work zero's triad, its arrows in colours of their own, not drawn for the pictures'
+      // colours: not the stock's)
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      await sleep(700);
       const a = await shot("rest_sim_paths_off");
       const leftBtn = await where(".view-toggles button", "Material left");
       check("the material left's button in the view's toolbar, found by its name", !!leftBtn);
