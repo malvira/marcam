@@ -1,0 +1,54 @@
+# Release and deploy
+
+A change is **live** when its user-eye check passes against `http://localhost:8000/web/`, the
+deployed app Mar uses. Not before: not when the branch passes, not when it is merged.
+
+## The path
+
+1. **Branch** off the latest `main`, in your own clone or worktree.
+2. **Gate** on a test port: `sh scripts/check.sh --fast`, then the feature's own check,
+   `node web/tests/usereye.mjs --only "<heading words>"` ([testing.md](testing.md)). The docs are
+   updated in the same branch.
+3. **Merge to `main`** and push.
+4. **Deploy** to `:8000` (below).
+5. **Check on `:8000`**: the same user-eye check with
+   `--url http://127.0.0.1:8000/web/ --only "<heading words>"`. Only now say "live", with the
+   commit.
+6. **Sweep**: `node scripts/full-suite.mjs`, and queue what it lists.
+
+Pushes, merges and deploys need Mar's typed go-ahead wherever Mar has not already given it. Never
+force-push. The full suite never gates any of this: its failures are fixed in a later batch.
+
+Packages (crates.io, PyPI, npm) are prepared and **not published**; publishing waits for Mar's
+explicit go-ahead ([packaging.md](packaging.md)).
+
+## Deploying to port 8000
+
+There is no deploy script. `:8000` serves `C:\Users\malvira\ClaudeCode\marcam-serve`, a git worktree
+of the main clone, detached at the deployed commit and kept clean, with `scripts/serve.py`
+(`Cache-Control: no-cache`, so a browser never runs stale JavaScript). It serves the files on disk: a
+deploy swaps files, and the server keeps running.
+
+1. Build the engine at the merged commit, in your own clone: `sh scripts/build-wasm.sh` (and
+   `sh scripts/build-step-wasm.sh` if STEP import changed).
+2. Keep a copy of `marcam-serve`'s `web/pkg`, for a rollback.
+3. In `marcam-serve`: check that `git status` is clean, fetch, and
+   `git checkout --detach <merged commit>`. Straight after it, copy your `web/pkg/marcam.js` and
+   `web/pkg/marcam.wasm` (and `marcam_step.wasm`, if rebuilt) into its `web/pkg`: between the two, the
+   page and the engine do not match.
+4. **Keep `web/pkg/openscad` and `web/pkg/marcam_step.wasm` there.** `web/pkg` is not in git, so
+   nothing puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again).
+5. Run the user-eye check against `:8000`; if OpenSCAD parts could be affected, also
+   `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/` (CI skips it).
+
+To roll back: check out the previous commit there and put its `web/pkg` copy back.
+
+### Port 8000 always runs
+
+Mar uses it directly. Never stop it, never run tests or probes on its port, never edit its checkout
+except to deploy. If `scripts/serve.py` itself changed, restart it straight away, so the gap is
+seconds. After a reboot (or if it died), start it detached:
+
+```powershell
+Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
+```
