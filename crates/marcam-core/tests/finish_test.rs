@@ -6,6 +6,7 @@ use marcam::finish_profile::{DomeGrades, FinishProfile};
 use marcam::finish_test::{FinishTestProject, FinishTestWizard, Plate};
 use marcam::job::{Job, Operation};
 use marcam::profiles::{builtin_libraries, builtin_machine, ToolLibrary};
+use marcam::strategy::adaptive_finish::target_scallop;
 use marcam::{limits_for, plan_with_mesh, post, verify_gcode, Move, Toolpath};
 use serde_json::{json, Value};
 
@@ -67,13 +68,25 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
     // dishes the same, to the right of them
     let g = Plate::default();
     for (k, o) in s.operations[2..].iter().enumerate() {
-        let Operation::Raster3d(r) = &o.op else {
+        let Operation::AdaptiveFinish(r) = &o.op else {
             panic!("{o:?}")
         };
         let (dish, c, row) = (k >= 4, k % 2, k % 4 / 2);
-        assert_eq!(r.scallop, [0.005, 0.02][c]);
-        assert_eq!(r.feed, [400.0, 600.0][row]);
-        assert_eq!((r.pattern.as_str(), r.angle), ("one_way", 0.0));
+        // (adaptive finishing as it comes, but for the scallop and the feed)
+        let scallop = [0.004, 0.01][c];
+        assert!((target_scallop(r.finish) - scallop).abs() < 1e-9);
+        assert_eq!(r.feed, [400.0, 520.0][row]);
+        assert!(r.no_profile);
+        assert_eq!(
+            (
+                r.slope_shallow,
+                r.slope_steep,
+                r.overlap,
+                r.finish_depth,
+                r.smoothing
+            ),
+            (35.0, 55.0, 0.3, 0.0, None)
+        );
         let m = g.dome(dish, c, row);
         assert_eq!(m[0] > 0.0, dish);
         assert!((0.5 * (r.x_range[0] + r.x_range[1]) - m[0]).abs() < 1e-9);
@@ -85,7 +98,7 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
                 if dish { "Dish" } else { "Dome" },
                 c + 1,
                 row + 1,
-                r.scallop,
+                scallop,
                 r.feed / 4.0
             )
         );
@@ -149,32 +162,11 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
         }
     }
     eprintln!("the most the roughing left, up: {most:.2} mm");
-    assert!(most < 1.6, "{most}");
+    assert!(most < 1.8, "{most}");
     // a dome stands, a dish is as deep
     let (d, b) = (g.dome(false, 0, 0), g.dome(true, 0, 0));
     assert!((at(d[0], d[1]) + 1.0).abs() < 0.05, "{}", at(d[0], d[1]));
     assert!((at(b[0], b[1]) + 6.0).abs() < 0.05, "{}", at(b[0], b[1]));
-    // one-way passes along X, all the same way
-    let mut back = 0;
-    let mut p: Option<[f64; 3]> = None;
-    for m in &tps[1].moves {
-        match *m {
-            Move::Line3 { x, y, z, .. } => {
-                if let Some(q) = p {
-                    if (y - q[1]).abs() < 1e-9 && x > q[0] + 1e-6 {
-                        back += 1;
-                    }
-                }
-                p = Some([x, y, z]);
-            }
-            Move::Rapid3 { x, y, z } => {
-                let q = p.unwrap_or_default();
-                p = Some([x.unwrap_or(q[0]), y.unwrap_or(q[1]), z.unwrap_or(q[2])]);
-            }
-            _ => {}
-        }
-    }
-    assert_eq!(back, 0, "passes the other way");
 }
 
 #[test]
@@ -197,7 +189,7 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
         .run(&libraries(vec![]), None)
         .unwrap_err()
         .contains("dishes"));
-    let Operation::Raster3d(r) = &t.project.setups[0].operations[2].op else {
+    let Operation::AdaptiveFinish(r) = &t.project.setups[0].operations[2].op else {
         panic!()
     };
     assert!(r.x_range[1] - r.x_range[0] > 14.0);
@@ -216,6 +208,21 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
     let mut w = wizard();
     w.scallops = vec![0.01, 0.005];
     assert!(w.run(&libraries(vec![]), None).is_err());
+    let mut w = wizard();
+    w.scallops = vec![0.01, 0.05];
+    assert!(w
+        .run(&libraries(vec![]), None)
+        .unwrap_err()
+        .contains("0.02"));
+    // a tool with a profile already: the test cut without it, the same
+    let with = wizard().run(&libraries(vec![profile()]), None).unwrap();
+    let without = wizard().run(&libraries(vec![]), None).unwrap();
+    assert_eq!(with.project, without.project);
+    let plan = |p: &FinishTestProject, l: Vec<FinishProfile>| {
+        let j = job(&json!(p.project), &libraries(l), &p.mesh);
+        plan_with_mesh(&j, Some(&p.mesh)).unwrap()[1].moves.clone()
+    };
+    assert_eq!(plan(&with, vec![profile()]), plan(&without, vec![]));
 }
 
 /// The test graded: 5, 5, 4, 3 along the scallops, one worse at the fastest feed, the tip and

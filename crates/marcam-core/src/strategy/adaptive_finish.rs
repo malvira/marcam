@@ -43,6 +43,11 @@ pub fn target_scallop(finish: f64) -> f64 {
     BEST_SCALLOP * (FASTEST_SCALLOP / BEST_SCALLOP).dpowf(f)
 }
 
+/// The slider's place for a scallop ([`target_scallop`] turned round).
+pub fn finish_for(scallop: f64) -> f64 {
+    ((scallop / BEST_SCALLOP).dlog10() / (FASTEST_SCALLOP / BEST_SCALLOP).dlog10()).clamp(0.0, 1.0)
+}
+
 /// The spacing on a flat of a ball of radius `r` that leaves cusps `cusp` high.
 pub fn spacing(cusp: f64, r: f64) -> f64 {
     2.0 * (cusp * (2.0 * r - cusp.min(r))).sqrt()

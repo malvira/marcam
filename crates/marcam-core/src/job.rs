@@ -1324,6 +1324,9 @@ pub struct AdaptiveFinish {
     /// How far the regions reach over each other, as a fraction of the tool's radius.
     #[serde(default = "default_overlap")]
     pub overlap: f64,
+    /// Without the tool's finish profile (the finish test's own operations).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_profile: bool,
     /// Finish depth (mm): the whole surface is first brought to this much stock with passes
     /// further apart, so the finish cuts the same thin layer everywhere; 0: straight to the
     /// surface.

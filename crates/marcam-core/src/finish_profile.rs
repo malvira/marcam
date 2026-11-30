@@ -113,6 +113,11 @@ pub struct FinishTest {
     pub scallops: Vec<f64>,
     /// The feeds as fractions of `feed`, a row each.
     pub feeds: Vec<f64>,
+    /// Cut by adaptive finishing itself, each dome at its scallop (the real one it aims for) and
+    /// feed: graded top, sides, fillet and floor. (The tests before: by plain parallel passes,
+    /// the scallops those of a flat by theory.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adaptive: bool,
     /// As many dishes after the domes (the tests before had none).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dishes: bool,
@@ -138,6 +143,14 @@ impl FinishTest {
         if self.grades.len() > self.count() {
             return e("more domes graded than it has");
         }
+        if self.adaptive
+            && self
+                .scallops
+                .iter()
+                .any(|s| !(af::BEST_SCALLOP - 1e-9..=af::FASTEST_SCALLOP + 1e-9).contains(s))
+        {
+            return e("scallops between 0.002 and 0.02 mm");
+        }
         if self.dishes && self.radius >= self.dome_radius {
             return e("the ball must be smaller than the dishes");
         }
@@ -157,8 +170,17 @@ impl FinishTest {
     pub fn graded(&self) -> usize {
         self.grades
             .iter()
-            .filter(|d| d.flank().is_some() || d.tip(false).is_some())
+            .filter(|d| self.flank(d).is_some() || d.tip(false).is_some())
             .count()
+    }
+
+    /// The grade of a dome's flanks: where the passes lie along or across them, the worse.
+    fn flank(&self, d: &DomeGrades) -> Option<f64> {
+        if self.adaptive {
+            d.sides.map(f64::from)
+        } else {
+            d.flank()
+        }
     }
 
     /// How many domes and dishes it has.
@@ -181,6 +203,14 @@ impl FinishTest {
     /// The cusps on the flanks, by theory, of each column: the flat's less the dome's
     /// curvature, or more by the dish's.
     fn cusps(&self, dish: bool) -> Vec<f64> {
+        // (adaptive finishing corrects for it itself)
+        if self.adaptive {
+            return self
+                .scallops
+                .iter()
+                .map(|s| s / af::SCALLOP_FACTOR)
+                .collect();
+        }
         let (p, r) = (self.dome_radius, self.radius);
         let curve = if dish { p / (p - r) } else { p / (p + r) };
         self.scallops.iter().map(|s| s * curve).collect()
@@ -253,8 +283,8 @@ impl FinishTest {
 
     /// The quickest cusp and feed for each grade, from the domes or from the dishes.
     fn limits(&self, dish: bool) -> Vec<GradeLimit> {
-        let flank = self.monotone(dish, &|d| d.flank().or(d.tip(dish)));
-        let tip = self.monotone(dish, &|d| d.tip(dish).or(d.flank()));
+        let flank = self.monotone(dish, &|d| self.flank(d).or(d.tip(dish)));
+        let tip = self.monotone(dish, &|d| d.tip(dish).or(self.flank(d)));
         let cusps = self.cusps(dish);
         let (s0, s1) = (cusps[0], cusps[cusps.len() - 1]);
         let (f0, f1) = (self.feeds[0], self.feeds[self.feeds.len() - 1]);
@@ -322,10 +352,11 @@ impl FinishTest {
                 .grades
                 .iter()
                 .skip(self.count() / 2)
-                .any(|d| d.flank().is_some() || d.tip(true).is_some());
+                .any(|d| self.flank(d).is_some() || d.tip(true).is_some());
         let hollow = any_dish.then(|| self.limits(true));
         let mean = |v: Vec<f64>| (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64);
         let avg = |d: &DomeGrades| match (d.uphill, d.downhill) {
+            _ if self.adaptive => d.sides.map(f64::from),
             (Some(a), Some(b)) => Some(0.5 * (a as f64 + b as f64)),
             (a, b) => a.or(b).map(f64::from),
         };
@@ -347,6 +378,7 @@ impl FinishTest {
         let side = mean(
             self.grades
                 .iter()
+                .filter(|_| !self.adaptive)
                 .filter_map(|d| Some(avg(d)? - d.sides? as f64))
                 .collect(),
         );
@@ -366,7 +398,15 @@ impl FinishTest {
             .grades
             .iter()
             .enumerate()
-            .filter_map(|(k, d)| Some(d.measured? / self.scallops[k % nc]))
+            .filter_map(|(k, d)| {
+                // (against the theory's: a scallop aimed for has the factor in it already)
+                let theory = if self.adaptive {
+                    self.scallops[k % nc] / af::SCALLOP_FACTOR
+                } else {
+                    self.scallops[k % nc]
+                };
+                Some(d.measured? / theory)
+            })
             .collect();
         ratios.sort_by(f64::total_cmp);
         let scallop_factor = if ratios.is_empty() {
@@ -651,6 +691,7 @@ mod tests {
             feed: 400.0,
             scallops: vec![0.002, 0.005, 0.01, 0.02],
             feeds: vec![0.6, 1.0, 1.5],
+            adaptive: false,
             dishes: false,
             grades: (0..3)
                 .flat_map(|r| (0..4).map(move |c| (c, r)))
@@ -854,5 +895,40 @@ mod tests {
         assert_eq!(back.point(0.4, 1.5875).hollow, 1.0);
         // graded again: the same test
         assert_eq!(back.test.derive().unwrap(), p);
+    }
+
+    #[test]
+    fn a_test_cut_by_adaptive_finishing_is_taken_at_its_own_scallops() {
+        let t = FinishTest {
+            scallops: vec![0.004, 0.01],
+            feeds: vec![1.0, 1.3],
+            adaptive: true,
+            dishes: true,
+            grades: (0..8)
+                .map(|k| DomeGrades::all([5u8, 4][k % 2] - u8::from(k % 4 >= 2)))
+                .collect(),
+            ..test(|_, _| DomeGrades::default())
+        };
+        let p = t.derive().unwrap();
+        p.validate().unwrap();
+        // grade 5 to the finer column, 4 to the coarser, as the slider says them (the real
+        // scallop), the same in hollows
+        assert!((p.grades[0].scallop * af::SCALLOP_FACTOR - 0.004).abs() < 1e-5);
+        assert!((p.grades[1].scallop * af::SCALLOP_FACTOR - 0.01).abs() < 1e-5);
+        assert_eq!(p.hollow.as_ref().unwrap()[0].scallop, p.grades[0].scallop);
+        assert_eq!(p.steep_split, DEFAULT_SPLIT);
+        let at = p.point(p.ticks()[1].0, 1.5875);
+        assert!((at.scallop - 0.004).abs() < 1e-4, "{at:?}");
+        // the stock setting (the middle of the two) is between: grade 4
+        let stock = af::target_scallop(0.5);
+        assert!((stock - (0.004f64 * 0.01).sqrt()).abs() < 1e-5);
+        // a scallop measured as aimed for: the usual factor
+        let mut m = t.clone();
+        m.grades[0].measured = Some(0.004);
+        assert!((m.derive().unwrap().scallop_factor - af::SCALLOP_FACTOR).abs() < 1e-3);
+        // out of the slider's range: refused
+        let mut b = t;
+        b.scallops[1] = 0.05;
+        assert!(b.derive().unwrap_err().contains("0.02"));
     }
 }

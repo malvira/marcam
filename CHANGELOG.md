@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Finish test: cut by adaptive finishing itself (2026-11-29)
+
+Mar: the finish test's default settings "are not going to produce good surface finishes". Each dome
+and dish was cut by plain parallel passes along X, which stand up to 0.18 mm high on the fronts and
+backs; each is now cut by adaptive finishing as it comes, only its scallop and feed set: 0.004 and
+0.01 mm, either side of the usual 0.0063 (their middle), at 100 and 130% of Makera's feed. The zones
+graded are those it makes (a dome's top, sides, foot fillet and floor; a dish's rim, sides and
+bottom). Tests and profiles made before are read as they were. Simulated, the scallops are the same
+on every side: 0.003 and 0.008 mm.
+
+The block the wizard makes had triangles lying over its pockets along their right walls (part of
+the wall would have stayed uncut): its height is checked everywhere against the true shape.
+
 ### The sharp stock with an operation selected, and before a setup's first (2026-11-29)
 
 With the simulated stock shown, an operation being picked for leaves it as it is: drawn exact, at rest, as the

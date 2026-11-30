@@ -808,6 +808,7 @@ fn types() -> Vec<OperationType> {
                 p("floor", "number", "mm", "Lowest Z (where there is no part).").min(-10000.0).adv(),
                 p("leave_xy", "number", "mm", "Stock to leave on the walls, across (a flat or ball tool).").opt(json!(0.0)).label("Walls (XY)").adv(),
                 p("leave_z", "number", "mm", "Stock to leave on the surface, up.").opt(json!(0.0)).label("Floors (Z)").adv(),
+                p("no_profile", "boolean", "", "Without the tool's finish profile in this material (the finish test's own operations).").opt(json!(false)).label("Without finish profile").adv(),
                 p("smoothing", "number", "mm", "Smoothing tolerance: fewer, smoother moves within it. Empty: a small part of the scallop; 0: off.").auto().min(0.0).adv(),
             ],
             tool_shapes: &["ball", "tapered_ball", "flat"],

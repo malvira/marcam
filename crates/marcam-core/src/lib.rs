@@ -1835,7 +1835,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         let smooth_tol = match op {
             // (with a finish profile: a small part of its scallop)
             Operation::AdaptiveFinish(o) if o.smoothing.is_none() => {
-                tool.finish.as_ref().map_or(op.smoothing(), |p| {
+                let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
+                profile.map_or(op.smoothing(), |p| {
                     (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
                 })
             }
@@ -2796,7 +2797,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 o.y_range = clip(o.y_range, lo[1], hi[1]);
                             }
                             // the feed and the splits the tool's finish profile gives
-                            if let Some(p) = tool.finish.as_deref() {
+                            let profile = tool.finish.as_deref().filter(|_| !o.no_profile);
+                            if let Some(p) = profile {
                                 let at = p.point(o.finish, 1.0);
                                 o.feed = p.feed_for(at.feed, o.feed, job.spindle_rpm as f64);
                                 (o.slope_shallow, o.slope_steep) =
@@ -2813,7 +2815,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 sb.max[2],
                                 safe_r,
                                 &o,
-                                tool.finish.as_deref(),
+                                profile,
                             )
                             .map_err(err)?;
                             if sum == Default::default() && !budget::over() {

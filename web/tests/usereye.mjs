@@ -5265,14 +5265,14 @@ try {
     await sleep(600);
     const layout = await read("(() => { const d = document.getElementById('finishLayout'); return { open: d.open, text: [...d.querySelectorAll('svg text')].map((e) => e.textContent), said: d.innerText, sheet: !!d.querySelector('#flPrint') }; })()");
     await shot("finish_layout");
-    check("finish test: its layout shows every dome and dish with its scallop and feed, the step that says which way round, the passes' way",
-      layout.open && layout.text.filter((x) => /^Dome [12],[12]$/.test(x)).length === 4 && layout.text.filter((x) => /^Dish [12],[12]$/.test(x)).length === 4 && layout.text.filter((x) => /^0\.005 mm$/.test(x)).length === 4 && layout.text.filter((x) => /^150% \(750\)$/.test(x)).length === 4 && layout.text.some((x) => /Domes \(standing\)/.test(x)) && layout.text.some((x) => /Dishes \(cut in\)/.test(x)) && /Dishes: the uphill side is the left one/.test(layout.said) && layout.text.some((x) => /front left/.test(x)) && /uphill flank is its right side/.test(layout.said) && layout.sheet, JSON.stringify(layout).slice(0, 700));
+    check("finish test: its layout shows every dome and dish with its scallop and feed, the step that says which way round, how they are cut",
+      layout.open && layout.text.filter((x) => /^Dome [12],[12]$/.test(x)).length === 4 && layout.text.filter((x) => /^Dish [12],[12]$/.test(x)).length === 4 && layout.text.filter((x) => /^0\.004 mm$/.test(x)).length === 4 && layout.text.filter((x) => /^0\.01 mm$/.test(x)).length === 4 && layout.text.filter((x) => /^130% \(650\)$/.test(x)).length === 4 && layout.text.some((x) => /Domes \(standing\)/.test(x)) && layout.text.some((x) => /Dishes \(cut in\)/.test(x)) && /cut by adaptive finishing as it comes, at its own scallop and feed/.test(layout.said) && layout.text.some((x) => /front left/.test(x)) && /uphill flank is its right side/.test(layout.said) && layout.sheet, JSON.stringify(layout).slice(0, 700));
     await click("#finishLayout button", "^Close$");
     await planned();
     const made = await read("({ ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), files: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent) })");
     await shot("finish_project");
     check("finish test: the project faces, roughs and finishes four domes and four dishes, each named by its settings, in two files",
-      made.ops.length === 10 && made.ops.some((x) => /Face the top/.test(x)) && made.ops.some((x) => /Dome 1,1: 0\.005 mm, 100%/.test(x)) && made.ops.some((x) => /Dish 2,2: 0\.02 mm, 150%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 900));
+      made.ops.length === 10 && made.ops.some((x) => /Face the top/.test(x)) && made.ops.some((x) => /Dome 1,1: 0\.004 mm, 100%/.test(x)) && made.ops.some((x) => /Dish 2,2: 0\.01 mm, 130%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 900));
     const lines = [];
     for (const t of made.files) {
       await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
@@ -5282,7 +5282,7 @@ try {
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     // the grades
     await menu("^Finish test grades");
-    check("finish test grades: the scale said, the domes and the dishes as the block lies, a dish with its own zones", !!(await where("#finishGrades h3", "grades")) && /no lines visible/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && /felt with a fingernail/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && (await read("[document.querySelectorAll('#finishGrades .fg-dome').length, document.querySelectorAll('#finishGrades .fg-dome.dish').length].join()")) === "8,4" && /Rim[^]*Uphill side[^]*Downhill side[^]*Front and back[^]*Bottom/.test(await read("document.querySelector('#finishGrades .fg-dome.dish').innerText")) && (await read("document.getElementById('fgSave').disabled")) === true);
+    check("finish test grades: the scale said, the domes and the dishes as the block lies, a dish with its own zones", !!(await where("#finishGrades h3", "grades")) && /no lines visible/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && /felt with a fingernail/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && (await read("[document.querySelectorAll('#finishGrades .fg-dome').length, document.querySelectorAll('#finishGrades .fg-dome.dish').length].join()")) === "8,4" && /Rim[^]*Sides[^]*Bottom/.test(await read("document.querySelector('#finishGrades .fg-dome.dish').innerText")) && (await read("document.getElementById('fgSave').disabled")) === true);
     for (let k = 0; k < 8; k++) {
       // (the dishes one worse than the domes)
       const g = [5, 4][k % 2] - (k % 4 >= 2 ? 1 : 0) - (k >= 4 ? 1 : 0);
@@ -5290,7 +5290,7 @@ try {
       await sleep(60);
     }
     const one = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
-    check("finish test grades: one tap fills a dome's six zones", one === "444444", one);
+    check("finish test grades: one tap fills a dome's four zones", one === "4444", one);
     // an exception: dome 1,2's side flanks one worse
     const changeTo = async (zone, v) => {
       const p = await where(`#finishGrades select[data-dome="2"][data-zone="${zone}"]`);
@@ -5302,7 +5302,7 @@ try {
     const two = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
     const prof = await read("document.getElementById('fgProfile').innerText");
     await shot("finish_grades");
-    check("finish test grades: an exception changes its zone only; the profile they give is shown", two === "444344" && /8 of 8 domes and dishes graded/.test(prof) && /grades: 5, 4/.test(prof) && /In hollows: 4, 3/.test(prof) && /in hollows \(dishes\)/.test(prof) && /Scallop factor/.test(prof), `${two}; ${prof}`);
+    check("finish test grades: an exception changes its zone only; the profile they give is shown", two === "4344" && /8 of 8 domes and dishes graded/.test(prof) && /grades: 5, 4/.test(prof) && /In hollows: 4, 3/.test(prof) && /in hollows \(dishes\)/.test(prof) && /Scallop factor/.test(prof), `${two}; ${prof}`);
     await click("#fgSave");
     await sleep(800);
     const saved = await read("document.getElementById('fgSaved')?.textContent || document.getElementById('fgError').textContent");
@@ -5312,7 +5312,7 @@ try {
     // (the grades are in the project: there when opened again)
     await menu("^Finish test grades");
     const again = await read("[...document.querySelectorAll('#finishGrades select[data-dome=\"2\"]')].map((s) => s.value).join('')");
-    check("finish test grades: kept in the project", again === "444344", again);
+    check("finish test grades: kept in the project", again === "4344", again);
     await click("#finishGrades button", "^Close$");
     await sleep(400);
     // adaptive finishing in that material

@@ -22,7 +22,19 @@ const DISH_ZONES = [
   ["sides", "Front and back"],
   ["top", "Bottom"],
 ];
-const zonesOf = (dish) => (dish ? DISH_ZONES : ZONES);
+/** Of a test cut by adaptive finishing itself (rows on the tops, rings round the sides). */
+const CUT_ZONES = [
+  ["top", "Top"],
+  ["sides", "Sides"],
+  ["fillet", "Foot fillet"],
+  ["floor", "Floor"],
+];
+const CUT_DISH_ZONES = [
+  ["floor", "Rim"],
+  ["sides", "Sides"],
+  ["top", "Bottom"],
+];
+const zonesOf = (test, dish) => (test.adaptive ? (dish ? CUT_DISH_ZONES : CUT_ZONES) : dish ? DISH_ZONES : ZONES);
 const SCALE = [
   [5, "no lines visible"],
   [4, "lines only at a glancing light"],
@@ -34,7 +46,7 @@ const PASSES = "The passes run along X, all the same way: from right to left (to
 const DISHES = "Dishes: the uphill side is the left one, the downhill side the right one.";
 const MARK = "The step off the block's corner is by dome 1,1: put it at the front left.";
 /** What to know of a test: which way round, the passes' way. */
-const told = (test) => `${MARK} ${PASSES}${test.dishes ? ` ${DISHES}` : ""}`;
+const told = (test) => (test.adaptive ? `${MARK} Each is cut by adaptive finishing as it comes, at its own scallop and feed: rows along X on the tops, bottoms and flats, rings round the sides.` : `${MARK} ${PASSES}${test.dishes ? ` ${DISHES}` : ""}`);
 const grids = (test) => (test.dishes ? [false, true] : [false]);
 const whatOf = (dish) => (dish ? "Dish" : "Dome");
 
@@ -64,8 +76,8 @@ export function layoutSvg(test) {
           <text x="${x}" y="${y + 20}" font-size="12" text-anchor="middle" fill="currentColor">${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])})</text>`;
       }
   });
-  s += `<path d="M${w - m} 26 H${w - m - 110} m10 -6 l-10 6 l10 6" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="${w - m - 112}" y="20" font-size="12" fill="currentColor">passes (-X)</text>
-    <text x="${w / 2}" y="${h - 14}" font-size="12" text-anchor="middle" fill="currentColor">X →</text></svg>`;
+  if (!test.adaptive) s += `<path d="M${w - m} 26 H${w - m - 110} m10 -6 l-10 6 l10 6" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="${w - m - 112}" y="20" font-size="12" fill="currentColor">passes (-X)</text>`;
+  s += `<text x="${w / 2}" y="${h - 14}" font-size="12" text-anchor="middle" fill="currentColor">X →</text></svg>`;
   return s;
 }
 
@@ -75,8 +87,8 @@ export function layoutSheet(test, toolName) {
     const rows = [];
     for (let r = 0; r < test.feeds.length; r++)
       for (let c = 0; c < test.scallops.length; c++)
-        rows.push(`<tr><td>${whatOf(dish)} ${domeName(c, r)}</td><td>${num(test.scallops[c])} mm</td><td>${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])} mm/min)</td>${zonesOf(dish).map(() => "<td></td>").join("")}<td></td></tr>`);
-    return `<table><tr><th>${whatOf(dish)}</th><th>Scallop</th><th>Feed</th>${zonesOf(dish).map((z) => `<th>${z[1]}</th>`).join("")}<th>Measured (mm)</th></tr>${rows.join("")}</table>`;
+        rows.push(`<tr><td>${whatOf(dish)} ${domeName(c, r)}</td><td>${num(test.scallops[c])} mm</td><td>${pct(test.feeds[r])} (${Math.round(test.feed * test.feeds[r])} mm/min)</td>${zonesOf(test, dish).map(() => "<td></td>").join("")}<td></td></tr>`);
+    return `<table><tr><th>${whatOf(dish)}</th><th>Scallop</th><th>Feed</th>${zonesOf(test, dish).map((z) => `<th>${z[1]}</th>`).join("")}<th>Measured (mm)</th></tr>${rows.join("")}</table>`;
   };
   return `<!doctype html><meta charset="utf-8"><title>Finish test layout</title>
 <style>body{font:13px sans-serif;margin:16px;color:#000}table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border:1px solid #666;padding:4px 6px;text-align:left}td:nth-child(n+4){width:9%;height:20px}svg{max-height:420px}</style>
@@ -120,7 +132,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     }
     const sel = $("tree") && state.tree?.doc?.setups?.find((s) => s.id === state.tree.setup);
     wiz.innerHTML = `<form method="dialog" id="finishWizardForm"><h3>Finish test</h3>
-      <div class="muted small">Makes a project that cuts a test block: faced, its pocket roughed, then 4 domes and 4 dishes, each with its own scallop and feed. Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
+      <div class="muted small">Makes a project that cuts a test block: faced, its pocket roughed, then 4 domes and 4 dishes, each by adaptive finishing with its own scallop and feed (either side of its usual 0.0063 mm). Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
       <label>Tool tested <select name="ball" aria-label="Tool tested">${balls.map(opt).join("")}</select></label>
       <label>Material <input name="material" list="ftMaterials" value="${esc(sel?.material || "")}" placeholder="required" required></label>
       <datalist id="ftMaterials">${(state.registry?.materials || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
@@ -129,8 +141,8 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       <label>Feed, 100% (mm/min) <input name="feed" type="number" min="1" step="any" value="400" required></label>
       <div class="small muted" id="ftFeedNote" aria-live="polite"></div>
       <details><summary>More</summary>
-        <label>Scallops, a column each (mm) <input name="scallops" value="0.005, 0.02"></label>
-        <label>Feeds, a row each (%) <input name="feeds" value="100, 150"></label>
+        <label>Scallops, a column each (mm) <input name="scallops" value="0.004, 0.01"></label>
+        <label>Feeds, a row each (%) <input name="feeds" value="100, 130"></label>
         <label>Stock above the block (mm) <input name="over" type="number" min="0" step="any" value="0.5"></label></details>
       <div id="ftError" class="error small hidden"></div>
       <div class="row"><button type="submit" class="primary" id="ftCreate" value="go">Make the test</button> <button type="button" id="ftCancel">Cancel</button></div></form>`;
@@ -268,7 +280,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       const k = (dish ? nc * nr : 0) + r * nc + c;
       return `<div class="fg-dome ${dish ? "dish" : ""}" data-card="${k}"><div><strong>${whatOf(dish)} ${domeName(c, r)}</strong> <span class="muted">${num(test.scallops[c])} mm, ${pct(test.feeds[r])}</span></div>
         <div class="fg-all" role="group" aria-label="All of ${whatOf(dish).toLowerCase()} ${domeName(c, r)}">${SCALE.map(([g, t]) => `<button type="button" data-all="${k}" data-g="${g}" title="Every zone ${g}: ${esc(t)}">${g}</button>`).join("")}</div>
-        ${zonesOf(dish).map((z) => sel(k, z)).join("")}
+        ${zonesOf(test, dish).map((z) => sel(k, z)).join("")}
         <label>Measured (mm)<input data-dome="${k}" data-zone="measured" type="number" min="0" step="any" value="${test.grades[k].measured ?? ""}" placeholder="optional"></label></div>`;
     };
     let cards = "";
@@ -284,7 +296,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       <div class="row"><button type="button" class="primary" id="fgSave" disabled>Save to the tool library</button> <button type="button" id="fgLayout">Layout sheet</button> <button type="submit">Close</button></div></form>`;
     const mark = (k) => {
       const d = test.grades[k];
-      const vals = zonesOf(k >= nc * nr).map((z) => d[z[0]]);
+      const vals = zonesOf(test, k >= nc * nr).map((z) => d[z[0]]);
       for (const b of gr.querySelectorAll(`[data-all="${k}"]`)) b.setAttribute("aria-pressed", String(vals.every((v) => v === Number(b.dataset.g))));
       for (const s of gr.querySelectorAll(`select[data-dome="${k}"]`)) s.value = d[s.dataset.zone] ?? "";
     };
@@ -322,7 +334,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       if (!b) return;
       if (b.dataset.all) {
         const k = Number(b.dataset.all), g = Number(b.dataset.g);
-        for (const z of zonesOf(k >= nc * nr)) test.grades[k][z[0]] = g;
+        for (const z of zonesOf(test, k >= nc * nr)) test.grades[k][z[0]] = g;
         changed(k);
       } else if (b.id === "fgLayout") openLayout(test, toolName);
       else if (b.id === "fgSave" && derived) {

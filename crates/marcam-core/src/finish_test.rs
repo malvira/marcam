@@ -228,7 +228,29 @@ impl Plate {
                 ]);
             }
         }
-        ring(t, top, 0.0, &pocket, 0.0, about);
+        // (Mar's plate: a long edge fanned out from its end, over the pocket's corner) the block's
+        // edges as fine as what is inside them
+        let fine: Vec<P2> = (0..top.len())
+            .flat_map(|i| {
+                let (a, b) = (top[i], top[(i + 1) % top.len()]);
+                (0..48).map(move |k| {
+                    let f = k as f64 / 48.0;
+                    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+                })
+            })
+            .collect();
+        let mut pocket: Vec<P2> = (0..pocket.len())
+            .flat_map(|i| {
+                let (a, b) = (pocket[i], pocket[(i + 1) % pocket.len()]);
+                let n = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.8).ceil().max(1.0) as usize;
+                (0..n).map(move |k| {
+                    let f = k as f64 / n as f64;
+                    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+                })
+            })
+            .collect();
+        pocket.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9);
+        ring(t, &fine, 0.0, &pocket, 0.0, about);
         ring(t, &pocket, 0.0, &pocket, zf, about);
         // the floor: a square round each dome, and what is round them all
         let n = self.segments.next_multiple_of(4);
@@ -351,10 +373,11 @@ fn default_plunge() -> f64 {
     300.0
 }
 fn default_scallops() -> Vec<f64> {
-    vec![0.005, 0.02]
+    // (round the stock adaptive finish's 0.0063)
+    vec![0.004, 0.01]
 }
 fn default_feeds() -> Vec<f64> {
-    vec![1.0, 1.5]
+    vec![1.0, 1.3]
 }
 fn default_over() -> f64 {
     0.5
@@ -441,6 +464,7 @@ impl FinishTestWizard {
             feed: self.feed,
             scallops: self.scallops.clone(),
             feeds: self.feeds.clone(),
+            adaptive: true,
             dishes: true,
             grades: Vec::new(),
         };
@@ -519,15 +543,15 @@ impl FinishTestWizard {
             for (r, f) in self.feeds.iter().enumerate() {
                 for (c, s) in self.scallops.iter().enumerate() {
                     let [x, y] = g.dome(dish, c, r);
+                    // (adaptive finishing as it comes: the operation the test is for)
                     finish.push(add(
-                        "raster3d",
+                        "adaptive_finish",
                         2,
                         &format!("{what} {},{}: {s} mm, {:.0}%", c + 1, r + 1, 100.0 * f),
                         json!({"x_range": [x - h, x + h], "y_range": [y - h, y + h],
-                               "scallop": s, "angle": 0.0, "pattern": "one_way",
-                               "direction": "climb", "sample": 0.15, "tolerance": 0.0005,
-                               "smoothing": 0.0005, "step_down": 50.0, "floor": g.lowest(),
-                               "leave_z": 0.0, "leave_xy": 0.0, "lead_in": 0.3, "rest_tool": 0,
+                               "finish": crate::strategy::adaptive_finish::finish_for(*s),
+                               "no_profile": true, "floor": g.lowest(),
+                               "leave_z": 0.0, "leave_xy": 0.0,
                                "feed": (self.feed * f).round().max(1.0),
                                "plunge_feed": self.plunge_feed}),
                     )?);
@@ -554,7 +578,7 @@ impl FinishTestWizard {
         debug_assert!(s
             .operations
             .iter()
-            .any(|o| matches!(o.op, Operation::Raster3d(_))));
+            .any(|o| matches!(o.op, Operation::AdaptiveFinish(_))));
         p.finish_test = Some(test);
         Ok(FinishTestProject {
             project: p,
@@ -609,6 +633,65 @@ mod tests {
         };
         let want = 92.0 * 50.0 * 11.0 - pocket * 7.0 - 18.0 + 4.0 * (round(false) + round(true));
         assert!((v / want - 1.0).abs() < 1e-3, "{v} {want}");
+        // the height everywhere, against the true shape (the volume alone: triangles lying over a
+        // pocket and back cancel out)
+        let dc = crate::strategy::three_axis::DropCutter3::new(
+            &m,
+            crate::dropcutter::Cutter::Flat { radius: 0.5 },
+        );
+        let height = |x: f64, y: f64| -> Option<f64> {
+            if x + y < -71.0 + g.mark - 0.05 {
+                return Some(-g.mark_depth);
+            }
+            if x + y < -71.0 + g.mark + 0.05 {
+                return None;
+            }
+            let dish = x > 0.0;
+            let (u, v) = ((x - g.middle(dish)).abs(), y.abs());
+            let (p, r) = (g.pocket()[0], g.corner_r);
+            let c = [(u - (p - r)).max(0.0), (v - (p - r)).max(0.0)];
+            let off = c[0].hypot(c[1]) - r + if u < p - r && v < p - r { -1.0 } else { 0.0 };
+            if off.abs() < 0.03 {
+                return None;
+            }
+            if off > 0.0 {
+                return Some(0.0);
+            }
+            let zf = g.floor(dish);
+            for col in 0..2 {
+                for row in 0..2 {
+                    let o = g.dome(dish, col, row);
+                    let d = (x - o[0]).hypot(y - o[1]);
+                    let (r, f, w) = (g.dome_r, g.fillet, g.foot());
+                    if d < w {
+                        let up = if d < r * w / (r + f) {
+                            (r * r - d * d).sqrt()
+                        } else {
+                            f - (f * f - (w - d).powi(2)).max(0.0).sqrt()
+                        };
+                        // (steep: the facets' own)
+                        let steep = (d - r * w / (r + f)).abs() < 0.3;
+                        return (!steep).then_some(if dish { zf - up } else { zf + up });
+                    }
+                }
+            }
+            Some(zf)
+        };
+        let mut worst = (0.0f64, [0.0; 2]);
+        let mut n = 0;
+        for i in 0..920 {
+            for q in 0..500 {
+                let (x, y) = (-45.95 + 0.1 * i as f64, -24.95 + 0.1 * q as f64);
+                if let Some(z) = height(x, y) {
+                    let e = (dc.part_top(x, y, -20.0) - z).abs();
+                    n += 1;
+                    if e > worst.0 {
+                        worst = (e, [x, y]);
+                    }
+                }
+            }
+        }
+        assert!(n > 400_000 && worst.0 < 0.02, "{n} {worst:?}");
         // (closed: as much facing up as down, left as right)
         let mut sum = [0.0f64; 3];
         for t in &m.triangles {
