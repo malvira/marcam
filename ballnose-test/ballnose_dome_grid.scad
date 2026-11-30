@@ -9,7 +9,10 @@
 // bowl into the flat: a concave fillet at the foot of a convex dome, a rounded
 // edge at the rim of a concave bowl. The spherical part keeps radius dome_d/2;
 // `spacing` and `margin` are measured from the sphere edge, so the fillet
-// uses up some of them.
+// uses up some of them. A CAM face picker that groups facets by the angle between
+// them (marcam: any edge under 30 degrees joins) would take floor, fillets and
+// domes as one curved face: `floor_lip` ends the fillet, still fully tangent, that
+// far above the floor with a vertical step down to it.
 //
 // All units mm. Origin: XY centered on the part, Z=0 at the top face
 // (the usual CAM work zero), so the part occupies Z = -stock_h .. 0.
@@ -22,6 +25,7 @@ count_y      = 3;    // domes along Y
 spacing      = 4;    // gap between neighbouring domes (edge to edge)
 depth_offset = 1;    // extra recess below the top face (dome tops, or the floor the bowls are cut into)
 fillet_r     = 1;    // radius blending the dome/bowl into the flat floor (0 = sharp edge)
+floor_lip    = 0.002; // tiny step where the fillet meets the floor, so the floor is its own flat face (0 = smooth)
 
 /* [Pocket and stock] */
 margin       = 5;    // gap from the outer domes to the pocket wall
@@ -46,10 +50,13 @@ stock_h  = dome_r + depth_offset + floor_t;       // same for both modes
 
 // ---- fillet geometry (2D profile in the XZ half plane, floor at z = 0) ----
 // The fillet circle sits in the material, outside the sphere -> |c| = R + f:
-// convex at (fx, +f) (concave blend at the foot), concave at (fx, -f)
-// (rounded rim, no undercut).
+// convex at (fx, h+f) (concave blend at the foot), concave at (fx, h-f)
+// (rounded rim, no undercut). Both are raised by the lip h; the sphere is not.
+// (no lip without a fillet, nor above the top face when bowls are cut into it)
 f      = max(fillet_r, 0);
-fx     = sqrt(pow(dome_r + f, 2) - f*f);
+h      = f > 0 && pocket_d > 0 ? max(floor_lip, 0) : 0;
+fz     = (concave ? -f : f) + h;
+fx     = sqrt(pow(dome_r + f, 2) - fz*fz);
 foot_r = f > 0 ? fx : dome_r;                      // where the blend meets the flat
 
 assert(2 * foot_r <= pitch + 1e-9,
@@ -85,22 +92,28 @@ function segs(deg) = max(2, ceil($fn / 4 * abs(deg) / 90));
 // Revolved profiles: the pole and the tangent points sit exactly on the
 // design surface, so dome tops / bowl bottoms land at the nominal depth.
 module half_dome() {
-    phi = atan2(f, fx);                            // sphere/fillet tangent elevation
+    phi = atan2(fz, fx);                           // sphere/fillet tangent elevation
     rotate_extrude()
         polygon(concat(
-            [[0, -0.01], [foot_r, -0.01], [foot_r, 0]], // a hair below the floor: manifold union
-            f > 0 ? arc([fx, f], f, -90, phi - 180, segs(90 - phi)) : [],
+            [[0, -0.01], [foot_r, -0.01], [foot_r, h]], // a hair below the floor: manifold union
+            f > 0 ? arc([fx, fz], f, -90, phi - 180, segs(90 - phi)) : [],
             arc([0, 0], dome_r, phi, 90, segs(90 - phi))));
 }
 
 module bowl() {
-    psi = atan2(-f, fx);                           // sphere/fillet tangent elevation
+    psi = atan2(fz, fx);                           // sphere/fillet tangent elevation
     rotate_extrude()
         polygon(concat(
-            [[0, 0.01], [0, -dome_r]],
+            [[0, h + 0.01], [0, -dome_r]],
             arc([0, 0], dome_r, -90, psi, segs(psi + 90)),
-            f > 0 ? arc([fx, -f], f, 180 + psi, 90, segs(90 + psi)) : [],
-            [[foot_r, 0.01]]));                    // a hair above the floor: clean cut
+            f > 0 ? arc([fx, fz], f, 180 + psi, 90, segs(90 + psi)) : [],
+            [[foot_r, h + 0.01]]));                // a hair above the floor: clean cut
+}
+
+// the lip round a bowl: a disk standing h above the floor, cut out by the bowl
+module bowl_lip() {
+    top = fz + f;                                  // = h, rounded as the bowl arc ends: no slivers
+    rotate_extrude() polygon([[0, -0.01], [foot_r, -0.01], [foot_r, top], [0, top]]);
 }
 
 module block_with_pocket() {
@@ -116,7 +129,10 @@ module block_with_pocket() {
 module part() {
     if (concave)
         difference() {
-            block_with_pocket();
+            union() {
+                block_with_pocket();
+                if (h > 0) dome_positions() bowl_lip();
+            }
             dome_positions() bowl();
         }
     else
