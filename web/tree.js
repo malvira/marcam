@@ -1461,7 +1461,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // ------------------------------------------------------------ picking
   const wcs = setupWcs({ t, state, engine, $, esc, setup, commit, getThree, partModel, endPicking, showError });
   t.wcs = wcs;
-  const options = setupOptions({ t, $, esc, setup, commit, showError });
+  const options = setupOptions({ t, $, esc, setup, commit, readJob, showError });
   const surf = setupSurfacePick({
     t, state, engine, $, setup, opById,
     modelOf: () => t.doc?.models.find((m) => m.id === partModel(setup())),

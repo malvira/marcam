@@ -5,10 +5,15 @@
 /** A textarea's lines as they are kept: trimmed, none empty. */
 const linesOf = (text) => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
-export function setupOptions({ t, $, esc, setup, commit, showError }) {
+export function setupOptions({ t, $, esc, setup, commit, readJob, showError }) {
   const LINES = { sdHeader: "header", sdFooter: "footer" };
   const TICKS = { sdLineNums: "line_numbers", sdNoComments: "no_comments" };
   let gen = 0;
+  /** The project as it is now (an older job: as the tree has it, upgraded). */
+  const now = () => {
+    const d = readJob();
+    return d.schema_version === "0.2" ? d : t.doc;
+  };
 
   function pane(s) {
     const p = s.post || {};
@@ -30,7 +35,7 @@ export function setupOptions({ t, $, esc, setup, commit, showError }) {
     const mine = ++gen;
     const id = s.id;
     for (;;) {
-      const asked = t.doc, text = JSON.stringify(t.doc);
+      const asked = now(), text = JSON.stringify(asked);
       let result;
       try {
         result = await window.__marcam.project.materialFor(asked, id, material);
@@ -44,7 +49,7 @@ export function setupOptions({ t, $, esc, setup, commit, showError }) {
       // (another project, or another material chosen meanwhile)
       if (mine !== gen || !t.doc?.setups.some((x) => x.id === id)) return;
       // (something else edited meanwhile: worked out again on it, that edit kept)
-      if (JSON.stringify(t.doc) !== text) continue;
+      if (JSON.stringify(now()) !== text) continue;
       t.doc = result.project;
       const x = t.doc.setups.find((y) => y.id === id);
       await commit({ label: `Setup "${x.name || x.id}": material ${material ?? "not set"}.` });
