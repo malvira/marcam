@@ -607,7 +607,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   function exactStep() {
     const v = state.three, ex = m.exact;
     if (!v || v.failed || !v.groups.work || !exactWanted()) {
-      if (ex?.quad.visible || m.exactMesh?.group.visible) {
+      if (ex?.quad.visible || m.exactMesh?.seen) {
         m.meshShown = false;
         applyLayers();
       }
@@ -620,7 +620,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // (Mar: "Always display the clear view") exact frame by frame however it moves: orbit, zoom
     // or the playback playing
     const meshed = meshInstead(v, ex);
-    if (meshed !== !!m.meshShown) {
+    if (meshed !== (m.meshShown || null)) {
       m.meshShown = meshed;
       applyLayers();
     }
@@ -637,23 +637,29 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
 
   /** Whether the exact stock's mesh (gpu/exactmesh.js) is the one to show: the view moving (and until
    *  the exact picture of where it came to rest is whole), the mesh there for the stock as it is cut,
-   *  fine enough for this view. Made once the exact picture of the stock as it is stands. */
+   *  fine enough for this view. Made once the exact picture of the stock as it is stands. While the
+   *  playback plays or is scrubbed: the one kept for it, as near the playhead as it has got.
+   *  Which of its two groups (null: neither). */
   function meshInstead(v, ex) {
     const now = performance.now();
     const cut = ex.uniforms.exCut.value;
     const size = v.renderer.getDrawingBufferSize(m.meshSize || (m.meshSize = new v.THREE.Vector2()));
-    const sig = [...v.camera.matrixWorld.elements, ...v.camera.projectionMatrix.elements, v.groups.work.rotation.x, size.x, size.y];
+    const sig = [...v.camera.matrixWorld.elements, ...v.camera.projectionMatrix.elements, v.groups.work.rotation.x, size.x, size.y, cut];
     const same = m.meshSig && sig.every((x, i) => Math.abs(x - m.meshSig[i]) <= 1e-7 * Math.max(1, Math.abs(x)));
     if (!same) {
       m.meshSig = sig;
       m.meshMoved = now;
     }
     m.meshStill = now - (m.meshMoved ?? -1e9) >= 120;
-    if (window.__marcam?.noExactMesh) return false;
+    if (window.__marcam?.noExactMesh) return null;
     // (asked for once the stock is as it will be a while: the whole job at rest, or the playback
     // paused; its workers busy with nothing else)
-    const settled = !m.playing && !m.busy && ex.complete && ex.prev?.cut === cut;
-    if (settled && m.exactMesh?.wanted !== cut && window.__marcam?.planIdle?.() !== false) {
+    const running = !!m.expanded && (m.playing || now - (m.scrubAt ?? -1e9) < 400);
+    const settled = !running && !m.busy && ex.complete && ex.prev?.cut === cut;
+    const idle = window.__marcam?.planIdle?.() !== false;
+    const playable = !!m.expanded && !nothingToPlay();
+    if (m.exactMesh && playable && (running || !m.exactMesh.caughtUp(cut))) m.exactMesh.hold();
+    if (((settled && m.exactMesh?.wanted !== cut) || (playable && !m.exactMesh)) && idle) {
       if (!m.exactMesh) {
         const n = Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
         const { stock, tools, pieces } = ex.data;
@@ -662,16 +668,38 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
           // (its program built before the view first moves with it)
           shown: (g) => v.renderer.compileAsync(g, v.camera, v.scene).catch(() => {}),
         });
-        v.groups.work.add(m.exactMesh.group);
+        v.groups.work.add(m.exactMesh.group, m.exactMesh.patch);
+        m.exactMesh.put = () => window.__marcam?.kickView?.();
       }
-      m.exactMesh.build(cut);
+      // (in a playback, those kept for it)
+      if (settled && (!playable || m.exactMesh.patchFailed)) m.exactMesh.build(cut);
     }
     const xm = m.exactMesh;
+    if (!xm) return null;
+    if (playable && !xm.patchFailed) {
+      if (!xm.preparing) {
+        if (idle && !running) xm.prepare(cut, ex.base, ex.base + m.session.segments);
+      } else if (xm.patchCut != null) {
+        xm.follow(cut, running);
+        // (at rest a second: the thin of it finer)
+        if (settled && idle && xm.caughtUp(cut) && xm.refined !== cut) {
+          if (now - m.meshMoved > 1000) xm.refine(cut);
+          else if (!m.refineTimer) m.refineTimer = setTimeout(() => { m.refineTimer = 0; window.__marcam?.kickView?.(); }, 1100);
+        }
+      }
+    }
     // (the colour by material left is the rays' own)
-    if (!xm || m.playing || ex.uniforms.exLeftMode.value === 1) return false;
-    if (xm.group.parent !== v.groups.work) v.groups.work.add(xm.group);
-    if (!xm.fits(cut, pixelsPerMm(v, ex, size))) return false;
-    return !m.meshStill || !(ex.complete && ex.showing);
+    if (ex.uniforms.exLeftMode.value === 1) return null;
+    for (const g of [xm.group, xm.patch]) if (g.parent !== v.groups.work) v.groups.work.add(g);
+    const ppm = pixelsPerMm(v, ex, size);
+    if (running && playable) {
+      m.meshStill = false;
+      return xm.patchFits(ppm) ? xm.patch : null;
+    }
+    if (m.meshStill && ex.complete && ex.showing) return null;
+    if (xm.fits(cut, ppm)) return xm.group;
+    // (come to rest: until the rays have the stock as it is, rather than as it was when they were last cast)
+    return playable && xm.patchCut === cut && xm.patchFits(ppm, ex.rtCut !== cut) ? xm.patch : null;
   }
 
   /** How many pixels a millimetre is where the stock is nearest the view. */
@@ -724,7 +752,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       for (const c of [...work.children]) {
         work.remove(c);
         // (the exact stock's mesh goes with the exact stock, not with a playback: see dropExact)
-        if (c === m.exactMesh?.group) continue;
+        if (m.exactMesh && (c === m.exactMesh.group || c === m.exactMesh.patch)) continue;
         disposeTree(c);
       }
       for (const c of [...next.children]) work.add(c);
@@ -873,7 +901,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  (faint) what is to come; "up to the playhead": only what has been played. */
   /** The playhead: the clock's place while playing (see frame), else the stock's. */
   function head() {
-    return m.playing && m.head != null ? m.head : m.pos;
+    if (m.playing && m.head != null) return m.head;
+    // (scrubbed, the exact stock shown: where the slider is at once, the engine's stock catching up)
+    if (m.scrubTo != null && m.busy && m.solid && exactWanted()) return Math.max(0, Math.min(m.scrubTo, m.session.segments));
+    return m.pos;
   }
 
   function showRange() {
@@ -907,7 +938,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // the stock coloured by material left shown instead while the view moves)
     if (m.stockMesh) m.stockMesh.visible = stockOn() && !exact && !(!m.expanded && view.left);
     if (m.exact) m.exact.quad.visible = exact && !meshed;
-    if (m.exactMesh) m.exactMesh.group.visible = meshed;
+    if (m.exactMesh) for (const g of [m.exactMesh.group, m.exactMesh.patch]) g.visible = meshed && m.meshShown === g;
     if (v.groups.simFinal && exact && !m.expanded) v.groups.simFinal.visible = false;
     if (m.ghost) m.ghost.visible = stockOn() && $("simGhost").checked;
     // at rest with the stock on: the background simulation's stock instead of the part
@@ -981,7 +1012,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       }
       applyLayers();
     }
-    v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !((m.exact?.quad.visible || m.exactMesh?.group.visible) && !m.expanded);
+    v.groups.simFinal.visible = (!!want || !!bar) && !m.editing && !((m.exact?.quad.visible || m.exactMesh?.seen) && !m.expanded);
   }
 
   /** Only the machining view while it is open. */
@@ -1167,7 +1198,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         for (const t of res.tiles) by.set(t.key.join(","), t);
         m.session.solid.tiles = [...by.values()];
       }
-      if (!m.playing) $("simScrub").value = String(m.pos);
+      if (!m.playing) $("simScrub").value = String(head());
       placeTool();
       return;
     }
@@ -1231,7 +1262,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       m.stockMesh.geometry.attributes.color.needsUpdate = true;
       barNormals(m.stockMesh.geometry, i0 - 1, i1 + 1);
     }
-    if (!m.playing) $("simScrub").value = String(m.pos);
+    if (!m.playing) $("simScrub").value = String(head());
     placeTool();
   }
 
@@ -1393,6 +1424,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (!m.session) return;
     // (the place asked for: a playback opened again meanwhile goes there)
     m.wanted = n;
+    if (n !== m.scrubTo) m.scrubTo = null;
     // no stock: only the tool and the path move
     if (!m.stock) {
       m.pos = Math.max(0, Math.min(n, m.session.segments));
@@ -1689,6 +1721,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (v && !v.failed && v.groups.machining) {
       v.scene.remove(v.groups.machining);
       m.exactMesh?.group.removeFromParent();
+      m.exactMesh?.patch.removeFromParent();
       disposeTree(v.groups.machining);
       delete v.groups.machining;
       delete v.groups.work;
@@ -1818,7 +1851,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     m.clock = m.playing && m.session?.times?.length ? timeAt(at) : null;
     m.head = m.playing ? at : null;
     m.scrubAt = performance.now();
+    m.scrubTo = at;
     seek(at);
+    placeTool();
   });
   $("simEnd").addEventListener("click", () => {
     m.clock = null;
@@ -1998,5 +2033,5 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
 
   renderToggles();
-  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.group.visible), state: m };
+  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen), state: m };
 }

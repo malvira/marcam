@@ -31,6 +31,7 @@ const BASE64 = {
   exactJob: [["pieces"], ["nodes"], ["prims"], ["part_nodes"], ["part_tris"], ["seg_boxes"]],
   exactGrid: [["grid"]],
   exactMesh: [["pos"], ["nrm"], ["op"], ["idx"]],
+  exactPatch: [["pos"], ["nrm"], ["op"], ["idx"]],
   faceRegions: [["triangles"], ["region_of"]],
   surfacePatches: [["next"], ["turn"], ["patch_of"]],
   carriedMesh: [["stl"]],

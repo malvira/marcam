@@ -1,7 +1,7 @@
 //! The exact stock's mesh of a project's first setup: how long it takes, how big it is and how far
 //! it is from the exact stock, on each grid.
 //!
-//! `cargo run --release -p marcam-core --example exact_mesh -- <project> <h,h,..> [--one]`
+//! `cargo run --release -p marcam-core --example exact_mesh -- <project> <h,h,..> [--one] [--play <shares>]`
 use marcam::exact::Scene;
 use marcam::exact_mesh::Mesher;
 use rayon::prelude::*;
@@ -65,6 +65,11 @@ fn main() {
         let b: Vec<u8> = p.iter().flat_map(|v| v.to_le_bytes()).collect();
         std::fs::write(format!("{f}.bin"), b).unwrap();
     }
+
+    if let Some(shares) = opt("--play").map(|v| v.parse::<usize>().unwrap()) {
+        play(&sc, args[1].parse().unwrap(), shares);
+        return;
+    }
     let one_thread = args.iter().any(|a| a == "--one");
     for h in args[1].split(',').map(|v| v.parse::<f64>().unwrap()) {
         let m = Mesher::new(&sc, u32::MAX, h);
@@ -112,6 +117,185 @@ fn main() {
             std::fs::write(format!("{f}_{h}.bin"), b).unwrap();
         }
     }
+}
+
+/// The mesh kept for a playback, moved on in steps: how long each takes (the slowest share's), and how
+/// it compares with one made whole.
+fn play(sc: &Scene, h: f64, shares: usize) {
+    use marcam::exact_patch::Patcher;
+    let end = sc.pieces.iter().map(|p| p.seg).max().unwrap_or(0) + 1;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(shares)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        let t = Instant::now();
+        let mut ps: Vec<Patcher> = (0..shares)
+            .into_par_iter()
+            .with_max_len(1)
+            .map(|k| Patcher::new(sc, h, k, shares))
+            .collect();
+        println!("uncut {} ms", t.elapsed().as_millis());
+        for steps in [1000u32, 100, 20] {
+            let t0 = Instant::now();
+            let (mut worst, mut tris) = (0.0f64, 0);
+            let mut all = Vec::new();
+            ps.par_iter_mut().with_max_len(1).for_each(|p| p.go(sc, 0));
+            for k in 1..=steps {
+                let cut = (end as u64 * k as u64 / steps as u64) as u32;
+                let t = Instant::now();
+                let r: Vec<_> = ps
+                    .par_iter_mut()
+                    .with_max_len(1)
+                    .map(|p| {
+                        let t = Instant::now();
+                        p.go(sc, cut);
+                        let a = t.elapsed().as_secs_f64();
+                        let c = p.changed(sc);
+                        (
+                            a,
+                            t.elapsed().as_secs_f64(),
+                            c.len(),
+                            c.iter()
+                                .filter_map(|c| c.1.as_ref())
+                                .map(|c| c.idx.len() / 3)
+                                .sum::<usize>(),
+                        )
+                    })
+                    .collect();
+                let dt = t.elapsed().as_secs_f64();
+                worst = worst.max(dt);
+                tris += r.iter().map(|r| r.3).sum::<usize>();
+                all.push((
+                    dt,
+                    r.iter().map(|r| r.0).sum::<f64>(),
+                    r.iter().map(|r| r.1).sum::<f64>(),
+                    r.iter().map(|r| r.2).sum::<usize>(),
+                ));
+            }
+            let n = all.len() as f64;
+            let mut d: Vec<f64> = all.iter().map(|a| a.0).collect();
+            d.sort_by(f64::total_cmp);
+            println!(
+                "in {steps} steps: {:.2} s; a step {:.1} ms median, {:.1} 95%, {:.1} worst; cutting {:.2} core s, triangles {:.2}; {:.1} chunks a step, {tris} triangles; kept {:.0} MB",
+                t0.elapsed().as_secs_f64(),
+                1e3 * d[d.len() / 2],
+                1e3 * d[d.len() * 95 / 100],
+                1e3 * worst,
+                all.iter().map(|a| a.1).sum::<f64>(),
+                all.iter().map(|a| a.2 - a.1).sum::<f64>(),
+                all.iter().map(|a| a.3).sum::<usize>() as f64 / n,
+                ps.iter().map(|p| p.bytes()).sum::<usize>() as f64 / 1e6,
+            );
+        }
+        let t = Instant::now();
+        for k in 1..24u32 {
+            let cut = (end as u64 * k as u64 / 24) as u32;
+            ps.par_iter_mut()
+                .with_max_len(1)
+                .for_each(|p| p.snapshot(sc, cut, false));
+        }
+        println!(
+            "24 snapshots: {:.2} s, {:.0} MB",
+            t.elapsed().as_secs_f64(),
+            ps.iter().map(|p| p.bytes()).sum::<usize>() as f64 / 1e6
+        );
+        let mut d = Vec::new();
+        for k in 0..40u64 {
+            let cut = (end as u64 * ((k * 2654435761) % 1000) / 1000) as u32;
+            let t = Instant::now();
+            ps.par_iter_mut().with_max_len(1).for_each(|p| {
+                p.go(sc, cut);
+                p.changed(sc);
+            });
+            d.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        d.sort_by(f64::total_cmp);
+        println!(
+            "sought anywhere: {:.0} ms median, {:.0} worst",
+            d[20], d[39]
+        );
+        for f in [0.25, 0.5527, 0.75, 1.0] {
+            let cut = (end as f64 * f) as u32;
+            let t = Instant::now();
+            let n: usize = ps
+                .par_iter_mut()
+                .with_max_len(1)
+                .map(|p| {
+                    p.go(sc, cut);
+                    p.changed(sc);
+                    let mut n = 0;
+                    loop {
+                        let (t, left) = p.refine(sc);
+                        n += t.iter().count();
+                        if left == 0 {
+                            break;
+                        }
+                    }
+                    n
+                })
+                .sum();
+            println!("there, {n} refined: {:.2} s", t.elapsed().as_secs_f64());
+        }
+        // against one made whole
+        for f in [0.1, 0.35, 0.7, 1.0] {
+            let cut = (end as f64 * f) as u32;
+            ps.par_iter_mut().with_max_len(1).for_each(|p| {
+                p.forget();
+                p.go(sc, 0);
+                p.go(sc, (cut as f64 * 0.31) as u32);
+                p.go(sc, (cut as f64 * 0.34) as u32);
+                p.go(sc, (cut as f64 * 0.93) as u32);
+                p.go(sc, cut);
+            });
+            let got: std::collections::HashMap<u32, marcam::exact_mesh::Chunk> = ps
+                .iter_mut()
+                .flat_map(|p| p.changed(sc))
+                .filter_map(|(c, t)| Some((c, t?)))
+                .collect();
+            let mut m = Mesher::new(sc, cut, h);
+            m.foils = false;
+            let t = Instant::now();
+            let whole: Vec<_> = (0..m.chunks())
+                .into_par_iter()
+                .with_max_len(1)
+                .map(|c| m.chunk(c))
+                .collect();
+            let s = t.elapsed().as_secs_f64();
+            let (mut same, mut other, mut far, mut pts, mut ops) = (0, 0, 0, 0, 0);
+            for (c, w) in whole.iter().enumerate() {
+                match (w, got.get(&(c as u32))) {
+                    (None, None) => {}
+                    (Some(a), Some(b)) if a.idx.len() == b.idx.len() => {
+                        same += 1;
+                        pts += a.op.len();
+                        if a.op.len() != b.op.len() {
+                            other += 1;
+                            continue;
+                        }
+                        far += a
+                            .pos
+                            .iter()
+                            .zip(&b.pos)
+                            .filter(|(x, y)| (*x - *y).abs() > 1e-3)
+                            .count();
+                        ops += a.op.iter().zip(&b.op).filter(|(x, y)| x != y).count();
+                    }
+                    (a, b) => {
+                        other += 1;
+                        if other < 6 {
+                            println!(
+                                "   chunk {c}: {:?} {:?}",
+                                a.as_ref().map(|c| c.idx.len()),
+                                b.map(|c| c.idx.len())
+                            );
+                        }
+                    }
+                }
+            }
+            println!("at {f}: whole {s:.2} s; chunks alike {same}, other {other}; of {pts} points' numbers {far} off by over 0.001, {ops} another operation");
+        }
+    });
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {

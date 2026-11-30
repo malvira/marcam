@@ -4,7 +4,9 @@
 use marcam::dexel::ToolSolid;
 use marcam::exact::{Near, Scene, Shape, Solid};
 use marcam::exact_mesh::Mesher;
+use marcam::exact_patch::Patcher;
 use marcam::sim::Segment;
+use std::collections::HashMap;
 
 struct Rnd(u64);
 impl Rnd {
@@ -216,5 +218,124 @@ fn a_foil_thinner_than_the_grid_is_in_it() {
             eprintln!("foil {thin}, tilted {tilt}: {worst:.4}");
             assert!(worst < 0.06, "foil {thin} tilted {tilt}: {worst}");
         }
+    }
+}
+
+/// The mesh kept for a playback ([`marcam::exact_patch`]), its chunks in two shares.
+struct Kept(Vec<Patcher>, HashMap<u32, Vec<[[f64; 3]; 3]>>);
+
+impl Kept {
+    fn new(sc: &Scene, h: f64) -> Kept {
+        Kept(
+            (0..2).map(|k| Patcher::new(sc, h, k, 2)).collect(),
+            HashMap::new(),
+        )
+    }
+    fn take(&mut self, told: Vec<(u32, Option<marcam::exact_mesh::Chunk>)>) {
+        for (k, t) in told {
+            self.1.remove(&k);
+            if let Some(t) = t {
+                let p = |i: u32| [0, 1, 2].map(|c| t.pos[3 * i as usize + c] as f64);
+                let tris = t.idx.chunks(3).map(|t| [p(t[0]), p(t[1]), p(t[2])]);
+                self.1.insert(k, tris.collect());
+            }
+        }
+    }
+    fn go(&mut self, sc: &Scene, cut: u32) -> usize {
+        let told: Vec<_> = self
+            .0
+            .iter_mut()
+            .flat_map(|p| {
+                p.go(sc, cut);
+                p.changed(sc)
+            })
+            .collect();
+        let n = told.len();
+        self.take(told);
+        n
+    }
+    fn refine(&mut self, sc: &Scene) -> usize {
+        let mut n = 0;
+        for k in 0..self.0.len() {
+            loop {
+                let (t, left) = self.0[k].refine(sc);
+                n += t.iter().count();
+                self.take(t.into_iter().collect());
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        n
+    }
+    fn tris(&self) -> Vec<[[f64; 3]; 3]> {
+        self.1.values().flatten().copied().collect()
+    }
+}
+
+#[test]
+fn the_mesh_kept_for_a_playback_is_the_exact_stock_wherever_it_goes() {
+    let job: marcam::Job =
+        serde_json::from_str(include_str!("../../../examples/knob/knob.job.json")).unwrap();
+    let tps = marcam::plan_with_mesh(&job, None).unwrap();
+    let sc = Scene::of_job(&job, &tps).unwrap();
+    let mut kept = Kept::new(&sc, 0.25);
+    kept.go(&sc, 0);
+    for cut in [4_000, 12_000] {
+        for p in &mut kept.0 {
+            p.snapshot(&sc, cut, false);
+        }
+    }
+    let check = |kept: &Kept, cut: u32, what: &str| {
+        let (most, p99, back) = off(&sc, cut, &kept.tris(), 1500, 0.5);
+        eprintln!("{what}, at {cut}: 99% {p99:.4}, most {most:.4}, back {back}");
+        assert!(p99 < 0.03 && most < 0.2, "{what} {cut}: {p99} {most}");
+        assert!(back < 5, "{what} {cut}: {back} of 1000 facing in");
+    };
+    check(&kept, 0, "uncut");
+    // on, a little and a lot at a time; back to before a snapshot and on again; to the end
+    kept.go(&sc, 5_000);
+    for k in 1..60 {
+        let n = kept.go(&sc, 5_000 + 7 * k);
+        assert!(n < 60, "{n} chunks for seven moves");
+    }
+    check(&kept, 5_413, "on");
+    kept.go(&sc, 12_500);
+    check(&kept, 12_500, "further on");
+    kept.go(&sc, 3_000);
+    check(&kept, 3_000, "back");
+    kept.go(&sc, 12_100);
+    check(&kept, 12_100, "on again");
+    kept.go(&sc, u32::MAX);
+    check(&kept, u32::MAX, "the end");
+    let n = kept.refine(&sc);
+    check(&kept, u32::MAX, "its foils finer");
+    eprintln!("{n} refined");
+}
+
+#[test]
+fn the_mesh_kept_for_a_playback_has_the_foils() {
+    for thin in [0.02, 0.05, 0.12] {
+        let sc = foiled(thin, 0.03);
+        let mut kept = Kept::new(&sc, 0.2);
+        kept.go(&sc, 1);
+        kept.go(&sc, 2);
+        assert!(kept.refine(&sc) > 0);
+        assert_eq!(kept.refine(&sc), 0);
+        let tris = kept.tris();
+        let mut rnd = Rnd(3);
+        let mut worst = 0.0f64;
+        for k in 0..400 {
+            let (y, z) = (0.1 + 9.8 * rnd.f(), -0.02 - 4.9 * rnd.f());
+            let x = 10.0 + 0.03 * (y - 5.0);
+            let s = if k % 2 == 0 { -1.0 } else { 1.0 };
+            let o = [x + s, y, z];
+            let hit = sc.cast(o, [-s, 0.0, 0.0], u32::MAX).expect("the foil");
+            let p = [o[0] - s * hit.t, y, z];
+            let near = tris.iter().map(|t| distance(p, t));
+            worst = worst.max(near.fold(f64::INFINITY, f64::min));
+        }
+        eprintln!("foil {thin}: {worst:.4}");
+        assert!(worst < 0.06, "foil {thin}: {worst}");
     }
 }

@@ -115,7 +115,7 @@ impl Solid {
 
     /// Its cone: where its (extended) point is along the axis, where it starts and where it
     /// reaches the radius.
-    fn cone_at(&self) -> (f64, f64, f64) {
+    pub(crate) fn cone_at(&self) -> (f64, f64, f64) {
         if self.tip > 0.0 {
             let k = self.cone;
             let c = 1.0 / (1.0 + k * k).sqrt();

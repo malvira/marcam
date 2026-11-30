@@ -147,6 +147,7 @@ The post converts the toolpath's surface feed to that.
 | `dexel.rs`, `solid_play.rs` | tri-dexel (3D solid intervals) | rest roughing, rapids confirmed, overloaded moves, the 3D playback, 3D left material |
 | `exact.rs` | none: the tool's swept volumes | the sharp stock view (CPU reference for `web/gpu/exact.js`) |
 | `exact_mesh.rs` | triangles of the same volumes | the sharp stock view while it moves (`web/gpu/exactmesh.js`) |
+| `exact_patch.rs` | those triangles' grid, kept and cut on by new moves | the sharp stock view while it plays (`web/gpu/exactmesh.js`) |
 | `gpu_input.rs` | inputs for the GPU heightmap | `crates/marcam-gpu`, `web/gpu/gpusim.js` |
 
 Radial maps hold only the outer surface along each ray, so undercuts need the tri-dexel. Tool shapes

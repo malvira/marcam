@@ -84,6 +84,8 @@ While fixing, rerun only what failed. Each suite runs alone:
 | frame budget | `node web/tests/perf.mjs --gate` |
 | exact stock | `node web/tests/exact_same.mjs --project knob_indexed` |
 | exact stock's mesh (with the GPU: `MARCAM_E2E_GPU=1`) | `node web/tests/exact_mesh.mjs --project knob` |
+| the playback's kept mesh against the exact picture (with the GPU) | `node web/tests/exact_mesh.mjs --play` |
+| how closely a playback's stock follows the playhead (with the GPU) | `node web/tests/exact_play.mjs --project knob` (`--rays`: without the mesh) |
 | STEP | `sh scripts/check-step.sh` |
 | C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
 

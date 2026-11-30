@@ -2,7 +2,10 @@
 // how big it is, how the view moves with it, and in several views how far its points are from the
 // exact ones at the same pixels (mm and pixels), and where one has stock and the other not.
 //
-//   node web/tests/exact_mesh.mjs [--project <file | example>] [--setup <id>]
+//   node web/tests/exact_mesh.mjs [--project <file | example>] [--setup <id>] [--play]
+//
+// `--play`: the playback's mesh, kept and cut on by the moves played (gpu/exactmesh.js's `patch`), against
+// the exact picture at several playheads, played to and scrubbed to, and how it follows the playhead.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { gpuResets, sleep, startApp, waitFor } from "./harness.mjs";
@@ -84,7 +87,7 @@ try {
   console.log(`      (turned with the mesh ${JSON.stringify(on)}; with rays ${JSON.stringify(off)})`);
   check("the view turned: the mesh every frame, half of them within 20 ms", on.meshed >= 115 && on.medianMs < 20, on);
   // the mesh's points against the exact ones, in views from all round and close in
-  const compare = (turnBy, zoom) =>
+  const compare = (turnBy, zoom, which = "group") =>
     js(`await (async () => {
     const st = window.__marcam.state, v = st.three, m = window.__marcam.machining.state, { THREE, renderer: R, camera } = v, gl = R.getContext();
     const T = v.controls.target.clone();
@@ -100,7 +103,7 @@ try {
     const E = grab(rt, 1), EN = grab(rt, 2);
     const t2 = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: "in float aOp; out vec3 vP; flat out float vOp; void main() { vP = position; vOp = aOp; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }", fragmentShader: "precision highp float; in vec3 vP; flat in float vOp; layout(location = 0) out highp vec4 o; void main() { o = vec4(vP, 1.0 + vOp); }" });
-    const g = m.exactMesh.group, sc = new THREE.Scene(), par = g.parent, was = g.visible;
+    const g = ${which === "patch"} ? m.exactMesh.fine.group : m.exactMesh.group, sc = new THREE.Scene(), par = g.parent, was = g.visible;
     const mats = g.children.map((c) => c.material);
     g.children.forEach((c) => (c.material = mat));
     const holder = new THREE.Group();
@@ -143,7 +146,7 @@ try {
     }
     const q = (a, f) => (a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * f))].toFixed(4) : null);
     mm.sort((a, b) => a - b); px.sort((a, b) => a - b);
-    return { ...r, h: m.exactMesh.h, pxPerMm: +pxAt(cam.length()).toFixed(1), mm: { median: q(mm, 0.5), p99: q(mm, 0.99), p999: q(mm, 0.999), max: q(mm, 1) }, px: { median: q(px, 0.5), p99: q(px, 0.99), p999: q(px, 0.999), max: q(px, 1) }, over02mm: mm.filter((d) => d > 0.02).length, over1px: px.filter((d) => d > 1).length, fits: m.exactMesh.fits(m.exact.uniforms.exCut.value, pxAt(Math.max(0.1, cam.length()))) };
+    return { ...r, h: ${which === "patch"} ? m.exactMesh.fine.h : m.exactMesh.h, pxPerMm: +pxAt(cam.length()).toFixed(1), mm: { median: q(mm, 0.5), p99: q(mm, 0.99), p999: q(mm, 0.999), max: q(mm, 1) }, px: { median: q(px, 0.5), p99: q(px, 0.99), p999: q(px, 0.999), max: q(px, 1) }, over02mm: mm.filter((d) => d > 0.02).length, over1px: px.filter((d) => d > 1).length, fits: ${which === "patch"} ? m.exactMesh.patchFits(pxAt(Math.max(0.1, cam.length()))) : m.exactMesh.fits(m.exact.uniforms.exCut.value, pxAt(Math.max(0.1, cam.length()))) };
   })()`);
   for (const [what, a, z] of [["as it is", 0, 1], ["turned 80 degrees", 1.4, 1], ["turned 160 degrees, 2.5 times closer", 1.4, 2.5], ["turned back, 2 times out", -2.2, 0.5]]) {
     const r = await compare(a, z);
@@ -155,6 +158,76 @@ try {
   await sleep(300);
   const rest = await js("(() => { const m = window.__marcam.machining.state; return { quad: m.exact.quad.visible, mesh: m.exactMesh.group.visible }; })()");
   check("come to rest: the exact picture, not the mesh", rest.quad && !rest.mesh, rest);
+  if (process.argv.includes("--play")) {
+    await js("document.getElementById('simOpen').click(); true");
+    await waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.solid && m.session && !m.busy); })()"), "the playback", 600000);
+    await js("(() => { const m = window.__marcam.state.machining; for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
+    await waitFor(() => js("!!window.__marcam.machining.state.exactMesh?.allPrepared"), "the mesh kept for it", 300000);
+    const kept = await js("(() => { const x = window.__marcam.machining.state.exactMesh; return { ms: Math.round(x.allPrepared), quickMs: Math.round(x.prepared), kept: [x.fine, x.quick].map((k) => ({ h: k.h, MB: Math.round(k.bytes / 1e6), msAMove: +k.perMove.toFixed(3) })) }; })()");
+    console.log(`      (the mesh kept for the playback: ${JSON.stringify(kept)})`);
+    await js("(() => { const v = window.__marcam.state.three, T = v.controls.target; v.camera.position.sub(T).multiplyScalar(1.25).add(T); v.controls.update(); window.__cam = v.camera.position.toArray(); return true; })()");
+    const scrub = (f) => js(`(() => { const m = window.__marcam.machining.state, s = document.getElementById('simScrub'); s.value = String(Math.floor(m.session.segments * ${f})); s.dispatchEvent(new Event('input')); return true; })()`);
+    const there = async () => {
+      await waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !m.busy && !m.playing; })()"), "the playhead there", 300000);
+      await sleep(600);
+      await waitFor(() => js("(() => { const m = window.__marcam.machining.state, x = m.exactMesh; return m.exact.complete && m.exact.quad.visible && !x.seen && !x.following && x.fine.cut === m.exact.uniforms.exCut.value && x.refined === x.fine.cut; })()"), "the exact picture there", 120000);
+    };
+    const against = async (what) => {
+      await there();
+      const at = await js("(() => { const m = window.__marcam.machining.state; return [m.pos, m.session.segments]; })()");
+      // (as far off as the mesh at rest was looked at from)
+      for (const [w, a, z] of [["", 0, 1], [", turned 80 degrees", 1.4, 1], [", turned 160 degrees, 2.5 times closer", 2.8, 2.5]]) {
+        await js("(() => { const v = window.__marcam.state.three; v.camera.position.fromArray(window.__cam); v.controls.update(); return true; })()");
+        const r = await compare(a, z, "patch");
+        await js("(() => { const v = window.__marcam.state.three; v.camera.position.fromArray(window.__cam); v.controls.update(); return true; })()");
+        // (too close for it: the rays shown instead)
+        if (process.argv.includes("--whole")) await js("(async () => { const m = window.__marcam.machining.state, x = m.exactMesh; x.wanted = null; await x.build(m.exact.uniforms.exCut.value); })().then(() => true)");
+        if (process.argv.includes("--whole")) console.log("      whole", JSON.stringify(await compare(0, 1, "group")));
+        if (!r.fits) console.log(`      (the mesh kept, ${what}${w}: not shown so close: ${JSON.stringify(r)})`);
+        else check(`the mesh kept, ${what}${w}`, r.stock > 2000 && r.px.p99 < 1 && r.mm.p99 < 0.02 && r.far + r.inner <= 0.001 * r.stock, { at, ...r });
+      }
+    };
+    // played a while from a place, at a speed, and paused
+    const play = async (f, sp, ms) => {
+      await scrub(f);
+      await there();
+      const r = await js(`await (async () => {
+        const m = window.__marcam.machining.state, s = document.getElementById('simSpeed');
+        s.value = '${sp}'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change'));
+        document.getElementById('simPlay').click();
+        const t0 = performance.now(), hist = [], lag = []; let n = 0, meshed = 0;
+        while (performance.now() - t0 < ${ms} && (m.playing || n < 10)) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const t = performance.now(), want = m.exact.uniforms.exCut.value, shown = m.exactMesh.patchCut;
+          if (!hist.length || hist[hist.length - 1][1] !== want) hist.push([t, want]);
+          if (t - t0 < 150) continue;
+          n++;
+          if (m.exactMesh.patch.visible) meshed++;
+          let k = hist.length - 1;
+          while (k > 0 && hist[k][1] > shown) k--;
+          lag.push(k === hist.length - 1 ? 0 : t - hist[k + 1][0]);
+        }
+        if (m.playing) document.getElementById('simPlay').click();
+        lag.sort((a, b) => a - b);
+        return { frames: n, meshed, lagMs: { median: Math.round(lag[lag.length >> 1]), p95: Math.round(lag[Math.floor(lag.length * 0.95)]), max: Math.round(lag[lag.length - 1]) } };
+      })()`);
+      check(`played at x${10 ** sp}: the mesh in every frame, half of them within 100 ms of the playhead`, r.meshed >= r.frames - 2 && r.lagMs.median <= 100, r);
+    };
+    await scrub(0);
+    await against("the uncut stock");
+    await play(0, 2, 2500);
+    await against("played on from the start at x100");
+    await play(0.3, 3, 1200);
+    await against("played on from 30 % at x1000");
+    await play(0.55, 1, 2500);
+    await against("played on from 55 % at x10");
+    await scrub(0.8);
+    await against("scrubbed on to 80 %");
+    await scrub(0.42);
+    await against("scrubbed back to 42 %");
+    await scrub(1);
+    await against("at the end");
+  }
 } catch (e) {
   fails.push(e.message);
   console.log("FAIL ", e.message);

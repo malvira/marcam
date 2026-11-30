@@ -16,6 +16,7 @@ pub mod engrave;
 pub mod estimate;
 pub mod exact;
 pub mod exact_mesh;
+pub mod exact_patch;
 pub mod export;
 pub mod feeds;
 pub mod finish_profile;

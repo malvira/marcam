@@ -3294,7 +3294,7 @@ try {
             if (H < 0) continue;
             for (const o of want) if (o.h >= 0 && Math.min(Math.abs(H - o.h), 360 - Math.abs(H - o.h)) < 12) seen[o.tag]++;
           }
-          return JSON.stringify({ complete: !!m.exact?.complete, shown: !!(m.exact?.quad.visible || m.exactMesh?.group.visible), tiles: !!m.stockMesh?.visible, settle: Math.round(m.exact?.settleMs || -1), seen });
+          return JSON.stringify({ complete: !!m.exact?.complete, shown: !!(m.exact?.quad.visible || m.exactMesh?.seen), tiles: !!m.stockMesh?.visible, settle: Math.round(m.exact?.settleMs || -1), seen });
         })()`).then(JSON.parse);
         const tags = Object.values(ex.seen);
         check("the playback's stock drawn exact once the view rests (the tool's own swept volumes, not the grid's tiles), its operations' colours on screen",
@@ -3308,7 +3308,7 @@ try {
           v.controls.update();
           window.__marcam.kickView?.();
           await new Promise((r) => setTimeout(r, 60));
-          const moving = { exact: !!(m.exact?.quad.visible || m.exactMesh?.group.visible), tiles: !!m.stockMesh?.visible };
+          const moving = { exact: !!(m.exact?.quad.visible || m.exactMesh?.seen), tiles: !!m.stockMesh?.visible };
           const t0 = performance.now();
           while (!(m.exact?.complete && m.exact.key !== key0) && performance.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 50));
           // (what held it, if anything: the page's frames, the view's state)
@@ -3316,7 +3316,7 @@ try {
           const r0 = performance.now();
           await new Promise((res) => { const f = () => { raf++; if (performance.now() - r0 < 500) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); setTimeout(res, 1000); });
           const why = { vis: document.visibilityState, focus: document.hasFocus(), raf, ready: !!m.exact?.ready, progress: m.exact?.progress, open: m.open, solid: m.solid, size: [v.renderer.domElement.width, v.renderer.domElement.height] };
-          return JSON.stringify({ moving, again: !!m.exact?.complete && !!(m.exact?.quad.visible || m.exactMesh?.group.visible), ms: Math.round(performance.now() - t0), why });
+          return JSON.stringify({ moving, again: !!m.exact?.complete && !!(m.exact?.quad.visible || m.exactMesh?.seen), ms: Math.round(performance.now() - t0), why });
         })()`).then(JSON.parse);
         check("the view turned: the exact stock at once (drawn coarser while it moves, never the grid's tiles), drawn pixel for pixel again once it rests (within 2 s)", back.moving.exact && !back.moving.tiles && back.again && back.ms < 2000 * SLACK, JSON.stringify(back));
         // (Mar: "It still goes fuzzy during a view move or a zoom and then clears up. ... Always
@@ -3339,9 +3339,9 @@ try {
               dts.push(t - last);
               last = t;
               frames++;
-              if ((m.exact?.quad.visible || m.exactMesh?.group.visible) && !m.stockMesh?.visible) exact++;
+              if ((m.exact?.quad.visible || m.exactMesh?.seen) && !m.stockMesh?.visible) exact++;
               // (a new picture: cast for it, or the mesh drawn in it)
-              if (m.exact?.key !== key0 || m.exactMesh?.group.visible) fresh++;
+              if (m.exact?.key !== key0 || m.exactMesh?.seen) fresh++;
             }
             dts.sort((a, b) => a - b);
             return JSON.stringify({ frames, exact, fresh, medianMs: +dts[dts.length >> 1].toFixed(1), p95Ms: +dts[Math.floor(dts.length * 0.95)].toFixed(1), scale: +(m.exact?.scale || 0).toFixed(2) });
@@ -3371,7 +3371,7 @@ try {
                 last = t;
                 if (!m.playing) break;
                 frames++;
-                if ((m.exact?.quad.visible || m.exactMesh?.group.visible) && !m.stockMesh?.visible) exact++;
+                if ((m.exact?.quad.visible || m.exactMesh?.seen) && !m.stockMesh?.visible) exact++;
               }
               moved = (m.exact?.uniforms.exCut.value ?? 0) - (cut0 ?? 0);
               dts.sort((a, b) => a - b);
@@ -3381,6 +3381,43 @@ try {
             console.log(`      (playing at x${sp === "0" ? 1 : 10}: median frame ${pl.medianMs} ms, 95% ${pl.p95Ms} ms)`);
           }
           if (await read("window.__marcam.state.machining.playing")) await click("#simPlay");
+          // (Mar: "yes I want playback sped up too") with the mesh kept for it, at x100 and dragged back by
+          // the slider's thumb: the stock shown near the playhead all along (with a GPU; a software one
+          // has the page's workers and its drawing share the cores)
+          if (process.env.MARCAM_E2E_GPU) {
+            await waitFor(() => read("!!window.__marcam.machining.state.exactMesh?.allPrepared"), "the mesh kept for the playback", 120000);
+            const follow = (ms) => read(`(async () => {
+              const m = window.__marcam.machining.state, x = m.exactMesh, t0 = performance.now();
+              let n = 0, meshed = 0, moved = 0, was = null; const gap = [];
+              while (performance.now() - t0 < ${ms}) {
+                await new Promise((r) => requestAnimationFrame(r));
+                n++;
+                if (x.patch.visible) meshed++;
+                if (x.patchCut !== was) { moved++; was = x.patchCut; }
+                gap.push(Math.abs(m.exact.uniforms.exCut.value - x.patchCut));
+              }
+              gap.sort((a, b) => a - b);
+              return { n, meshed, moved, at: [m.exact.uniforms.exCut.value, x.patchCut], behind: { median: gap[gap.length >> 1], max: gap[gap.length - 1] }, speed: document.getElementById('simSpeedLabel').textContent };
+            })()`);
+            await read("(() => { const s = document.getElementById('simSpeed'); s.value = '2'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()");
+            await click("#simPlay");
+            await sleep(400);
+            const f = await follow(2000);
+            await click("#simPlay");
+            check("played at x100: the mesh in every frame, the stock in it moving on and near the playhead", f.meshed >= f.n - 2 && f.moved >= 0.3 * f.n && f.behind.median <= 200, JSON.stringify(f));
+            const bar = await read("(() => { const r = document.getElementById('simScrub').getBoundingClientRect(), s = document.getElementById('simScrub'); return [r.left, r.top + r.height / 2, r.width, +s.value / +s.max]; })()");
+            const x0 = bar[0] + 8 + (bar[2] - 16) * bar[3];
+            await S("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y: bar[1], button: "left", clickCount: 1 });
+            const back = follow(1500);
+            for (let i = 1; i <= 20; i++) {
+              await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0 + (bar[0] + 8 - x0) * (i / 20), y: bar[1], button: "left", buttons: 1 });
+              await sleep(40);
+            }
+            const g = await back;
+            await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: bar[0] + 8, y: bar[1], button: "left", clickCount: 1 });
+            check("the slider dragged back to the start: the stock went back with it", g.moved >= 4 && g.at[0] === g.at[1], JSON.stringify(g));
+            await waitFor(() => read("!window.__marcam.state.machining.busy"), "the playback there", 60000 * SLACK).catch(() => {});
+          }
         }
         // close in 16 and 64 times on the stock's surface (at the view's middle, as a person
         // zooms on a feature): the exact stock still whole surfaces and clean edges there, no
@@ -4226,7 +4263,7 @@ try {
           await sleep(30);
         }
         const moving = await shot("material_left_mid_orbit");
-        const movingExact = await read("(() => { const m = window.__marcam.machining.state; return !!(m.exact?.quad.visible || m.exactMesh?.group.visible) && !m.stockMesh?.visible; })()");
+        const movingExact = await read("(() => { const m = window.__marcam.machining.state; return !!(m.exact?.quad.visible || m.exactMesh?.seen) && !m.stockMesh?.visible; })()");
         await waitFor(() => read("!!window.__marcam.machining.state.exact?.complete"), "drawn at rest, the mouse still held", 30000 * SLACK).catch(() => {});
         await sleep(300);
         const resting = await shot("material_left_rest_same_view");
@@ -4627,12 +4664,12 @@ try {
     const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
     if (soft) console.log(`      (the exact stock skipped: ${soft})`);
     else {
-      const now = () => read("(() => { const m = window.__marcam.machining.state; const seen = () => [m.exact?.quad, m.exactMesh?.group].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; }); return JSON.stringify({ exact: seen(), complete: !!m.exact?.complete, columns: !!m.stockMesh?.visible, base: m.exact?.base, pieces: m.exact?.count }); })()").then(JSON.parse);
+      const now = () => read("(() => { const m = window.__marcam.machining.state; const seen = () => [m.exact?.quad, m.exactMesh?.group, m.exactMesh?.patch].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; }); return JSON.stringify({ exact: seen(), complete: !!m.exact?.complete, columns: !!m.stockMesh?.visible, base: m.exact?.base, pieces: m.exact?.count }); })()").then(JSON.parse);
       const drawn = (what) => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!(m.exact?.complete && m.exact.quad.visible); })()"), what, 180000 * SLACK).catch(() => {});
       // the view turned frame by frame: every one the exact stock, drawn for it
       const turned = () => read(`(async () => {
         const v = window.__marcam.state.three, m = window.__marcam.machining.state;
-        const seen = () => [m.exact?.quad, m.exactMesh?.group].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; });
+        const seen = () => [m.exact?.quad, m.exactMesh?.group, m.exactMesh?.patch].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; });
         const T = v.controls.target.clone(), ax = new v.THREE.Vector3(0, 0, 1);
         let frames = 0, exact = 0, meshed = 0;
         const shows0 = m.exact?.shows || 0;
@@ -4642,7 +4679,7 @@ try {
           window.__marcam.kickView?.();
           await new Promise((r) => requestAnimationFrame(r));
           frames++;
-          if (m.exactMesh?.group.visible) meshed++;
+          if (m.exactMesh?.seen) meshed++;
           if (seen() && !m.stockMesh?.visible) exact++;
         }
         return JSON.stringify({ frames, exact, pictures: (m.exact?.shows || 0) - shows0 + meshed });
@@ -4663,7 +4700,7 @@ try {
         await waitFor(() => read("window.__marcam.machining.state.playing"), "playing", 10000 * SLACK).catch(() => {});
         const r = await read(`(async () => {
           const m = window.__marcam.machining.state;
-          const seen = () => [m.exact?.quad, m.exactMesh?.group].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; });
+          const seen = () => [m.exact?.quad, m.exactMesh?.group, m.exactMesh?.patch].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; });
           const frame = () => new Promise((res) => requestAnimationFrame(() => res(performance.now())));
           let frames = 0, exact = 0, last = await frame();
           const cut0 = m.exact?.uniforms.exCut.value ?? 0;
@@ -4737,7 +4774,7 @@ try {
     await sleep(2000);
     const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
     const SEEN = "const seenOf = (o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };";
-    const now = () => read(`(() => { const st = window.__marcam.state, m = window.__marcam.machining.state, v = st.three; ${SEEN} return JSON.stringify({ exact: (seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group)), complete: !!m.exact?.complete, columns: seenOf(m.stockMesh), sampled: (v.groups.sim.visible && v.groups.sim.children.length > 0) || (seenOf(v.groups.simFinal) && v.groups.simFinal.children.length > 0), picks: seenOf(st.tree.pickMesh), over: !!st.tree.pickMesh && st.tree.pickMesh.material === st.tree.pickMesh.userData.pick?.over, sel: st.tree.selected, base: m.exact?.base ?? null, pieces: m.exact?.count, playing: !!m.playing, segments: m.session?.segments, play: document.getElementById('vtPlay')?.disabled }); })()`).then(JSON.parse);
+    const now = () => read(`(() => { const st = window.__marcam.state, m = window.__marcam.machining.state, v = st.three; ${SEEN} return JSON.stringify({ exact: (seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group) || seenOf(m.exactMesh?.patch)), complete: !!m.exact?.complete, columns: seenOf(m.stockMesh), sampled: (v.groups.sim.visible && v.groups.sim.children.length > 0) || (seenOf(v.groups.simFinal) && v.groups.simFinal.children.length > 0), picks: seenOf(st.tree.pickMesh), over: !!st.tree.pickMesh && st.tree.pickMesh.material === st.tree.pickMesh.userData.pick?.over, sel: st.tree.selected, base: m.exact?.base ?? null, pieces: m.exact?.count, playing: !!m.playing, segments: m.session?.segments, play: document.getElementById('vtPlay')?.disabled }); })()`).then(JSON.parse);
     const drawn = (what) => waitFor(() => read(`(() => { const m = window.__marcam.machining.state; ${SEEN} return !!(m.exact?.complete && seenOf(m.exact.quad)); })()`), what, 180000 * SLACK).catch(() => {});
     if (soft) console.log(`      (the exact stock skipped: ${soft})`);
     // the dome's finishing selected in the tree, as a person clicks it
@@ -4760,7 +4797,7 @@ try {
           v.controls.update();
           window.__marcam.kickView?.();
           await new Promise((z) => requestAnimationFrame(z));
-          if ((seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group))) exact++;
+          if ((seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group) || seenOf(m.exactMesh?.patch))) exact++;
         }
         return exact;
       })()`);
@@ -4874,7 +4911,7 @@ try {
           last = await frame();
           if (!m.playing) break;
           frames++;
-          if ((seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group)) && !seenOf(m.stockMesh)) exact++;
+          if ((seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group) || seenOf(m.exactMesh?.patch)) && !seenOf(m.stockMesh)) exact++;
           if (seenOf(t.pickMesh)) picks++;
         }
         return JSON.stringify({ frames, exact, picks, moved: (m.exact?.uniforms.exCut.value ?? 0) - cut0, sel: t.selected });
@@ -4903,7 +4940,7 @@ try {
     await click("#tree .tree-setup.active [data-act=part]");
     await settled();
     await sleep(800);
-    const pt = await read(`(() => { const v = window.__marcam.state.three, m = window.__marcam.machining.state; ${SEEN} return JSON.stringify({ exact: (seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group)), piece: v.groups.stock.visible && v.groups.stock.children.some((c) => c.userData.carried && c.visible) }); })()`).then(JSON.parse);
+    const pt = await read(`(() => { const v = window.__marcam.state.three, m = window.__marcam.machining.state; ${SEEN} return JSON.stringify({ exact: (seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group) || seenOf(m.exactMesh?.patch)), piece: v.groups.stock.visible && v.groups.stock.children.some((c) => c.userData.carried && c.visible) }); })()`).then(JSON.parse);
     check("its Part selected: the carried piece itself, to move, not the exact stock over it", !pt.exact && pt.piece, JSON.stringify(pt));
     await clean("sharp with an operation selected");
   }

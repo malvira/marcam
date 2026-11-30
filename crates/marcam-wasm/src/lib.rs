@@ -2221,6 +2221,120 @@ pub mod api {
             const { std::cell::RefCell::new(None) };
     }
 
+    /// The scene of `key` held, made of `o`'s stock and tools and `pieces` if it is not (what to answer
+    /// when it cannot be).
+    fn mesh_scene(
+        held: &mut Option<(String, marcam::exact::Scene)>,
+        key: &str,
+        o: &Value,
+        pieces: &[u8],
+    ) -> Option<Value> {
+        if held.as_ref().is_some_and(|(k, _)| k == key) {
+            return None;
+        }
+        if pieces.is_empty() && o["stock"].is_null() {
+            return Some(json!({"missing": true}));
+        }
+        let tools: Vec<[f64; 4]> = serde_json::from_value(o["tools"].clone()).unwrap_or_default();
+        let floats: Vec<f32> = pieces
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
+            .collect();
+        match marcam::exact::Scene::of_packed_stock(&o["stock"], &tools, &floats) {
+            Ok(sc) => *held = Some((key.to_string(), sc)),
+            Err(e) => return Some(err(e)),
+        }
+        None
+    }
+
+    type Patching = (String, f64, marcam::exact_patch::Patcher);
+    thread_local! {
+        /// The shares of a scene's meshes this worker keeps for a playback, by the scene's key and grid
+        /// ([`exact_patch`]).
+        static PATCHERS: std::cell::RefCell<Vec<Patching>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The exact stock's mesh kept for a playback ([`marcam::exact_patch`]): this worker's share of it.
+    /// `opts`: {key, h, share, of} and, as [`exact_mesh`]'s, {stock, tools} the first time; `snap`: a
+    /// snapshot at that cut (`over`: in the place of the last one), or `to`: moved to that cut, its chunks that changed told: their numbers
+    /// (`chunks`), each one's vertices and indices (`counts`, 2 a chunk; 0: none any more), the arrays
+    /// one behind the other. `fresh`: nothing had been told of it before.
+    pub fn exact_patch(opts: &str, pieces: &[u8]) -> Value {
+        let o: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
+        let key = o["key"].as_str().unwrap_or("").to_string();
+        let int = |k: &str| o[k].as_u64().map(|v| v.min(u32::MAX as u64) as u32);
+        MESH_SCENE.with(|held| {
+            let mut held = held.borrow_mut();
+            if let Some(e) = mesh_scene(&mut held, &key, &o, pieces) {
+                return e;
+            }
+            let (_, sc) = held.as_ref().expect("set above");
+            PATCHERS.with(|ps| {
+                let mut ps = ps.borrow_mut();
+                ps.retain(|p| p.0 == key);
+                let h = o["h"].as_f64().unwrap_or(0.2).max(0.02);
+                let at = ps.iter().position(|p| p.1 == h);
+                let fresh = at.is_none();
+                let at = at.unwrap_or_else(|| {
+                    let of = int("of").unwrap_or(1).max(1) as usize;
+                    let share = int("share").unwrap_or(0) as usize;
+                    let p = marcam::exact_patch::Patcher::new(sc, h, share, of);
+                    ps.push((key, h, p));
+                    ps.len() - 1
+                });
+                let p = &mut ps[at].2;
+                if let Some(cut) = int("snap") {
+                    p.snapshot(sc, cut, o["over"].as_bool() == Some(true));
+                    return json!({"cut": p.cut(), "snaps": p.snapshots().len(), "bytes": p.bytes()});
+                }
+                let mut left = 0;
+                let told = if let Some(to) = int("to") {
+                    if o["all"].as_bool() == Some(true) {
+                        p.forget();
+                    }
+                    p.go(sc, to);
+                    p.changed(sc)
+                } else if o["refine"].as_bool() == Some(true) && !fresh {
+                    let (t, more) = p.refine(sc);
+                    left = more;
+                    t.into_iter().collect()
+                } else {
+                    Vec::new()
+                };
+                let (mut pos, mut nrm, mut op, mut idx) =
+                    (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                let (mut chunks, mut counts) = (Vec::new(), Vec::new());
+                for (c, t) in told {
+                    chunks.push(c);
+                    let t = t.unwrap_or_default();
+                    counts.push(t.op.len());
+                    counts.push(t.idx.len());
+                    for n in t.nrm.as_chunks::<3>().0 {
+                        nrm.extend(n.map(|v| (v * 127.0).round() as i8 as u8));
+                        nrm.push(0);
+                    }
+                    pos.extend(t.pos);
+                    op.extend(t.op);
+                    idx.extend(t.idx);
+                }
+                json!({
+                    "cut": p.cut(),
+                    "left": left,
+                    "fresh": fresh,
+                    "chunks": chunks,
+                    "counts": counts,
+                    "pos": f32s(&pos),
+                    "nrm": b64(&nrm),
+                    "op": u16s(&op),
+                    "idx": b64(&idx.iter().flat_map(|x: &u32| x.to_le_bytes()).collect::<Vec<u8>>()),
+                })
+            })
+        })
+    }
+
     /// Chunks `from` to `to` of the exact stock's mesh ([`marcam::exact_mesh`]) on a grid `h` apart,
     /// cut up to segment `cut`. `opts`: {key, cut, h, foils, from, to}, and the first time a worker is asked
     /// for `key` {stock, tools} with exactJob's pieces (`missing` when it has not got them). Their
@@ -2231,22 +2345,8 @@ pub mod api {
         let key = o["key"].as_str().unwrap_or("").to_string();
         MESH_SCENE.with(|held| {
             let mut held = held.borrow_mut();
-            if !held.as_ref().is_some_and(|(k, _)| *k == key) {
-                if pieces.is_empty() && o["stock"].is_null() {
-                    return json!({"missing": true});
-                }
-                let tools: Vec<[f64; 4]> =
-                    serde_json::from_value(o["tools"].clone()).unwrap_or_default();
-                let floats: Vec<f32> = pieces
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|c| f32::from_le_bytes(*c))
-                    .collect();
-                match marcam::exact::Scene::of_packed_stock(&o["stock"], &tools, &floats) {
-                    Ok(sc) => *held = Some((key, sc)),
-                    Err(e) => return err(e),
-                }
+            if let Some(e) = mesh_scene(&mut held, &key, &o, pieces) {
+                return e;
             }
             let (_, sc) = held.as_ref().expect("set above");
             let cut = o["cut"]
@@ -3171,6 +3271,7 @@ pub mod api {
             "sim_exact" => sim_exact(),
             "exact_grid" => exact_grid(&s(a), c),
             "exact_mesh" => exact_mesh(&s(a), c),
+            "exact_patch" => exact_patch(&s(a), c),
             "exact_job" => exact_job(&d(a), &s(b), c),
             "import_profile" => import_profile(a, &s(b)),
             "mesh_triangles" => mesh_triangles(&d(a), &s(b), c),

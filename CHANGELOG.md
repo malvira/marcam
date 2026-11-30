@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The sharp stock keeps up with the playback (2026-11-30)
+
+Mar: "yes I want playback sped up too". While the playback plays or the slider is dragged, the stock shown is a
+fine mesh that only the new moves' cuts are worked into, so it follows the tool at every speed and the view
+turns as it plays; dragged back, the stock goes back with the slider instead of waiting for it to rest, and the tool
+stands where the slider is at once. Stopped, the picture is the exact one, as before. (The mesh is ready some
+seconds after the playback opens; until then, and zoomed far in, it is drawn as before.)
+
 ### A setup's material and G-code output shown (2026-11-30)
 
 Mar: "yes show the things hidden by the css bug". The setup's details show its **Material** and its
@@ -12,7 +20,7 @@ form hidden there since the stock got its own pane. They apply as typed, like th
 
 A fine mesh of the sharp stock is made in the background, from the tools' own sweeps, once its picture stands
 (some seconds: coarse first, finer as it goes) and is what the view turns and zooms with; at rest the picture
-is the exact one, as before. Close in, where the mesh would show, and while it plays, it is drawn as before.
+is the exact one, as before. Close in, where the mesh would show, it is drawn as before.
 
 ### A setup's work zero (WCS), picked in the view (2026-11-29)
 

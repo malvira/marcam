@@ -66,7 +66,7 @@ Steps 3 to 6 wait for Mar.
   drilling cycles and per-setup G-code options.
 - **Simulation and checks:** 3D in-process stock (tri-dexel), holder, shank, jaws, chuck and tailstock
   collisions, rapids through stock confirmed in 3D, overloaded moves, 3D left material, machining
-  time estimates, GPU simulation, the sharp stock view for every setup, a mesh of it while the view moves.
+  time estimates, GPU simulation, the sharp stock view for every setup, a mesh of it while the view moves and the playback plays.
 - **Live app:** no Generate button; plans and simulates in the background; parts as STEP (SolidCraft's
   kernel) and OpenSCAD (its Customizer variables as live fields); NC exports; custom toolpaths;
   finer surface picking (patches, grow, brush).

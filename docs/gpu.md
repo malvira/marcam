@@ -272,8 +272,20 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   turning piece by its poses); a foil thinner than the grid is found along the lines in the air,
   both its sides, out to its rim, and in the last grid on one twice as fine. The view orbits and
   zooms with the mesh where 99% of it is within 1.5 pixels of the exact surface (closer in: rays
-  as before), and comes to rest on the exact picture. While it plays, and coloured by material
-  left: rays. `window.__marcam.noExactMesh = true` turns it off.
+  as before), and comes to rest on the exact picture. Coloured by material left: rays.
+  `window.__marcam.noExactMesh = true` turns it off.
+- **The mesh, while it plays.** For a playback two such meshes are kept, of 0.1 and 0.2 mm grids
+  (`crates/marcam-core/src/exact_patch.rs`), a share of their chunks in each worker: each chunk's
+  grid points that are stock and its crossings. As the playhead moves on, the chunks the new moves'
+  boxes meet have those sweeps alone cut out of them (the points they hold, the crossings they
+  reach, each walked on from where it was through the exact pieces), and only the chunks that
+  changed are sent to the page. Back: on from the nearest snapshot before (6 and 24 of them,
+  their unchanged chunks shared). The finest is shown while it can be at the playhead within about 90 ms,
+  else the other one, the finest catching up when there is time. Stopped, the exact picture as
+  before; the chunks with a foil, or with a groove too narrow for the grid (one triangle in a hundred
+  over 0.01 mm off), are made again on a grid of 0.05 mm, one at a time. Zoomed in too close for
+  it: rays. On the knob at x100 the stock shown is a frame or two behind the playhead (by rays it was
+  seconds), at x1000 about 0.1 s.
 - **The GPU compiler.** On Windows, WebGL goes through ANGLE to D3D11's FXC, which inlines every
   call. The shader is therefore written with one call site for each costly function (loops
   over the work instead of calls in many places), which took the first build from 87 s to about
@@ -285,7 +297,9 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   helix into a bar and works out each pixel by brute force from the tool's poses. The CPU cast
   matches it exactly, and `web/tests/exact_probe.mjs` holds the GPU's within 1 px at operation
   boundaries at four views, extreme zoom included. `web/tests/exact_mesh.mjs` holds the mesh to the
-  exact picture pixel by pixel (mm, pixels, what only one of them has) and times both.
+  exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
+  with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`
+  measures a playback: new pictures a second, and how far the stock in them is behind the playhead.
 
 The tri-dexel stays for everything else: the reports (material left, gouges, rapids through the
 stock), collisions, rest material and snapshots.

@@ -11,7 +11,7 @@ use crate::exact::{exit_from, sd_tool, Piece, Scene, Solid, COLOUR_DEPTH};
 
 /// The cells a chunk is worked out over, along each axis; it owns one less (its first layer is the
 /// chunk before's last, for the quads between).
-const N: usize = 32;
+pub(crate) const N: usize = 32;
 const OWN: usize = N - 1;
 
 /// A chunk's triangles: positions, normals (3 each), each vertex's operation, and indices.
@@ -25,17 +25,17 @@ pub struct Chunk {
 
 /// The mesh of a scene cut up to a segment, on a grid `h` apart.
 pub struct Mesher<'a> {
-    sc: &'a Scene,
-    cut: u32,
+    pub(crate) sc: &'a Scene,
+    pub(crate) cut: u32,
     h: f64,
-    lo: [f64; 3],
+    pub(crate) lo: [f64; 3],
     /// A chunk with a foil in it on a grid twice as fine.
     pub foils: bool,
     /// Chunks along each axis.
     pub n: [usize; 3],
 }
 
-type Cross = ([f64; 3], [f64; 3], u16);
+pub(crate) type Cross = ([f64; 3], [f64; 3], u16);
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -84,7 +84,13 @@ fn inside(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64) -> Option<f64> {
 
 /// Where the ray `o + t d` leaves a turning piece's poses from `t` in them (the poses' tools each
 /// in closed form, joined where they overlap).
-fn leave(pc: &Piece, t: &Solid, o: [f64; 3], d: [f64; 3], from: f64) -> Option<(f64, [f64; 3])> {
+pub(crate) fn leave(
+    pc: &Piece,
+    t: &Solid,
+    o: [f64; 3],
+    d: [f64; 3],
+    from: f64,
+) -> Option<(f64, [f64; 3])> {
     let tr = pc.turn?;
     let n = tr.samples.max(2) as usize;
     let ts = ToolSolid {
@@ -159,7 +165,7 @@ impl<'a> Mesher<'a> {
     }
 
     /// The pieces (before the cutoff) with a box that meets `lo`..`hi`.
-    fn near(&self, lo: [f64; 3], hi: [f64; 3]) -> Vec<u32> {
+    pub(crate) fn near(&self, lo: [f64; 3], hi: [f64; 3]) -> Vec<u32> {
         let mut out = Vec::new();
         let sc = self.sc;
         if sc.pieces.is_empty() {
@@ -190,8 +196,49 @@ impl<'a> Mesher<'a> {
         out
     }
 
+    /// Where a chunk's grid begins.
+    pub(crate) fn origin(&self, c: usize) -> [f64; 3] {
+        let g = [
+            c / (self.n[1] * self.n[2]),
+            (c / self.n[2]) % self.n[1],
+            c % self.n[2],
+        ];
+        [0, 1, 2].map(|k| self.lo[k] + (g[k] * OWN) as f64 * self.h - self.h)
+    }
+
+    /// The pieces before segment `cut` with a box that holds `x` (one twice, it may be), until `f` says
+    /// no more.
+    pub(crate) fn at_point(&self, x: [f64; 3], cut: u32, f: &mut dyn FnMut(u32) -> bool) {
+        let sc = self.sc;
+        if sc.pieces.is_empty() {
+            return;
+        }
+        let mut stack = [0u32; 96];
+        let mut n = 1;
+        while n > 0 {
+            n -= 1;
+            let nd = &sc.nodes[stack[n] as usize];
+            if nd.min_seg >= cut || (0..3).any(|k| x[k] < nd.lo[k] as f64 || x[k] > nd.hi[k] as f64)
+            {
+                continue;
+            }
+            if nd.count == 0 {
+                stack[n] = nd.first;
+                stack[n + 1] = nd.first + 1;
+                n += 2;
+            } else {
+                for k in nd.first..nd.first + nd.count {
+                    let i = sc.prims[k as usize];
+                    if sc.pieces[i as usize].seg < cut && !f(i) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     /// A point in a piece's own coordinates.
-    fn loc(&self, pc: &Piece, x: [f64; 3]) -> [f64; 3] {
+    pub(crate) fn loc(&self, pc: &Piece, x: [f64; 3]) -> [f64; 3] {
         if pc.frame == 0 {
             x
         } else {
@@ -206,14 +253,18 @@ impl<'a> Mesher<'a> {
 
     /// Where, on from `m` (in a foil whose normal is `n`) along its plane towards `to`, it ends (None:
     /// not short of there).
-    fn rim(&self, m: [f64; 3], n: [f64; 3], to: [f64; 3], cand: &[u32]) -> Option<[f64; 3]> {
+    pub(crate) fn rim(
+        &self,
+        m: [f64; 3],
+        n: [f64; 3],
+        to: [f64; 3],
+        cut: &dyn Fn([f64; 3]) -> bool,
+    ) -> Option<[f64; 3]> {
         let w = sub(to, m);
         let along = dot(w, n);
         let w = [0, 1, 2].map(|k| w[k] - along * n[k]);
         let at = |f: f64| [0, 1, 2].map(|k| m[k] + w[k] * f);
-        let solid = |p: [f64; 3]| {
-            self.sc.shape.holds(p) && !cand.iter().any(|&i| self.inside(i, p, 1e-9).is_some())
-        };
+        let solid = |p: [f64; 3]| self.sc.shape.holds(p) && !cut(p);
         if !solid(m) || solid(at(1.0)) {
             return None;
         }
@@ -264,12 +315,7 @@ impl<'a> Mesher<'a> {
         let cell = self.h / fine as f64;
         let sc = self.sc;
         let eps = 1e-9;
-        let g = [
-            c / (self.n[1] * self.n[2]),
-            (c / self.n[2]) % self.n[1],
-            c % self.n[2],
-        ];
-        let o = [0, 1, 2].map(|k| self.lo[k] + (g[k] * OWN) as f64 * self.h - self.h);
+        let o = self.origin(c);
         let at = |q: [usize; 3]| [0, 1, 2].map(|k| o[k] + q[k] as f64 * cell);
         let m = n_cells + 1;
         let ix = |q: [usize; 3]| (q[0] * m + q[1]) * m + q[2];
@@ -420,190 +466,24 @@ impl<'a> Mesher<'a> {
         if foils && !foil.is_empty() {
             return Err(());
         }
-        // the cells' vertices: one for each of its surfaces (normals within 30 degrees), all where
-        // its planes meet
-        let mut out = Chunk::default();
-        // (a cell's vertices: the first, and how many; their crossings' normals' sums)
-        let mut cells = vec![(u32::MAX, 0u8); n_cells * n_cells * n_cells];
-        let mut sums: Vec<[f64; 3]> = Vec::new();
-        let cx = |q: [usize; 3]| (q[0] * n_cells + q[1]) * n_cells + q[2];
-        let unit = |v: [f64; 3]| {
-            let l = dot(v, v).sqrt().max(1e-12);
-            v.map(|c| c / l)
-        };
-        let alike = 30f64.to_radians().cos();
-        for x in 0..n_cells {
-            for y in 0..n_cells {
-                for z in 0..n_cells {
-                    let mut pts: Vec<Cross> = Vec::new();
-                    let mut thin = false;
-                    // (a foil's middle, where the grid's lines go through it: along which axis, and
-                    // which of the cell's four lines along it)
-                    let mut mids: Vec<(usize, usize, [f64; 3])> = Vec::new();
-                    for ax in 0..3usize {
-                        for c in 0..4 {
-                            let mut q = [x, y, z];
-                            q[(ax + 1) % 3] += c & 1;
-                            q[(ax + 2) % 3] += c >> 1;
-                            let i = of[3 * ix(q) + ax];
-                            if i != u32::MAX {
-                                pts.push(cross[i as usize]);
-                                if let Some(&j) = foil.get(&(3 * ix(q) + ax)) {
-                                    pts.push(cross[j as usize]);
-                                    thin = true;
-                                    let (a, b) = (cross[i as usize].0, cross[j as usize].0);
-                                    mids.push((ax, c, [0, 1, 2].map(|k| 0.5 * (a[k] + b[k]))));
-                                }
-                            }
-                        }
-                    }
-                    if pts.is_empty() {
-                        continue;
-                    }
-                    let v = vertex(&pts, at([x, y, z]), cell).map(|q| q as f32);
-                    let first = sums.len() as u32;
-                    let mut groups: Vec<Vec<Cross>> = Vec::new();
-                    for pt in &pts {
-                        let (_, n, op) = pt;
-                        match sums[first as usize..]
-                            .iter()
-                            .position(|s| dot(unit(*s), *n) > alike)
-                        {
-                            Some(k) => {
-                                for (a, b) in sums[first as usize + k].iter_mut().zip(n) {
-                                    *a += b;
-                                }
-                                groups[k].push(*pt);
-                            }
-                            None => {
-                                sums.push(*n);
-                                groups.push(vec![*pt]);
-                                out.pos.extend(v);
-                                out.op.push(*op);
-                            }
-                        }
-                    }
-                    // (a foil's sides, each by its own planes: they meet nowhere near)
-                    let across = thin
-                        && (first as usize..sums.len()).any(|i| {
-                            (first as usize..i).any(|j| dot(unit(sums[i]), unit(sums[j])) < -0.5)
-                        });
-                    if across {
-                        // (its rim: between a line through it and one beside that misses it, where
-                        // it ends; the cell's vertices there)
-                        let lk = [x, y, z].map(|v| (v / 4).min(b - 1));
-                        let l = lists[(lk[0] * b + lk[1]) * b + lk[2]]
-                            .as_ref()
-                            .unwrap_or(&none);
-                        let n = unit(sums[first as usize]);
-                        let count = |a: usize| mids.iter().filter(|m| m.0 == a).count();
-                        let ax = (0..3).max_by_key(|&a| count(a)).unwrap_or(0);
-                        let (u, w) = ((ax + 1) % 3, (ax + 2) % 3);
-                        let mut rims: Vec<[f64; 3]> = Vec::new();
-                        for &(a, c, m) in mids.iter().filter(|m| m.0 == ax) {
-                            let _ = a;
-                            for (bit, side) in [(1usize, u), (2, w)] {
-                                let o = c ^ bit;
-                                if mids.iter().any(|q| q.0 == ax && q.1 == o) {
-                                    continue;
-                                }
-                                let mut q = [x, y, z];
-                                q[u] += o & 1;
-                                q[w] += o >> 1;
-                                let mut e = q;
-                                e[ax] += 1;
-                                // (the line beside it in the air all the way)
-                                if solid[ix(q)] || solid[ix(e)] || of[3 * ix(q) + ax] != u32::MAX {
-                                    continue;
-                                }
-                                let mut to = m;
-                                to[side] += if o & bit != 0 { cell } else { -cell };
-                                if let Some(r) = self.rim(m, n, to, l) {
-                                    rims.push(r);
-                                }
-                            }
-                        }
-                        let rim = (!rims.is_empty()).then(|| {
-                            [0, 1, 2]
-                                .map(|k| rims.iter().map(|r| r[k]).sum::<f64>() / rims.len() as f64)
-                        });
-                        for (k, g) in groups.iter().enumerate() {
-                            let v = vertex(g, at([x, y, z]), cell);
-                            let v = match rim {
-                                Some(r) => {
-                                    let w = sub(r, v);
-                                    let along = dot(w, n);
-                                    [0, 1, 2].map(|c| v[c] + w[c] - along * n[c])
-                                }
-                                None => v,
-                            };
-                            let v = v.map(|c| c as f32);
-                            let i = 3 * (first as usize + k);
-                            out.pos[i..i + 3].copy_from_slice(&v);
-                        }
-                    }
-                    cells[cx([x, y, z])] = (first, (sums.len() as u32 - first) as u8);
-                }
-            }
-        }
-        for s in &sums {
-            out.nrm.extend(unit(*s).map(|v| v as f32));
-        }
-        // the quads: round each crossed edge its own cells (its first layer's are the chunk before's)
-        for x in 1..n_cells {
-            for y in 1..n_cells {
-                for z in 1..n_cells {
-                    let q = [x, y, z];
-                    for ax in 0..3usize {
-                        let i = of[3 * ix(q) + ax];
-                        if i == u32::MAX {
-                            continue;
-                        }
-                        // (a foil: two quads; the first seen from the low end, its other side from
-                        // the high one)
-                        let j = foil.get(&(3 * ix(q) + ax)).copied();
-                        let sides: &[(u32, bool)] = match j {
-                            Some(j) => &[(i, false), (j, true)],
-                            None => &[(i, solid[ix(q)])],
-                        };
-                        for &(i, low) in sides {
-                            let n = cross[i as usize].1;
-                            let (u, w) = ((ax + 1) % 3, (ax + 2) % 3);
-                            let mut v = [0u32; 4];
-                            let mut ok = true;
-                            for (k, (du, dw)) in
-                                [(0, 0), (1, 0), (1, 1), (0, 1)].into_iter().enumerate()
-                            {
-                                let mut c = q;
-                                c[u] -= du;
-                                c[w] -= dw;
-                                let (first, count) = cells[cx(c)];
-                                if count == 0 {
-                                    ok = false;
-                                    break;
-                                }
-                                // (the corner's vertex whose normal is the quad's)
-                                v[k] = (first..first + count as u32)
-                                    .max_by(|&a, &b| {
-                                        dot(unit(sums[a as usize]), n)
-                                            .total_cmp(&dot(unit(sums[b as usize]), n))
-                                    })
-                                    .unwrap_or(first);
-                            }
-                            if !ok {
-                                continue;
-                            }
-                            // (seen from the air: from the stock's end to the other)
-                            if low {
-                                out.idx.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
-                            } else {
-                                out.idx.extend([v[0], v[2], v[1], v[0], v[3], v[2]]);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let out = emit(
+            n_cells,
+            cell,
+            o,
+            &solid,
+            &of,
+            &cross,
+            &foil,
+            &|c, m, n, to| {
+                let lk = c.map(|v| (v / 4).min(b - 1));
+                let l = lists[(lk[0] * b + lk[1]) * b + lk[2]]
+                    .as_ref()
+                    .unwrap_or(&none);
+                self.rim(m, n, to, &|p| {
+                    l.iter().any(|&i| self.inside(i, p, 1e-9).is_some())
+                })
+            },
+        );
         Ok((!out.idx.is_empty()).then_some(out))
     }
 
@@ -684,6 +564,206 @@ impl<'a> Mesher<'a> {
         }
         (p, n, op)
     }
+}
+
+/// The triangles of a chunk's grid (`n_cells` a side, `cell` apart, from `o`): its crossings `cross`,
+/// by the edge each is on (`of`; a foil's other side in `foil`). `rim`: where a foil in a cell, on from
+/// a point in it, ends short of another ([`Mesher::rim`]).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(crate) fn emit(
+    n_cells: usize,
+    cell: f64,
+    o: [f64; 3],
+    solid: &[bool],
+    of: &[u32],
+    cross: &[Cross],
+    foil: &std::collections::HashMap<usize, u32>,
+    rim: &dyn Fn([usize; 3], [f64; 3], [f64; 3], [f64; 3]) -> Option<[f64; 3]>,
+) -> Chunk {
+    let m = n_cells + 1;
+    let at = |q: [usize; 3]| [0, 1, 2].map(|k| o[k] + q[k] as f64 * cell);
+    let ix = |q: [usize; 3]| (q[0] * m + q[1]) * m + q[2];
+    // the cells' vertices: one for each of its surfaces (normals within 30 degrees), all where
+    // its planes meet
+    let mut out = Chunk::default();
+    // (a cell's vertices: the first, and how many; their crossings' normals' sums)
+    let mut cells = vec![(u32::MAX, 0u8); n_cells * n_cells * n_cells];
+    let mut sums: Vec<[f64; 3]> = Vec::new();
+    let cx = |q: [usize; 3]| (q[0] * n_cells + q[1]) * n_cells + q[2];
+    let unit = |v: [f64; 3]| {
+        let l = dot(v, v).sqrt().max(1e-12);
+        v.map(|c| c / l)
+    };
+    let alike = 30f64.to_radians().cos();
+    for x in 0..n_cells {
+        for y in 0..n_cells {
+            for z in 0..n_cells {
+                let mut pts: Vec<Cross> = Vec::new();
+                let mut thin = false;
+                // (a foil's middle, where the grid's lines go through it: along which axis, and
+                // which of the cell's four lines along it)
+                let mut mids: Vec<(usize, usize, [f64; 3])> = Vec::new();
+                for ax in 0..3usize {
+                    for c in 0..4 {
+                        let mut q = [x, y, z];
+                        q[(ax + 1) % 3] += c & 1;
+                        q[(ax + 2) % 3] += c >> 1;
+                        let i = of[3 * ix(q) + ax];
+                        if i != u32::MAX {
+                            pts.push(cross[i as usize]);
+                            if let Some(&j) = foil.get(&(3 * ix(q) + ax)) {
+                                pts.push(cross[j as usize]);
+                                thin = true;
+                                let (a, b) = (cross[i as usize].0, cross[j as usize].0);
+                                mids.push((ax, c, [0, 1, 2].map(|k| 0.5 * (a[k] + b[k]))));
+                            }
+                        }
+                    }
+                }
+                if pts.is_empty() {
+                    continue;
+                }
+                let v = vertex(&pts, at([x, y, z]), cell).map(|q| q as f32);
+                let first = sums.len() as u32;
+                let mut groups: Vec<Vec<Cross>> = Vec::new();
+                for pt in &pts {
+                    let (_, n, op) = pt;
+                    match sums[first as usize..]
+                        .iter()
+                        .position(|s| dot(unit(*s), *n) > alike)
+                    {
+                        Some(k) => {
+                            for (a, b) in sums[first as usize + k].iter_mut().zip(n) {
+                                *a += b;
+                            }
+                            groups[k].push(*pt);
+                        }
+                        None => {
+                            sums.push(*n);
+                            groups.push(vec![*pt]);
+                            out.pos.extend(v);
+                            out.op.push(*op);
+                        }
+                    }
+                }
+                // (a foil's sides, each by its own planes: they meet nowhere near)
+                let across = thin
+                    && (first as usize..sums.len()).any(|i| {
+                        (first as usize..i).any(|j| dot(unit(sums[i]), unit(sums[j])) < -0.5)
+                    });
+                if across {
+                    // (its rim: between a line through it and one beside that misses it, where
+                    // it ends; the cell's vertices there)
+                    let n = unit(sums[first as usize]);
+                    let count = |a: usize| mids.iter().filter(|m| m.0 == a).count();
+                    let ax = (0..3).max_by_key(|&a| count(a)).unwrap_or(0);
+                    let (u, w) = ((ax + 1) % 3, (ax + 2) % 3);
+                    let mut rims: Vec<[f64; 3]> = Vec::new();
+                    for &(a, c, m) in mids.iter().filter(|m| m.0 == ax) {
+                        let _ = a;
+                        for (bit, side) in [(1usize, u), (2, w)] {
+                            let o = c ^ bit;
+                            if mids.iter().any(|q| q.0 == ax && q.1 == o) {
+                                continue;
+                            }
+                            let mut q = [x, y, z];
+                            q[u] += o & 1;
+                            q[w] += o >> 1;
+                            let mut e = q;
+                            e[ax] += 1;
+                            // (the line beside it in the air all the way)
+                            if solid[ix(q)] || solid[ix(e)] || of[3 * ix(q) + ax] != u32::MAX {
+                                continue;
+                            }
+                            let mut to = m;
+                            to[side] += if o & bit != 0 { cell } else { -cell };
+                            if let Some(r) = rim([x, y, z], m, n, to) {
+                                rims.push(r);
+                            }
+                        }
+                    }
+                    let end = (!rims.is_empty()).then(|| {
+                        [0, 1, 2]
+                            .map(|k| rims.iter().map(|r| r[k]).sum::<f64>() / rims.len() as f64)
+                    });
+                    for (k, g) in groups.iter().enumerate() {
+                        let v = vertex(g, at([x, y, z]), cell);
+                        let v = match end {
+                            Some(r) => {
+                                let w = sub(r, v);
+                                let along = dot(w, n);
+                                [0, 1, 2].map(|c| v[c] + w[c] - along * n[c])
+                            }
+                            None => v,
+                        };
+                        let v = v.map(|c| c as f32);
+                        let i = 3 * (first as usize + k);
+                        out.pos[i..i + 3].copy_from_slice(&v);
+                    }
+                }
+                cells[cx([x, y, z])] = (first, (sums.len() as u32 - first) as u8);
+            }
+        }
+    }
+    for s in &sums {
+        out.nrm.extend(unit(*s).map(|v| v as f32));
+    }
+    // the quads: round each crossed edge its own cells (its first layer's are the chunk before's)
+    for x in 1..n_cells {
+        for y in 1..n_cells {
+            for z in 1..n_cells {
+                let q = [x, y, z];
+                for ax in 0..3usize {
+                    let i = of[3 * ix(q) + ax];
+                    if i == u32::MAX {
+                        continue;
+                    }
+                    // (a foil: two quads; the first seen from the low end, its other side from
+                    // the high one)
+                    let j = foil.get(&(3 * ix(q) + ax)).copied();
+                    let sides: &[(u32, bool)] = match j {
+                        Some(j) => &[(i, false), (j, true)],
+                        None => &[(i, solid[ix(q)])],
+                    };
+                    for &(i, low) in sides {
+                        let n = cross[i as usize].1;
+                        let (u, w) = ((ax + 1) % 3, (ax + 2) % 3);
+                        let mut v = [0u32; 4];
+                        let mut ok = true;
+                        for (k, (du, dw)) in
+                            [(0, 0), (1, 0), (1, 1), (0, 1)].into_iter().enumerate()
+                        {
+                            let mut c = q;
+                            c[u] -= du;
+                            c[w] -= dw;
+                            let (first, count) = cells[cx(c)];
+                            if count == 0 {
+                                ok = false;
+                                break;
+                            }
+                            // (the corner's vertex whose normal is the quad's)
+                            v[k] = (first..first + count as u32)
+                                .max_by(|&a, &b| {
+                                    dot(unit(sums[a as usize]), n)
+                                        .total_cmp(&dot(unit(sums[b as usize]), n))
+                                })
+                                .unwrap_or(first);
+                        }
+                        if !ok {
+                            continue;
+                        }
+                        // (seen from the air: from the stock's end to the other)
+                        if low {
+                            out.idx.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
+                        } else {
+                            out.idx.extend([v[0], v[2], v[1], v[0], v[3], v[2]]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The point that fits the crossings' planes best, kept in its cell.
