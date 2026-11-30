@@ -122,18 +122,29 @@ impl DistanceField {
     /// left: counter-clockwise round an outline, clockwise round an island. A tool running
     /// them in order climb-mills the remaining wall.
     pub fn loops(&self, level: f64) -> Vec<Path2> {
-        // edges are keyed by (i, j, dir): dir 0 = horizontal edge from (i, j) to (i+1, j),
-        // dir 1 = vertical edge from (i, j) to (i, j+1)
-        let crossing = |i: usize, j: usize, dir: u8| -> [f64; 2] {
-            let (i2, j2) = if dir == 0 { (i + 1, j) } else { (i, j + 1) };
-            let (a, b) = (self.at(i, j) - level, self.at(i2, j2) - level);
+        self.loops_at(level, &|p, q, a, b| {
             let t = if (a - b).abs() > 1e-300 {
                 a / (a - b)
             } else {
                 0.5
             };
-            let (p, q) = (self.point(i, j), self.point(i2, j2));
             [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+        })
+    }
+
+    /// [`DistanceField::loops`], where the loop crosses each grid edge found by `cross`: from
+    /// the edge's ends and their values (less `level`).
+    pub fn loops_at(
+        &self,
+        level: f64,
+        cross: &dyn Fn([f64; 2], [f64; 2], f64, f64) -> [f64; 2],
+    ) -> Vec<Path2> {
+        // edges are keyed by (i, j, dir): dir 0 = horizontal edge from (i, j) to (i+1, j),
+        // dir 1 = vertical edge from (i, j) to (i, j+1)
+        let crossing = |i: usize, j: usize, dir: u8| -> [f64; 2] {
+            let (i2, j2) = if dir == 0 { (i + 1, j) } else { (i, j + 1) };
+            let (a, b) = (self.at(i, j) - level, self.at(i2, j2) - level);
+            cross(self.point(i, j), self.point(i2, j2), a, b)
         };
         // directed segments: from edge -> to edge, oriented with the inside on the left
         let mut next: HashMap<Edge, Edge> = HashMap::new();

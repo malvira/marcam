@@ -36,6 +36,14 @@ on every side: 0.003 and 0.008 mm.
 The block the wizard makes had triangles lying over its pockets along their right walls (part of
 the wall would have stayed uncut): its height is checked everywhere against the true shape.
 
+### Pockets of any floor (2026-11-29)
+
+A pocket whose floor is not flat (filleted, domed, sloped, stepped, or between sloped walls) is picked on the
+part like any other, by its rim: its outline is the walls', not the flat patch of its floor. A Pocket operation
+on it is cleared level by level, at each level only where the part is below it (the floor's stock to leave kept),
+by the same offset loops or adaptively; the steps it leaves are for a finish, as the pick's note says. Flat
+pockets are found and planned as before, and the G-code of every saved project is the same.
+
 ### The sharp stock with an operation selected, and before a setup's first (2026-11-29)
 
 With the simulated stock shown, an operation being picked for leaves it as it is: drawn exact, at rest, as the

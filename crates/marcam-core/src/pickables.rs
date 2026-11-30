@@ -8,10 +8,13 @@
 //! the `faces` selections use), in the setup's frame:
 //! - vise and indexed 3+1 (Z up, the part turned to the operation's A index): flat faces,
 //!   holes (concave vertical cylinders, through or blind), pockets (up-facing floors walled
-//!   all round, with islands), the edge loops of flat faces, and every other region as a
+//!   all round, with islands; by their rim ([`rim`]) those whose floor is not all flat), the
+//!   edge loops of flat faces, and every other region as a
 //!   surface;
 //! - rotary (the part's axis is X): cylindrical bands (round all the way, constant radius),
 //!   revolved bands (cones, shoulders, other surfaces of revolution) and surfaces (the rest).
+
+mod rim;
 
 use crate::det::Det;
 use crate::geometry::{face_regions, FaceRegion};
@@ -807,6 +810,18 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             signature: Value::Null,
         });
     }
+    // pockets by their rim: a floor of any shape (after the surfaces: their faces stay surfaces
+    // to pick too)
+    let rims = rim::pockets(&rim::Known {
+        mesh,
+        regions: &regions,
+        of,
+        pos: &pos,
+        edge_tri: &edge_tri,
+        holes: &hole_regions,
+        found: &out,
+    });
+    out.extend(rims);
     // the part's outline: picked on its bottom or on any outer side face (however many facets,
     // drafted or not), the faces that stand on the bottom's outline
     if let Some((_, lp, keys, k)) = bottom {
@@ -839,7 +854,10 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             signature: Value::Null,
         });
     }
-    out.sort_by(|a, b| (kind_order(&a.kind), &a.id).cmp(&(kind_order(&b.kind), &b.id)));
+    // (a pocket by its rim before one from a flat part of its floor: what a click on that
+    // floor picks)
+    let order = |p: &Pickable| (kind_order(&p.kind), p.data["floor_kind"].is_null());
+    out.sort_by(|a, b| (order(a), &a.id).cmp(&(order(b), &b.id)));
     out
 }
 
@@ -1116,7 +1134,7 @@ pub fn apply(
             let (v, n) = apply(op_type, &[*p], cx)?;
             let keep = |k: &str| v.get(k).cloned();
             let mut r = Map::new();
-            for k in ["paths", "path", "side", "top", "depth"] {
+            for k in ["paths", "path", "side", "top", "depth", "follow_floor"] {
                 if let Some(x) = keep(k) {
                     r.insert(k.into(), x);
                 }
@@ -1226,11 +1244,40 @@ pub fn apply(
             } else {
                 let mut paths = vec![p.data["outline"].clone()];
                 if let Some(is) = p.data["islands"].as_array() {
-                    paths.extend(is.iter().cloned());
+                    // (a floor of any shape: the part itself is gone round, over what stands
+                    // lower than the rim; only what reaches it is an island at every level)
+                    let tops = p.data["island_tops"].as_array();
+                    let low = |i: usize| {
+                        tops.is_some_and(|t| {
+                            t.get(i).and_then(Value::as_f64).unwrap_or(0.0) < f(p, "top") - 1e-3
+                        })
+                    };
+                    paths.extend(
+                        is.iter()
+                            .enumerate()
+                            .filter(|(i, _)| !low(*i))
+                            .map(|(_, l)| l.clone()),
+                    );
                 }
                 paths
             };
             v.insert("paths".into(), Value::Array(paths));
+            // its floor of any shape: the part's, level by level (and not any more, picked
+            // again on a flat one)
+            if let Some(kind) = p.data["floor_kind"].as_str() {
+                v.insert("follow_floor".into(), json!(true));
+                notes.push(format!(
+                    "the pocket's {}: cleared level by level down to it, which leaves steps; finish it with an Adaptive finish or a 3D raster",
+                    match kind {
+                        "sloped" => "floor is sloped",
+                        "stepped" => "floor is stepped (its flat parts are cut to size)",
+                        "drafted" => "walls are sloped",
+                        _ => "floor is not flat",
+                    }
+                ));
+            } else if cx.op.as_ref().is_some_and(|o| o["follow_floor"] == true) {
+                v.insert("follow_floor".into(), json!(false));
+            }
             if p.kind == "flat_face" {
                 // a flat face as the floor: from the stock top (or the face) down to it
                 let top = cx.stock_top.unwrap_or(f(p, "z"));

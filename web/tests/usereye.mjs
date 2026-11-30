@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
+import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
@@ -4994,6 +4995,186 @@ try {
     check("one added while another is being planned: in the list once that is done", w4.ops.length === 4 && /waterline/i.test(w4.ops[3]), JSON.stringify({ w4, waited }));
     await settled();
     await clean("why an operation is not added");
+  }
+  // ---------------------------------------------------------------- pockets of any floor
+  // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
+  // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,
+  // its outline the walls', lit and in the list; planned by itself, clean, the note to finish it;
+  // the domed one in a second operation; the stock simulated to the end: both cut down to their
+  // floors, nothing into the part. The form as it was: no new field
+  if (want("pockets of any floor")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const file = join(mkdtempSync(join(tmpdir(), "marcam-floors-")), "curved_pockets.stl");
+      writeFileSync(file, curvedPocketsStl());
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    // (the part's middle and top, where it is in the setup)
+    const frame = () => read("(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const b = new v.THREE.Box3().setFromArray(t.regions.tri); const c = b.getCenter(new v.THREE.Vector3()); return [c.x, c.y, b.max.z]; })()");
+    /** Where a point of the part is on the screen, when it is what is seen there. */
+    const seenAt = async ([x, y, z]) => {
+      const c = await frame();
+      return read(`(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const el = v.renderer.domElement, r = el.getBoundingClientRect(); const c = new v.THREE.Vector3(${c[0] + x}, ${c[1] + y}, ${c[2] + z}); const p = c.clone().project(v.camera); const ray = new v.THREE.Raycaster(); ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; return h && h.point.distanceTo(c) < 0.3 ? [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height] : null; })()`);
+    };
+    const move = (p) => S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1], buttons: 0 });
+    const amber = async (tag) => {
+      const img = await shot(tag);
+      const [x0, y0, w, h] = await viewRect();
+      let n = 0;
+      for (let y = y0; y < y0 + h; y++)
+        for (let x = x0; x < x0 + w; x++) {
+          const [r, g, b] = img.at(x, y);
+          if (r > 170 && g > 85 && g < 205 && b < 110 && r - b > 90 && r > g + 25) n++;
+        }
+      return n;
+    };
+    const addPocket = async () => {
+      await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Pocket (3-axis)').value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
+      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes('pocket')"), "picking for the pocket", 60000);
+      await settled();
+    };
+    /** The view turned to look down into the pockets, as a person drags it, and closer. */
+    const tilt = async () => {
+      const [x, y, w, h] = await viewRect();
+      await drag([x + w * 0.5, y + h * 0.2], [x + w * 0.5, y + h * 0.2 + 200]);
+      for (let i = 0; i < 4; i++) await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: x + w / 2, y: y + h / 2, deltaX: 0, deltaY: -120 });
+      await sleep(800);
+      await still();
+    };
+    /** The pocket clicked on the part, at one of these points (from the part's middle and top). */
+    const pickAt = async (name, pts) => {
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) {
+        await tilt();
+        for (const q of pts) if (!p) p = await seenAt(q);
+      }
+      if (!p) return { label: "no point of it seen", fields: [], text: "" };
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(800);
+      const said = await read("document.getElementById('pickInfo')?.textContent || ''");
+      await shot(`floors_${name}_hover`);
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "in the list", 60000).catch(() => {});
+      await planned();
+      // its entry hovered: the pocket lit on the part
+      const off = await read("(() => { const r = document.getElementById('pickInfo').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]; })()");
+      await move(off);
+      await sleep(900);
+      const rest = await amber(`floors_${name}_rest`);
+      const chip = await read("(() => { const e = document.querySelector('#pickChips .pick-chip'); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()");
+      if (chip) {
+        await move([chip[0] - 1, chip[1]]);
+        await move(chip);
+        await sleep(900);
+      }
+      const lit = await amber(`floors_${name}_lit`);
+      await move(off);
+      await sleep(400);
+      return {
+        said,
+        more: lit - rest,
+        label: await read("document.querySelector('#pickChips .pick-chip')?.textContent.trim().replace(/[ \\n]+/g, ' ') || ''"),
+        depth: await read("document.getElementById('opForm')?.elements.depth?.value"),
+        fields: await read("[...document.getElementById('opForm').elements].map((e) => e.name).filter(Boolean)"),
+        text: await read("document.getElementById('treeDetails').innerText"),
+      };
+    };
+    const summary = async () => {
+      const lines = [];
+      for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+        await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+        await sleep(800);
+        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|rapid/i.test(l))")));
+      }
+      return lines;
+    };
+    const cleanLines = (l) => l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)) && l.filter((x) => /^Gouge check/i.test(x)).every((x) => /clean|no gouge|OK|0\.00/i.test(x));
+    await addPocket();
+    const c0 = await frame();
+    // (on the fillet, else the floor)
+    const a = await pickAt("filleted", [[-25 + 10.5, 0, floorAt(-25 + 10.5, 0)], [-25, 10.5, floorAt(-25, 10.5)], [-25, 6, -6], [-25, 0, -6]]);
+    check("a pocket with a filleted floor, clicked on the part: picked whole, the walls its outline", /Pocket 24\.00 x 24\.00, 6\.00 deep, curved floor/.test(a.label) && Math.abs(+a.depth - 6) < 0.01, JSON.stringify({ label: a.label, depth: a.depth }));
+    check("hovered it says what it is, and its entry lights all of it on the part", /Pocket 24\.00 x 24\.00/.test(a.said) && a.more > 2000, JSON.stringify({ said: a.said, more: a.more }));
+    check("the note to finish its floor is shown", /Adaptive finish|3D raster/.test(a.text), a.text.slice(-400));
+    check("the form has the fields a pocket always had", !a.fields.some((n) => /floor/.test(n)) && ["depth", "step_down", "stepover", "leave_z"].every((n) => a.fields.includes(n)), a.fields.join());
+    const l1 = await summary();
+    check("planned by itself, clean (verifier, gouge check)", cleanLines(l1), l1.join(" | "));
+    await shot("floors_filleted_planned");
+    await addPocket();
+    const b = await pickAt("domed", [[25 + 9, 0, floorAt(25 + 9, 0)], [25, 9, floorAt(25, 9)], [25, 0, -3]]);
+    check("a domed pocket with no flat floor, clicked on its dome: picked, lit", /Pocket 30\.00 x 30\.00, 6\.00 deep, curved floor/.test(b.label) && b.more > 2000, JSON.stringify({ label: b.label, more: b.more }));
+    const l2 = await summary();
+    check("both planned, clean", cleanLines(l2) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 2, l2.join(" | "));
+    await tilt();
+    await shot("floors_paths");
+    // each point of the paths against the part's own shape, worked out here (not by the engine)
+    const pts = await read("(window.__marcam.state.result?.programs || []).flatMap((p) => { const q = p.toolpath.points, out = []; for (let i = 0; i < q.length / 4; i++) out.push([0, 1, 2].map((k) => +q[4 * i + k].toFixed(4))); return out; })");
+    const R = 3.175 / 2;
+    let worst = 0;
+    const low = [0, 0];
+    for (const [x, y, z] of pts) {
+      const px = x - c0[0], py = y - c0[1], pz = z - c0[2];
+      if (pz >= -0.001) continue;
+      for (const f of [0, 0.5, 0.99])
+        for (let k = 0; k < (f ? 24 : 1); k++) {
+          const t = (2 * Math.PI * k) / 24;
+          worst = Math.max(worst, floorAt(px + f * R * Math.cos(t), py + f * R * Math.sin(t)) - pz);
+        }
+      const half = px < 0 ? 0 : 1;
+      low[half] = Math.min(low[half], pz);
+    }
+    check("the tool never in the part (each point of the paths against the part's own shape)", worst < 0.02 && pts.length > 500, JSON.stringify({ worst: +worst.toFixed(4), n: pts.length }));
+    check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
+    // the stock, to the end
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+    await click(".view-toggles button[title^='Play']");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
+    await waitFor(() => where("#simEnd"), "the playback's controls", 60000 * SLACK).catch(() => {});
+    if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+    await click("#simEnd");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 300000 * SLACK).catch(() => {});
+    await sleep(2500);
+    await shot("floors_stock");
+    const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
+    check("simulated: no rapid through the stock, no collision, no gouge", !simText.some((l) => /[1-9][0-9]* (rapid|collision|gouge)|GOUGE:/i.test(l)), simText.join(" | "));
+    await clean("pockets of any floor");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });

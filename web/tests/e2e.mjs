@@ -2973,9 +2973,9 @@ try {
         const f = document.getElementById('opForm');
         const ty = t.types.find((x) => x.kind === kind);
         for (const p of ty.params) {
-          // (documented: regions are the Geometry list; one of rotary finishing's two stepovers;
+          // (documented: regions are the Geometry list, "picked" ones are set by picking; one of rotary finishing's two stepovers;
           // no index on a vise)
-          if (p.kind === "regions" || /^stepover_(deg|mm)$/.test(p.name) || p.name === "index_a") continue;
+          if (p.kind === "regions" || p.kind === "picked" || /^stepover_(deg|mm)$/.test(p.name) || p.name === "index_a") continue;
           if (!f?.elements[p.name]) out.push(kind + "." + p.name);
         }
         // (in the project at once: deleted again)
