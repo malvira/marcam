@@ -1129,7 +1129,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // a straight knurl: no helix (its angle and families unused)
       if (ty.kind === "helical_knurl" && op.pattern === "straight" && (p.name === "helix_angle" || p.name === "families")) return;
       // several picked features: shown in the Geometry list, set by picking
-      if (p.kind === "regions") return;
+      if (p.kind === "regions" || p.kind === "picked") return;
       const label = `${p.label || p.name.replace(/_/g, " ")}${p.unit ? ` (${p.unit})` : ""}`;
       if (p.name === "tool") {
         // the project's tools, those the type cannot use greyed with the reason; a tool the
@@ -1832,17 +1832,35 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (t.draft) await applyForm({ quiet: true, keepPicking: true });
   }
 
+  /** What a click on `region` (a face hit, with its point) picks: the operation's preferred kind on
+   *  that face; of several (a face bordered by two round edges), the one nearest the click along X;
+   *  of pockets picked by their rim on one face (their rims rounded over, one in another), the
+   *  smallest whose outline the point is in. */
+  function pickOf(region) {
+    const pk = t.pick;
+    const cands = pk.byFace.get(region.id) || [];
+    const best = cands.filter((c) => c.kind === cands[0]?.kind);
+    if (best.length > 1 && best.every((c) => typeof c.data.x === "number")) return best.reduce((a, c) => (Math.abs(c.data.x - region.point.x) < Math.abs(a.data.x - region.point.x) ? c : a));
+    const rims = best.filter((c) => c.data.floor_kind);
+    if (rims.length > 1) {
+      // (the outlines are of the part turned to the operation's index)
+      const a = (pk.indexA * Math.PI) / 180;
+      const x = region.point.x, y = region.point.y * Math.cos(a) - region.point.z * Math.sin(a);
+      const inside = (l) => l.reduce((odd, [x1, y1], k) => { const [x2, y2] = l[(k + 1) % l.length]; return y1 <= y !== y2 <= y && x < x1 + ((y - y1) / (y2 - y1)) * (x2 - x1) ? !odd : odd; }, false);
+      const size = (l) => Math.abs(l.reduce((s, [x1, y1], k) => s + x1 * l[(k + 1) % l.length][1] - l[(k + 1) % l.length][0] * y1, 0));
+      const hit = rims.filter((c) => inside(c.data.outline)).sort((p, q) => size(p.data.outline) - size(q.data.outline))[0];
+      if (hit) return hit;
+    }
+    return best[0];
+  }
+
   /** Toggle the feature under a canvas point; returns the face region hit (with the feature
    *  picked as `.pickable`), or null. */
   async function pickAt(px, py) {
     const region = regionAt(px, py);
     if (!region) return null;
     const pk = t.pick;
-    // the operation's preferred kind on this face; of several (a face bordered by two round
-    // edges), the one nearest the click along X
-    const cands = pk.byFace.get(region.id) || [];
-    const best = cands.filter((c) => c.kind === cands[0]?.kind);
-    const x = best.length > 1 && best.every((c) => typeof c.data.x === "number") ? best.reduce((a, c) => (Math.abs(c.data.x - region.point.x) < Math.abs(a.data.x - region.point.x) ? c : a)) : best[0];
+    const x = pickOf(region);
     if (!x) {
       pk.notes = [`not a ${pk.mode.kinds.map((k) => k.replace(/_/g, " ")).join(" or ")}`];
       renderEditor();
@@ -1909,7 +1927,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       hoverFrame = 0;
       if (!t.pick) return;
       const r = regionAt(px, py);
-      const id = r ? (t.pick.byFace.get(r.id)?.[0]?.id ?? null) : null;
+      const first = r && t.pick.byFace.get(r.id)?.[0];
+      const id = (first?.data.floor_kind ? pickOf(r) : first)?.id ?? null;
       if (id === t.pick.hover) return;
       t.pick.hover = id;
       paintPicked();

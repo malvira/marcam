@@ -13,7 +13,7 @@ pub struct ParamSpec {
     pub name: &'static str,
     /// "number", "integer", "boolean", "vec2" ([a, b]), "rect" ([x0, y0, x1, y1]), "numbers"
     /// (list), "integers", "points" ([[x, y], ...]), "paths" ([[[x, y], ...], ...]),
-    /// "string", "choice"
+    /// "string", "choice", "picked" (a boolean picking sets: no field in a form)
     pub kind: &'static str,
     #[serde(skip_serializing_if = "str::is_empty")]
     pub unit: &'static str,
@@ -598,6 +598,7 @@ fn types() -> Vec<OperationType> {
                 p("step_down", "number", "mm", "Depth per level.").min(0.01),
                 p("stepover", "number", "", "Stepover as a fraction of the tool diameter (shaped pockets: at most 0.7, so the loops' corners leave nothing).").min(0.05).max(1.0),
                 p("ramp", "number", "deg", "A rectangle: down to each level back and forth along the first pass at this angle below the horizontal, instead of plunging (0: plunge).").opt(json!(0.0)).min(0.0).max(45.0),
+                p("follow_floor", "picked", "", "The floor is the part's own, of any shape: each level cleared inside the outline only where the part is below it, down to the depth (set by picking a pocket whose floor is not flat).").opt(json!(false)),
                 p("adaptive", "boolean", "", "Adaptive clearing: down a helix (at the ramp's angle) and out to the walls at a steady load, the stepover's width (e.g. 0.1 to 0.2 of the tool, with a deeper step-down), then a lap of the walls.").opt(json!(false)),
                 feed(),
                 plunge(),
@@ -1034,6 +1035,7 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
                 .as_array()
                 .is_some_and(|a| !a.is_empty() && a.iter().all(|x| x.is_i64())),
             "choice" => v.as_str().is_some_and(|s| p.choices.contains(&s)),
+            "picked" => v.is_boolean(),
             "regions" => v.as_array().is_some_and(|a| {
                 a.iter()
                     .all(|r| r.get("depth").is_some_and(Value::is_number))

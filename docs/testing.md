@@ -86,6 +86,10 @@ While fixing, rerun only what failed. Each suite runs alone:
 | STEP | `sh scripts/check-step.sh` |
 | C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
 
+Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
+filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
+any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks).
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

@@ -884,6 +884,9 @@ pub struct Region {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
     pub depth: f64,
+    /// (pocket) Its floor is the part's, of any shape: see [`Pocket::follow_floor`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_floor: bool,
 }
 
 impl Region {
@@ -1025,6 +1028,11 @@ pub struct Pocket {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The floor is the part's own, of any shape (filleted, domed, sloped, stepped): each level
+    /// is cleared inside the outline only where the part is below it, `leave_z` kept on it, down
+    /// to `depth`. Set by picking such a pocket by its rim; needs the part's model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_floor: bool,
     /// Several pockets, each cleared in turn (then `paths`/`rect`/`top`/`depth` are unused).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<Region>,

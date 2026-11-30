@@ -2664,7 +2664,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 one.paths = r.paths.clone();
                                 one.top = r.top.or(o.top);
                                 one.depth = r.depth;
-                                t3::pocket(&mut b, d, sb, safe_r, &one).map_err(err)?
+                                one.follow_floor = r.follow_floor;
+                                if one.follow_floor {
+                                    let mesh = ctx.surface(&prog.name)?.rotated_x(index);
+                                    let c = cutter_for(o.tool, shape)?;
+                                    strategy::pocket_floor::pocket_on_floor(
+                                        &mut b, c, &mesh, sb, safe_r, &one, left.1,
+                                    )
+                                    .map_err(err)?
+                                } else {
+                                    t3::pocket(&mut b, d, sb, safe_r, &one).map_err(err)?
+                                }
                             }
                         }
                         Operation::Contour(o) if !o.regions.is_empty() => {
@@ -2689,6 +2699,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             t3::face_clear(&mut b, d, sb, safe_r, o, &dc).map_err(err)?
                         }
                         Operation::Face(o) => t3::face(&mut b, d, sb, safe_r, o).map_err(err)?,
+                        // (a floor of any shape: the part's, level by level)
+                        Operation::Pocket(o) if o.follow_floor => {
+                            let mesh = ctx.surface(&prog.name)?.rotated_x(index);
+                            let c = cutter_for(o.tool, shape)?;
+                            strategy::pocket_floor::pocket_on_floor(
+                                &mut b, c, &mesh, sb, safe_r, o, left.1,
+                            )
+                            .map_err(err)?
+                        }
                         Operation::Pocket(o) => {
                             t3::pocket(&mut b, d, sb, safe_r, o).map_err(err)?
                         }

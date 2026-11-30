@@ -43,8 +43,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
 - **3-axis operations:** facing, pockets, 2D contours with tabs, drilling and pecking,
   boring, chamfers and deburring, thread milling, 3D roughing (adaptive), 3D parallel and
   waterline finishing, engraving, V-carving, and custom toolpaths from your own G-code.
-- **Picked on the part:** faces, edges, pockets and holes are found on the model and picked
-  with a click; each pick plans the operation again as you go.
+- **Picked on the part:** faces, edges, pockets (with any floor: flat, filleted, domed,
+  sloped) and holes are found on the model and picked with a click; each pick plans the operation again as you go.
 - **Checks:** every program is verified (no fast plunges, no low rapids), gouge-checked
   against the part, and checked for the tool's shank and holder against the stock and the
   fixture (a collision in red, a near miss within 0.5 mm in yellow). The simulation finds
@@ -117,7 +117,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
-  helix, right or left hand, as G2/G3 on a vise). A `contour` is cut `climb` (the default, or the
+  helix, right or left hand, as G2/G3 on a vise). A `pocket` is cleared to a flat floor, or
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
   machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
   app: a fraction of the way round the outline as written, so it stays put when the operation

@@ -57,6 +57,10 @@ Steps 3 to 6 wait for Mar.
 - **3-axis:** facing, pockets of any shape with islands, drilling, boring, contours with tabs, chamfers,
   thread milling, 3D roughing and adaptive clearing, parallel and waterline finishing, engraving,
   V-carving, relief milling from images; indexed 3+1 on the bar.
+- **Pockets of any floor** (2026-11-29, Mar asked): filleted, domed, sloped or stepped, picked by
+  their rim and cleared level by level down to the part ([architecture.md](architecture.md),
+  "Pockets by their rim"). Not yet: a pocket open at the part's side, or whose rim crosses a step;
+  one that opens into another cavity or goes through (but for round holes in it).
 - **Carried stock** between vise and 4th axis, turned any way; work offsets (G54 and on), canned
   drilling cycles and per-setup G-code options.
 - **Simulation and checks:** 3D in-process stock (tri-dexel), holder, shank, jaws, chuck and tailstock

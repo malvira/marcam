@@ -178,14 +178,14 @@ pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
 }
 
 /// Feed down to `z` at the plunge feed, from the safe height above (x, y).
-fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z: f64, plunge: f64) {
+pub(super) fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z: f64, plunge: f64) {
     b.rapid3(None, None, Some(safe));
     b.rapid3(Some(x), Some(y), None);
     b.rapid3(None, None, Some(z_start));
     b.line3(x, y, z, UP, plunge);
 }
 
-fn leave(b: &mut Builder, safe: f64) {
+pub(super) fn leave(b: &mut Builder, safe: f64) {
     b.rapid3(None, None, Some(safe));
 }
 
@@ -338,6 +338,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             ramp: 0.0,
             adaptive: false,
             smoothing: None,
+            follow_floor: false,
             regions: Vec::new(),
             in_process: op.in_process,
             leave_xy: 0.0,
@@ -588,14 +589,28 @@ pub fn pocket_loops_grown(
         f64::INFINITY,
         grow.max(0.0) + if grow > 0.0 { r } else { 0.0 },
     );
-    let deepest = field.max();
     let first = r - grow;
-    if deepest <= first + 1e-6 {
+    if field.max() <= first + 1e-6 {
         return Err(format!(
             "the pocket is nowhere wide enough for the {} mm tool",
             2.0 * r
         ));
     }
+    Ok(offset_loops(&field, first, r, step)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect())
+}
+
+/// The loops of `field` from `first` in, `step` apart, a tool of radius `r` covers its inside
+/// with: each with how far in it is, innermost first.
+pub(super) fn offset_loops(
+    field: &crate::offset::DistanceField,
+    first: f64,
+    r: f64,
+    step: f64,
+) -> Vec<(f64, Vec<[f64; 2]>)> {
+    let deepest = field.max();
     let mut levels = Vec::new();
     let mut l = first;
     while l < deepest {
@@ -660,7 +675,59 @@ pub fn pocket_loops_grown(
     }
     // innermost first; the walls' laps last
     loops.sort_by(|a, b| b.0.total_cmp(&a.0));
-    Ok(loops.into_iter().map(|(_, l)| l).collect())
+    loops
+}
+
+/// One level (at `z`) of a pocket's offset loops, in order: each entered from above at the
+/// plunge feed (or down along itself at the ramp's angle) and left to the safe height. `at`:
+/// where the last one started; `plunged`: the loops too short to ramp along.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn cut_loops(
+    b: &mut Builder,
+    d: f64,
+    safe: f64,
+    op: &Pocket,
+    loops: &[Vec<[f64; 2]>],
+    z: f64,
+    at: &mut [f64; 2],
+    plunged: &mut usize,
+) {
+    for lp in loops {
+        // start where the last loop ended, as near as the loop allows
+        let n = lp.len() - 1;
+        let s = (0..n)
+            .min_by(|&i, &j| {
+                let dd = |k: usize| (lp[k][0] - at[0]).powi(2) + (lp[k][1] - at[1]).powi(2);
+                dd(i).total_cmp(&dd(j))
+            })
+            .filter(|_| at[0].is_finite())
+            .unwrap_or(0);
+        let start = lp[s];
+        let z_start = z + op.step_down.max(0.5);
+        // in: down along the loop itself at the ramp's angle (it stays in the pocket),
+        // round it again if one lap is not long enough, then a whole lap at depth from
+        // where it got there; or straight down at the plunge feed
+        let mut from = (s, start);
+        let round: f64 = (0..n)
+            .map(|i| (lp[i + 1][0] - lp[i][0]).dhypot(lp[i + 1][1] - lp[i][1]))
+            .sum();
+        if op.ramp > 0.0 && round < d {
+            *plunged += 1;
+            enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
+        } else if op.ramp > 0.0 {
+            from = ramp_along(b, safe, lp, s, z_start, z, op.ramp, op.feed, op.plunge_feed);
+        } else {
+            enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
+        }
+        let (k0, p0) = from;
+        for k in 1..=n {
+            let q = lp[(k0 + k) % n];
+            b.line3(q[0], q[1], z, UP, op.feed);
+        }
+        b.line3(p0[0], p0[1], z, UP, op.feed);
+        leave(b, safe);
+        *at = start;
+    }
 }
 
 /// A pocket of any shape: at each depth, the offset loops from the middle out, each entered
@@ -691,42 +758,7 @@ fn path_pocket(
         if crate::budget::over() {
             break;
         }
-        for lp in &loops {
-            // start where the last loop ended, as near as the loop allows
-            let n = lp.len() - 1;
-            let s = (0..n)
-                .min_by(|&i, &j| {
-                    let dd = |k: usize| (lp[k][0] - at[0]).powi(2) + (lp[k][1] - at[1]).powi(2);
-                    dd(i).total_cmp(&dd(j))
-                })
-                .filter(|_| at[0].is_finite())
-                .unwrap_or(0);
-            let start = lp[s];
-            let z_start = z + op.step_down.max(0.5);
-            // in: down along the loop itself at the ramp's angle (it stays in the pocket),
-            // round it again if one lap is not long enough, then a whole lap at depth from
-            // where it got there; or straight down at the plunge feed
-            let mut from = (s, start);
-            let round: f64 = (0..n)
-                .map(|i| (lp[i + 1][0] - lp[i][0]).dhypot(lp[i + 1][1] - lp[i][1]))
-                .sum();
-            if op.ramp > 0.0 && round < d {
-                plunged += 1;
-                enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
-            } else if op.ramp > 0.0 {
-                from = ramp_along(b, safe, lp, s, z_start, z, op.ramp, op.feed, op.plunge_feed);
-            } else {
-                enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
-            }
-            let (k0, p0) = from;
-            for k in 1..=n {
-                let q = lp[(k0 + k) % n];
-                b.line3(q[0], q[1], z, UP, op.feed);
-            }
-            b.line3(p0[0], p0[1], z, UP, op.feed);
-            leave(b, safe);
-            at = start;
-        }
+        cut_loops(b, d, safe, op, &loops, z, &mut at, &mut plunged);
     }
     if plunged > 0 {
         b.warnings.push(format!(
@@ -2468,7 +2500,7 @@ pub fn descent_feed(p0: [f64; 3], p1: [f64; 3], feed: f64, plunge: f64, ramp_tan
 }
 
 /// Grid cells for adaptive clearing: a 24th of the tool (coarser if the area is huge).
-fn adaptive_cell(d: f64, w: f64, l: f64) -> f64 {
+pub(super) fn adaptive_cell(d: f64, w: f64, l: f64) -> f64 {
     let mut h = (d / 24.0).clamp(0.02, 0.5);
     while (w / h) * (l / h) > ADAPTIVE_MAX_CELLS as f64 {
         h *= 1.25;
@@ -2638,7 +2670,7 @@ fn drop_slow_regions(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_adaptive(
+pub(super) fn emit_adaptive(
     b: &mut Builder,
     cl: &crate::strategy::adaptive::Cleared,
     z: f64,

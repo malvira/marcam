@@ -72,6 +72,31 @@ recognises features (holes, pockets, faces, edge loops, bands) and fills an oper
 from them; `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
 again on a new version of the part. Coordinates typed by hand are an Advanced option.
 
+**Pockets by their rim (`pickables/rim.rs`, `strategy/pocket_floor.rs`).** A pocket whose floor is not
+flat (filleted, domed, sloped, stepped, or between sloped walls).
+
+- *Found:* an opening in an up-facing face (triangles at one height, whatever smooth region they are
+  part of; or an up-facing region that is not flat) whose edge falls all the way round, with all the
+  surface reached from it without crossing it again. Reaching the face itself: it goes through, not a
+  pocket. Round holes in it are left out (they are drilled). Its outline is the opening's, its top the
+  rim, its depth to the lowest point.
+- *Beside the flat ones:* what the recogniser of flat floors finds is untouched (ids, labels,
+  numbers), so saved projects' picks and replaced models match as before. A rim pocket is added only
+  where no flat floor reaches the walls (99.5 % of the opening). A chamfered or rounded rim over straight
+  walls is still a flat pocket, and a round hole with a drill point or a countersink a hole. Where both are
+  found (a filleted floor whose flat is a face of its own, as in STEP) both are in the list, the rim's first:
+  what a click on that floor picks. A rim pocket has a `floor_kind` in its data ("curved", "sloped", "stepped",
+  "drafted") and a flat one none; `replace.rs` matches a pick only with one of the same kind.
+- *Planned:* picking one sets the operation's `follow_floor` (and its regions'). At each level the tool's
+  centre may stand a radius in from the outline where the drop-cutter, over the part inside the
+  outline, rests no higher than the level (less the floor's stock to leave). That area is traced on a
+  grid of 0.1 mm or less, each crossing found to a micron or two, and cleared by the flat pocket's
+  offset loops, or adaptively, with its own outline as the last lap. Flat parts of the floor get a level
+  of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
+  pocket is planned as before, byte for byte.
+- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
+  together, and a click picks the smallest rim pocket it is in.
+
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and
 the cuts before it where it uses them.

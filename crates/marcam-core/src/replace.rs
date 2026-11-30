@@ -107,6 +107,8 @@ pub fn find<'a>(sig: &Value, list: &'a [Pickable]) -> Result<&'a Pickable, Strin
     let mut hits: Vec<(f64, &Pickable)> = list
         .iter()
         .filter(|p| p.kind == kind)
+        // (a pocket picked by its rim is not one from a flat floor, whatever their sizes)
+        .filter(|p| kind != "pocket" || sig["data"]["floor_kind"] == p.data["floor_kind"])
         .filter_map(|p| distance(&sig["data"], &summarize(&p.data)).map(|d| (d, p)))
         .collect();
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
