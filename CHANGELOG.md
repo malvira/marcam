@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The stock opaque with an operation selected (2026-11-29)
+
+The faces to pick on were drawn faintly through the simulated stock, all of the part: it looked translucent.
+Now what is picked or under the pointer is coloured, where the stock does not hide it; the rest is not drawn.
+
 ### Finish test: cut by adaptive finishing itself (2026-11-29)
 
 Mar: the finish test's default settings "are not going to produce good surface finishes". Each dome

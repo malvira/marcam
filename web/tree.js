@@ -1650,27 +1650,21 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     renderEditor();
   }
 
-  /** The faces to pick on, as they are over the simulated stock: see-through (what is picked, or
-   *  under the pointer, nearly solid), drawn after the rest with a depth of their own, so that what
-   *  the stock still covers can be picked as well. */
+  /** The faces to pick on, as they are over the simulated stock. (Mar: "the remaining stock is
+   *  rendering translucent now": the whole part drawn faintly through it) The stock opaque: what is
+   *  picked, or under the pointer, coloured where the stock does not hide it (moved a little to the
+   *  view: a finished face is the stock's own); the rest not drawn (but the patches' shades, on what
+   *  is seen of them), all of it picked by a click all the same. */
   function makeOverlay(THREE, mesh) {
     const solid = mesh.material;
-    const over = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true });
-    const base = { value: 0.2 };
+    const over = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false });
+    const base = { value: 0 };
     over.onBeforeCompile = (sh) => {
       sh.uniforms.pickBase = base;
-      sh.fragmentShader = "uniform float pickBase;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.a = mix(pickBase, 0.8, smoothstep(0.5, 0.65, abs(vColor.b - vColor.r)));");
+      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n\tgl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - 0.3 / max(0.6, length(mvPosition.xyz))), 1.0);");
+      sh.fragmentShader = "uniform float pickBase;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.a = mix(pickBase, 0.8, smoothstep(0.5, 0.65, abs(vColor.b - vColor.r)));\n\tif (diffuseColor.a < 0.01) discard;");
     };
-    const depth = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, transparent: true }));
-    depth.renderOrder = 998;
-    depth.visible = false;
-    depth.raycast = () => {};
-    depth.onBeforeRender = (renderer) => {
-      renderer.state.buffers.depth.setMask(true);
-      renderer.clearDepth();
-    };
-    mesh.add(depth);
-    mesh.userData.pick = { solid, over, depth, base };
+    mesh.userData.pick = { solid, over, base, isOver: false };
   }
 
   /** How the faces to pick on are drawn: over the playback's stock (`over`), turned as the work is
@@ -1680,9 +1674,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (!u) return;
     mesh.visible = !hide;
     mesh.rotation.x = angle;
-    u.base.value = t.surf?.tool === "patches" ? 0.45 : 0.2;
-    if (u.depth.visible === over) return;
-    u.depth.visible = over;
+    u.base.value = t.surf?.tool === "patches" ? 0.45 : 0;
+    if (u.isOver === over) return;
+    u.isOver = over;
     mesh.material = over ? u.over : u.solid;
     mesh.renderOrder = over ? 999 : 0;
   }
@@ -1693,7 +1687,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     state.three?.scene?.remove(t.pickMesh);
     t.pickMesh.geometry.dispose();
     const u = t.pickMesh.userData.pick;
-    for (const m of [u?.solid, u?.over, u?.depth.material, t.pickMesh.material]) m?.dispose();
+    for (const m of [u?.solid, u?.over, t.pickMesh.material]) m?.dispose();
     t.pickMesh = null;
   }
 

@@ -4740,7 +4740,7 @@ try {
     if (!soft) await drawn("the stock exact with the operation selected");
     let r = await now();
     await shot("selected_sharp");
-    check("an operation selected, its faces to pick on: they are over the simulated stock, see-through", r.picks && r.over && !!r.sel, JSON.stringify(r));
+    check("an operation selected, its faces to pick on: they are over the simulated stock", r.picks && r.over && !!r.sel, JSON.stringify(r));
     if (!soft) {
       check("an operation selected: the stock drawn exact, not sampled nor its columns", r.exact && r.complete && !r.columns && !r.sampled, JSON.stringify(r));
       const turned = await read(`(async () => {
@@ -4758,6 +4758,55 @@ try {
         return exact;
       })()`);
       check("an operation selected, the view turned: every frame the exact stock", turned === 60, String(turned));
+      // (Mar: "the remaining stock is rendering translucent now") the stock's pixels as they are with
+      // the playback's paths off: the same with an operation selected as with none, all over it, but
+      // where something picked or under the pointer is; nothing of the part behind shows through
+      {
+        const paths = await read("window.__marcam.machining.state.view.paths");
+        while ((await read("window.__marcam.machining.state.view.paths")) !== "off") await read("window.__marcam.machining.toggle('paths')");
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+        const grab = () => read(`(async () => {
+          const v = window.__marcam.state.three, m = window.__marcam.machining.state;
+          for (let i = 0; i < 200 && !m.exact?.complete; i++) await new Promise((z) => setTimeout(z, 50));
+          await new Promise((z) => setTimeout(z, 400));
+          const rt = m.exact.prev.rt, gl = v.renderer.getContext(), w = rt.width, h = rt.height;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, v.renderer.properties.get(rt).__webglFramebuffer);
+          gl.readBuffer(gl.COLOR_ATTACHMENT0 + 1);
+          const P = new Float32Array(4 * w * h);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, P);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          v.renderer.resetState();
+          v.renderer.render(v.scene, v.camera);
+          const px = new Uint8Array(4 * w * h);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const out = [];
+          for (let y = 4; y < h; y += 5) for (let x = 4; x < w; x += 5) { const k = 4 * (y * w + x); if (P[k + 3] > 0.5) out.push([x, y, px[k], px[k + 1], px[k + 2]]); }
+          return out;
+        })()`);
+        const sel = await grab();
+        await key("Escape", 0);
+        await waitFor(() => read("!window.__marcam.state.tree.selected && !window.__marcam.state.tree.pickMesh"), "nothing selected", 10000 * SLACK).catch(() => {});
+        await settled();
+        await drawn("the stock exact with nothing selected");
+        const bare = await grab();
+        await shot("selected_none");
+        await click("#tree .tree-op", "Dome");
+        await waitFor(() => read("!!window.__marcam.state.tree.pickMesh"), "picking on it", 60000 * SLACK).catch(() => {});
+        await settled();
+        await drawn("the stock exact with the operation selected");
+        const of = new Map(bare.map((q) => [`${q[0]},${q[1]}`, q]));
+        let off = 0, worst = 0, n = 0;
+        for (const q of sel) {
+          const b = of.get(`${q[0]},${q[1]}`);
+          if (!b) continue;
+          n++;
+          const d = Math.max(Math.abs(q[2] - b[2]), Math.abs(q[3] - b[3]), Math.abs(q[4] - b[4]));
+          if (d > 3) off++;
+          worst = Math.max(worst, d);
+        }
+        check("the stock is opaque with an operation selected: its pixels as with none, nothing behind it through it", n > 2000 && sel.length === bare.length && off === 0, JSON.stringify({ n, sel: sel.length, bare: bare.length, off, worst }));
+        while ((await read("window.__marcam.machining.state.view.paths")) !== paths) await read("window.__marcam.machining.toggle('paths')");
+      }
     }
     // a face clicked on the view through the stock: the pick changes, and back
     const spot = await read(`(() => {
