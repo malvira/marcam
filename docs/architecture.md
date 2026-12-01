@@ -65,7 +65,9 @@ Which types an app offers depends on the setup; a `rotary_a` type needs a rotary
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
 through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
 the drop-cutter's surface: on a vise over X and Y, round the bar over X and the arc, unrolled, the last row
-of cells beside the first (its module comment has the geometry). Rest operations work on the stock the operations before
+of cells beside the first (its module comment has the geometry). The finish test is made by `finish_test.rs` (the vise block) and
+`finish_bar.rs` (the bar), its grades turned into a profile by `finish_profile.rs`; `pick` takes the one tested
+on the setup's own axis first. Rest operations work on the stock the operations before
 them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
 tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason.
 

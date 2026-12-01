@@ -7,6 +7,13 @@
 Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many
 minutes to find how much of the bar is left there. Past half a million places along those moves it reads
 the simpler stock map, which never says less than is there.
+### The finish test on a bar, and its grades (2026-12-01)
+
+Mar: "add the grading step". Tools > Finish test can be cut on **a bar on the 4th axis** (25.4 mm, or the diameter
+typed) as well as on a block in the vise: domes and dishes round the bar, each by rotary adaptive finishing
+with its own scallop and feed. Its layout sheet and Tools > Finish test grades name them by their A. The profile the grades
+give is kept beside the vise block's for the tool and material: a setup on the 4th axis uses the
+bar's, one in a vise the block's, each the other's where it has none of its own.
 
 ### Rotary adaptive finishing (2026-11-30)
 

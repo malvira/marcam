@@ -38,7 +38,7 @@ tool's profile), graded by eye, and turned into a finish profile kept with the t
 | 1. Vise version, finish slider, defaults only | done (2026-11-29) |
 | 2. Finish test, grades, finish profile | done (2026-11-29); **no real block has been cut and graded yet** |
 | 3. Feed and speed adapted per move | not started |
-| 4. Rotary version (`rotary_adaptive_finish`: radial tool axis, off the axis in Y at the tip) | done (2026-11-30); its test piece is `tests/fixtures/dome_bar`, **not cut and graded yet**; the finish test's wizard is for the vise only |
+| 4. Rotary version (`rotary_adaptive_finish`: radial tool axis, off the axis in Y at the tip) | done (2026-11-30); its test piece is `tests/fixtures/dome_bar`, made and graded by Tools > Finish test since 2026-12-01; **no real bar has been cut and graded yet** |
 | 5. Even engagement from the in-process stock | not started |
 | 6. Predicted finish view (UI) | only if Mar asks |
 

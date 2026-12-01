@@ -226,7 +226,7 @@ All calls take and return JSON. No wasm-bindgen is needed.
     the `zero` to write in the setup's `post`. Python: `marcam.work_zero(project, mesh, setup=...,
     faces=...)`; Rust: `marcam::work_zero`; CLI: `marcam work-zero`;
   - `wizardKnurl(doc, params, mesh)` runs the knurl wizard.
-  - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part;
+  - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part (`params.bar`: on a bar of that diameter on the 4th axis);
     `finishDerive(test)` the finish profile its grades give; `finishInfo(doc, {setup, tool,
     libraries})` what an adaptive finish's slider gives.
 - **Simulation:**

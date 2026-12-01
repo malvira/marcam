@@ -3170,6 +3170,7 @@ pub mod api {
         json!({
             "calibrated": f.is_some(),
             "material": f.map(|p| p.material.clone()),
+            "bar": f.is_some_and(|p| p.test.bar),
             "ticks": ticks
                 .into_iter()
                 .map(|(at, g)| json!({"at": at, "label": g.to_string()}))
