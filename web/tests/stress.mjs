@@ -769,6 +769,36 @@ const SCENARIOS = {
       }
     },
   ],
+  // (the plan before landing while a newer one had begun, its refresh of the tree slow: it said it was
+  // done over the newer one's "Updating") the tree's refresh after a plan 2.5 s long, Redo within it
+  "an edit while the plan before it lands: the page is not said to be done while it plans": () => [
+    () => A.importStl(r0, "bracket.stl", "vise"),
+    () => A.addOp(r0, "face"),
+    () => A.addOp(r0, "raster3d"),
+    async () => {
+      await settle(800);
+      const key = (shift) => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${shift ? "Z" : "z"}', ctrlKey: true, shiftKey: ${shift}, bubbles: true })); true`);
+      await js("(() => { const t = window.__marcam.tree, r = t.refresh; window.__refresh = r; t.refresh = async function (...a) { const x = await r.apply(this, a); await new Promise((k) => setTimeout(k, 2500)); return x; }; window.__was = window.__marcam.state.result; return true; })()");
+      try {
+        const bad = [];
+        await key(false);
+        let landed = false;
+        for (let k = 0; k < 400 && !landed; k++) landed = (await js("window.__marcam.state.result !== window.__was && !!window.__marcam.state.planning")) || (await sleep(50), false);
+        if (!landed) bad.push("the plan after the undo never landed: nothing checked");
+        await js("(() => { window.__wrong = 0; window.__planned = 0; window.__said = null; const f = () => { if (window.__marcam.state.planning) { window.__planned++; if (document.body.dataset.state !== 'busy') { window.__wrong++; window.__said ||= document.getElementById('status').textContent; } } window.__raf = requestAnimationFrame(f); }; f(); return true; })()");
+        await key(true);
+        await sleep(4000);
+        await settle(800);
+        const r = await js("(cancelAnimationFrame(window.__raf), { wrong: window.__wrong, planned: window.__planned, said: window.__said })");
+        if (!r.planned) bad.push("nothing was planned after the redo: nothing checked");
+        if (r.wrong) bad.push(`said to be ready or done in ${r.wrong} of ${r.planned} frames while it planned (first: ${r.said})`);
+        return { log: `undo, redo as its plan lands (${JSON.stringify(r)})`, extra: bad };
+      } finally {
+        await js("window.__marcam.tree.refresh = window.__refresh; true");
+        await settle(1500);
+      }
+    },
+  ],
   // (New during a long plan: the new project's tree came when the old plan was done)
   "a new project during a long plan: there at once, the old plan stopped": () => [
     () => A.importStl(r0, "bracket.stl", "vise"),

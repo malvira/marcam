@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The page says it is updating until the newest plan is there (2026-12-01)
+
+An edit made just as the toolpaths of the one before landed was planned while the status already said
+"Updated": that plan's last step, the project tree drawn again, now leaves a newer plan's status alone.
+
 ### A slider held still keeps its drag (2026-12-01)
 
 An operation's slider paused on while dragged is no longer drawn again under the pointer, the drag lost: the form
