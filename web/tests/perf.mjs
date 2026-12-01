@@ -218,7 +218,14 @@ try {
     // (its result, and no simulation running: the ring is on for this test's own scrubbing too, every frame, and
     // on a slow machine it never went off)
     const waited0 = Date.now();
-    await waitFor(() => js("!!window.__marcam.state.sim && !window.__marcam.simLock.busy"), "the background simulation", Math.min(240000 * SLACK, 600000)).catch(async (e) => {
+    // (the simulations' lock is held by this test's seeks too, frame after frame on a slow machine: judged by the
+    // background's own calls, none in flight for a second)
+    let quiet = 0;
+    await waitFor(async () => {
+      const done = await js("!!window.__marcam.state.sim && !window.__marcam.inFlight().some((c) => c.cmd === 'simulate')");
+      quiet = done ? quiet || Date.now() : 0;
+      return quiet && Date.now() - quiet > 1000;
+    }, "the background simulation", Math.min(240000 * SLACK, 600000)).catch(async (e) => {
       // (what there was instead)
       throw new Error(`${e.message}: ${await js("(() => { const st = window.__marcam.state, L = window.__marcam.simLock; return JSON.stringify({ sim: !!st.sim, lane: L.lane.busy, busy: L.busy, waiting: L.waiting, result: !!st.result, stale: !!st.stale, planning: !!st.planning, idle: window.__marcam.planIdle(), ring: window.__marcam.simRing.active, inFlight: window.__marcam.inFlight(), status: document.getElementById('status').textContent, error: document.getElementById('error').textContent.slice(0, 200), calls: window.__marcam.calls }); })()")}`);
     });
