@@ -1727,7 +1727,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  own picks shown), off for anything else. */
   function autoPick(op) {
     const mode = pickModeOf(typeOf(op.type));
-    const same = t.pick && t.pick.opId === op.id && mode && t.pick.mode.kinds.join() === mode.kinds.join();
+    // (an index typed before anything is picked: what can be picked is what is up there)
+    const turned = t.pick && !op.picks?.length && !t.pick.sel.size && t.pick.indexA !== (op.index_a ?? 0);
+    const same = t.pick && t.pick.opId === op.id && mode && t.pick.mode.kinds.join() === mode.kinds.join() && !turned;
     if (t.picking && !same) endPicking(false);
     if (!mode || t.picking || t.pickStarting === op.id || t.pickFailed === op.id || t.tabMode) return;
     t.pickStarting = op.id;
@@ -3057,6 +3059,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // while the engine checks this)
     const draft0 = t.draft, draftOp0 = t.draft?.op, retype0 = t.retype;
     if (isNew && unpicked(op)) {
+      if ((t.draft.op.index_a ?? 0) !== (op.index_a ?? 0)) {
+        t.draft.op.index_a = op.index_a;
+        autoPick(t.draft.op);
+      }
       t.draft.refused = null;
       showFormError(null);
       showAddWhy();

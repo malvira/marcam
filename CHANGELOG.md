@@ -11,6 +11,14 @@ would cut with its tip the tool stands off the axis in Y, to the side and as far
 test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
 source and a project that cuts each with its own finish and feed).
 
+### Pockets on STEP parts and on the 4th axis, checked (2026-12-01)
+
+Every kind of pocket is picked and cut on a STEP part and at any index of an indexed setup. Put right on the way: an index
+typed before anything is picked shows what is up at that index to pick (it was A0's); an adaptive pocket's wall lap could
+come down by rapid through a sliver of stock beside the wall where the stock stands above the pocket's rim; a pocket with
+a rim over a step lights up its higher walls too; and stock standing above a pocket's rim (a round bar's, mostly) is cleared a
+step-down at a time, where the first pass took it all and rapids came down into it.
+
 ### A finish on a pocket with a rounded rim stays in it (2026-12-01)
 
 A finishing (or 3D roughing) operation picked on a pocket whose rim is rounded over into the top was bounded by the whole

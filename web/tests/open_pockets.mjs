@@ -105,6 +105,18 @@ const drafted = (p, sx, sy, deg) => {
 /** The open slot and notch's block with its sides drafted 8 degrees. */
 export const draftedPart = drafted(openPart, 50, 25, 8);
 
+/** Part `p` turned `deg` about X, its middle (`z` below its top) on the axis. */
+export const turnedPart = (p, z, deg) => {
+  const s = Math.sin((deg * Math.PI) / 180), c = Math.cos((deg * Math.PI) / 180);
+  return { triangles: () => p.triangles().map((t) => t.map(([x, y, w]) => [x, c * y - s * (w + z), s * y + c * (w + z)])) };
+};
+
+/** A bar's block for the 4th axis, 60 x 24 x 14: a slot 8 wide across it, open at both sides, its bottom
+ *  sloped 4 to 5 deep; a pocket 14 x 12, its floor sloped 3 to 5; an opening 8 x 10 through. */
+export const barPart = part([-30, -24, -16, -8, 6, 14, 22, 30], [-12, -6, -5, 5, 6, 12], (x, y) =>
+  x > -24 && x < -16 ? (u) => -4 - (u + 24) / 8 : x > -8 && x < 6 && Math.abs(y) < 6 ? (u) => -3 - (u + 8) / 7 : x > 14 && x < 22 && Math.abs(y) < 5 ? null : flat(0),
+);
+
 /** As a binary STL (a Buffer). */
 export function stl(p) {
   const T = p.triangles();

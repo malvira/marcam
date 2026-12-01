@@ -428,7 +428,7 @@ fn down(k: &Known, i: usize) -> bool {
 }
 
 /// How far a point is from a closed line.
-fn off(l: &[[f64; 2]], p: [f64; 2]) -> f64 {
+pub(super) fn off(l: &[[f64; 2]], p: [f64; 2]) -> f64 {
     let n = l.len();
     (0..n)
         .map(|i| {

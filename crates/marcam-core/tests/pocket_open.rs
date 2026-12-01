@@ -790,3 +790,112 @@ fn drafted_outer_sides_are_open_too() {
     let m = drafted(&shoulder, 5.0);
     assert!(pockets(&m).is_empty(), "{:?}", labels(&pockets(&m)));
 }
+
+#[test]
+fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
+    let through = columns(
+        &[-25.0, -10.0, 10.0, 25.0],
+        &[-20.0, -8.0, 8.0, 20.0],
+        &|x, y| {
+            if x.abs() < 10.0 && y.abs() < 8.0 {
+                None
+            } else {
+                flat(0.0)
+            }
+        },
+    );
+    for (name, m) in [
+        ("slot", slot(|_| -5.0)),
+        (
+            "round slot",
+            slot(|y| -1.0 - (36.0 - y * y).max(0.0).sqrt() * 0.7),
+        ),
+        ("notch", notch(0.1)),
+        ("over a step", over_a_step(|x| -7.0 - x / 12.0)),
+        ("through", through),
+    ] {
+        let upright = pockets(&m);
+        // the part's middle on the axis
+        let lifted = Mesh {
+            triangles: m
+                .triangles
+                .iter()
+                .map(|t| t.map(|p| [p[0], p[1], p[2] + 6.0]))
+                .collect(),
+            faces: vec![],
+        };
+        for index in [0.0, 90.0, 215.0] {
+            let turned = lifted.rotated_x(-index);
+            let frame = Frame::Xyz {
+                index_a: index,
+                sides: true,
+            };
+            let here: Vec<Pickable> = pickables(&turned, frame)
+                .into_iter()
+                .filter(|p| p.kind == "pocket")
+                .collect();
+            assert_eq!(labels(&here), labels(&upright), "{name} at A{index}");
+            let p = &here[0];
+            let pcx = ApplyContext {
+                stock_top: Some(30.0),
+                ..cx()
+            };
+            for adaptive in [false, true] {
+                let name = format!("{name} at A{index}, adaptive {adaptive}");
+                let (params, _) = apply("pocket", &[p], &pcx).unwrap();
+                let mut op = json!({"id": "op1", "type": "pocket", "tool": 1, "index_a": index, "step_down": 1.0,
+                    "stepover": if adaptive { 0.25 } else { 0.5 }, "adaptive": adaptive, "feed": 300.0, "plunge_feed": 60.0, "ramp": 3.0});
+                for (k, v) in params {
+                    op[&k] = v;
+                }
+                let project = json!({
+                    "schema_version": "0.2", "name": "indexed", "models": [],
+                    "tools": [{"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": D, "flute_length": 40, "stickout": 45}],
+                    "setups": [{
+                        "id": "s1", "kind": "indexed", "machine": "makera-z1-4axis",
+                        "stock": {"shape": "cylinder", "radius": 22.0, "length": 80.0},
+                        "clearance": 3.0, "holding": {"kind": "rotary_chuck", "tailstock": false},
+                        "part": [], "spindle_rpm": 12000,
+                        "operations": [op],
+                        "outputs": [{"name": "i", "title": "i", "operations": ["op1"]}]
+                    }]
+                });
+                let libs = marcam::profiles::builtin_libraries();
+                let job =
+                    marcam::project::jobs_from_any_with(&project.to_string(), &libs, &|_| None)
+                        .unwrap()
+                        .remove(0)
+                        .1;
+                let tps = plan_with_mesh(&job, Some(&turned)).unwrap();
+                let z1 = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+                let text = post(&tps[0], &z1.post);
+                let issues = verify_gcode(&text, &limits_for(&tps[0], &z1.post));
+                assert!(
+                    issues.is_empty(),
+                    "{name}: {:?}",
+                    &issues[..issues.len().min(3)]
+                );
+                // each point of the path, turned up again, against the part there
+                let up = turned.rotated_x(index);
+                let dc = DropCutter3::new(&up, Cutter::Flat { radius: R - 0.03 });
+                let (s, c) = index.to_radians().sin_cos();
+                let (mut worst, mut n, mut low) = (0.0f64, 0, f64::MAX);
+                for mv in &tps[0].moves {
+                    if let marcam::Move::Pose { tip, .. } = mv {
+                        let (x, y, z) = (tip[0], c * tip[1] - s * tip[2], s * tip[1] + c * tip[2]);
+                        worst = worst.max(dc.z_at(x, y, -1e3) - z);
+                        low = low.min(z);
+                        n += 1;
+                    }
+                }
+                assert!(n > 100, "{name}: {n}");
+                assert!(worst < 0.02, "{name}: {worst:.3} mm into the part");
+                let floor = p.data["floor"].as_f64().unwrap();
+                assert!(
+                    low < floor + 1.6,
+                    "{name}: down to {low} for a floor at {floor}"
+                );
+            }
+        }
+    }
+}
