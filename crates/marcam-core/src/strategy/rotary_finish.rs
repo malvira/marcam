@@ -27,13 +27,25 @@ pub(crate) fn refine(
     // highest surface point found above the straight move
     let mut top = f64::NEG_INFINITY;
     let mut rises = false;
-    for t in [0.25, 0.5, 0.75] {
+    // (a wall between two of them: split down to it, as three_axis::off_line)
+    let (mut off, up) = (0.0f64, (p1[1] - p0[1]).abs());
+    let across = (p1[0] - p0[0]).dhypot((p1[2] - p0[2]).to_radians() * p0[1].max(p1[1]));
+    let mut look = |t: f64| {
         let p = at(t);
         let need = cl(p[0], p[2]);
         top = top.max(need);
         rises |= need > p[1] + tol;
+        off = off.max((need - p[1]).abs());
+    };
+    [0.25, 0.5, 0.75].into_iter().for_each(&mut look);
+    if across > 0.02 && up > across {
+        // (a steep one's edge can be nearer an end)
+        [0.0625, 0.125, 0.875, 0.9375]
+            .into_iter()
+            .for_each(&mut look);
     }
-    if rises && depth < 14 {
+    let wall = across > 0.02 && up > 4.0 * tol && off > tol.max(0.1 * up);
+    if (rises || wall) && depth < 14 {
         let m = at(0.5);
         let mid = [m[0], cl(m[0], m[2]), m[2]];
         refine(b, cl, p0, mid, tol, depth + 1, feeds);

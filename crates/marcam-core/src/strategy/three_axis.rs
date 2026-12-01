@@ -2338,8 +2338,15 @@ pub fn waterline(
         let gy = ((at(i, j + 1) - at(i, j)) + (at(i + 1, j + 1) - at(i + 1, j))) / (2.0 * h);
         gx.dhypot(gy).datan().to_degrees()
     };
+    // how far above its level the tool may touch the part
+    let tol = op.tolerance.clamp(1e-3, 0.02);
+    let over = |p: [f64; 2], z: f64| (dc.z_at(p[0], p[1], op.floor) + op.leave_z).max(floor) - z;
     // a grid edge's id: 2 * point + (0 along X, 1 along Y)
+    let known = std::cell::RefCell::new(std::collections::HashMap::<(usize, u64), [f64; 2]>::new());
     let edge_point = |e: usize, z: f64| -> [f64; 2] {
+        if let Some(&p) = known.borrow().get(&(e, z.to_bits())) {
+            return p;
+        }
         let (k, dir) = (e / 2, e % 2);
         let (i, j) = (k % nx, k / nx);
         let (a, bv, q) = if dir == 0 {
@@ -2352,8 +2359,65 @@ pub fn waterline(
         } else {
             ((z - a) / (bv - a)).clamp(0.0, 1.0)
         };
-        [q[0] + (q[1] - q[0]) * t, q[2] + (q[3] - q[2]) * t]
+        let mix = |t: f64| [q[0] + (q[1] - q[0]) * t, q[2] + (q[3] - q[2]) * t];
+        // (between two points either side of a wall the surface is not the straight line: there
+        // the tool went into the wall by as much as the sample) off it: where the tool rests at
+        // this height, or beside the wall
+        let mut p = mix(t);
+        let d = over(p, z);
+        if d > tol || d < -4.0 * tol {
+            // (lo in the part, hi clear of it)
+            let (mut lo, mut hi) = if a > bv { (0.0, 1.0) } else { (1.0, 0.0) };
+            if d > 0.0 {
+                lo = t;
+            } else {
+                hi = t;
+            }
+            while (hi - lo).abs() * h > 5e-4 {
+                let m = 0.5 * (lo + hi);
+                if over(mix(m), z) > 0.0 {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            p = mix(hi);
+        }
+        known.borrow_mut().insert((e, z.to_bits()), p);
+        p
     };
+    // the contour from `a` to `b` at `z`, bent out where the straight move would cut in between
+    // (the part on its right climbing, on its left otherwise)
+    #[allow(clippy::too_many_arguments)]
+    fn bend(
+        over: &dyn Fn([f64; 2], f64) -> f64,
+        z: f64,
+        tol: f64,
+        side: f64,
+        a: [f64; 2],
+        b: [f64; 2],
+        depth: u32,
+        out: &mut Vec<[f64; 2]>,
+    ) {
+        let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
+        if depth < 6 && l > STEEP_STEP {
+            let m = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            if over(m, z) > tol {
+                let n = [-side * (b[1] - a[1]) / l, side * (b[0] - a[0]) / l];
+                let at = |d: f64| [m[0] + n[0] * d, m[1] + n[1] * d];
+                let mut hi = 0.002;
+                while hi < l && over(at(hi), z) > 0.5 * tol {
+                    hi *= 1.7;
+                }
+                if hi < l {
+                    bend(over, z, tol, side, a, at(hi), depth + 1, out);
+                    bend(over, z, tol, side, at(hi), b, depth + 1, out);
+                    return;
+                }
+            }
+        }
+        out.push(b);
+    }
     let climb = op.direction != "conventional";
     let feeds = [op.feed, op.plunge_feed];
     let _ = feeds;
@@ -2451,7 +2515,12 @@ pub fn waterline(
                 }
             }
             if pts.len() >= 2 {
-                runs.push(pts);
+                let side = if climb { 1.0 } else { -1.0 };
+                let mut fine = vec![pts[0]];
+                for w in pts.windows(2) {
+                    bend(&over, z, tol, side, w[0], w[1], 0, &mut fine);
+                }
+                runs.push(fine);
             }
         }
         // nearest first
@@ -2650,6 +2719,29 @@ const STEEP_STEP: f64 = 0.02;
 /// (A wall between two points is off it by half at one of the quarters; a smooth slope is not.)
 const STEEP_SKEW: f64 = 0.1;
 
+/// Whether a finish's straight move between two points on the surface is to be split for a wall
+/// between them: longer across than [`STEEP_STEP`], and the surface along it (`zm` at its middle)
+/// off it, above or below. (A wall between two of the points shows at one of them.)
+pub(super) fn off_line(
+    z_of: &dyn Fn(f64, f64) -> f64,
+    p0: [f64; 3],
+    p1: [f64; 3],
+    zm: f64,
+    tol: f64,
+) -> bool {
+    let (across, up) = ((p1[0] - p0[0]).dhypot(p1[1] - p0[1]), (p1[2] - p0[2]).abs());
+    across > STEEP_STEP
+        && up > 4.0 * tol
+        && [0.5, 0.25, 0.75].iter().any(|&t| {
+            let z = if t == 0.5 {
+                zm
+            } else {
+                z_of(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t)
+            };
+            (z - (p0[2] + (p1[2] - p0[2]) * t)).abs() > tol.max(STEEP_SKEW * up)
+        })
+}
+
 /// A line split where the surface at its middle is above it; (`rough`) while it is steeper than
 /// 45 degrees and longer across than [`STEEP_STEP`]; and (a finish) while it is that long and the
 /// surface along it is not the line, above or below. (Mar's impeller roughed: between two samples
@@ -2670,22 +2762,11 @@ fn line_refined(
         let m = [(p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0];
         let zm = z_of(m[0], m[1]);
         let (across, up) = ((p1[0] - p0[0]).dhypot(p1[1] - p0[1]), (p1[2] - p0[2]).abs());
-        let wall = across > STEEP_STEP
-            && if rough {
-                up > across
-            } else {
-                // (a wall between two of the points shows at one of them: the line goes by
-                // it no nearer than a quarter of the rise)
-                up > 4.0 * tol
-                    && [0.5, 0.25, 0.75].iter().any(|&t| {
-                        let z = if t == 0.5 {
-                            zm
-                        } else {
-                            z_of(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t)
-                        };
-                        (z - (p0[2] + (p1[2] - p0[2]) * t)).abs() > tol.max(STEEP_SKEW * up)
-                    })
-            };
+        let wall = if rough {
+            across > STEEP_STEP && up > across
+        } else {
+            off_line(z_of, p0, p1, zm, tol)
+        };
         if wall || zm > (p0[2] + p1[2]) / 2.0 + tol {
             let mid = [m[0], m[1], zm];
             line_refined(b, z_of, p0, mid, tol, rough, depth + 1, feed);

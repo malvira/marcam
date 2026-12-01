@@ -38,11 +38,19 @@ about where its spacing is.
 An operation's slider paused on while dragged is no longer drawn again under the pointer, the drag lost: the form
 waits until it is let go, then applies where it was dragged to.
 
+### The other finishes keep out of steep walls too (2026-12-01)
+
+Waterline and adaptive finishing cut into near-vertical walls as the parallel finish did (up to 4.5 mm straight down, in a
+narrow sliver): a waterline's contour is placed beside the wall, not by a straight line between two grid points; an adaptive
+finish's rows and leads are split down to the wall. A rotary finish or parallel with a flat tool and coarse sampling
+could cut up to 0.15 mm into an edge. Rotary flowline, wall and adaptive finishing had no such fault.
+
 ### A parting after a very long finish plans in seconds (2026-12-01)
 
 Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many
 minutes to find how much of the bar is left there. Past half a million places along those moves it reads
 the simpler stock map, which never says less than is there.
+
 ### The finish test on a bar, and its grades (2026-12-01)
 
 Mar: "add the grading step". Tools > Finish test can be cut on **a bar on the 4th axis** (25.4 mm, or the diameter

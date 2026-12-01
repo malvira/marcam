@@ -795,7 +795,13 @@ impl Ctx<'_> {
                     let m = [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * t);
                     self.z(m[0], m[1]) > m[2] + self.tol
                 };
-                if zm > 0.5 * (q[2] + p[2]) + self.tol || (steep && (under(0.25) || under(0.75))) {
+                // (on a vise, a wall between the two: split down to it)
+                let wall = self.f.round.is_none()
+                    && super::three_axis::off_line(&|x, y| self.z(x, y), q, p, zm, self.tol);
+                if wall
+                    || zm > 0.5 * (q[2] + p[2]) + self.tol
+                    || (steep && (under(0.25) || under(0.75)))
+                {
                     self.surface_to(b, [m[0], m[1], zm], depth + 1);
                     self.surface_to(b, p, depth + 1);
                     return;
@@ -920,6 +926,31 @@ impl Ctx<'_> {
                 let top = q[2].max(p[2]);
                 self.feed_to(b, [q[0], q[1], top]);
                 self.feed_to(b, [p[0], p[1], top]);
+            }
+        }
+        if let (Some(q), None) = (self.here(b), self.f.round) {
+            self.over_to(b, q, p, 0);
+            return;
+        }
+        self.feed_to(b, p);
+    }
+
+    /// (On a vise) a lead's move from `q`, where the tool is, to `p`: over what stands between.
+    fn over_to(&self, b: &mut Builder, q: [f64; 3], p: [f64; 3], depth: u32) {
+        let d = d2(xy(q), xy(p));
+        let up = (p[2] - q[2]).abs();
+        if depth < 10 && d > 0.02 {
+            let at = |t: f64| [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * t);
+            let rises = [0.25, 0.5, 0.75].iter().any(|&t| {
+                let m = at(t);
+                self.z(m[0], m[1]) > m[2] + 2.0 * self.tol
+            });
+            if rises || up > d {
+                let mut m = at(0.5);
+                m[2] = m[2].max(self.z(m[0], m[1]));
+                self.over_to(b, q, m, depth + 1);
+                self.over_to(b, m, p, depth + 1);
+                return;
             }
         }
         self.feed_to(b, p);
