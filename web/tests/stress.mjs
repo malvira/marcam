@@ -771,6 +771,19 @@ const SCENARIOS = {
         const want = `${n0 + 2},`;
         const both = await waitFor(async () => { const x = await types(); return x.startsWith(want) && /raster3d,waterline$/.test(x); }, "both in the project", 60000).then(() => true, () => false);
         if (!both) bad.push(`raster3d then waterline added at once: ${await types()}, wanted ${n0 + 2} with both; ${await js("document.getElementById('addWhy')?.textContent || ''")}`);
+        // (a number typed in the Stock pane, drawn again between its last digit and the moment it
+        // applies: the whole number is the project's, not its first digit)
+        await js("document.querySelector('#tree .tree-setup.active [data-act=stock]').click(); true");
+        await waitFor(() => js("!!document.getElementById('stX')"), "the stock's size", 30000);
+        await settle(1500);
+        for (const [k, gap] of [500, 600, 700, 750, 800, 850, 900].entries()) {
+          const want = 61 + k;
+          await js(`await (async () => { const type = (v) => { const e = document.getElementById('stX'); e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }; type('6'); await new Promise((r) => setTimeout(r, ${gap})); type('${want}'); return true; })()`);
+          const got = () => js("(() => { const b = JSON.parse(document.getElementById('job').value).setups[0].stock; return Math.round((b.max[0] - b.min[0]) * 1000) / 1000; })()");
+          await waitFor(async () => (await got()) === want, "the size typed", 6000).catch(() => {});
+          if ((await got()) !== want) bad.push(`stock X typed ${want} (${gap} ms between): ${await got()} in the project, the field says ${await js("document.getElementById('stX')?.value")}`);
+          await settle(1200);
+        }
         return { log: "types and operations, one after the other, the engine slow", extra: bad };
       } finally {
         await js("Worker.prototype.postMessage = window.__pm; true");

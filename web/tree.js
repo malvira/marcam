@@ -2875,35 +2875,42 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // planned a moment later as any edit is),
   // as the other forms do; the field typed in keeps the focus
   let paneTimer = null;
+  /** `fn` on the field `ms` after the last keystroke in it. (The pane drawn again meanwhile, as
+   *  an edit or a plan landing does: the field now there, when it holds what was typed and not
+   *  what it was drawn with. The old one was gone, and the last digit typed on a slow machine
+   *  stood in the field, not in the project: "90" typed, 9 kept.) */
+  const paneLater = (el, ms, fn) => {
+    clearTimeout(paneTimer);
+    const at = t.setup;
+    paneTimer = setTimeout(() => {
+      if (el.isConnected) return fn(el);
+      const now = el.id && t.setup === at ? document.getElementById(el.id) : null;
+      if (now && now.value !== now.defaultValue) return fn(now);
+    }, ms);
+  };
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!el.closest?.("#setupOptions") || el.type === "checkbox") return;
-    clearTimeout(paneTimer);
-    paneTimer = setTimeout(() => el.isConnected && options.onField(el, true), 400);
+    paneLater(el, 400, (e) => options.onField(e, true));
   });
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!el.closest?.("#wcsPane") || el.tagName !== "INPUT") return;
-    clearTimeout(paneTimer);
-    paneTimer = setTimeout(() => el.isConnected && wcs.onField(el, true), 150);
+    paneLater(el, 150, (e) => wcs.onField(e, true));
   });
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT" || el.id === "stMargin") return;
-    clearTimeout(paneTimer);
-    if (el.dataset?.scad) {
-      paneTimer = setTimeout(() => el.isConnected && applyScad(el), 400);
-      return;
-    }
-    paneTimer = setTimeout(async () => {
+    if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
+    paneLater(el, 150, async (el) => {
       const s = setup();
-      if (!s || !el.isConnected || el.value === "" || !Number.isFinite(+el.value)) return;
+      if (!s || el.value === "" || !Number.isFinite(+el.value)) return;
       const id = el.id;
       const label = el.closest("#fixturePane") ? applyFixtureField(t.doc, s, id, el.value) : el.closest("#stockPane") ? applyStockField(t.doc, s, id, el.value, null) : applyPartField(t.doc, s, id, el.value);
       if (!label) return;
       // (a burst of typing one edit: Undo takes it back whole)
       await commit({ label, typing: true });
-    }, 150);
+    });
   });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
@@ -2924,8 +2931,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const el = ev.target;
     if (!el.closest?.("#opForm") || !el.name || el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "file") return;
     clearTimeout(opTimer);
+    const id = t.selected;
     opTimer = setTimeout(() => {
-      if (el.isConnected) applyForm({ typing: true });
+      // (the form drawn again meanwhile: what was typed is in the field now there)
+      const now = t.selected === id ? $("opForm")?.elements[el.name] : null;
+      if (el.isConnected || (now && now.value !== now.defaultValue)) applyForm({ typing: true });
     }, 500);
   });
   // a slider: what it gives said as it moves

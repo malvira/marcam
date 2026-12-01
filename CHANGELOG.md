@@ -12,7 +12,8 @@ changes: every move is as it was. The knob's goldens change in that one line eac
 
 Found by the full suite on slow machines. While a plan runs: an operation's type changed twice in a row
 ends as the last one picked; two operations added one after the other are both added; an operation
-added from the detected holes and pockets, or any edit made while another is being checked, is kept.
+added from the detected holes and pockets, or any edit made while another is being checked, is kept. A number
+typed in the Stock or Part pane is kept whole when the pane is drawn again as it is typed.
 
 ### Pockets open at the part's side (2026-11-30)
 
