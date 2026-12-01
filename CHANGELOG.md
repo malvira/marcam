@@ -39,6 +39,16 @@ ends as the last one picked; two operations added one after the other are both a
 added from the detected holes and pockets, or any edit made while another is being checked, is kept. A number
 typed in the Stock or Part pane is kept whole when the pane is drawn again as it is typed.
 
+### The last pick can be removed (2026-11-30)
+
+The × on a pocket's, contour's or drilling's last pick (or Clear all) brought it back, and with a pocket the flat
+face of the same outline beside it (Mar): with no picks kept, they were worked out again from the operation's
+coordinates, as for a project from before picks were kept. An operation whose picks are all removed now has none
+(`picks: []` in the project), saved and opened again too; its coordinates stay, under Advanced, as before.
+
+A flat face could be picked and not be in the list: its area's last digit had changed on the way through
+the engine, and the pick was looked for to the last digit.
+
 ### Pockets open at the part's side (2026-11-30)
 
 Slots open at one or both ends, and notches in a side, are picked as pockets on the part (Mar's list), whatever their

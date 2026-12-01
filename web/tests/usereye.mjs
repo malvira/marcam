@@ -5117,14 +5117,15 @@ try {
         }
       return n;
     };
-    const addPocket = async () => {
-      await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Pocket (3-axis)').value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    const addOp = async (name, tool, kind) => {
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       await click("#treeAdd");
-      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 4000).catch(() => null);
-      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
-      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes('pocket')"), "picking for the pocket", 60000);
+      const lib = await waitFor(() => where("dialog[open] .tp-row", tool), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", tool);
+      await waitFor(() => read(`!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes(${JSON.stringify(kind)})`), `picking for ${name}`, 60000);
       await settled();
     };
+    const addPocket = () => addOp("Pocket (3-axis)", "Spiral O Metal 3\\.175 x 12", "pocket");
     /** The view turned to look down into the pockets, as a person drags it, and closer. */
     const tilt = async () => {
       const [x, y, w, h] = await viewRect();
@@ -5222,7 +5223,7 @@ try {
       check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
       return low;
     };
-    return { addPocket, pickAt, summary, cleanLines, tilt, finish };
+    return { addOp, addPocket, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
   };
   if (want("pockets of any floor")) {
     const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(curvedPocketsStl());
@@ -5246,6 +5247,86 @@ try {
     const low = await finish("floors", floorAt);
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
     await clean("pockets of any floor");
+  }
+  // ---------------------------------------------------------------- every pick removed
+  // (Mar: "can't delete all the picked geometries": the × on a pocket's only pick left it there, and
+  // the flat face of its floor beside it) the bracket: for each kind of operation its features clicked
+  // on the part (the holes by "Select all similar"), then each pick's × clicked, one after another:
+  // one fewer each time, none at the end, and none again after it is planned in the background
+  if (want("every pick removed")) {
+    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent)");
+    const press = async (p) => {
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    };
+    const clickOn = async (pts) => {
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) return false;
+      const n = (await chips()).length;
+      await press(p);
+      const came = await waitFor(async () => (await chips()).length > n, "the pick in the list", 30000).then(() => true, () => false);
+      await planned();
+      return came;
+    };
+    // (from the bracket's middle and top: the pocket's floor, the top, a through hole's wall)
+    const floor = [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]];
+    const top = [[4, 0, 0], [4, 5, 0], [22, 0, 0]];
+    const hole = [];
+    for (const [x, y] of [[10, -12], [22, -12], [10, 12], [22, 12]]) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) hole.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    const flat = "Spiral O Metal 3\\.175 x 12";
+    for (const [name, tool, kind, clicks, similar] of [
+      ["Pocket (3-axis)", flat, "pocket", [floor], false],
+      ["Pocket (3-axis)", flat, "pocket", [floor, top], false],
+      ["Facing (3-axis)", flat, "flat_face", [top], false],
+      ["2D contour (3-axis)", flat, "edge_loop", [top], false],
+      ["Drilling / pecking (3-axis)", flat, "hole", [hole], true],
+      ["3D parallel finishing", "Ball nose 3\\.175 x 22", "surface", [top, floor], false],
+    ]) {
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await addOp(name, tool, kind);
+      const what = `${name}, ${clicks.length} clicked${similar ? ", all similar" : ""}`;
+      let ok = true;
+      for (const pts of clicks) ok = (await clickOn(pts)) && ok;
+      if (similar) {
+        await click("#pickSimilar");
+        await sleep(600);
+        await planned();
+      }
+      const got = await chips();
+      const tag = `unpick_${kind}_${clicks.length}`;
+      await shot(`${tag}_picked`);
+      check(`every pick removed (${what}): picked, in the list`, ok && got.length >= Math.max(clicks.length, similar ? 2 : 1) && (await read("document.querySelectorAll('#tree .tree-op').length")) === n0 + 1, JSON.stringify(got));
+      const counts = [];
+      for (let left = got.length; left > 0 && counts.length < 12; left = (await chips()).length) {
+        const p = await read("(() => { const b = document.querySelector('#pickChips [data-unpick]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+        await press(p);
+        await waitFor(async () => (await chips()).length !== left, "the pick gone", 10000).catch(() => {});
+        await sleep(600);
+        await planned();
+        counts.push((await chips()).length);
+      }
+      await sleep(2500);
+      await planned();
+      const end = { chips: await chips(), info: await read("document.getElementById('pickInfo')?.textContent || ''"), none: await read("(() => { const e = document.getElementById('pickNone'); if (!e) return ''; e.scrollIntoView({ block: 'nearest' }); return e.textContent; })()") };
+      await shot(`${tag}_none`);
+      check(`every pick removed (${what}): each × takes one, none left, none back after it is planned`, counts.every((c, i) => c === got.length - 1 - i) && counts.length === got.length && !end.chips.length && !/picked/.test(end.info) && /^Nothing picked/.test(end.none), JSON.stringify({ got, counts, end }));
+      // another operation selected, and this one again: still none
+      await click("#tree [data-act=stock]");
+      await settled();
+      await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); l[l.length - 1].scrollIntoView({ block: 'nearest' }); return true; })()");
+      const row = await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); const r = l[l.length - 1].getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()");
+      await press(row);
+      await settled();
+      await sleep(800);
+      const again = await chips();
+      check(`every pick removed (${what}): selected again: still none`, !again.length, JSON.stringify(again));
+    }
   }
   // ---------------------------------------------------------------- pockets open at the side
   // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
