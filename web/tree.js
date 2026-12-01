@@ -1061,7 +1061,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       delete op.regions;
     }
     if (keep.length) op.picks = keep;
-    else delete op.picks;
+    else noPicks(op);
     delete op.error;
     if (t.draft?.op.id === op.id || t.retype?.op.id === op.id) return renderEditor();
     window.__marcam.project?.keepUndo?.(i == null ? "Cleared the picks." : "Removed a pick.", before);
@@ -1657,13 +1657,24 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   /** Which of `list` the operation already uses (its faces, or its fields). */
+  /** The same signature, but for its numbers' last digits: the project read and written by the
+   *  engine can change those (a face's area: picked, and not in the list). */
+  function sameSig(a, b) {
+    if (typeof a === "number" && typeof b === "number") return a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return a === b;
+    const k = Object.keys(a);
+    return k.length === Object.keys(b).length && k.every((x) => x in b && sameSig(a[x], b[x]));
+  }
+  const FROM_COORDINATES = new Set(["drill", "pocket", "contour"]);
   function initialSel(op, list, mode) {
     // its picks, as it keeps them (each feature's signature)
     if (op.picks?.length) {
-      const keys = new Set(op.picks.map((sg) => JSON.stringify(sg)));
-      const hit = list.filter((x) => x.signature && keys.has(JSON.stringify(x.signature))).map((x) => x.id);
+      const hit = list.filter((x) => x.signature && op.picks.some((sg) => sameSig(sg, x.signature))).map((x) => x.id);
       if (hit.length) return hit;
     }
+    // (Mar: the × on the last one brought it back, and the flat face of the same outline with it)
+    // every pick removed: none, whatever its coordinates are
+    if (op.picks && !op.picks.length) return [];
     if (mode.faces) {
       const f = op.geometry?.find((g) => g.kind === "faces");
       if (!f) return [];
@@ -1863,10 +1874,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   /** What an operation keeps of its picks: each feature's signature (kind, position, size). */
   const sigsOf = (list, ids) => ids.map((id) => list.find((x) => x.id === id)?.signature).filter(Boolean);
+  /** Every pick removed. The types whose coordinates a pick filled keep them: the picks said to be
+   *  none, or what they were was worked out again from those ([`initialSel`]). */
+  function noPicks(op) {
+    if (FROM_COORDINATES.has(op.type)) op.picks = [];
+    else delete op.picks;
+  }
   function keepPicks(op, list, ids) {
     const sigs = sigsOf(list, ids);
     if (sigs.length) op.picks = sigs;
-    else delete op.picks;
+    else noPicks(op);
     // picked again: whatever was missing is not any more
     delete op.error;
   }
@@ -2070,13 +2087,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** A new operation id for setup `s`: unused in the whole project (ids are project-wide). */
   function newOpId(s) {
     const used = new Set(t.doc.setups.flatMap((x) => x.operations.map((o) => o.id)));
+    // (one being checked, not in the project yet: another added then took its id, and one of
+    // the two was lost)
+    if (t.applyingId) used.add(t.applyingId);
     for (let k = s.operations.length + 1; ; k++) if (!used.has(`op${k}`)) return `op${k}`;
   }
 
   /** A new operation of `type` for the features `ids`: engine defaults, then the picks. */
   async function startFromDetected(type, ids) {
-    const s = setup();
-    const id = newOpId(s);
+    let s = setup();
+    const gen = t.gen;
     try {
       // drilling: the flat tool of the holes' size; boring: the largest that fits inside
       let tool;
@@ -2085,6 +2105,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (type === "bore") tool = boreTool(d);
       const { result: op } = await engine("opDefaults", t.doc, { type, setup: s.id, tool, machine: machineArg?.() ?? null }, state.mesh);
       const { result: filled } = await engine("applyPicks", t.doc, { type, ids, setup: s.id, model: partModel(s), tool: op.tool }, state.mesh);
+      // (a plan landing meanwhile reads the project again: t.doc is a new copy, and what went in
+      // the old one was lost) the project and its setup as they are now; replaced (New, Open, an
+      // example): nothing to add to
+      s = t.doc?.setups.find((x) => x.id === s.id);
+      if (gen !== t.gen || !s) return;
+      const id = newOpId(s);
       const full = { id, ...op, ...filled.params };
       if (type === "pocket") delete full.rect;
       keepPicks(full, detected.list, ids);
@@ -2657,6 +2683,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   async function changeType(kind) {
     const cur = readForm();
     const from = cur.type;
+    // (types picked one after the other while the engine is busy: only the last one counts)
+    const seq = (t.typeSeq = (t.typeSeq || 0) + 1);
     // (indexed roughing: 3D roughing, adaptive, at six angles, as the Add list makes it)
     const indexed = kind === INDEXED_ROUGH;
     if (indexed) kind = "rough3d";
@@ -2679,8 +2707,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     try {
       ({ result } = await engine("opDefaults", t.doc, { type: kind, setup: t.setup, tool: shapeOk ? cur.tool : undefined, geometry, machine: machineArg?.() ?? null }, state.mesh));
       // the project replaced, or another operation selected, meanwhile: nothing to change
-      if (gen !== t.gen || t.selected !== cur.id) return;
+      if (gen !== t.gen || t.selected !== cur.id || seq !== t.typeSeq) return;
     } catch (e) {
+      if (seq !== t.typeSeq) return;
       t.typeNote = { id: cur.id, text: `Cannot change to ${ty.title}: ${e.message}` };
       return renderEditor();
     }
@@ -2708,8 +2737,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.edited = new Set([...(t.edited || [])].filter((k) => kept.has(k)));
     } else {
       const applied = setup().operations.find((o) => o.id === cur.id);
-      // back to the type it has: no pending change
-      t.retype = applied?.type === kind ? null : { op: next, from: t.retype?.from || from };
+      // back to the type it has: no pending change (unless another type is being applied, which
+      // this one comes after)
+      t.retype = applied?.type === kind && !applying ? null : { op: next, from: t.retype?.from || from };
       t.edited = t.retype ? new Set(kept) : null;
     }
     renderEditor();
@@ -2845,18 +2875,24 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // an SVG file for a paths field: it replaces the current outline, placed at its corner
     // (else the stock's corner), scaled to the height asked for
     if (el.dataset?.svg && el.files?.[0] && t.selected) {
-      const f = $("opForm");
+      const id = t.selected;
       try {
         const text = await el.files[0].text();
+        if (t.selected !== id || !$("opForm")) return;
         const op = readForm();
         const s = setup();
         const cur = (op[el.dataset.svg] || []).flat();
         const at = cur.length
           ? [Math.min(...cur.map((q) => q[0])), Math.min(...cur.map((q) => q[1]))]
           : s?.stock?.shape === "box" ? [s.stock.min[0] + 5, s.stock.min[1] + 5] : [op.text_at?.[0] ?? -20, -5];
-        const { result } = await engine("svgPaths", text, { at, height: Number(f.elements.__svg_height?.value) || 0 });
+        const { result } = await engine("svgPaths", text, { at, height: Number($("opForm").elements.__svg_height?.value) || 0 });
+        // (the form drawn again meanwhile, the operation's add landing: into the one now there,
+        // the outline went into the old one and was lost)
+        const f = $("opForm");
+        if (t.selected !== id || !f?.elements[el.dataset.svg]) return;
         f.elements[el.dataset.svg].value = result.paths.map(pointsText).join(" | ");
         if (t.edited) t.edited.add(el.dataset.svg);
+        await applyForm();
       } catch (e) {
         showError(`SVG: ${e.message}`);
       }
@@ -2865,9 +2901,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // a G-code file for a custom toolpath: its text in the paste area, applied; its T word
     // choosing the tool when the project has it
     if (el.dataset?.gcode && el.files?.[0] && t.selected) {
-      const f = $("opForm");
+      const id = t.selected;
       try {
         const text = await el.files[0].text();
+        const f = $("opForm");
+        if (t.selected !== id || !f?.elements[el.dataset.gcode]) return;
         f.elements[el.dataset.gcode].value = text;
         if (t.edited) t.edited.add(el.dataset.gcode);
         const m = /(?:^|[^A-Z(;])T(\d+)/i.exec(text.replace(/\([^)]*\)|;.*$/gm, ""));
@@ -2942,35 +2980,42 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // planned a moment later as any edit is),
   // as the other forms do; the field typed in keeps the focus
   let paneTimer = null;
+  /** `fn` on the field `ms` after the last keystroke in it. (The pane drawn again meanwhile, as
+   *  an edit or a plan landing does: the field now there, when it holds what was typed and not
+   *  what it was drawn with. The old one was gone, and the last digit typed on a slow machine
+   *  stood in the field, not in the project: "90" typed, 9 kept.) */
+  const paneLater = (el, ms, fn) => {
+    clearTimeout(paneTimer);
+    const at = t.setup;
+    paneTimer = setTimeout(() => {
+      if (el.isConnected) return fn(el);
+      const now = el.id && t.setup === at ? document.getElementById(el.id) : null;
+      if (now && now.value !== now.defaultValue) return fn(now);
+    }, ms);
+  };
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!el.closest?.("#setupOptions") || el.type === "checkbox") return;
-    clearTimeout(paneTimer);
-    paneTimer = setTimeout(() => el.isConnected && options.onField(el, true), 400);
+    paneLater(el, 400, (e) => options.onField(e, true));
   });
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!el.closest?.("#wcsPane") || el.tagName !== "INPUT") return;
-    clearTimeout(paneTimer);
-    paneTimer = setTimeout(() => el.isConnected && wcs.onField(el, true), 150);
+    paneLater(el, 150, (e) => wcs.onField(e, true));
   });
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT" || el.id === "stMargin") return;
-    clearTimeout(paneTimer);
-    if (el.dataset?.scad) {
-      paneTimer = setTimeout(() => el.isConnected && applyScad(el), 400);
-      return;
-    }
-    paneTimer = setTimeout(async () => {
+    if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
+    paneLater(el, 150, async (el) => {
       const s = setup();
-      if (!s || !el.isConnected || el.value === "" || !Number.isFinite(+el.value)) return;
+      if (!s || el.value === "" || !Number.isFinite(+el.value)) return;
       const id = el.id;
       const label = el.closest("#fixturePane") ? applyFixtureField(t.doc, s, id, el.value) : el.closest("#stockPane") ? applyStockField(t.doc, s, id, el.value, null) : applyPartField(t.doc, s, id, el.value);
       if (!label) return;
       // (a burst of typing one edit: Undo takes it back whole)
       await commit({ label, typing: true });
-    }, 150);
+    });
   });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
@@ -2991,8 +3036,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const el = ev.target;
     if (!el.closest?.("#opForm") || !el.name || el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "file") return;
     clearTimeout(opTimer);
+    const id = t.selected;
     opTimer = setTimeout(() => {
-      if (el.isConnected) applyForm({ typing: true });
+      // (the form drawn again meanwhile: what was typed is in the field now there)
+      const now = t.selected === id ? $("opForm")?.elements[el.name] : null;
+      if (el.isConnected || (now && now.value !== now.defaultValue)) applyForm({ typing: true });
     }, 500);
   });
   // a spacing typed: the finish slider no longer sets it
@@ -3066,10 +3114,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       showAddWhy();
       return showFormError(e.message, opts);
     }
-    const doc = structuredClone(t.doc);
-    const s = doc.setups.find((x) => x.id === t.setup);
-    if (!s) return false;
+    const setupId = t.setup, gen = t.gen;
+    const now = t.doc?.setups.find((x) => x.id === setupId);
+    if (!now) return false;
     const isNew = !!(t.draft && t.draft.op.id === op.id);
+    // (what is being edited now: its type may be changed again, or another operation opened,
+    // while the engine checks this)
+    const draft0 = t.draft, draftOp0 = t.draft?.op, retype0 = t.retype;
     if (isNew && unpicked(op)) {
       t.draft.refused = null;
       showFormError(null);
@@ -3077,7 +3128,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       return false;
     }
     if (!isNew) {
-      const was = s.operations.find((o) => o.id === op.id);
+      const was = now.operations.find((o) => o.id === op.id);
       // (a number the form shows at its default, not written in the project: left unwritten)
       for (const p of typeOf(op.type)?.params || []) if (was && was[p.name] === undefined && op[p.name] === p.default) delete op[p.name];
       // nothing changed: nothing to write (nor a pending type change to drop)
@@ -3086,31 +3137,50 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         return true;
       }
     }
-    if (isNew) {
-      s.operations.push(op);
-      let outName = t.draft.out;
-      if (outName === "__new") {
-        outName = `${s.id}_${op.id}`;
-        s.outputs.push({ name: outName, title: t.draft.title, operations: [] });
-      }
-      let file = s.outputs.find((o) => o.name === outName);
-      if (!file) s.outputs.push((file = { name: `${s.id}_${op.id}`, title: t.draft.title, operations: [] }));
-      file.operations.push(op.id);
-    } else {
-      const i = s.operations.findIndex((o) => o.id === op.id);
-      const strip = (o) => JSON.stringify({ ...o, name: undefined, color: undefined });
-      t.displayOnly = strip(s.operations[i]) === strip(op);
-      s.operations[i] = op;
-    }
     // the engine parses and checks the result before it replaces the project
+    if (isNew) t.applyingId = op.id;
     try {
-      const { result } = await engine("checkProject", doc);
+      let result;
+      // (the project edited while the engine checked: checked again on it as it is now, or that
+      // edit was lost; one replaced by New, Open or an example takes nothing)
+      for (let k = 0; ; k++) {
+        const base = JSON.stringify(t.doc);
+        const doc = structuredClone(t.doc);
+        const s = doc.setups.find((x) => x.id === setupId);
+        const i = s ? s.operations.findIndex((o) => o.id === op.id) : -1;
+        if (!s || (isNew ? i >= 0 : i < 0)) return false;
+        if (isNew) {
+          s.operations.push(op);
+          let outName = draft0.out;
+          if (outName === "__new") {
+            outName = `${s.id}_${op.id}`;
+            s.outputs.push({ name: outName, title: draft0.title, operations: [] });
+          }
+          let file = s.outputs.find((o) => o.name === outName);
+          if (!file) s.outputs.push((file = { name: `${s.id}_${op.id}`, title: draft0.title, operations: [] }));
+          file.operations.push(op.id);
+        } else {
+          const strip = (o) => JSON.stringify({ ...o, name: undefined, color: undefined });
+          t.displayOnly = strip(s.operations[i]) === strip(op);
+          s.operations[i] = op;
+        }
+        ({ result } = await engine("checkProject", doc));
+        if (gen !== t.gen) return false;
+        if (k >= 5 || JSON.stringify(t.doc) === base) break;
+      }
       if (result.problems.length) throw new Error(result.problems.join("; "));
       t.doc = result.project;
-      if (isNew && t.draft) t.draft.done = true;
+      if (isNew && draft0) draft0.done = true;
       if (isNew) t.addNote = null;
-      t.draft = null;
-      t.retype = null;
+      // changed again meanwhile: an edit of the operation now in the project, applied next
+      if (t.retype === retype0) t.retype = null;
+      if (t.draft === draft0) {
+        if (isNew && draft0 && draft0.op !== draftOp0 && t.selected === op.id) {
+          t.retype = { op: draft0.op, from: op.type };
+          applyAgain = { ...opts, ...(applyAgain || {}) };
+        }
+        t.draft = null;
+      }
       if (!opts.keepNote) t.typeNote = null;
       if (t.picking && !opts.keepPicking && t.pick?.opId !== op.id) endPicking(false);
       const display = !!t.displayOnly;
@@ -3124,6 +3194,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (isNew && t.draft?.op.id === op.id) t.draft.refused = why;
       showAddWhy();
       return showFormError(why, opts);
+    } finally {
+      if (t.applyingId === op.id) t.applyingId = null;
     }
   }
   /** The reason a form's values are refused, shown under the form and at the field it names

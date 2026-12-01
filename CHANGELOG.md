@@ -22,11 +22,48 @@ the browser has made once is kept, so the same file opens at once the next time.
 part was being read is no longer lost. A .scad's quick look (`$preview`) had no effect on variables
 worked out from it: it has.
 
+### 3D roughing clears the block to its edges (2026-11-30)
+
+Mar: roughing the impeller in the vise left a thin shell at the stock boundary. The tool's centre stopped at the
+part's outline, so a block wider than the part by more than the tool's radius kept a wall. In a vise, a side of the
+roughing's range that is at the part's outline (the default) now goes on to the block's edge; a side typed anywhere
+else is where the tool stops, as before. Past the outline in Y the tool stays 0.5 mm above the vise's jaws. Projects
+roughed before plan again with it. Finishing, picked faces and the 4th axis are unchanged.
+
+The same part showed a 2 mm gouge: going up or down a steep wall between two samples, roughing went straight
+through the wall's corner. It now follows the wall there, in steps 0.02 mm across.
+
+Faces, pockets or holes picked on a 3D roughing (the page offers them) made the plan fail; they now limit the
+roughing to them, in every pattern and at every angle of an indexed one.
+
 ### Makera Studio shows the work area of exported programs (2026-11-30)
 
 Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write
 the tool change as `T<n> M6`; with `M6 T<n>` Studio showed no work area. Nothing else in the programs
 changes: every move is as it was. The knob's goldens change in that one line each. Exports written before show as out of sync.
+
+### A new project at once, whatever is being planned (2026-12-01)
+
+New, Open and an example stop the plan of the project before: the new one's tree no longer waits until it is done.
+An SVG or G-code file chosen while its operation is still being added goes into the operation's form as it
+is then, and applies at once.
+
+### Nothing lost while the engine is busy (2026-11-30)
+
+Found by the full suite on slow machines. While a plan runs: an operation's type changed twice in a row
+ends as the last one picked; two operations added one after the other are both added; an operation
+added from the detected holes and pockets, or any edit made while another is being checked, is kept. A number
+typed in the Stock or Part pane is kept whole when the pane is drawn again as it is typed.
+
+### The last pick can be removed (2026-11-30)
+
+The × on a pocket's, contour's or drilling's last pick (or Clear all) brought it back, and with a pocket the flat
+face of the same outline beside it (Mar): with no picks kept, they were worked out again from the operation's
+coordinates, as for a project from before picks were kept. An operation whose picks are all removed now has none
+(`picks: []` in the project), saved and opened again too; its coordinates stay, under Advanced, as before.
+
+A flat face could be picked and not be in the list: its area's last digit had changed on the way through
+the engine, and the pick was looked for to the last digit.
 
 ### Pockets open at the part's side (2026-11-30)
 

@@ -129,7 +129,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   app: a fraction of the way round the outline as written, so it stays put when the operation
   is planned again, its direction changes or the model is replaced), each `tab_width` long
   and `tab_height` high. A rapid that would come straight down into the stock (as the moves
-  before left it) stops above it and feeds the rest of the way, with a warning. An
+  before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
+  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
   (as the finish test's own operations have it).
 - `custom`: a toolpath from your own G-code (or JSON moves), checked and posted like
