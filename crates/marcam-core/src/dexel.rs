@@ -1292,7 +1292,14 @@ pub struct Heavy {
     pub worst: f64,
     pub worst_move: usize,
     pub first_move: usize,
+    /// The first of them ([`FEW`] at most) and how much each takes: looked at again on finer rays.
+    #[serde(skip)]
+    pub first: Vec<(usize, f64)>,
 }
+
+/// An operation with no more overloaded moves than this has them looked at again on finer rays:
+/// a shallow ramp that crosses a layer of rays takes all of it in one step.
+pub const FEW: usize = 3;
 
 /// The tool's tip and direction a fraction `f` along a move from `from`.
 pub fn seg_at(seg: &crate::sim::Segment, from: [f64; 3], f: f64) -> ([f64; 3], [f64; 3]) {
@@ -1431,6 +1438,9 @@ pub fn replay(
             {
                 Some(h) => {
                     h.moves += 1;
+                    if h.first.len() < FEW {
+                        h.first.push((seg.move_index, ratio));
+                    }
                     if ratio > h.worst {
                         h.worst = ratio;
                         h.worst_move = seg.move_index;
@@ -1444,6 +1454,7 @@ pub fn replay(
                     worst: ratio,
                     worst_move: seg.move_index,
                     first_move: seg.move_index,
+                    first: vec![(seg.move_index, ratio)],
                 }),
             }
         }

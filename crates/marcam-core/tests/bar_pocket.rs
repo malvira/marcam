@@ -189,3 +189,78 @@ fn a_pocket_in_the_bar_planned_from_the_cache_sees_what_comes_before() {
         }
     }
 }
+
+/// The app check's pocket: its ramp down crosses a layer of the coarse stock's rays.
+fn ramped() -> (Job, Vec<Toolpath>) {
+    let mut p = pocket(
+        "p",
+        90.0,
+        json!({"ramp": 3.0, "step_down": 0.4, "stepover": 0.5, "top": 7.0, "depth": 5.0}),
+    );
+    p["paths"] = json!([[
+        [-30.0, -6.0],
+        [-16.0, -6.0],
+        [-16.0, 6.0],
+        [-30.0, 6.0],
+        [-30.0, -6.0]
+    ]]);
+    let j = job(
+        json!({"shape": "cylinder", "radius": 14.5, "length": 50.0}),
+        json!([p]),
+    );
+    let tps = plan(&j).unwrap();
+    (j, tps)
+}
+
+/// The overloaded moves as the app has them, and as the coarse stock alone does.
+fn heavy(job: &Job, tps: &[Toolpath]) -> (usize, usize) {
+    let said: usize = marcam::heavy_bites(job, tps)
+        .iter()
+        .flatten()
+        .map(|h| h.moves)
+        .sum();
+    let mut dx = Dexel::bar(job.stock.radius, job.stock.length, 0.2);
+    let t = marcam::dexel::ToolSolid {
+        height: 40.0,
+        ..solid()
+    };
+    let r = replay(
+        &mut dx,
+        &marcam::sim::segments(tps),
+        &|_| Some(t),
+        0.25,
+        0.2,
+    );
+    (said, r.heavy.iter().map(|h| h.moves).sum())
+}
+
+#[test]
+fn a_ramp_across_a_layer_of_the_stocks_rays_is_not_overloaded() {
+    let (j, tps) = ramped();
+    let (said, coarse) = heavy(&j, &tps);
+    assert!(coarse > 0, "nothing to confirm: the coarse stock has none");
+    assert_eq!(said, 0);
+}
+
+#[test]
+fn a_lone_overloaded_move_is_still_said() {
+    // straight down into the bar, then one move full width 8 mm deep
+    let deep = pocket(
+        "p",
+        0.0,
+        json!({"top": BAR, "depth": 8.0, "step_down": 8.0}),
+    );
+    let j = job(bar(), json!([deep]));
+    let whole = plan(&j).unwrap();
+    let cuts = whole[0].moves.len();
+    // (the plunge may be one the finer stock clears; the move after it is not)
+    let few: Vec<(usize, usize)> = (1..cuts)
+        .map(|n| {
+            let mut tp = whole[0].clone();
+            tp.moves.truncate(n);
+            heavy(&j, &[tp])
+        })
+        .take_while(|h| h.1 <= marcam::dexel::FEW)
+        .collect();
+    assert!(few.iter().any(|h| h.0 == 1), "{few:?}");
+}

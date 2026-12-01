@@ -33,6 +33,16 @@ the tolerance and the point spacing are kept fine enough for the scallop. Typing
 hand. An operation saved before, or added and not moved, is planned exactly as before: the slider shows
 about where its spacing is.
 
+### "Overloaded" on a shallow ramp (2026-12-01)
+
+On a bar a shallow ramp could be called overloaded (4.1 times) where it was not: it crossed a layer of the 3D stock's rays. An
+operation with up to three such moves has them looked at again on rays four times finer before it is said.
+
+### Sloped, open and through pockets on a faced bar (2026-12-01)
+
+On an indexed bar they cleared from the bar's full radius whatever was cut before them; now from the bar as the operations
+before left it, as flat pockets do: on a bar faced down to the rim, no passes in the air.
+
 ### A slider held still keeps its drag (2026-12-01)
 
 An operation's slider paused on while dragged is no longer drawn again under the pointer, the drag lost: the form

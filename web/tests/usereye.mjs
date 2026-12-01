@@ -5666,6 +5666,8 @@ try {
     await shot(kinds.length > 1 ? "indexed_stock" : "indexed_flat_stock");
     const sim = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /Simulated stock|rapid|gouge/i.test(l)).slice(0, 6)");
     check("indexed: simulated, no rapid through the stock", sim.some((l) => /0 rapid\(s\) through stock/.test(l)), sim.join(" | "));
+    // (its shallow ramps were called overloaded, off the simulation's coarse stock)
+    if (block === flatBarPart) check("nothing said to be overloaded", !(await read("/Overloaded/.test(document.body.innerText)")));
     await clean(section);
   }
   // ---------------------------------------------------------------- finishes beside steep walls

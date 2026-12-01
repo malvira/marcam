@@ -781,23 +781,91 @@ pub fn heavy_bites(job: &Job, tps: &[Toolpath]) -> Vec<Vec<dexel::Heavy>> {
         .map(|tp| sim::segments(std::slice::from_ref(tp)).len())
         .sum();
     let began = work_begin(moves);
-    let out = tps
+    let segs: Vec<Vec<sim::Segment>> = tps
+        .iter()
+        .map(|tp| sim::segments(std::slice::from_ref(tp)))
+        .collect();
+    let out = segs
         .iter()
         .enumerate()
-        .map(|(k, tp)| {
-            let sg = sim::segments(std::slice::from_ref(tp));
-            dexel::replay(&mut solid, &sg, &tool, 0.25, DEXEL_H)
-                .heavy
-                .into_iter()
-                .map(|h| dexel::Heavy {
-                    program: k as u16,
-                    ..h
-                })
-                .collect()
+        .map(|(k, sg)| {
+            let heavy = dexel::replay(&mut solid, sg, &tool, 0.25, DEXEL_H).heavy;
+            confirm_heavy(job, &segs, k, heavy)
         })
         .collect();
     work_end(began);
     out
+}
+
+/// Program `k`'s overloaded operations as the coarse 3D stock has them, those with only a few
+/// such moves ([`dexel::FEW`]) confirmed: each looked at again on rays [`DEXEL_FINE_H`] apart
+/// round it, cut by every move before. (A ramp 3 degrees steep took a whole layer of the coarse
+/// rays in 0.05 mm of travel: 4.1 times the tool's bite, where there was nothing like it.)
+fn confirm_heavy(
+    job: &Job,
+    segs: &[Vec<sim::Segment>],
+    k: usize,
+    heavy: Vec<dexel::Heavy>,
+) -> Vec<dexel::Heavy> {
+    let tool = |t: u32| tool_solid(job, t);
+    heavy
+        .into_iter()
+        .filter_map(|h| {
+            let mut h = dexel::Heavy {
+                program: k as u16,
+                ..h
+            };
+            if h.moves > dexel::FEW {
+                return Some(h);
+            }
+            let mut real: Vec<(usize, f64)> = Vec::new();
+            for &(i, coarse) in &h.first {
+                let found = segs[k]
+                    .iter()
+                    .position(|s| s.move_index == i && !s.rapid)
+                    .and_then(|at| {
+                        let t = segs[k][at].tool.and_then(tool)?;
+                        Some((at, dexel::sweep_box(&segs[k][at], &t, 1.0)?))
+                    });
+                let Some((at, (lo, hi))) = found else {
+                    real.push((i, coarse));
+                    continue;
+                };
+                let mut fine = dexel::Dexel::bar_within(
+                    job.stock.radius,
+                    job.stock.length,
+                    DEXEL_FINE_H,
+                    lo,
+                    hi,
+                );
+                for sg in &segs[..k] {
+                    dexel::replay(&mut fine, sg, &tool, 0.25, DEXEL_H);
+                }
+                // (with the moves before it: a bite is by how far the tool came)
+                let r = dexel::replay(&mut fine, &segs[k][..=at], &tool, 0.25, DEXEL_H);
+                let fine = r
+                    .heavy
+                    .iter()
+                    .flat_map(|f| &f.first)
+                    .find(|f| f.0 == i)
+                    .copied();
+                // (more of them there than are kept: as the coarse one says)
+                if r.heavy.iter().any(|f| f.moves > dexel::FEW) {
+                    real.push((i, coarse));
+                } else {
+                    real.extend(fine);
+                }
+            }
+            h.moves = real.len();
+            h.first_move = real.first()?.0;
+            (h.worst_move, h.worst) =
+                real.iter()
+                    .copied()
+                    .fold((h.first_move, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+            h.first = real;
+            Some(h)
+        })
+        .collect()
 }
 
 /// The GPU's simulation of a bar on the rotary axis checked as the CPU's is (it has no 3D
@@ -866,14 +934,7 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
         let through: HashSet<usize> = r.rapid_hits.iter().map(|h| h.1).collect();
         let touching: HashSet<usize> = r.rapid_grazes.iter().map(|h| h.1).collect();
         let st = &mut *programs[k];
-        st.heavy = r
-            .heavy
-            .into_iter()
-            .map(|h| dexel::Heavy {
-                program: k as u16,
-                ..h
-            })
-            .collect();
+        st.heavy = confirm_heavy(job, &segs, k, r.heavy);
         let mut flagged = std::mem::take(&mut st.rapid_hits);
         flagged.append(&mut st.rapid_grazes);
         flagged.sort_unstable();
