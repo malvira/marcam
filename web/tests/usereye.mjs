@@ -6103,7 +6103,7 @@ try {
     const openSetup = async () => {
       await click("#tree .tree-setup.active [data-act=setup]");
       await waitFor(() => read("!!document.getElementById('wcsPane')"), "the setup's details", 30000);
-      await waitFor(() => read("document.getElementById('wcsZero').options.length >= 2 && !!document.getElementById('wcsNote').textContent"), "the points", 60000);
+      await waitFor(() => read("document.getElementById('wcsZero').options.length > (document.querySelectorAll('#wcsPane input').length === 1 ? 1 : 3)"), "the points", 60000);
       await read("(() => { document.getElementById('wcsPane').scrollIntoView({ block: 'center' }); return true; })()");
       await sleep(1200);
     };
