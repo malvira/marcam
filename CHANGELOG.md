@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Indexed roughing on a fine part: seconds, not minutes (2026-11-30)
+
+Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl". Adding it asked the planner for a
+preview first, which looked for the angles by itself (five minutes on that part) while the plan waited. It is no longer
+asked without them, and finding the angles takes about 2 s there instead of two minutes: the same angles.
+
 ### A new setup's stock, and slow .scad parts (2026-12-01)
 
 Mar: "Stock doesn't show up and scad part doesn't load". With the stock's outline turned off (the toggle is

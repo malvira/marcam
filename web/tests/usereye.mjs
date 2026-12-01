@@ -1319,7 +1319,7 @@ try {
   // the same (the same G-code)
   const blades = join(mkdtempSync(join(tmpdir(), "marcam-blades-")), "blades.stl");
   writeFileSync(blades, bladesStl());
-  const indexedRun = async (what) => {
+  const indexedRun = async (what, file = blades, name = "blades", longest = 180000) => {
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
@@ -1347,8 +1347,8 @@ try {
     await click("#ptReplace", "Import model");
     const fc = await Promise.race([ch, sleep(10000).then(() => null)]);
     if (!fc) throw new Error(`${what}: no file chooser from Import model`);
-    await S("DOM.setFileInputFiles", { files: [blades], backendNodeId: fc.backendNodeId });
-    await waitFor(() => read("/blades/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the blades on the 4th axis", 60000);
+    await S("DOM.setFileInputFiles", { files: [file], backendNodeId: fc.backendNodeId });
+    await waitFor(() => read(`/${name}/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')`), `${name} on the 4th axis`, 60000);
     await settled();
     // (the bar round it: its Stock's Fit to part)
     await click("#tree .tree-setup.active [data-act=stock]");
@@ -1360,12 +1360,13 @@ try {
     await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent === 'Indexed roughing (3+1)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     await waitFor(() => where("dialog[open] .tp-row", "flat 3\\.175"), `${what}: the library`, 30000);
+    const previews = await read("window.__marcam.calls.planPreview || 0");
     const t0 = Date.now();
     await click("dialog[open] .tp-row", "flat 3\\.175");
     // (Mar: "a real progress wheel") the operation's ring, as it plans: on the screen, filling
     const fills = [];
     let tab = null;
-    while (Date.now() - t0 < 180000) {
+    while (Date.now() - t0 < longest) {
       const r = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); const e = document.querySelector('#tree .op-state.planning'); return { tab: t && /OK|issue/.test(t.textContent) && !document.querySelector('#tree .op-state.planning') ? t.textContent : null, ring: e && vis(e) ? (e.classList.contains('spin') ? 'spin' : +getComputedStyle(e).getPropertyValue('--p')) : null }; })()`);
       if (r.ring != null && fills[fills.length - 1] !== r.ring) fills.push(r.ring);
       if (r.tab) {
@@ -1402,7 +1403,8 @@ try {
     // (the holder check as the results show it: once its 3D confirmation is done)
     await waitFor(() => read("!!document.getElementById('holderCheck')"), `${what}: the holder check`, 120000 * SLACK).catch(() => {});
     const holder = await read("document.getElementById('holderCheck')?.textContent || ''");
-    return { tab, ms, playMs, gap: Math.round(gap), px, status, gcode, fills, ringAfter, holder };
+    const asked = (await read("window.__marcam.calls.planPreview || 0")) - previews;
+    return { tab, ms, playMs, gap: Math.round(gap), px, status, gcode, fills, ringAfter, holder, previews: asked, gapMs: Math.round(await read("window.__marcam.state.gapMs || 0")) };
   };
   const many = await indexedRun("workers");
   check("Indexed roughing (3+1) on a bladed part: its cuts on the screen within 60 s (the angles found across the workers)", !!many.tab && many.px > 400 && many.ms < 60000 * SLACK, JSON.stringify(many));
@@ -1416,6 +1418,20 @@ try {
     nums.length >= 3 && nums.every((f, i) => i === 0 || f > nums[i - 1]) && nums[nums.length - 1] > nums[0] && !many.ringAfter,
     `${JSON.stringify(many.fills)}; after ${many.ringAfter}`);
   await clean("indexed roughing across the workers");
+  // (Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl") the planner is not
+  // asked for a preview without its angles (it looked for them alone, minutes of a fine part, the plan behind
+  // it); Mar's own part, where it is (355,000 triangles): its angles and its cuts there in time
+  check("the planner is asked for no preview of it while its angles are looked for", many.previews === 0, `${many.previews} asked; the angles ${many.gapMs} ms`);
+  {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const small = join(local, "impeller-small.stl");
+    if (!existsSync(small)) console.log("      (skipped: no impeller-small.stl beside the checkout)");
+    else {
+      const r = await indexedRun("small_impeller", small, "impeller.small", 300000);
+      check("Indexed roughing on the small impeller: its angles within 20 s, its cuts on the screen within 100 s", !!r.tab && r.px > 400 && r.gapMs < 20000 * SLACK && r.ms < 100000 * SLACK && r.previews === 0, JSON.stringify(r).slice(0, 600));
+      await clean("indexed roughing on the small impeller");
+    }
+  }
   // (Mar: "the index roughing simulation playback is super chunky", "when you set the speed
   // slider high") its playback with the stock: Play, the speed slider dragged to the top
   // (x1000); it starts within seconds, the frames in budget, the stock at the end in time

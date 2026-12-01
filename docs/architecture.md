@@ -226,7 +226,8 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
-  ones come; exports wait for the current results. View actions plan nothing.
+  ones come; exports wait for the current results. View actions plan nothing. An operation being added is
+  previewed by the planner, except an indexed roughing whose angles are not found yet.
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 
