@@ -213,9 +213,9 @@ try {
     await waitFor(() => js("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "the replan", 240000);
     await js("window.__marcam.statsInBackground?.(); true");
     await sleep(300);
-    // (a hang guard, not the measured check: scaled as user-eye's waits are. A CI runner drawing in
+    // (a hang guard, not the measured check: scaled as user-eye's waits are, 10 minutes at most. A CI runner drawing in
     // software took 227 s here)
-    await waitFor(() => js("!window.__marcam.simLock.busy && !window.__marcam.simRing.active"), "the background simulation", 240000 * SLACK);
+    await waitFor(() => js("!window.__marcam.simLock.busy && !window.__marcam.simRing.active"), "the background simulation", Math.min(240000 * SLACK, 600000));
     const busyFor = (Date.now() - t0) / 1000;
     await js("window.__probe.stop = true; window.__probe.obs?.disconnect(); true");
     const r = await js(`(() => { const P = window.__probe; const d = P.frames.slice(1).map((t, i) => t - P.frames[i]).sort((a, b) => a - b);
