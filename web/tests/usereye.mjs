@@ -26,7 +26,7 @@ import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { openPart, stepPart, stl } from "./open_pockets.mjs";
+import { openPart, stepPart, stl, throughPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5371,6 +5371,35 @@ try {
     const low = await finish("step", stepPart.height);
     check("cut down both sides of the step", low[0] < -6 && low[1] < -7, JSON.stringify(low));
     await clean("a pocket over a step");
+  }
+  // ---------------------------------------------------------------- pockets that go through
+  // (Mar: the list of pockets not handled yet) a pocket with a sloped floor and an opening through it:
+  // picked down to its own floor, the opening a pick of its own; one straight through, with a ledge: picked,
+  // cut past where it comes out
+  if (want("pockets that go through")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(throughPart));
+    await addPocket();
+    const a = await pickAt("through_outer", [[-25, 7, -6], [-30, 7, throughPart.height(-30, 7)], [-18, -7, throughPart.height(-18, -7)], [-33, 0, throughPart.height(-33, 0)]]);
+    check("a pocket with an opening through its floor, clicked on its floor: picked down to its own floor, lit", /Pocket 24\.00 x 20\.00, 7\.00 deep, sloped floor/.test(a.label) && Math.abs(+a.depth - 7) < 0.01 && a.more > 800, JSON.stringify({ label: a.label, depth: a.depth, more: a.more }));
+    await addPocket();
+    const wall = [];
+    for (const z of [-7.5, -8.5, -10]) for (const y of [3.5, 0, -3.5]) wall.push([-29, y, z], [-21, y, z]);
+    for (const z of [-7.5, -8.5, -10]) for (const x of [-28, -25, -22]) wall.push([x, 4, z], [x, -4, z]);
+    const b = await pickAt("through_inner", wall);
+    check("the opening, clicked on its wall: a pick of its own, through", /Pocket 8\.00 x 8\.00 through/.test(b.label), JSON.stringify({ label: b.label, said: b.said }));
+    await addPocket();
+    const c = await pickAt("through_ledge", [[18, 4, -4], [18, 0, -4], [18, -4, -4]]);
+    check("a pocket straight through, clicked on its ledge: picked, 0.2 past where it comes out", /Pocket 20\.00 x 16\.00 through, 14\.00 deep/.test(c.label) && Math.abs(+c.depth - 14.2) < 0.01, JSON.stringify({ label: c.label, depth: c.depth }));
+    check("the note to hold the part is shown", /break through/.test(c.text), c.text.slice(-400));
+    const l = await summary();
+    check("the three planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 3, l.join(" | "));
+    await tilt();
+    await shot("through_paths");
+    const low = await finish("through", throughPart.height);
+    check("cut through on both sides", Math.abs(low[0] + 14.2) < 0.05 && Math.abs(low[1] + 14.2) < 0.05, JSON.stringify(low));
+    const listed = await read("[...document.querySelectorAll('#detected .detected-btn')].map((b) => b.textContent)");
+    check("Detected lists the pockets with a floor, as before", listed.some((t) => /24\.00 x 20\.00/.test(t)) && !listed.some((t) => /through,/.test(t)), listed.join(" | "));
+    await clean("pockets that go through");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });

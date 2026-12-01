@@ -3,7 +3,8 @@
 //! stays as it is; these are added beside it, where the floor is not all flat or no floor is
 //! flat: filleted, domed, sloped, stepped, or between sloped walls. Their outline is the rim's,
 //! not a flat patch's, and an operation on one follows the part's floor
-//! ([`crate::job::Pocket::follow_floor`]).
+//! ([`crate::job::Pocket::follow_floor`]). One that goes through, or opens into another cavity, is
+//! what of it is in its opening, seen from above.
 
 use super::{
     bbox, close, drop_collinear, fit_circle, key, length, loops, r2, round_um, signed_area,
@@ -229,8 +230,12 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                     }
                 }
             }
+            // it goes through, or opens into another cavity: only what is in the opening, seen
+            // from above, and what opens below left to itself
+            let mut through = false;
             if leaks {
-                continue;
+                (list, blocked) = in_opening(k, &first, &outline, &mine, &rim, &round, &at_rim);
+                (list, through) = without_openings(k, list, &first);
             }
             list.sort_unstable();
             let top = lp.iter().map(|q| k.pos[q][2]).fold(f64::MIN, f64::max);
@@ -245,7 +250,12 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
             if !done.insert(name) {
                 continue;
             }
-            let Some(kind) = floor_kind(k, &list, &outline, area, top, bottom, &blocked) else {
+            let kind = if through {
+                (!round_hole(k, &list, &outline, &blocked)).then_some("through")
+            } else {
+                floor_kind(k, &list, &outline, area, top, bottom, &blocked)
+            };
+            let Some(kind) = kind else {
                 continue;
             };
 
@@ -317,19 +327,21 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 id,
                 kind: "pocket".into(),
                 label: format!(
-                    "Pocket {:.2} x {:.2}, {depth:.2} deep{}, {}",
+                    "Pocket {:.2} x {:.2}{}, {depth:.2} deep{}{}",
                     hi[0] - lo[0],
                     hi[1] - lo[1],
+                    if through { " through" } else { "" },
                     match islands.len() {
                         0 => String::new(),
                         1 => ", 1 island".into(),
                         n => format!(", {n} islands"),
                     },
                     match kind {
-                        "sloped" => "sloped floor",
-                        "stepped" => "stepped floor",
-                        "drafted" => "sloped walls",
-                        _ => "curved floor",
+                        "through" => "",
+                        "sloped" => ", sloped floor",
+                        "stepped" => ", stepped floor",
+                        "drafted" => ", sloped walls",
+                        _ => ", curved floor",
                     }
                 ),
                 faces: ids,
@@ -347,9 +359,138 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 }),
                 signature: Value::Null,
             });
+            if through {
+                if let Some(p) = out.last_mut() {
+                    p.data["through"] = json!(true);
+                }
+            }
         }
     }
     out
+}
+
+/// The triangles that hang from a rim (`first`) and are in its `outline`, seen from above: not
+/// what faces down, nor round holes in it (those it meets: the second).
+fn in_opening(
+    k: &Known,
+    first: &[usize],
+    outline: &[[f64; 2]],
+    level: &HashSet<usize>,
+    rim: &HashSet<(Key, Key)>,
+    round: &HashSet<usize>,
+    at_rim: &HashSet<usize>,
+) -> (Vec<usize>, BTreeSet<usize>) {
+    let tris = &k.mesh.triangles;
+    let inside = |i: usize| {
+        let t = &tris[i];
+        let mid = |c: usize| (t[0][c] + t[1][c] + t[2][c]) / 3.0;
+        let p = [mid(0), mid(1)];
+        within(outline, p) || off(outline, p) < 0.01
+    };
+    let mut seen: HashSet<usize> = HashSet::new();
+    let mut list: Vec<usize> = Vec::new();
+    for &j in first {
+        if seen.insert(j) {
+            list.push(j);
+        }
+    }
+    let mut blocked = BTreeSet::new();
+    let mut at = 0;
+    while at < list.len() {
+        let i = list[at];
+        at += 1;
+        for e in 0..3 {
+            let (a, b) = (key(&tris[i][e]), key(&tris[i][(e + 1) % 3]));
+            if rim.contains(&(b, a)) {
+                continue;
+            }
+            let Some(&j) = k.edge_tri.get(&(b, a)) else {
+                continue;
+            };
+            if level.contains(&j) || seen.contains(&j) || down(k, j) || !inside(j) {
+                continue;
+            }
+            let w = k.of[j];
+            if round.contains(&w) && !at_rim.contains(&w) {
+                blocked.insert(w);
+                continue;
+            }
+            seen.insert(j);
+            list.push(j);
+        }
+    }
+    (list, blocked)
+}
+
+fn down(k: &Known, i: usize) -> bool {
+    tri_area(&k.mesh.triangles[i]) > 1e-12 && unit_normal(&k.mesh.triangles[i])[2] < -WALL
+}
+
+/// How far a point is from a closed line.
+fn off(l: &[[f64; 2]], p: [f64; 2]) -> f64 {
+    let n = l.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = if l2 > 0.0 {
+                (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (p[0] - a[0] - t * d[0]).dhypot(p[1] - a[1] - t * d[1])
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// A pocket's triangles where some end on a face looking down (an opening out below): whether its
+/// own walls, from the rim (`first`) down, do (it goes through); else those of an opening in its
+/// floor left out, which is a pocket of its own.
+pub(super) fn without_openings(k: &Known, list: Vec<usize>, first: &[usize]) -> (Vec<usize>, bool) {
+    let tris = &k.mesh.triangles;
+    let mine: HashSet<usize> = list.iter().copied().collect();
+    let next = |i: usize| {
+        (0..3).filter_map(move |e| {
+            let (a, b) = (key(&tris[i][e]), key(&tris[i][(e + 1) % 3]));
+            k.edge_tri.get(&(b, a)).copied()
+        })
+    };
+    let upright = |i: usize| unit_normal(&tris[i])[2].abs() < STEEP;
+    let mut out: HashSet<usize> = list
+        .iter()
+        .copied()
+        .filter(|&i| upright(i) && next(i).any(|j| !mine.contains(&j) && down(k, j)))
+        .collect();
+    if out.is_empty() {
+        return (list, false);
+    }
+    let mut walk: Vec<usize> = out.iter().copied().collect();
+    while let Some(i) = walk.pop() {
+        for j in next(i) {
+            if mine.contains(&j) && upright(j) && out.insert(j) {
+                walk.push(j);
+            }
+        }
+    }
+    if first.iter().any(|j| out.contains(j)) {
+        return (list, true);
+    }
+    (
+        list.into_iter().filter(|i| !out.contains(i)).collect(),
+        false,
+    )
+}
+
+/// A round hole: its opening a circle about a round hole's wall of its own, whatever cones are in it.
+fn round_hole(k: &Known, list: &[usize], outline: &[[f64; 2]], blocked: &BTreeSet<usize>) -> bool {
+    fit_circle(outline).is_some_and(|(c, r, misfit)| {
+        misfit < (0.01 * r).max(0.02)
+            && k.holes.iter().any(|h| {
+                (h.1[0] - c[0]).dhypot(h.1[1] - c[1]) < 0.05
+                    && (blocked.contains(&h.0) || list.iter().any(|&i| k.of[i] == h.0))
+            })
+    })
 }
 
 /// Its triangles all at one height.

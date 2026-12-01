@@ -532,3 +532,132 @@ fn a_ledge_in_a_pocket_is_not_a_step_of_its_rim() {
         labels(&all)
     );
 }
+
+#[test]
+fn a_pocket_through_the_part_breaks_through() {
+    let straight = columns(
+        &[-25.0, -10.0, 10.0, 25.0],
+        &[-20.0, -8.0, 8.0, 20.0],
+        &|x, y| {
+            if x.abs() < 10.0 && y.abs() < 8.0 {
+                None
+            } else {
+                flat(0.0)
+            }
+        },
+    );
+    // (a ledge 4 down along one side of it)
+    let ledge = columns(
+        &[-25.0, -10.0, -4.0, 10.0, 25.0],
+        &[-20.0, -8.0, 8.0, 20.0],
+        &|x, y| {
+            if x.abs() < 10.0 && y.abs() < 8.0 {
+                if x < -4.0 {
+                    flat(-4.0)
+                } else {
+                    None
+                }
+            } else {
+                flat(0.0)
+            }
+        },
+    );
+    for (name, m) in [("straight", straight), ("ledge", ledge)] {
+        let p = pockets(&m);
+        assert_eq!(p.len(), 1, "{name}: {:?}", labels(&p));
+        assert_eq!(
+            p[0].label, "Pocket 20.00 x 16.00 through, 12.00 deep",
+            "{name}"
+        );
+        let (v, notes) = apply("pocket", &[&p[0]], &cx()).unwrap();
+        assert!((v["depth"].as_f64().unwrap() - 12.2).abs() < 1e-6);
+        assert!(
+            notes.iter().any(|n| n.contains("break through")),
+            "{notes:?}"
+        );
+        for adaptive in [false, true] {
+            let stepover = if adaptive { 0.25 } else { 0.5 };
+            let hm = cleared(
+                &format!("{name}, adaptive {adaptive}"),
+                &m,
+                &p[0],
+                json!({"adaptive": adaptive, "stepover": stepover}),
+            );
+            assert!(
+                (hm.at(5.0, 0.0) + 12.2).abs() < 2e-3,
+                "{name}: {}",
+                hm.at(5.0, 0.0)
+            );
+            if name == "ledge" {
+                assert!(
+                    (hm.at(-8.0, 0.0) + 4.0).abs() < 2e-3,
+                    "{}",
+                    hm.at(-8.0, 0.0)
+                );
+            }
+        }
+        let l = list(&m);
+        assert_eq!(
+            marcam::replace::find(&p[0].signature, &l).unwrap().id,
+            p[0].id
+        );
+    }
+}
+
+#[test]
+fn an_opening_in_a_sloped_floor_is_a_pocket_of_its_own_or_left() {
+    // the outer pocket down to its own floor (falling 1 in 12, to -7), an 8 mm square opening
+    // through it
+    let m = columns(
+        &[-25.0, -12.0, -4.0, 4.0, 12.0, 25.0],
+        &[-20.0, -10.0, -4.0, 4.0, 10.0, 20.0],
+        &|x, y| {
+            if x.abs() < 4.0 && y.abs() < 4.0 {
+                None
+            } else if x.abs() < 12.0 && y.abs() < 10.0 {
+                Some(Box::new(|x, _| -6.0 - x / 12.0))
+            } else {
+                flat(0.0)
+            }
+        },
+    );
+    let all = pockets(&m);
+    let outer = all
+        .iter()
+        .find(|p| p.label.starts_with("Pocket 24.00 x 20.00"))
+        .unwrap_or_else(|| panic!("{:?}", labels(&all)));
+    assert_eq!(outer.label, "Pocket 24.00 x 20.00, 7.00 deep, sloped floor");
+    let inner = all
+        .iter()
+        .find(|p| p.label.starts_with("Pocket 8.00 x 8.00 through"))
+        .unwrap_or_else(|| panic!("{:?}", labels(&all)));
+    let hm = cleared("outer", &m, outer, json!({}));
+    assert!((hm.at(0.0, 0.0) + 7.0).abs() < 2e-3, "{}", hm.at(0.0, 0.0));
+    cleared("inner", &m, inner, json!({}));
+}
+
+#[test]
+fn a_window_in_the_wall_does_not_hide_a_pocket() {
+    // two pockets with sloped floors, a slot 4 wide between them 5 down, under the top it is
+    // open to: one opening (its walls have a window's sill in them)
+    let m = columns(
+        &[-25.0, -15.0, -5.0, 5.0, 15.0, 25.0],
+        &[-20.0, -8.0, -2.0, 2.0, 8.0, 20.0],
+        &|x, y| {
+            if y.abs() < 8.0 && x.abs() > 5.0 && x.abs() < 15.0 {
+                Some(Box::new(|x, _| -8.0 + x.abs() / 10.0))
+            } else if y.abs() < 2.0 && x.abs() < 5.0 {
+                flat(-5.0)
+            } else {
+                flat(0.0)
+            }
+        },
+    );
+    let all = pockets(&m);
+    assert!(
+        all.iter()
+            .any(|p| p.label.starts_with("Pocket 30.00 x 16.00")),
+        "{:?}",
+        labels(&all)
+    );
+}

@@ -113,6 +113,11 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   from the lower level; its top is the highest of them (`rim_low` the lowest), so it is cleared a
   step-down at a time from there, the levels kept above the part as ever. A flat-floored one is also found from
   its floor, as before (its top the lowest wall): both are in the list, this one first.
+- *Through, or into another cavity:* what the rim's flood would leak out of is taken as what is in the opening seen
+  from above, not what looks down. Its own walls ending on a face that looks down: `through`, its depth to where
+  they end and, picked, 0.2 past it (`BREAKTHROUGH`). An opening in its floor is left out of it (down to
+  where that opens) and is a pocket of its own. Round holes stay holes. The Detected list leaves the through
+  ones out (a honeycomb has hundreds): they are picked on the part.
 - *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
   together, and a click picks the smallest rim pocket it is in.
 

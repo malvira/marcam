@@ -60,7 +60,7 @@ Steps 3 to 6 wait for Mar.
 - **Pockets of any floor** (2026-11-29, Mar asked): filleted, domed, sloped or stepped, picked by
   their rim and cleared level by level down to the part ([architecture.md](architecture.md),
   "Pockets by their rim"). Open at the part's side (slots, notches) and
-  with a rim over a step since 2026-11-30. Not yet: one that opens into another cavity or goes through (but for round holes in it).
+  with a rim over a step since 2026-11-30, through or into another cavity since 2026-11-30.
 - **Carried stock** between vise and 4th axis, turned any way; work offsets (G54 and on), a work zero picked on the
   stock or the model (2026-11-29), canned
   drilling cycles and per-setup G-code options.

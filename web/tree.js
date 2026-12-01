@@ -1988,7 +1988,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const how = drillTool(h.diameter) != null ? "drill" : "bore";
       html += `<button type="button" class="detected-btn" data-start="${how}" data-ids="${esc(hs.map((x) => x.id).join(","))}">${how === "drill" ? "Drill" : "Bore"} ${hs.length} × ${h.diameter.toFixed(2)} mm ${h.through ? "through" : "blind"}</button>`;
     }
-    for (const x of detected.list.filter((x) => x.kind === "pocket")) html += `<button type="button" class="detected-btn" data-start="pocket" data-ids="${esc(x.id)}">${esc(x.label)}</button>`;
+    // (those that go through: picked on the part; a honeycomb has hundreds)
+    for (const x of detected.list.filter((x) => x.kind === "pocket" && !x.data.through)) html += `<button type="button" class="detected-btn" data-start="pocket" data-ids="${esc(x.id)}">${esc(x.label)}</button>`;
     if (setup() === s && $("detected")) $("detected").innerHTML = html ? `<span class="muted">Detected:</span> ${html}` : "";
   }
 

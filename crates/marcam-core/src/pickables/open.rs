@@ -5,7 +5,7 @@
 //! levels' walls stand round it belongs to it: so a closed pocket whose rim crosses a step is found
 //! from the lower level, and starts at the highest.
 
-use super::rim::{kind_of, Known, MIN_DEPTH, MIN_SIZE};
+use super::rim::{kind_of, without_openings, Known, MIN_DEPTH, MIN_SIZE};
 use super::{
     bbox, close, fit_circle, key, loops, r2, round_um, signed_area, tri_area, unit_normal, Key,
     Pickable, FLAT, WALL,
@@ -356,6 +356,12 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
             if (hi[0] - lo[0]).min(hi[1] - lo[1]) < MIN_SIZE || !enclosed(&outline, &sides) {
                 continue;
             }
+            let rim: Vec<usize> = seeds
+                .iter()
+                .copied()
+                .filter(|s| part_of.get(s) == Some(&n))
+                .collect();
+            let (mut list, through) = without_openings(k, list, &rim);
             list.sort_unstable();
             let floor = list.iter().map(|&i| low(i)).fold(f64::INFINITY, f64::min);
             let depth = top - floor;
@@ -417,7 +423,7 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 format!("{kind_id}:{id}")
             };
             let open: Vec<bool> = sides.iter().map(|&s| s == Side::Open).collect();
-            let p = Pickable {
+            let mut p = Pickable {
                 id,
                 kind: "pocket".into(),
                 label: format!(
@@ -457,6 +463,9 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 },
                 signature: Value::Null,
             };
+            if through {
+                p.data["through"] = json!(true);
+            }
             out.push((p, outline));
         }
     }
