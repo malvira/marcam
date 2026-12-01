@@ -247,6 +247,9 @@ const want = (heading) => {
   return on;
 };
 const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
+/** Why the sharp (exact) stock is not drawn here: "" where it is. Told by what draws: the app says it skipped it only
+ *  once it has been asked for, and read before that it was waited for and judged where there is none. */
+const softDrawn = () => read("window.__marcam.machining.state.exactSkipped || (() => { const gl = window.__marcam.state.three?.renderer.getContext(); if (!gl) return ''; const e = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'software GL' : ''; })()");
 const { S, B, read, events, url } = await start();
 /** The app up after a navigation (its engine answered: version, profiles, the knob loaded);
  *  if not in 2 minutes, what it was waiting on said before failing: its engine calls not
@@ -3313,7 +3316,7 @@ try {
     // knob's knurl and turned body in their operations' colours on screen. (A browser
     // drawing without a GPU keeps the tiles: said, not checked.)
     {
-      const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+      const soft = await softDrawn();
       if (soft) console.log(`      (the exact stock skipped: ${soft})`);
       else {
         await waitFor(() => read("!!window.__marcam.machining.state.exact?.complete"), "the stock drawn exact", 120000 * SLACK).catch(() => {});
@@ -4233,7 +4236,7 @@ try {
     // project's loading left it off)
     const stockBtn2 = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === 'true' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()");
     if (stockBtn2) await drag(stockBtn2, stockBtn2, 1);
-    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const soft = await softDrawn();
     if (soft) console.log(`      (the stock at rest checked without the exact stock: ${soft})`);
     else {
       const t0 = Date.now();
@@ -4735,7 +4738,7 @@ try {
       await settled();
       // (told by the drawing itself: the app says it skipped only once it is asked for the exact stock, and
       // the playback was waited for an hour where there is none)
-      const soft = await read("window.__marcam.machining.state.exactSkipped || (() => { const gl = window.__marcam.state.three.renderer.getContext(); const e = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'software GL' : ''; })()");
+      const soft = await softDrawn();
       if (soft) {
         console.log(`      (the exact stock skipped: ${soft})`);
         break;
@@ -4798,7 +4801,7 @@ try {
     const open = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "planned, its playback ready", 240000 * SLACK).catch(() => {});
     await open();
     await sleep(2000);
-    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const soft = await softDrawn();
     if (soft) console.log(`      (the exact stock skipped: ${soft})`);
     else {
       const now = () => read("(() => { const m = window.__marcam.machining.state; const seen = () => [m.exact?.quad, m.exactMesh?.group, m.exactMesh?.patch].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; }); return JSON.stringify({ exact: seen(), complete: !!m.exact?.complete, columns: !!m.stockMesh?.visible, base: m.exact?.base, pieces: m.exact?.count }); })()").then(JSON.parse);
@@ -4909,7 +4912,7 @@ try {
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "planned", 240000 * SLACK).catch(() => {});
     await sleep(2000);
-    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const soft = await softDrawn();
     const SEEN = "const seenOf = (o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };";
     const now = () => read(`(() => { const st = window.__marcam.state, m = window.__marcam.machining.state, v = st.three; ${SEEN} return JSON.stringify({ exact: (seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group) || seenOf(m.exactMesh?.patch)), complete: !!m.exact?.complete, columns: seenOf(m.stockMesh), sampled: (v.groups.sim.visible && v.groups.sim.children.length > 0) || (seenOf(v.groups.simFinal) && v.groups.simFinal.children.length > 0), picks: seenOf(st.tree.pickMesh), over: !!st.tree.pickMesh && st.tree.pickMesh.material === st.tree.pickMesh.userData.pick?.over, sel: st.tree.selected, base: m.exact?.base ?? null, pieces: m.exact?.count, playing: !!m.playing, segments: m.session?.segments, play: document.getElementById('vtPlay')?.disabled }); })()`).then(JSON.parse);
     const drawn = (what) => waitFor(() => read(`(() => { const m = window.__marcam.machining.state; ${SEEN} return !!(m.exact?.complete && seenOf(m.exact.quad)); })()`), what, 180000 * SLACK).catch(() => {});
