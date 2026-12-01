@@ -3126,9 +3126,10 @@ pub mod api {
         out
     }
 
-    /// What an adaptive finish's slider gives, in the setup's material: `opts` = {setup, tool,
-    /// feed?, libraries?} -> {calibrated, material, ticks: [{at, label}], points: [{at, grade,
-    /// scallop, stepover, feed}]} (101 points).
+    /// What a finish slider gives, in the setup's material: `opts` = {setup, tool, feed?, op?,
+    /// libraries?} -> {calibrated, material, ticks: [{at, label}], points: [{at, grade, cusp,
+    /// scallop, stepover, feed}]} (101 points). `op`: the operation, when it is not an adaptive
+    /// finish (its own spacing as `stepover`; a ball only).
     pub fn finish_info(doc: &str, opts: &str) -> Value {
         use marcam::finish_profile as fp;
         let o: Value = serde_json::from_str(opts).unwrap_or(Value::Null);
@@ -3152,6 +3153,23 @@ pub mod api {
             marcam::job::ToolShape::TaperedBall { tip_diameter, .. } => 0.5 * tip_diameter,
             marcam::job::ToolShape::Vbit { .. } => return err("a V-bit has no finish"),
         };
+        let op: Option<marcam::job::Operation> = match o.get("op").filter(|v| !v.is_null()) {
+            Some(v) => match serde_json::from_value(v.clone()) {
+                Ok(op) => Some(op),
+                Err(e) => return err(format!("op: {e}")),
+            },
+            None => None,
+        };
+        let op = op.filter(|o| {
+            !matches!(
+                o,
+                marcam::job::Operation::AdaptiveFinish(_)
+                    | marcam::job::Operation::RotaryAdaptiveFinish(_)
+            )
+        });
+        if op.is_some() && fp::ball_radius(&t.shape).is_none() {
+            return err("the finish slider takes a ball");
+        }
         let f = t.finish.as_deref();
         let ticks = f.map_or_else(marcam::strategy::adaptive_finish::grade_ticks, |p| {
             p.ticks()
@@ -3159,7 +3177,10 @@ pub mod api {
         let points: Vec<Value> = (0..=100)
             .map(|k| {
                 let x = k as f64 / 100.0;
-                let at = f.map_or_else(|| fp::default_point(x, radius), |p| p.point(x, radius));
+                let at = match op.as_ref().and_then(|op| fp::point_for(op, &t, x)) {
+                    Some(at) => at,
+                    None => f.map_or_else(|| fp::default_point(x, radius), |p| p.point(x, radius)),
+                };
                 let mut v = json!(at);
                 if let (Some(p), Some(feed)) = (f, o["feed"].as_f64()) {
                     v["feed_mm"] = json!(p.feed_for(at.feed, feed, rpm));

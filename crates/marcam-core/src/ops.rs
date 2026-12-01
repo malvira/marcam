@@ -36,6 +36,9 @@ pub struct ParamSpec {
     /// Drawn as a slider between its two ends (from `min` to `max`), with ticks on it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slider: Option<Slider>,
+    /// The slider that sets it, when that is given (its own value is then not used).
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub driven_by: &'static str,
     /// Left empty on purpose: worked out when planned (rest roughing's max bite, from the
     /// tool).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -97,6 +100,7 @@ const fn p(
         label: "",
         advanced: false,
         slider: None,
+        driven_by: "",
         auto: false,
     }
 }
@@ -112,6 +116,10 @@ impl ParamSpec {
     }
     fn slider(mut self, s: Slider) -> Self {
         self.slider = Some(s);
+        self
+    }
+    fn driven_by(mut self, slider: &'static str) -> Self {
+        self.driven_by = slider;
         self
     }
     /// Optional, empty: worked out when planned.
@@ -171,6 +179,31 @@ fn smoothing() -> ParamSpec {
     )
     .opt(Value::Null)
     .min(0.0)
+}
+
+/// The finish slider's ends and grades (estimates, without a finish profile).
+fn finish_slider() -> Slider {
+    Slider {
+        ends: ["Best finish", "Fastest"],
+        ticks: crate::strategy::adaptive_finish::grade_ticks()
+            .into_iter()
+            .map(|(at, g)| SliderTick {
+                at,
+                label: g.to_string(),
+            })
+            .collect(),
+        estimate: true,
+    }
+}
+
+/// The finish slider of an operation with one spacing all over.
+fn finish(help: &'static str) -> ParamSpec {
+    p("finish", "number", "", help)
+        .auto()
+        .min(0.0)
+        .max(1.0)
+        .label("Finish")
+        .slider(finish_slider())
 }
 
 fn ramp() -> ParamSpec {
@@ -260,6 +293,28 @@ pub fn registry() -> Vec<OperationType> {
                 t.params.insert(at + k, q);
             }
         }
+    }
+    // (Mar) the finish slider: before the spacing it sets
+    for t in all.iter_mut() {
+        let (first, sets): (&str, &[&str]) = match t.kind {
+            "rotary_finish" | "rotary_parallel" => {
+                ("stepover_deg", &["stepover_deg", "stepover_mm"])
+            }
+            "rotary_flowline" => ("stepover_mm", &["stepover_mm"]),
+            "raster3d" => ("scallop", &["scallop", "stepover"]),
+            "waterline" | "rotary_wall" => ("step_down", &["step_down"]),
+            _ => continue,
+        };
+        let help = match t.kind {
+            "waterline" => "For a ball: the step down, from the best finish (a 0.002 mm scallop) to the fastest (0.02 mm) on the shallowest surface it cuts (its minimum slope, 30 degrees at least). The ticks are the finish grades, where each starts: 5 no lines visible, 4 lines only at a glancing light, 3 lines visible, not felt. Estimated until a finish test is recorded; with the tool's finish profile the feed follows too. The smoothing, the tolerance and the point spacing are kept fine enough for it.",
+            "rotary_wall" => "For a ball: the step down, from the best finish (a 0.002 mm scallop on the walls) to the fastest (0.02 mm). The ticks are the finish grades, where each starts: 5 no lines visible, 4 lines only at a glancing light, 3 lines visible, not felt. Estimated until a finish test is recorded; with the tool's finish profile the feed follows too. The smoothing, the tolerance and the point spacing are kept fine enough for it.",
+            _ => "For a ball: the stepover, from the best finish (a 0.002 mm scallop, where the surface lies flat across the passes) to the fastest (0.02 mm). The ticks are the finish grades, where each starts: 5 no lines visible, 4 lines only at a glancing light, 3 lines visible, not felt. Estimated until a finish test is recorded; with the tool's finish profile the feed follows too. The smoothing, the tolerance and the point spacing are kept fine enough for it.",
+        };
+        for q in t.params.iter_mut().filter(|q| sets.contains(&q.name)) {
+            *q = q.clone().driven_by("finish");
+        }
+        let at = t.params.iter().position(|q| q.name == first);
+        t.params.insert(at.unwrap_or(t.params.len()), finish(help));
     }
     // (Mar) in-process stock: the 2D vise operations start at the material left
     for t in all.iter_mut() {
@@ -448,14 +503,7 @@ fn types() -> Vec<OperationType> {
                     .min(0.0)
                     .max(1.0)
                     .label("Finish")
-                    .slider(Slider {
-                        ends: ["Best finish", "Fastest"],
-                        ticks: crate::strategy::adaptive_finish::grade_ticks()
-                            .into_iter()
-                            .map(|(at, g)| SliderTick { at, label: g.to_string() })
-                            .collect(),
-                        estimate: true,
-                    }),
+                    .slider(finish_slider()),
                 feed(),
                 plunge(),
                 ramp(),
@@ -832,14 +880,7 @@ fn types() -> Vec<OperationType> {
                     .min(0.0)
                     .max(1.0)
                     .label("Finish")
-                    .slider(Slider {
-                        ends: ["Best finish", "Fastest"],
-                        ticks: crate::strategy::adaptive_finish::grade_ticks()
-                            .into_iter()
-                            .map(|(at, g)| SliderTick { at, label: g.to_string() })
-                            .collect(),
-                        estimate: true,
-                    }),
+                    .slider(finish_slider()),
                 feed(),
                 plunge(),
                 ramp(),

@@ -69,7 +69,9 @@ of cells beside the first (its module comment has the geometry). The finish test
 `finish_bar.rs` (the bar), its grades turned into a profile by `finish_profile.rs`; `pick` takes the one tested
 on the setup's own axis first. Rest operations work on the stock the operations before
 them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
-tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason.
+tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason. The finish
+slider (`finish`) is turned into a spacing, and with a finish profile a feed, before a strategy sees the
+operation (`finish_profile::driven`); adaptive finishing, which spaces each place its own way, does it itself.
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields

@@ -6,6 +6,15 @@
 
 An edit made just as the toolpaths of the one before landed was planned while the status already said
 "Updated": that plan's last step, the project tree drawn again, now leaves a newer plan's status alone.
+### The finish slider on the other finishing operations (2026-11-30)
+
+Mar: the slider of adaptive finishing, from Best finish to Fastest, on the other operations that finish a
+surface: 3D parallel, waterline, rotary finishing, rotary parallel, rotary flowline and rotary wall finishing, with
+a ball (or a tapered ball). It sets the stepover (the step down of waterline and wall finishing), and with the
+tool's finish profile in the material the grades, the stepover and the feed come from that. The smoothing,
+the tolerance and the point spacing are kept fine enough for the scallop. Typing the spacing puts it back by
+hand. An operation saved before, or added and not moved, is planned exactly as before: the slider shows
+about where its spacing is.
 
 ### A slider held still keeps its drag (2026-12-01)
 
