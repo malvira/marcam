@@ -3698,6 +3698,8 @@ try {
     check("an operation takes it: planned and checked", got.t.tool === "ball-metal-2x6" && got.op === got.t.number && !got.error && /Holder\/shank/.test(got.holder), JSON.stringify(got));
     // My tools as it was saved before (the first 15, one renamed, one taken out): the rest are
     // added, the name and the one taken out kept; a tool taken out since stays out
+    // (put back after: the sections after this one, the finish test's, found no 3.175 ball left)
+    const libs0 = await read("JSON.stringify(['marcam.libraries', 'marcam.builtinSeen'].map((k) => [k, localStorage.getItem(k)]))");
     const mine = await read(`(async () => {
       const libs = JSON.parse(localStorage.getItem('marcam.libraries'));
       const first = ["spiral-o-metal-3.175x12", "ball-2x12", "corn-3.175x12"];
@@ -3718,6 +3720,7 @@ try {
     await read("(() => { const libs = JSON.parse(localStorage.getItem('marcam.libraries')); const m = libs.find((l) => l.id === 'my-tools'); m.tools = m.tools.filter((t) => t.id !== 'drill-0.5'); localStorage.setItem('marcam.libraries', JSON.stringify(libs)); return true; })()");
     const kept = await reload();
     check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 118 && /[(]118[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 117, JSON.stringify({ mine, grown, kept }));
+    await read(`(() => { for (const [k, v] of ${libs0}) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; })()`);
     await clean("Makera's tools in the library");
   }
   // ---------------------------------------------------------------- a dense model, typed in
@@ -5699,7 +5702,9 @@ try {
       await move(p[0], p[1]);
       await sleep(900);
     };
-    /** What is amber in the view, and what must not change: the camera, the panes, the entries. */
+    /** What is amber in the view, and what must not change: the camera (its numbers to 1e-9: the view's
+     *  controls work them out again as each frame is drawn, and they came back 1e-14 off on CI), the
+     *  panes, the entries. */
     const look = async (tag) => {
       const img = await shot(tag);
       const [x0, y0, w, h] = await viewRect();
@@ -5713,7 +5718,7 @@ try {
             sy += y;
           }
         }
-      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([v.camera.position.toArray(), v.camera.quaternion.toArray(), v.controls.target.toArray(), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
+      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([...[v.camera.position, v.camera.quaternion, v.controls.target].map((x) => x.toArray().map((y) => +y.toFixed(9) + 0)), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
       return { n, at: n ? [sx / n, sy / n] : null, still };
     };
     const chipAt = (i) => read(`(() => { const e = document.querySelectorAll('#pickChips .pick-chip')[${i}]; if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()`);

@@ -157,7 +157,7 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 ```
 
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
-`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`).
+`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
 
 ## Ports
 

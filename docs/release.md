@@ -84,7 +84,7 @@ deploy swaps files, and the server keeps running.
 4. **Keep `web/pkg/openscad` and `web/pkg/marcam_step.wasm` there.** `web/pkg` is not in git, so
    nothing puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again).
 5. Run the user-eye check against `:8000`; if OpenSCAD parts could be affected, also
-   `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/` (CI skips it).
+   `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/`.
 
 To roll back: check out the previous commit there and put its `web/pkg` copy back.
 
