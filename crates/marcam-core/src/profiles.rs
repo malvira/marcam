@@ -2013,7 +2013,7 @@ mod tests {
             ("atc", Some(6), Some(8.0))
         );
         // Makera machines get the Makera post templates
-        assert!(m.post.tool_change.starts_with("M6 T{tool}"));
+        assert!(m.post.tool_change.starts_with("T{tool} M6"));
         // inside an .f3d (zip, zstd entries in the real files)
         let f3d = crate::archive::tests::make_zip(&[
             ("Manifest.dat", b"x".as_slice(), false),

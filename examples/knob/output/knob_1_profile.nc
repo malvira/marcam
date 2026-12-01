@@ -3,7 +3,7 @@
 (Zero: X0 front face, Y0/Z0 rotation axis, A rotates about X)
 G21 G90 G94
 G17
-M6 T1 (tool change + tool length measurement)
+T1 M6 (tool change + tool length measurement)
 M3 S12000
 G4 P3
 G0 Z15.500

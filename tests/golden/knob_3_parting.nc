@@ -5,7 +5,7 @@ G21 G90 G94
 G17
 (Leaves a 0.3 mm core: support the knob and break it off)
 G92 A0 (re-zero A here so the profile job's rotations don't unwind)
-M6 T3 (tool change + tool length measurement)
+T3 M6 (tool change + tool length measurement)
 M3 S12000
 G4 P3
 G0 Z15.500

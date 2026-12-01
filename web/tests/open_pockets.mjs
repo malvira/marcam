@@ -1,0 +1,90 @@
+// Parts with pockets that are not closed all round or below, as binary STLs: made of upright columns
+// on a grid, each column's top a height over (x, y), or nothing (through). Z0 is the top.
+
+const FOOT = -14;
+
+/** Lines from a to b every `step`, with `also` among them. */
+const lines = (a, b, step, also = []) => {
+  const n = Math.round((b - a) / step);
+  const v = [...Array.from({ length: n + 1 }, (_, k) => a + ((b - a) * k) / n), ...also].sort((p, q) => p - q);
+  return v.filter((x, k) => !k || x - v[k - 1] > 1e-6);
+};
+
+/** The triangles of the part between the lines xs and ys; `top(x, y)`: the column there, a function
+ *  of (x, y), or null. Closed: walls are split where others end on them. */
+function columns(xs, ys, top) {
+  const nx = xs.length - 1, ny = ys.length - 1;
+  const cell = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? null : top((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2));
+  const node = (a, b) => {
+    const v = [FOOT];
+    for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
+      const f = cell(a + di, b + dj);
+      if (f) v.push(f(xs[a], ys[b]));
+    }
+    v.sort((p, q) => p - q);
+    return v.filter((z, k) => !k || z - v[k - 1] > 1e-9);
+  };
+  const T = [];
+  const same = (p, q) => p.every((v, i) => v === q[i]);
+  const add = (a, b, c) => !same(a, b) && !same(b, c) && !same(c, a) && T.push([a, b, c]);
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < ny; j++) {
+      const f = cell(i, j);
+      if (!f) continue;
+      const p = (a, b) => [xs[a], ys[b], f(xs[a], ys[b])], q = (a, b) => [xs[a], ys[b], FOOT];
+      add(p(i, j), p(i + 1, j), p(i + 1, j + 1));
+      add(p(i, j), p(i + 1, j + 1), p(i, j + 1));
+      add(q(i, j), q(i + 1, j + 1), q(i + 1, j));
+      add(q(i, j), q(i, j + 1), q(i + 1, j + 1));
+      for (const [o, a, b] of [
+        [cell(i, j - 1), [i, j], [i + 1, j]],
+        [cell(i + 1, j), [i + 1, j], [i + 1, j + 1]],
+        [cell(i, j + 1), [i + 1, j + 1], [i, j + 1]],
+        [cell(i - 1, j), [i, j + 1], [i, j]],
+      ]) {
+        const mine = ([c, d]) => f(xs[c], ys[d]), other = ([c, d]) => (o ? o(xs[c], ys[d]) : FOOT);
+        if (mine(a) <= other(a) + 1e-9 && mine(b) <= other(b) + 1e-9) continue;
+        const chain = (c) => node(...c).filter((z) => z >= other(c) - 1e-9 && z <= mine(c) + 1e-9).map((z) => [xs[c[0]], ys[c[1]], z]);
+        const l = chain(a), r = chain(b);
+        let u = 0, v = 0;
+        while (u + 1 < l.length || v + 1 < r.length) {
+          if (v + 1 < r.length && (u + 1 >= l.length || r[v + 1][2] <= l[u + 1][2])) add(l[u], r[v], r[++v]);
+          else add(l[u], r[v], l[++u]);
+        }
+      }
+    }
+  return T;
+}
+
+const flat = (z) => () => z;
+
+/** A part: its lines, its columns, and its height at a point (-Infinity: nothing there). */
+const part = (xs, ys, top) => ({
+  triangles: () => columns(xs, ys, top),
+  height: (x, y) => {
+    if (x < xs[0] || x > xs[xs.length - 1] || y < ys[0] || y > ys[ys.length - 1]) return -Infinity;
+    const f = top(x, y);
+    return f ? f(x, y) : -Infinity;
+  },
+});
+
+/** A 100 x 50 block: a slot 12 wide along Y, 25 from the left, open at both ends, its bottom round
+ *  with 1 mm upright walls; a notch 20 long and 14 wide in the right side, flat, 5 deep. */
+export const openPart = part(lines(-31, -19, 0.25, [-50, 30, 50]), [-25, -7, 7, 25], (x, y) =>
+  Math.abs(x + 25) < 6 ? (u) => -1 - 0.7 * Math.sqrt(Math.max(0, 36 - (u + 25) ** 2)) : x > 30 && Math.abs(y) < 7 ? flat(-5) : flat(0),
+);
+
+/** As a binary STL (a Buffer). */
+export function stl(p) {
+  const T = p.triangles();
+  const buf = Buffer.alloc(84 + 50 * T.length);
+  buf.write("marcam test: open pockets", 0, "ascii");
+  buf.writeUInt32LE(T.length, 80);
+  let o = 84;
+  for (const t of T) {
+    o += 12; // (normals: worked out on reading)
+    for (const q of t) for (const v of q) (buf.writeFloatLE(v, o), (o += 4));
+    o += 2;
+  }
+  return buf;
+}

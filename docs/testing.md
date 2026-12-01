@@ -20,7 +20,7 @@ Chrome, Edge or Chromium. They use no npm packages.
 sh scripts/check.sh --fast
 ```
 
-[fast.yml](../.github/workflows/fast.yml) runs the same on every push and PR (Ubuntu). It covers:
+[fast.yml](../.github/workflows/fast.yml) runs the same on every push to a branch and PR (Ubuntu). It covers:
 
 - format and clippy;
 - the engine's unit tests, goldens, export, gouge, collision and simulation tests, and 3D
@@ -91,7 +91,8 @@ While fixing, rerun only what failed. Each suite runs alone:
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
-any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks).
+any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Open ones: `tests/pocket_open.rs` and usereye's
+"pockets open at the side" (`web/tests/open_pockets.mjs`).
 
 ## Goldens
 
@@ -102,7 +103,7 @@ digit; the 0.2 project test beside it, and the CLI's, do not.)
 
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
-the programs that were cut. The generated C header is the same idea: `MARCAM_BLESS=1` on
+the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30). The generated C header is the same idea: `MARCAM_BLESS=1` on
 `cargo test -p marcam-capi`.
 
 Example and fixture parts are written by `cargo run -p marcam-fixtures`; `-- --check` fails when a
@@ -147,8 +148,8 @@ Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their ow
 
 ## Ports
 
-Test instances never use port 8000: that is Mar's. The suites pick a random free port
-(`freePort()` in `web/tests/harness.mjs` never returns 8000); a server you start by hand uses 8001
+Test instances never use ports 8000 and 8001: those are Mar's. The suites pick a random free port
+(`freePort()` in `web/tests/harness.mjs` never returns those); a server you start by hand uses 8002
 or above. Only a post-deploy check goes to `:8000`, with `--url`.
 
 ## 3D left material

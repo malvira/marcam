@@ -101,6 +101,13 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   offset loops, or adaptively, with its own outline as the last lap. Flat parts of the floor get a level
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
   pocket is planned as before, byte for byte.
+- *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
+  above, up to the part's outer sides (upright, the outside beyond them in the plan; an opening through the
+  part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
+  it the rim, a wall that goes on up, or open (`open` in its data). Walls must face each other across it: a
+  shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared
+  to the part's floor like the others. Picked, the open edges are moved out 1.5 tool radii, the walls carried on,
+  so the tool runs past the side.
 - *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
   together, and a click picks the smallest rim pocket it is in.
 
@@ -133,7 +140,8 @@ Carvera Air, and generic LinuxCNC, plus the Makera tool library. The post is a s
 and a feed mode: no per-machine code. The modes are `degrees_as_length`, `linear_only`,
 `inverse_time` (G93) and `surface_speed`.
 
-**Makera Z1.** A tool change is `M6 T<n>` **before** `M3`: the post always writes the tool change
+**Makera Z1.** A tool change is `T<n> M6` (the T word first: with `M6 T<n>` Makera Studio shows no
+work area for the file) **before** `M3`: the post always writes the tool change
 first, then the spindle start. The Z1 counts A degrees as distance in F (`degrees_as_length`, seen
 on the real machine), so F is the length of the (X, Z, A) vector per minute, with degrees as mm.
 The post converts the toolpath's surface feed to that.

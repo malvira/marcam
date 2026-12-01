@@ -16,7 +16,7 @@
     },
     {
       "url": "examples/knob (G-code cut on Mar's Z1)",
-      "note": "post templates; Carvera.cps uses T<n>M6, G28 and A0 at the end instead (see docs/profiles.md)"
+      "note": "post templates; Carvera.cps uses G28 and A0 at the end instead (see docs/profiles.md)"
     }
   ],
   "kinematics": {
@@ -41,7 +41,7 @@
     "origin_comment": "Zero: X0 front face, Y0/Z0 rotation axis, A rotates about X",
     "preamble": ["G21 G90 G94", "G17"],
     "reset_rotary": "G92 A0 (re-zero A here so the profile job's rotations don't unwind)",
-    "tool_change": "M6 T{tool} (tool change + tool length measurement)",
+    "tool_change": "T{tool} M6 (tool change + tool length measurement)",
     "spindle_on": "M3 S{rpm}",
     "dwell": "G4 P3",
     "postamble": ["M5", "G0 Z{safe}", "M30"]

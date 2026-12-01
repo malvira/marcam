@@ -1,0 +1,576 @@
+//! Pockets and slots open at the part's side: cut down from an up-facing level, walls facing
+//! each other, their floor (of any shape) running out to the part's edge. Found by all that
+//! hangs from the level and is seen from above, up to the part's outer sides; its edge, seen from
+//! above, is the outline, each part of it the rim, a wall that goes on up, or open. What other
+//! levels' walls stand round it (a rim that crosses a step) belongs to it.
+
+use super::rim::{kind_of, Known, MIN_DEPTH, MIN_SIZE};
+use super::{
+    bbox, close, key, loops, r2, round_um, signed_area, tri_area, unit_normal, Key, Pickable, FLAT,
+    WALL,
+};
+use crate::det::Det;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// Levels looked at (the largest), and the least part of the part's up-facing area one has.
+const LEVELS: usize = 12;
+const LEVEL_SHARE: f64 = 0.01;
+/// A chamfer round the part's top edge is at most this deep (mm).
+const CHAMFER: f64 = 3.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Side {
+    /// The level's own face.
+    Rim,
+    /// The part's outer side: open.
+    Open,
+    /// A wall that goes on up, past the level.
+    Wall,
+    /// Something else (an overhang, a hole drilled in it).
+    Other,
+}
+
+/// The part seen from above: where it is, and what of the rest is outside it (not an opening
+/// through it).
+pub(super) struct Plan {
+    /// A fine grid: which cells are outside it.
+    lo: [f64; 2],
+    h: f64,
+    n: [usize; 2],
+    outside: Vec<bool>,
+    /// Up-facing triangles by coarse cell.
+    cell: f64,
+    m: [usize; 2],
+    bins: Vec<Vec<u32>>,
+}
+
+impl Plan {
+    pub(super) fn new(k: &Known) -> Plan {
+        let tris = &k.mesh.triangles;
+        let (lo, hi) = k.mesh.bounds().unwrap_or(([0.0; 3], [1.0; 3]));
+        let size = [hi[0] - lo[0], hi[1] - lo[1]];
+        let big = size[0].max(size[1]).max(1e-3);
+        let h = big / 1000.0;
+        // (two empty cells all round)
+        let lo = [lo[0] - 2.5 * h, lo[1] - 2.5 * h];
+        let n = [0, 1].map(|c| (size[c] / h).ceil() as usize + 6);
+        let cell = big / 100.0;
+        let m = [0, 1].map(|c| ((size[c] + 6.0 * h) / cell).ceil() as usize + 1);
+        let mut part = vec![false; n[0] * n[1]];
+        let mut bins = vec![Vec::new(); m[0] * m[1]];
+        for (i, t) in tris.iter().enumerate() {
+            if (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])
+                <= 1e-12
+            {
+                continue; // not facing up
+            }
+            let least = |c: usize| t[0][c].min(t[1][c]).min(t[2][c]) - lo[c];
+            let most = |c: usize| t[0][c].max(t[1][c]).max(t[2][c]) - lo[c];
+            for y in (least(1) / cell) as usize..=(most(1) / cell) as usize {
+                for x in (least(0) / cell) as usize..=(most(0) / cell) as usize {
+                    bins[y * m[0] + x].push(i as u32);
+                }
+            }
+            // each row's middle: the triangle's span on it
+            let first = (least(1) / h - 0.5).ceil().max(0.0) as usize;
+            for y in first..n[1] {
+                let v = lo[1] + (y as f64 + 0.5) * h;
+                if v - lo[1] > most(1) {
+                    break;
+                }
+                let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
+                for e in 0..3 {
+                    let (p, q) = (t[e], t[(e + 1) % 3]);
+                    if (p[1] <= v) != (q[1] <= v) {
+                        let x = p[0] + (v - p[1]) / (q[1] - p[1]) * (q[0] - p[0]);
+                        a = a.min(x);
+                        b = b.max(x);
+                    }
+                }
+                let from = ((a - lo[0]) / h - 0.5).ceil().max(0.0) as usize;
+                let to = ((b - lo[0]) / h - 0.5).floor();
+                if a.is_finite() && to >= 0.0 {
+                    for x in from..=(to as usize).min(n[0] - 1) {
+                        part[y * n[0] + x] = true;
+                    }
+                }
+            }
+        }
+        let mut outside = vec![false; part.len()];
+        let mut list = vec![0usize];
+        outside[0] = true;
+        while let Some(c) = list.pop() {
+            let (x, y) = (c % n[0], c / n[0]);
+            let mut go = |c: usize| {
+                if !outside[c] && !part[c] {
+                    outside[c] = true;
+                    list.push(c);
+                }
+            };
+            if x > 0 {
+                go(c - 1);
+            }
+            if x + 1 < n[0] {
+                go(c + 1);
+            }
+            if y > 0 {
+                go(c - n[0]);
+            }
+            if y + 1 < n[1] {
+                go(c + n[0]);
+            }
+        }
+        Plan {
+            lo,
+            h,
+            n,
+            outside,
+            cell,
+            m,
+            bins,
+        }
+    }
+
+    /// Nothing of the part at (x, y), and it is outside it.
+    fn outside(&self, k: &Known, x: f64, y: f64) -> bool {
+        let at = |c: f64, o: usize, h: f64| ((c - self.lo[o]) / h).floor();
+        let (i, j) = (at(x, 0, self.cell), at(y, 1, self.cell));
+        if i < 0.0 || j < 0.0 || i >= self.m[0] as f64 || j >= self.m[1] as f64 {
+            return true;
+        }
+        let over = self.bins[j as usize * self.m[0] + i as usize]
+            .iter()
+            .any(|&i| {
+                let t = &k.mesh.triangles[i as usize];
+                (0..3).all(|e| {
+                    let (a, b) = (t[e], t[(e + 1) % 3]);
+                    (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= -1e-9
+                })
+            });
+        if over {
+            return false;
+        }
+        // (its cell's middle can be the part's: one beside it then)
+        let (i, j) = (at(x, 0, self.h) as isize, at(y, 1, self.h) as isize);
+        (-1..=1).any(|dj| {
+            (-1..=1).any(|di| {
+                let (a, b) = (i + di, j + dj);
+                a < 0
+                    || b < 0
+                    || a >= self.n[0] as isize
+                    || b >= self.n[1] as isize
+                    || self.outside[b as usize * self.n[0] + a as usize]
+            })
+        })
+    }
+}
+
+struct Outer<'a> {
+    k: &'a Known<'a>,
+    plan: &'a Plan,
+    known: Vec<Option<bool>>,
+}
+
+impl Outer<'_> {
+    /// Triangle `i` is an outer side of the part: upright, outside the part beyond it (seen from
+    /// above).
+    fn is(&mut self, i: usize) -> bool {
+        if let Some(v) = self.known[i] {
+            return v;
+        }
+        let t = &self.k.mesh.triangles[i];
+        let n = unit_normal(t);
+        let at = |c: usize| (t[0][c] + t[1][c] + t[2][c]) / 3.0 + 0.02 * n[c];
+        let v = n[2].abs() < WALL && self.plan.outside(self.k, at(0), at(1));
+        self.known[i] = Some(v);
+        v
+    }
+}
+
+/// The pockets open at the part's side (see the module). `found`: what the others found.
+pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
+    let tris = &k.mesh.triangles;
+    let nz: Vec<f64> = tris
+        .iter()
+        .map(|t| {
+            if tri_area(t) > 1e-12 {
+                unit_normal(t)[2]
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let low = |i: usize| tris[i].iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    let high = |i: usize| tris[i].iter().map(|p| p[2]).fold(f64::MIN, f64::max);
+    // the flat levels, the largest of them, from the top down
+    let mut levels: BTreeMap<i64, (f64, Vec<usize>)> = BTreeMap::new();
+    let mut up = 0.0;
+    for i in 0..tris.len() {
+        if nz[i] > WALL {
+            up += tri_area(&tris[i]) * nz[i];
+        }
+        if nz[i] > FLAT && high(i) - low(i) < 1e-3 {
+            let e = levels.entry((high(i) * 1e3).round() as i64).or_default();
+            e.0 += tri_area(&tris[i]);
+            e.1.push(i);
+        }
+    }
+    let mut levels: Vec<(i64, f64, Vec<usize>)> = levels
+        .into_iter()
+        .filter(|(_, (a, _))| *a >= LEVEL_SHARE * up)
+        .map(|(z, (a, l))| (z, a, l))
+        .collect();
+    levels.sort_by(|a, b| b.1.total_cmp(&a.1));
+    levels.truncate(LEVELS);
+    levels.sort_by_key(|l| -l.0);
+    let bottom = tris
+        .iter()
+        .flatten()
+        .map(|p| p[2])
+        .fold(f64::INFINITY, f64::min);
+    let round: HashSet<usize> = k.holes.iter().map(|h| h.0).collect();
+    if levels.is_empty() {
+        return Vec::new();
+    }
+    let plan = Plan::new(k);
+    let mut outer = Outer {
+        k,
+        plan: &plan,
+        known: vec![None; tris.len()],
+    };
+    let mut out: Vec<(Pickable, Vec<[f64; 2]>)> = Vec::new();
+    let mut taken: HashMap<String, usize> = HashMap::new();
+    for (zk, _, level) in levels {
+        let z = zk as f64 / 1e3;
+        if z < bottom + MIN_DEPTH {
+            continue;
+        }
+        let mine: HashSet<usize> = level.iter().copied().collect();
+        // what falls from it, but its outer sides and the chamfers along them
+        let mut seeds: Vec<usize> = Vec::new();
+        let mut chamfers: HashMap<usize, bool> = HashMap::new();
+        for &i in &level {
+            for e in 0..3 {
+                let (a, b) = (key(&tris[i][e]), key(&tris[i][(e + 1) % 3]));
+                if let Some(&j) = k.edge_tri.get(&(b, a)) {
+                    if mine.contains(&j) || low(j) > z - 1e-4 || nz[j] < -WALL || outer.is(j) {
+                        continue;
+                    }
+                    let w = k.of[j];
+                    let c = match chamfers.get(&w) {
+                        Some(&c) => c,
+                        None => {
+                            let c = chamfer(k, w, z, &mine, &mut outer);
+                            chamfers.insert(w, c);
+                            c
+                        }
+                    };
+                    if !c {
+                        seeds.push(j);
+                    }
+                }
+            }
+        }
+        let edge_chamfer = |w: usize| chamfers.get(&w) == Some(&true);
+        let at_rim: HashSet<usize> = seeds.iter().map(|&j| k.of[j]).collect();
+        let mut part_of: HashMap<usize, usize> = HashMap::new();
+        for (n, &s) in seeds.iter().enumerate() {
+            if part_of.contains_key(&s) {
+                continue;
+            }
+            // all that hangs from it here, and is seen from above (or stands upright)
+            part_of.insert(s, n);
+            let mut list = vec![s];
+            let mut at = 0;
+            let mut edges: Vec<(Key, Key)> = Vec::new();
+            let mut side: HashMap<(Key, Key), Side> = HashMap::new();
+            while at < list.len() {
+                let i = list[at];
+                at += 1;
+                for e in 0..3 {
+                    let (a, b) = (key(&tris[i][e]), key(&tris[i][(e + 1) % 3]));
+                    if a == b {
+                        continue;
+                    }
+                    let what = match k.edge_tri.get(&(b, a)) {
+                        None => Side::Other,
+                        Some(&j) if mine.contains(&j) => Side::Rim,
+                        Some(&j) if edge_chamfer(k.of[j]) => Side::Open,
+                        Some(&j) if low(j) > z - 1e-4 => Side::Wall,
+                        Some(&j) if nz[j] < -WALL => Side::Other,
+                        Some(&j) if outer.is(j) => Side::Open,
+                        Some(&j) if round.contains(&k.of[j]) && !at_rim.contains(&k.of[j]) => {
+                            Side::Other
+                        }
+                        Some(&j) => {
+                            if let std::collections::hash_map::Entry::Vacant(v) = part_of.entry(j) {
+                                v.insert(n);
+                                list.push(j);
+                            }
+                            continue;
+                        }
+                    };
+                    edges.push((a, b));
+                    side.insert((a, b), what);
+                }
+            }
+            if !side.values().any(|&s| s == Side::Open) {
+                continue;
+            }
+            let Some((outline, sides, top)) = outline(k, &edges, &side) else {
+                continue;
+            };
+            let area = signed_area(&outline);
+            let (lo, hi) = bbox(&outline);
+            if (hi[0] - lo[0]).min(hi[1] - lo[1]) < MIN_SIZE || !enclosed(&outline, &sides) {
+                continue;
+            }
+            list.sort_unstable();
+            let floor = list.iter().map(|&i| low(i)).fold(f64::INFINITY, f64::min);
+            let depth = top - floor;
+            let seen: f64 = list
+                .iter()
+                .filter(|&&i| nz[i] > WALL)
+                .map(|&i| tri_area(&tris[i]) * nz[i])
+                .sum();
+            if depth < MIN_DEPTH || seen < 0.5 * area {
+                continue;
+            }
+            let mid = middle(&outline);
+            let inside = |p: &Pickable, l: &[[f64; 2]]| {
+                let f = |k: &str| p.data[k].as_f64().unwrap_or(f64::NAN);
+                super::rim::within(l, mid) && f("top") >= top - 1e-3 && f("floor") <= floor + 1e-3
+            };
+            if out.iter().any(|(p, l)| inside(p, l)) {
+                continue;
+            }
+            let kind = kind_of(k, &list, area, floor).unwrap_or("flat");
+            let mut faces: Vec<usize> = list.iter().map(|&i| k.of[i]).collect();
+            faces.sort_unstable();
+            faces.dedup();
+            let ids: Vec<String> = faces
+                .iter()
+                .map(|&w| k.regions[w].info.id.clone())
+                .collect();
+            let id = ids.first().cloned().unwrap_or_default();
+            let nth = taken.entry(id.clone()).or_insert(0);
+            *nth += 1;
+            let id = if *nth > 1 {
+                format!("pocket_open:{id}:{nth}")
+            } else {
+                format!("pocket_open:{id}")
+            };
+            let open: Vec<bool> = sides.iter().map(|&s| s == Side::Open).collect();
+            let p = Pickable {
+                id,
+                kind: "pocket".into(),
+                label: format!(
+                    "Pocket {:.2} x {:.2}, {depth:.2} deep, open at the side{}",
+                    hi[0] - lo[0],
+                    hi[1] - lo[1],
+                    match kind {
+                        "flat" => "",
+                        "sloped" => ", sloped floor",
+                        "stepped" => ", stepped floor",
+                        "drafted" => ", sloped walls",
+                        _ => ", curved floor",
+                    }
+                ),
+                faces: ids,
+                similar: format!(
+                    "pocket:open:{kind}:{}:{}:{}",
+                    r2(hi[0] - lo[0]),
+                    r2(hi[1] - lo[1]),
+                    r2(depth)
+                ),
+                data: json!({
+                    "floor": round_um(floor), "top": top, "depth": depth, "outline": close(&outline),
+                    "open": open, "islands": [], "floor_kind": kind
+                }),
+                signature: Value::Null,
+            };
+            out.push((p, outline));
+        }
+    }
+    out.into_iter().map(|(p, _)| p).collect()
+}
+
+/// Region `w` is a chamfer (a rounded edge) along the part's outer sides: bordered by the level
+/// above and by outer sides, hardly by anything else.
+fn chamfer(k: &Known, w: usize, z: f64, level: &HashSet<usize>, outer: &mut Outer) -> bool {
+    let r = &k.regions[w];
+    if r.z[0] < z - CHAMFER || r.nz[0] < 0.02 || r.nz[1] > 0.9999 {
+        return false;
+    }
+    let tris = &k.mesh.triangles;
+    let (mut all, mut edge, mut beside) = (0.0, 0.0, 0.0);
+    for &i in &r.tris {
+        for e in 0..3 {
+            let (a, b) = (tris[i][e], tris[i][(e + 1) % 3]);
+            let j = k.edge_tri.get(&(key(&b), key(&a))).copied();
+            if j.is_some_and(|j| k.of[j] == w) {
+                continue;
+            }
+            let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
+            all += l;
+            if let Some(j) = j {
+                if level.contains(&j) {
+                    edge += l;
+                } else if outer.is(j) {
+                    beside += l;
+                }
+            }
+        }
+    }
+    edge > 0.0 && beside > 0.0 && edge + beside >= 0.9 * all
+}
+
+/// The edge of what hangs from a level, seen from above: the largest of its loops, counter-
+/// clockwise, without what is upright in it; what each of its edges is; its highest point.
+type Outline = (Vec<[f64; 2]>, Vec<Side>, f64);
+fn outline(k: &Known, edges: &[(Key, Key)], side: &HashMap<(Key, Key), Side>) -> Option<Outline> {
+    let best = loops(edges)
+        .into_iter()
+        .map(|l| {
+            let p: Vec<[f64; 2]> = l.iter().map(|q| [k.pos[q][0], k.pos[q][1]]).collect();
+            (signed_area(&p), l)
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
+    if best.0 < 1e-3 {
+        return None;
+    }
+    let l = best.1;
+    let n = l.len();
+    let top = l.iter().map(|q| k.pos[q][2]).fold(f64::MIN, f64::max);
+    let (mut pts, mut sides): (Vec<[f64; 2]>, Vec<Side>) = (Vec::new(), Vec::new());
+    for i in 0..n {
+        let (a, b) = (l[i], l[(i + 1) % n]);
+        let (p, q) = (k.pos[&a], k.pos[&b]);
+        if (q[0] - p[0]).dhypot(q[1] - p[1]) < 1e-4 {
+            continue; // upright
+        }
+        pts.push([p[0], p[1]]);
+        sides.push(*side.get(&(a, b))?);
+    }
+    // (points in a straight line between edges alike)
+    let mut i = 0;
+    while pts.len() > 3 && i < pts.len() {
+        let m = pts.len();
+        let (a, b, c) = (pts[(i + m - 1) % m], pts[i], pts[(i + 1) % m]);
+        let cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        let len = (c[0] - a[0]).dhypot(c[1] - a[1]).max(1e-9);
+        if sides[(i + m - 1) % m] == sides[i] && cross.abs() / len < 1e-5 {
+            pts.remove(i);
+            sides.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    let of = |s: Side| -> f64 {
+        (0..pts.len())
+            .filter(|&i| sides[i] == s)
+            .map(|i| {
+                let q = pts[(i + 1) % pts.len()];
+                (q[0] - pts[i][0]).dhypot(q[1] - pts[i][1])
+            })
+            .sum()
+    };
+    let walls = of(Side::Rim) + of(Side::Wall);
+    let all = walls + of(Side::Open) + of(Side::Other);
+    (of(Side::Rim) > 0.0 && walls >= 0.35 * all && of(Side::Other) < 0.05 * all)
+        .then_some((pts, sides, top))
+}
+
+/// Walls that face each other across it: a shoulder or a corner has none.
+fn enclosed(l: &[[f64; 2]], sides: &[Side]) -> bool {
+    let n = l.len();
+    let walls: Vec<([f64; 2], [f64; 2], f64)> = (0..n)
+        .filter(|&i| matches!(sides[i], Side::Rim | Side::Wall))
+        .map(|i| {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].dhypot(d[1]).max(1e-12);
+            (
+                [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+                // (inwards: to the left)
+                [-d[1] / len, d[0] / len],
+                len,
+            )
+        })
+        .collect();
+    // (of very many, some)
+    let step = walls.len().div_ceil(300).max(1);
+    let total: f64 = walls.iter().map(|w| w.2).sum();
+    let facing: f64 = walls
+        .iter()
+        .step_by(step)
+        .filter(|a| {
+            walls.iter().any(|b| {
+                a.1[0] * b.1[0] + a.1[1] * b.1[1] < -0.7
+                    && (b.0[0] - a.0[0]) * a.1[0] + (b.0[1] - a.0[1]) * a.1[1] > 1e-3
+            })
+        })
+        .map(|w| w.2)
+        .sum::<f64>()
+        * step as f64;
+    facing >= 0.3 * total
+}
+
+/// The middle of its area.
+fn middle(l: &[[f64; 2]]) -> [f64; 2] {
+    let n = l.len();
+    let (mut a, mut x, mut y) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        let (p, q) = (l[i], l[(i + 1) % n]);
+        let c = p[0] * q[1] - q[0] * p[1];
+        a += c;
+        x += (p[0] + q[0]) * c;
+        y += (p[1] + q[1]) * c;
+    }
+    [x / (3.0 * a), y / (3.0 * a)]
+}
+
+/// The outline of a pocket open at the part's side, for a tool of radius `r`: its open edges moved
+/// out far enough that the tool runs past them, its walls carried on out.
+pub(super) fn past_the_side(outline: &[[f64; 2]], open: &[bool], r: f64) -> Vec<[f64; 2]> {
+    let n = open.len();
+    if n < 3 || outline.len() < n || !open.iter().any(|&o| o) || open.iter().all(|&o| o) {
+        return outline.to_vec();
+    }
+    let far = 1.5 * r + 0.1;
+    let normal = |i: usize| {
+        let (a, b) = (outline[i], outline[(i + 1) % n]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.dhypot(dy).max(1e-12);
+        [dy / l, -dx / l]
+    };
+    let moved = |p: [f64; 2], m: [f64; 2]| [p[0] + far * m[0], p[1] + far * m[1]];
+    let mut out = Vec::new();
+    for i in 0..n {
+        let before = (i + n - 1) % n;
+        match (open[before], open[i]) {
+            (false, false) => out.push(outline[i]),
+            (false, true) => {
+                out.push(outline[i]);
+                out.push(moved(outline[i], normal(i)));
+            }
+            (true, false) => {
+                out.push(moved(outline[i], normal(before)));
+                out.push(outline[i]);
+            }
+            (true, true) => {
+                let (a, b) = (normal(before), normal(i));
+                let m = [a[0] + b[0], a[1] + b[1]];
+                let l = m[0].dhypot(m[1]);
+                if l > 1e-9 {
+                    // (a corner's point further, up to twice as far)
+                    let s = (2.0 / l).min(2.0) / l;
+                    out.push(moved(outline[i], [m[0] * s, m[1] * s]));
+                }
+            }
+        }
+    }
+    out.push(out[0]);
+    out
+}

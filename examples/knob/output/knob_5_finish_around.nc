@@ -4,7 +4,7 @@
 G21 G90 G94
 G17
 (Run after knob_3_mesh_rough)
-M6 T1 (tool change + tool length measurement)
+T1 M6 (tool change + tool length measurement)
 M3 S12000
 G4 P3
 G0 Z15.500
