@@ -303,9 +303,10 @@ pub struct ProjectOp {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub geometry: Vec<crate::geometry::Selection>,
     /// What was picked for it, by what each feature is (kind, position, size: see
-    /// [`crate::replace`]), so it is found again on a changed model.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub picks: Vec<serde_json::Value>,
+    /// [`crate::replace`]), so it is found again on a changed model. Empty: every pick was
+    /// removed (its coordinates stay); none: not known (a project from before they were kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picks: Option<Vec<serde_json::Value>>,
     /// Why it cannot be planned (a picked feature the model no longer has): left out of the
     /// G-code until it is picked again or changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -461,7 +462,7 @@ impl Project {
                     color: None,
                     enabled: true,
                     geometry: Vec::new(),
-                    picks: Vec::new(),
+                    picks: None,
                     error: None,
                     op: op.clone(),
                 });
@@ -1055,15 +1056,16 @@ impl Project {
                     }
                     f.faces = face_ids;
                 }
-                Operation::Raster3d(r) | Operation::Waterline(r) => {
+                Operation::Raster3d(r) | Operation::Rough3d(r) | Operation::Waterline(r) => {
                     // only faces: the passes' area comes from the parameters
                     if o.geometry.iter().any(|s| {
                         !matches!(s, crate::geometry::Selection::Faces { .. })
                     }) || face_ids.is_empty()
                     {
                         return Err(format!(
-                            "operation {:?}: raster3d takes faces of the part's mesh as its selection",
-                            o.id
+                            "operation {:?}: {} takes faces of the part's mesh as its selection",
+                            o.id,
+                            crate::ops::kind_of(&o.op)
                         ));
                     }
                     r.faces = face_ids;

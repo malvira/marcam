@@ -1056,7 +1056,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       delete op.regions;
     }
     if (keep.length) op.picks = keep;
-    else delete op.picks;
+    else noPicks(op);
     delete op.error;
     if (t.draft?.op.id === op.id || t.retype?.op.id === op.id) return renderEditor();
     window.__marcam.project?.keepUndo?.(i == null ? "Cleared the picks." : "Removed a pick.", before);
@@ -1577,13 +1577,24 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   /** Which of `list` the operation already uses (its faces, or its fields). */
+  /** The same signature, but for its numbers' last digits: the project read and written by the
+   *  engine can change those (a face's area: picked, and not in the list). */
+  function sameSig(a, b) {
+    if (typeof a === "number" && typeof b === "number") return a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return a === b;
+    const k = Object.keys(a);
+    return k.length === Object.keys(b).length && k.every((x) => x in b && sameSig(a[x], b[x]));
+  }
+  const FROM_COORDINATES = new Set(["drill", "pocket", "contour"]);
   function initialSel(op, list, mode) {
     // its picks, as it keeps them (each feature's signature)
     if (op.picks?.length) {
-      const keys = new Set(op.picks.map((sg) => JSON.stringify(sg)));
-      const hit = list.filter((x) => x.signature && keys.has(JSON.stringify(x.signature))).map((x) => x.id);
+      const hit = list.filter((x) => x.signature && op.picks.some((sg) => sameSig(sg, x.signature))).map((x) => x.id);
       if (hit.length) return hit;
     }
+    // (Mar: the × on the last one brought it back, and the flat face of the same outline with it)
+    // every pick removed: none, whatever its coordinates are
+    if (op.picks && !op.picks.length) return [];
     if (mode.faces) {
       const f = op.geometry?.find((g) => g.kind === "faces");
       if (!f) return [];
@@ -1783,10 +1794,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   /** What an operation keeps of its picks: each feature's signature (kind, position, size). */
   const sigsOf = (list, ids) => ids.map((id) => list.find((x) => x.id === id)?.signature).filter(Boolean);
+  /** Every pick removed. The types whose coordinates a pick filled keep them: the picks said to be
+   *  none, or what they were was worked out again from those ([`initialSel`]). */
+  function noPicks(op) {
+    if (FROM_COORDINATES.has(op.type)) op.picks = [];
+    else delete op.picks;
+  }
   function keepPicks(op, list, ids) {
     const sigs = sigsOf(list, ids);
     if (sigs.length) op.picks = sigs;
-    else delete op.picks;
+    else noPicks(op);
     // picked again: whatever was missing is not any more
     delete op.error;
   }
