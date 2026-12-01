@@ -160,7 +160,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     }
     const sel = $("tree") && state.tree?.doc?.setups?.find((s) => s.id === state.tree.setup);
     wiz.innerHTML = `<form method="dialog" id="finishWizardForm"><h3>Finish test</h3>
-      <div class="muted small">Makes a project that cuts a test block: faced, its pocket roughed, then 4 domes and 4 dishes, each by adaptive finishing with its own scallop and feed (either side of its usual 0.0063 mm). Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
+      <div class="muted small">Makes a project that cuts a test block or bar: roughed, then 4 domes and 4 dishes, each by adaptive finishing with its own scallop and feed (either side of its usual 0.0063 mm). Grade them afterwards (Tools &gt; Finish test grades) and adaptive finishing uses the result for this tool in this material.</div>
       <label>Cut on <select name="on" aria-label="Cut on"><option value="block">a block in the vise</option><option value="bar">a bar on the 4th axis</option></select></label>
       <label class="hidden" id="ftBar">Bar diameter (mm) <input name="bar" type="number" min="1" step="any" value="25.4"></label>
       <label>Tool tested <select name="ball" aria-label="Tool tested">${balls.map(opt).join("")}</select></label>

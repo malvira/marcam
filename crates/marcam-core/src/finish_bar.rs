@@ -67,8 +67,8 @@ impl Bar {
         if !least(radius) {
             let fits = (2..400).map(|k| 0.5 * k as f64).find(|&v| least(v));
             return Err(format!(
-                "finish test: {around} domes do not fit round a {:.4} mm bar{}",
-                2.0 * radius,
+                "finish test: {around} domes do not fit round a {} mm bar{}",
+                (2.0 * radius * 1e4).round() / 1e4,
                 fits.map_or(String::new(), |v| format!("; {} mm or more", 2.0 * v))
             ));
         }
