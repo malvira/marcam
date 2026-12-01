@@ -52,3 +52,23 @@ seconds. After a reboot (or if it died), start it detached:
 ```powershell
 Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
 ```
+
+### Port 8001: the latest all-green build
+
+`:8000` is bleeding edge: every merge, on the fast suite. `:8001` always runs the latest build whose
+**full suite is all green** on both Ubuntu and Windows (Mar, 2026-11-30). It is a server of its own:
+`C:\Users\malvira\ClaudeCode\marcam-serve-8001`, a worktree detached at the promoted commit.
+
+When a full run (on `main`, or a tag `full-*`, [testing.md](testing.md)) ends all green:
+
+1. Check that every job of that run succeeded, and which commit it ran on
+   (`node scripts/full-suite.mjs --run <id>`). Promote exactly that commit, not a later `main`.
+2. Build the engine at that commit in your own clone.
+3. Keep a copy of `marcam-serve-8001`'s `web/pkg` (the rollback), then check out the commit there and
+   copy the new engine in, as for `:8000` above (`web/pkg/openscad` and `marcam_step.wasm` kept).
+4. Check that `:8001` serves it: its files are the commit's, and the core path passes
+   (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
+5. Report the commit, its version tag (the existing SemVer tag, if it has one) and the run's link.
+
+Nothing else is ever deployed there. A run that is red in any job promotes nothing. After a reboot, start
+it as `:8000` is started, with `8001` and `marcam-serve-8001`.

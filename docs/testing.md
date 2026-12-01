@@ -150,8 +150,9 @@ Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their ow
 ## Ports
 
 Test instances never use port 8000: that is Mar's. The suites pick a random free port
-(`freePort()` in `web/tests/harness.mjs` never returns 8000); a server you start by hand uses 8001
-or above. Only a post-deploy check goes to `:8000`, with `--url`.
+(`freePort()` in `web/tests/harness.mjs` never returns 8000); a server you start by hand uses 8002
+or above (8001 serves the latest all-green build, [release.md](release.md)). Only a post-deploy check
+goes to `:8000` or `:8001`, with `--url`.
 
 ## 3D left material
 
