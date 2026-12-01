@@ -5128,7 +5128,7 @@ try {
       await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await click("#treeAdd");
       // (the library, for a first tool, or the operation's form: whichever comes, however slow the machine)
-      const lib = await waitFor(async () => (await where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12")) || (await read("!!window.__marcam.state.tree.draft || !!document.getElementById('opForm')")) ? { row: await where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12") } : null, "the library or the form", 4000 * SLACK).then((x) => x.row, () => null);
+      const lib = await waitFor(async () => (await where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12")) || (await read("(() => { const t = window.__marcam.state.tree; return !t.adding && (!!t.draft || !!t.selected); })()")) ? { row: await where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12") } : null, "the library or the form", 4000 * SLACK).then((x) => x.row, () => null);
       if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12");
       await settled();
     };
