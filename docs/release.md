@@ -100,15 +100,18 @@ Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirecto
 
 ## Promoting to port 8001
 
-What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When a full run (on `main`, or a
-tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `main`:
+What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When a full run (the PC's, or GitHub's
+on `main` or a tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `main`:
 
-1. Both, on the same commit (Mar, 2026-12-01: the exact stock check runs on the PC's GPU):
-   - every job of that run succeeded (`node scripts/full-suite.mjs --run <id>` says the commit it ran on);
-   - the GPU part passed: `node scripts/gpu-part.mjs --status <commit>` exits 0
-     ([testing.md](testing.md)). Not run on it yet: run it, on that commit.
+1. Either of these on that commit (Mar, 2026-12-01):
+   - **the PC's full run**, every part and the GPU part: `node scripts/pc-full.mjs --status <commit>`
+     exits 0 ([testing.md](testing.md));
+   - **GitHub's full run**, every job (`node scripts/full-suite.mjs --run <id>` says the commit it ran
+     on), and the GPU part: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet: run
+     it, on that commit.
 
-   Promote exactly that commit, not a later `main`.
+   Promote exactly that commit, not a later `main`. GitHub's full runs go on in either case, for what
+   fails only there: those failures are queued and fixed like any other.
 2. Build the engine at that commit in your own clone.
 3. Keep a copy of `marcam-serve-8001`'s `web/pkg` (the rollback), then check out the commit there and
    copy the new engine in, as for `:8000` above (`web/pkg/openscad` and `marcam_step.wasm` kept).
@@ -116,5 +119,5 @@ tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `m
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
 
-A run that is red in any job, or a GPU part that failed or was not run, promotes nothing. After a reboot, start it as `:8000` is started, with
+A run that is red in any part or job, or a GPU part that failed or was not run, promotes nothing. After a reboot, start it as `:8000` is started, with
 `8001` and `marcam-serve-8001`.

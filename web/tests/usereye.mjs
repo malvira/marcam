@@ -234,10 +234,15 @@ function bladesStl() {
 //   --only "<words>"    the core path and the sections whose heading has those words (a new
 //                       feature's own section, before it is merged)
 const ONLY = arg("--only")?.toLowerCase();
-const FAST = !!process.env.MARCAM_USEREYE_FAST || process.argv.includes("--fast") || !!ONLY;
+// MARCAM_USEREYE_SHARD=k/n: the whole run in n runs. Each section (by its heading) in one of them, the
+// core path in each, what comes before the sections in the first.
+const SHARD = /^([0-9]+)\/([0-9]+)$/.exec(process.env.MARCAM_USEREYE_SHARD || "")?.slice(1).map(Number) ?? null;
+const FAST = !!process.env.MARCAM_USEREYE_FAST || process.argv.includes("--fast") || !!ONLY || (!!SHARD && SHARD[0] !== 1);
 const wanted = [];
+const headings = [];
 const want = (heading) => {
-  const on = !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  if (SHARD && !headings.includes(heading)) headings.push(heading);
+  const on = SHARD ? headings.indexOf(heading) % SHARD[1] === SHARD[0] - 1 : !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
   if (on) wanted.push(heading);
   return on;
 };

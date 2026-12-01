@@ -52,6 +52,10 @@ const STEPS = Number(arg("--steps", 40));
 const ONLY = arg("--only", "");
 // --match <text>: only the scenarios whose name has it
 const MATCH = arg("--match", "");
+// MARCAM_STRESS_SHARD=k/n: the scenarios and the seeds in n runs, each in one of them
+const SHARD = /^([0-9]+)\/([0-9]+)$/.exec(process.env.MARCAM_STRESS_SHARD || "")?.slice(1).map(Number) ?? null;
+let item = 0;
+const mine = () => !SHARD || item++ % SHARD[1] === SHARD[0] - 1;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function freePort() {
@@ -931,6 +935,7 @@ try {
   await js("localStorage.setItem('marcam.starters', '1'); window.__marcam.project.settings.starters = true; true");
   if (ONLY !== "monkey") {
     for (const [name, steps] of Object.entries(SCENARIOS).filter(([n]) => n.includes(MATCH))) {
+      if (!mine()) continue;
       try {
         const log = await run(name, steps(), true);
         report(`scenario: ${name}`, true, `${log.length} steps`);
@@ -945,6 +950,7 @@ try {
   if (ONLY !== "scenarios") {
     const table = WEIGHTS.flatMap(([n, w]) => Array(w).fill(n));
     for (const seed of seeds) {
+      if (!mine()) continue;
       const r = rng(seed);
       const steps = [() => A.loadExample(r)];
       for (let k = 0; k < STEPS; k++) steps.push(() => act(r.pick(table), r));
