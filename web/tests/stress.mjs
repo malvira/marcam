@@ -746,7 +746,7 @@ const SCENARIOS = {
     () => A.addOp(r0, "raster3d"),
     async () => {
       await settle(800);
-      await js("(() => { const t = window.__marcam.state.tree; window.__marcam.tree.edit((d) => { const o = d.setups[0].operations.find((x) => x.id === t.selected); o.stepover = 0.004; return 'a very fine stepover'; }); return true; })()");
+      await js("(() => { const t = window.__marcam.state.tree; window.__marcam.tree.edit((d) => { const s = d.setups[0], o = s.operations.find((x) => x.id === t.selected), out = s.outputs.find((x) => x.operations.includes(o.id)); o.stepover = 0.004; for (let k = 1; k < 10; k++) { const id = 'fine' + k; s.operations.push({ ...structuredClone(o), id, angle: 7 * k }); out.operations.push(id); } return 'ten very fine passes'; }); return true; })()");
       await js("window.confirm = () => true; true");
       const planning = () => js("window.__marcam.inFlight().find((c) => c.cmd === 'planAndPost')?.s ?? -1");
       await waitFor(async () => (await planning()) > 1, "the long plan under way", 60000);
@@ -757,8 +757,8 @@ const SCENARIOS = {
       console.log(`      (the new project in the tree after ${ms} ms; the old plan ${still >= 0 ? "still running" : "stopped"})`);
       const bad = [];
       if (still >= 0) bad.push("the old project's plan still runs");
-      // (the plan at this stepover takes longer than this anywhere; a fresh engine, some seconds)
-      if (ms > 15000) bad.push(`the new project came after ${ms} ms`);
+      // (the ten passes take longer than this; a fresh engine, a second or two, more on a CI runner)
+      if (ms > 10000) bad.push(`the new project came after ${ms} ms`);
       // and it works: a setup added, nothing of the old plan comes back
       await js("document.getElementById('treeAddSetup').click(); true");
       await waitFor(() => js("JSON.parse(document.getElementById('job').value).setups.length === 1"), "a setup in it", 60000);
