@@ -1025,11 +1025,16 @@ impl Project {
                     }
                 }
             }
+            // (as it was written into the job: a waterline drops its stepover there, and with one
+            // in the project its picks failed the plan)
+            let planned: Operation = serde_json::to_value(&o.op)
+                .and_then(serde_json::from_value)
+                .map_err(|e| format!("operation {:?}: {e}", o.id))?;
             let target = job
                 .programs
                 .iter_mut()
                 .flat_map(|p| p.operations.iter_mut())
-                .find(|op| **op == o.op)
+                .find(|op| **op == planned)
                 .ok_or(format!("operation {:?} not found in the plan", o.id))?;
             let clamp = |r: [f64; 2], b: [f64; 2]| -> [f64; 2] {
                 let (lo, hi) = (r[0].min(r[1]).max(b[0]), r[0].max(r[1]).min(b[1]));

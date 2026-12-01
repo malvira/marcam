@@ -1891,6 +1891,8 @@ impl RowCuts {
 
 /// How far above the vise's jaws (mm) roughing past the part's outline stays over them.
 pub const JAW_CLEAR: f64 = 0.5;
+/// And how far from their faces (mm) adaptive roughing keeps the tool's edge below that.
+pub const JAW_SIDE: f64 = 0.2;
 
 /// A roughing range's sides that end at the part's outline (the default), taken on to the
 /// block's edges. (Mar's impeller in the vise: the block 2 mm past the part, the tool's centre
@@ -1909,26 +1911,24 @@ pub struct ToBlock {
 impl ToBlock {
     /// For a range round `part` (its low and high corners) in `stock`, its jaws up to `jaw_top`;
     /// None where no side changes. A side typed anywhere else than at the part's outline is
-    /// where the tool stops, as typed; and one with the block's edge within `reach` of the
-    /// range (cleared as it is) stays.
+    /// where the tool stops, as typed.
     pub fn of(
         op: &Raster3d,
         part: ([f64; 3], [f64; 3]),
         stock: &StockBox,
         jaw_top: Option<f64>,
-        reach: f64,
     ) -> Option<ToBlock> {
         // (the default is the part's bounds to 0.01 mm)
         const AT_PART: f64 = 0.011;
         let side = |range: [f64; 2], k: usize| {
             let (lo, hi) = (range[0].min(range[1]), range[0].max(range[1]));
             let out = [
-                if (lo - part.0[k]).abs() <= AT_PART && stock.min[k] < lo - reach - 1e-6 {
+                if (lo - part.0[k]).abs() <= AT_PART && stock.min[k] < lo - 1e-6 {
                     stock.min[k]
                 } else {
                     lo
                 },
-                if (hi - part.1[k]).abs() <= AT_PART && stock.max[k] > hi + reach + 1e-6 {
+                if (hi - part.1[k]).abs() <= AT_PART && stock.max[k] > hi + 1e-6 {
                     stock.max[k]
                 } else {
                     hi
@@ -2259,10 +2259,12 @@ pub const WATERLINE_MAX_POINTS: usize = 4_000_000;
 /// contour on a grid of drop-cutter heights (`sample` apart), followed with the part on the
 /// tool's right (climb with a clockwise spindle; conventional: the other way). With
 /// `min_slope`, only where the surface is at least that steep (the walls a parallel finish
-/// passes down too far apart); shallow stretches are left for it.
+/// passes down too far apart); shallow stretches are left for it. With `sel` (a drop-cutter on
+/// just the faces picked), only where the tool touches those.
 pub fn waterline(
     b: &mut Builder,
     dc: &DropCutter3,
+    sel: Option<&DropCutter3>,
     stock: &StockBox,
     safe: f64,
     op: &Raster3d,
@@ -2305,6 +2307,18 @@ pub fn waterline(
         .fold(f64::NEG_INFINITY, f64::max)
         .min(stock.max[2]);
     let at = |i: usize, j: usize| v[j * nx + i];
+    // (faces picked) whether the tool over a grid point rests on them, once for all the levels
+    let seen: Vec<std::cell::Cell<Option<bool>>> = vec![Default::default(); nx * ny];
+    let picked = |i: usize, j: usize| {
+        sel.is_none_or(|s| {
+            let c = &seen[j * nx + i];
+            c.get().unwrap_or_else(|| {
+                let on = on_sel(dc, s, px(i), py(j));
+                c.set(Some(on));
+                on
+            })
+        })
+    };
     // the surface's steepness at a cell (degrees), from its corners
     let steep = |i: usize, j: usize| {
         let gx = ((at(i + 1, j) - at(i, j)) + (at(i + 1, j + 1) - at(i, j + 1))) / (2.0 * h);
@@ -2344,6 +2358,11 @@ pub fn waterline(
                 let c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
                 let up = c.map(|vv| vv > z);
                 if up.iter().all(|&u| u) || up.iter().all(|&u| !u) {
+                    continue;
+                }
+                // (a contour runs round what stands above it: that has to be the faces picked)
+                let ij = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                if !(0..4).any(|q| up[q] && picked(ij[q].0, ij[q].1)) {
                     continue;
                 }
                 if op.min_slope > 0.0 && steep(i, j) < op.min_slope {
@@ -3145,6 +3164,8 @@ pub fn adaptive_rough(
     op: &Raster3d,
     wide: Option<&ToBlock>,
     sel: Option<&DropCutter3>,
+    // the top of the vise's jaws, beside the block's Y faces
+    jaw_top: Option<f64>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
     let r = dc.cutter.radius();
@@ -3157,8 +3178,24 @@ pub fn adaptive_rough(
         op.y_range[0].min(op.y_range[1]),
         op.y_range[0].max(op.y_range[1]),
     );
-    // out to the block's edges (above the jaws, past the operation's own Y range)
-    let own_y = [y0, y1];
+    // (Mar's impeller in the vise: up to a radius past the range, the tool's edge went 0.4 mm
+    // into the jaws) where the tool's edge would pass the block's Y faces, or come within
+    // JAW_SIDE of them, it stays above the jaws
+    let real_r = r - op.leave_xy.max(0.0);
+    let clear_y = [
+        stock.min[1] + real_r + JAW_SIDE,
+        stock.max[1] - real_r - JAW_SIDE,
+    ];
+    let jaws = jaw_top.map(|t| t + JAW_CLEAR);
+    if let Some(j) = jaws {
+        if op.floor + op.leave_z < j - 1e-6 && (y0 < clear_y[0] - 1e-6 || y1 > clear_y[1] + 1e-6) {
+            b.warnings.push(format!(
+                "adaptive roughing: the stock beside the vise jaws is left below Z{j:.3} (they stand up to Z{:.3}); grip less of the block, or a wider block clears it",
+                j - JAW_CLEAR
+            ));
+        }
+    }
+    // out to the block's edges
     let ([x0, x1], [y0, y1]) = wide.map_or(([x0, x1], [y0, y1]), |t| (t.x, t.y));
     // the tool's reach round the range (and its centre there, beside the stock: in the air,
     // to come in from the side)
@@ -3200,10 +3237,9 @@ pub fn adaptive_rough(
         // (faces picked: the tool stands only where it would come down on them)
         if (in_range || near_range) && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1])) {
             surf[c] = dc.z_at(p[0], p[1], op.floor) + op.leave_z;
-            if let Some(t) = wide {
-                // (the tool stood up to a radius past its own range before, and does)
-                if p[1] < own_y[0] - r - 1e-9 || p[1] > own_y[1] + r + 1e-9 {
-                    surf[c] = surf[c].max(t.jaws);
+            if let Some(j) = jaws {
+                if p[1] < clear_y[0] - 1e-9 || p[1] > clear_y[1] + 1e-9 {
+                    surf[c] = surf[c].max(j);
                 }
             }
         }

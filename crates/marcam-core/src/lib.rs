@@ -2651,6 +2651,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             &oi,
                             None,
                             seld.as_ref(),
+                            None,
                         )
                         .map_err(err)?;
                     }
@@ -3015,8 +3016,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             })?;
                             let dc = t3::DropCutter3::new(turned.as_ref().unwrap_or(mesh), c);
                             // 3D roughing in a vise: a range that ends at the part's outline
-                            // clears on to the block's edges (an adaptive one already goes the
-                            // tool's width past its range, its corners rounded)
+                            // clears on to the block's edges
                             let wide = (three
                                 && matches!(op, Operation::Rough3d(_))
                                 && o.faces.is_empty())
@@ -3024,12 +3024,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             .flatten()
                             .and_then(|part| {
                                 let jaws = job.jaws.map(|g| sb.min[2] + g);
-                                let reach = if adaptive {
-                                    std::f64::consts::SQRT_2 * cutter.expect("set above").radius()
-                                } else {
-                                    0.0
-                                };
-                                t3::ToBlock::of(o, part, sb, jaws, reach)
+                                t3::ToBlock::of(o, part, sb, jaws)
                             });
                             // rest finishing: the earlier finish's tool, to find where it could not reach
                             let bigger = if o.rest_tool > 0 && matches!(op, Operation::Raster3d(_))
@@ -3057,11 +3052,21 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             } else {
                                 None
                             };
-                            let picked = if adaptive && !o.faces.is_empty() {
-                                Some(face_subset(mesh, &o.faces).map_err(err)?)
+                            // faces picked, for the adaptive and the waterline (the raster's below),
+                            // on the same tool as the part's
+                            let picked = if (adaptive || matches!(op, Operation::Waterline(_)))
+                                && !o.faces.is_empty()
+                            {
+                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
+                                Some(if index != 0.0 {
+                                    sub.rotated_x(index)
+                                } else {
+                                    sub
+                                })
                             } else {
                                 None
                             };
+                            let picked = picked.as_ref().map(|s| t3::DropCutter3::new(s, c));
                             if adaptive {
                                 // the material's top: the stock, or what the moves before left
                                 let c = cutter.expect("set above");
@@ -3097,11 +3102,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     safe_r,
                                     o,
                                     wide.as_ref(),
-                                    picked.as_ref().map(|s| t3::DropCutter3::new(s, c)).as_ref(),
+                                    picked.as_ref(),
+                                    job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
                                 )
                                 .map_err(err)?
                             } else if matches!(op, Operation::Waterline(_)) {
-                                t3::waterline(&mut b, &dc, sb, safe_r, o).map_err(err)?
+                                t3::waterline(&mut b, &dc, picked.as_ref(), sb, safe_r, o)
+                                    .map_err(err)?
                             } else if o.faces.is_empty() {
                                 t3::raster3d_on(
                                     &mut b,

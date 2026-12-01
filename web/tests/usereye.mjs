@@ -4681,6 +4681,13 @@ try {
     const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
     check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
+    // (the adaptive pattern went 0.4 mm into the jaws) chosen in its form: planned, no warning of it
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.scrollIntoView({ block: 'center' }); s.value = 'adaptive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await planned();
+    const adaptive = await read("({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(document.getElementById('summary').innerText) })");
+    check("3D roughing, the adaptive pattern chosen: nothing cuts into the vise jaws", adaptive.pattern === "adaptive" && adaptive.g && !adaptive.jaws, JSON.stringify(adaptive));
+    await shot("rough3d_adaptive");
     await clean("3D roughing rapids");
   }
   // ---------------------------------------------------------------- adaptive finishing
@@ -5481,6 +5488,58 @@ try {
         check("every pick removed: picked again: planned again, as it was", re && then.path && then.time && then.badge === "planned" && Math.abs(then.lines - was.lines) <= 2, JSON.stringify({ was, then }));
       }
     }
+  }
+  // ---------------------------------------------------------------- picks on roughing and waterlines
+  // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)
+  // the bracket: a hole's wall picked for a waterline, the pocket's floor for a 3D roughing: planned,
+  // cutting there and nowhere else
+  if (want("picks on a 3D roughing and a waterline")) {
+    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const holes = [[10, -12], [22, -12], [10, 12], [22, 12]];
+    const wall = [];
+    for (const [x, y] of holes) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) wall.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    // (the last operation's feed moves below the part's top, from its middle)
+    const cuts = async () => {
+      if (!(await read("!!window.__marcam.state.tree.regions?.tri"))) return [];
+      const c = await frameOf();
+      const g = await read("(window.__marcam.state.result?.programs || []).slice(-1)[0]?.toolpath.points ? (() => { const q = window.__marcam.state.result.programs.slice(-1)[0].toolpath.points, out = []; for (let i = 0; i < q.length / 4; i++) if (q[4 * i + 2] < -0.3) out.push([q[4 * i], q[4 * i + 1], q[4 * i + 2]]); return out; })() : []");
+      return g.map(([x, y, z]) => [x - c[0], y - c[1], z - c[2]]);
+    };
+    const frameOf = () => read("(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const b = new v.THREE.Box3().setFromArray(t.regions.tri); const c = b.getCenter(new v.THREE.Vector3()); return [c.x, c.y, b.max.z]; })()");
+    await still();
+    for (const [name, tool, pts, inside] of [
+      ["3D waterline finishing", "Ball nose 3\.175 x 22", wall, (p) => holes.some(([x, y]) => Math.hypot(p[0] - x, p[1] - y) < 2.5)],
+      ["3D roughing", "Spiral O Metal 3\.175 x 12", [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]], (p) => p[0] < 3 && Math.abs(p[1]) < 17],
+    ]) {
+      // (the operations share a program: what was there before this one is left out)
+      const there = new Set((await cuts()).map(String));
+      await addOp(name, tool, "surface");
+      await planned();
+      const own = async () => (await cuts()).filter((q) => !there.has(String(q)));
+      const before = await own();
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) {
+        await tilt();
+        for (const q of pts) if (!p) p = await seenAt(q);
+      }
+      if (p) {
+        await move([p[0] - 1, p[1]]);
+        await move(p);
+        await sleep(400);
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length > 0"), "the pick in the list", 30000).catch(() => {});
+        await sleep(600);
+        await planned();
+      }
+      const after = await own();
+      const st = await read("({ chips: [...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent), badges: [...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => e.dataset.state) })");
+      check(`${name}: a pick on the part limits it, planned`, !!p && st.chips.length === 1 && st.badges.every((b) => b === "planned") && before.some((q) => !inside(q)) && after.length > 10 && after.every(inside), JSON.stringify({ st, before: before.length, after: after.length, out: after.filter((q) => !inside(q)).slice(0, 3) }));
+      await shot(`picks_${name.split(" ").slice(1).join("_")}`);
+    }
+    await clean("picks on a 3D roughing and a waterline");
   }
   // ---------------------------------------------------------------- pockets open at the side
   // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
