@@ -208,7 +208,7 @@ All calls take and return JSON. No wasm-bindgen is needed.
     `marcam.apply_picks(project, type, ids, mesh, ...)`; C: `marcam_pickables`,
     `marcam_apply_picks`; Rust: `marcam::pickables`;
   - each pickable also has a `signature` (its kind, label and numbers, without the mesh's
-    face ids). An operation keeps the signatures of what was picked for it in `picks` (`[]`: every pick was removed, its coordinates stay; absent: not known, an older project);
+    face ids). An operation keeps the signatures of what was picked for it in `picks` (`[]`: every pick was removed: a pocket, contour, drill, bore, chamfer or thread mill is then left out of the plan, its coordinates or not, until picked again; absent: never picked or not known, planned by its coordinates);
   - `replaceModel(doc, {model, file}, mesh)` replaces a mesh model with a new part (`mesh`:
     its bytes; `file`: the name the project gives it). Its placement, the setups, tools and
     operations stay. Every operation's `picks` are looked for on the new part (within

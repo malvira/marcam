@@ -4681,6 +4681,13 @@ try {
     const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
     check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
+    // (the adaptive pattern went 0.4 mm into the jaws) chosen in its form: planned, no warning of it
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.scrollIntoView({ block: 'center' }); s.value = 'adaptive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await planned();
+    const adaptive = await read("({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(document.getElementById('summary').innerText) })");
+    check("3D roughing, the adaptive pattern chosen: nothing cuts into the vise jaws", adaptive.pattern === "adaptive" && adaptive.g && !adaptive.jaws, JSON.stringify(adaptive));
+    await shot("rough3d_adaptive");
     await clean("3D roughing rapids");
   }
   // ---------------------------------------------------------------- adaptive finishing
@@ -5371,7 +5378,15 @@ try {
   // on the part (the holes by "Select all similar"), then each pick's × clicked, one after another:
   // one fewer each time, none at the end, and none again after it is planned in the background
   if (want("every pick removed")) {
-    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const { addOp, seenAt, move, still } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    // (an operation whose picks are all removed is not planned: no badge)
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'none'].includes(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    /** The selected operation in the results: its G-code, its time, its badge; the whole's time and size. */
+    const inPlan = () => read("(() => { const st = window.__marcam.state, id = st.tree.selected; const ops = (st.result?.programs || []).flatMap((p) => p.toolpath?.ops || []); const g = (st.result?.programs || []).map((p) => p.gcode || '').join(''); return { path: ops.some((o) => o.id === id), time: (st.result?.programs || []).flatMap((p) => p.time?.ops || []).some((o) => o.id === id), total: (st.result?.programs || []).reduce((a, p) => a + (p.time?.total_s || 0), 0), lines: g.split(String.fromCharCode(10)).length, badge: document.querySelector('#tree .tree-op[data-op=\"' + id + '\"] .op-state')?.dataset.state, error: (() => { const e = document.getElementById('error'); return e && e.offsetWidth ? e.textContent.trim() : ''; })() }; })()");
     const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent)");
     const press = async (p) => {
       await move([p[0] - 1, p[1]]);
@@ -5419,6 +5434,7 @@ try {
       const tag = `unpick_${kind}_${clicks.length}`;
       await shot(`${tag}_picked`);
       check(`every pick removed (${what}): picked, in the list`, ok && got.length >= Math.max(clicks.length, similar ? 2 : 1) && (await read("document.querySelectorAll('#tree .tree-op').length")) === n0 + 1, JSON.stringify(got));
+      const was = await inPlan();
       const counts = [];
       for (let left = got.length; left > 0 && counts.length < 12; left = (await chips()).length) {
         const p = await read("(() => { const b = document.querySelector('#pickChips [data-unpick]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
@@ -5433,6 +5449,11 @@ try {
       const end = { chips: await chips(), info: await read("document.getElementById('pickInfo')?.textContent || ''"), none: await read("(() => { const e = document.getElementById('pickNone'); if (!e) return ''; e.scrollIntoView({ block: 'nearest' }); return e.textContent; })()") };
       await shot(`${tag}_none`);
       check(`every pick removed (${what}): each × takes one, none left, none back after it is planned`, counts.every((c, i) => c === got.length - 1 - i) && counts.length === got.length && !end.chips.length && !/picked/.test(end.info) && /^Nothing picked/.test(end.none), JSON.stringify({ got, counts, end }));
+      // (Mar) and it is not planned any more: no path, no time, no G-code of it; those that need no pick
+      // work on the whole part again
+      const now = await inPlan();
+      const needs = /^(Pocket|2D contour|Drilling)/.test(name);
+      check(`every pick removed (${what}): ${needs ? "not planned: no toolpath, no G-code, no time of it" : "planned on the whole part"}`, was.path && was.time && (needs ? !now.path && !now.time && now.badge === "none" && now.lines < was.lines && now.total < was.total && !/meanwhile/.test(end.none) : now.path && now.badge === "planned") && !now.error, JSON.stringify({ was, now }));
       // another operation selected, and this one again: still none
       await click("#tree [data-act=stock]");
       await settled();
@@ -5443,7 +5464,83 @@ try {
       await sleep(800);
       const again = await chips();
       check(`every pick removed (${what}): selected again: still none`, !again.length, JSON.stringify(again));
+      if (name === "Pocket (3-axis)" && clicks.length === 1) {
+        // saved to a file and opened again: still none, still not planned
+        const text = await read("JSON.stringify({ format: 'marcam-project', version: 1, project: JSON.parse(document.getElementById('job').value), meshes: {} })");
+        const p = JSON.parse(text);
+        const id = await read("window.__marcam.state.tree.selected");
+        check("every pick removed: kept so in the project", JSON.stringify(p.project.setups[0].operations.find((o) => o.id === id).picks) === "[]", text.slice(0, 0));
+        p.meshes[p.project.models[0].file] = readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")).toString("base64");
+        const file = join(mkdtempSync(join(tmpdir(), "marcam-unpick-")), "cleared.marcam.json");
+        writeFileSync(file, JSON.stringify(p));
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        await sleep(2500);
+        await planned();
+        await press(await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); const e = l[l.length - 1]; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()"));
+        await settled();
+        await sleep(1500);
+        const back = await inPlan();
+        check("every pick removed: saved and opened again: none, not planned", !(await chips()).length && !back.path && !back.time && back.badge === "none" && !back.error, JSON.stringify({ back, chips: await chips() }));
+        // picked again: planned again as it was
+        const re = await clickOn(floor);
+        const then = await inPlan();
+        check("every pick removed: picked again: planned again, as it was", re && then.path && then.time && then.badge === "planned" && Math.abs(then.lines - was.lines) <= 2, JSON.stringify({ was, then }));
+      }
     }
+  }
+  // ---------------------------------------------------------------- picks on roughing and waterlines
+  // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)
+  // the bracket: a hole's wall picked for a waterline, the pocket's floor for a 3D roughing: planned,
+  // cutting there and nowhere else
+  if (want("picks on a 3D roughing and a waterline")) {
+    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const holes = [[10, -12], [22, -12], [10, 12], [22, 12]];
+    const wall = [];
+    for (const [x, y] of holes) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) wall.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    // (the last operation's feed moves below the part's top, from its middle)
+    const cuts = async () => {
+      if (!(await read("!!window.__marcam.state.tree.regions?.tri"))) return [];
+      const c = await frameOf();
+      const g = await read("(window.__marcam.state.result?.programs || []).slice(-1)[0]?.toolpath.points ? (() => { const q = window.__marcam.state.result.programs.slice(-1)[0].toolpath.points, out = []; for (let i = 0; i < q.length / 4; i++) if (q[4 * i + 2] < -0.3) out.push([q[4 * i], q[4 * i + 1], q[4 * i + 2]]); return out; })() : []");
+      return g.map(([x, y, z]) => [x - c[0], y - c[1], z - c[2]]);
+    };
+    const frameOf = () => read("(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const b = new v.THREE.Box3().setFromArray(t.regions.tri); const c = b.getCenter(new v.THREE.Vector3()); return [c.x, c.y, b.max.z]; })()");
+    await still();
+    for (const [name, tool, pts, inside] of [
+      ["3D waterline finishing", "Ball nose 3\.175 x 22", wall, (p) => holes.some(([x, y]) => Math.hypot(p[0] - x, p[1] - y) < 2.5)],
+      ["3D roughing", "Spiral O Metal 3\.175 x 12", [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]], (p) => p[0] < 3 && Math.abs(p[1]) < 17],
+    ]) {
+      // (the operations share a program: what was there before this one is left out)
+      const there = new Set((await cuts()).map(String));
+      await addOp(name, tool, "surface");
+      await planned();
+      const own = async () => (await cuts()).filter((q) => !there.has(String(q)));
+      const before = await own();
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) {
+        await tilt();
+        for (const q of pts) if (!p) p = await seenAt(q);
+      }
+      if (p) {
+        await move([p[0] - 1, p[1]]);
+        await move(p);
+        await sleep(400);
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length > 0"), "the pick in the list", 30000).catch(() => {});
+        await sleep(600);
+        await planned();
+      }
+      const after = await own();
+      const st = await read("({ chips: [...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent), badges: [...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => e.dataset.state) })");
+      check(`${name}: a pick on the part limits it, planned`, !!p && st.chips.length === 1 && st.badges.every((b) => b === "planned") && before.some((q) => !inside(q)) && after.length > 10 && after.every(inside), JSON.stringify({ st, before: before.length, after: after.length, out: after.filter((q) => !inside(q)).slice(0, 3) }));
+      await shot(`picks_${name.split(" ").slice(1).join("_")}`);
+    }
+    await clean("picks on a 3D roughing and a waterline");
   }
   // ---------------------------------------------------------------- pockets open at the side
   // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
