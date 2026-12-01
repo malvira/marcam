@@ -57,6 +57,17 @@ pub struct Pickable {
     pub signature: Value,
 }
 
+impl Pickable {
+    /// The face ids that bound an operation by it: its faces, or what of them is its own (a pocket
+    /// whose rim is rounded over into the top).
+    pub fn bounds(&self) -> Vec<String> {
+        match self.data["lit"].as_str() {
+            Some(id) => vec![id.to_string()],
+            None => self.faces.clone(),
+        }
+    }
+}
+
 const FLAT: f64 = 0.999; // |nz| of a flat face
 const WALL: f64 = 0.02; // |nz| of a vertical wall
 const Q: f64 = 1e4; // vertex welding (0.1 micron)
@@ -1600,9 +1611,9 @@ pub fn apply(
             // finishing: the faces, and for rotary roughing the X span they cover
             let mut ids: Vec<String> = Vec::new();
             for p in picks {
-                for id in &p.faces {
-                    if !ids.contains(id) {
-                        ids.push(id.clone());
+                for id in p.bounds() {
+                    if !ids.contains(&id) {
+                        ids.push(id);
                     }
                 }
             }

@@ -304,7 +304,8 @@ pub struct ProjectOp {
     pub geometry: Vec<crate::geometry::Selection>,
     /// What was picked for it, by what each feature is (kind, position, size: see
     /// [`crate::replace`]), so it is found again on a changed model. Empty: every pick was
-    /// removed (its coordinates stay); none: not known (a project from before they were kept).
+    /// removed ([`ProjectOp::cleared`]); none: never picked, or not known (typed coordinates, a
+    /// project from before they were kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picks: Option<Vec<serde_json::Value>>,
     /// Why it cannot be planned (a picked feature the model no longer has): left out of the
@@ -316,9 +317,24 @@ pub struct ProjectOp {
 }
 
 impl ProjectOp {
-    /// Whether it is planned: enabled and not in error.
+    /// Whether it is planned: enabled, not in error, not all its picks removed.
     pub fn plans(&self) -> bool {
-        self.enabled && self.error.is_none()
+        self.enabled && self.error.is_none() && !self.cleared()
+    }
+
+    /// Every pick of it was removed, and what it cuts came from them (the types that need a
+    /// pick): nothing to cut until something is picked again, its old coordinates or not (Mar).
+    pub fn cleared(&self) -> bool {
+        self.picks.as_ref().is_some_and(Vec::is_empty)
+            && matches!(
+                self.op,
+                Operation::Pocket(_)
+                    | Operation::Contour(_)
+                    | Operation::Drill(_)
+                    | Operation::Bore(_)
+                    | Operation::Chamfer(_)
+                    | Operation::ThreadMill(_)
+            )
     }
 }
 
@@ -923,7 +939,7 @@ impl Project {
             },
         };
         // (painted ones only: the faces not looked for)
-        let mut out = if ids.iter().all(|i| i.starts_with(crate::surface::PAINTED)) {
+        let mut out = if ids.iter().all(|i| crate::surface::is_triangles(i)) {
             Vec::new()
         } else {
             crate::geometry::face_regions(&mesh, 30.0).0
@@ -1009,11 +1025,16 @@ impl Project {
                     }
                 }
             }
+            // (as it was written into the job: a waterline drops its stepover there, and with one
+            // in the project its picks failed the plan)
+            let planned: Operation = serde_json::to_value(&o.op)
+                .and_then(serde_json::from_value)
+                .map_err(|e| format!("operation {:?}: {e}", o.id))?;
             let target = job
                 .programs
                 .iter_mut()
                 .flat_map(|p| p.operations.iter_mut())
-                .find(|op| **op == o.op)
+                .find(|op| **op == planned)
                 .ok_or(format!("operation {:?} not found in the plan", o.id))?;
             let clamp = |r: [f64; 2], b: [f64; 2]| -> [f64; 2] {
                 let (lo, hi) = (r[0].min(r[1]).max(b[0]), r[0].max(r[1]).min(b[1]));
@@ -1400,6 +1421,10 @@ impl Project {
         libraries: &[ToolLibrary],
     ) -> Result<(), String> {
         let mut finish: Vec<(u64, Option<Value>)> = Vec::new();
+        // (on the 4th axis, not in a vise)
+        let bar = !matches!(setup.stock, StockDef::Box { .. })
+            && setup.kind.as_deref() != Some("vise")
+            && setup.holding.kind != "vise";
         for t in v["tools"].as_array().into_iter().flatten() {
             let Some(n) = t["number"].as_u64() else {
                 continue;
@@ -1408,7 +1433,9 @@ impl Project {
             let p = match (t["library"].as_str(), t["tool"].as_str()) {
                 (Some(l), Some(id)) => of(l)
                     .and_then(|l| l.tool(id))
-                    .and_then(|t| crate::finish_profile::pick(&t.finish, setup.material.as_deref()))
+                    .and_then(|t| {
+                        crate::finish_profile::pick(&t.finish, setup.material.as_deref(), bar)
+                    })
                     .map(serde_json::to_value)
                     .transpose()
                     .map_err(|e| e.to_string())?,

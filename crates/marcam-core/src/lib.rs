@@ -19,6 +19,7 @@ pub mod exact_mesh;
 pub mod exact_patch;
 pub mod export;
 pub mod feeds;
+pub mod finish_bar;
 pub mod finish_profile;
 pub mod finish_test;
 pub mod gcode_in;
@@ -233,6 +234,102 @@ fn uses_prior(op: &Operation) -> bool {
         Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
         _ => false,
     }
+}
+
+/// Whether an operation in the bar's box `sb` is a flat pocket with its rim below the bar's
+/// radius: what stands above the rim is the bar as the moves before left it.
+fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
+    let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
+    match op {
+        Operation::Pocket(o) if !o.regions.is_empty() => o
+            .regions
+            .iter()
+            .any(|r| !r.follow_floor && below(r.top.or(o.top))),
+        Operation::Pocket(o) => !o.follow_floor && below(o.top),
+        _ => false,
+    }
+}
+
+/// How high the bar (or the piece carried in) stands in the flat pocket `op`'s outline after the
+/// moves before, the part turned to the pocket's angle; None where that is no higher than its rim.
+fn bar_over(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    sb: &job::StockBox,
+    op: &job::Pocket,
+) -> Result<Option<f64>, String> {
+    /// Less than this above the rim (mm) is how finely the bar is known.
+    const KNOWN: f64 = 0.06;
+    const H: f64 = 0.1;
+    let Some(top) = op.top.filter(|&t| t < sb.max[2] - 1e-6) else {
+        return Ok(None);
+    };
+    let paths = if op.paths.is_empty() {
+        let [x0, y0, x1, y1] = op.rect;
+        vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+    } else {
+        op.paths.clone()
+    };
+    let region = engrave::Region::new(&paths, 1.0);
+    let (lo, hi) = (region.lo, region.hi);
+    if !(hi[0] > lo[0] && hi[1] > lo[1]) {
+        return Ok(None);
+    }
+    let mut best = f64::NEG_INFINITY;
+    // (the cells' middles, in the outline: not the hair a tool before left beside its walls)
+    let mut over = |cell: f64, at: &dyn Fn(f64, f64) -> Option<f64>| {
+        let n = |k: usize| (((hi[k] - lo[k]) / cell).ceil() as usize).max(1);
+        let (nx, ny) = (n(0), n(1));
+        for j in 0..ny {
+            let y = lo[1] + (hi[1] - lo[1]) * (j as f64 + 0.5) / ny as f64;
+            let spans = region.spans(y);
+            for i in 0..nx {
+                let x = lo[0] + (hi[0] - lo[0]) * (i as f64 + 0.5) / nx as f64;
+                if spans.iter().any(|&(a, b)| x >= a && x < b)
+                    && region.distance([x, y], 1.0) > 1.5 * H
+                {
+                    best = best.max(at(x, y).unwrap_or(f64::NEG_INFINITY));
+                }
+            }
+        }
+    };
+    let cell = (((hi[0] - lo[0]) * (hi[1] - lo[1])) / 20_000.0)
+        .sqrt()
+        .max(0.2);
+    if job.carried.is_none() && job.stock.section.is_none() {
+        // the bar in 3D, above the rim in the outline's box only
+        let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for c in 0..8 {
+            let pick = |k: usize, l: f64, h: f64| if (c >> k) & 1 == 0 { l } else { h };
+            let (p, _) = dexel::pose(
+                pick(0, lo[0], hi[0]),
+                pick(1, lo[1], hi[1]),
+                pick(2, top, sb.max[2]),
+                op.index_a,
+            );
+            for k in 0..3 {
+                a[k] = a[k].min(p[k] - 2.0 * H);
+                b[k] = b[k].max(p[k] + 2.0 * H);
+            }
+        }
+        let mut dx = dexel::Dexel::bar_within(job.stock.radius, job.stock.length, H, a, b);
+        let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
+        let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &moves)])
+            .into_iter()
+            .filter(|s| !s.rapid)
+            .collect();
+        dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+        over(cell, &|x, y| {
+            dx.column(x, y, op.index_a, top, sb.max[2], 0.5 * H)
+                .map(|c| c.0)
+        });
+    } else {
+        let mut map = indexed_bar(job, prior);
+        let (hm, _) = indexed_stock(job, &mut map, &mut 0, before, sb, 0.25, op.index_a)?;
+        over(cell, &|x, y| Some(hm.at(x, y)));
+    }
+    Ok((best > top + KNOWN).then(|| (best + 0.5 * H).min(sb.max[2])))
 }
 
 /// Where the moves before cut (not how fast), for an in-process operation's cache key: a
@@ -543,6 +640,10 @@ fn bar_after_on(
     st
 }
 
+/// The places along the moves before, 0.25 mm apart, up to which [`left_over`] cuts them in 3D
+/// (some tens of seconds at most); past it the radial stock map is read.
+const LEFT_OVER_SAMPLES: f64 = 500_000.0;
+
 /// How far from the axis the bar (or the piece carried in) still stands over X `xa..xb` after the
 /// moves before: in 3D, the cuts of the indexed roughing too (a radial map keeps the bar where
 /// they took it from the side), of that stretch only.
@@ -564,6 +665,19 @@ fn left_over(job: &Job, prior: &[Vec<Move>], before: &[Move], xa: f64, xb: f64) 
         .into_iter()
         .filter(|s| !s.rapid)
         .collect();
+    // (a finishing pass of hundreds of thousands of moves over the stretch, the planning fuzz's: many
+    // minutes of it. The radial map instead, seconds: nowhere lower than what stands, so the parting
+    // starts no deeper, over air at worst where indexed cuts came in from the side)
+    let samples: f64 = segs
+        .iter()
+        .filter_map(|s| {
+            s.from
+                .map(|f| (dexel::seg_len(s, f) / 0.25).ceil().max(1.0))
+        })
+        .sum();
+    if samples > LEFT_OVER_SAMPLES {
+        return map_top(&bar_after(job, prior, before, xa, xb), xa, xb);
+    }
     dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
     let n = (((xb - xa) / h).ceil() as usize).max(1);
     let mut top = 0.0f64;
@@ -1211,6 +1325,46 @@ impl Ctx<'_> {
     }
 }
 
+/// [`face_subset`] turned to `index`, for passes that keep to where the tool rests on it. A picked
+/// feature that is only part of a face (a pocket whose rim is rounded over into the top) has its
+/// edge a hair lower ([`RIM_LOWER`]): a flat tool out on the top, its corner on the pocket's edge at
+/// the top's height, rests on the top.
+fn faces_up(mesh: &Mesh, ids: &[String], index: f64) -> Result<Mesh, String> {
+    let sub = face_subset(mesh, ids)?;
+    let mut sub = if index != 0.0 {
+        sub.rotated_x(index)
+    } else {
+        sub
+    };
+    if ids.iter().any(|id| id.starts_with(surface::PICKED)) {
+        let key = |p: &mesh::Vec3| p.map(|c| (c * 1e4).round() as i64);
+        let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), usize> =
+            std::collections::HashMap::new();
+        for t in &sub.triangles {
+            for e in 0..3 {
+                let (a, b) = (key(&t[e]), key(&t[(e + 1) % 3]));
+                *edges
+                    .entry(if a < b { (a, b) } else { (b, a) })
+                    .or_default() += 1;
+            }
+        }
+        let rim: std::collections::HashSet<[i64; 3]> = edges
+            .into_iter()
+            .filter(|(_, n)| *n == 1)
+            .flat_map(|((a, b), _)| [a, b])
+            .collect();
+        for p in sub.triangles.iter_mut().flatten() {
+            if rim.contains(&key(p)) {
+                p[2] -= RIM_LOWER;
+            }
+        }
+    }
+    Ok(sub)
+}
+
+/// More than the hair by which the tool is held to rest on faces (1e-6).
+const RIM_LOWER: f64 = 1.1e-6;
+
 /// The triangles of `mesh` in its face regions `ids` ([`geometry::face_regions`] at 30°,
 /// the same regions a face selection names).
 pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
@@ -1795,7 +1949,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         // (an operation on the stock the ones before left: their tools too, which shaped it;
         // one on its own: its own tool alone, below)
-        let on_prior = uses_prior(op) || aware;
+        // (a pocket under the bar's surface: what stands above its rim)
+        let over_rim = !three && stock_box.as_ref().is_some_and(|sb| under_bar(op, sb));
+        let on_prior = uses_prior(op) || aware || over_rim;
         let tools_so_far: Vec<_> = if on_prior {
             ctx.tools_so_far.iter().map(|&n| job.tool(n)).collect()
         } else {
@@ -1820,7 +1976,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     // roughing, rotary rest roughing): and the moves before it (an earlier
                     // operation changed, it is planned again; changed itself or after, the
                     // ones before are kept)
-                    uses_prior(op).then(|| moves_key(&ctx.prior, &b.moves)),
+                    (uses_prior(op) || over_rim).then(|| moves_key(&ctx.prior, &b.moves)),
                     // in-process stock: and the moves before it (what they left)
                     aware.then(|| cuts_key(&ctx.prior, &b.moves)),
                 ))
@@ -2661,6 +2817,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             &oi,
                             None,
                             seld.as_ref(),
+                            None,
                         )
                         .map_err(err)?;
                     }
@@ -2762,6 +2919,19 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 };
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
                 use strategy::three_axis as t3;
+                // (a pocket on a bar: what stands above its rim, as the operations before left it)
+                let before: Vec<Move> = if over_rim {
+                    b.moves[..indexed_from].to_vec()
+                } else {
+                    Vec::new()
+                };
+                let over_bar = |prior: &[Vec<Move>], o: &job::Pocket| {
+                    if over_rim {
+                        bar_over(job, prior, &before, sb, o)
+                    } else {
+                        Ok(None)
+                    }
+                };
                 // (in-process stock: planned once, then again from the material left in the
                 // way of its moves, when they start above it)
                 let start = (b.moves.len(), b.warnings.len(), b.x, b.r, b.a, b.p3);
@@ -2801,7 +2971,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     )
                                     .map_err(err)?
                                 } else {
-                                    t3::pocket(&mut b, d, sb, safe_r, &one).map_err(err)?
+                                    let over = over_bar(&ctx.prior, &one).map_err(err)?;
+                                    t3::pocket(&mut b, d, sb, safe_r, &one, over).map_err(err)?
                                 }
                             }
                         }
@@ -2837,7 +3008,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             .map_err(err)?
                         }
                         Operation::Pocket(o) => {
-                            t3::pocket(&mut b, d, sb, safe_r, o).map_err(err)?
+                            let over = over_bar(&ctx.prior, o).map_err(err)?;
+                            t3::pocket(&mut b, d, sb, safe_r, o, over).map_err(err)?
                         }
                         // (a canned cycle: on a vise, the drill along Z)
                         Operation::Drill(o) => t3::drill(
@@ -2926,12 +3098,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             let sel = if o.faces.is_empty() {
                                 None
                             } else {
-                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
-                                Some(if index != 0.0 {
-                                    sub.rotated_x(index)
-                                } else {
-                                    sub
-                                })
+                                Some(faces_up(mesh, &o.faces, index).map_err(err)?)
                             };
                             let mut o = o.clone();
                             if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
@@ -3025,8 +3192,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             })?;
                             let dc = t3::DropCutter3::new(turned.as_ref().unwrap_or(mesh), c);
                             // 3D roughing in a vise: a range that ends at the part's outline
-                            // clears on to the block's edges (an adaptive one already goes the
-                            // tool's width past its range, its corners rounded)
+                            // clears on to the block's edges
                             let wide = (three
                                 && matches!(op, Operation::Rough3d(_))
                                 && o.faces.is_empty())
@@ -3034,12 +3200,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             .flatten()
                             .and_then(|part| {
                                 let jaws = job.jaws.map(|g| sb.min[2] + g);
-                                let reach = if adaptive {
-                                    std::f64::consts::SQRT_2 * cutter.expect("set above").radius()
-                                } else {
-                                    0.0
-                                };
-                                t3::ToBlock::of(o, part, sb, jaws, reach)
+                                t3::ToBlock::of(o, part, sb, jaws)
                             });
                             // rest finishing: the earlier finish's tool, to find where it could not reach
                             let bigger = if o.rest_tool > 0 && matches!(op, Operation::Raster3d(_))
@@ -3067,11 +3228,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             } else {
                                 None
                             };
-                            let picked = if adaptive && !o.faces.is_empty() {
-                                Some(face_subset(mesh, &o.faces).map_err(err)?)
+                            // faces picked, for the adaptive and the waterline (the raster's below),
+                            // on the same tool as the part's
+                            let picked = if (adaptive || matches!(op, Operation::Waterline(_)))
+                                && !o.faces.is_empty()
+                            {
+                                Some(faces_up(mesh, &o.faces, index).map_err(err)?)
                             } else {
                                 None
                             };
+                            let picked = picked.as_ref().map(|s| t3::DropCutter3::new(s, c));
                             if adaptive {
                                 // the material's top: the stock, or what the moves before left
                                 let c = cutter.expect("set above");
@@ -3107,11 +3273,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     safe_r,
                                     o,
                                     wide.as_ref(),
-                                    picked.as_ref().map(|s| t3::DropCutter3::new(s, c)).as_ref(),
+                                    picked.as_ref(),
+                                    job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
                                 )
                                 .map_err(err)?
                             } else if matches!(op, Operation::Waterline(_)) {
-                                t3::waterline(&mut b, &dc, sb, safe_r, o).map_err(err)?
+                                t3::waterline(&mut b, &dc, picked.as_ref(), sb, safe_r, o)
+                                    .map_err(err)?
                             } else if o.faces.is_empty() {
                                 t3::raster3d_on(
                                     &mut b,
@@ -3127,12 +3295,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 )
                                 .map_err(err)?
                             } else {
-                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
-                                let sub = if index != 0.0 {
-                                    sub.rotated_x(index)
-                                } else {
-                                    sub
-                                };
+                                let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
                                 // the passes need cover only the faces, and the tool beside them
                                 let mut o = o.clone();
                                 if let Some((lo, hi)) = sub.bounds() {
@@ -3428,6 +3591,8 @@ fn plan_cached(
             Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
             // (a knurl comes in from the bar as the programs before left it; a parting starts there)
             Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
+            // (a pocket on a bar: what stands above its rim)
+            Operation::Pocket(_) => job.stock_box.is_none(),
             _ => false,
         })
     });

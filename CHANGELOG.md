@@ -12,6 +12,30 @@ the tolerance and the point spacing are kept fine enough for the scallop. Typing
 hand. An operation saved before, or added and not moved, is planned exactly as before: the slider shows
 about where its spacing is.
 
+### A parting after a very long finish plans in seconds (2026-12-01)
+
+Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many
+minutes to find how much of the bar is left there. Past half a million places along those moves it reads
+the simpler stock map, which never says less than is there.
+### The finish test on a bar, and its grades (2026-12-01)
+
+Mar: "add the grading step". Tools > Finish test can be cut on **a bar on the 4th axis** (25.4 mm, or the diameter
+typed) as well as on a block in the vise: domes and dishes round the bar, each by rotary adaptive finishing
+with its own scallop and feed. Its layout sheet and Tools > Finish test grades name them by their A. The profile the grades
+give is kept beside the vise block's for the tool and material: a setup on the 4th axis uses the
+bar's, one in a vise the block's, each the other's where it has none of its own.
+
+### A parallel finish keeps out of steep walls (2026-12-01)
+
+3D parallel finishing up or down a near-vertical wall went straight from one sampled point to the next, through the wall's
+corner between them (up to 2.4 mm deep in a narrow sliver). Its moves are split to 0.02 mm there, as roughing's are.
+
+### Flat pockets on a bar, indexed (2026-12-01)
+
+A flat pocket on a round bar with the bar standing above its rim went down to the rim by rapid, through the bar. The bar there
+(as the operations before left it) is cleared down to the rim first, a step-down at a time. Cut down to the rim
+already, the pocket starts at its rim as before.
+
 ### Rotary adaptive finishing (2026-11-30)
 
 A new operation on the 4th axis, **Rotary adaptive finishing (surface finish)** (`rotary_adaptive_finish`; Mar: "yes,
@@ -20,6 +44,41 @@ the tool's finish profile. Each region is cut along the bar or round it, whichev
 would cut with its tip the tool stands off the axis in Y, to the side and as far as its shank stays clear. A
 test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
 source and a project that cuts each with its own finish and feed).
+
+### Pockets on STEP parts and on the 4th axis, checked (2026-12-01)
+
+Every kind of pocket is picked and cut on a STEP part and at any index of an indexed setup. Put right on the way: an index
+typed before anything is picked shows what is up at that index to pick (it was A0's); an adaptive pocket's wall lap could
+come down by rapid through a sliver of stock beside the wall where the stock stands above the pocket's rim; a pocket with
+a rim over a step lights up its higher walls too; and stock standing above a pocket's rim (a round bar's, mostly) is cleared a
+step-down at a time, where the first pass took it all and rapids came down into it.
+
+### A finish on a pocket with a rounded rim stays in it (2026-12-01)
+
+A finishing (or 3D roughing) operation picked on a pocket whose rim is rounded over into the top was bounded by the whole
+smooth face and went over the top too: it is bounded by the pocket (Mar's list).
+
+### Pockets open on drafted sides (2026-12-01)
+
+A slot or notch that runs out through a drafted (sloped) outer side is open there, as through an upright one:
+picked, cleared past the side (Mar's list).
+
+### An operation with every pick removed is not planned (2026-12-01)
+
+Mar's decision. A pocket, contour, drilling, bore, chamfer or thread mill whose picks are all removed (×, Clear all)
+is left out of the toolpaths, the G-code and the time, saved and opened again too, until something is picked again or
+coordinates are typed under Advanced. It had gone on cutting what had been picked. Operations that were never
+picked (typed coordinates, older projects) plan as before; facing, finishing and roughing with nothing picked work on
+the whole part, as before.
+
+### Adaptive roughing off the jaws; picks on a waterline (2026-12-01)
+
+Mar: "yes do those suggestions". Adaptive 3D roughing in a vise ran up to a tool's radius past its range, so below the
+jaws' top its edge went past the block and into them (on the impeller 0.4 mm). It now stays 0.5 mm above the jaws
+wherever its edge would come within 0.2 mm of their faces, and says so when that keeps it from part of its range. Like
+the other patterns, it clears on to the block's edges. A waterline's picked faces were ignored, or with a stepover left
+from another type failed the plan: it now cuts only round the faces picked. An adaptive roughing with picks and
+stock left on the walls finds its faces with the same tool as the part.
 
 ### Undo on a slow machine (2026-12-01)
 

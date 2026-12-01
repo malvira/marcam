@@ -17,6 +17,13 @@ import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 
+/** The types whose geometry is a placeholder until something is picked (a contour round the whole
+ *  bar, a pocket's rectangle): a new one is not planned before a pick. */
+export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
+/** Every pick of it removed (`picks: []` in the project): not planned until picked again (Mar), its
+ *  old coordinates or not; as the engine has it (ProjectOp::cleared). */
+export const cleared = (op) => Array.isArray(op?.picks) && !op.picks.length && NEEDS_PICK.has(op.type);
+
 export function setupTree({ engine, $, state, readJob, writeJob, showError, onChange, getThree, machineArg }) {
   // gen: bumped when the project is replaced, so editor work still awaiting the engine then
   // is dropped instead of landing in the new project
@@ -281,7 +288,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const fileTime = (name) => res?.programs?.find((p) => p.name === name)?.time?.total_s;
     // by project id, or (a 0.1 job shown as a project) by planning order: the enabled
     // operations of the outputs in turn
-    const planned = s.outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
+    const planned = s.outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false && !cleared(opById(id)));
     const opTime = (id) =>
       res?.programs?.flatMap((p) => p.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === id)?.seconds;
     for (const out of s.outputs) {
@@ -1052,7 +1059,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     } else if (mode?.faces) {
       // faces: the ones the rest cover
       const { result: found } = await engine("resolvePicks", t.doc, { setup: s.id, model, index_a: op.index_a ?? 0, signatures: keep }, state.mesh);
-      const ids = [...new Set(found.picks.flatMap((p) => p.faces || [])), ...(op.geometry || []).flatMap((g) => (g.kind === "faces" ? g.ids.filter(isPainted) : []))];
+      const ids = [...new Set(found.picks.flatMap((p) => (p.lit ? [p.lit] : p.faces || []))), ...(op.geometry || []).flatMap((g) => (g.kind === "faces" ? g.ids.filter(isPainted) : []))];
       op.geometry = (op.geometry || []).filter((g) => g.kind !== "faces");
       if (ids.length) op.geometry.push({ kind: "faces", model, ids });
       if (!op.geometry.length) delete op.geometry;
@@ -1400,9 +1407,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const grade = p.slider.ticks.filter((k) => k.at <= Number(el.value) + 1e-9).pop();
     // (with a finish profile: what it gives there)
     const said = hand ? handText(op) : cal
-      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · ${spacingWord(op)} ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
+      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · ${spacingWord(op)} ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}${fi.bar ? ", 4th axis" : ""}`
       : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}${own && here ? ` · scallop ${+here.scallop.toPrecision(2)} mm · ${spacingWord(op)} ${+here.stepover.toPrecision(2)} mm` : ""}` : "";
-    const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
+    const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false && !cleared(opById(id)));
     const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;
     const text = `${said}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
     if (info.textContent !== text) info.textContent = text;
@@ -1467,6 +1474,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         if (out[p.name] !== undefined && !Number.isFinite(out[p.name])) halfTyped.push(p.name);
       }
       if (out[p.name] === undefined) delete out[p.name];
+      // (every pick removed, then coordinates typed by hand: planned by those)
+      if (cleared(out) && TYPED_GEOMETRY.has(p.name) && JSON.stringify(out[p.name] ?? null) !== JSON.stringify(op[p.name] ?? null)) delete out.picks;
     }
     const axial = f.elements.__axial;
     if (axial) {
@@ -1581,9 +1590,6 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el && /is bigger than the stock/.test(el.textContent)) showError("");
   }
 
-  /** The types whose geometry is a placeholder until something is picked (a contour round
-   *  the whole bar, a pocket's rectangle): a new one is not planned before a pick. */
-  const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
   /** Why an operation asked for is not in the list (Mar: "there needs to be a warning message
    *  as to why ... not just a no response failure"): waiting behind a running plan, nothing
    *  picked, a field refused; or why the last one asked for never came. "" when there is none. */
@@ -1645,7 +1651,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (Mar's knob4: rotary roughing planned under "Nothing picked. Pick ...") an operation
     // that needs no pick works on the whole part meanwhile: said so, the pick only limits it
     if (!NEEDS_PICK.has(op.type)) return `Nothing picked: it works on the whole part${typed ? " (as far as the coordinates under Advanced say)" : ""}. Pick ${what} to limit it.`;
-    const meanwhile = unpicked(op) ? "" : typed ? " (meanwhile: the coordinates under Advanced)" : mode.faces || mode.legacy ? " (meanwhile: the whole part)" : "";
+    const meanwhile = unpicked(op) || cleared(op) ? "" : typed ? " (meanwhile: the coordinates under Advanced)" : mode.faces || mode.legacy ? " (meanwhile: the whole part)" : "";
     return `Nothing picked. Pick ${what} on the part${meanwhile}.`;
   }
 
@@ -1661,6 +1667,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   /** Which of `list` the operation already uses (its faces, or its fields). */
+  /** The face ids that bound an operation by a feature: what of its faces is its own, when not all. */
+  const boundsOf = (x) => (x?.data.lit ? [x.data.lit] : x?.faces || []);
   /** The same signature, but for its numbers' last digits: the project read and written by the
    *  engine can change those (a face's area: picked, and not in the list). */
   function sameSig(a, b) {
@@ -1669,7 +1677,6 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const k = Object.keys(a);
     return k.length === Object.keys(b).length && k.every((x) => x in b && sameSig(a[x], b[x]));
   }
-  const FROM_COORDINATES = new Set(["drill", "pocket", "contour"]);
   function initialSel(op, list, mode) {
     // its picks, as it keeps them (each feature's signature)
     if (op.picks?.length) {
@@ -1682,7 +1689,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (mode.faces) {
       const f = op.geometry?.find((g) => g.kind === "faces");
       if (!f) return [];
-      return list.filter((x) => x.faces.every((id) => f.ids.includes(id))).map((x) => x.id);
+      return list.filter((x) => boundsOf(x).every((id) => f.ids.includes(id))).map((x) => x.id);
     }
     const near = (a, b) => Math.abs(a - b) < 0.01;
     if (op.type === "drill") return list.filter((h) => (op.points || []).some((q) => near(q[0], h.data.center[0]) && near(q[1], h.data.center[1]))).map((h) => h.id);
@@ -1726,7 +1733,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (a rim rounded over, the top and the pocket one face: what of its faces is the pocket's)
     for (const x of list) if (x.data.lit) x.on = decodePainted(x.data.lit, t.regions.of.length);
     for (const x of list) for (const f of x.faces) (byFace.get(f) || byFace.set(f, []).get(f)).push(x);
-    for (const l of byFace.values()) l.sort((p, q) => mode.kinds.indexOf(p.kind) - mode.kinds.indexOf(q.kind));
+    // (one that is only part of a face first, where it is: a pocket whose rim is rounded over, not the
+    // whole of it and the top)
+    for (const l of byFace.values()) l.sort((p, q) => !!q.on - !!p.on || mode.kinds.indexOf(p.kind) - mode.kinds.indexOf(q.kind));
     if (t.picking) return;
     t.pick = { mode, list, byFace, sel: new Set(initialSel(op, list, mode)), hover: null, notes: [], opId: op.id, indexA: op.index_a ?? 0 };
     const { THREE } = v;
@@ -1801,7 +1810,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  own picks shown), off for anything else. */
   function autoPick(op) {
     const mode = pickModeOf(typeOf(op.type));
-    const same = t.pick && t.pick.opId === op.id && mode && t.pick.mode.kinds.join() === mode.kinds.join();
+    // (an index typed before anything is picked: what can be picked is what is up there)
+    const turned = t.pick && !op.picks?.length && !t.pick.sel.size && t.pick.indexA !== (op.index_a ?? 0);
+    const same = t.pick && t.pick.opId === op.id && mode && t.pick.mode.kinds.join() === mode.kinds.join() && !turned;
     if (t.picking && !same) endPicking(false);
     if (!mode || t.picking || t.pickStarting === op.id || t.pickFailed === op.id || t.tabMode) return;
     t.pickStarting = op.id;
@@ -1887,10 +1898,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   /** What an operation keeps of its picks: each feature's signature (kind, position, size). */
   const sigsOf = (list, ids) => ids.map((id) => list.find((x) => x.id === id)?.signature).filter(Boolean);
-  /** Every pick removed. The types whose coordinates a pick filled keep them: the picks said to be
-   *  none, or what they were was worked out again from those ([`initialSel`]). */
+  /** Every pick removed: the types that need one are said to have none ([`cleared`]), not planned till
+   *  picked again; or what was picked was worked out again from their coordinates
+   *  ([`initialSel`]). */
   function noPicks(op) {
-    if (FROM_COORDINATES.has(op.type)) op.picks = [];
+    if (NEEDS_PICK.has(op.type)) op.picks = [];
     else delete op.picks;
   }
   function keepPicks(op, list, ids) {
@@ -1908,7 +1920,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const { mode } = pk;
     keepPicks(op, pk.list, [...pk.sel]);
     if (mode.faces) {
-      const ids = [...new Set([...pk.sel].flatMap((id) => pk.list.find((x) => x.id === id)?.faces || []))];
+      const ids = [...new Set([...pk.sel].flatMap((id) => boundsOf(pk.list.find((x) => x.id === id))))];
       ids.push(...((op.geometry || []).find((g) => g.kind === "faces" && g.model === t.regions.model)?.ids || []).filter(isPainted));
       op.geometry = (op.geometry || []).filter((g) => !(g.kind === "faces" && g.model === t.regions.model));
       if (ids.length) op.geometry.push({ kind: "faces", model: t.regions.model, ids });
@@ -3139,6 +3151,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // while the engine checks this)
     const draft0 = t.draft, draftOp0 = t.draft?.op, retype0 = t.retype;
     if (isNew && unpicked(op)) {
+      if ((t.draft.op.index_a ?? 0) !== (op.index_a ?? 0)) {
+        t.draft.op.index_a = op.index_a;
+        autoPick(t.draft.op);
+      }
       t.draft.refused = null;
       showFormError(null);
       showAddWhy();

@@ -87,6 +87,39 @@ export const throughPart = part([-50, -37, -29, -21, -13, 15, 21, 35, 50], [-25,
   return flat(0);
 });
 
+/** Part `p` with its outer sides (X ±sx, Y ±sy) drafted `deg`, wider below. */
+const drafted = (p, sx, sy, deg) => {
+  const k = Math.tan((deg * Math.PI) / 180);
+  const out = (v, s, z) => (Math.abs(Math.abs(v) - s) < 1e-9 ? v - Math.sign(v) * z * k : v);
+  return {
+    triangles: () => p.triangles().map((t) => t.map(([x, y, z]) => [out(x, sx, z), out(y, sy, z), z])),
+    height: (x, y) => {
+      const past = Math.max(0, Math.abs(x) - sx, Math.abs(y) - sy);
+      const z = p.height(Math.max(-sx, Math.min(sx, x)), Math.max(-sy, Math.min(sy, y)));
+      const h = past ? Math.min(z, -past / k) : z;
+      return h >= FOOT ? h : -Infinity;
+    },
+  };
+};
+
+/** The open slot and notch's block with its sides drafted 8 degrees. */
+export const draftedPart = drafted(openPart, 50, 25, 8);
+
+/** Part `p` turned `deg` about X, its middle (`z` below its top) on the axis. */
+export const turnedPart = (p, z, deg) => {
+  const s = Math.sin((deg * Math.PI) / 180), c = Math.cos((deg * Math.PI) / 180);
+  return { triangles: () => p.triangles().map((t) => t.map(([x, y, w]) => [x, c * y - s * (w + z), s * y + c * (w + z)])) };
+};
+
+/** A bar's block for the 4th axis, 60 x 24 x 14: a slot 8 wide across it, open at both sides, its bottom
+ *  sloped 4 to 5 deep; a pocket 14 x 12, its floor sloped 3 to 5; an opening 8 x 10 through. */
+export const barPart = part([-30, -24, -16, -8, 6, 14, 22, 30], [-12, -6, -5, 5, 6, 12], (x, y) =>
+  x > -24 && x < -16 ? (u) => -4 - (u + 24) / 8 : x > -8 && x < 6 && Math.abs(y) < 6 ? (u) => -3 - (u + 8) / 7 : x > 14 && x < 22 && Math.abs(y) < 5 ? null : flat(0),
+);
+
+/** The same block with one flat pocket, 14 x 12, 5 deep. */
+export const flatBarPart = part([-30, -8, 6, 30], [-12, -6, 6, 12], (x, y) => flat(x > -8 && x < 6 && Math.abs(y) < 6 ? -5 : 0));
+
 /** As a binary STL (a Buffer). */
 export function stl(p) {
   const T = p.triangles();

@@ -38,4 +38,6 @@ solidcore-step = { git = "https://github.com/tangency-labs/solidcraft", rev = "3
 spade = "2.15"
 
 [dev-dependencies]
+# (the STEP fixture's generator: examples/pockets_step.rs)
+solidcore-record = { git = "https://github.com/tangency-labs/solidcraft", rev = "31a14bace97c3d1b7ed6a927b49d6a67f1066f73" }
 serde_json = "1"

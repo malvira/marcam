@@ -410,3 +410,148 @@ fn the_blocks_volume() {
         .sum();
     eprintln!("{} triangles, {v:.2} mm3", m.triangles.len());
 }
+
+fn bar() -> FinishTestProject {
+    let mut w = wizard();
+    w.bar = Some(25.4);
+    w.run(&libraries(vec![]), builtin_machine(MACHINE).as_ref())
+        .unwrap()
+}
+
+#[test]
+fn the_bars_project_roughs_and_cuts_every_dome_and_dish_round_it() {
+    let t = bar();
+    assert!(t.project.finish_test.as_ref().unwrap().bar);
+    let toml = marcam::project_file::project_to_toml(&t.project).unwrap();
+    let (back, _) = marcam::project::Project::from_json_any(&toml).unwrap();
+    assert_eq!(back.finish_test, t.project.finish_test);
+    let s = &t.project.setups[0];
+    assert_eq!(s.operations.len(), 9);
+    assert_eq!(s.operations[2].name, "Dome 2 (A90): 0.01 mm, 100%");
+    assert_eq!(s.operations[8].name, "Dish 4 (A270): 0.01 mm, 130%");
+    for (k, o) in s.operations[1..].iter().enumerate() {
+        let Operation::RotaryAdaptiveFinish(r) = &o.op else {
+            panic!("{o:?}")
+        };
+        assert!((target_scallop(r.finish) - [0.004, 0.01][k % 2]).abs() < 1e-9);
+        assert_eq!(r.feed, [400.0, 520.0][k % 4 / 2]);
+        assert_eq!(0.5 * (r.a_range[0] + r.a_range[1]), 90.0 * (k % 4) as f64);
+        assert_eq!(
+            0.5 * (r.x_range[0] + r.x_range[1]),
+            if k < 4 { -15.0 } else { -35.0 }
+        );
+        assert!(r.no_profile && r.y_offset.is_none());
+    }
+    let j = job(&json!(t.project), &libraries(vec![]), &t.mesh);
+    let tps = plan_with_mesh(&j, Some(&t.mesh)).unwrap();
+    assert_eq!(tps.len(), 2);
+    let gouge = marcam::gouge_check(&j, &tps, Some(&t.mesh)).unwrap();
+    assert!(gouge.iter().all(|r| r.max_depth < 0.03), "{gouge:?}");
+    let profile = builtin_machine(MACHINE).unwrap();
+    let cutters = |n: u32| j.tool(n).and_then(|d| marcam::cutter_for(n, d.shape).ok());
+    let bodies = |n: u32| j.tool(n).map(marcam::collision::ToolBody::of);
+    let grid = marcam::sim::Grid::new(-55.0, 2.0, 0.2, 360);
+    let mut st = marcam::sim::RadialMap::of_job(grid, &j);
+    for tp in &tps {
+        let issues = verify_gcode(&post(tp, &profile.post), &limits_for(tp, &profile.post));
+        assert!(
+            issues.is_empty(),
+            "{:?}",
+            issues.first().map(|i| i.to_string())
+        );
+        assert!(
+            !tp.notes.iter().any(|n| n.contains("Warning")),
+            "{:?}",
+            tp.notes
+        );
+        let (stats, rep) = marcam::collision::simulate_rotary(
+            &mut st,
+            tp,
+            &cutters,
+            &bodies,
+            0.1,
+            (12.7, -61.0, 0.0),
+            false,
+            j.fixture.as_ref(),
+        );
+        assert!(stats.rapid_hits.is_empty(), "{:?}", stats.rapid_hits);
+        assert_eq!(rep.count, 0, "{:?}", rep.collisions.first());
+        eprintln!(
+            "{}: {:.0} min",
+            tp.name,
+            marcam::estimate::estimate_toolpath(tp, &profile)
+                .estimate
+                .total_s
+                / 60.0
+        );
+    }
+    let limits = marcam::profiles::check_limits(&j, &tps, &profile);
+    assert!(limits.iter().all(|l| l.severity != "error"), "{limits:?}");
+}
+
+#[test]
+fn a_bar_takes_a_fourth_axis_a_flat_that_fits_and_room_round_it() {
+    let refused = |set: &dyn Fn(&mut FinishTestWizard)| {
+        let mut w = wizard();
+        w.bar = Some(25.4);
+        set(&mut w);
+        w.run(&libraries(vec![]), None).unwrap_err()
+    };
+    let e = refused(&|w| w.bar = Some(16.0));
+    assert!(e.contains("do not fit") && e.contains("mm or more"), "{e}");
+    let e = refused(&|w| {
+        w.flat =
+            json!({"description": "6 flat", "kind": "flat", "diameter": 6.0, "flute_length": 20})
+    });
+    assert!(e.contains("too big"), "{e}");
+    let mut vise = builtin_machine(MACHINE).unwrap();
+    vise.kinematics.rotary.clear();
+    let mut w = wizard();
+    w.bar = Some(25.4);
+    let e = w.run(&libraries(vec![]), Some(&vise)).unwrap_err();
+    assert!(e.contains("4th axis"), "{e}");
+}
+
+/// The bar's grades give a profile of its own: a setup on the 4th axis takes it, one in a vise the
+/// block's, each the other's where it has none of its own.
+#[test]
+fn the_bars_profile_is_the_fourth_axis_own() {
+    let block = profile();
+    let mut f = bar().project.finish_test.unwrap();
+    f.grades = (0..8).map(|k| DomeGrades::all([5u8, 3][k % 2])).collect();
+    let on_bar = f.derive().unwrap();
+    assert!(on_bar.test.bar);
+    let taken = |p: &FinishTestProject, with: Vec<FinishProfile>| {
+        job(&json!(p.project), &libraries(with), &p.mesh)
+            .tool(2)
+            .unwrap()
+            .finish
+            .as_deref()
+            .cloned()
+    };
+    let (vise, rotary) = (made(), bar());
+    let both = vec![block.clone(), on_bar.clone()];
+    assert_eq!(taken(&vise, both.clone()), Some(block.clone()));
+    assert_eq!(taken(&rotary, both), Some(on_bar.clone()));
+    assert_eq!(taken(&rotary, vec![block.clone()]), Some(block));
+    assert_eq!(taken(&vise, vec![on_bar.clone()]), Some(on_bar.clone()));
+    // and it is what rotary adaptive finishing then cuts by
+    let mut p = json!(rotary.project);
+    let ops = &mut p["setups"][0]["operations"];
+    let mut o = ops[1].clone();
+    o["finish"] = json!(1.0);
+    o["feed"] = json!(2000.0);
+    o.as_object_mut().unwrap().remove("no_profile");
+    ops[1] = o;
+    let j = job(&p, &libraries(vec![on_bar.clone()]), &rotary.mesh);
+    let tps = plan_with_mesh(&j, Some(&rotary.mesh)).unwrap();
+    let said: Vec<_> = tps[1]
+        .moves
+        .iter()
+        .filter_map(|m| match m {
+            Move::Comment { text } if text.contains("finish profile") => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+}

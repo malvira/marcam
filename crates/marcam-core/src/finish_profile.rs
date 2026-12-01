@@ -122,6 +122,10 @@ pub struct FinishTest {
     /// As many dishes after the domes (the tests before had none).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dishes: bool,
+    /// On a bar on the 4th axis ([`crate::finish_bar`]), by rotary adaptive finishing: the domes
+    /// and dishes in the same order, one after another round the bar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bar: bool,
     #[serde(default)]
     pub grades: Vec<DomeGrades>,
 }
@@ -766,18 +770,23 @@ pub fn driven(op: &Operation, tool: &Tool, rpm: f64) -> Option<Result<Operation,
     Some(Ok(out))
 }
 
-/// The profile for `material` among a tool's (by name, as cutting data is matched).
+/// The profile for `material` among a tool's (by name, as cutting data is matched): the one from a
+/// test on the 4th axis for a setup there (`bar`), from the vise's block in a vise; else the other.
 pub fn pick<'a>(
     profiles: &'a [FinishProfile],
     material: Option<&str>,
+    bar: bool,
 ) -> Option<&'a FinishProfile> {
     let want = crate::profiles::material_key(material?);
     if want.is_empty() {
         return None;
     }
+    let of = |p: &&FinishProfile| crate::profiles::material_key(&p.material) == want;
     profiles
         .iter()
-        .find(|p| crate::profiles::material_key(&p.material) == want)
+        .filter(of)
+        .find(|p| p.test.bar == bar)
+        .or_else(|| profiles.iter().find(of))
 }
 
 #[cfg(test)]
@@ -797,6 +806,7 @@ mod tests {
             feeds: vec![0.6, 1.0, 1.5],
             adaptive: false,
             dishes: false,
+            bar: false,
             grades: (0..3)
                 .flat_map(|r| (0..4).map(move |c| (c, r)))
                 .map(|(c, r)| g(c, r))

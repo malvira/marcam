@@ -238,6 +238,7 @@ fn picked_faces_limit_the_roughing() {
         json!({"rest": true}),
         json!({"pattern": "one_way"}),
         json!({"pattern": "adaptive"}),
+        json!({"pattern": "adaptive", "leave_xy": 0.2}),
     ] {
         let mut s = set.clone();
         s["geometry"] = json!([{"kind": "faces", "model": "part", "ids": [regions[of[k]].id]}]);
@@ -267,4 +268,108 @@ fn picked_faces_limit_the_roughing() {
         }
         assert!(cut > 200, "{set}: {cut} cells cut");
     }
+}
+
+/// (The impeller in the vise, adaptive: the tool's edge went past the block's Y faces below the
+/// jaws' top.) It stays above them there, and the rest goes to the floor as before.
+#[test]
+fn adaptive_roughing_stays_off_the_jaws() {
+    for (m, floor) in [(2.0, FLOOR), (2.0, -9.0), (8.0, FLOOR)] {
+        let j = job(m, json!({"pattern": "adaptive", "floor": floor}));
+        let c = cut(&j, 0.3);
+        assert!(c.jaws.is_empty(), "{m}: {:?}", c.jaws);
+        assert_eq!(c.rapids, 0);
+        assert!(c.gouge < 0.01);
+        assert!(
+            c.beside[0] < floor + 0.26,
+            "{m}: {:.3} beside X",
+            c.beside[0]
+        );
+        // the tool's edge 0.2 mm clear of the jaws below their top
+        let mesh = load_mesh(&j, &dir()).unwrap();
+        let tps = plan_with_mesh(&j, mesh.as_ref()).unwrap();
+        let sb = j.stock_box.unwrap();
+        for q in &tps[0].moves {
+            if let Move::Line3 { y, z, .. } = *q {
+                if z < BOTTOM + 3.0 + JAW_CLEAR - 1e-6 {
+                    let e = 1.5875 + 0.19;
+                    assert!(y > sb.min[1] + e && y < sb.max[1] - e, "Y{y} Z{z}");
+                }
+            }
+        }
+        assert!(
+            tps[0].notes.iter().all(|w| !w.contains("jaws")),
+            "{:?}",
+            tps[0].notes
+        );
+    }
+    // a block as wide as the part: the range itself kept off the jaws, and said
+    let j = job(0.0, json!({"pattern": "adaptive"}));
+    let mesh = load_mesh(&j, &dir()).unwrap();
+    let tps = plan_with_mesh(&j, mesh.as_ref()).unwrap();
+    assert!(jaw_check(&j, &tps).is_empty(), "{:?}", jaw_check(&j, &tps));
+    assert!(tps[0]
+        .notes
+        .iter()
+        .any(|w| w.contains("beside the vise jaws is left")));
+}
+
+/// A waterline took the picks and cut everything all the same.
+#[test]
+fn picked_faces_limit_a_waterline() {
+    let base = json!({"type": "waterline", "step_down": 0.5, "sample": 0.3, "floor": -6.0,
+        "leave_z": 0.0, "min_slope": 0.0});
+    let plain = job(2.0, base.clone());
+    let mesh = load_mesh(&plain, &dir()).unwrap().unwrap();
+    let (regions, of) = marcam::geometry::face_regions(&mesh, 30.0);
+    let dome = [-7.0, 0.0];
+    let k = (0..mesh.triangles.len())
+        .find(|&k| {
+            mesh.triangles[k]
+                .iter()
+                .all(|p| (p[0] - dome[0]).hypot(p[1] - dome[1]) < 1.0 && p[2] > -2.0)
+        })
+        .unwrap();
+    let mut top = [f64::NEG_INFINITY; 2];
+    let mut low = [f64::INFINITY; 2];
+    for (t, _) in mesh.triangles.iter().zip(&of).filter(|(_, &r)| r == of[k]) {
+        for p in t {
+            for a in 0..2 {
+                (low[a], top[a]) = (low[a].min(p[a]), top[a].max(p[a]));
+            }
+        }
+    }
+    let points = |j: &Job| -> Vec<[f64; 3]> {
+        plan_with_mesh(j, Some(&mesh)).unwrap()[0]
+            .moves
+            .iter()
+            .filter_map(|m| match *m {
+                Move::Line3 { x, y, z, .. } => Some([x, y, z]),
+                _ => None,
+            })
+            .collect()
+    };
+    let near = |p: &[f64; 3]| {
+        (0..2).all(|a| p[a] > low[a] - 1.5875 - 0.35 && p[a] < top[a] + 1.5875 + 0.35)
+    };
+    let all = points(&plain);
+    assert!(all.iter().any(|p| !near(p)));
+    let mut s = base;
+    s["geometry"] = json!([{"kind": "faces", "model": "part", "ids": [regions[of[k]].id]}]);
+    let some = points(&job(2.0, s));
+    assert!(some.iter().all(near), "cut away from the dome");
+    // round the dome just as without picks
+    let here: Vec<_> = all.iter().filter(|p| near(p)).collect();
+    println!(
+        "{} points of {} near, {} in all",
+        some.len(),
+        here.len(),
+        all.len()
+    );
+    assert!(
+        some.len() * 10 > here.len() * 7,
+        "{} of {}",
+        some.len(),
+        here.len()
+    );
 }

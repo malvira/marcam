@@ -5,7 +5,7 @@
 //! levels' walls stand round it belongs to it: so a closed pocket whose rim crosses a step is found
 //! from the lower level, and starts at the highest.
 
-use super::rim::{kind_of, light_part, without_openings, Known, MIN_DEPTH, MIN_SIZE};
+use super::rim::{kind_of, light_part, off, without_openings, Known, MIN_DEPTH, MIN_SIZE, STEEP};
 use super::{
     bbox, close, fit_circle, key, loops, r2, round_um, signed_area, tri_area, unit_normal, Key,
     Pickable, FLAT, WALL,
@@ -17,6 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 /// Levels looked at (the largest), and the least part of the part's up-facing area one has.
 const LEVELS: usize = 12;
 const LEVEL_SHARE: f64 = 0.01;
+/// nz of an outer side's draft, at most (27 degrees).
+const DRAFT: f64 = 0.45;
 /// A chamfer round the part's top edge is at most this deep (mm).
 const CHAMFER: f64 = 3.0;
 
@@ -174,16 +176,35 @@ struct Outer<'a> {
 }
 
 impl Outer<'_> {
-    /// Triangle `i` is an outer side of the part: upright, outside the part beyond it (seen from
-    /// above).
+    /// Triangle `i` is an outer side of the part: upright, or leaning out or in (drafted), outside
+    /// the part beyond it (seen from above).
     fn is(&mut self, i: usize) -> bool {
         if let Some(v) = self.known[i] {
             return v;
         }
         let t = &self.k.mesh.triangles[i];
         let n = unit_normal(t);
-        let at = |c: usize| (t[0][c] + t[1][c] + t[2][c]) / 3.0 + 0.02 * n[c];
-        let v = n[2].abs() < WALL && self.plan.outside(self.k, at(0), at(1));
+        let mid = |c: usize| (t[0][c] + t[1][c] + t[2][c]) / 3.0;
+        let v = if n[2].abs() < WALL {
+            self.plan
+                .outside(self.k, mid(0) + 0.02 * n[0], mid(1) + 0.02 * n[1])
+        } else if n[2] > 0.0 && n[2] < DRAFT {
+            // out to its foot, a wall of a pocket's being its floor
+            let run = (mid(2) - self.k.regions[self.k.of[i]].z[0]).max(0.0) * n[2];
+            let h = n[0].dhypot(n[1]);
+            let far = run / h + 0.05;
+            self.plan
+                .outside(self.k, mid(0) + far * n[0] / h, mid(1) + far * n[1] / h)
+        } else if n[2] < 0.0 && n[2] > -DRAFT {
+            // leaning in below: beyond its top
+            let q = t.iter().max_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+            let h = n[0].dhypot(n[1]);
+            let far = (q[2] - self.k.regions[self.k.of[i]].z[1]).abs() * -n[2] / h + 0.05;
+            self.plan
+                .outside(self.k, q[0] + far * n[0] / h, q[1] + far * n[1] / h)
+        } else {
+            false
+        };
         self.known[i] = Some(v);
         v
     }
@@ -256,7 +277,7 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
             for e in 0..3 {
                 let (a, b) = (key(&tris[i][e]), key(&tris[i][(e + 1) % 3]));
                 if let Some(&j) = k.edge_tri.get(&(b, a)) {
-                    if mine.contains(&j) || low(j) > z - 1e-4 || nz[j] < -WALL || outer.is(j) {
+                    if mine.contains(&j) || low(j) > z - 1e-4 || outer.is(j) || nz[j] < -WALL {
                         continue;
                     }
                     let w = k.of[j];
@@ -321,8 +342,20 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                             rise.insert((a, b), at(a).max(at(b)));
                             Side::Wall
                         }
+                        // (the end of a wall on a drafted side: the wall goes on to the floor)
+                        Some(&j) if outer.is(j) => {
+                            let n = unit_normal(&tris[j]);
+                            let (p, q) = (tris[i][e], tris[i][(e + 1) % 3]);
+                            let d = [q[0] - p[0], q[1] - p[1]];
+                            let along = d[0] * n[0] + d[1] * n[1];
+                            let l = d[0].dhypot(d[1]) * n[0].dhypot(n[1]);
+                            if nz[i].abs() < STEEP && along.abs() > 0.7 * l && l > 1e-9 {
+                                Side::Wall
+                            } else {
+                                Side::Open
+                            }
+                        }
                         Some(&j) if nz[j] < -WALL => Side::Other,
-                        Some(&j) if outer.is(j) => Side::Open,
                         Some(&j) if round.contains(&k.of[j]) && !at_rim.contains(&k.of[j]) => {
                             drilled.insert(k.of[j]);
                             Side::Other
@@ -466,7 +499,18 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
             if through {
                 p.data["through"] = json!(true);
             }
-            light_part(k, &list, &mut p);
+            // (and its walls that go on up past the level)
+            let mut lit = list.clone();
+            for &w in &faces {
+                lit.extend(k.regions[w].tris.iter().copied().filter(|&i| {
+                    nz[i].abs() < WALL && low(i) > z - 1e-4 && {
+                        let t = &tris[i];
+                        let m = |c: usize| (t[0][c] + t[1][c] + t[2][c]) / 3.0;
+                        off(&outline, [m(0), m(1)]) < 0.02
+                    }
+                }));
+            }
+            light_part(k, &lit, &mut p);
             out.push((p, outline));
         }
     }
