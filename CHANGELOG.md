@@ -11,6 +11,16 @@ would cut with its tip the tool stands off the axis in Y, to the side and as far
 test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
 source and a project that cuts each with its own finish and feed).
 
+### A new setup's stock, and slow .scad parts (2026-12-01)
+
+Mar: "Stock doesn't show up and scad part doesn't load". With the stock's outline turned off (the toggle is
+remembered) a new setup's view was empty: with nothing planned yet its stock is now drawn when there is no
+part, or when Simulated stock is on. A .scad that takes minutes (impeller_param-small.scad: each blade
+worked out again) said "Reading..." and looked stuck: it says how long it has been rendering, and what
+the browser has made once is kept, so the same file opens at once the next time. What was edited while a
+part was being read is no longer lost. A .scad's quick look (`$preview`) had no effect on variables
+worked out from it: it has.
+
 ### Makera Studio shows the work area of exported programs (2026-11-30)
 
 Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write

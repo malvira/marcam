@@ -29,12 +29,15 @@ export function changedValues(params, values = {}) {
 }
 
 /** The arguments of a run: the part as a binary STL, its variables set. */
-export function renderArgs(params, values, { preview = false } = {}) {
+export function renderArgs(params, values) {
   const args = ["/part.scad", "-o", "/part.stl", "--export-format=binstl", "--backend=manifold"];
-  if (preview) args.push("-D", "$preview=true");
   for (const [k, v] of Object.entries(changedValues(params, values))) args.push("-D", `${k}=${scadLiteral(v)}`);
   return args;
 }
+
+/** The file as its quick look: `$preview` true from its first line on. (-D sets it at the file's
+ *  end: a variable worked out from it there, as the impeller's `coarse`, was the part's.) */
+export const previewText = (text) => `$preview=true; ${text}`;
 
 /** The file's Customizer variables, from OpenSCAD's own list (`--export-format=param`), in the
  *  file's order; [Hidden] ones are not listed. */
@@ -119,9 +122,43 @@ export async function scadParams(text, signal) {
 /** A .scad with `values` as a binary STL: { stl, log, ms }. */
 export async function scadToStl(text, params, values = {}, { preview = false, signal } = {}) {
   const t0 = performance.now();
-  const { out, log } = await run(text, renderArgs(params, values, { preview }), "/part.stl", signal);
+  const args = renderArgs(params, values);
+  const kept = preview ? null : await keptKey(text, args);
+  const had = kept && (await fromKept(kept));
+  signal?.throwIfAborted();
+  if (had) return { ...had, ms: performance.now() - t0 };
+  const { out, log } = await run(preview ? previewText(text) : text, args, "/part.stl", signal);
   if (out.length < 134) throw new Error("the .scad makes no solid");
+  if (kept) await keep(kept, out, saidOf(log));
   return { stl: out, log, ms: performance.now() - t0 };
+}
+
+// What has been made, kept by the browser: a file that took minutes opens at once the next time.
+const KEPT = "marcam-scad-1", KEEP = 12;
+async function keptKey(text, args) {
+  try {
+    if (!globalThis.caches) return null;
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(JSON.stringify([text, args]))));
+    return `https://marcam.invalid/scad/${[...d].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  } catch {
+    return null;
+  }
+}
+async function fromKept(key) {
+  try {
+    const r = await (await caches.open(KEPT)).match(key);
+    if (!r) return null;
+    return { stl: new Uint8Array(await r.arrayBuffer()), log: JSON.parse(decodeURIComponent(r.headers.get("x-said") || "%5B%5D")) };
+  } catch {
+    return null;
+  }
+}
+async function keep(key, stl, said) {
+  try {
+    const c = await caches.open(KEPT);
+    await c.put(key, new Response(stl.slice(), { headers: { "x-said": encodeURIComponent(JSON.stringify(said)).slice(0, 8000) } }));
+    for (const k of (await c.keys()).slice(0, -KEEP)) await c.delete(k);
+  } catch {}
 }
 
 /** Whether the file has a quicker look of its own ($preview), shown before the part itself. */
