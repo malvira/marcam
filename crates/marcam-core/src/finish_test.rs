@@ -490,6 +490,7 @@ impl FinishTestWizard {
             "stock": {"shape": "box", "min": [-bx, -by, g.bottom()], "max": [bx, by, self.over.max(0.0)]},
             "material": test.material, "clearance": 5.0,
             "holding": {"kind": "vise", "tailstock": false},
+            "post": {"zero": crate::work_zero::WorkZero::vise_default()},
             "part": ["part"], "spindle_rpm": self.rpm, "operations": [], "outputs": []
         });
         if let Some(m) = &self.machine {

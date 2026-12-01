@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### New vise setups: work zero at the stock's top lower left corner (2026-11-30)
+
+Mar: "WCS should default to lower left top face corner of stock". A new vise setup's work zero is there
+(a new project's first setup, + Add setup, an import, a 4th-axis setup made a vise one, the finish
+test), and follows the stock as it is resized. On the 4th axis the default stays the bar's front on
+the rotation axis. Projects saved before keep their zero and their G-code. The finish test's block
+was zeroed at its middle; a new test is zeroed at that corner.
+
 ### A new setup's stock, and slow .scad parts (2026-12-01)
 
 Mar: "Stock doesn't show up and scad part doesn't load". With the stock's outline turned off (the toggle is
