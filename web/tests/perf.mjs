@@ -215,7 +215,9 @@ try {
     await sleep(300);
     // (a hang guard, not the measured check: scaled as user-eye's waits are, 10 minutes at most. A CI runner drawing in
     // software took 227 s here)
-    await waitFor(() => js("!window.__marcam.simLock.busy && !window.__marcam.simRing.active"), "the background simulation", Math.min(240000 * SLACK, 600000));
+    // (its result, and no simulation running: the ring is on for this test's own scrubbing too, every frame, and
+    // on a slow machine it never went off)
+    await waitFor(() => js("!!window.__marcam.state.sim && !window.__marcam.simLock.busy"), "the background simulation", Math.min(240000 * SLACK, 600000));
     const busyFor = (Date.now() - t0) / 1000;
     await js("window.__probe.stop = true; window.__probe.obs?.disconnect(); true");
     const r = await js(`(() => { const P = window.__probe; const d = P.frames.slice(1).map((t, i) => t - P.frames[i]).sort((a, b) => a - b);
