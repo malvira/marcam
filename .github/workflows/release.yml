@@ -1,0 +1,50 @@
+# A GitHub release for every version tag (scripts/release.mjs pushes one per deploy to :8000), a
+# pre-release, its notes the tag's message. A stable tag (what :8001 serves, the full suite all green)
+# makes its release the latest one. Tags missed by an earlier run are done too.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]*", "stable-v[0-9]*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: releases of the tags that have none
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # (the checkout turns the pushed tag into a plain one: take the tags as they are)
+          git fetch --quiet --force --tags origin
+          make() { # tag, then gh's options
+            local tag=$1
+            shift
+            if gh release view "$tag" >/dev/null 2>&1; then return 0; fi
+            git tag --list "$tag" --format='%(contents:body)' > notes.md
+            gh release create "$tag" --verify-tag --notes-file notes.md "$@" \
+              --title "$(git tag --list "$tag" --format='%(contents:subject)')"
+          }
+          for tag in $(git tag --list 'v*' --sort=v:refname); do
+            make "$tag" --prerelease
+          done
+          # oldest to newest, so the newest stable one ends as the latest release
+          for tag in $(git tag --list 'stable-v*' --sort=creatordate | tail -n 5); do
+            case "$tag" in
+              *+*) make "$tag" --latest; gh release edit "$tag" --latest ;;
+              *) gh release edit "${tag#stable-}" --prerelease=false --latest ;;
+            esac
+          done

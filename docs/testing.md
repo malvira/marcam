@@ -20,7 +20,7 @@ Chrome, Edge or Chromium. They use no npm packages.
 sh scripts/check.sh --fast
 ```
 
-[fast.yml](../.github/workflows/fast.yml) runs the same on every push and PR (Ubuntu). It covers:
+[fast.yml](../.github/workflows/fast.yml) runs the same on every push to a branch and PR (Ubuntu). It covers:
 
 - format and clippy;
 - the engine's unit tests, goldens, export, gouge, collision and simulation tests, and 3D
@@ -148,8 +148,8 @@ Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their ow
 
 ## Ports
 
-Test instances never use port 8000: that is Mar's. The suites pick a random free port
-(`freePort()` in `web/tests/harness.mjs` never returns 8000); a server you start by hand uses 8001
+Test instances never use ports 8000 and 8001: those are Mar's. The suites pick a random free port
+(`freePort()` in `web/tests/harness.mjs` never returns those); a server you start by hand uses 8002
 or above. Only a post-deploy check goes to `:8000`, with `--url`.
 
 ## 3D left material
