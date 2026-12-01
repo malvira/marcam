@@ -135,7 +135,8 @@ async function start() {
   // reading the page: where visible things are, and what they say (never the app's variables)
   const read = async (expr) => {
     const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    // (what was evaluated said: CI showed "reading 'value'" and nothing of where)
+    if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.exception?.description || r.exceptionDetails.text} in: ${expr.slice(0, 300)}`);
     return r.result.value;
   };
   await S("Page.navigate", { url });
@@ -5449,15 +5450,20 @@ try {
     await chipAt(3);
     await away();
     const rest = await look("hover_rest");
+    /** What is not as it was, named (the check's answer says which, not only that). */
+    const moved = (still) => {
+      const a = JSON.parse(rest.still), b = JSON.parse(still);
+      return ["camera", "camera turn", "target", "view", "form", "entries"].filter((_, i) => JSON.stringify(a[i]) !== JSON.stringify(b[i])).map((w) => { const i = ["camera", "camera turn", "target", "view", "form", "entries"].indexOf(w); return `${w} ${JSON.stringify(a[i])} -> ${JSON.stringify(b[i])}`; });
+    };
     const seen = [];
     for (let i = 0; i < 4; i++) {
       await hoverEntry(i);
       const s = await look(`hover_hole_${i}`);
       const c = await centreOf(i);
-      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, at: s.at?.map(Math.round) });
+      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, moved: moved(s.still), at: s.at?.map(Math.round) });
     }
     check("hovering each hole's entry lights that hole on the part, and only that one (amber, where the hole is)", seen.every((s) => s.more >= 40 && s.off <= 25) && new Set(seen.map((s) => String(s.at))).size === 4, JSON.stringify({ rest: rest.n, seen }));
-    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => s.same)));
+    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => (s.same ? true : s.moved))));
     // held on one: lit all the while
     await hoverEntry(1);
     const held = [];
@@ -5468,7 +5474,7 @@ try {
     check("held on an entry: lit all the while, no flicker", Math.min(...held) >= rest.n + 40 && Math.max(...held) - Math.min(...held) <= 0.1 * Math.max(...held), held.join());
     await away();
     const off = await look("hover_off");
-    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n }));
+    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n, moved: moved(off.still) }));
     // from an entry straight into the 3D view (out of the panel): out too
     await hoverEntry(0);
     const [vx, vy, vw, vh] = await viewRect();
@@ -6017,7 +6023,7 @@ try {
     check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
   }
 } catch (e) {
-  check(`the path could be followed (${e.message})`, false);
+  check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});
 }
 if (ONLY && !wanted.length) check(`--only "${ONLY}" names a section`, false);

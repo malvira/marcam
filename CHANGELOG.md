@@ -8,6 +8,12 @@ Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profi
 the tool change as `T<n> M6`; with `M6 T<n>` Studio showed no work area. Nothing else in the programs
 changes: every move is as it was. The knob's goldens change in that one line each. Exports written before show as out of sync.
 
+### Nothing lost while the engine is busy (2026-11-30)
+
+Found by the full suite on slow machines. While a plan runs: an operation's type changed twice in a row
+ends as the last one picked; two operations added one after the other are both added; an operation
+added from the detected holes and pockets, or any edit made while another is being checked, is kept.
+
 ### Pockets open at the part's side (2026-11-30)
 
 Slots open at one or both ends, and notches in a side, are picked as pockets on the part (Mar's list), whatever their

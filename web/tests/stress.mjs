@@ -173,12 +173,23 @@ async function settle(ms = 250) {
 const INVARIANTS = `(async () => {
   const m = window.__marcam, st = m.state, t = st.tree, bad = [];
   let doc;
-  try { doc = JSON.parse(document.getElementById('job').value); } catch (e) { return ['the project text does not parse: ' + e.message]; }
-  if (doc.schema_version !== '0.2') return bad;
-  try {
-    const { result } = await m.engine('checkProject', doc);
-    if (result.problems.length) bad.push('project problems: ' + result.problems.join('; '));
-  } catch (e) { bad.push('checkProject failed: ' + e.message); }
+  // (an operation being added, its defaults waiting behind a plan: it has no form yet)
+  for (let i = 0; t.adding && i < 600; i++) await new Promise((r) => setTimeout(r, 100));
+  // (the check waits in the engine behind a plan, and an edit applied meanwhile is not in the
+  // text read before it: the page judged against the project as it was. Read again until the
+  // text checked is the text there)
+  for (let i = 0; i < 20; i++) {
+    const text = document.getElementById('job').value, found = [];
+    try { doc = JSON.parse(text); } catch (e) { return ['the project text does not parse: ' + e.message]; }
+    if (doc.schema_version !== '0.2') return bad;
+    try {
+      const { result } = await m.engine('checkProject', doc);
+      if (result.problems.length) found.push('project problems: ' + result.problems.join('; '));
+    } catch (e) { found.push('checkProject failed: ' + e.message); }
+    if (document.getElementById('job').value !== text) continue;
+    bad.push(...found);
+    break;
+  }
   if (!t.doc) return bad.concat(['the tree has no project']);
   if (JSON.stringify(t.doc.setups.map((s) => s.id)) !== JSON.stringify(doc.setups.map((s) => s.id))) bad.push('the tree setups differ from the project');
   const s = doc.setups.find((x) => x.id === t.setup);
@@ -333,8 +344,9 @@ const A = {
     type = type || r.pick(opts.filter((x) => x !== cur));
     if (!type) return null;
     await js(`(() => { const s = document.getElementById('opForm').elements.__type; s.value = '${type}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    // (a preset, "rough3d:indexed": the editor shows its type)
-    await waitFor(() => js(`document.getElementById('opForm')?.elements.__type?.value === '${type.split(":")[0]}'`), `the editor as ${type}`, 15000).catch(() => {});
+    // (a preset, "rough3d:indexed": the editor shows its type) the operation's own type: the
+    // field has what was just put in it, while the new type's defaults wait behind a plan
+    await waitFor(() => js(`(() => { const t = window.__marcam.state.tree; const op = t.draft?.op.id === t.selected ? t.draft.op : t.retype?.op.id === t.selected ? t.retype.op : t.doc?.setups.find((x) => x.id === t.setup)?.operations.find((o) => o.id === t.selected); return op?.type === '${type.split(":")[0]}' && document.getElementById('opForm')?.elements.__type?.value === op.type; })()`), `the editor as ${type}`, 60000).catch(() => {});
     await sleep(200);
     return `change type ${cur} -> ${type}`;
   },
@@ -723,6 +735,45 @@ const SCENARIOS = {
     async () => {
       const op = await js("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'pocket')");
       return { log: "check the pocket", extra: op && op.points === undefined ? [] : [`pocket ${JSON.stringify(op)}`] };
+    },
+    () => A.generate(),
+  ],
+  // (a slow runner: the engine behind a plan) what is asked for while it answers is not lost:
+  // every message to a worker 0.7 s late
+  "an engine slow to answer: types picked one after the other, operations added one after the other": () => [
+    () => A.importStl(r0, "bracket.stl", "vise"),
+    () => A.addOp(r0, "face"),
+    async () => {
+      await settle(800);
+      await js("(() => { const pm = Worker.prototype.postMessage; window.__pm = pm; Worker.prototype.postMessage = function (...a) { setTimeout(() => pm.apply(this, a), 700); }; return true; })()");
+      try {
+        const pick = (type) => js(`(() => { const s = document.getElementById('opForm').elements.__type; s.value = '${type}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        const at = () => js("(() => { const t = window.__marcam.state.tree; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === t.selected); return [op?.type, document.getElementById('opForm')?.elements.__type?.value, t.retype?.op.type || '-'].join(); })()");
+        const bad = [];
+        // (the last one picked is what it becomes: picked before the one before has its
+        // defaults, and while the one before is being checked)
+        for (const [first, wait, last] of [["raster3d", 250, "waterline"], ["raster3d", 1100, "waterline"], ["face", 1100, "waterline"], ["face", 250, "waterline"]]) {
+          await pick(first);
+          await sleep(wait);
+          await pick(last);
+          const ok = await waitFor(async () => (await at()) === `${last},${last},-`, `the operation a ${last}`, 30000).then(() => true, () => false);
+          await settle(2500);
+          if (!ok || (await at()) !== `${last},${last},-`) bad.push(`${first}, ${wait} ms later ${last}: project, form, pending ${await at()}`);
+        }
+        const n0 = await js("JSON.parse(document.getElementById('job').value).setups[0].operations.length");
+        const add = (type) => js(`document.getElementById('treeAddType').value = '${type}'; document.getElementById('treeAdd').click(); true`);
+        await add("raster3d");
+        await waitFor(() => js("window.__marcam.state.tree.draft?.op.type === 'raster3d'"), "the new raster3d's form", 30000);
+        await add("waterline");
+        const types = () => js("(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations; return [new Set(o.map((x) => x.id)).size, ...o.map((x) => x.type)].join(); })()");
+        const want = `${n0 + 2},`;
+        const both = await waitFor(async () => { const x = await types(); return x.startsWith(want) && /raster3d,waterline$/.test(x); }, "both in the project", 60000).then(() => true, () => false);
+        if (!both) bad.push(`raster3d then waterline added at once: ${await types()}, wanted ${n0 + 2} with both; ${await js("document.getElementById('addWhy')?.textContent || ''")}`);
+        return { log: "types and operations, one after the other, the engine slow", extra: bad };
+      } finally {
+        await js("Worker.prototype.postMessage = window.__pm; true");
+        await settle(1500);
+      }
     },
     () => A.generate(),
   ],
