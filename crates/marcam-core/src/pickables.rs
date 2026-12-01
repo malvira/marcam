@@ -14,6 +14,7 @@
 //! - rotary (the part's axis is X): cylindrical bands (round all the way, constant radius),
 //!   revolved bands (cones, shoulders, other surfaces of revolution) and surfaces (the rest).
 
+mod open;
 mod rim;
 
 use crate::det::Det;
@@ -822,6 +823,17 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
         found: &out,
     });
     out.extend(rims);
+    // (and those open at the part's side)
+    let open = open::pockets(&rim::Known {
+        mesh,
+        regions: &regions,
+        of,
+        pos: &pos,
+        edge_tri: &edge_tri,
+        holes: &hole_regions,
+        found: &out,
+    });
+    out.extend(open);
     // the part's outline: picked on its bottom or on any outer side face (however many facets,
     // drafted or not), the faces that stand on the bottom's outline
     if let Some((_, lp, keys, k)) = bottom {
@@ -1242,7 +1254,20 @@ pub fn apply(
             let paths = if p.kind == "flat_face" {
                 face_paths(p, cx.tool_diameter.map(|d| d / 2.0))
             } else {
-                let mut paths = vec![p.data["outline"].clone()];
+                let outline = p.data["outline"].clone();
+                // (open at the part's side: run past it there)
+                let open: Vec<bool> =
+                    serde_json::from_value(p.data["open"].clone()).unwrap_or_default();
+                let mut paths = vec![if open.is_empty() {
+                    outline
+                } else {
+                    let l: Vec<[f64; 2]> = serde_json::from_value(outline).unwrap_or_default();
+                    let r = cx.tool_diameter.map_or(1.5, |d| d / 2.0);
+                    json!(open::past_the_side(&l, &open, r)
+                        .iter()
+                        .map(|q| [round_um(q[0]), round_um(q[1])])
+                        .collect::<Vec<_>>())
+                }];
                 if let Some(is) = p.data["islands"].as_array() {
                     // (a floor of any shape: the part itself is gone round, over what stands
                     // lower than the rim; only what reaches it is an island at every level)
@@ -1266,7 +1291,13 @@ pub fn apply(
             // again on a flat one)
             if let Some(kind) = p.data["floor_kind"].as_str() {
                 v.insert("follow_floor".into(), json!(true));
-                notes.push(format!(
+                if p.data["open"].is_array() {
+                    notes.push(
+                        "the pocket is open at the part's side: the tool runs past it there".into(),
+                    );
+                }
+                if kind != "flat" {
+                    notes.push(format!(
                     "the pocket's {}: cleared level by level down to it, which leaves steps; finish it with an Adaptive finish or a 3D raster",
                     match kind {
                         "sloped" => "floor is sloped",
@@ -1275,6 +1306,7 @@ pub fn apply(
                         _ => "floor is not flat",
                     }
                 ));
+                }
             } else if cx.op.as_ref().is_some_and(|o| o["follow_floor"] == true) {
                 v.insert("follow_floor".into(), json!(false));
             }

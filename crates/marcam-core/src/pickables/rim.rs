@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The smallest opening (mm across, and deep): a dent in a texture is not a pocket.
-const MIN_SIZE: f64 = 1.0;
-const MIN_DEPTH: f64 = 0.25;
+pub(super) const MIN_SIZE: f64 = 1.0;
+pub(super) const MIN_DEPTH: f64 = 0.25;
 /// A round hole no wider than this with a cone in it (a drill point, a countersink) is a hole.
 const DRILLED: f64 = 20.0;
 /// |nz| of a steep face: a drafted wall, a boss's side.
@@ -39,7 +39,7 @@ fn xy(pos: &HashMap<Key, [f64; 3]>, l: &[Key]) -> Vec<[f64; 2]> {
     l.iter().map(|k| [pos[k][0], pos[k][1]]).collect()
 }
 
-fn within(l: &[[f64; 2]], p: [f64; 2]) -> bool {
+pub(super) fn within(l: &[[f64; 2]], p: [f64; 2]) -> bool {
     let n = l.len();
     let mut odd = false;
     for i in 0..n {
@@ -457,6 +457,22 @@ fn floor_kind(
             }
         }
     }
+    kind_of(k, list, area, bottom)
+}
+
+/// What the floor of `list` (a pocket's triangles, `area` seen from above) is, or None: one flat.
+pub(super) fn kind_of(k: &Known, list: &[usize], area: f64, bottom: f64) -> Option<&'static str> {
+    let tris = &k.mesh.triangles;
+    let nz = |i: usize| unit_normal(&tris[i])[2];
+    let low = |i: usize| tris[i].iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    let some = |lo: f64, hi: f64| -> Vec<usize> {
+        list.iter()
+            .copied()
+            .filter(|&i| tri_area(&tris[i]) > 1e-9 && nz(i) > lo && nz(i) <= hi)
+            .collect()
+    };
+    let (curvy, flat) = (some(WALL, FLAT), some(FLAT, 2.0));
+    let seen = |v: &[usize]| v.iter().map(|&i| tri_area(&tris[i]) * nz(i)).sum::<f64>();
     let lowest_flat = flat.iter().any(|&i| (low(i) - bottom).abs() < 1e-3);
     if seen(&curvy) < 0.005 * area {
         // flat all over: one floor that the other recogniser has not (or a hole's), or several

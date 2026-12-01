@@ -101,6 +101,13 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   offset loops, or adaptively, with its own outline as the last lap. Flat parts of the floor get a level
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
   pocket is planned as before, byte for byte.
+- *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
+  above, up to the part's outer sides (upright, the outside beyond them in the plan; an opening through the
+  part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
+  it the rim, a wall that goes on up, or open (`open` in its data). Walls must face each other across it: a
+  shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared
+  to the part's floor like the others. Picked, the open edges are moved out 1.5 tool radii, the walls carried on,
+  so the tool runs past the side.
 - *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
   together, and a click picks the smallest rim pocket it is in.
 

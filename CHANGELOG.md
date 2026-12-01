@@ -8,6 +8,12 @@ Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profi
 the tool change as `T<n> M6`; with `M6 T<n>` Studio showed no work area. Nothing else in the programs
 changes: every move is as it was. The knob's goldens change in that one line each. Exports written before show as out of sync.
 
+### Pockets open at the part's side (2026-11-30)
+
+Slots open at one or both ends, and notches in a side, are picked as pockets on the part (Mar's list), whatever their
+floor. The tool runs past the open side, so nothing is left at the edge. A flat floor can still be picked
+as a flat face.
+
 ### Less memory (2026-11-30)
 
 Mar: "just do 1 and 2". The gouge check of indexed roughing holds the part turned to one angle at a time, not to
