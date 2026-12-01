@@ -26,6 +26,7 @@ import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
+import { openPart, stl } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5049,7 +5050,7 @@ try {
   // its outline the walls', lit and in the list; planned by itself, clean, the note to finish it;
   // the domed one in a second operation; the stock simulated to the end: both cut down to their
   // floors, nothing into the part. The form as it was: no new field
-  if (want("pockets of any floor")) {
+  const pocketEye = async (stl) => {
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
@@ -5059,8 +5060,8 @@ try {
     await click("#projectNew");
     await settled();
     {
-      const file = join(mkdtempSync(join(tmpdir(), "marcam-floors-")), "curved_pockets.stl");
-      writeFileSync(file, curvedPocketsStl());
+      const file = join(mkdtempSync(join(tmpdir(), "marcam-floors-")), "pockets.stl");
+      writeFileSync(file, stl);
       const doc = await S("DOM.getDocument");
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
       await S("DOM.setFileInputFiles", { files: [file], nodeId });
@@ -5133,7 +5134,7 @@ try {
       await move(p);
       await sleep(800);
       const said = await read("document.getElementById('pickInfo')?.textContent || ''");
-      await shot(`floors_${name}_hover`);
+      await shot(`${name}_hover`);
       const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
@@ -5143,14 +5144,14 @@ try {
       const off = await read("(() => { const r = document.getElementById('pickInfo').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]; })()");
       await move(off);
       await sleep(900);
-      const rest = await amber(`floors_${name}_rest`);
+      const rest = await amber(`${name}_rest`);
       const chip = await read("(() => { const e = document.querySelector('#pickChips .pick-chip'); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()");
       if (chip) {
         await move([chip[0] - 1, chip[1]]);
         await move(chip);
         await sleep(900);
       }
-      const lit = await amber(`floors_${name}_lit`);
+      const lit = await amber(`${name}_lit`);
       await move(off);
       await sleep(400);
       return {
@@ -5172,10 +5173,49 @@ try {
       return lines;
     };
     const cleanLines = (l) => l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)) && l.filter((x) => /^Gouge check/i.test(x)).every((x) => /clean|no gouge|OK|0\.00/i.test(x));
+    /** The paths against the part's own height at each point, then the stock to the end. Returns the
+     *  lowest the tool went left and right of the middle. */
+    const finish = async (tag, height) => {
+      const c0 = await frame();
+      // each point of the paths against the part's own shape, worked out here (not by the engine)
+      const pts = await read("(window.__marcam.state.result?.programs || []).flatMap((p) => { const q = p.toolpath.points, out = []; for (let i = 0; i < q.length / 4; i++) out.push([0, 1, 2].map((k) => +q[4 * i + k].toFixed(4))); return out; })");
+      const R = 3.175 / 2;
+      let worst = 0;
+      const low = [0, 0];
+      for (const [x, y, z] of pts) {
+        const px = x - c0[0], py = y - c0[1], pz = z - c0[2];
+        if (pz >= -0.001) continue;
+        for (const f of [0, 0.5, 0.99])
+          for (let k = 0; k < (f ? 24 : 1); k++) {
+            const t = (2 * Math.PI * k) / 24;
+            worst = Math.max(worst, height(px + f * R * Math.cos(t), py + f * R * Math.sin(t)) - pz);
+          }
+        const half = px < 0 ? 0 : 1;
+        low[half] = Math.min(low[half], pz);
+      }
+      check("the tool never in the part (each point of the paths against the part's own shape)", worst < 0.02 && pts.length > 500, JSON.stringify({ worst: +worst.toFixed(4), n: pts.length }));
+      // the stock, to the end
+      if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+      await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+      await click(".view-toggles button[title^='Play']");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
+      await waitFor(() => where("#simEnd"), "the playback's controls", 60000 * SLACK).catch(() => {});
+      if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+      await click("#simEnd");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 300000 * SLACK).catch(() => {});
+      await sleep(2500);
+      await shot(`${tag}_stock`);
+      const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
+      check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
+      return low;
+    };
+    return { addPocket, pickAt, summary, cleanLines, tilt, finish };
+  };
+  if (want("pockets of any floor")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(curvedPocketsStl());
     await addPocket();
-    const c0 = await frame();
     // (on the fillet, else the floor)
-    const a = await pickAt("filleted", [[-25 + 10.5, 0, floorAt(-25 + 10.5, 0)], [-25, 10.5, floorAt(-25, 10.5)], [-25, 6, -6], [-25, 0, -6]]);
+    const a = await pickAt("floors_filleted", [[-25 + 10.5, 0, floorAt(-25 + 10.5, 0)], [-25, 10.5, floorAt(-25, 10.5)], [-25, 6, -6], [-25, 0, -6]]);
     check("a pocket with a filleted floor, clicked on the part: picked whole, the walls its outline", /Pocket 24\.00 x 24\.00, 6\.00 deep, curved floor/.test(a.label) && Math.abs(+a.depth - 6) < 0.01, JSON.stringify({ label: a.label, depth: a.depth }));
     check("hovered it says what it is, and its entry lights all of it on the part", /Pocket 24\.00 x 24\.00/.test(a.said) && a.more > 2000, JSON.stringify({ said: a.said, more: a.more }));
     check("the note to finish its floor is shown", /Adaptive finish|3D raster/.test(a.text), a.text.slice(-400));
@@ -5184,44 +5224,40 @@ try {
     check("planned by itself, clean (verifier, gouge check)", cleanLines(l1), l1.join(" | "));
     await shot("floors_filleted_planned");
     await addPocket();
-    const b = await pickAt("domed", [[25 + 9, 0, floorAt(25 + 9, 0)], [25, 9, floorAt(25, 9)], [25, 0, -3]]);
+    const b = await pickAt("floors_domed", [[25 + 9, 0, floorAt(25 + 9, 0)], [25, 9, floorAt(25, 9)], [25, 0, -3]]);
     check("a domed pocket with no flat floor, clicked on its dome: picked, lit", /Pocket 30\.00 x 30\.00, 6\.00 deep, curved floor/.test(b.label) && b.more > 2000, JSON.stringify({ label: b.label, more: b.more }));
     const l2 = await summary();
     check("both planned, clean", cleanLines(l2) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 2, l2.join(" | "));
     await tilt();
     await shot("floors_paths");
-    // each point of the paths against the part's own shape, worked out here (not by the engine)
-    const pts = await read("(window.__marcam.state.result?.programs || []).flatMap((p) => { const q = p.toolpath.points, out = []; for (let i = 0; i < q.length / 4; i++) out.push([0, 1, 2].map((k) => +q[4 * i + k].toFixed(4))); return out; })");
-    const R = 3.175 / 2;
-    let worst = 0;
-    const low = [0, 0];
-    for (const [x, y, z] of pts) {
-      const px = x - c0[0], py = y - c0[1], pz = z - c0[2];
-      if (pz >= -0.001) continue;
-      for (const f of [0, 0.5, 0.99])
-        for (let k = 0; k < (f ? 24 : 1); k++) {
-          const t = (2 * Math.PI * k) / 24;
-          worst = Math.max(worst, floorAt(px + f * R * Math.cos(t), py + f * R * Math.sin(t)) - pz);
-        }
-      const half = px < 0 ? 0 : 1;
-      low[half] = Math.min(low[half], pz);
-    }
-    check("the tool never in the part (each point of the paths against the part's own shape)", worst < 0.02 && pts.length > 500, JSON.stringify({ worst: +worst.toFixed(4), n: pts.length }));
+    const low = await finish("floors", floorAt);
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
-    // the stock, to the end
-    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
-    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
-    await click(".view-toggles button[title^='Play']");
-    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
-    await waitFor(() => where("#simEnd"), "the playback's controls", 60000 * SLACK).catch(() => {});
-    if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
-    await click("#simEnd");
-    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 300000 * SLACK).catch(() => {});
-    await sleep(2500);
-    await shot("floors_stock");
-    const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
-    check("simulated: no rapid through the stock, no collision, no gouge", !simText.some((l) => /[1-9][0-9]* (rapid|collision|gouge)|GOUGE:/i.test(l)), simText.join(" | "));
     await clean("pockets of any floor");
+  }
+  // ---------------------------------------------------------------- pockets open at the side
+  // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
+  // in a side, flat: each clicked on the part, picked whole, lit, planned by itself past the open side
+  if (want("pockets open at the side")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(openPart));
+    await addPocket();
+    const a = await pickAt("open_slot", [[-25, 5, -5.2], [-25, -10, -5.2], [-23, 0, openPart.height(-23, 0)], [-25, 0, -5.2]]);
+    check("a slot open at both ends, its bottom round, clicked on the part: picked whole, lit", /Pocket 12\.00 x 50\.00, 5\.20 deep, open at the side, curved floor/.test(a.label) && a.more > 1500, JSON.stringify({ label: a.label, more: a.more, said: a.said }));
+    check("said: the tool runs past the side", /runs past it/.test(a.text), a.text.slice(-400));
+    check("the form has the fields a pocket always had", !a.fields.some((n) => /floor|open/.test(n)), a.fields.join());
+    const l1 = await summary();
+    check("the slot planned by itself, clean", cleanLines(l1), l1.join(" | "));
+    await addPocket();
+    const b = await pickAt("open_notch", [[40, 3, -5], [40, 0, -5], [45, 4, -5], [34, 0, -5]]);
+    check("a notch in the part's side, flat, clicked on its floor: picked, lit", /Pocket 20\.00 x 14\.00, 5\.00 deep, open at the side/.test(b.label) && b.more > 800, JSON.stringify({ label: b.label, more: b.more }));
+    const l2 = await summary();
+    check("both planned, clean", cleanLines(l2) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 2, l2.join(" | "));
+    await tilt();
+    await shot("open_paths");
+    const past = await read("(() => { const b = new window.__marcam.state.three.THREE.Box3().setFromArray(window.__marcam.state.tree.regions.tri); const q = (window.__marcam.state.result?.programs || []).flatMap((p) => { const v = p.toolpath.points, o = []; for (let i = 0; i < v.length / 4; i++) if (v[4 * i + 2] < b.max.z - 1) o.push([v[4 * i], v[4 * i + 1]]); return o; }); return [Math.min(...q.map((p) => p[1])) - b.min.y, b.max.y - Math.max(...q.map((p) => p[1])), b.max.x - Math.max(...q.map((p) => p[0]))]; })()");
+    check("the tool's middle runs past the part at the slot's two ends and the notch's side", past.every((v) => v < -0.5 && v > -3), JSON.stringify(past));
+    const low = await finish("open", openPart.height);
+    check("cut to the slot's bottom (what a flat tool reaches) and to the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
+    await clean("pockets open at the side");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
