@@ -1276,9 +1276,8 @@ export function setupProject(ctx) {
     showError("");
     let parsed;
     try {
-      if (/\.(step|stp)$/i.test(file.name)) setStatus(`Reading ${file.name} (STEP)...`, "busy");
-      if (/\.scad$/i.test(file.name)) setStatus(`Rendering ${file.name} (OpenSCAD)...`, "busy");
-      parsed = await readPart(new Uint8Array(await file.arrayBuffer()), file.name);
+      parsed = await readShown(file);
+      if (!parsed) return false;
     } catch (e) {
       showError(`${file.name}: ${e.message}`);
       setStatus("Import failed", "error");
@@ -1315,9 +1314,41 @@ export function setupProject(ctx) {
    * those not found are put in error (kept, not planned) and named. Undo brings the old model
    * back. Then the toolpaths are planned again.
    */
+  /** `file` read as a part; an OpenSCAD one can take minutes: how long so far said meanwhile. Null when
+   *  another project was begun, or another part chosen, before it was done. */
+  let reading = 0;
+  async function readShown(file) {
+    const mine = ++reading, gen = state.tree?.gen, scad = /\.scad$/i.test(file.name), t0 = performance.now();
+    const said = () => {
+      const s = Math.round((performance.now() - t0) / 1000);
+      return `${scad ? "Rendering" : "Reading"} ${file.name}${scad ? " (OpenSCAD)" : ""}...${s >= 2 ? ` ${s >= 60 ? `${Math.floor(s / 60)} min ` : ""}${s % 60} s` : ""}`;
+    };
+    const tell = () => setStatus(said(), "busy");
+    tell();
+    const tick = scad ? setInterval(() => mine === reading && gen === state.tree?.gen && (/^Rendering /.test($("status").textContent) || document.body.dataset.state !== "busy") && tell(), 1000) : 0;
+    try {
+      const part = await readPart(new Uint8Array(await file.arrayBuffer()), file.name);
+      return mine === reading && gen === state.tree?.gen ? part : null;
+    } catch (e) {
+      if (mine !== reading || gen !== state.tree?.gen) return null;
+      throw e;
+    } finally {
+      clearInterval(tick);
+    }
+  }
   const sourceOf = (part, name, bytes) => (part.step ? { name, bytes: part.step.bytes } : part.scad ? { name, bytes, scad: part.scad } : null);
   async function replaceModel(file) {
     showError("");
+    const hereId = state.tree?.setup;
+    let part;
+    try {
+      part = await readShown(file);
+    } catch (e) {
+      setStatus("Replace failed", "error");
+      return showError(`${file.name}: ${e.message}`);
+    }
+    if (!part) return;
+    // (the project as it is now: an OpenSCAD part can take minutes, what was edited meanwhile stays)
     let doc;
     try {
       doc = readJob();
@@ -1327,16 +1358,8 @@ export function setupProject(ctx) {
     if (doc.schema_version !== "0.2") doc = (await engine("checkProject", doc)).result.project;
     const wanted = meshFileOf(doc);
     // (the setup worked on's own part first)
-    const here = doc.setups.find((x) => x.id === state.tree?.setup) ?? doc.setups[0];
+    const here = doc.setups.find((x) => x.id === hereId) ?? doc.setups[0];
     const model = doc.models?.find((m) => m.kind === "mesh" && here?.part?.includes(m.id)) ?? doc.models?.find((m) => m.kind === "mesh" && m.file === wanted) ?? doc.models?.find((m) => m.kind === "mesh");
-    setStatus(`Reading ${file.name}...`, "busy");
-    let part;
-    try {
-      part = await readPart(new Uint8Array(await file.arrayBuffer()), file.name);
-    } catch (e) {
-      setStatus("Replace failed", "error");
-      return showError(`${file.name}: ${e.message}`);
-    }
     const name = `${slug(file.name)}.${part.step ? "step" : "stl"}`;
     const bytes = part.step ? part.step.stl : encodeStl(part.tris, `marcam: ${file.name}`);
     if (!model && here) {

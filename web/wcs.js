@@ -216,6 +216,15 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     return m;
   }
 
+  /** The view's group of it all. */
+  function layer(v) {
+    if (!v.groups.wcs) {
+      v.groups.wcs = new v.THREE.Group();
+      v.scene.add(v.groups.wcs);
+    }
+    return v.groups.wcs;
+  }
+
   function makeTriad(v) {
     const { THREE } = v;
     const root = new THREE.Group();
@@ -240,7 +249,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       o.userData.guide = true;
       o.raycast = () => {};
     });
-    v.scene.add(root);
+    layer(v).add(root);
     triad = { root, reg: null, regText: null };
     // (as big on the screen however far the view is)
     const tick = () => {
@@ -334,7 +343,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       m.position.set(...p.at);
       m.renderOrder = 940;
       m.userData = { point: p, color };
-      v.scene.add(m);
+      layer(v).add(m);
       return m;
     };
     // (a part as big as its stock: the stock's point stands for both)
@@ -351,7 +360,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       g.computeVertexNormals();
       pick.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }));
       pick.mesh.userData.wcs = true;
-      v.scene.add(pick.mesh);
+      layer(v).add(pick.mesh);
     }
     t.wcsPick = pick;
     document.body.dataset.wcspick = "1";
@@ -364,12 +373,12 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     if (!pick) return;
     const v = state.three;
     for (const d of pick.dots) {
-      v.scene.remove(d);
+      layer(v).remove(d);
       d.geometry.dispose();
       d.material.dispose();
     }
     if (pick.mesh) {
-      v.scene.remove(pick.mesh);
+      layer(v).remove(pick.mesh);
       pick.mesh.geometry.dispose();
       pick.mesh.material.dispose();
     }
@@ -429,7 +438,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     for (const d of pick.dots) d.material.color.setHex(d === hot?.dot ? HOT : d.userData.color);
     // (a face's point: a dot of its own)
     if (was?.mark) {
-      state.three.scene.remove(was.mark);
+      layer(state.three).remove(was.mark);
       pick.dots = pick.dots.filter((d) => d !== was.mark);
       was.mark.geometry.dispose();
       was.mark.material.dispose();
@@ -440,7 +449,7 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
       hot.mark.position.set(...hot.point.at);
       hot.mark.renderOrder = 941;
       hot.mark.userData = { point: hot.point, color: HOT };
-      state.three.scene.add(hot.mark);
+      layer(state.three).add(hot.mark);
       pick.dots.push(hot.mark);
     }
     if (pick.mesh && was?.face !== hot?.face) {

@@ -5816,6 +5816,125 @@ try {
     check("a material typed and the setup renamed: all of it as typed, after an operation was selected too", f3.material === "aluminium" && /2/.test(name) && f4.material === "aluminium" && f4.header === "M8" && f4.footer === "M9" && f4.nums && f4.quiet && f4.open, JSON.stringify({ f3, f4, name }));
     await clean("material and G-code output");
   }
+  // ---------------------------------------------------------------- a new 4th axis and a slow .scad
+  // (Mar: "loading a scad part or the 4th axis setups are bugged. Stock doesn't show up and scad part
+  // doesn't load") that person's view: the stock's outline off, the simulated stock and the chuck on;
+  // a new project, a 4th-axis setup: its bar is there; a .scad that takes a while (as
+  // impeller_param-small.scad): a clock meanwhile, what is edited meanwhile kept, the part there
+  if (want("a new 4th-axis setup and a slow .scad")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const pick = (id, v) => read(`(() => { const s = document.getElementById('${id}'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    const toggle = async (re, on) => {
+      const is = () => read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${re}/.test(b.title)); return b ? b.getAttribute('aria-pressed') === 'true' : null; })()`);
+      if ((await is()) !== on) await click(".view-toggles button[title*='" + re + "']");
+      await sleep(400);
+      return is();
+    };
+    /** Pixels that are not the empty view's, less the view cube's corner and the toggles' row. */
+    const drawn = async (name) => {
+      const img = await shot(name);
+      const [x0, y0, w, h] = await viewRect();
+      let n = 0;
+      for (let y = y0 + 60; y < y0 + h - 4; y++)
+        for (let x = x0 + 4; x < x0 + w - 130; x++) {
+          const [r, g, b] = img.at(x, y);
+          if (r + g + b > 60) n++;
+        }
+      return n;
+    };
+    const fresh = async (kind) => {
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectNew");
+      await settled();
+      await pick("treeAddKind", kind);
+      await click("#treeAddSetup");
+      await settled();
+      await click("#tree .tree-setup.active [data-act=stock]");
+      await sleep(1200);
+    };
+    const t = [await toggle("The stock as the setup starts", false), await toggle("Simulated stock", true)];
+    for (const kind of ["vise", "rotary"]) {
+      await fresh(kind);
+      if (kind === "rotary") {
+        t.push(await toggle("The chuck", true));
+        await drawn("scad_rotary_chuck");
+        await toggle("The chuck", false);
+      }
+      const n = await drawn(`scad_${kind}_stock`);
+      check(`a new ${kind === "vise" ? "vise" : "4th-axis"} setup: its stock is in the view, the outline toggle off or not`, n > 4000, `${n} pixels; toggles ${t.join()}`);
+    }
+    const p1 = await where("#stDia");
+    check("the 4th-axis setup's Stock pane has its diameter", !!p1);
+    // the .scad, on the Part line, through the file chooser
+    const scad = join(mkdtempSync(join(tmpdir(), "marcam-scad-")), "slow_part.scad");
+    writeFileSync(scad, "// each disc works its points out again, as the impeller does its blades\nn = 2600; // steps\nd = 20;\nfunction f(a, k) = k <= 0 ? a : f(a + sin(a * 7 + k) * 0.001, k - 1);\nmodule disc(z) { pts = [for (i = [0:n-1]) let(a = 360 * i / n, r = d / 2 + f(a, 60) * 0.00001) [r * cos(a), r * sin(a)]]; translate([0, 0, z]) linear_extrude(2.01) polygon(pts); }\nfor (k = [0:4]) disc(2 * k);\n");
+    await click("#tree .tree-setup.active [data-act=part]");
+    await sleep(800);
+    const at = events.length;
+    const chooser = waitFor(() => events.slice(at).find((x) => x.method === "Page.fileChooserOpened"), "the file chooser", 20000);
+    await click("#ptReplace");
+    await S("DOM.setFileInputFiles", { files: [scad], backendNodeId: (await chooser).params.backendNodeId });
+    const seen = [];
+    let edited = false;
+    const t0 = Date.now();
+    const part = () => read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
+    while (Date.now() - t0 < 240000 * SLACK) {
+      const s = await read("document.getElementById('status').textContent");
+      if (s !== seen[seen.length - 1]) seen.push(s);
+      // edited while it is made: the bar 30 across
+      if (!edited && Date.now() - t0 > 2500) {
+        edited = true;
+        await click("#tree .tree-setup.active [data-act=stock]");
+        await sleep(500);
+        const q = await where("#stDia");
+        if (q) {
+          await click("#stDia");
+          await key("a", 2);
+          for (const c of "30") await type(c);
+          await key("Tab");
+        }
+        await sleep(600);
+        await shot("scad_rendering");
+      }
+      if (/slow_part/.test(await part())) break;
+      await sleep(300);
+    }
+    const took = Date.now() - t0;
+    await settled();
+    const none = await read("document.getElementById('error').textContent");
+    if (/not available here/.test(none)) console.log("SKIP  a slow .scad: OpenSCAD is not here (scripts/get-openscad.sh)");
+    else {
+      check("a .scad that takes a while: loaded, and a running clock said meanwhile", /slow_part/.test(await part()) && seen.some((s) => /^Rendering slow_part\.scad \(OpenSCAD\)\.\.\. \d+ s$/.test(s)), JSON.stringify({ took, seen: seen.slice(0, 8), part: await part(), none }));
+      await click("#tree .tree-setup.active [data-act=stock]");
+      await sleep(800);
+      const dia = await read("document.getElementById('stDia')?.value");
+      check("what was edited while it was made is kept (the bar 30 across)", edited && dia === "30", `${dia}`);
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(1500);
+      const box = await partDrawn();
+      await shot("scad_loaded");
+      check("the part is in the view", !!box && box.w > 30 && box.h > 30, JSON.stringify(box));
+      // the same file in a new project: at once
+      await fresh("rotary");
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(800);
+      const at2 = events.length;
+      const again = waitFor(() => events.slice(at2).find((x) => x.method === "Page.fileChooserOpened"), "the file chooser", 20000);
+      await click("#ptReplace");
+      const t1 = Date.now();
+      await S("DOM.setFileInputFiles", { files: [scad], backendNodeId: (await again).params.backendNodeId });
+      await waitFor(async () => /slow_part/.test(await part()), "the part again", 240000 * SLACK).catch(() => {});
+      const took2 = Date.now() - t1;
+      check("the same file opened again: kept, not made again", /slow_part/.test(await part()) && took2 < Math.max(2500, 0.6 * took), `${took} then ${took2} ms`);
+    }
+    await toggle("The stock as the setup starts", true);
+    await toggle("Simulated stock", false);
+    await clean("a new 4th-axis setup and a slow .scad");
+  }
   // ---------------------------------------------------------------- finish test and its profile
   // Mar's calibration: Tools > Finish test makes the test block's project for a tool and a
   // material, its layout shown; Tools > Finish test grades takes the grades (a number fills a
