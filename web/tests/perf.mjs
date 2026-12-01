@@ -158,7 +158,7 @@ try {
       requestAnimationFrame(tick);
       return true; })()`);
     const t0 = Date.now();
-    await waitFor(() => js("!window.__marcam.state.machining.warming"), "the snapshots built", 300000);
+    await waitFor(() => js("!window.__marcam.state.machining.warming"), "the snapshots built", Math.min(300000 * SLACK, 600000));
     const builtIn = (Date.now() - t0) / 1000;
     await js("window.__probe.stop = true; window.__probe.obs?.disconnect(); true");
     const r = await js(`(() => { const P = window.__probe, m = window.__marcam.state.machining; const d = P.frames.slice(1).map((t, i) => t - P.frames[i]).sort((a, b) => a - b);

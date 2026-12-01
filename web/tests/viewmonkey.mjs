@@ -355,7 +355,8 @@ try {
       }
       // settled
       try {
-        await waitFor(async () => !(await js(BUSY)), "settling", 120000);
+        // (a hang guard, not a measured check: scaled on slow machines, 10 minutes at most)
+        await waitFor(async () => !(await js(BUSY)), "settling", Math.min(120000 * Number(process.env.MARCAM_PERF_SLACK || 1), 600000));
       } catch (e) {
         fail(seed, i, `${a.name}: never settled: ${await js("JSON.stringify({ state: document.body.dataset.state, status: document.getElementById('status').textContent, inFlight: window.__marcam.inFlight(), m: { busy: window.__marcam.machining.state.busy, swapping: window.__marcam.machining.state.swapping, autoOpening: window.__marcam.machining.state.autoOpening }, lock: window.__marcam.simLock.busy })")}`);
         break;
