@@ -755,13 +755,13 @@ const SCENARIOS = {
       await js("(() => { const pm = Worker.prototype.postMessage; window.__pm = pm; Worker.prototype.postMessage = function (...a) { setTimeout(() => pm.apply(this, a), 700); }; return true; })()");
       try {
         const bad = [];
-        await js("(() => { window.__wrong = 0; window.__planned = 0; const f = () => { if (window.__marcam.state.planning) { window.__planned++; if (document.body.dataset.state !== 'busy') window.__wrong++; } window.__raf = requestAnimationFrame(f); }; f(); return true; })()");
+        await js("(() => { window.__wrong = 0; window.__planned = 0; window.__said = null; const f = () => { if (window.__marcam.state.planning) { window.__planned++; if (document.body.dataset.state !== 'busy') { window.__wrong++; window.__said ||= document.getElementById('status').textContent; } } window.__raf = requestAnimationFrame(f); }; f(); return true; })()");
         await js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true");
         await sleep(4000);
         await settle(800);
-        const r = await js("(cancelAnimationFrame(window.__raf), { wrong: window.__wrong, planned: window.__planned })");
+        const r = await js("(cancelAnimationFrame(window.__raf), { wrong: window.__wrong, planned: window.__planned, said: window.__said })");
         if (!r.planned) bad.push("nothing was planned after the undo: nothing checked");
-        if (r.wrong) bad.push(`said to be ready or done in ${r.wrong} of ${r.planned} frames while it planned`);
+        if (r.wrong) bad.push(`said to be ready or done in ${r.wrong} of ${r.planned} frames while it planned (first: ${r.said})`);
         return { log: `undo, the engine slow (${JSON.stringify(r)})`, extra: bad };
       } finally {
         await js("Worker.prototype.postMessage = window.__pm; true");
