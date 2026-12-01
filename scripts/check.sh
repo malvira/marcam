@@ -12,11 +12,17 @@
 # (scripts/full-suite.mjs lists the last CI run's).
 cd "$(dirname "$0")/.."
 FAILED=""
+# MARCAM_PART: the full suite in parts, each a job of its own in CI (all in one ran into its 350
+# minutes there): engine, e2e, usereye or stress. Every step is in one part ("all": in each); a
+# part that is none of these is an error. Not set: everything.
+PART=engine
+case "$MARCAM_PART" in "" | engine | e2e | usereye | stress) ;; *) echo "MARCAM_PART: no part \"$MARCAM_PART\""; exit 2 ;; esac
 # step <name> <command...>: runs it, says how long it took; a failure is said and, in the fast
 # suite, ends it
 step() {
   name=$1
   shift
+  if [ -n "$MARCAM_PART" ] && [ "$PART" != all ] && [ "$PART" != "$MARCAM_PART" ]; then return 0; fi
   s0=$(date +%s)
   echo "--- $name"
   rc=0
@@ -85,7 +91,9 @@ step "C ABI" sh scripts/test-capi.sh
 step "embedding examples" sh scripts/test-embed.sh
 # the FreeCAD adapter, with the wheel, against a mocked FreeCAD API
 step "FreeCAD adapter" sh scripts/test-freecad.sh
+PART=all
 step "WebAssembly build" sh scripts/build-wasm.sh
+PART=engine
 step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
 step "meshes" node web/tests/meshes.test.mjs
@@ -93,24 +101,30 @@ step "projects" node web/tests/project.test.mjs
 step "surface picking" node web/tests/surfacepick.test.mjs
 step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
 step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs
+PART=e2e
 step "web app (e2e)" node web/tests/e2e.mjs
 step "command line build (release)" cargo build --release -p marcam-cli
 step "the same plan, command line and browser" node web/tests/same_plan.mjs
+PART=usereye
 step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
+PART=e2e
 # the exact stock the same however it came to be drawn
 step "the exact stock, the same however drawn" node web/tests/exact_same.mjs --project knob_indexed
 step "OpenSCAD parts as a person sees them" node web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
+PART=stress
 step "stateful UI (stress)" node web/tests/stress.mjs
+PART=e2e
 step "viewer monkey" node web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50
 # the simulation fuzz in the browser (fixed seeds; the engine-level one runs with cargo test)
 step "simulation fuzz" node web/tests/simfuzz.mjs
 # playback smoothness and a responsive page during background work (MARCAM_PERF_SLACK
 # loosens the frame budget on slow machines)
 step "frame budget (perf)" node web/tests/perf.mjs --gate
+PART=engine
 if [ -z "$MARCAM_SKIP_STEP" ]; then step "STEP import" sh scripts/check-step.sh; else echo "STEP checks skipped (MARCAM_SKIP_STEP)"; fi
 if [ -n "$FAILED" ]; then
   echo "FULL SUITE FAILED:$FAILED"
   exit 1
 fi
-echo "ALL CHECKS PASSED"
+echo "ALL CHECKS PASSED${MARCAM_PART:+ (part $MARCAM_PART)}"

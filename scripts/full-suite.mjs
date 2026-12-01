@@ -24,7 +24,7 @@ for (const job of (await api(`actions/runs/${run.id}/jobs`)).jobs) {
   const notes = (await api(`check-runs/${job.id}/annotations`)).filter((a) => /failed$/.test(a.title || ""));
   const lines = new Set();
   for (const a of notes)
-    for (const l of a.message.split("\n")) if (/^(FAIL|CHECK FAILED|FULL SUITE FAILED)|panicked at|^error/.test(l)) lines.add(l.trim());
+    for (const l of a.message.split("\n")) if (/^(FAIL|CHECK FAILED|FULL SUITE FAILED|[A-Za-z]*Error)|panicked at|^error/.test(l)) lines.add(l.trim());
   for (const l of lines) console.log(`    - ${l.slice(0, 200)}`);
   if (!lines.size) console.log("    (no reason in its annotations: timed out or cancelled?)");
 }

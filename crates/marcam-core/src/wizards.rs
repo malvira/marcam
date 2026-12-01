@@ -167,7 +167,7 @@ impl KnurlWizard {
                 color: None,
                 enabled: true,
                 geometry: vec![],
-                picks: Vec::new(),
+                picks: None,
                 error: None,
                 op: Operation::RotaryTurning(RotaryTurning {
                     leave_radial: 0.0,
@@ -198,7 +198,7 @@ impl KnurlWizard {
             color: None,
             enabled: true,
             geometry: vec![],
-            picks: Vec::new(),
+            picks: None,
             error: None,
             op: Operation::HelicalKnurl(HelicalKnurl {
                 leave_radial: 0.0,
@@ -235,7 +235,7 @@ impl KnurlWizard {
                 color: None,
                 enabled: true,
                 geometry: vec![],
-                picks: Vec::new(),
+                picks: None,
                 error: None,
                 op: Operation::FlankChamfer(FlankChamfer {
                     leave_radial: 0.0,

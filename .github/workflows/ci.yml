@@ -8,9 +8,11 @@ name: CI
 # On main (each push), pull requests, every three hours and on demand. A run under way is
 # never cancelled: a newer push waits behind it (GitHub keeps only the newest waiting), so the
 # full suite always finishes on a recent main. The fast suite (fast.yml) gates the merges.
+# A tag full-<anything> runs it on that commit, beside main's, whatever is pushed after it.
 on:
   push:
     branches: [main]
+    tags: ["full-*"]
   pull_request:
   schedule:
     - cron: "17 */3 * * *"
@@ -25,11 +27,13 @@ concurrency:
 
 jobs:
   check:
-    name: check (${{ matrix.os }})
+    name: check (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit)
+        part: [engine, e2e, usereye, stress]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
     steps:
@@ -41,6 +45,8 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -53,6 +59,7 @@ jobs:
       - name: scripts/check.sh
         shell: bash
         env:
+          MARCAM_PART: ${{ matrix.part }}
           # no GPU on the runners: the web test's 3D view uses Chrome's software WebGL
           MARCAM_E2E_SOFTWARE_GL: "1"
           # STEP import (SolidCraft's kernel) is checked by the step job
@@ -65,7 +72,7 @@ jobs:
       # (diagnostic) how long the knob plans here, natively and as WebAssembly in Node: the
       # Windows runner has taken over two minutes for it in the browser, seconds elsewhere
       - name: knob timing
-        if: always()
+        if: always() && matrix.part == 'e2e'
         shell: bash
         run: |
           cargo build -q --release -p marcam-cli --bin marcam || true
@@ -77,13 +84,13 @@ jobs:
         shell: bash
         run: |
           # what failed (every FAIL and error line), then how it ended; long lines cut
-          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|Error)|panicked|^thread|Node\.js v' check.log | head -n 40; echo "--- the end:"; tail -n 25 check.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|[A-Za-z]*Error)|panicked|^thread|Node\.js v' check.log | head -n 40; echo "--- the end:"; tail -n 25 check.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=check.sh failed::${msg}"
       - name: keep the log and the web screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: check-${{ matrix.os }}
+          name: check-${{ matrix.os }}-${{ matrix.part }}
           path: |
             check.log
             web/tests/screenshots/
@@ -124,7 +131,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|Error)|panicked|^thread|Node\.js v' check-step.log | head -n 40; echo "--- the end:"; tail -n 25 check-step.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|[A-Za-z]*Error)|panicked|^thread|Node\.js v' check-step.log | head -n 40; echo "--- the end:"; tail -n 25 check-step.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=check-step.sh failed::${msg}"
       - name: keep the log and the screenshots
         if: always()

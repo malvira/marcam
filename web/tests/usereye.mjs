@@ -135,7 +135,8 @@ async function start() {
   // reading the page: where visible things are, and what they say (never the app's variables)
   const read = async (expr) => {
     const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    // (what was evaluated said: CI showed "reading 'value'" and nothing of where)
+    if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.exception?.description || r.exceptionDetails.text} in: ${expr.slice(0, 300)}`);
     return r.result.value;
   };
   await S("Page.navigate", { url });
@@ -1133,6 +1134,8 @@ try {
   await sleep(200);
   await click("#projectNew");
   await settled();
+  // (the new project in the tree: behind a plan of the one before, on a slow machine)
+  await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
   await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAddSetup");
   await settled();
@@ -1184,6 +1187,8 @@ try {
   await sleep(200);
   await click("#projectNew");
   await settled();
+  // (the new project in the tree: behind a plan of the one before, on a slow machine)
+  await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
   await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAddSetup");
   await settled();
@@ -1322,6 +1327,8 @@ try {
     await sleep(200);
     await click("#projectNew");
     await settled();
+    // (the new project in the tree: behind a plan of the one before, on a slow machine)
+    await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
     await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAddSetup");
     await settled();
@@ -1929,6 +1936,8 @@ try {
     await sleep(200);
     await click("#projectNew");
     await settled();
+    // (the new project in the tree: behind a plan of the one before, on a slow machine)
+    await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
     await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAddSetup");
     await settled();
@@ -4633,6 +4642,10 @@ try {
     const line = await waitFor(stats, "simulated", 240000 * SLACK).catch(() => null);
     const n = /(\d+) rapid\(s\) through stock/.exec(line || "");
     check("3D roughing the dome grid, its points 1 mm apart: the simulation finds no rapid through stock", !!n && Number(n[1]) === 0, JSON.stringify({ line }));
+    // (Mar's impeller: a thin shell left standing round the block) the tool's centre goes to the
+    // block's edges in X and in Y, and stays above the vise's jaws past the part's outline
+    const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
+    check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
     await clean("3D roughing rapids");
   }
@@ -5104,14 +5117,15 @@ try {
         }
       return n;
     };
-    const addPocket = async () => {
-      await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Pocket (3-axis)').value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    const addOp = async (name, tool, kind) => {
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       await click("#treeAdd");
-      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 4000).catch(() => null);
-      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
-      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes('pocket')"), "picking for the pocket", 60000);
+      const lib = await waitFor(() => where("dialog[open] .tp-row", tool), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", tool);
+      await waitFor(() => read(`!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes(${JSON.stringify(kind)})`), `picking for ${name}`, 60000);
       await settled();
     };
+    const addPocket = () => addOp("Pocket (3-axis)", "Spiral O Metal 3\\.175 x 12", "pocket");
     /** The view turned to look down into the pockets, as a person drags it, and closer. */
     const tilt = async () => {
       const [x, y, w, h] = await viewRect();
@@ -5209,7 +5223,7 @@ try {
       check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
       return low;
     };
-    return { addPocket, pickAt, summary, cleanLines, tilt, finish };
+    return { addOp, addPocket, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
   };
   if (want("pockets of any floor")) {
     const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(curvedPocketsStl());
@@ -5233,6 +5247,86 @@ try {
     const low = await finish("floors", floorAt);
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
     await clean("pockets of any floor");
+  }
+  // ---------------------------------------------------------------- every pick removed
+  // (Mar: "can't delete all the picked geometries": the × on a pocket's only pick left it there, and
+  // the flat face of its floor beside it) the bracket: for each kind of operation its features clicked
+  // on the part (the holes by "Select all similar"), then each pick's × clicked, one after another:
+  // one fewer each time, none at the end, and none again after it is planned in the background
+  if (want("every pick removed")) {
+    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent)");
+    const press = async (p) => {
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    };
+    const clickOn = async (pts) => {
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) return false;
+      const n = (await chips()).length;
+      await press(p);
+      const came = await waitFor(async () => (await chips()).length > n, "the pick in the list", 30000).then(() => true, () => false);
+      await planned();
+      return came;
+    };
+    // (from the bracket's middle and top: the pocket's floor, the top, a through hole's wall)
+    const floor = [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]];
+    const top = [[4, 0, 0], [4, 5, 0], [22, 0, 0]];
+    const hole = [];
+    for (const [x, y] of [[10, -12], [22, -12], [10, 12], [22, 12]]) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) hole.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    const flat = "Spiral O Metal 3\\.175 x 12";
+    for (const [name, tool, kind, clicks, similar] of [
+      ["Pocket (3-axis)", flat, "pocket", [floor], false],
+      ["Pocket (3-axis)", flat, "pocket", [floor, top], false],
+      ["Facing (3-axis)", flat, "flat_face", [top], false],
+      ["2D contour (3-axis)", flat, "edge_loop", [top], false],
+      ["Drilling / pecking (3-axis)", flat, "hole", [hole], true],
+      ["3D parallel finishing", "Ball nose 3\\.175 x 22", "surface", [top, floor], false],
+    ]) {
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await addOp(name, tool, kind);
+      const what = `${name}, ${clicks.length} clicked${similar ? ", all similar" : ""}`;
+      let ok = true;
+      for (const pts of clicks) ok = (await clickOn(pts)) && ok;
+      if (similar) {
+        await click("#pickSimilar");
+        await sleep(600);
+        await planned();
+      }
+      const got = await chips();
+      const tag = `unpick_${kind}_${clicks.length}`;
+      await shot(`${tag}_picked`);
+      check(`every pick removed (${what}): picked, in the list`, ok && got.length >= Math.max(clicks.length, similar ? 2 : 1) && (await read("document.querySelectorAll('#tree .tree-op').length")) === n0 + 1, JSON.stringify(got));
+      const counts = [];
+      for (let left = got.length; left > 0 && counts.length < 12; left = (await chips()).length) {
+        const p = await read("(() => { const b = document.querySelector('#pickChips [data-unpick]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+        await press(p);
+        await waitFor(async () => (await chips()).length !== left, "the pick gone", 10000).catch(() => {});
+        await sleep(600);
+        await planned();
+        counts.push((await chips()).length);
+      }
+      await sleep(2500);
+      await planned();
+      const end = { chips: await chips(), info: await read("document.getElementById('pickInfo')?.textContent || ''"), none: await read("(() => { const e = document.getElementById('pickNone'); if (!e) return ''; e.scrollIntoView({ block: 'nearest' }); return e.textContent; })()") };
+      await shot(`${tag}_none`);
+      check(`every pick removed (${what}): each × takes one, none left, none back after it is planned`, counts.every((c, i) => c === got.length - 1 - i) && counts.length === got.length && !end.chips.length && !/picked/.test(end.info) && /^Nothing picked/.test(end.none), JSON.stringify({ got, counts, end }));
+      // another operation selected, and this one again: still none
+      await click("#tree [data-act=stock]");
+      await settled();
+      await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); l[l.length - 1].scrollIntoView({ block: 'nearest' }); return true; })()");
+      const row = await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); const r = l[l.length - 1].getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()");
+      await press(row);
+      await settled();
+      await sleep(800);
+      const again = await chips();
+      check(`every pick removed (${what}): selected again: still none`, !again.length, JSON.stringify(again));
+    }
   }
   // ---------------------------------------------------------------- pockets open at the side
   // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
@@ -5449,15 +5543,20 @@ try {
     await chipAt(3);
     await away();
     const rest = await look("hover_rest");
+    /** What is not as it was, named (the check's answer says which, not only that). */
+    const moved = (still) => {
+      const a = JSON.parse(rest.still), b = JSON.parse(still);
+      return ["camera", "camera turn", "target", "view", "form", "entries"].filter((_, i) => JSON.stringify(a[i]) !== JSON.stringify(b[i])).map((w) => { const i = ["camera", "camera turn", "target", "view", "form", "entries"].indexOf(w); return `${w} ${JSON.stringify(a[i])} -> ${JSON.stringify(b[i])}`; });
+    };
     const seen = [];
     for (let i = 0; i < 4; i++) {
       await hoverEntry(i);
       const s = await look(`hover_hole_${i}`);
       const c = await centreOf(i);
-      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, at: s.at?.map(Math.round) });
+      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, moved: moved(s.still), at: s.at?.map(Math.round) });
     }
     check("hovering each hole's entry lights that hole on the part, and only that one (amber, where the hole is)", seen.every((s) => s.more >= 40 && s.off <= 25) && new Set(seen.map((s) => String(s.at))).size === 4, JSON.stringify({ rest: rest.n, seen }));
-    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => s.same)));
+    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => (s.same ? true : s.moved))));
     // held on one: lit all the while
     await hoverEntry(1);
     const held = [];
@@ -5468,7 +5567,7 @@ try {
     check("held on an entry: lit all the while, no flicker", Math.min(...held) >= rest.n + 40 && Math.max(...held) - Math.min(...held) <= 0.1 * Math.max(...held), held.join());
     await away();
     const off = await look("hover_off");
-    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n }));
+    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n, moved: moved(off.still) }));
     // from an entry straight into the 3D view (out of the panel): out too
     await hoverEntry(0);
     const [vx, vy, vw, vh] = await viewRect();
@@ -6261,7 +6360,7 @@ try {
     check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
   }
 } catch (e) {
-  check(`the path could be followed (${e.message})`, false);
+  check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});
 }
 if (ONLY && !wanted.length) check(`--only "${ONLY}" names a section`, false);

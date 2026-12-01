@@ -78,7 +78,9 @@ def test_plans_match_the_cli():
             ("rotary_finish", {}),
             ("rotary_rough", {"step_down": 0.5}),
             ("helical_knurl", {"count": 20}),
-            ("raster3d", {"tool_kind": "tapered_ball", "tip_diameter": 1.0, "taper_angle": 4.0, "scallop": 0.05}),
+            # (the bar is uncut, 10 mm down to the axis: flutes of 3 diameters must reach that, or
+            # the holder check rightly says the tool cuts above its flutes)
+            ("raster3d", {"tool_kind": "tapered_ball", "tool_diameter": 4.0, "tip_diameter": 1.0, "taper_angle": 4.0, "scallop": 0.05}),
         ]:
             obj = knob()
             out = os.path.join(tmp, op)
@@ -88,13 +90,13 @@ def test_plans_match_the_cli():
             assert sorted(res["files"]) == sorted([f"knob_{op}.stl", f"knob_{op}.marcam.toml", f"knob_{op}.nc"])
             prog = res["programs"][0]
             assert not prog["issues"], prog["issues"][:3]
-            assert prog["collisions"]["count"] == 0
+            assert prog["collisions"]["count"] == 0, prog["collisions"]
             got = open(os.path.join(out, f"knob_{op}.nc"), encoding="utf-8").read()
             assert got == prog["gcode"]
             want = cli_gcode(os.path.join(out, f"knob_{op}.marcam.toml"), f"knob_{op}", os.path.join(out, "cli"))
             assert got == want, f"{op}: the plugin's G-code differs from marcam run"
             for k, v in inputs.items():
-                if k not in ("tool_kind", "tip_diameter", "taper_angle"):
+                if k not in ("tool_kind", "tool_diameter", "tip_diameter", "taper_angle"):
                     assert res["project"]["setups"][0]["operations"][0][k] == v
             print(f"ok {op}: {prog['lines']} lines, identical to marcam run")
 
