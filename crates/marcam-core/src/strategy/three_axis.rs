@@ -351,9 +351,9 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
                 paths: grow_outline_only(&op.paths, op.boundary_offset),
                 ..p
             };
-            return path_pocket(b, d, stock, safe, &p, 0.0);
+            return path_pocket(b, d, stock, safe, &p, 0.0, None);
         }
-        return path_pocket(b, d, stock, safe, &p, op.boundary_offset);
+        return path_pocket(b, d, stock, safe, &p, op.boundary_offset, None);
     }
     let r = d / 2.0;
     let top = stock.max[2];
@@ -381,18 +381,31 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
     Ok(())
 }
 
+/// A pocket's levels: from its rim at `top` down; first, where the stock stands above the rim
+/// (`over`, a bar on the 4th axis), from there down to the rim.
+fn pocket_levels(top: f64, op: &Pocket, over: Option<f64>) -> Vec<f64> {
+    let mut zs = match over {
+        Some(o) if o > top => levels(o, top, op.step_down),
+        _ => Vec::new(),
+    };
+    zs.extend(levels(top, top - op.depth, op.step_down));
+    zs
+}
+
+/// `over`: how high the stock stands in the pocket's outline, where that is above its rim.
 pub fn pocket(
     b: &mut Builder,
     d: f64,
     stock: &StockBox,
     safe: f64,
     op: &Pocket,
+    over: Option<f64>,
 ) -> Result<(), String> {
     if op.adaptive {
-        return adaptive_pocket(b, d, stock, safe, op);
+        return adaptive_pocket(b, d, stock, safe, op, over);
     }
     if !op.paths.is_empty() {
-        return path_pocket(b, d, stock, safe, op, -leave_xy());
+        return path_pocket(b, d, stock, safe, op, -leave_xy(), over);
     }
     // (the walls' stock to leave: the tool kept that much further in)
     let r = d / 2.0 + leave_xy();
@@ -414,7 +427,7 @@ pub fn pocket(
     }
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket ---");
-    for z in levels(top, top - op.depth, op.step_down) {
+    for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }
@@ -739,6 +752,7 @@ fn path_pocket(
     safe: f64,
     op: &Pocket,
     grow: f64,
+    over: Option<f64>,
 ) -> Result<(), String> {
     let r = d / 2.0;
     // Offset loops keep their corners sharp, so along a corner's diagonal they are √2 times
@@ -754,7 +768,7 @@ fn path_pocket(
     let mut at = [f64::NAN; 2];
     // loops too short to ramp along (round less than the tool's diameter): plunged
     let mut plunged = 0usize;
-    for z in levels(top, top - op.depth, op.step_down) {
+    for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }
@@ -2066,7 +2080,6 @@ pub fn raster3d_on(
     };
     let top = stock.max[2];
     let feeds = [op.feed, op.plunge_feed];
-    let fine = if rough { STEEP_STEP } else { 0.0 };
     b.comment("--- 3D raster ---");
     // (roughing) each row's cuts at the last level that cut there
     let mut cut_rows: Vec<RowCuts> = vec![RowCuts::default(); rows.len()];
@@ -2224,7 +2237,7 @@ pub fn raster3d_on(
                 }
             } else {
                 let p = b.p3.expect("inside a level");
-                line_refined(b, &z_of, p, [sx, sy, z0], op.tolerance, fine, 0, feeds);
+                line_refined(b, &z_of, p, [sx, sy, z0], op.tolerance, rough, 0, feeds);
             }
             for q in row.windows(2) {
                 // split where the surface rises above the straight move
@@ -2234,7 +2247,7 @@ pub fn raster3d_on(
                     [q[0][0], q[0][1], z_of(q[0][0], q[0][1])],
                     [q[1][0], q[1][1], z_of(q[1][0], q[1][1])],
                     op.tolerance,
-                    fine,
+                    rough,
                     0,
                     feeds,
                 );
@@ -2510,7 +2523,7 @@ fn masked_row(
     cleared: Option<&dyn Fn([f64; 2]) -> f64>,
 ) {
     let feeds = [op.feed, op.plunge_feed];
-    let fine = if cleared.is_some() { STEEP_STEP } else { 0.0 };
+    let rough = cleared.is_some();
     let lerp =
         |p: [f64; 2], q: [f64; 2], t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
     let dist = |p: [f64; 2], q: [f64; 2]| ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
@@ -2537,7 +2550,7 @@ fn masked_row(
                     (1..n).all(|k| inside(lerp(a, q, k as f64 / n as f64)))
                 };
                 if link_ok {
-                    line_refined(b, z_of, from, at(q), op.tolerance, fine, 0, feeds);
+                    line_refined(b, z_of, from, at(q), op.tolerance, rough, 0, feeds);
                 } else {
                     leave(b, safe);
                     let z = z_of(q[0], q[1]);
@@ -2550,7 +2563,7 @@ fn masked_row(
                 if let Some(p) = prev {
                     let e = super::rotary_finish::boundary(p, q, true, &lerp, inside, dist(p, q));
                     let from = b.p3.expect("cutting");
-                    line_refined(b, z_of, from, at(e), op.tolerance, fine, 0, feeds);
+                    line_refined(b, z_of, from, at(e), op.tolerance, rough, 0, feeds);
                 }
                 if rest.is_some() || stay {
                     *air = b.p3.map(|p| [p[0], p[1]]);
@@ -2581,7 +2594,7 @@ fn masked_row(
                             + 3.0 * RAPID_OVERHEAD
                             + (s - z) / op.plunge_feed.max(1e-6);
                         if dist(a, e) / op.feed.max(1e-6) <= lift {
-                            line_refined(b, z_of, f, at(e), op.tolerance, fine, 0, feeds);
+                            line_refined(b, z_of, f, at(e), op.tolerance, rough, 0, feeds);
                         } else {
                             b.rapid3(None, None, Some(hop));
                             b.rapid3(Some(e[0]), Some(e[1]), None);
@@ -2605,7 +2618,7 @@ fn masked_row(
                             + 3.0 * RAPID_OVERHEAD
                             + (s - z) / op.plunge_feed.max(1e-6);
                         if dist(a, e) / op.feed.max(1e-6) <= lift {
-                            line_refined(b, z_of, f, at(e), op.tolerance, fine, 0, feeds);
+                            line_refined(b, z_of, f, at(e), op.tolerance, rough, 0, feeds);
                         } else {
                             b.rapid3(None, None, Some(hop));
                             b.rapid3(Some(e[0]), Some(e[1]), None);
@@ -2617,7 +2630,7 @@ fn masked_row(
                 }
                 *lifted = false;
                 if dist(e, q) > 1e-9 {
-                    line_refined(b, z_of, at(e), at(q), op.tolerance, fine, 0, feeds);
+                    line_refined(b, z_of, at(e), at(q), op.tolerance, rough, 0, feeds);
                 }
             }
         }
@@ -2630,13 +2643,18 @@ fn masked_row(
     }
 }
 
-/// Roughing up or down a wall is split until it goes this far across (mm).
+/// A move up or down a wall is split until it goes this far across (mm).
 const STEEP_STEP: f64 = 0.02;
 
-/// A line split where the surface at its middle is above it, and (`fine` above 0) while it is
-/// steeper than 45 degrees and longer across than `fine`. (Mar's impeller roughed: between
-/// two samples the wall of a blade stood nearer one of them, its middle on the low side; the
-/// line cut the blade's corner, 2.3 mm down.)
+/// A finish's line is split where the surface is off it by more than this much of its rise.
+/// (A wall between two points is off it by half at one of the quarters; a smooth slope is not.)
+const STEEP_SKEW: f64 = 0.1;
+
+/// A line split where the surface at its middle is above it; (`rough`) while it is steeper than
+/// 45 degrees and longer across than [`STEEP_STEP`]; and (a finish) while it is that long and the
+/// surface along it is not the line, above or below. (Mar's impeller roughed: between two samples
+/// the wall of a blade stood nearer one of them, its middle on the low side; the line cut the
+/// blade's corner, 2.3 mm down. A finish the same.)
 #[allow(clippy::too_many_arguments)]
 fn line_refined(
     b: &mut Builder,
@@ -2644,19 +2662,34 @@ fn line_refined(
     p0: [f64; 3],
     p1: [f64; 3],
     tol: f64,
-    fine: f64,
+    rough: bool,
     depth: u32,
     feed: [f64; 2],
 ) {
     if depth < 12 {
         let m = [(p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0];
         let zm = z_of(m[0], m[1]);
-        let across = (p1[0] - p0[0]).dhypot(p1[1] - p0[1]);
-        let steep = fine > 0.0 && across > fine && (p1[2] - p0[2]).abs() > across;
-        if steep || zm > (p0[2] + p1[2]) / 2.0 + tol {
+        let (across, up) = ((p1[0] - p0[0]).dhypot(p1[1] - p0[1]), (p1[2] - p0[2]).abs());
+        let wall = across > STEEP_STEP
+            && if rough {
+                up > across
+            } else {
+                // (a wall between two of the points shows at one of them: the line goes by
+                // it no nearer than a quarter of the rise)
+                up > 4.0 * tol
+                    && [0.5, 0.25, 0.75].iter().any(|&t| {
+                        let z = if t == 0.5 {
+                            zm
+                        } else {
+                            z_of(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t)
+                        };
+                        (z - (p0[2] + (p1[2] - p0[2]) * t)).abs() > tol.max(STEEP_SKEW * up)
+                    })
+            };
+        if wall || zm > (p0[2] + p1[2]) / 2.0 + tol {
             let mid = [m[0], m[1], zm];
-            line_refined(b, z_of, p0, mid, tol, fine, depth + 1, feed);
-            line_refined(b, z_of, mid, p1, tol, fine, depth + 1, feed);
+            line_refined(b, z_of, p0, mid, tol, rough, depth + 1, feed);
+            line_refined(b, z_of, mid, p1, tol, rough, depth + 1, feed);
             return;
         }
     }
@@ -3043,6 +3076,7 @@ fn adaptive_pocket(
     stock: &StockBox,
     safe: f64,
     op: &Pocket,
+    over: Option<f64>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
     let r = d / 2.0;
@@ -3098,8 +3132,8 @@ fn adaptive_pocket(
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket (adaptive) ---");
     let mut plunges = 0;
-    let mut z_top = top;
-    for z in levels(top, top - op.depth, op.step_down) {
+    let mut z_top = over.map_or(top, |o| o.max(top));
+    for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }

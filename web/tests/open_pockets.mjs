@@ -117,6 +117,9 @@ export const barPart = part([-30, -24, -16, -8, 6, 14, 22, 30], [-12, -6, -5, 5,
   x > -24 && x < -16 ? (u) => -4 - (u + 24) / 8 : x > -8 && x < 6 && Math.abs(y) < 6 ? (u) => -3 - (u + 8) / 7 : x > 14 && x < 22 && Math.abs(y) < 5 ? null : flat(0),
 );
 
+/** The same block with one flat pocket, 14 x 12, 5 deep. */
+export const flatBarPart = part([-30, -8, 6, 30], [-12, -6, 6, 12], (x, y) => flat(x > -8 && x < 6 && Math.abs(y) < 6 ? -5 : 0));
+
 /** As a binary STL (a Buffer). */
 export function stl(p) {
   const T = p.triangles();

@@ -26,7 +26,7 @@ import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { barPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
+import { barPart, flatBarPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5599,8 +5599,17 @@ try {
   // ---------------------------------------------------------------- pockets on the 4th axis, indexed
   // (Mar: the list of what is left) a block on an indexed setup, its pockets to the side: the index typed
   // first, then each clicked on the part, picked as in a vise, planned clean, the bar simulated
-  if (want("pockets on the 4th axis, indexed")) {
-    const { addOp, pickAt, planned, still, summary } = await pocketEye(stl(turnedPart(barPart, 7, -90)), { kind: "indexed" });
+  // (and a flat one, the bar above its rim: cleared down to it, no rapid through the bar)
+  for (const [section, block, kinds] of [
+    ["pockets on the 4th axis, indexed", barPart, [
+      ["open", /Pocket 8\.00 x 24\.00, 5\.00 deep, open at the side, sloped floor/],
+      ["floor", /Pocket 14\.00 x 12\.00, 5\.00 deep, sloped floor/],
+      ["through", /Pocket 8\.00 x 10\.00 through, 14\.00 deep/],
+    ]],
+    ["a flat pocket on a bar, indexed", flatBarPart, [["flat", /Pocket 14\.00 x 12\.00, 5\.00 deep×?$/]]],
+  ]) {
+    if (!want(section)) continue;
+    const { addOp, pickAt, planned, still, summary } = await pocketEye(stl(turnedPart(block, 7, -90)), { kind: "indexed" });
     const flatTool = "Spiral O Metal 3\\.175 x 12";
     // (where the block's top is up: the A that turns it, found from the part's own faces)
     const at = await read("(() => { const t = window.__marcam.state.tree; return t.doc.setups[0].kind; })()");
@@ -5608,15 +5617,11 @@ try {
     // the index a person would type: the one whose picks have the pockets
     let index = null;
     for (const a of [0, 90, 180, 270]) {
-      const n = await read(`window.__marcam.engine('pickables', window.__marcam.state.tree.doc, { setup: window.__marcam.state.tree.setup, index_a: ${a} }, window.__marcam.state.mesh).then(({ result }) => result.pickables.filter((p) => p.kind === 'pocket' && /open at the side/.test(p.label)).length)`);
+      const n = await read(`window.__marcam.engine('pickables', window.__marcam.state.tree.doc, { setup: window.__marcam.state.tree.setup, index_a: ${a} }, window.__marcam.state.mesh).then(({ result }) => result.pickables.filter((p) => p.kind === 'pocket' && ${kinds[0][1]}.test(p.label)).length)`);
       if (n) index ??= a;
     }
     check("indexed: the block's pockets are up at one index", index != null, String(index));
-    for (const [tag, label] of [
-      ["open", /Pocket 8\.00 x 24\.00, 5\.00 deep, open at the side, sloped floor/],
-      ["floor", /Pocket 14\.00 x 12\.00, 5\.00 deep, sloped floor/],
-      ["through", /Pocket 8\.00 x 10\.00 through, 14\.00 deep/],
-    ]) {
+    for (const [tag, label] of kinds) {
       await addOp("Pocket (3-axis)", flatTool, "pocket");
       if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
       await click("#opForm input[name=index_a]");
@@ -5653,14 +5658,14 @@ try {
       check(`indexed (${tag}): clicked on the part, picked as in a vise, planned`, label.test(chip) && op.index === index && op.badge === "planned", JSON.stringify({ chip, op, p }));
     }
     const l = await summary();
-    check("indexed: the three planned, no issues", l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)), l.join(" | "));
+    check(`indexed: the ${kinds.length} planned, no issues`, l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)), l.join(" | "));
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
     await sleep(2000);
-    await shot("indexed_stock");
+    await shot(kinds.length > 1 ? "indexed_stock" : "indexed_flat_stock");
     const sim = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /Simulated stock|rapid|gouge/i.test(l)).slice(0, 6)");
     check("indexed: simulated, no rapid through the stock", sim.some((l) => /0 rapid\(s\) through stock/.test(l)), sim.join(" | "));
-    await clean("pockets on the 4th axis, indexed");
+    await clean(section);
   }
   // ---------------------------------------------------------------- pockets open on drafted sides
   // (Mar: the list of what is left) the same slot and notch, the block's sides drafted 8 degrees: open
@@ -5788,6 +5793,12 @@ try {
     const cuts = fin.map(([x, y, z]) => [x - c[0], y - c[1], z - c[2]]).filter((q) => q[2] < 0.002);
     const past = cuts.filter(([x, y]) => Math.abs(x) > 14.15 || Math.abs(y) > 14.15);
     check("a finish on the pocket picked on the part stays in it, not on the top", /Pocket 28/.test(chip) && cuts.length > 100 && !past.length, JSON.stringify({ chip, n: cuts.length, past: past.length, first: past[0] }));
+    // (and cut into nothing on its steep walls)
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
+    const gouges = await read("(document.body.innerText.match(/deepest gouge ([0-9.]+) mm/g) || []).map((x) => +x.match(/[0-9.]+/)[0])");
+    await shot("rounded_finish_stock");
+    check("the finish cuts into none of its steep walls", gouges.length > 0 && Math.max(...gouges) < 0.05, gouges.join());
     await clean("a pocket with a rounded rim");
   }
   if (want("adaptive finishing")) {
