@@ -5139,6 +5139,7 @@ try {
     await add("Pocket (3-axis)");
     const w0 = await state();
     await shot("add_why_pocket");
+    if (!w0.why) console.log(`      (no reason shown: ${await read("(() => { const t = window.__marcam.state.tree; return JSON.stringify({ adding: t.adding, draft: t.draft?.op.type ?? null, selected: t.selected, types: [...document.getElementById('treeAddType').options].map((o) => o.textContent.trim()).join(), type: document.getElementById('treeAddType').value, dialog: document.querySelector('dialog[open]:not(.embedded)')?.id ?? null, rows: document.querySelectorAll('#tpList .tp-row').length, first: document.querySelector('#tpList .tp-row')?.textContent.slice(0, 60) ?? null, setup: t.doc?.setups.find((s) => s.id === t.setup)?.kind ?? null, tools: t.doc?.tools?.length, inFlight: window.__marcam.inFlight(), state: document.body.dataset.state, status: document.getElementById('status').textContent.slice(0, 90), error: document.getElementById('error').textContent.slice(0, 160) }); })()")})`);
     check("a Pocket added with nothing picked: not in the list, a warning says why and what to pick", w0.ops.length === 0 && /^Pocket \(3-axis\) is not in the list yet\. Nothing picked\. Pick .*pocket/.test(w0.why), JSON.stringify(w0));
     await click("#tree [data-act=stock]");
     await settled();
@@ -5884,7 +5885,8 @@ try {
       // (slowly: planning starts under the drag)
       for (let i = 1; i <= 20; i++) {
         await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
-        await sleep(90);
+        // (paused on the way, as a person does: the form was drawn again under the held slider, the drag lost)
+        await sleep(i === 10 ? 1500 : 90);
       }
       const during = await form();
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
@@ -6002,7 +6004,8 @@ try {
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
       for (let i = 1; i <= 20; i++) {
         await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
-        await sleep(90);
+        // (paused on the way, as a person does: the form was drawn again under the held slider, the drag lost)
+        await sleep(i === 10 ? 1500 : 90);
       }
       const during = await form();
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });

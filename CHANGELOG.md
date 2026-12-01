@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### A slider held still keeps its drag (2026-12-01)
+
+An operation's slider paused on while dragged is no longer drawn again under the pointer, the drag lost: the form
+waits until it is let go, then applies where it was dragged to.
+
 ### A parting after a very long finish plans in seconds (2026-12-01)
 
 Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many

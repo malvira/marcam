@@ -209,7 +209,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
 
+  /** Whether a slider of the operation's form is held. */
+  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]);
   function render() {
+    if (held()) return void (t.renderLater = true);
     const box = $("tree");
     // the form being edited is kept (what is typed in it, the focus, the caret), and the
     // panel's scroll: drawn again, the tree must not change what the person did not touch
@@ -1095,6 +1098,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   const neckNoteHtml = () => `<div class="muted small" id="neckNote">Kept at a radius of 0.2 mm, not ${esc(t.neckNote.was)}: a parting leaves a neck to saw through.</div>`;
   function renderEditor() {
+    if (held()) return void (t.renderLater = true);
     // (after the form is drawn)
     queueMicrotask(previewDraft);
     // placing tabs is for the contour selected
@@ -2983,11 +2987,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (!el.closest?.("#opForm") || !el.name || el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "file") return;
     clearTimeout(opTimer);
     const id = t.selected;
-    opTimer = setTimeout(() => {
+    const later = () => {
+      // (a slider paused on, still held: applied once let go)
+      if (held()) return void (opTimer = setTimeout(later, 200));
       // (the form drawn again meanwhile: what was typed is in the field now there)
       const now = t.selected === id ? $("opForm")?.elements[el.name] : null;
       if (el.isConnected || (now && now.value !== now.defaultValue)) applyForm({ typing: true });
-    }, 500);
+    };
+    opTimer = setTimeout(later, 500);
   });
   // a slider: what it gives said as it moves
   $("tree").addEventListener("input", (ev) => {
@@ -3001,7 +3008,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   $("tree").addEventListener("pointerdown", (ev) => {
     if (ev.target.matches?.("#opForm input[data-slider]")) t.sliding = ev.target.name;
   });
-  addEventListener("pointerup", () => (t.sliding = null));
+  // (a slider held: the form is not drawn again under it, the drag was lost; drawn, and what it was dragged
+  // to applied, once it is let go)
+  const letGo = () => {
+    if (!t.sliding) return;
+    t.sliding = null;
+    if (!t.renderLater) return;
+    t.renderLater = false;
+    setTimeout(render, 0);
+  };
+  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, letGo);
+  addEventListener("blur", (ev) => ev.target === window && letGo());
   // (the operation form's More: kept open or shut as the person left it)
   $("tree").addEventListener("toggle", (ev) => {
     if (ev.target.id === "opMore") t.moreOpen = ev.target.open;
