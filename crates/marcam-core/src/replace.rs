@@ -22,6 +22,8 @@ fn summarize(v: &Value) -> Value {
     match v {
         Value::Object(m) => Value::Object(
             m.iter()
+                // (what lights up: the mesh's triangles)
+                .filter(|(k, _)| *k != "lit")
                 .filter_map(|(k, v)| summary_of(v).map(|s| (k.clone(), s)))
                 .collect(),
         ),

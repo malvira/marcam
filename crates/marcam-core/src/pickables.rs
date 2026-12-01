@@ -868,7 +868,14 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
     }
     // (a pocket by its rim before one from a flat part of its floor: what a click on that
     // floor picks)
-    let order = |p: &Pickable| (kind_order(&p.kind), p.data["floor_kind"].is_null());
+    // (one that goes through after them)
+    let order = |p: &Pickable| {
+        let rank = match (p.data["through"] == true, p.data["floor_kind"].is_null()) {
+            (true, _) if p.kind == "pocket" => 2,
+            (_, flat) => flat as u8,
+        };
+        (kind_order(&p.kind), rank)
+    };
     out.sort_by(|a, b| (order(a), &a.id).cmp(&(order(b), &b.id)));
     out
 }
@@ -1293,12 +1300,15 @@ pub fn apply(
             // again on a flat one)
             if let Some(kind) = p.data["floor_kind"].as_str() {
                 v.insert("follow_floor".into(), json!(true));
+                if p.data["through"] == true {
+                    notes.push(format!("cut {BREAKTHROUGH} mm below where the pocket comes out to break through: hold the part clear of what is under it"));
+                }
                 if p.data["open"].is_array() {
                     notes.push(
                         "the pocket is open at the part's side: the tool runs past it there".into(),
                     );
                 }
-                if kind != "flat" {
+                if kind != "flat" && kind != "through" {
                     notes.push(format!(
                     "the pocket's {}: cleared level by level down to it, which leaves steps; finish it with an Adaptive finish or a 3D raster",
                     match kind {
@@ -1322,7 +1332,13 @@ pub fn apply(
                 }
             } else {
                 v.insert("top".into(), json!(round_um(f(p, "top"))));
-                v.insert("depth".into(), json!(round_um(f(p, "depth"))));
+                // (through: past where it comes out)
+                let past = if p.data["through"] == true {
+                    BREAKTHROUGH
+                } else {
+                    0.0
+                };
+                v.insert("depth".into(), json!(round_um(f(p, "depth") + past)));
             }
         }
         "contour" if picks[0].kind == "outline" => {

@@ -24,9 +24,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
-import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
+import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { openPart, stl } from "./open_pockets.mjs";
+import { openPart, stepPart, stl, throughPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -494,6 +494,12 @@ try {
   const settled = async () => {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
     await sleep(2500);
+    // (a slow machine: what was asked for begun only after it looked at rest, a load's plan; at rest is
+    // at rest still after that)
+    for (let i = 0; i < 5 && (await read("document.body.dataset.state === 'busy'")); i++) {
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+      await sleep(2500);
+    }
   };
   const partBox = (img, [x0, y0, w, h]) => {
     let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], sx = 0, n = 0;
@@ -1319,7 +1325,7 @@ try {
   // the same (the same G-code)
   const blades = join(mkdtempSync(join(tmpdir(), "marcam-blades-")), "blades.stl");
   writeFileSync(blades, bladesStl());
-  const indexedRun = async (what) => {
+  const indexedRun = async (what, file = blades, name = "blades", longest = 180000) => {
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
@@ -1347,8 +1353,8 @@ try {
     await click("#ptReplace", "Import model");
     const fc = await Promise.race([ch, sleep(10000).then(() => null)]);
     if (!fc) throw new Error(`${what}: no file chooser from Import model`);
-    await S("DOM.setFileInputFiles", { files: [blades], backendNodeId: fc.backendNodeId });
-    await waitFor(() => read("/blades/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the blades on the 4th axis", 60000);
+    await S("DOM.setFileInputFiles", { files: [file], backendNodeId: fc.backendNodeId });
+    await waitFor(() => read(`/${name}/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')`), `${name} on the 4th axis`, 60000);
     await settled();
     // (the bar round it: its Stock's Fit to part)
     await click("#tree .tree-setup.active [data-act=stock]");
@@ -1360,12 +1366,15 @@ try {
     await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent === 'Indexed roughing (3+1)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     await waitFor(() => where("dialog[open] .tp-row", "flat 3\\.175"), `${what}: the library`, 30000);
+    const previews = await read("window.__marcam.calls.planPreview || 0");
     const t0 = Date.now();
     await click("dialog[open] .tp-row", "flat 3\\.175");
     // (Mar: "a real progress wheel") the operation's ring, as it plans: on the screen, filling
     const fills = [];
     let tab = null;
-    while (Date.now() - t0 < 180000) {
+    // (looked for up to the limit it is judged by: given up at 180 s, under CI's, it was judged
+    // not there, and the play button's time counted from before the plan's end)
+    while (Date.now() - t0 < Math.max(longest, 60000 * SLACK)) {
       const r = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); const e = document.querySelector('#tree .op-state.planning'); return { tab: t && /OK|issue/.test(t.textContent) && !document.querySelector('#tree .op-state.planning') ? t.textContent : null, ring: e && vis(e) ? (e.classList.contains('spin') ? 'spin' : +getComputedStyle(e).getPropertyValue('--p')) : null }; })()`);
       if (r.ring != null && fills[fills.length - 1] !== r.ring) fills.push(r.ring);
       if (r.tab) {
@@ -1402,7 +1411,8 @@ try {
     // (the holder check as the results show it: once its 3D confirmation is done)
     await waitFor(() => read("!!document.getElementById('holderCheck')"), `${what}: the holder check`, 120000 * SLACK).catch(() => {});
     const holder = await read("document.getElementById('holderCheck')?.textContent || ''");
-    return { tab, ms, playMs, gap: Math.round(gap), px, status, gcode, fills, ringAfter, holder };
+    const asked = (await read("window.__marcam.calls.planPreview || 0")) - previews;
+    return { tab, ms, playMs, gap: Math.round(gap), px, status, gcode, fills, ringAfter, holder, previews: asked, gapMs: Math.round(await read("window.__marcam.state.gapMs || 0")) };
   };
   const many = await indexedRun("workers");
   check("Indexed roughing (3+1) on a bladed part: its cuts on the screen within 60 s (the angles found across the workers)", !!many.tab && many.px > 400 && many.ms < 60000 * SLACK, JSON.stringify(many));
@@ -1416,6 +1426,20 @@ try {
     nums.length >= 3 && nums.every((f, i) => i === 0 || f > nums[i - 1]) && nums[nums.length - 1] > nums[0] && !many.ringAfter,
     `${JSON.stringify(many.fills)}; after ${many.ringAfter}`);
   await clean("indexed roughing across the workers");
+  // (Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl") the planner is not
+  // asked for a preview without its angles (it looked for them alone, minutes of a fine part, the plan behind
+  // it); Mar's own part, where it is (355,000 triangles): its angles and its cuts there in time
+  check("the planner is asked for no preview of it while its angles are looked for", many.previews === 0, `${many.previews} asked; the angles ${many.gapMs} ms`);
+  {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const small = join(local, "impeller-small.stl");
+    if (!existsSync(small)) console.log("      (skipped: no impeller-small.stl beside the checkout)");
+    else {
+      const r = await indexedRun("small_impeller", small, "impeller.small", 300000);
+      check("Indexed roughing on the small impeller: its angles within 20 s, its cuts on the screen within 100 s", !!r.tab && r.px > 400 && r.gapMs < 20000 * SLACK && r.ms < 100000 * SLACK && r.previews === 0, JSON.stringify(r).slice(0, 600));
+      await clean("indexed roughing on the small impeller");
+    }
+  }
   // (Mar: "the index roughing simulation playback is super chunky", "when you set the speed
   // slider high") its playback with the stock: Play, the speed slider dragged to the top
   // (x1000); it starts within seconds, the frames in budget, the stock at the end in time
@@ -3680,6 +3704,8 @@ try {
     check("an operation takes it: planned and checked", got.t.tool === "ball-metal-2x6" && got.op === got.t.number && !got.error && /Holder\/shank/.test(got.holder), JSON.stringify(got));
     // My tools as it was saved before (the first 15, one renamed, one taken out): the rest are
     // added, the name and the one taken out kept; a tool taken out since stays out
+    // (put back after: the sections after this one, the finish test's, found no 3.175 ball left)
+    const libs0 = await read("JSON.stringify(['marcam.libraries', 'marcam.builtinSeen'].map((k) => [k, localStorage.getItem(k)]))");
     const mine = await read(`(async () => {
       const libs = JSON.parse(localStorage.getItem('marcam.libraries'));
       const first = ["spiral-o-metal-3.175x12", "ball-2x12", "corn-3.175x12"];
@@ -3700,6 +3726,7 @@ try {
     await read("(() => { const libs = JSON.parse(localStorage.getItem('marcam.libraries')); const m = libs.find((l) => l.id === 'my-tools'); m.tools = m.tools.filter((t) => t.id !== 'drill-0.5'); localStorage.setItem('marcam.libraries', JSON.stringify(libs)); return true; })()");
     const kept = await reload();
     check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 118 && /[(]118[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 117, JSON.stringify({ mine, grown, kept }));
+    await read(`(() => { for (const [k, v] of ${libs0}) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; })()`);
     await clean("Makera's tools in the library");
   }
   // ---------------------------------------------------------------- a dense model, typed in
@@ -4107,6 +4134,8 @@ try {
     const stockBtn = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === 'true' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()");
     if (stockBtn) await drag(stockBtn, stockBtn, 1);
     await sleep(800);
+    // (pressed once it can be: a press on it disabled does nothing, however long is waited after)
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button", 120000 * SLACK);
     await click("#vtPlay");
     await waitFor(() => read("document.body.dataset.playing === 'yes' && !!window.__marcam.state.machining?.session"), "the playback playing", 120000);
     await sleep(1500);
@@ -4660,6 +4689,88 @@ try {
   // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
   // that it was not added; picked on the part, it is in the list and the warning is gone. An
   // operation that needs no pick is listed at once, with no warning
+  // ---------------------------------------------------------------- the view dragged while it plays
+  // (Mar: "if you orbit during sim playback, the material cutting doesn't update (but the tool keeps
+  // moving)") the corner's play button pressed on a fresh plan (the playback opened and played at once)
+  // and the view dragged round with the mouse all the while: the stock shown goes on with the
+  // playhead; the mouse held still, its picture changes where it is cut (the tool not drawn). The knob, on
+  // the 4th axis, and the finish test's domes and dishes in a vise (a ball, by its own menu)
+  if (want("the view dragged while it plays")) {
+    for (const part of ["the knob", "the finish test's block"]) {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      if (part === "the knob") {
+        await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+        await click("#loadExample");
+      } else {
+        await click("#menuTools > summary");
+        await sleep(250);
+        await click("#menuTools button", "^Finish test\.\.\.$");
+        await sleep(500);
+        await click("#finishWizard [name=material]");
+        for (const ch of "aluminium") await type(ch);
+        await key("Tab");
+        await sleep(1500);
+        await click("#ftCreate");
+        await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
+        await click("#finishLayout button", "^Close$");
+      }
+      await settled();
+      // (the knob example is written in the older format: its operations carry no state)
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && !!window.__marcam.state.result && window.__marcam.planIdle()"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      // (told by the drawing itself: the app says it skipped only once it is asked for the exact stock, and
+      // the playback was waited for an hour where there is none)
+      const soft = await read("window.__marcam.machining.state.exactSkipped || (() => { const gl = window.__marcam.state.three.renderer.getContext(); const e = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'software GL' : ''; })()");
+      if (soft) {
+        console.log(`      (the exact stock skipped: ${soft})`);
+        break;
+      }
+      if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+      for (let k = 0; k < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; k++) await read("window.__marcam.machining.toggle('paths'); true");
+      await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button", 60000 * SLACK).catch(() => {});
+      await read("(() => { const s = document.getElementById('simSpeed'); s.value = '2'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()");
+      await click(".view-toggles button[title^='Play']");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && m.playing); })()"), "playing", 240000 * SLACK).catch(() => {});
+      if (await read("window.__marcam.machining.state.view.tool")) await read("window.__marcam.machining.toggle('tool'); true");
+      const vr = await viewRect();
+      const c = [vr[0] + vr[2] / 2, vr[1] + vr[3] * 0.6];
+      // what is on the screen: the mesh kept for it, the rays' picture; how far the playhead is past it
+      const now = () => read("(() => { const m = window.__marcam.machining.state, x = m.exactMesh, ex = m.exact, t = m.session?.times; if (!ex) return null; const head = ex.uniforms.exCut.value - ex.base, mesh = !!x?.patch?.visible, rays = !!ex.quad.visible; const at = mesh ? x.patchCut - ex.base : rays && ex.rtCut != null ? ex.rtCut - ex.base : null; const time = (k) => (k > 0 ? t[Math.min(k, t.length) - 1] : 0); return { playing: !!m.playing, what: mesh ? 'mesh' : rays ? 'rays' : 'neither', head, at, late: at == null ? null : +((time(head) - time(at)) / 100).toFixed(2) }; })()");
+      const seen = [];
+      const t0 = Date.now();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c[0], y: c[1], button: "left", clickCount: 1 });
+      for (let i = 1; Date.now() - t0 < 9000; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + 90 * Math.sin(i / 12), y: c[1] + 25 * Math.sin(i / 9), button: "left", buttons: 1 });
+        await sleep(16);
+        if (i % 12 === 0) seen.push({ s: +((Date.now() - t0) / 1000).toFixed(1), ...(await now()) });
+      }
+      // held still, the button down: two pictures of it a second apart
+      const p = await shot("dragged_playing_a");
+      const a0 = await now();
+      await sleep(1200);
+      const q = await shot("dragged_playing_b");
+      const a1 = await now();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c[0], y: c[1], button: "left", clickCount: 1 });
+      if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+      await read("if (!window.__marcam.machining.state.view.tool) window.__marcam.machining.toggle('tool'); true");
+      let changed = 0;
+      for (let y = vr[1] + 40; y < vr[1] + vr[3]; y++)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+          const u = p.at(x, y), w = q.at(x, y);
+          if (Math.abs(u[0] - w[0]) + Math.abs(u[1] - w[1]) + Math.abs(u[2] - w[2]) > 24) changed++;
+        }
+      // (the first three seconds: the kept mesh being made, the rays meanwhile)
+      const later = seen.filter((x) => x.s > 3);
+      const late = later.map((x) => x.late ?? 99).sort((u, w) => u - w);
+      const detail = JSON.stringify({ seen: seen.length, what: [...new Set(seen.map((x) => x.what))], first: seen[0], moved: new Set(later.map((x) => x.at)).size, of: later.length, late: { median: late[late.length >> 1], most: late[late.length - 1] }, changed, still: [a0, a1] });
+      check(`${part}, played at once at x100 and dragged round: the stock goes on with the playhead (half the time within 0.5 s of it, never 2 s behind), its picture changing as it is cut`, later.length > 5 && later.every((x) => x.playing) && new Set(later.map((x) => x.at)).size >= 0.7 * later.length && late[late.length >> 1] <= 0.5 && late[late.length - 1] < 2 && a1.at > a0.at && changed > 20, detail);
+      await clean(`${part}, dragged while it plays`);
+    }
+  }
   // ---------------------------------------------------------------- sharp in the vise
   // (Mar: "where are we with the clear render everywhere?") a vise's block, and a piece a setup
   // before cut, turned over: the stock drawn exact as a bar's is, at rest, as the view turns and as
@@ -5117,14 +5228,15 @@ try {
         }
       return n;
     };
-    const addPocket = async () => {
-      await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Pocket (3-axis)').value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    const addOp = async (name, tool, kind) => {
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       await click("#treeAdd");
-      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12"), "the library", 4000).catch(() => null);
-      if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\\.175 x 12");
-      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes('pocket')"), "picking for the pocket", 60000);
+      const lib = await waitFor(() => where("dialog[open] .tp-row", tool), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", tool);
+      await waitFor(() => read(`!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.mode.kinds.includes(${JSON.stringify(kind)})`), `picking for ${name}`, 60000);
       await settled();
     };
+    const addPocket = () => addOp("Pocket (3-axis)", "Spiral O Metal 3\\.175 x 12", "pocket");
     /** The view turned to look down into the pockets, as a person drags it, and closer. */
     const tilt = async () => {
       const [x, y, w, h] = await viewRect();
@@ -5222,7 +5334,7 @@ try {
       check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
       return low;
     };
-    return { addPocket, pickAt, summary, cleanLines, tilt, finish };
+    return { addOp, addPocket, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
   };
   if (want("pockets of any floor")) {
     const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(curvedPocketsStl());
@@ -5246,6 +5358,86 @@ try {
     const low = await finish("floors", floorAt);
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
     await clean("pockets of any floor");
+  }
+  // ---------------------------------------------------------------- every pick removed
+  // (Mar: "can't delete all the picked geometries": the × on a pocket's only pick left it there, and
+  // the flat face of its floor beside it) the bracket: for each kind of operation its features clicked
+  // on the part (the holes by "Select all similar"), then each pick's × clicked, one after another:
+  // one fewer each time, none at the end, and none again after it is planned in the background
+  if (want("every pick removed")) {
+    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent)");
+    const press = async (p) => {
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    };
+    const clickOn = async (pts) => {
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) return false;
+      const n = (await chips()).length;
+      await press(p);
+      const came = await waitFor(async () => (await chips()).length > n, "the pick in the list", 30000).then(() => true, () => false);
+      await planned();
+      return came;
+    };
+    // (from the bracket's middle and top: the pocket's floor, the top, a through hole's wall)
+    const floor = [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]];
+    const top = [[4, 0, 0], [4, 5, 0], [22, 0, 0]];
+    const hole = [];
+    for (const [x, y] of [[10, -12], [22, -12], [10, 12], [22, 12]]) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) hole.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    const flat = "Spiral O Metal 3\\.175 x 12";
+    for (const [name, tool, kind, clicks, similar] of [
+      ["Pocket (3-axis)", flat, "pocket", [floor], false],
+      ["Pocket (3-axis)", flat, "pocket", [floor, top], false],
+      ["Facing (3-axis)", flat, "flat_face", [top], false],
+      ["2D contour (3-axis)", flat, "edge_loop", [top], false],
+      ["Drilling / pecking (3-axis)", flat, "hole", [hole], true],
+      ["3D parallel finishing", "Ball nose 3\\.175 x 22", "surface", [top, floor], false],
+    ]) {
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await addOp(name, tool, kind);
+      const what = `${name}, ${clicks.length} clicked${similar ? ", all similar" : ""}`;
+      let ok = true;
+      for (const pts of clicks) ok = (await clickOn(pts)) && ok;
+      if (similar) {
+        await click("#pickSimilar");
+        await sleep(600);
+        await planned();
+      }
+      const got = await chips();
+      const tag = `unpick_${kind}_${clicks.length}`;
+      await shot(`${tag}_picked`);
+      check(`every pick removed (${what}): picked, in the list`, ok && got.length >= Math.max(clicks.length, similar ? 2 : 1) && (await read("document.querySelectorAll('#tree .tree-op').length")) === n0 + 1, JSON.stringify(got));
+      const counts = [];
+      for (let left = got.length; left > 0 && counts.length < 12; left = (await chips()).length) {
+        const p = await read("(() => { const b = document.querySelector('#pickChips [data-unpick]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+        await press(p);
+        await waitFor(async () => (await chips()).length !== left, "the pick gone", 10000).catch(() => {});
+        await sleep(600);
+        await planned();
+        counts.push((await chips()).length);
+      }
+      await sleep(2500);
+      await planned();
+      const end = { chips: await chips(), info: await read("document.getElementById('pickInfo')?.textContent || ''"), none: await read("(() => { const e = document.getElementById('pickNone'); if (!e) return ''; e.scrollIntoView({ block: 'nearest' }); return e.textContent; })()") };
+      await shot(`${tag}_none`);
+      check(`every pick removed (${what}): each × takes one, none left, none back after it is planned`, counts.every((c, i) => c === got.length - 1 - i) && counts.length === got.length && !end.chips.length && !/picked/.test(end.info) && /^Nothing picked/.test(end.none), JSON.stringify({ got, counts, end }));
+      // another operation selected, and this one again: still none
+      await click("#tree [data-act=stock]");
+      await settled();
+      await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); l[l.length - 1].scrollIntoView({ block: 'nearest' }); return true; })()");
+      const row = await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); const r = l[l.length - 1].getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()");
+      await press(row);
+      await settled();
+      await sleep(800);
+      const again = await chips();
+      check(`every pick removed (${what}): selected again: still none`, !again.length, JSON.stringify(again));
+    }
   }
   // ---------------------------------------------------------------- pockets open at the side
   // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
@@ -5271,6 +5463,93 @@ try {
     const low = await finish("open", openPart.height);
     check("cut to the slot's bottom (what a flat tool reaches) and to the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
     await clean("pockets open at the side");
+  }
+  // ---------------------------------------------------------------- a pocket over a step
+  // (Mar: the list of pockets not handled yet) a pocket whose rim crosses a step, its floor sloped: clicked
+  // on the part, picked whole from the highest rim, cleared a step-down at a time
+  if (want("a pocket over a step")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(stepPart));
+    await addPocket();
+    const a = await pickAt("step_pocket", [[-6, 4, -6.5], [6, 4, -7.5], [0, 5, -7], [-6, -4, -6.5]]);
+    check("a pocket whose rim crosses a step, clicked on its floor: picked whole, lit", /Pocket 24\.00 x 20\.00, 8\.00 deep, rim over a step, sloped floor/.test(a.label) && Math.abs(+a.depth - 8) < 0.01 && a.more > 1500, JSON.stringify({ label: a.label, depth: a.depth, more: a.more, said: a.said }));
+    check("the form has the fields a pocket always had", !a.fields.some((n) => /floor|rim/.test(n)), a.fields.join());
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    await tilt();
+    await shot("step_paths");
+    const tops = await read("(() => { const b = new window.__marcam.state.three.THREE.Box3().setFromArray(window.__marcam.state.tree.regions.tri); const z = (window.__marcam.state.result?.programs || []).flatMap((p) => { const v = p.toolpath.points, o = []; for (let i = 1; i < v.length / 4; i++) if (v[4 * i + 2] < b.max.z - 0.01 && Math.abs(v[4 * i + 2] - v[4 * i - 2]) < 1e-4) o.push(b.max.z - v[4 * i + 2]); return o; }); return Math.min(...z); })()");
+    check("the first level is a step-down under the high side's rim, not the low side's", tops > 0.05 && tops < 1.1, String(tops));
+    const low = await finish("step", stepPart.height);
+    check("cut down both sides of the step", low[0] < -6 && low[1] < -7, JSON.stringify(low));
+    await clean("a pocket over a step");
+  }
+  // ---------------------------------------------------------------- pockets that go through
+  // (Mar: the list of pockets not handled yet) a pocket with a sloped floor and an opening through it:
+  // picked down to its own floor, the opening a pick of its own; one straight through, with a ledge: picked,
+  // cut past where it comes out
+  if (want("pockets that go through")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(throughPart));
+    await addPocket();
+    const a = await pickAt("through_outer", [[-25, 7, -6], [-30, 7, throughPart.height(-30, 7)], [-18, -7, throughPart.height(-18, -7)], [-33, 0, throughPart.height(-33, 0)]]);
+    check("a pocket with an opening through its floor, clicked on its floor: picked down to its own floor, lit", /Pocket 24\.00 x 20\.00, 7\.00 deep, sloped floor/.test(a.label) && Math.abs(+a.depth - 7) < 0.01 && a.more > 800, JSON.stringify({ label: a.label, depth: a.depth, more: a.more }));
+    await addPocket();
+    const wall = [];
+    for (const z of [-7.5, -8.5, -10]) for (const y of [3.5, 0, -3.5]) wall.push([-29, y, z], [-21, y, z]);
+    for (const z of [-7.5, -8.5, -10]) for (const x of [-28, -25, -22]) wall.push([x, 4, z], [x, -4, z]);
+    const b = await pickAt("through_inner", wall);
+    check("the opening, clicked on its wall: a pick of its own, through", /Pocket 8\.00 x 8\.00 through/.test(b.label), JSON.stringify({ label: b.label, said: b.said }));
+    await addPocket();
+    const c = await pickAt("through_ledge", [[18, 4, -4], [18, 0, -4], [18, -4, -4]]);
+    check("a pocket straight through, clicked on its ledge: picked, 0.2 past where it comes out", /Pocket 20\.00 x 16\.00 through, 14\.00 deep/.test(c.label) && Math.abs(+c.depth - 14.2) < 0.01, JSON.stringify({ label: c.label, depth: c.depth }));
+    check("the note to hold the part is shown", /break through/.test(c.text), c.text.slice(-400));
+    const l = await summary();
+    check("the three planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 3, l.join(" | "));
+    await tilt();
+    await shot("through_paths");
+    const low = await finish("through", throughPart.height);
+    check("cut through on both sides", Math.abs(low[0] + 14.2) < 0.05 && Math.abs(low[1] + 14.2) < 0.05, JSON.stringify(low));
+    const listed = await read("[...document.querySelectorAll('#detected .detected-btn')].map((b) => b.textContent)");
+    check("Detected lists the pockets with a floor, as before", listed.some((t) => /24\.00 x 20\.00/.test(t)) && !listed.some((t) => /through,/.test(t)), listed.join(" | "));
+    await clean("pockets that go through");
+  }
+  // ---------------------------------------------------------------- a pocket with a rounded rim
+  // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one
+  // smooth face: hovered and picked, the pocket lights and the top does not; a click on the top picks nothing
+  if (want("a pocket with a rounded rim")) {
+    const { addPocket, pickAt, summary, cleanLines, finish, seenAt, move, still } = await pocketEye(curvedPocketsStl(roundedRimTriangles()));
+    await addPocket();
+    await still();
+    const top = (await seenAt([20, 0, 0])) || (await seenAt([20, 8, 0]));
+    const hoverTop = await (async () => {
+      await move([top[0] - 1, top[1]]);
+      await move(top);
+      await sleep(700);
+      return read("document.getElementById('pickInfo')?.textContent || ''");
+    })();
+    // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
+    const before = near(await shot("rounded_top_hover"), top);
+    const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    await move([floor[0] - 1, floor[1]]);
+    await move(floor);
+    await sleep(800);
+    const img = await shot("rounded_floor_hover");
+    const after = near(img, top), lit = near(img, floor);
+    const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    await move(top);
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await sleep(1000);
+    const none = await read("document.querySelectorAll('#tree .tree-op').length");
+    check("a click on the top picks nothing", none === 0, String(none));
+    const a = await pickAt("rounded", [[0, 6, -6], [0, 0, -6], [3, 3, -6]]);
+    check("the pocket clicked: picked, lit", /Pocket 28\.00 x 28\.00, 6\.00 deep/.test(a.label) && a.more > 800, JSON.stringify({ label: a.label, more: a.more }));
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    const low = await finish("rounded", roundedFloorAt);
+    check("cut to its floor", Math.abs(Math.min(...low) + 6) < 0.01, JSON.stringify(low));
+    await clean("a pocket with a rounded rim");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
@@ -5537,7 +5816,9 @@ try {
       await move(p[0], p[1]);
       await sleep(900);
     };
-    /** What is amber in the view, and what must not change: the camera, the panes, the entries. */
+    /** What is amber in the view, and what must not change: the camera (its numbers to 1e-9: the view's
+     *  controls work them out again as each frame is drawn, and they came back 1e-14 off on CI), the
+     *  panes, the entries. */
     const look = async (tag) => {
       const img = await shot(tag);
       const [x0, y0, w, h] = await viewRect();
@@ -5551,7 +5832,7 @@ try {
             sy += y;
           }
         }
-      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([v.camera.position.toArray(), v.camera.quaternion.toArray(), v.controls.target.toArray(), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
+      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([...[v.camera.position, v.camera.quaternion, v.controls.target].map((x) => x.toArray().map((y) => +y.toFixed(9) + 0)), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
       return { n, at: n ? [sx / n, sy / n] : null, still };
     };
     const chipAt = (i) => read(`(() => { const e = document.querySelectorAll('#pickChips .pick-chip')[${i}]; if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()`);

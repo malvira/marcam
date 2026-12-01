@@ -598,3 +598,47 @@ fn what_the_tool_cannot_enter_and_a_part_not_known_are_said() {
     assert!(r.follow_floor);
     assert!(serde_json::to_value(&r).unwrap()["follow_floor"] == true);
 }
+
+/// A 24 mm pocket 6 deep, filleted 3 below and its rim rounded 2 (an STL's one smooth face, the
+/// top with it).
+fn rounded_rim() -> Mesh {
+    let mut rings = vec![at(&square(14.0, 7.0, 0.0), |_| 0.0)];
+    for k in 1..=24 {
+        let a = (k as f64 * 3.75).to_radians();
+        rings.push(at(&square(14.0, 7.0, 2.0 * a.sin()), |_| {
+            -2.0 + 2.0 * a.cos()
+        }));
+    }
+    for k in 0..=24 {
+        let a = (k as f64 * 3.75).to_radians();
+        let (s, z) = (2.0 + 3.0 * (1.0 - a.cos()), -6.0 + 3.0 * (1.0 - a.sin()));
+        rings.push(at(&square(14.0, 7.0, s), |_| z));
+    }
+    let n = rings.len() as u32;
+    part(&rings, &(0..n).map(|k| 10 + k).collect::<Vec<_>>())
+}
+
+#[test]
+fn a_rounded_rim_lights_the_pocket_not_the_top() {
+    let m = stl(&rounded_rim());
+    let p = by_rim(&m);
+    assert!(
+        p.label.starts_with("Pocket 28.00 x 28.00, 6.00 deep"),
+        "{}",
+        p.label
+    );
+    let lit = marcam::surface::painted(p.data["lit"].as_str().unwrap(), m.triangles.len())
+        .unwrap()
+        .unwrap();
+    let on: std::collections::HashSet<usize> = lit.into_iter().collect();
+    assert!(on.len() > 1000);
+    for (i, t) in m.triangles.iter().enumerate() {
+        let c = [0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
+        let inside = in_square([c[0], c[1]], 14.0, 7.0) > 1e-3 && c[2] > -6.5;
+        assert_eq!(on.contains(&i), inside, "triangle {i} at {c:?}");
+    }
+    // not in what it is found again by; and a pocket whose faces are all its own has none
+    assert!(p.signature["data"].get("lit").is_none());
+    assert!(by_rim(&stl(&filleted())).data.get("lit").is_none());
+    cleared("rounded rim", &m, &p, json!({}));
+}

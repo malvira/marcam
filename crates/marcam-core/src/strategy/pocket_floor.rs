@@ -125,9 +125,7 @@ pub fn pocket_on_floor(
     }
     let region = Region::new(&op.paths, 1.0);
     let part = inside_of(mesh, &region);
-    if part.triangles.is_empty() {
-        return Err("the part has no floor inside the pocket's outline: pick it again".into());
-    }
+    // (none of it in the outline: a pocket straight through)
     let dc = DropCutter3::new(&part, c);
     let (w, l) = (
         region.hi[0] - region.lo[0] + 2.0 * d,

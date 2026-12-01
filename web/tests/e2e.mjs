@@ -2065,13 +2065,18 @@ try {
     await shot("19_grip_two_ovals");
     // × on one: one left (no regions, its own fields); × on the other: none (the whole top
     // again); Undo: back
+    // (each in the project before the next: on a slow runner it was read before the edit had landed)
+    const picked = async () => (await doc()).setups[0].operations.find((o) => o.id === "op1").picks?.length ?? 0;
     await js("document.querySelector('#pickChips [data-unpick]').click(); true");
+    await waitFor(async () => (await picked()) === 1, "one pick left", 60000).catch(() => {});
     await settle();
     const f1 = (await doc()).setups[0].operations.find((o) => o.id === "op1");
     await js("document.querySelector('#pickChips [data-unpick]').click(); true");
+    await waitFor(async () => (await picked()) === 0, "no pick left", 60000).catch(() => {});
     await settle();
     const f0 = (await doc()).setups[0].operations.find((o) => o.id === "op1");
     await js("document.getElementById('undoSetup').click(); true");
+    await waitFor(async () => (await picked()) === 1, "the pick back", 60000).catch(() => {});
     await settle();
     const fu = (await doc()).setups[0].operations.find((o) => o.id === "op1");
     check("its picks: × removes one (the other stays, picked alone), × the other (the whole top again), Undo puts it back",
@@ -2686,7 +2691,10 @@ try {
     await set("rapid", "#00ff00");
     await set("part", "#ff8800");
     await set("background", "#112233");
+    // (at once: half a second, times the slack of a slow machine drawing in software)
+    const drawnPart = "(() => { let part = null; window.__marcam.state.three.groups.part.traverse((c) => { if (!part && c.material?.color) part = c.material.color.getHexString(); }); return part; })()";
     await sleep(500);
+    await waitFor(async () => (await js(drawnPart)) === "ff8800", "the part's colour", 500 * Number(process.env.MARCAM_PERF_SLACK || 1)).catch(() => {});
     const got = await js(`(() => { const v = window.__marcam.state.three; let part = null; v.groups.part.traverse((c) => { if (!part && c.material?.color) part = c.material.color.getHexString(); });
       return { cut: v.cutLines.material.color.getHexString(), part, bg: document.getElementById('view3d').style.background, stored: JSON.parse(localStorage.getItem('marcam.colors') || '{}') }; })()`);
     await shot("25a_colours");

@@ -108,6 +108,20 @@ function dropStats(why = "superseded") {
   for (const [id, p] of [...pending.entries()]) if (p.worker === "stats") (pending.delete(id), p.reject(new Error(why)));
   workers.stats = null;
 }
+/** The plan of a project gone stopped (New, Open, an example): its worker ended and started again, what
+ *  else waits on it asked again, in order. (The new project's own first calls waited behind it,
+ *  nothing of it on the screen until the old plan was done.) */
+function dropPlan(why = "superseded") {
+  const waiting = [...pending.entries()].filter(([, p]) => p.worker === "main");
+  if (!waiting.some(([, p]) => p.cmd === "planAndPost")) return;
+  workers.main.terminate();
+  startWorker("main");
+  for (const [id, p] of waiting)
+    if (p.cmd === "planAndPost") (pending.delete(id), p.reject(new Error(why)));
+    else workers.main.postMessage({ id, cmd: p.cmd, args: p.args });
+  state.planning = null;
+  window.__marcam.planProgress = null;
+}
 const statsBusy = () => [...pending.values()].some((p) => p.worker === "stats");
 
 function cancelEngine(why = "cancelled") {
@@ -228,7 +242,7 @@ function engineOn(which, cmd, ...args) {
   simCallStart(cmd);
   if (!workers[which]) startWorker(which);
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, cmd, worker: which, t0: performance.now() });
+    pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now() });
     workers[which].postMessage({ id, cmd, args });
   });
 }
@@ -555,6 +569,7 @@ async function resetProject(msg, actions) {
   // waited minutes behind it)
   else if (statsBusy()) dropStats("superseded");
   state.genRun = (state.genRun || 0) + 1;
+  dropPlan();
   state.epoch = (state.epoch || 0) + 1;
   clearTimeout(autoTimer);
   autoTimer = null;
@@ -810,6 +825,13 @@ function withKnownAngles(job) {
       copy.setups.find((x) => x.id === s.id).operations.find((x) => x.id === op.id).indexes = angles;
     }
   return copy || job;
+}
+
+/** Whether a plan of `doc` would look for indexed roughing's angles itself (see [`withKnownAngles`]). */
+function anglesUnknown(doc, setupId) {
+  if (!doc || typeof doc !== "object") return false;
+  const wants = (op) => op.type === "rough3d" && op.enabled !== false && op.index_count > 0 && !op.indexes?.length;
+  return (withKnownAngles(doc).setups || []).some((s) => (!setupId || s.id === setupId) && (s.operations || []).some(wants));
 }
 
 async function withGapAngles(job, setupId, stale) {
@@ -1818,6 +1840,13 @@ function previewDraft(doc, setupId, opId) {
     return;
   }
   draftTimer = setTimeout(async () => {
+    // (Mar: "indexed roughing doesn't seem to generate ever") its angles not found yet: the planner would
+    // look for them on its one core, minutes of a fine part, the plan itself (its angles found
+    // across the workers) waiting behind it. The plan shows them
+    if (anglesUnknown(doc, setupId)) {
+      drawDraft(null);
+      return;
+    }
     try {
       const { result } = await engine("planPreview", doc, machineArg(), state.mesh, { max_points: 60000, libraries: libraries(), setup: setupId });
       if (run !== draftRun) return;

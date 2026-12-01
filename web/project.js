@@ -772,7 +772,9 @@ export function setupProject(ctx) {
     dropUndo();
     await restore(e);
     const auto = $("autoGen")?.checked;
-    setStatus(`${verb}${e.label ? `: ${e.label}` : "."}${auto ? "" : " Generate to see it again."}`, "ready");
+    // (on a slow machine the plan it set off may be under way by now: its status stays, or the page
+    // said it was ready while it planned)
+    if (!state.planning) setStatus(`${verb}${e.label ? `: ${e.label}` : "."}${auto ? "" : " Generate to see it again."}`, "ready");
     return true;
   }
   /** Back one edit (false: nothing to undo). */

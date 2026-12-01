@@ -982,9 +982,8 @@ pub fn gap_depth(mesh: &Mesh, c: Cutter, x0: f64, x1: f64, key: i64) -> f64 {
     // the tool; the depths are the same, the drop cutter far quicker to make)
     let (sn, cs) = (key as f64 / 10.0).to_radians().dsin_cos();
     let r = c.radius() + 1e-6;
-    let strip = Mesh {
-        triangles: mesh
-            .triangles
+    let strip = {
+        mesh.triangles
             .iter()
             .filter_map(|t| {
                 let q = t.map(|p| [p[0], cs * p[1] - sn * p[2], sn * p[1] + cs * p[2]]);
@@ -998,10 +997,9 @@ pub fn gap_depth(mesh: &Mesh, c: Cutter, x0: f64, x1: f64, key: i64) -> f64 {
                 );
                 (xb >= x0 - r && xa <= x1 + r && yb >= -r && ya <= r).then_some(q)
             })
-            .collect(),
-        faces: Vec::new(),
+            .collect()
     };
-    let dc = strategy::three_axis::DropCutter3::new(&strip, c);
+    let dc = strategy::three_axis::DropCutter3::for_few(strip, c);
     xs.iter()
         .map(|&x| dc.z_at(x, 0.0, -1e9).max(-1e3))
         .sum::<f64>()
