@@ -304,7 +304,8 @@ pub struct ProjectOp {
     pub geometry: Vec<crate::geometry::Selection>,
     /// What was picked for it, by what each feature is (kind, position, size: see
     /// [`crate::replace`]), so it is found again on a changed model. Empty: every pick was
-    /// removed (its coordinates stay); none: not known (a project from before they were kept).
+    /// removed ([`ProjectOp::cleared`]); none: never picked, or not known (typed coordinates, a
+    /// project from before they were kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picks: Option<Vec<serde_json::Value>>,
     /// Why it cannot be planned (a picked feature the model no longer has): left out of the
@@ -316,9 +317,24 @@ pub struct ProjectOp {
 }
 
 impl ProjectOp {
-    /// Whether it is planned: enabled and not in error.
+    /// Whether it is planned: enabled, not in error, not all its picks removed.
     pub fn plans(&self) -> bool {
-        self.enabled && self.error.is_none()
+        self.enabled && self.error.is_none() && !self.cleared()
+    }
+
+    /// Every pick of it was removed, and what it cuts came from them (the types that need a
+    /// pick): nothing to cut until something is picked again, its old coordinates or not (Mar).
+    pub fn cleared(&self) -> bool {
+        self.picks.as_ref().is_some_and(Vec::is_empty)
+            && matches!(
+                self.op,
+                Operation::Pocket(_)
+                    | Operation::Contour(_)
+                    | Operation::Drill(_)
+                    | Operation::Bore(_)
+                    | Operation::Chamfer(_)
+                    | Operation::ThreadMill(_)
+            )
     }
 }
 

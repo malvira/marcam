@@ -17,6 +17,13 @@ import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 
+/** The types whose geometry is a placeholder until something is picked (a contour round the whole
+ *  bar, a pocket's rectangle): a new one is not planned before a pick. */
+export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
+/** Every pick of it removed (`picks: []` in the project): not planned until picked again (Mar), its
+ *  old coordinates or not; as the engine has it (ProjectOp::cleared). */
+export const cleared = (op) => Array.isArray(op?.picks) && !op.picks.length && NEEDS_PICK.has(op.type);
+
 export function setupTree({ engine, $, state, readJob, writeJob, showError, onChange, getThree, machineArg }) {
   // gen: bumped when the project is replaced, so editor work still awaiting the engine then
   // is dropped instead of landing in the new project
@@ -276,7 +283,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const fileTime = (name) => res?.programs?.find((p) => p.name === name)?.time?.total_s;
     // by project id, or (a 0.1 job shown as a project) by planning order: the enabled
     // operations of the outputs in turn
-    const planned = s.outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
+    const planned = s.outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false && !cleared(opById(id)));
     const opTime = (id) =>
       res?.programs?.flatMap((p) => p.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === id)?.seconds;
     for (const out of s.outputs) {
@@ -1330,7 +1337,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const said = cal
       ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · stepover ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
       : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : "";
-    const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
+    const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false && !cleared(opById(id)));
     const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;
     const text = `${said}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
     if (info.textContent !== text) info.textContent = text;
@@ -1384,6 +1391,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         if (out[p.name] !== undefined && !Number.isFinite(out[p.name])) halfTyped.push(p.name);
       }
       if (out[p.name] === undefined) delete out[p.name];
+      // (every pick removed, then coordinates typed by hand: planned by those)
+      if (cleared(out) && TYPED_GEOMETRY.has(p.name) && JSON.stringify(out[p.name] ?? null) !== JSON.stringify(op[p.name] ?? null)) delete out.picks;
     }
     const axial = f.elements.__axial;
     if (axial) {
@@ -1498,9 +1507,6 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el && /is bigger than the stock/.test(el.textContent)) showError("");
   }
 
-  /** The types whose geometry is a placeholder until something is picked (a contour round
-   *  the whole bar, a pocket's rectangle): a new one is not planned before a pick. */
-  const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
   /** Why an operation asked for is not in the list (Mar: "there needs to be a warning message
    *  as to why ... not just a no response failure"): waiting behind a running plan, nothing
    *  picked, a field refused; or why the last one asked for never came. "" when there is none. */
@@ -1562,7 +1568,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (Mar's knob4: rotary roughing planned under "Nothing picked. Pick ...") an operation
     // that needs no pick works on the whole part meanwhile: said so, the pick only limits it
     if (!NEEDS_PICK.has(op.type)) return `Nothing picked: it works on the whole part${typed ? " (as far as the coordinates under Advanced say)" : ""}. Pick ${what} to limit it.`;
-    const meanwhile = unpicked(op) ? "" : typed ? " (meanwhile: the coordinates under Advanced)" : mode.faces || mode.legacy ? " (meanwhile: the whole part)" : "";
+    const meanwhile = unpicked(op) || cleared(op) ? "" : typed ? " (meanwhile: the coordinates under Advanced)" : mode.faces || mode.legacy ? " (meanwhile: the whole part)" : "";
     return `Nothing picked. Pick ${what} on the part${meanwhile}.`;
   }
 
@@ -1586,7 +1592,6 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const k = Object.keys(a);
     return k.length === Object.keys(b).length && k.every((x) => x in b && sameSig(a[x], b[x]));
   }
-  const FROM_COORDINATES = new Set(["drill", "pocket", "contour"]);
   function initialSel(op, list, mode) {
     // its picks, as it keeps them (each feature's signature)
     if (op.picks?.length) {
@@ -1804,10 +1809,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   /** What an operation keeps of its picks: each feature's signature (kind, position, size). */
   const sigsOf = (list, ids) => ids.map((id) => list.find((x) => x.id === id)?.signature).filter(Boolean);
-  /** Every pick removed. The types whose coordinates a pick filled keep them: the picks said to be
-   *  none, or what they were was worked out again from those ([`initialSel`]). */
+  /** Every pick removed: the types that need one are said to have none ([`cleared`]), not planned till
+   *  picked again; or what was picked was worked out again from their coordinates
+   *  ([`initialSel`]). */
   function noPicks(op) {
-    if (FROM_COORDINATES.has(op.type)) op.picks = [];
+    if (NEEDS_PICK.has(op.type)) op.picks = [];
     else delete op.picks;
   }
   function keepPicks(op, list, ids) {

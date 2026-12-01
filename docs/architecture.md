@@ -73,6 +73,9 @@ tolerance; `budget.rs` bounds the work, so a setting far too fine fails in secon
 recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields
 from them; `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
 again on a new version of the part. Coordinates typed by hand are an Advanced option.
+An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed
+coordinates, older projects: planned by them), and every pick removed (`[]`, kept in the file): a type that needs a
+pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) until it is picked again or coordinates are typed.
 
 **Work zero (`work_zero.rs`).** Where X0 Y0 Z0 of a setup's programs is: an anchor on the stock, the
 part or a picked point of the model (kept in the model's own coordinates), plus a typed offset.

@@ -7,7 +7,7 @@ import { addViewCube } from "./viewcube.js";
 import { setupToolDialogs } from "./tooldialog.js";
 import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
-import { setupTree } from "./tree.js";
+import { cleared, setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
 import { CHUCK_D } from "./stockpane.js";
 import { setupHandles } from "./handles.js";
@@ -311,7 +311,7 @@ function differsFromPlanned(doc) {
 function hasEnabledOps(j) {
   // (an operation in error is not planned: its picked features are gone)
   // (nor one whose tool the project no longer has)
-  return j.schema_version === "0.2" ? !!j.setups?.some((s) => s.operations?.some((o) => o.enabled !== false && !o.error && (j.tools || []).some((x) => x.number === o.tool))) : !!j.programs?.some((p) => p.operations?.length);
+  return j.schema_version === "0.2" ? !!j.setups?.some((s) => s.operations?.some((o) => o.enabled !== false && !o.error && !cleared(o) && (j.tools || []).some((x) => x.number === o.tool))) : !!j.programs?.some((p) => p.operations?.length);
 }
 
 /** Whether the project has a part (a model, a mesh or a profile). */
@@ -434,6 +434,7 @@ function opState(setupId, opId) {
   const op = s?.operations?.find((o) => o.id === opId);
   if (!op) return "none";
   if (op.enabled === false) return "off";
+  if (cleared(op)) return "none";
   const same = (planned) => {
     const ps = planned?.setups?.find((x) => x.id === setupId);
     return !!ps && setupKey(planned, ps) === setupKey(doc, s) && opKey(ps.operations.find((o) => o.id === opId)) === opKey(op);
@@ -539,7 +540,7 @@ function hiddenMask(p) {
   const setupId = state.tree?.setup;
   // a 0.1 job shown as a project: operations by planning order
   const s = state.tree?.doc?.setups?.find((x) => x.id === setupId);
-  const planned = s ? s.outputs.flatMap((o) => o.operations).filter((id) => s.operations.find((op) => op.id === id)?.enabled !== false) : [];
+  const planned = s ? s.outputs.flatMap((o) => o.operations).filter((id) => { const o = s.operations.find((op) => op.id === id); return o?.enabled !== false && !cleared(o); }) : [];
   const n = p.toolpath.points.length / 4;
   const mask = new Uint8Array(n);
   ops.forEach((o, k) => {
@@ -1023,7 +1024,7 @@ function hiddenPlanned() {
   const s = j?.schema_version === "0.2" ? j.setups?.find((x) => x.id === setupId) ?? j.setups?.[0] : null;
   if (!s) return [];
   const tools = new Set((j.tools || []).map((t) => t.number));
-  const planned = s.outputs.flatMap((o) => o.operations).map((id) => s.operations.find((o) => o.id === id)).filter((o) => o && o.enabled !== false && !o.error && tools.has(o.tool));
+  const planned = s.outputs.flatMap((o) => o.operations).map((id) => s.operations.find((o) => o.id === id)).filter((o) => o && o.enabled !== false && !o.error && !cleared(o) && tools.has(o.tool));
   return planned.map((o, i) => (state.hidden.has(`${s.id}/${o.id}`) ? i : -1)).filter((i) => i >= 0);
 }
 

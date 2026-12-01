@@ -11,6 +11,14 @@ would cut with its tip the tool stands off the axis in Y, to the side and as far
 test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
 source and a project that cuts each with its own finish and feed).
 
+### An operation with every pick removed is not planned (2026-12-01)
+
+Mar's decision. A pocket, contour, drilling, bore, chamfer or thread mill whose picks are all removed (×, Clear all)
+is left out of the toolpaths, the G-code and the time, saved and opened again too, until something is picked again or
+coordinates are typed under Advanced. It had gone on cutting what had been picked. Operations that were never
+picked (typed coordinates, older projects) plan as before; facing, finishing and roughing with nothing picked work on
+the whole part, as before.
+
 ### Undo on a slow machine (2026-12-01)
 
 Undo and Redo no longer say the page is ready while the plan they set off is under way.

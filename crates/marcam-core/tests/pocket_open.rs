@@ -661,3 +661,78 @@ fn a_window_in_the_wall_does_not_hide_a_pocket() {
         labels(&all)
     );
 }
+
+/// The G-code of a project of two operations, `picks` the pocket's.
+fn gcode_with(ty: &str, picks: Option<Value>) -> (usize, String, Option<f64>) {
+    let mut op = match ty {
+        "pocket" => {
+            json!({"rect": [-10.0, -10.0, 10.0, 10.0], "depth": 2.0, "step_down": 1.0, "stepover": 0.5})
+        }
+        "contour" => {
+            json!({"path": [[-9.0, -9.0], [9.0, -9.0], [9.0, 9.0], [-9.0, 9.0]], "side": "outside", "depth": 2.0, "step_down": 1.0})
+        }
+        "drill" => json!({"points": [[0.0, 0.0]], "depth": 2.0, "peck": 1.0, "retract": 1.0}),
+        _ => json!({"depth": 0.5, "step_down": 0.5, "stepover": 0.6}),
+    };
+    op["id"] = json!("op2");
+    op["type"] = json!(ty);
+    op["tool"] = json!(1);
+    op["feed"] = json!(300.0);
+    if ty != "drill" {
+        op["plunge_feed"] = json!(60.0);
+    }
+    if let Some(p) = picks {
+        op["picks"] = p;
+    }
+    let project = json!({
+        "schema_version": "0.2", "name": "cleared", "models": [],
+        "tools": [{"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": D, "flute_length": 15}],
+        "setups": [{
+            "id": "vise1", "machine": "makera-carvera-4axis",
+            "stock": {"shape": "box", "min": [-20.0, -20.0, -10.0], "max": [20.0, 20.0, 0.0]},
+            "clearance": 3.0, "holding": {"kind": "vise", "tailstock": false},
+            "part": [], "spindle_rpm": 12000,
+            "operations": [{"id": "op1", "type": "face", "tool": 1, "depth": 0.5, "step_down": 0.5, "stepover": 0.6, "feed": 300.0, "plunge_feed": 60.0}, op],
+            "outputs": [{"name": "out", "title": "out", "operations": ["op1", "op2"]}]
+        }]
+    });
+    // (read and written as a project file is)
+    let (p, _) = marcam::project::Project::from_json_any(&project.to_string()).unwrap();
+    let text = serde_json::to_string(&p).unwrap();
+    let ids = p.planned_op_ids(&p.setups[0]).len();
+    let libs = marcam::profiles::builtin_libraries();
+    let job = marcam::project::jobs_from_any_with(&text, &libs, &|_| None)
+        .unwrap()
+        .remove(0)
+        .1;
+    let tps = plan_with_mesh(&job, None).unwrap();
+    let m = marcam::profiles::builtin_machine("makera-carvera-4axis").unwrap();
+    let kept = serde_json::from_str::<Value>(&text).unwrap()["setups"][0]["operations"][1]["picks"]
+        .clone();
+    (
+        ids,
+        post(&tps[0], &m.post),
+        kept.as_array().map(|a| a.len() as f64),
+    )
+}
+
+#[test]
+fn an_operation_whose_picks_are_all_removed_is_not_planned() {
+    for ty in ["pocket", "contour", "drill"] {
+        // typed coordinates, never picked (or a project from before picks were kept): planned
+        let (n, typed, kept) = gcode_with(ty, None);
+        assert_eq!((n, kept), (2, None), "{ty}");
+        // picked: the same
+        let sig = json!([{"kind": "pocket", "label": "x", "data": {"floor": -2.0}}]);
+        let (n, picked, _) = gcode_with(ty, Some(sig));
+        assert_eq!(n, 2, "{ty}");
+        assert_eq!(picked, typed, "{ty}");
+        // every pick removed: not in the G-code, whatever its coordinates; kept so in the file
+        let (n, none, kept) = gcode_with(ty, Some(json!([])));
+        assert_eq!((n, kept), (1, Some(0.0)), "{ty}");
+        assert!(none.len() < typed.len(), "{ty}");
+        assert!(typed.contains(ty) || typed.len() > none.len() + 100, "{ty}");
+    }
+    // facing needs no pick: the whole top
+    assert_eq!(gcode_with("face", Some(json!([]))).0, 2);
+}
