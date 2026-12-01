@@ -21,7 +21,7 @@ pub(super) const MIN_DEPTH: f64 = 0.25;
 /// A round hole no wider than this with a cone in it (a drill point, a countersink) is a hole.
 const DRILLED: f64 = 20.0;
 /// |nz| of a steep face: a drafted wall, a boss's side.
-const STEEP: f64 = 0.26;
+pub(super) const STEEP: f64 = 0.26;
 
 /// What the recogniser of flat floors knows, for this one.
 pub(super) struct Known<'a> {

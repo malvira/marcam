@@ -87,6 +87,24 @@ export const throughPart = part([-50, -37, -29, -21, -13, 15, 21, 35, 50], [-25,
   return flat(0);
 });
 
+/** Part `p` with its outer sides (X ±sx, Y ±sy) drafted `deg`, wider below. */
+const drafted = (p, sx, sy, deg) => {
+  const k = Math.tan((deg * Math.PI) / 180);
+  const out = (v, s, z) => (Math.abs(Math.abs(v) - s) < 1e-9 ? v - Math.sign(v) * z * k : v);
+  return {
+    triangles: () => p.triangles().map((t) => t.map(([x, y, z]) => [out(x, sx, z), out(y, sy, z), z])),
+    height: (x, y) => {
+      const past = Math.max(0, Math.abs(x) - sx, Math.abs(y) - sy);
+      const z = p.height(Math.max(-sx, Math.min(sx, x)), Math.max(-sy, Math.min(sy, y)));
+      const h = past ? Math.min(z, -past / k) : z;
+      return h >= FOOT ? h : -Infinity;
+    },
+  };
+};
+
+/** The open slot and notch's block with its sides drafted 8 degrees. */
+export const draftedPart = drafted(openPart, 50, 25, 8);
+
 /** As a binary STL (a Buffer). */
 export function stl(p) {
   const T = p.triangles();

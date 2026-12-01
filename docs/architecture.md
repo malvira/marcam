@@ -107,7 +107,7 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
   pocket is planned as before, byte for byte.
 - *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
-  above, up to the part's outer sides (upright, the outside beyond them in the plan; an opening through the
+  above, up to the part's outer sides (upright, or drafted up to 27 degrees either way, the outside beyond them in the plan; an opening through the
   part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
   it the rim, a wall that goes on up, or open (`open` in its data). Walls must face each other across it: a
   shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared

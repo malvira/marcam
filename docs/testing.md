@@ -117,7 +117,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
 any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Open ones: `tests/pocket_open.rs` and usereye's
-"pockets open at the side", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
+"pockets open at the side", "pockets open on drafted sides", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
 
 ## Goldens
 

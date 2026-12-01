@@ -736,3 +736,57 @@ fn an_operation_whose_picks_are_all_removed_is_not_planned() {
     // facing needs no pick: the whole top
     assert_eq!(gcode_with("face", Some(json!([]))).0, 2);
 }
+
+/// `m` with its outer sides (X25, Y20) drafted `deg`: wider below (narrower when negative).
+fn drafted(m: &Mesh, deg: f64) -> Mesh {
+    let k = deg.to_radians().tan();
+    let move_to = |p: [f64; 3]| {
+        let mut q = p;
+        if (p[0].abs() - 25.0).abs() < 1e-9 {
+            q[0] += p[0].signum() * -p[2] * k;
+        }
+        if (p[1].abs() - 20.0).abs() < 1e-9 {
+            q[1] += p[1].signum() * -p[2] * k;
+        }
+        q
+    };
+    Mesh {
+        triangles: m.triangles.iter().map(|t| t.map(move_to)).collect(),
+        faces: vec![],
+    }
+}
+
+#[test]
+fn drafted_outer_sides_are_open_too() {
+    for deg in [5.0, 15.0, -5.0] {
+        let k = f64::to_radians(deg).tan();
+        for (name, m, kind, at_z) in [
+            ("slot", slot(|_| -5.0), "flat", 5.0),
+            ("notch", notch(0.0), "flat", 5.0),
+            ("sloped notch", notch(0.1), "sloped", 7.0),
+        ] {
+            let name = format!("{name}, {deg} deg");
+            let m = drafted(&m, deg);
+            let p = pockets(&m);
+            assert_eq!(p.len(), 1, "{name}: {:?}", labels(&p));
+            let p = &p[0];
+            assert!(p.label.contains("open at the side"), "{name}: {}", p.label);
+            assert_eq!(p.data["floor_kind"], kind, "{name}");
+            let o: Vec<[f64; 2]> = serde_json::from_value(p.data["outline"].clone()).unwrap();
+            let right = o.iter().map(|q| q[0]).fold(f64::MIN, f64::max);
+            // (out to the floor's edge, or the rim's where the side leans in below)
+            let edge = 25.0 + (at_z * k).max(0.0);
+            assert!((right - edge).abs() < 0.3, "{name}: {right} for {edge}");
+            let hm = cleared(&name, &m, p, json!({}));
+            // along the walls, right to the side
+            let y = if name.starts_with("slot") { 5.9 } else { 6.9 };
+            assert!(hm.at(25.0 - 0.2, y) < -4.5, "{name}: {}", hm.at(24.8, y));
+        }
+    }
+    // a shoulder, and bosses on a plate, with drafted sides: still no pockets
+    let shoulder = columns(&[-25.0, 10.0, 25.0], &[-20.0, 20.0], &|x, _| {
+        flat(if x > 10.0 { -4.0 } else { 0.0 })
+    });
+    let m = drafted(&shoulder, 5.0);
+    assert!(pockets(&m).is_empty(), "{:?}", labels(&pockets(&m)));
+}

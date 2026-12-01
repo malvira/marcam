@@ -26,7 +26,7 @@ import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { openPart, stepPart, stl, throughPart } from "./open_pockets.mjs";
+import { draftedPart, openPart, stepPart, stl, throughPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5565,6 +5565,25 @@ try {
     const low = await finish("open", openPart.height);
     check("cut to the slot's bottom (what a flat tool reaches) and to the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
     await clean("pockets open at the side");
+  }
+  // ---------------------------------------------------------------- pockets open on drafted sides
+  // (Mar: the list of what is left) the same slot and notch, the block's sides drafted 8 degrees: open
+  // there too, the tool past the sides, nothing cut into them
+  if (want("pockets open on drafted sides")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(draftedPart));
+    await addPocket();
+    const a = await pickAt("drafted_slot", [[-25, 5, -5.2], [-25, -10, -5.2], [-23, 0, openPart.height(-23, 0)], [-25, 0, -5.2]]);
+    check("a slot open on two drafted sides, clicked on the part: picked whole, lit", /Pocket 12\.00 x 5[01]\.[0-9]+, 5\.20 deep, open at the side, curved floor/.test(a.label) && a.more > 1500, JSON.stringify({ label: a.label, more: a.more, said: a.said }));
+    await addPocket();
+    const b = await pickAt("drafted_notch", [[40, 3, -5], [40, 0, -5], [45, 4, -5], [34, 0, -5]]);
+    check("a notch in a drafted side, clicked on its floor: picked, out to the floor's edge, lit", /Pocket 20\.70 x 14\.00, 5\.00 deep, open at the side/.test(b.label) && b.more > 800, JSON.stringify({ label: b.label, more: b.more }));
+    const l = await summary();
+    check("both planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 2, l.join(" | "));
+    await tilt();
+    await shot("drafted_paths");
+    const low = await finish("drafted", draftedPart.height);
+    check("cut to the slot's bottom and the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
+    await clean("pockets open on drafted sides");
   }
   // ---------------------------------------------------------------- a pocket over a step
   // (Mar: the list of pockets not handled yet) a pocket whose rim crosses a step, its floor sloped: clicked
