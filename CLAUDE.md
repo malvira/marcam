@@ -59,6 +59,9 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 - Merge gate: `sh scripts/check.sh --fast` plus the feature's own user-eye check. The full suite
   never gates ([docs/testing.md](docs/testing.md)).
 - Call a feature "live" only after its user-eye check passes against `:8000` itself.
+- **Every deploy to `:8000` is tagged**, once its check there passes: `node scripts/release.mjs
+  feature "..."` (minor) or `fix "..."` (patch). Major stays 0
+  ([docs/release.md](docs/release.md#versions)).
 - Progress notes say only what was read from logs. While fixing, rerun only what failed.
 - Pushes, merges and deploys need Mar's typed go-ahead wherever Mar has not already given it.
   Never force-push or rewrite published history.

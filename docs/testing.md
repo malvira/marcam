@@ -20,7 +20,7 @@ Chrome, Edge or Chromium. They use no npm packages.
 sh scripts/check.sh --fast
 ```
 
-[fast.yml](../.github/workflows/fast.yml) runs the same on every push and PR (Ubuntu). It covers:
+[fast.yml](../.github/workflows/fast.yml) runs the same on every push to a branch and PR (Ubuntu). It covers:
 
 - format and clippy;
 - the engine's unit tests, goldens, export, gouge, collision and simulation tests, and 3D

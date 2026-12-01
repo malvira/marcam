@@ -1,0 +1,40 @@
+# A GitHub release for every version tag (scripts/release.mjs pushes one per deploy), its notes the
+# tag's message. Tags that have no release yet (v0.1.0, or an earlier run failed) get theirs too.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: releases of the tags that have none
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # (the checkout turns the pushed tag into a plain one: take the tags as they are)
+          git fetch --quiet --force --tags origin
+          newest=$(git tag --list 'v*' --sort=-v:refname | sed -n 1p)
+          for tag in $(git tag --list 'v*' --sort=v:refname); do
+            if gh release view "$tag" >/dev/null 2>&1; then continue; fi
+            git tag --list "$tag" --format='%(contents:body)' > notes.md
+            title=$(git tag --list "$tag" --format='%(contents:subject)')
+            latest=false
+            if [ "$tag" = "$newest" ]; then latest=true; fi
+            gh release create "$tag" --verify-tag --title "$title" --notes-file notes.md --latest="$latest"
+          done

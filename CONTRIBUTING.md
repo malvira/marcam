@@ -84,7 +84,7 @@ sh scripts/check.sh --fast
 | `tests/golden/` | G-code that must not change |
 | `tests/fixtures/` | parts and projects for tests |
 | `scripts/` | build, check and serve scripts |
-| `.github/workflows/` | `fast.yml` (the gate), `ci.yml` (the full suite) |
+| `.github/workflows/` | `fast.yml` (the gate), `ci.yml` (the full suite), `release.yml` (a GitHub release per version tag) |
 
 ## Workflow
 
@@ -93,7 +93,8 @@ sh scripts/check.sh --fast
 3. A feature, or anything a person sees: add or extend its user-eye check
    ([docs/testing.md](docs/testing.md#user-eye-checks)).
 4. `sh scripts/check.sh --fast`, then the user-eye check on a test port.
-5. Merge, deploy, and check on `:8000`: [docs/release.md](docs/release.md).
+5. Merge, deploy, check on `:8000`, and tag the deploy (`node scripts/release.mjs feature|fix "..."`):
+   [docs/release.md](docs/release.md).
 6. The full suite runs behind; its failures go to the fix queue and are fixed in a batch.
 
 A PR uses [the template](.github/pull_request_template.md), its "Docs updated" box ticked.
@@ -130,6 +131,8 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
 - **Mar's model and project files stay out of this public repo.** Makera's vendor files are not
   vendored: profiles are written from the facts in them, with the sources cited.
 - **Port 8000 always runs** the deployed build, for Mar.
+- **Every deploy to port 8000 is a tagged release**: a minor bump for a feature, a patch bump for fixes,
+  major 0 ([docs/release.md](docs/release.md#versions)).
 - **The engine stays embeddable**: a small, stable, versioned API, no host-specific assumptions.
 - **Docs are updated with every change** (top of this page).
 
