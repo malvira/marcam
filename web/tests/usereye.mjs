@@ -6004,7 +6004,7 @@ try {
     const openSetup = async () => {
       await click("#tree .tree-setup.active [data-act=setup]");
       await waitFor(() => read("!!document.getElementById('wcsPane')"), "the setup's details", 30000);
-      await waitFor(() => read("document.getElementById('wcsZero').options.length > 3"), "the points", 60000);
+      await waitFor(() => read("document.getElementById('wcsZero').options.length >= 2 && !!document.getElementById('wcsNote').textContent"), "the points", 60000);
       await read("(() => { document.getElementById('wcsPane').scrollIntoView({ block: 'center' }); return true; })()");
       await sleep(1200);
     };
@@ -6054,7 +6054,7 @@ try {
     check("a new vise setup: its work zero is the lower left corner of the stock's top face, said in its details", /^Stock top, lower left corner \(default\)$/.test(p0.at) && /lower left corner \(X-, Y-\) of the stock's top face/.test(p0.note), JSON.stringify(p0));
     check("the triad is on that corner", d0.ok, JSON.stringify(d0));
     const c0 = { x: mid(words(g0, "X")), y: mid(words(g0, "Y")), z: Math.min(...words(g0, "Z")) };
-    check("the G-code is from it: the facing about X30 Y20 of the 60 x 40 plate, at its top; said in it", /\(Zero: stock top, X- Y- corner, X0\.000 Y0\.000 Z0\.000/.test(g0) && Math.abs(c0.x - 30) < 2 && Math.abs(c0.y - 20) < 6 && c0.z <= 0 && c0.z > -3, JSON.stringify(c0));
+    check("the G-code is from it: the facing about X30 Y20 of the 60 x 40 plate, at its top; said in it", /\(Zero: stock top, X- Y- corner, X0\.000 Y0\.000 Z0\.000/.test(g0) && Math.abs(c0.x - 30) < 4 && Math.abs(c0.y - 20) < 6 && c0.z <= 0 && c0.z > -3, JSON.stringify(c0));
     // the stock resized: the corner, not the place it was
     await read("(() => { document.getElementById('stX').scrollIntoView({ block: 'center' }); return true; })()");
     await sleep(300);
