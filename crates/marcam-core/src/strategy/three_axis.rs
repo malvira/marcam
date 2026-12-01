@@ -351,9 +351,9 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
                 paths: grow_outline_only(&op.paths, op.boundary_offset),
                 ..p
             };
-            return path_pocket(b, d, stock, safe, &p, 0.0);
+            return path_pocket(b, d, stock, safe, &p, 0.0, None);
         }
-        return path_pocket(b, d, stock, safe, &p, op.boundary_offset);
+        return path_pocket(b, d, stock, safe, &p, op.boundary_offset, None);
     }
     let r = d / 2.0;
     let top = stock.max[2];
@@ -381,18 +381,31 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
     Ok(())
 }
 
+/// A pocket's levels: from its rim at `top` down; first, where the stock stands above the rim
+/// (`over`, a bar on the 4th axis), from there down to the rim.
+fn pocket_levels(top: f64, op: &Pocket, over: Option<f64>) -> Vec<f64> {
+    let mut zs = match over {
+        Some(o) if o > top => levels(o, top, op.step_down),
+        _ => Vec::new(),
+    };
+    zs.extend(levels(top, top - op.depth, op.step_down));
+    zs
+}
+
+/// `over`: how high the stock stands in the pocket's outline, where that is above its rim.
 pub fn pocket(
     b: &mut Builder,
     d: f64,
     stock: &StockBox,
     safe: f64,
     op: &Pocket,
+    over: Option<f64>,
 ) -> Result<(), String> {
     if op.adaptive {
-        return adaptive_pocket(b, d, stock, safe, op);
+        return adaptive_pocket(b, d, stock, safe, op, over);
     }
     if !op.paths.is_empty() {
-        return path_pocket(b, d, stock, safe, op, -leave_xy());
+        return path_pocket(b, d, stock, safe, op, -leave_xy(), over);
     }
     // (the walls' stock to leave: the tool kept that much further in)
     let r = d / 2.0 + leave_xy();
@@ -414,7 +427,7 @@ pub fn pocket(
     }
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket ---");
-    for z in levels(top, top - op.depth, op.step_down) {
+    for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }
@@ -739,6 +752,7 @@ fn path_pocket(
     safe: f64,
     op: &Pocket,
     grow: f64,
+    over: Option<f64>,
 ) -> Result<(), String> {
     let r = d / 2.0;
     // Offset loops keep their corners sharp, so along a corner's diagonal they are √2 times
@@ -754,7 +768,7 @@ fn path_pocket(
     let mut at = [f64::NAN; 2];
     // loops too short to ramp along (round less than the tool's diameter): plunged
     let mut plunged = 0usize;
-    for z in levels(top, top - op.depth, op.step_down) {
+    for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }
@@ -3043,6 +3057,7 @@ fn adaptive_pocket(
     stock: &StockBox,
     safe: f64,
     op: &Pocket,
+    over: Option<f64>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
     let r = d / 2.0;
@@ -3098,8 +3113,8 @@ fn adaptive_pocket(
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket (adaptive) ---");
     let mut plunges = 0;
-    let mut z_top = top;
-    for z in levels(top, top - op.depth, op.step_down) {
+    let mut z_top = over.map_or(top, |o| o.max(top));
+    for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }

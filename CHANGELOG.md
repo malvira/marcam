@@ -15,6 +15,12 @@ with its own scallop and feed. Its layout sheet and Tools > Finish test grades n
 give is kept beside the vise block's for the tool and material: a setup on the 4th axis uses the
 bar's, one in a vise the block's, each the other's where it has none of its own.
 
+### Flat pockets on a bar, indexed (2026-12-01)
+
+A flat pocket on a round bar with the bar standing above its rim went down to the rim by rapid, through the bar. The bar there
+(as the operations before left it) is cleared down to the rim first, a step-down at a time. Cut down to the rim
+already, the pocket starts at its rim as before.
+
 ### Rotary adaptive finishing (2026-11-30)
 
 A new operation on the 4th axis, **Rotary adaptive finishing (surface finish)** (`rotary_adaptive_finish`; Mar: "yes,
