@@ -6,6 +6,7 @@
 
 An edit made just as the toolpaths of the one before landed was planned while the status already said
 "Updated": that plan's last step, the project tree drawn again, now leaves a newer plan's status alone.
+
 ### The finish slider on the other finishing operations (2026-11-30)
 
 Mar: the slider of adaptive finishing, from Best finish to Fastest, on the other operations that finish a
