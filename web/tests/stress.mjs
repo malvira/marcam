@@ -346,7 +346,7 @@ const A = {
     await js(`(() => { const s = document.getElementById('opForm').elements.__type; s.value = '${type}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     // (a preset, "rough3d:indexed": the editor shows its type) the operation's own type: the
     // field has what was just put in it, while the new type's defaults wait behind a plan
-    await waitFor(() => js(`(() => { const t = window.__marcam.state.tree; const op = t.draft?.op.id === t.selected ? t.draft.op : t.retype?.op.id === t.selected ? t.retype.op : t.doc?.setups.find((x) => x.id === t.setup)?.operations.find((o) => o.id === t.selected); return op?.type === '${type.split(":")[0]}' && document.getElementById('opForm')?.elements.__type?.value === op.type; })()`), `the editor as ${type}`, 60000).catch(() => {});
+    await waitFor(() => js(`(() => { const t = window.__marcam.state.tree; const op = t.draft?.op.id === t.selected ? t.draft.op : t.retype?.op.id === t.selected ? t.retype.op : t.doc?.setups.find((x) => x.id === t.setup)?.operations.find((o) => o.id === t.selected); return op?.type === '${type.split(":")[0]}' && document.getElementById('opForm')?.elements.__type?.value === op.type || /^Cannot change to/.test(document.getElementById('typeNote')?.textContent || ''); })()`), `the editor as ${type}`, 60000).catch(() => {});
     await sleep(200);
     return `change type ${cur} -> ${type}`;
   },
@@ -669,6 +669,8 @@ const SCENARIOS = {
         const right = result.pickables.find((x) => x.kind === 'pocket' && x.data.outline[0][0] > 30);
         const b = [...document.querySelectorAll('#detected .detected-btn')].find((x) => (x.dataset.ids || '').split(',').includes(right.id));
         b.click(); return true; })()`);
+      // (its defaults and its pick come from the engine: there when they have come)
+      await waitFor(() => js("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'pocket' && o.picks?.length)"), "the pocket in the project", 60000);
       await app_settle();
       return "pocket the right oval";
     },
@@ -836,6 +838,7 @@ const SCENARIOS = {
           await A.changeType(r0, ty);
           const inv = await js(`await ${INVARIANTS}`);
           if (inv.length) bad.push(`${name} ${ty}<->${other}: ${inv.join("; ")}`);
+          if (process.env.MARCAM_STRESS_TRACE) console.log(`      ${new Date().toTimeString().slice(0, 8)} ${name} ${ty}<->${other}`);
           const msg = await A.apply();
           if (/refused/.test(msg)) bad.push(`${name}: ${ty} refused after a round trip of types: ${msg}`);
         }
