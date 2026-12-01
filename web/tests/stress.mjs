@@ -740,6 +740,33 @@ const SCENARIOS = {
     },
     () => A.generate(),
   ],
+  // (New during a long plan: the new project's tree came when the old plan was done)
+  "a new project during a long plan: there at once, the old plan stopped": () => [
+    () => A.importStl(r0, "bracket.stl", "vise"),
+    () => A.addOp(r0, "raster3d"),
+    async () => {
+      await settle(800);
+      await js("(() => { const t = window.__marcam.state.tree; window.__marcam.tree.edit((d) => { const o = d.setups[0].operations.find((x) => x.id === t.selected); o.stepover = 0.004; return 'a very fine stepover'; }); return true; })()");
+      await js("window.confirm = () => true; true");
+      const planning = () => js("window.__marcam.inFlight().find((c) => c.cmd === 'planAndPost')?.s ?? -1");
+      await waitFor(async () => (await planning()) > 1, "the long plan under way", 60000);
+      const t0 = Date.now();
+      await js("document.getElementById('projectNew').click(); true");
+      await waitFor(() => js("!!document.getElementById('treeAddKind') && JSON.parse(document.getElementById('job').value).setups.length === 0"), "the new project in the tree", 240000);
+      const ms = Date.now() - t0, still = await planning();
+      console.log(`      (the new project in the tree after ${ms} ms; the old plan ${still >= 0 ? "still running" : "stopped"})`);
+      const bad = [];
+      if (still >= 0) bad.push("the old project's plan still runs");
+      // (the plan at this stepover takes longer than this anywhere; a fresh engine, some seconds)
+      if (ms > 15000) bad.push(`the new project came after ${ms} ms`);
+      // and it works: a setup added, nothing of the old plan comes back
+      await js("document.getElementById('treeAddSetup').click(); true");
+      await waitFor(() => js("JSON.parse(document.getElementById('job').value).setups.length === 1"), "a setup in it", 60000);
+      await settle(1500);
+      if (await js("!!window.__marcam.state.result?.programs?.length")) bad.push("the old plan's results came back");
+      return { log: `new project during a plan (${ms} ms)`, extra: bad };
+    },
+  ],
   // (a slow runner: the engine behind a plan) what is asked for while it answers is not lost:
   // every message to a worker 0.7 s late
   "an engine slow to answer: types picked one after the other, operations added one after the other": () => [

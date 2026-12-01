@@ -18,6 +18,12 @@ Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profi
 the tool change as `T<n> M6`; with `M6 T<n>` Studio showed no work area. Nothing else in the programs
 changes: every move is as it was. The knob's goldens change in that one line each. Exports written before show as out of sync.
 
+### A new project at once, whatever is being planned (2026-12-01)
+
+New, Open and an example stop the plan of the project before: the new one's tree no longer waits until it is done.
+An SVG or G-code file chosen while its operation is still being added goes into the operation's form as it
+is then, and applies at once.
+
 ### Nothing lost while the engine is busy (2026-11-30)
 
 Found by the full suite on slow machines. While a plan runs: an operation's type changed twice in a row

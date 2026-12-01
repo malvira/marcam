@@ -2778,18 +2778,24 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // an SVG file for a paths field: it replaces the current outline, placed at its corner
     // (else the stock's corner), scaled to the height asked for
     if (el.dataset?.svg && el.files?.[0] && t.selected) {
-      const f = $("opForm");
+      const id = t.selected;
       try {
         const text = await el.files[0].text();
+        if (t.selected !== id || !$("opForm")) return;
         const op = readForm();
         const s = setup();
         const cur = (op[el.dataset.svg] || []).flat();
         const at = cur.length
           ? [Math.min(...cur.map((q) => q[0])), Math.min(...cur.map((q) => q[1]))]
           : s?.stock?.shape === "box" ? [s.stock.min[0] + 5, s.stock.min[1] + 5] : [op.text_at?.[0] ?? -20, -5];
-        const { result } = await engine("svgPaths", text, { at, height: Number(f.elements.__svg_height?.value) || 0 });
+        const { result } = await engine("svgPaths", text, { at, height: Number($("opForm").elements.__svg_height?.value) || 0 });
+        // (the form drawn again meanwhile, the operation's add landing: into the one now there,
+        // the outline went into the old one and was lost)
+        const f = $("opForm");
+        if (t.selected !== id || !f?.elements[el.dataset.svg]) return;
         f.elements[el.dataset.svg].value = result.paths.map(pointsText).join(" | ");
         if (t.edited) t.edited.add(el.dataset.svg);
+        await applyForm();
       } catch (e) {
         showError(`SVG: ${e.message}`);
       }
@@ -2798,9 +2804,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // a G-code file for a custom toolpath: its text in the paste area, applied; its T word
     // choosing the tool when the project has it
     if (el.dataset?.gcode && el.files?.[0] && t.selected) {
-      const f = $("opForm");
+      const id = t.selected;
       try {
         const text = await el.files[0].text();
+        const f = $("opForm");
+        if (t.selected !== id || !f?.elements[el.dataset.gcode]) return;
         f.elements[el.dataset.gcode].value = text;
         if (t.edited) t.edited.add(el.dataset.gcode);
         const m = /(?:^|[^A-Z(;])T(\d+)/i.exec(text.replace(/\([^)]*\)|;.*$/gm, ""));
