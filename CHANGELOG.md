@@ -12,6 +12,17 @@ the browser has made once is kept, so the same file opens at once the next time.
 part was being read is no longer lost. A .scad's quick look (`$preview`) had no effect on variables
 worked out from it: it has.
 
+### 3D roughing clears the block to its edges (2026-11-30)
+
+Mar: roughing the impeller in the vise left a thin shell at the stock boundary. The tool's centre stopped at the
+part's outline, so a block wider than the part by more than the tool's radius kept a wall. In a vise, a side of the
+roughing's range that is at the part's outline (the default) now goes on to the block's edge; a side typed anywhere
+else is where the tool stops, as before. Past the outline in Y the tool stays 0.5 mm above the vise's jaws. Projects
+roughed before plan again with it. Finishing, picked faces and the 4th axis are unchanged.
+
+The same part showed a 2 mm gouge: going up or down a steep wall between two samples, roughing went straight
+through the wall's corner. It now follows the wall there, in steps 0.02 mm across.
+
 ### Makera Studio shows the work area of exported programs (2026-11-30)
 
 Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write

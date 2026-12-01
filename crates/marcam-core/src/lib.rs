@@ -2538,6 +2538,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             bar_x,
                             safe_r,
                             &oi,
+                            None,
                         )
                         .map_err(err)?;
                     }
@@ -2901,6 +2902,23 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 ))
                             })?;
                             let dc = t3::DropCutter3::new(turned.as_ref().unwrap_or(mesh), c);
+                            // 3D roughing in a vise: a range that ends at the part's outline
+                            // clears on to the block's edges (an adaptive one already goes the
+                            // tool's width past its range, its corners rounded)
+                            let wide = (three
+                                && matches!(op, Operation::Rough3d(_))
+                                && o.faces.is_empty())
+                            .then(|| mesh.bounds())
+                            .flatten()
+                            .and_then(|part| {
+                                let jaws = job.jaws.map(|g| sb.min[2] + g);
+                                let reach = if adaptive {
+                                    std::f64::consts::SQRT_2 * cutter.expect("set above").radius()
+                                } else {
+                                    0.0
+                                };
+                                t3::ToBlock::of(o, part, sb, jaws, reach)
+                            });
                             // rest finishing: the earlier finish's tool, to find where it could not reach
                             let bigger = if o.rest_tool > 0 && matches!(op, Operation::Raster3d(_))
                             {
@@ -2961,6 +2979,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     bar_x,
                                     safe_r,
                                     o,
+                                    wide.as_ref(),
                                 )
                                 .map_err(err)?
                             } else if matches!(op, Operation::Waterline(_)) {
@@ -2976,6 +2995,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     safe_r,
                                     o,
                                     matches!(op, Operation::Rough3d(_)),
+                                    wide.as_ref(),
                                 )
                                 .map_err(err)?
                             } else {
@@ -3013,6 +3033,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     safe_r,
                                     &o,
                                     matches!(op, Operation::Rough3d(_)),
+                                    None,
                                 )
                                 .map_err(err)?
                             }

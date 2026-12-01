@@ -1533,7 +1533,7 @@ pub fn raster3d(
     safe: f64,
     op: &Raster3d,
 ) -> Result<(), String> {
-    raster3d_on(b, dc, None, None, None, stock, safe, op, false)
+    raster3d_on(b, dc, None, None, None, stock, safe, op, false, None)
 }
 
 /// Material thicker than this (mm) left by the earlier finish is cut by a rest finish.
@@ -1845,6 +1845,62 @@ impl RowCuts {
     }
 }
 
+/// How far above the vise's jaws (mm) roughing past the part's outline stays over them.
+pub const JAW_CLEAR: f64 = 0.5;
+
+/// A roughing range's sides that end at the part's outline (the default), taken on to the
+/// block's edges. (Mar's impeller in the vise: the block 2 mm past the part, the tool's centre
+/// stopping at the part and its edge 1.59 mm past it: a 0.41 mm shell left standing round the
+/// block.)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToBlock {
+    /// The tool centre's extent, low to high, at least the operation's own.
+    pub x: [f64; 2],
+    pub y: [f64; 2],
+    /// Past the operation's own Y range the tip goes no lower than this: the vise's jaws stand
+    /// there (minus infinity: none).
+    pub jaws: f64,
+}
+
+impl ToBlock {
+    /// For a range round `part` (its low and high corners) in `stock`, its jaws up to `jaw_top`;
+    /// None where no side changes. A side typed anywhere else than at the part's outline is
+    /// where the tool stops, as typed; and one with the block's edge within `reach` of the
+    /// range (cleared as it is) stays.
+    pub fn of(
+        op: &Raster3d,
+        part: ([f64; 3], [f64; 3]),
+        stock: &StockBox,
+        jaw_top: Option<f64>,
+        reach: f64,
+    ) -> Option<ToBlock> {
+        // (the default is the part's bounds to 0.01 mm)
+        const AT_PART: f64 = 0.011;
+        let side = |range: [f64; 2], k: usize| {
+            let (lo, hi) = (range[0].min(range[1]), range[0].max(range[1]));
+            let out = [
+                if (lo - part.0[k]).abs() <= AT_PART && stock.min[k] < lo - reach - 1e-6 {
+                    stock.min[k]
+                } else {
+                    lo
+                },
+                if (hi - part.1[k]).abs() <= AT_PART && stock.max[k] > hi + reach + 1e-6 {
+                    stock.max[k]
+                } else {
+                    hi
+                },
+            ];
+            (out, out != [lo, hi])
+        };
+        let ((x, dx), (y, dy)) = (side(op.x_range, 0), side(op.y_range, 1));
+        (dx || dy).then_some(ToBlock {
+            x,
+            y,
+            jaws: jaw_top.map_or(f64::NEG_INFINITY, |t| t + JAW_CLEAR),
+        })
+    }
+}
+
 /// [`raster3d`] limited to where the tool rests on the faces in `sel` (a drop-cutter on just
 /// those faces, following the whole part through `dc`): it lifts to the safe height between
 /// runs, and links rows at depth only when the link stays on the faces.
@@ -1859,9 +1915,12 @@ pub fn raster3d_on(
     safe: f64,
     op: &Raster3d,
     rough: bool,
+    wide: Option<&ToBlock>,
 ) -> Result<(), String> {
     let [x0, x1] = op.x_range;
     let [y0, y1] = op.y_range;
+    // the operation's own Y extent; past it (`wide`) the tip stays above the jaws
+    let own_y = [y0.min(y1), y0.max(y1)];
     let floor = op.floor;
     let d = 2.0 * dc.cutter.radius();
     let step = raster_stepover(op, &dc.cutter);
@@ -1892,6 +1951,56 @@ pub fn raster3d_on(
     // angle 0: the rows run from y0 to y1, as given
     let (w0, w1) = if op.angle == 0.0 { (y0, y1) } else { (w0, w1) };
     let n = (((w1 - w0).abs() / step).ceil() as usize).max(1);
+    let mut rows: Vec<f64> = (0..=n)
+        .map(|k| w0 + (w1 - w0) * k as f64 / n as f64)
+        .collect();
+    // out to the block's edges: the same rows, longer, and more of them past the first and last
+    let (x0, x1, y0, y1) = match wide {
+        None => (x0, x1, y0, y1),
+        Some(t) => {
+            let along = |v: [f64; 2], fwd: bool| if fwd { (v[0], v[1]) } else { (v[1], v[0]) };
+            let ((x0, x1), (y0, y1)) = (along(t.x, x0 <= x1), along(t.y, y0 <= y1));
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for c in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
+                // (angle 0: the rows are at Y exactly)
+                let v = if op.angle == 0.0 {
+                    c[1]
+                } else {
+                    c[0] * w[0] + c[1] * w[1]
+                };
+                (lo, hi) = (lo.min(v), hi.max(v));
+            }
+            let (e0, e1) = if w0 <= w1 { (lo, hi) } else { (hi, lo) };
+            // (one row just beside the part's outline, so a wall along the rows is cut to)
+            let beside = dc.cutter.radius() + 0.01;
+            let more = |a: f64, e: f64| -> Vec<f64> {
+                let len = (e - a).abs();
+                let mut stops = vec![len];
+                if len > beside + 0.01 {
+                    stops.insert(0, beside);
+                }
+                let mut out = Vec::new();
+                let mut from = 0.0;
+                for to in stops {
+                    if to - from > 1e-6 {
+                        let k = (((to - from) / step).ceil() as usize).max(1);
+                        out.extend((1..=k).map(|i| {
+                            let t = from + (to - from) * i as f64 / k as f64;
+                            a + (e - a) * (t / len)
+                        }));
+                    }
+                    from = to;
+                }
+                out
+            };
+            let mut all = more(w0, e0);
+            all.reverse();
+            all.append(&mut rows);
+            all.extend(more(w1, e1));
+            rows = all;
+            (x0, x1, y0, y1)
+        }
+    };
     // the surface under each point, once for all the levels (the same values every time)
     let cache = std::cell::RefCell::new(std::collections::HashMap::<(u64, u64), f64>::new());
     let surf = |x: f64, y: f64| {
@@ -1899,7 +2008,12 @@ pub fn raster3d_on(
         if let Some(&z) = cache.borrow().get(&key) {
             return z;
         }
-        let z = dc.z_at(x, y, floor) + op.leave_z;
+        let mut z = dc.z_at(x, y, floor) + op.leave_z;
+        if let Some(t) = wide {
+            if y < own_y[0] - 1e-9 || y > own_y[1] + 1e-9 {
+                z = z.max(t.jaws);
+            }
+        }
         // (past the budget nothing more is kept: the operation is failing)
         if !crate::budget::over() {
             cache.borrow_mut().insert(key, z);
@@ -1908,9 +2022,10 @@ pub fn raster3d_on(
     };
     let top = stock.max[2];
     let feeds = [op.feed, op.plunge_feed];
+    let fine = if rough { STEEP_STEP } else { 0.0 };
     b.comment("--- 3D raster ---");
     // (roughing) each row's cuts at the last level that cut there
-    let mut cut_rows: Vec<RowCuts> = vec![RowCuts::default(); n + 1];
+    let mut cut_rows: Vec<RowCuts> = vec![RowCuts::default(); rows.len()];
     for level in levels(top, floor + op.leave_z, op.step_down.max(d * 0.05)) {
         if crate::budget::over() {
             break;
@@ -1931,11 +2046,10 @@ pub fn raster3d_on(
         // rest roughing: the tool left down where the material ended (see masked_row)
         let mut air: Option<[f64; 2]> = None;
         let mut emitted = 0usize;
-        for (k, cuts) in cut_rows.iter_mut().enumerate() {
+        for (&wk, cuts) in rows.iter().zip(cut_rows.iter_mut()) {
             if crate::budget::over() {
                 break;
             }
-            let wk = w0 + (w1 - w0) * k as f64 / n as f64;
             let row: Vec<[f64; 2]> = if op.angle == 0.0 {
                 let m = (((x1 - x0).abs() / op.sample.max(0.01)).ceil() as usize).max(1);
                 (0..=m)
@@ -2064,7 +2178,7 @@ pub fn raster3d_on(
                 }
             } else {
                 let p = b.p3.expect("inside a level");
-                line_refined(b, &z_of, p, [sx, sy, z0], op.tolerance, 0, feeds);
+                line_refined(b, &z_of, p, [sx, sy, z0], op.tolerance, fine, 0, feeds);
             }
             for q in row.windows(2) {
                 // split where the surface rises above the straight move
@@ -2074,6 +2188,7 @@ pub fn raster3d_on(
                     [q[0][0], q[0][1], z_of(q[0][0], q[0][1])],
                     [q[1][0], q[1][1], z_of(q[1][0], q[1][1])],
                     op.tolerance,
+                    fine,
                     0,
                     feeds,
                 );
@@ -2330,6 +2445,7 @@ fn masked_row(
     cleared: Option<&dyn Fn([f64; 2]) -> f64>,
 ) {
     let feeds = [op.feed, op.plunge_feed];
+    let fine = if cleared.is_some() { STEEP_STEP } else { 0.0 };
     let lerp =
         |p: [f64; 2], q: [f64; 2], t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
     let dist = |p: [f64; 2], q: [f64; 2]| ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
@@ -2356,7 +2472,7 @@ fn masked_row(
                     (1..n).all(|k| inside(lerp(a, q, k as f64 / n as f64)))
                 };
                 if link_ok {
-                    line_refined(b, z_of, from, at(q), op.tolerance, 0, feeds);
+                    line_refined(b, z_of, from, at(q), op.tolerance, fine, 0, feeds);
                 } else {
                     leave(b, safe);
                     let z = z_of(q[0], q[1]);
@@ -2369,7 +2485,7 @@ fn masked_row(
                 if let Some(p) = prev {
                     let e = super::rotary_finish::boundary(p, q, true, &lerp, inside, dist(p, q));
                     let from = b.p3.expect("cutting");
-                    line_refined(b, z_of, from, at(e), op.tolerance, 0, feeds);
+                    line_refined(b, z_of, from, at(e), op.tolerance, fine, 0, feeds);
                 }
                 if rest.is_some() || stay {
                     *air = b.p3.map(|p| [p[0], p[1]]);
@@ -2400,7 +2516,7 @@ fn masked_row(
                             + 3.0 * RAPID_OVERHEAD
                             + (s - z) / op.plunge_feed.max(1e-6);
                         if dist(a, e) / op.feed.max(1e-6) <= lift {
-                            line_refined(b, z_of, f, at(e), op.tolerance, 0, feeds);
+                            line_refined(b, z_of, f, at(e), op.tolerance, fine, 0, feeds);
                         } else {
                             b.rapid3(None, None, Some(hop));
                             b.rapid3(Some(e[0]), Some(e[1]), None);
@@ -2424,7 +2540,7 @@ fn masked_row(
                             + 3.0 * RAPID_OVERHEAD
                             + (s - z) / op.plunge_feed.max(1e-6);
                         if dist(a, e) / op.feed.max(1e-6) <= lift {
-                            line_refined(b, z_of, f, at(e), op.tolerance, 0, feeds);
+                            line_refined(b, z_of, f, at(e), op.tolerance, fine, 0, feeds);
                         } else {
                             b.rapid3(None, None, Some(hop));
                             b.rapid3(Some(e[0]), Some(e[1]), None);
@@ -2436,7 +2552,7 @@ fn masked_row(
                 }
                 *lifted = false;
                 if dist(e, q) > 1e-9 {
-                    line_refined(b, z_of, at(e), at(q), op.tolerance, 0, feeds);
+                    line_refined(b, z_of, at(e), at(q), op.tolerance, fine, 0, feeds);
                 }
             }
         }
@@ -2449,22 +2565,33 @@ fn masked_row(
     }
 }
 
+/// Roughing up or down a wall is split until it goes this far across (mm).
+const STEEP_STEP: f64 = 0.02;
+
+/// A line split where the surface at its middle is above it, and (`fine` above 0) while it is
+/// steeper than 45 degrees and longer across than `fine`. (Mar's impeller roughed: between
+/// two samples the wall of a blade stood nearer one of them, its middle on the low side; the
+/// line cut the blade's corner, 2.3 mm down.)
+#[allow(clippy::too_many_arguments)]
 fn line_refined(
     b: &mut Builder,
     z_of: &dyn Fn(f64, f64) -> f64,
     p0: [f64; 3],
     p1: [f64; 3],
     tol: f64,
+    fine: f64,
     depth: u32,
     feed: [f64; 2],
 ) {
     if depth < 12 {
         let m = [(p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0];
         let zm = z_of(m[0], m[1]);
-        if zm > (p0[2] + p1[2]) / 2.0 + tol {
+        let across = (p1[0] - p0[0]).dhypot(p1[1] - p0[1]);
+        let steep = fine > 0.0 && across > fine && (p1[2] - p0[2]).abs() > across;
+        if steep || zm > (p0[2] + p1[2]) / 2.0 + tol {
             let mid = [m[0], m[1], zm];
-            line_refined(b, z_of, p0, mid, tol, depth + 1, feed);
-            line_refined(b, z_of, mid, p1, tol, depth + 1, feed);
+            line_refined(b, z_of, p0, mid, tol, fine, depth + 1, feed);
+            line_refined(b, z_of, mid, p1, tol, fine, depth + 1, feed);
             return;
         }
     }
@@ -2970,6 +3097,7 @@ pub fn adaptive_rough(
     stock_x: Option<[f64; 2]>,
     safe: f64,
     op: &Raster3d,
+    wide: Option<&ToBlock>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
     let r = dc.cutter.radius();
@@ -2982,6 +3110,9 @@ pub fn adaptive_rough(
         op.y_range[0].min(op.y_range[1]),
         op.y_range[0].max(op.y_range[1]),
     );
+    // out to the block's edges (above the jaws, past the operation's own Y range)
+    let own_y = [y0, y1];
+    let ([x0, x1], [y0, y1]) = wide.map_or(([x0, x1], [y0, y1]), |t| (t.x, t.y));
     // the tool's reach round the range (and its centre there, beside the stock: in the air,
     // to come in from the side)
     let m = 2.0 * r + d / 12.0;
@@ -3021,6 +3152,12 @@ pub fn adaptive_rough(
         // stock is cleared a level at a time
         if in_range || near_range {
             surf[c] = dc.z_at(p[0], p[1], op.floor) + op.leave_z;
+            if let Some(t) = wide {
+                // (the tool stood up to a radius past its own range before, and does)
+                if p[1] < own_y[0] - r - 1e-9 || p[1] > own_y[1] + r + 1e-9 {
+                    surf[c] = surf[c].max(t.jaws);
+                }
+            }
         }
         if inside_block {
             top_at[c] = stock_top(p[0], p[1]);
