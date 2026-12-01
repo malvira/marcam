@@ -543,7 +543,8 @@ fn bar_after_on(
     st
 }
 
-/// The places along the moves before ([`left_over`]) up to which they are cut in 3D.
+/// The places along the moves before, 0.25 mm apart, up to which [`left_over`] cuts them in 3D
+/// (some tens of seconds at most); past it the radial stock map is read.
 const LEFT_OVER_SAMPLES: f64 = 500_000.0;
 
 /// How far from the axis the bar (or the piece carried in) still stands over X `xa..xb` after the

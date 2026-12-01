@@ -133,6 +133,10 @@ depends on changed. The key covers the operation, tool, stock, part, frame and s
 the cuts before it where it uses them.
 
 **Parting** stops at a neck (`strategy/parting.rs`: 0.5 mm radius for a new one, never under 0.2).
+It starts from what the moves before left over its groove (`left_over` in `lib.rs`): cut in 3D, or, past
+`LEFT_OVER_SAMPLES` (500,000) places along those moves, read from the radial stock map, in seconds. The
+map never says less than stands there (it keeps what indexed cuts took from the side), so the parting
+starts no deeper, over air at worst.
 
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
