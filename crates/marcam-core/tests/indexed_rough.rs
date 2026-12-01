@@ -220,6 +220,52 @@ fn three_blades_roughed_between_them_at_three_angles_far_quicker_than_in_layers(
         gouge[0].moves_checked > 100 && gouge[0].max_depth < 0.01,
         "{gouge:?}"
     );
+    // the check keeps the part turned to an angle at a time: the same moves a little into the part, and
+    // gone through a move at each angle in turn, found as deep
+    {
+        let into = |tps: &[marcam::Toolpath], shuffled: bool| {
+            let mut t = tps.to_vec();
+            let mut by: Vec<(i64, Vec<marcam::Move>)> = Vec::new();
+            let mut a = 0.0;
+            for mv in &t[0].moves {
+                if let marcam::Move::Pose { tip, axis, feed } = *mv {
+                    a = marcam::kinematics::solve_a(axis, a).unwrap();
+                    let k = (a.rem_euclid(360.0) * 10.0).round() as i64;
+                    let tip = [0, 1, 2].map(|c| tip[c] - 0.5 * axis[c]);
+                    let p = marcam::Move::Pose { tip, axis, feed };
+                    match by.iter_mut().find(|b| b.0 == k) {
+                        Some(b) => b.1.push(p),
+                        None => by.push((k, vec![p])),
+                    }
+                }
+            }
+            t[0].moves
+                .retain(|m| !matches!(m, marcam::Move::Pose { .. }));
+            // (some of them: the part is turned for each, gone through in turn)
+            for b in &mut by {
+                let step = (b.1.len() / 300).max(1);
+                b.1 = b.1.iter().step_by(step).cloned().collect();
+            }
+            let most = by.iter().map(|b| b.1.len()).max().unwrap();
+            if shuffled {
+                for k in 0..most {
+                    t[0].moves
+                        .extend(by.iter().filter_map(|b| b.1.get(k).cloned()));
+                }
+            } else {
+                t[0].moves.extend(by.into_iter().flat_map(|b| b.1));
+            }
+            t
+        };
+        let grouped = marcam::gouge_check(&job, &into(&tps, false), mesh.as_ref()).unwrap();
+        let mixed = marcam::gouge_check(&job, &into(&tps, true), mesh.as_ref()).unwrap();
+        assert_eq!(grouped[0].moves_checked, mixed[0].moves_checked);
+        assert!(grouped[0].max_depth > 0.1, "{grouped:?}");
+        assert!(
+            (grouped[0].max_depth - mixed[0].max_depth).abs() < 1e-9,
+            "{grouped:?} {mixed:?}"
+        );
+    }
     // three angles, between the blades (each blade at 0, 120, 240 round the part: the tool,
     // upright, over a gap's middle at A 30, 150, 270)
     let mut angles: Vec<f64> = Vec::new();

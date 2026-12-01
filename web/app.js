@@ -72,6 +72,7 @@ function startWorker(which = "main") {
     pending.delete(id);
     simCallDone(p.cmd);
     ok ? p.resolve({ result, ms }) : p.reject(new Error(error));
+    endWhenIdle(which, w);
   };
   w.onerror = (ev) => {
     // (kept for diagnostics: a worker that dies leaves its calls unanswered)
@@ -79,6 +80,19 @@ function startWorker(which = "main") {
     setStatus(`Engine failed to start: ${ev.message || "see console"}`, "error");
   };
   workers[which] = w;
+}
+/** The pool's workers ended once idle a while: they hold nothing the next call needs, and an engine's
+ *  memory never shrinks (80 MB each after the impeller's angles, kept for good). Started again
+ *  when next asked. */
+const IDLE_MS = 15000;
+function endWhenIdle(which, w) {
+  if (!/^pool\d+$/.test(which)) return;
+  clearTimeout(w.idleTimer);
+  w.idleTimer = setTimeout(() => {
+    if (workers[which] !== w || [...pending.values()].some((p) => p.worker === which)) return;
+    w.terminate();
+    delete workers[which];
+  }, IDLE_MS);
 }
 startWorker("main");
 startWorker("sim");

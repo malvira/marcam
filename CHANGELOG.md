@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Less memory (2026-11-30)
+
+Mar: "just do 1 and 2". The gouge check of indexed roughing holds the part turned to one angle at a time, not to
+all of them (0.8 GB less on the impeller), and the workers that find indexed roughing's angles are ended once idle for
+15 seconds. The results are the same.
+
 ### The sharp stock keeps up with the playback (2026-11-30)
 
 Mar: "yes I want playback sped up too". While the playback plays or the slider is dragged, the stock shown is a

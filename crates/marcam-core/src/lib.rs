@@ -3657,7 +3657,7 @@ pub fn gouge_check(
                 (None, is_indexed(o).then_some((t, c)))
             }
         };
-        let mut turned: Vec<((u32, f64), strategy::three_axis::DropCutter3)> = Vec::new();
+        let mut turned = TurnedDrops::default();
         let mut itool: Option<(u32, Cutter)> = None;
         let (mut x, mut r, mut a) = (None::<f64>, None::<f64>, 0.0);
         let mut tool: Option<u32> = None;
@@ -3698,14 +3698,7 @@ pub fn gouge_check(
             if let Move::Pose { tip, axis, .. } = *m {
                 if let (Some((n, c)), Ok(na)) = (itool, kinematics::solve_a(axis, a)) {
                     a = na;
-                    let key = (n, (na * 1000.0).round() / 1000.0);
-                    if !turned.iter().any(|(k, _)| *k == key) {
-                        turned.push((
-                            key,
-                            strategy::three_axis::DropCutter3::new(&surface.rotated_x(key.1), c),
-                        ));
-                    }
-                    let dc = &turned.iter().find(|(k, _)| *k == key).expect("made").1;
+                    let dc = turned.at(n, (na * 1000.0).round() / 1000.0, surface, c);
                     let q = kinematics::to_machine(tip, na);
                     rep.moves_checked += 1;
                     let deficit = dc.z_at(q[0], q[1], f64::NEG_INFINITY) - q[2];
@@ -3730,6 +3723,9 @@ pub fn gouge_check(
                     deepest = (0.0, (0.0, 0.0));
                     on_purpose = false;
                     (tool, itool) = set(loaded, cur, &mut cutters);
+                    if itool.is_none() {
+                        turned.let_go();
+                    }
                 }
                 Move::Comment { ref text } => {
                     if matches!(cur, Some((_, Operation::Parting(_)))) {
@@ -3809,6 +3805,53 @@ pub fn gouge_check(
         out.push(rep);
     }
     Ok(out)
+}
+
+/// The part turned to the angles of an indexed roughing, to drop on: tens of megabytes each of a
+/// fine one, so one at a time as a roughing goes from angle to angle; more kept only where a program
+/// comes back to one.
+#[derive(Default)]
+struct TurnedDrops {
+    made: std::collections::HashSet<(u32, u64)>,
+    list: Vec<((u32, f64), strategy::three_axis::DropCutter3)>,
+    /// How often one given up was asked for again: twice as many kept each time.
+    doubled: u32,
+}
+
+impl TurnedDrops {
+    #[inline(never)]
+    fn at(
+        &mut self,
+        tool: u32,
+        angle: f64,
+        surface: &Mesh,
+        c: Cutter,
+    ) -> &strategy::three_axis::DropCutter3 {
+        let key = (tool, angle);
+        let at = match self.list.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                if !self.made.insert((tool, angle.to_bits())) {
+                    self.doubled += 1;
+                }
+                let keep = 1usize << self.doubled.min(16);
+                // (the ones before given up first: never one more than are kept)
+                self.list
+                    .drain(..(self.list.len() + 1).saturating_sub(keep));
+                self.list.push((
+                    key,
+                    strategy::three_axis::DropCutter3::new(&surface.rotated_x(angle), c),
+                ));
+                self.list.len() - 1
+            }
+        };
+        &self.list[at].1
+    }
+
+    #[inline(never)]
+    fn let_go(&mut self) {
+        self.list = Vec::new();
+    }
 }
 
 /// Operation tags (id + 1, as the simulations record them) of operations meant to cut

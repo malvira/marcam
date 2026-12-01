@@ -202,7 +202,8 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
-  simulating one. `worker.js` tells the page where a long call has got to (`marcam_phase`).
+  simulating one. The workers that find the angles are ended once idle for 15 s: an engine's memory never
+  shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing.
