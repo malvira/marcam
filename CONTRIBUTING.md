@@ -51,10 +51,10 @@ sh scripts/build-wasm.sh
 ```
 
 ```bash
-python scripts/serve.py 8001 .
+python scripts/serve.py 8002 .
 ```
 
-Open <http://localhost:8001/web/>. (`sh web/serve.sh 8001`, or `web/serve.ps1 -Port 8001`, does
+Open <http://localhost:8002/web/>. (`sh web/serve.sh 8002`, or `web/serve.ps1 -Port 8002`, does
 both steps, without `serve.py`'s no-cache header.) Optional modules: `sh scripts/build-step-wasm.sh`
 for STEP parts, `sh scripts/get-openscad.sh` for `.scad` parts (a download).
 
@@ -132,7 +132,8 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
   vendored: profiles are written from the facts in them, with the sources cited.
 - **Port 8000 always runs** the deployed build, for Mar.
 - **Every deploy to port 8000 is a tagged release**: a minor bump for a feature, a patch bump for fixes,
-  major 0 ([docs/release.md](docs/release.md#versions)).
+  major 0 ([docs/release.md](docs/release.md#versions)). **Port 8001** serves the stable one, all green
+  on the full suite.
 - **The engine stays embeddable**: a small, stable, versioned API, no host-specific assumptions.
 - **Docs are updated with every change** (top of this page).
 

@@ -61,7 +61,8 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 - Call a feature "live" only after its user-eye check passes against `:8000` itself.
 - **Every deploy to `:8000` is tagged**, once its check there passes: `node scripts/release.mjs
   feature "..."` (minor) or `fix "..."` (patch). Major stays 0
-  ([docs/release.md](docs/release.md#versions)).
+  ([docs/release.md](docs/release.md#versions)). `:8000` is the bleeding edge; `:8001` is the latest
+  build all green on the full suite, promoted and tagged stable by the full-suite thread only.
 - Progress notes say only what was read from logs. While fixing, rerun only what failed.
 - Pushes, merges and deploys need Mar's typed go-ahead wherever Mar has not already given it.
   Never force-push or rewrite published history.

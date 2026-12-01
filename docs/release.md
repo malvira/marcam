@@ -1,7 +1,7 @@
 # Release and deploy
 
 A change is **live** when its user-eye check passes against `http://localhost:8000/web/`, the
-deployed app Mar uses. Not before: not when the branch passes, not when it is merged.
+deployed app Mar uses (the bleeding edge; the stable build is on 8001, [below](#stable-port-8001)). Not before: not when the branch passes, not when it is merged.
 
 ## The path
 
@@ -40,13 +40,31 @@ commit `marcam-serve` is at, picks the number (never choose one by hand), makes 
 pushes it. The notes are what CHANGELOG.md gained since the last release, and the commits; nothing
 in the repo changes, and entries stay under "Unreleased". `--dry-run` shows it all first. When two
 threads tag at once, the second push is refused: run it again. `release.yml` then makes the
-[GitHub release](https://github.com/malvira/marcam/releases) from the tag.
+[GitHub release](https://github.com/malvira/marcam/releases) from the tag, a pre-release.
+
+### Stable: port 8001
+
+Mar, 2026-11-30: `:8000` is the bleeding edge; `:8001` always tracks a build that is all green on the full
+suite (served from `marcam-serve-8001`, beside `marcam-serve`). Only the full-suite thread promotes
+to it. After each promotion it runs
+
+```bash
+node scripts/release.mjs stable
+```
+
+which tags the commit `marcam-serve-8001` is at `stable-v0.5.1`, or `stable-v0.5.1+3.g0123456` when the
+green commit is 3 commits past that release. `release.yml` makes it GitHub's latest release, no longer a
+pre-release. `git tag --list 'stable-v*' --sort=-creatordate` lists them, the newest first.
+
+### Rules
+
 
 - `node scripts/release.mjs --check` says whether the deployed commit is tagged. Before your own
   deploy, run it: if the last deploy was not tagged, tag it first (the version it should have had).
 - A deploy that fails its check on `:8000` and is rolled back gets no tag. A rollback to a tagged
   commit needs none.
 - Never move or delete a pushed tag. A bad release is followed by a patch.
+- Stable tags are never moved either: each promotion gets its own.
 - The version in `Cargo.toml` is the crates' own, for packages ([packaging.md](packaging.md)); deploys
   do not change it.
 
