@@ -2345,7 +2345,11 @@ function legacyLayers() {
   groups.sim.visible = sim && !partScreen && !wcs;
   // (picking: the faces to pick on stand in for the part)
   groups.part.visible = part && !simShown && !state.tree?.pickMesh && !state.tree?.wcsPick?.mesh;
-  groups.stock.visible = wcs || $("showStock").checked && (view ? view.part || view.stock : true) && !simShown;
+  // (Mar: "Stock doesn't show up" on a new 4th-axis setup: its outline turned off on an earlier visit,
+  // nothing simulated yet, no model: an empty view) with nothing planned yet, the stock stands in
+  // for the simulated one asked for, or for the part a setup has none of
+  const bare = !state.result?.programs?.length && !simShown && (!groups.part.children.length || !!view?.stock);
+  groups.stock.visible = wcs || bare || ($("showStock").checked && (view ? view.part || view.stock : true) && !simShown);
   groups.path.visible = paths && !wcs;
   if (v.rapLines) v.rapLines.visible = rapids;
   groups.tool.visible = tool;
