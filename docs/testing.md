@@ -68,7 +68,8 @@ node scripts/gpu-part.mjs                  # the commit checked out; exit 0 pass
 node scripts/gpu-part.mjs --status <ref>   # what was recorded for a commit
 ```
 
-A skip is a failure there. Each result is a line of `gpu-part.jsonl` beside the main clone, with its
+A skip is a failure there. A commit is promoted to `:8001` only with it passed
+([release.md](release.md#promoting-to-port-8001)). Each result is a line of `gpu-part.jsonl` beside the main clone, with its
 commit, the GPU and its driver. Run it one test at a time, as any browser test on the PC.
 
 Sweep it at every merge and every couple of hours:

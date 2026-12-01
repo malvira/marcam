@@ -50,7 +50,7 @@ try {
   // failed on every machine without one, GitHub's)
   const skipped = await waitFor(() => js("window.__marcam.machining.state.exactSkipped || (window.__marcam.machining.state.exact ? 'no' : '')"), "the exact stock begun, or skipped", 120000);
   if (skipped !== "no") {
-    console.log(`SKIP  the exact stock is not drawn here: ${skipped}`);
+    console.log(`SKIP  the exact stock is not drawn here: ${skipped}. The PC's GPU part covers it, per commit: node scripts/gpu-part.mjs (--status <commit>)`);
     await app.close();
     process.exit(0);
   }
