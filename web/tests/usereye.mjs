@@ -1134,6 +1134,8 @@ try {
   await sleep(200);
   await click("#projectNew");
   await settled();
+  // (the new project in the tree: behind a plan of the one before, on a slow machine)
+  await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
   await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAddSetup");
   await settled();
@@ -1185,6 +1187,8 @@ try {
   await sleep(200);
   await click("#projectNew");
   await settled();
+  // (the new project in the tree: behind a plan of the one before, on a slow machine)
+  await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
   await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAddSetup");
   await settled();
@@ -1323,6 +1327,8 @@ try {
     await sleep(200);
     await click("#projectNew");
     await settled();
+    // (the new project in the tree: behind a plan of the one before, on a slow machine)
+    await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
     await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAddSetup");
     await settled();
@@ -1930,6 +1936,8 @@ try {
     await sleep(200);
     await click("#projectNew");
     await settled();
+    // (the new project in the tree: behind a plan of the one before, on a slow machine)
+    await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
     await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAddSetup");
     await settled();
