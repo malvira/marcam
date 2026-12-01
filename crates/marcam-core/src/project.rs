@@ -1400,6 +1400,10 @@ impl Project {
         libraries: &[ToolLibrary],
     ) -> Result<(), String> {
         let mut finish: Vec<(u64, Option<Value>)> = Vec::new();
+        // (on the 4th axis, not in a vise)
+        let bar = !matches!(setup.stock, StockDef::Box { .. })
+            && setup.kind.as_deref() != Some("vise")
+            && setup.holding.kind != "vise";
         for t in v["tools"].as_array().into_iter().flatten() {
             let Some(n) = t["number"].as_u64() else {
                 continue;
@@ -1408,7 +1412,9 @@ impl Project {
             let p = match (t["library"].as_str(), t["tool"].as_str()) {
                 (Some(l), Some(id)) => of(l)
                     .and_then(|l| l.tool(id))
-                    .and_then(|t| crate::finish_profile::pick(&t.finish, setup.material.as_deref()))
+                    .and_then(|t| {
+                        crate::finish_profile::pick(&t.finish, setup.material.as_deref(), bar)
+                    })
                     .map(serde_json::to_value)
                     .transpose()
                     .map_err(|e| e.to_string())?,

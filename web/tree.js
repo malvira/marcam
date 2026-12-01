@@ -1328,7 +1328,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const grade = p.slider.ticks.filter((k) => k.at <= Number(el.value) + 1e-9).pop();
     // (with a finish profile: what it gives there)
     const said = cal
-      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · stepover ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
+      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · stepover ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}${fi.bar ? ", 4th axis" : ""}`
       : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : "";
     const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
     const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;

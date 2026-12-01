@@ -19,6 +19,7 @@ pub mod exact_mesh;
 pub mod exact_patch;
 pub mod export;
 pub mod feeds;
+pub mod finish_bar;
 pub mod finish_profile;
 pub mod finish_test;
 pub mod gcode_in;

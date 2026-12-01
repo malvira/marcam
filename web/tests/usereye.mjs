@@ -6386,6 +6386,98 @@ try {
   // dome, the exceptions changed), shows the profile and saves it with the tool in the library;
   // adaptive finishing in that material then has the calibrated grades on its slider, solid,
   // and says what the profile gives; the profile is in the tool's form, after a reload too
+  // (Mar: "add the grading step") the same on a bar on the 4th axis: made from the wizard, its
+  // layout, its grades, the profile kept beside the block's and used by rotary adaptive finishing
+  if (want("bar finish test and its grades")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const menu = async (name) => {
+      await click("#menuTools > summary");
+      await sleep(250);
+      await click("#menuTools button", name);
+      await sleep(500);
+    };
+    await menu("^Finish test\\.\\.\\.$");
+    const pick = (n, re) => read(`(() => { const s = document.querySelector('#finishWizard [name=${n}]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+    const shown = (id) => read(`(() => { const vis = ${VISIBLE}; return vis(document.getElementById('${id}')); })()`);
+    const before = await shown("ftBar");
+    await pick("ball", "/Ball nose for metal 3\\.175|Ball.*metal.*3\\.175/i");
+    await click("#finishWizard [name=material]");
+    for (const ch of "aluminium") await type(ch);
+    await key("Tab");
+    await sleep(1500);
+    await pick("on", "/bar on the 4th axis/");
+    await sleep(200);
+    await shot("finish_bar_wizard");
+    check("finish test on a bar: chosen in the wizard, its diameter asked then only", !before && (await shown("ftBar")) && (await read("document.querySelector('#finishWizard [name=bar]').value")) === "25.4");
+    // a bar too thin: refused, with one that fits
+    const diameter = async (v) => {
+      await click("#finishWizard [name=bar]");
+      await key("a", 2);
+      for (const ch of v) await type(ch);
+      await key("Tab");
+    };
+    await diameter("16");
+    await click("#ftCreate");
+    await sleep(2500);
+    const refused = await read("document.getElementById('ftError').classList.contains('hidden') ? '' : document.getElementById('ftError').textContent");
+    check("finish test on a bar: one too thin is refused, with the diameter that fits", /4 domes do not fit round a 16 mm bar; [0-9.]+ mm or more/.test(refused), refused);
+    await diameter("25.4");
+    await click("#ftCreate");
+    await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
+    await sleep(600);
+    const layout = await read("(() => { const d = document.getElementById('finishLayout'); return { open: d.open, text: [...d.querySelectorAll('svg text')].map((e) => e.textContent), said: d.innerText }; })()");
+    await shot("finish_bar_layout");
+    check("finish test on a bar: its layout names every dome and dish by its A, with its scallop and feed, and where the notch is", layout.open && ["Dome 1 (A0)", "Dome 4 (A270)", "Dish 2 (A90)", "notch"].every((x) => layout.text.includes(x)) && layout.text.filter((x) => /^130% \(650\)$/.test(x)).length === 4 && /notch in the collar/.test(layout.said), JSON.stringify(layout).slice(0, 700));
+    await click("#finishLayout button", "^Close$");
+    await planned();
+    const made = await read("({ ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), files: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent) })");
+    await shot("finish_bar_project");
+    check("finish test on a bar: roughed, then four domes and four dishes, in two files", made.ops.length === 9 && made.ops.some((x) => /Dome 1 \(A0\): 0\.004 mm, 100%/.test(x)) && made.ops.some((x) => /Dish 4 \(A270\): 0\.01 mm, 130%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 700));
+    const lines = [];
+    for (const t of made.files) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+    }
+    check("finish test on a bar: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
+    await menu("^Finish test grades");
+    for (let k = 0; k < 8; k++) {
+      await click(`#finishGrades [data-all="${k}"][data-g="${[5, 4][k % 2] - (k % 4 >= 2 ? 1 : 0) - (k >= 4 ? 1 : 0)}"]`);
+      await sleep(60);
+    }
+    await sleep(700);
+    const names = await read("[...document.querySelectorAll('#finishGrades .fg-dome strong')].map((e) => e.textContent)");
+    const prof = await read("document.getElementById('fgProfile').innerText");
+    await shot("finish_bar_grades");
+    check("finish test grades on a bar: a card for every dome and dish by its A; the profile they give", names.length === 8 && names[0] === "Dome 1 (A0)" && names[7] === "Dish 4 (A270)" && /8 of 8 domes and dishes graded/.test(prof) && /grades: 5, 4/.test(prof), JSON.stringify({ names, prof }));
+    await click("#fgSave");
+    await sleep(800);
+    const saved = await read("document.getElementById('fgSaved')?.textContent || document.getElementById('fgError').textContent");
+    check("finish test grades on a bar: saved to the tool library for the 4th axis", /^Saved: .*aluminium, on the 4th axis/i.test(saved), saved);
+    // (a block's profile saved in the same material: beside it, not over it)
+    const kept = await read("(() => { const l = JSON.parse(localStorage.getItem('marcam.libraries') || '[]'); return l.flatMap((x) => x.tools || []).flatMap((t) => (t.finish || []).map((p) => [p.material, !!p.test.bar])); })()");
+    check("finish test grades on a bar: the profile is the bar's own", kept.filter((x) => x[1]).length === 1, JSON.stringify(kept));
+    await click("#finishGrades button", "^Close$");
+    await planned();
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === 'Rotary adaptive finishing (surface finish)'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 10"), "added", 60000).catch(() => {});
+    await planned();
+    const info = () => read("document.querySelector('#opForm [data-slider-info]')?.textContent || ''");
+    await waitFor(async () => /profile: aluminium, 4th axis/i.test(await info()), "the profile's slider", 60000 * SLACK).catch(() => {});
+    await shot("finish_bar_calibrated");
+    const said = await info();
+    check("rotary adaptive finishing takes the bar's profile: grade, scallop, stepover and feed said on its slider", /^grade [345].* · scallop [0-9.]+ mm · stepover [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium, 4th axis/i.test(said) && !(await read("!!document.querySelector('#opForm .slider-ticks.estimate')")), said);
+    await clean("bar finish test");
+  }
   if (want("finish test and its profile")) {
     const open = async () => {
       await S("Page.navigate", { url });
