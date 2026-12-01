@@ -494,6 +494,12 @@ try {
   const settled = async () => {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
     await sleep(2500);
+    // (a slow machine: what was asked for begun only after it looked at rest, a load's plan; at rest is
+    // at rest still after that)
+    for (let i = 0; i < 5 && (await read("document.body.dataset.state === 'busy'")); i++) {
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+      await sleep(2500);
+    }
   };
   const partBox = (img, [x0, y0, w, h]) => {
     let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], sx = 0, n = 0;
@@ -4712,7 +4718,7 @@ try {
         await click("#finishLayout button", "^Close$");
       }
       await settled();
-      await waitFor(() => read("document.body.dataset.state === 'done' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
       // (told by the drawing itself: the app says it skipped only once it is asked for the exact stock, and
       // the playback was waited for an hour where there is none)
