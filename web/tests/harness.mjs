@@ -56,7 +56,7 @@ export async function freePort() {
       const s = createServer();
       s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
     });
-    if (p !== 8000) return p;
+    if (p !== 8000 && p !== 8001) return p;
   }
 }
 

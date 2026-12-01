@@ -1,7 +1,7 @@
 # Release and deploy
 
 A change is **live** when its user-eye check passes against `http://localhost:8000/web/`, the
-deployed app Mar uses. Not before: not when the branch passes, not when it is merged.
+deployed app Mar uses (the bleeding edge; the stable build is on 8001, [below](#stable-port-8001)). Not before: not when the branch passes, not when it is merged.
 
 ## The path
 
@@ -14,13 +14,58 @@ deployed app Mar uses. Not before: not when the branch passes, not when it is me
 5. **Check on `:8000`**: the same user-eye check with
    `--url http://127.0.0.1:8000/web/ --only "<heading words>"`. Only now say "live", with the
    commit.
-6. **Sweep**: `node scripts/full-suite.mjs`, and queue what it lists.
+6. **Tag the deploy**: `node scripts/release.mjs feature "..."` or `node scripts/release.mjs fix "..."`
+   ([Versions](#versions)). Say the version with the commit when reporting it live.
+7. **Sweep**: `node scripts/full-suite.mjs`, and queue what it lists.
 
 Pushes, merges and deploys need Mar's typed go-ahead wherever Mar has not already given it. Never
 force-push. The full suite never gates any of this: its failures are fixed in a later batch.
 
 Packages (crates.io, PyPI, npm) are prepared and **not published**; publishing waits for Mar's
 explicit go-ahead ([packaging.md](packaging.md)).
+
+## Versions
+
+Every deploy to `:8000` is a release with a [SemVer](https://semver.org) version, tagged on `main` as
+`v0.MINOR.PATCH` (Mar, 2026-11-30). Major stays 0 until Mar says otherwise. `v0.1.0` is 03d9c63, what
+`:8000` served when this began.
+
+| The deploy brings | Version | Command |
+| --- | --- | --- |
+| a feature (with or without fixes) | minor: 0.4.2 to 0.5.0 | `node scripts/release.mjs feature "what it is, in a line"` |
+| only fixes (bugs, speed, docs, tests) | patch: 0.4.2 to 0.4.3 | `node scripts/release.mjs fix "what it fixes, in a line"` |
+
+Run it from your own clone, right after the check on `:8000` passes. The script fetches the tags, takes the
+commit `marcam-serve` is at, picks the number (never choose one by hand), makes an annotated tag and
+pushes it. The notes are what CHANGELOG.md gained since the last release, and the commits; nothing
+in the repo changes, and entries stay under "Unreleased". `--dry-run` shows it all first. When two
+threads tag at once, the second push is refused: run it again. `release.yml` then makes the
+[GitHub release](https://github.com/malvira/marcam/releases) from the tag, a pre-release.
+
+### Stable: port 8001
+
+Mar, 2026-11-30: `:8000` is the bleeding edge; `:8001` always tracks a build that is all green on the full
+suite (served from `marcam-serve-8001`, beside `marcam-serve`). Only the full-suite thread promotes
+to it. After each promotion it runs
+
+```bash
+node scripts/release.mjs stable
+```
+
+which tags the commit `marcam-serve-8001` is at `stable-v0.5.1`, or `stable-v0.5.1+3.g0123456` when the
+green commit is 3 commits past that release. `release.yml` makes it GitHub's latest release, no longer a
+pre-release. `git tag --list 'stable-v*' --sort=-creatordate` lists them, the newest first.
+
+### Rules
+
+- `node scripts/release.mjs --check` says whether the deployed commit is tagged. Before your own
+  deploy, run it: if the last deploy was not tagged, tag it first (the version it should have had).
+- A deploy that fails its check on `:8000` and is rolled back gets no tag. A rollback to a tagged
+  commit needs none.
+- Never move or delete a pushed tag. A bad release is followed by a patch.
+- Stable tags are never moved either: each promotion gets its own.
+- The version in `Cargo.toml` is the crates' own, for packages ([packaging.md](packaging.md)); deploys
+  do not change it.
 
 ## Deploying to port 8000
 
@@ -53,13 +98,10 @@ seconds. After a reboot (or if it died), start it detached:
 Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
 ```
 
-### Port 8001: the latest all-green build
+## Promoting to port 8001
 
-`:8000` is bleeding edge: every merge, on the fast suite. `:8001` always runs the latest build whose
-**full suite is all green** on both Ubuntu and Windows (Mar, 2026-11-30). It is a server of its own:
-`C:\Users\malvira\ClaudeCode\marcam-serve-8001`, a worktree detached at the promoted commit.
-
-When a full run (on `main`, or a tag `full-*`, [testing.md](testing.md)) ends all green:
+What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When a full run (on `main`, or a
+tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `main`:
 
 1. Check that every job of that run succeeded, and which commit it ran on
    (`node scripts/full-suite.mjs --run <id>`). Promote exactly that commit, not a later `main`.
@@ -68,7 +110,7 @@ When a full run (on `main`, or a tag `full-*`, [testing.md](testing.md)) ends al
    copy the new engine in, as for `:8000` above (`web/pkg/openscad` and `marcam_step.wasm` kept).
 4. Check that `:8001` serves it: its files are the commit's, and the core path passes
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
-5. Report the commit, its version tag (the existing SemVer tag, if it has one) and the run's link.
+5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
 
-Nothing else is ever deployed there. A run that is red in any job promotes nothing. After a reboot, start
-it as `:8000` is started, with `8001` and `marcam-serve-8001`.
+A run that is red in any job promotes nothing. After a reboot, start it as `:8000` is started, with
+`8001` and `marcam-serve-8001`.
