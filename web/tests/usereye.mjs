@@ -7013,20 +7013,13 @@ try {
     const gc = await read("(window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').match(/finish profile: [a-z]+/i)?.[0] || ''");
     check("adaptive finishing with the profile: at Fastest the last grade, the G-code says the profile, the feed field as it was", /^grade [34] /.test(s1.info) && s1.info.startsWith(`grade ${s0.ticks[s0.ticks.length - 1]}`) && /finish profile: aluminium/i.test(gc) && s1.feed === s0.feed, JSON.stringify({ s1, gc }));
     // (Mar: the slider on the other finishing operations) the profile on theirs too
-    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === '3D parallel finishing'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === '3D waterline finishing'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 12"), "added", 60000).catch(() => {});
     await planned();
     // (added with the project's first tool that can: the ball)
     await read("(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => /ball/i.test(o.textContent)); if (o.selected) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await planned();
-    // (the roughing left a thin layer: one level; Makera's step down for the material, 0.2 mm, is 56)
-    await planned();
-    await read("document.querySelector('#opForm [name=step_down]').scrollIntoView({ block: 'center' }), true");
-    await click("#opForm [name=step_down]");
-    await key("a", 2);
-    for (const ch of "12") await type(ch);
-    await key("Tab");
     await planned();
     const s3 = await slider();
     const mid = (x) => [s3.rect[0] + 8 + (s3.rect[2] - 16) * x, s3.rect[1] + s3.rect[3] / 2];
@@ -7039,8 +7032,8 @@ try {
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: mid(0.5)[0], y: mid(0)[1], button: "left", clickCount: 1 });
     await planned();
     const s4 = await slider();
-    await shot("finish_calibrated_raster");
-    check("3D parallel finishing with the profile: its grades on the slider, solid; dragged, the grade, scallop, stepover and feed it gives", !s4.estimate && s4.ticks.join() === s0.ticks.join() && /^grade [345]( \(hollows [34]\))? · scallop [0-9.]+ mm · stepover [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s4.info), JSON.stringify({ s3, s4 }));
+    await shot("finish_calibrated_waterline");
+    check("3D waterline finishing with the profile: its grades on the slider, solid; dragged, the grade, scallop, step down and feed it gives", !s4.estimate && s4.ticks.join() === s0.ticks.join() && /^grade [345]( \(hollows [34]\))? · scallop [0-9.]+ mm · step down [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s4.info), JSON.stringify({ s3, s4 }));
     await clean("finish test");
     // the tool library's form, after a reload
     await open();
