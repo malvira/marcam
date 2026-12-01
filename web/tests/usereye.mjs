@@ -6569,6 +6569,14 @@ try {
     // (added with the project's first tool that can: the ball)
     await read("(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => /ball/i.test(o.textContent)); if (o.selected) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await planned();
+    // (the roughing left a thin layer: one level; Makera's step down for the material, 0.2 mm, is 56)
+    await planned();
+    await read("document.querySelector('#opForm [name=step_down]').scrollIntoView({ block: 'center' }), true");
+    await click("#opForm [name=step_down]");
+    await key("a", 2);
+    for (const ch of "12") await type(ch);
+    await key("Tab");
+    await planned();
     const s3 = await slider();
     const mid = (x) => [s3.rect[0] + 8 + (s3.rect[2] - 16) * x, s3.rect[1] + s3.rect[3] / 2];
     await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: mid(s3.value)[0], y: mid(0)[1] });
