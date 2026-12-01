@@ -4676,6 +4676,85 @@ try {
   // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
   // that it was not added; picked on the part, it is in the list and the warning is gone. An
   // operation that needs no pick is listed at once, with no warning
+  // ---------------------------------------------------------------- the view dragged while it plays
+  // (Mar: "if you orbit during sim playback, the material cutting doesn't update (but the tool keeps
+  // moving)") the corner's play button pressed on a fresh plan (the playback opened and played at once)
+  // and the view dragged round with the mouse all the while: the stock shown goes on with the
+  // playhead; the mouse held still, its picture changes where it is cut (the tool not drawn). The knob, on
+  // the 4th axis, and the finish test's domes and dishes in a vise (a ball, by its own menu)
+  if (want("the view dragged while it plays")) {
+    for (const part of ["the knob", "the finish test's block"]) {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      if (part === "the knob") {
+        await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+        await click("#loadExample");
+      } else {
+        await click("#menuTools > summary");
+        await sleep(250);
+        await click("#menuTools button", "^Finish test\.\.\.$");
+        await sleep(500);
+        await click("#finishWizard [name=material]");
+        for (const ch of "aluminium") await type(ch);
+        await key("Tab");
+        await sleep(1500);
+        await click("#ftCreate");
+        await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
+        await click("#finishLayout button", "^Close$");
+      }
+      await settled();
+      await waitFor(() => read("document.body.dataset.state === 'done' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+      if (soft) {
+        console.log(`      (the exact stock skipped: ${soft})`);
+        break;
+      }
+      if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+      for (let k = 0; k < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; k++) await read("window.__marcam.machining.toggle('paths'); true");
+      await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button", 60000 * SLACK).catch(() => {});
+      await read("(() => { const s = document.getElementById('simSpeed'); s.value = '2'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()");
+      await click(".view-toggles button[title^='Play']");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && m.playing); })()"), "playing", 240000 * SLACK).catch(() => {});
+      if (await read("window.__marcam.machining.state.view.tool")) await read("window.__marcam.machining.toggle('tool'); true");
+      const vr = await viewRect();
+      const c = [vr[0] + vr[2] / 2, vr[1] + vr[3] * 0.6];
+      // what is on the screen: the mesh kept for it, the rays' picture; how far the playhead is past it
+      const now = () => read("(() => { const m = window.__marcam.machining.state, x = m.exactMesh, ex = m.exact, t = m.session?.times; if (!ex) return null; const head = ex.uniforms.exCut.value - ex.base, mesh = !!x?.patch?.visible, rays = !!ex.quad.visible; const at = mesh ? x.patchCut - ex.base : rays && ex.rtCut != null ? ex.rtCut - ex.base : null; const time = (k) => (k > 0 ? t[Math.min(k, t.length) - 1] : 0); return { playing: !!m.playing, what: mesh ? 'mesh' : rays ? 'rays' : 'neither', head, at, late: at == null ? null : +((time(head) - time(at)) / 100).toFixed(2) }; })()");
+      const seen = [];
+      const t0 = Date.now();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c[0], y: c[1], button: "left", clickCount: 1 });
+      for (let i = 1; Date.now() - t0 < 9000; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + 90 * Math.sin(i / 12), y: c[1] + 25 * Math.sin(i / 9), button: "left", buttons: 1 });
+        await sleep(16);
+        if (i % 12 === 0) seen.push({ s: +((Date.now() - t0) / 1000).toFixed(1), ...(await now()) });
+      }
+      // held still, the button down: two pictures of it a second apart
+      const p = await shot("dragged_playing_a");
+      const a0 = await now();
+      await sleep(1200);
+      const q = await shot("dragged_playing_b");
+      const a1 = await now();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c[0], y: c[1], button: "left", clickCount: 1 });
+      if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+      await read("if (!window.__marcam.machining.state.view.tool) window.__marcam.machining.toggle('tool'); true");
+      let changed = 0;
+      for (let y = vr[1] + 40; y < vr[1] + vr[3]; y++)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+          const u = p.at(x, y), w = q.at(x, y);
+          if (Math.abs(u[0] - w[0]) + Math.abs(u[1] - w[1]) + Math.abs(u[2] - w[2]) > 24) changed++;
+        }
+      // (the first three seconds: the kept mesh being made, the rays meanwhile)
+      const later = seen.filter((x) => x.s > 3);
+      const late = later.map((x) => x.late ?? 99).sort((u, w) => u - w);
+      const detail = JSON.stringify({ seen: seen.length, what: [...new Set(seen.map((x) => x.what))], first: seen[0], moved: new Set(later.map((x) => x.at)).size, of: later.length, late: { median: late[late.length >> 1], most: late[late.length - 1] }, changed, still: [a0, a1] });
+      check(`${part}, played at once at x100 and dragged round: the stock goes on with the playhead (half the time within 0.5 s of it, never 2 s behind), its picture changing as it is cut`, later.length > 5 && later.every((x) => x.playing) && new Set(later.map((x) => x.at)).size >= 0.7 * later.length && late[late.length >> 1] <= 0.5 && late[late.length - 1] < 2 && a1.at > a0.at && changed > 20, detail);
+      await clean(`${part}, dragged while it plays`);
+    }
+  }
   // ---------------------------------------------------------------- sharp in the vise
   // (Mar: "where are we with the clear render everywhere?") a vise's block, and a piece a setup
   // before cut, turned over: the stock drawn exact as a bar's is, at rest, as the view turns and as

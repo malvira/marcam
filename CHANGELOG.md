@@ -84,6 +84,12 @@ Slots open at one or both ends, and notches in a side, are picked as pockets on 
 floor. The tool runs past the open side, so nothing is left at the edge. A flat floor can still be picked
 as a flat face.
 
+### The stock follows when played at once and turned (2026-11-30)
+
+Mar: "if you orbit during sim playback, the material cutting doesn't update (but the tool keeps moving)". Played
+the moment the playback opened, the mesh it follows with was not begun until the next pause, and the picture meanwhile
+fell seconds behind as the view turned. It is begun at once.
+
 ### Less memory (2026-11-30)
 
 Mar: "just do 1 and 2". The gouge check of indexed roughing holds the part turned to one angle at a time, not to
