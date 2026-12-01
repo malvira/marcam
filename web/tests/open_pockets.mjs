@@ -74,6 +74,10 @@ export const openPart = part(lines(-31, -19, 0.25, [-50, 30, 50]), [-25, -7, 7, 
   Math.abs(x + 25) < 6 ? (u) => -1 - 0.7 * Math.sqrt(Math.max(0, 36 - (u + 25) ** 2)) : x > 30 && Math.abs(y) < 7 ? flat(-5) : flat(0),
 );
 
+/** A 100 x 50 block stepped 3 down to the right of its middle: a pocket 24 x 20 over the step, its
+ *  floor falling to the right, 6 to 8 deep. */
+export const stepPart = part([-50, -12, 0, 12, 50], [-25, -10, 10, 25], (x, y) => (Math.abs(x) < 12 && Math.abs(y) < 10 ? (u) => -7 - u / 12 : flat(x > 0 ? -3 : 0)));
+
 /** As a binary STL (a Buffer). */
 export function stl(p) {
   const T = p.triangles();

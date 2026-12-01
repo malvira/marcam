@@ -108,6 +108,11 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared
   to the part's floor like the others. Picked, the open edges are moved out 1.5 tool radii, the walls carried on,
   so the tool runs past the side.
+  A run of open edges round the part's corners, with little wall, is a terrace beside the level, not a pocket.
+- *Its rim over a step (`open.rs` too):* a closed pocket between a level and walls that go on up past it is found
+  from the lower level; its top is the highest of them (`rim_low` the lowest), so it is cleared a
+  step-down at a time from there, the levels kept above the part as ever. A flat-floored one is also found from
+  its floor, as before (its top the lowest wall): both are in the list, this one first.
 - *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
   together, and a click picks the smallest rim pocket it is in.
 

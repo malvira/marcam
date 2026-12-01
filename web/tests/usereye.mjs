@@ -26,7 +26,7 @@ import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { openPart, stl } from "./open_pockets.mjs";
+import { openPart, stepPart, stl } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5352,6 +5352,25 @@ try {
     const low = await finish("open", openPart.height);
     check("cut to the slot's bottom (what a flat tool reaches) and to the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
     await clean("pockets open at the side");
+  }
+  // ---------------------------------------------------------------- a pocket over a step
+  // (Mar: the list of pockets not handled yet) a pocket whose rim crosses a step, its floor sloped: clicked
+  // on the part, picked whole from the highest rim, cleared a step-down at a time
+  if (want("a pocket over a step")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(stepPart));
+    await addPocket();
+    const a = await pickAt("step_pocket", [[-6, 4, -6.5], [6, 4, -7.5], [0, 5, -7], [-6, -4, -6.5]]);
+    check("a pocket whose rim crosses a step, clicked on its floor: picked whole, lit", /Pocket 24\.00 x 20\.00, 8\.00 deep, rim over a step, sloped floor/.test(a.label) && Math.abs(+a.depth - 8) < 0.01 && a.more > 1500, JSON.stringify({ label: a.label, depth: a.depth, more: a.more, said: a.said }));
+    check("the form has the fields a pocket always had", !a.fields.some((n) => /floor|rim/.test(n)), a.fields.join());
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    await tilt();
+    await shot("step_paths");
+    const tops = await read("(() => { const b = new window.__marcam.state.three.THREE.Box3().setFromArray(window.__marcam.state.tree.regions.tri); const z = (window.__marcam.state.result?.programs || []).flatMap((p) => { const v = p.toolpath.points, o = []; for (let i = 1; i < v.length / 4; i++) if (v[4 * i + 2] < b.max.z - 0.01 && Math.abs(v[4 * i + 2] - v[4 * i - 2]) < 1e-4) o.push(b.max.z - v[4 * i + 2]); return o; }); return Math.min(...z); })()");
+    check("the first level is a step-down under the high side's rim, not the low side's", tops > 0.05 && tops < 1.1, String(tops));
+    const low = await finish("step", stepPart.height);
+    check("cut down both sides of the step", low[0] < -6 && low[1] < -7, JSON.stringify(low));
+    await clean("a pocket over a step");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
