@@ -6366,6 +6366,9 @@ try {
     await click("#treeAdd");
     await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 12"), "added", 60000).catch(() => {});
     await planned();
+    // (added with the project's first tool that can: the ball)
+    await read("(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => /ball/i.test(o.textContent)); if (o.selected) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
     const s3 = await slider();
     const mid = (x) => [s3.rect[0] + 8 + (s3.rect[2] - 16) * x, s3.rect[1] + s3.rect[3] / 2];
     await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: mid(s3.value)[0], y: mid(0)[1] });
