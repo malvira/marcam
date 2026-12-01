@@ -55,7 +55,7 @@ defaults live in the engine, not in the page.
 | Group | Types |
 | --- | --- |
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `parting` |
-| 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_pocket`, `rotary_deburr` |
+| 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
 | 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
@@ -63,7 +63,9 @@ Which types an app offers depends on the setup; a `rotary_a` type needs a rotary
 3+1 plans a 3-axis type at fixed A angles.
 
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
-through the drop-cutter (`dropcutter.rs`). Rest operations work on the stock the operations before
+through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
+the drop-cutter's surface: on a vise over X and Y, round the bar over X and the arc, unrolled, the last row
+of cells beside the first (its module comment has the geometry). Rest operations work on the stock the operations before
 them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
 tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason.
 

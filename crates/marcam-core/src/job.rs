@@ -754,6 +754,8 @@ pub enum Operation {
     /// Adaptive finishing (surface finish): rows, levels and corner passes by the surface's
     /// slope and curvature, one scallop height all over.
     AdaptiveFinish(AdaptiveFinish),
+    /// The part's surface round the bar finished to one scallop height, region by region.
+    RotaryAdaptiveFinish(RotaryAdaptiveFinish),
     Engrave(Engrave),
     Vcarve(Vcarve),
     Parting(Parting),
@@ -1516,6 +1518,7 @@ impl Operation {
             Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => Some(o.ramp_angle),
             Operation::RotaryFlowline(o) => Some(o.ramp_angle),
             Operation::RotaryWall(o) => Some(o.ramp_angle),
+            Operation::RotaryAdaptiveFinish(o) => Some(o.ramp_angle),
             Operation::RotaryPocket(o) => Some(o.ramp_angle),
             Operation::RotaryDeburr(o) => Some(o.ramp_angle),
             Operation::RotaryRough(o) => Some(o.ramp_angle),
@@ -1546,6 +1549,10 @@ impl Operation {
                 let scallop = crate::strategy::adaptive_finish::target_scallop(o.finish);
                 return o.smoothing.unwrap_or((0.15 * scallop).min(0.002)).max(0.0);
             }
+            Operation::RotaryAdaptiveFinish(o) => {
+                let scallop = crate::strategy::adaptive_finish::target_scallop(o.finish);
+                return o.smoothing.unwrap_or((0.15 * scallop).min(0.002)).max(0.0);
+            }
             Operation::Engrave(o) => (o.smoothing, true),
             Operation::Vcarve(o) => (o.smoothing, true),
             Operation::Contour(o) => (o.smoothing, true),
@@ -1562,6 +1569,7 @@ impl Operation {
             Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => o.tool,
             Operation::RotaryFlowline(o) => o.tool,
             Operation::RotaryWall(o) => o.tool,
+            Operation::RotaryAdaptiveFinish(o) => o.tool,
             Operation::RotaryPocket(o) => o.tool,
             Operation::RotaryDeburr(o) => o.tool,
             Operation::RotaryRough(o) => o.tool,
@@ -1942,6 +1950,57 @@ pub struct RotaryWall {
     /// The tip never goes below this radius (mm, >= 0).
     #[serde(default)]
     pub min_radius: f64,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    #[serde(default = "default_ramp_angle")]
+    pub ramp_angle: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<f64>,
+}
+
+/// Rotary adaptive finishing (4-axis simultaneous): the part's surface round the bar finished to
+/// one scallop height, region by region (see [`crate::strategy::adaptive_finish`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RotaryAdaptiveFinish {
+    pub tool: u32,
+    /// Axial extent of the tool tip.
+    pub x_range: [f64; 2],
+    /// Angular extent (degrees); a full turn by default.
+    #[serde(default = "default_a_range")]
+    pub a_range: [f64; 2],
+    /// 0: the best finish, 1: the fastest (see [`AdaptiveFinish::finish`]).
+    #[serde(default = "default_finish")]
+    pub finish: f64,
+    /// Most the tool is put off the axis in Y (mm, at most the ball's radius) where the ball would
+    /// cut with its tip; None: the ball's radius; 0: never.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_offset: Option<f64>,
+    /// Slopes (degrees from square to the radius): see [`AdaptiveFinish::slope_shallow`].
+    #[serde(default = "default_slope_shallow")]
+    pub slope_shallow: f64,
+    #[serde(default = "default_slope_steep")]
+    pub slope_steep: f64,
+    /// How far the regions reach over each other, as a fraction of the tool's radius.
+    #[serde(default = "default_overlap")]
+    pub overlap: f64,
+    /// Without the tool's finish profile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_profile: bool,
+    /// Finish depth (mm): see [`AdaptiveFinish::finish_depth`].
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub finish_depth: f64,
+    /// The tip never goes below this radius (mm, >= 0).
+    #[serde(default)]
+    pub min_radius: f64,
+    /// Radial stock to leave (mm).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_radial: f64,
+    /// Stock to leave on the faces across the bar, along X (mm).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_axial: f64,
+    /// Face regions of the part mesh the tool may touch (see [`RotaryFinish::faces`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     pub feed: f64,
     pub plunge_feed: f64,
     #[serde(default = "default_ramp_angle")]

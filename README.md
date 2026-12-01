@@ -38,7 +38,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   left (carried over, turned any way), so a part can be cut in a vise and finished on the
   4th axis.
 - **Rotary operations:** turning a profile, roughing and finishing a mesh, rotary parallel,
-  flowline and wall finishing, pocket roughing and deburring (4-axis simultaneous, for an
+  flowline, wall and adaptive finishing, pocket roughing and deburring (4-axis simultaneous, for an
   impeller's channels and blades), diamond or straight knurls, V-bit flank chamfers, parting off.
 - **3-axis operations:** facing, pockets, 2D contours with tabs, drilling and pecking,
   boring, chamfers and deburring, thread milling, 3D roughing (adaptive), 3D parallel and
@@ -112,6 +112,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A together): passes along X, rings or a spiral; passes that follow the channels between an
   impeller's blades, or its blade sides; waterlines on the blades' faces along their twist. Each
   takes a tool offset in Y where that helps.
+- `rotary_adaptive_finish`: 4-axis simultaneous finishing of the whole surface round the bar (or picked
+  faces) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
+  round it (one helix), levels at constant radius on the walls, pencil passes in corners. Where the
+  ball would cut with its tip, the tool stands off the axis in Y (`y_offset`: at most so far; empty:
+  the ball's radius; 0: never). A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
