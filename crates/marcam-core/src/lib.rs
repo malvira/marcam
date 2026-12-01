@@ -236,6 +236,102 @@ fn uses_prior(op: &Operation) -> bool {
     }
 }
 
+/// Whether an operation in the bar's box `sb` is a flat pocket with its rim below the bar's
+/// radius: what stands above the rim is the bar as the moves before left it.
+fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
+    let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
+    match op {
+        Operation::Pocket(o) if !o.regions.is_empty() => o
+            .regions
+            .iter()
+            .any(|r| !r.follow_floor && below(r.top.or(o.top))),
+        Operation::Pocket(o) => !o.follow_floor && below(o.top),
+        _ => false,
+    }
+}
+
+/// How high the bar (or the piece carried in) stands in the flat pocket `op`'s outline after the
+/// moves before, the part turned to the pocket's angle; None where that is no higher than its rim.
+fn bar_over(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    sb: &job::StockBox,
+    op: &job::Pocket,
+) -> Result<Option<f64>, String> {
+    /// Less than this above the rim (mm) is how finely the bar is known.
+    const KNOWN: f64 = 0.06;
+    const H: f64 = 0.1;
+    let Some(top) = op.top.filter(|&t| t < sb.max[2] - 1e-6) else {
+        return Ok(None);
+    };
+    let paths = if op.paths.is_empty() {
+        let [x0, y0, x1, y1] = op.rect;
+        vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+    } else {
+        op.paths.clone()
+    };
+    let region = engrave::Region::new(&paths, 1.0);
+    let (lo, hi) = (region.lo, region.hi);
+    if !(hi[0] > lo[0] && hi[1] > lo[1]) {
+        return Ok(None);
+    }
+    let mut best = f64::NEG_INFINITY;
+    // (the cells' middles, in the outline: not the hair a tool before left beside its walls)
+    let mut over = |cell: f64, at: &dyn Fn(f64, f64) -> Option<f64>| {
+        let n = |k: usize| (((hi[k] - lo[k]) / cell).ceil() as usize).max(1);
+        let (nx, ny) = (n(0), n(1));
+        for j in 0..ny {
+            let y = lo[1] + (hi[1] - lo[1]) * (j as f64 + 0.5) / ny as f64;
+            let spans = region.spans(y);
+            for i in 0..nx {
+                let x = lo[0] + (hi[0] - lo[0]) * (i as f64 + 0.5) / nx as f64;
+                if spans.iter().any(|&(a, b)| x >= a && x < b)
+                    && region.distance([x, y], 1.0) > 1.5 * H
+                {
+                    best = best.max(at(x, y).unwrap_or(f64::NEG_INFINITY));
+                }
+            }
+        }
+    };
+    let cell = (((hi[0] - lo[0]) * (hi[1] - lo[1])) / 20_000.0)
+        .sqrt()
+        .max(0.2);
+    if job.carried.is_none() && job.stock.section.is_none() {
+        // the bar in 3D, above the rim in the outline's box only
+        let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for c in 0..8 {
+            let pick = |k: usize, l: f64, h: f64| if (c >> k) & 1 == 0 { l } else { h };
+            let (p, _) = dexel::pose(
+                pick(0, lo[0], hi[0]),
+                pick(1, lo[1], hi[1]),
+                pick(2, top, sb.max[2]),
+                op.index_a,
+            );
+            for k in 0..3 {
+                a[k] = a[k].min(p[k] - 2.0 * H);
+                b[k] = b[k].max(p[k] + 2.0 * H);
+            }
+        }
+        let mut dx = dexel::Dexel::bar_within(job.stock.radius, job.stock.length, H, a, b);
+        let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
+        let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &moves)])
+            .into_iter()
+            .filter(|s| !s.rapid)
+            .collect();
+        dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+        over(cell, &|x, y| {
+            dx.column(x, y, op.index_a, top, sb.max[2], 0.5 * H)
+                .map(|c| c.0)
+        });
+    } else {
+        let mut map = indexed_bar(job, prior);
+        let (hm, _) = indexed_stock(job, &mut map, &mut 0, before, sb, 0.25, op.index_a)?;
+        over(cell, &|x, y| Some(hm.at(x, y)));
+    }
+    Ok((best > top + KNOWN).then(|| (best + 0.5 * H).min(sb.max[2])))
+}
+
 /// Where the moves before cut (not how fast), for an in-process operation's cache key: a
 /// feed changed before it does not plan it again.
 fn cuts_key(prior: &[Vec<Move>], before: &[Move]) -> u64 {
@@ -1843,7 +1939,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         // (an operation on the stock the ones before left: their tools too, which shaped it;
         // one on its own: its own tool alone, below)
-        let on_prior = uses_prior(op) || aware;
+        // (a pocket under the bar's surface: what stands above its rim)
+        let over_rim = !three && stock_box.as_ref().is_some_and(|sb| under_bar(op, sb));
+        let on_prior = uses_prior(op) || aware || over_rim;
         let tools_so_far: Vec<_> = if on_prior {
             ctx.tools_so_far.iter().map(|&n| job.tool(n)).collect()
         } else {
@@ -1868,7 +1966,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     // roughing, rotary rest roughing): and the moves before it (an earlier
                     // operation changed, it is planned again; changed itself or after, the
                     // ones before are kept)
-                    uses_prior(op).then(|| moves_key(&ctx.prior, &b.moves)),
+                    (uses_prior(op) || over_rim).then(|| moves_key(&ctx.prior, &b.moves)),
                     // in-process stock: and the moves before it (what they left)
                     aware.then(|| cuts_key(&ctx.prior, &b.moves)),
                 ))
@@ -2811,6 +2909,19 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 };
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
                 use strategy::three_axis as t3;
+                // (a pocket on a bar: what stands above its rim, as the operations before left it)
+                let before: Vec<Move> = if over_rim {
+                    b.moves[..indexed_from].to_vec()
+                } else {
+                    Vec::new()
+                };
+                let over_bar = |prior: &[Vec<Move>], o: &job::Pocket| {
+                    if over_rim {
+                        bar_over(job, prior, &before, sb, o)
+                    } else {
+                        Ok(None)
+                    }
+                };
                 // (in-process stock: planned once, then again from the material left in the
                 // way of its moves, when they start above it)
                 let start = (b.moves.len(), b.warnings.len(), b.x, b.r, b.a, b.p3);
@@ -2850,7 +2961,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     )
                                     .map_err(err)?
                                 } else {
-                                    t3::pocket(&mut b, d, sb, safe_r, &one).map_err(err)?
+                                    let over = over_bar(&ctx.prior, &one).map_err(err)?;
+                                    t3::pocket(&mut b, d, sb, safe_r, &one, over).map_err(err)?
                                 }
                             }
                         }
@@ -2886,7 +2998,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             .map_err(err)?
                         }
                         Operation::Pocket(o) => {
-                            t3::pocket(&mut b, d, sb, safe_r, o).map_err(err)?
+                            let over = over_bar(&ctx.prior, o).map_err(err)?;
+                            t3::pocket(&mut b, d, sb, safe_r, o, over).map_err(err)?
                         }
                         // (a canned cycle: on a vise, the drill along Z)
                         Operation::Drill(o) => t3::drill(
@@ -3468,6 +3581,8 @@ fn plan_cached(
             Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
             // (a knurl comes in from the bar as the programs before left it; a parting starts there)
             Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
+            // (a pocket on a bar: what stands above its rim)
+            Operation::Pocket(_) => job.stock_box.is_none(),
             _ => false,
         })
     });

@@ -107,7 +107,8 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   grid of 0.1 mm or less, each crossing found to a micron or two, and cleared by the flat pocket's
   offset loops, or adaptively, with its own outline as the last lap. Flat parts of the floor get a level
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
-  pocket is planned as before, byte for byte.
+  pocket is planned as before, byte for byte; only on a bar, indexed, with the bar standing above its rim
+  (`bar_over` in `lib.rs`: the 3D stock the moves before left, in its outline) it is cleared down to the rim first.
 - *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
   above, up to the part's outer sides (upright, or drafted up to 27 degrees either way, the outside beyond them in the plan; an opening through the
   part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
