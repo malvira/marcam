@@ -283,8 +283,10 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   their unchanged chunks shared). The finest is shown while it can be at the playhead within about 90 ms,
   else the other one, the finest catching up when there is time. Stopped, the exact picture as
   before; the chunks with a foil, or with a groove too narrow for the grid (one triangle in a hundred
-  over 0.01 mm off), are made again on a grid of 0.05 mm, one at a time. Zoomed in too close for
-  it: rays. On the knob at x100 the stock shown is a frame or two behind the playhead (by rays it was
+  over 0.01 mm off), are made again on a grid of 0.05 mm, one at a time. They are begun when the
+  playback opens or plays, whichever is first (their snapshots once it is paused). Zoomed in too close
+  for the mesh, or before it is there: rays while they are within 0.3 s of the playhead, else
+  whichever of the two is nearer it. On the knob at x100 the stock shown is a frame or two behind the playhead (by rays it was
   seconds), at x1000 about 0.1 s.
 - **The GPU compiler.** On Windows, WebGL goes through ANGLE to D3D11's FXC, which inlines every
   call. The shader is therefore written with one call site for each costly function (loops

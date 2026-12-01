@@ -301,3 +301,44 @@ fn three_blades_roughed_between_them_at_three_angles_far_quicker_than_in_layers(
     assert!(t_idx < t_layers, "{t_idx} vs {t_layers}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The angle search's depths (a list of triangles for a few drops) are those of the drop cutter the
+/// planning uses, to the bit.
+#[test]
+fn the_angle_searchs_depths_are_the_drop_cutters() {
+    let local = std::env::var("MARCAM_FIXTURES_LOCAL")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root().join("../fixtures-local"));
+    let files = [
+        (root().join("tests/fixtures/finned_hub.stl"), 24),
+        // (local only: Mar's impeller is not in the repository)
+        (local.join("impeller-small.stl"), 3),
+    ];
+    for (file, n) in files.iter().filter(|f| f.0.exists()) {
+        let mesh = marcam::Mesh::load(file).unwrap();
+        let (lo, hi) = mesh.bounds().unwrap();
+        for c in [
+            marcam::dropcutter::Cutter::Flat { radius: 1.5875 },
+            marcam::dropcutter::Cutter::Ball { radius: 1.0 },
+        ] {
+            for k in 0..*n {
+                let key = (k * 3600 / n + 7) as i64;
+                let t = std::time::Instant::now();
+                let got = marcam::gap_depth(&mesh, c, lo[0], hi[0], key);
+                let took = t.elapsed();
+                let dc = marcam::strategy::three_axis::DropCutter3::new(
+                    &mesh.rotated_x(key as f64 / 10.0),
+                    c,
+                );
+                let want: f64 = (0..=16)
+                    .map(|i| lo[0] + (hi[0] - lo[0]) * i as f64 / 16.0)
+                    .map(|x| dc.z_at(x, 0.0, -1e9).max(-1e3))
+                    .sum();
+                if k == 0 {
+                    eprintln!("{}: {took:?} a turn; {got} {want}", file.display());
+                }
+                assert!(got == want, "{} {c:?} {key}: {got} {want}", file.display());
+            }
+        }
+    }
+}

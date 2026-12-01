@@ -740,13 +740,38 @@ const SCENARIOS = {
     },
     () => A.generate(),
   ],
+  // (the monkey, on a slow runner: Undo's refresh ended after the plan it set off had begun, and it
+  // said "ready" over it) every message to a worker 0.7 s late
+  "Undo with the engine slow: the page is not said to be ready while it plans": () => [
+    () => A.importStl(r0, "bracket.stl", "vise"),
+    () => A.addOp(r0, "face"),
+    () => A.addOp(r0, "raster3d"),
+    async () => {
+      await settle(800);
+      await js("(() => { const pm = Worker.prototype.postMessage; window.__pm = pm; Worker.prototype.postMessage = function (...a) { setTimeout(() => pm.apply(this, a), 700); }; return true; })()");
+      try {
+        const bad = [];
+        await js("(() => { window.__wrong = 0; window.__planned = 0; const f = () => { if (window.__marcam.state.planning) { window.__planned++; if (document.body.dataset.state !== 'busy') window.__wrong++; } window.__raf = requestAnimationFrame(f); }; f(); return true; })()");
+        await js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true");
+        await sleep(4000);
+        await settle(800);
+        const r = await js("(cancelAnimationFrame(window.__raf), { wrong: window.__wrong, planned: window.__planned })");
+        if (!r.planned) bad.push("nothing was planned after the undo: nothing checked");
+        if (r.wrong) bad.push(`said to be ready or done in ${r.wrong} of ${r.planned} frames while it planned`);
+        return { log: `undo, the engine slow (${JSON.stringify(r)})`, extra: bad };
+      } finally {
+        await js("Worker.prototype.postMessage = window.__pm; true");
+        await settle(1500);
+      }
+    },
+  ],
   // (New during a long plan: the new project's tree came when the old plan was done)
   "a new project during a long plan: there at once, the old plan stopped": () => [
     () => A.importStl(r0, "bracket.stl", "vise"),
     () => A.addOp(r0, "raster3d"),
     async () => {
       await settle(800);
-      await js("(() => { const t = window.__marcam.state.tree; window.__marcam.tree.edit((d) => { const o = d.setups[0].operations.find((x) => x.id === t.selected); o.stepover = 0.004; return 'a very fine stepover'; }); return true; })()");
+      await js("(() => { const t = window.__marcam.state.tree; window.__marcam.tree.edit((d) => { const s = d.setups[0], o = s.operations.find((x) => x.id === t.selected), out = s.outputs.find((x) => x.operations.includes(o.id)); o.stepover = 0.004; for (let k = 1; k < 10; k++) { const id = 'fine' + k; s.operations.push({ ...structuredClone(o), id, angle: 7 * k }); out.operations.push(id); } return 'ten very fine passes'; }); return true; })()");
       await js("window.confirm = () => true; true");
       const planning = () => js("window.__marcam.inFlight().find((c) => c.cmd === 'planAndPost')?.s ?? -1");
       await waitFor(async () => (await planning()) > 1, "the long plan under way", 60000);
@@ -757,8 +782,8 @@ const SCENARIOS = {
       console.log(`      (the new project in the tree after ${ms} ms; the old plan ${still >= 0 ? "still running" : "stopped"})`);
       const bad = [];
       if (still >= 0) bad.push("the old project's plan still runs");
-      // (the plan at this stepover takes longer than this anywhere; a fresh engine, some seconds)
-      if (ms > 15000) bad.push(`the new project came after ${ms} ms`);
+      // (the ten passes take longer than this; a fresh engine, a second or two, more on a CI runner)
+      if (ms > 10000) bad.push(`the new project came after ${ms} ms`);
       // and it works: a setup added, nothing of the old plan comes back
       await js("document.getElementById('treeAddSetup').click(); true");
       await waitFor(() => js("JSON.parse(document.getElementById('job').value).setups.length === 1"), "a setup in it", 60000);

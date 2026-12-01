@@ -56,6 +56,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      # (OpenSCAD's own build, pinned and its SHA-256 checked: the checks of .scad parts need it)
+      - name: OpenSCAD
+        if: matrix.part == 'e2e' || matrix.part == 'usereye'
+        shell: bash
+        run: sh scripts/get-openscad.sh || { sleep 30; sh scripts/get-openscad.sh; }
       - name: scripts/check.sh
         shell: bash
         env:

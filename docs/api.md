@@ -201,7 +201,7 @@ All calls take and return JSON. No wasm-bindgen is needed.
   - `applyPicks(doc, {type, ids, setup, tool, index_a}, mesh)` returns `{params, notes}`:
     the fields picked features set on an operation of that type (drill: points, top, depth,
     peck; pocket: paths, top, depth, and `follow_floor` for one whose floor is not flat (its
-    `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", or "flat" when it is open at the side: `open`, for each edge of
+    `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
     its outline); contour: path, side, top, depth; face: depth; finishing:
     faces; rotary roughing: x_range), and notes such as "use Bore instead" for a hole the
     tool cannot drill. Python: `marcam.pickables(project, mesh, setup=...)` and

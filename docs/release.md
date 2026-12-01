@@ -84,7 +84,7 @@ deploy swaps files, and the server keeps running.
 4. **Keep `web/pkg/openscad` and `web/pkg/marcam_step.wasm` there.** `web/pkg` is not in git, so
    nothing puts them back (`sh scripts/get-openscad.sh` fetches OpenSCAD again).
 5. Run the user-eye check against `:8000`; if OpenSCAD parts could be affected, also
-   `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/` (CI skips it).
+   `node web/tests/scad_eye.mjs --url http://127.0.0.1:8000/web/`.
 
 To roll back: check out the previous commit there and put its `web/pkg` copy back.
 
@@ -103,8 +103,12 @@ Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirecto
 What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When a full run (on `main`, or a
 tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `main`:
 
-1. Check that every job of that run succeeded, and which commit it ran on
-   (`node scripts/full-suite.mjs --run <id>`). Promote exactly that commit, not a later `main`.
+1. Both, on the same commit (Mar, 2026-12-01: the exact stock check runs on the PC's GPU):
+   - every job of that run succeeded (`node scripts/full-suite.mjs --run <id>` says the commit it ran on);
+   - the GPU part passed: `node scripts/gpu-part.mjs --status <commit>` exits 0
+     ([testing.md](testing.md)). Not run on it yet: run it, on that commit.
+
+   Promote exactly that commit, not a later `main`.
 2. Build the engine at that commit in your own clone.
 3. Keep a copy of `marcam-serve-8001`'s `web/pkg` (the rollback), then check out the commit there and
    copy the new engine in, as for `:8000` above (`web/pkg/openscad` and `marcam_step.wasm` kept).
@@ -112,5 +116,5 @@ tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `m
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
 
-A run that is red in any job promotes nothing. After a reboot, start it as `:8000` is started, with
+A run that is red in any job, or a GPU part that failed or was not run, promotes nothing. After a reboot, start it as `:8000` is started, with
 `8001` and `marcam-serve-8001`.

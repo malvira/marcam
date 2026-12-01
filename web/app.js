@@ -827,6 +827,13 @@ function withKnownAngles(job) {
   return copy || job;
 }
 
+/** Whether a plan of `doc` would look for indexed roughing's angles itself (see [`withKnownAngles`]). */
+function anglesUnknown(doc, setupId) {
+  if (!doc || typeof doc !== "object") return false;
+  const wants = (op) => op.type === "rough3d" && op.enabled !== false && op.index_count > 0 && !op.indexes?.length;
+  return (withKnownAngles(doc).setups || []).some((s) => (!setupId || s.id === setupId) && (s.operations || []).some(wants));
+}
+
 async function withGapAngles(job, setupId, stale) {
   // (a small part: the search is quicker than starting the workers; the planner does it)
   if (!POOL || job.schema_version !== "0.2" || !(state.mesh?.length > POOL_MIN_BYTES)) return job;
@@ -1833,6 +1840,13 @@ function previewDraft(doc, setupId, opId) {
     return;
   }
   draftTimer = setTimeout(async () => {
+    // (Mar: "indexed roughing doesn't seem to generate ever") its angles not found yet: the planner would
+    // look for them on its one core, minutes of a fine part, the plan itself (its angles found
+    // across the workers) waiting behind it. The plan shows them
+    if (anglesUnknown(doc, setupId)) {
+      drawDraft(null);
+      return;
+    }
     try {
       const { result } = await engine("planPreview", doc, machineArg(), state.mesh, { max_points: 60000, libraries: libraries(), setup: setupId });
       if (run !== draftRun) return;

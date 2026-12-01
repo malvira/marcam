@@ -46,6 +46,14 @@ try {
   stage("planned");
   const drawn = (what) => waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && !m.busy; })()"), what, 300000);
   await sleep(1000);
+  // (no GPU: the app draws the tiles instead, and there is nothing to compare here; waited for, it
+  // failed on every machine without one, GitHub's)
+  const skipped = await waitFor(() => js("window.__marcam.machining.state.exactSkipped || (window.__marcam.machining.state.exact ? 'no' : '')"), "the exact stock begun, or skipped", 120000);
+  if (skipped !== "no") {
+    console.log(`SKIP  the exact stock is not drawn here: ${skipped}. The PC's GPU part covers it, per commit: node scripts/gpu-part.mjs (--status <commit>)`);
+    await app.close();
+    process.exit(0);
+  }
   await drawn("the stock at rest");
   stage("drawn at rest");
   // (a program's rounding changed once, about a second after it was first drawn, on the machine
