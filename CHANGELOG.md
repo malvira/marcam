@@ -10,6 +10,84 @@ test), and follows the stock as it is resized. On the 4th axis the default stays
 the rotation axis. Projects saved before keep their zero and their G-code. The finish test's block
 was zeroed at its middle; a new test is zeroed at that corner.
 
+### A parting after a very long finish plans in seconds (2026-12-01)
+
+Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many
+minutes to find how much of the bar is left there. Past half a million places along those moves it reads
+the simpler stock map, which never says less than is there.
+### The finish test on a bar, and its grades (2026-12-01)
+
+Mar: "add the grading step". Tools > Finish test can be cut on **a bar on the 4th axis** (25.4 mm, or the diameter
+typed) as well as on a block in the vise: domes and dishes round the bar, each by rotary adaptive finishing
+with its own scallop and feed. Its layout sheet and Tools > Finish test grades name them by their A. The profile the grades
+give is kept beside the vise block's for the tool and material: a setup on the 4th axis uses the
+bar's, one in a vise the block's, each the other's where it has none of its own.
+
+### A parallel finish keeps out of steep walls (2026-12-01)
+
+3D parallel finishing up or down a near-vertical wall went straight from one sampled point to the next, through the wall's
+corner between them (up to 2.4 mm deep in a narrow sliver). Its moves are split to 0.02 mm there, as roughing's are.
+
+### Flat pockets on a bar, indexed (2026-12-01)
+
+A flat pocket on a round bar with the bar standing above its rim went down to the rim by rapid, through the bar. The bar there
+(as the operations before left it) is cleared down to the rim first, a step-down at a time. Cut down to the rim
+already, the pocket starts at its rim as before.
+
+### Rotary adaptive finishing (2026-11-30)
+
+A new operation on the 4th axis, **Rotary adaptive finishing (surface finish)** (`rotary_adaptive_finish`; Mar: "yes,
+queue these up"): the adaptive finish of the vise round the bar, A turning with X, on the same finish slider and with
+the tool's finish profile. Each region is cut along the bar or round it, whichever is quicker; where the ball
+would cut with its tip the tool stands off the axis in Y, to the side and as far as its shank stays clear. A
+test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
+source and a project that cuts each with its own finish and feed).
+
+### Pockets on STEP parts and on the 4th axis, checked (2026-12-01)
+
+Every kind of pocket is picked and cut on a STEP part and at any index of an indexed setup. Put right on the way: an index
+typed before anything is picked shows what is up at that index to pick (it was A0's); an adaptive pocket's wall lap could
+come down by rapid through a sliver of stock beside the wall where the stock stands above the pocket's rim; a pocket with
+a rim over a step lights up its higher walls too; and stock standing above a pocket's rim (a round bar's, mostly) is cleared a
+step-down at a time, where the first pass took it all and rapids came down into it.
+
+### A finish on a pocket with a rounded rim stays in it (2026-12-01)
+
+A finishing (or 3D roughing) operation picked on a pocket whose rim is rounded over into the top was bounded by the whole
+smooth face and went over the top too: it is bounded by the pocket (Mar's list).
+
+### Pockets open on drafted sides (2026-12-01)
+
+A slot or notch that runs out through a drafted (sloped) outer side is open there, as through an upright one:
+picked, cleared past the side (Mar's list).
+
+### An operation with every pick removed is not planned (2026-12-01)
+
+Mar's decision. A pocket, contour, drilling, bore, chamfer or thread mill whose picks are all removed (×, Clear all)
+is left out of the toolpaths, the G-code and the time, saved and opened again too, until something is picked again or
+coordinates are typed under Advanced. It had gone on cutting what had been picked. Operations that were never
+picked (typed coordinates, older projects) plan as before; facing, finishing and roughing with nothing picked work on
+the whole part, as before.
+
+### Adaptive roughing off the jaws; picks on a waterline (2026-12-01)
+
+Mar: "yes do those suggestions". Adaptive 3D roughing in a vise ran up to a tool's radius past its range, so below the
+jaws' top its edge went past the block and into them (on the impeller 0.4 mm). It now stays 0.5 mm above the jaws
+wherever its edge would come within 0.2 mm of their faces, and says so when that keeps it from part of its range. Like
+the other patterns, it clears on to the block's edges. A waterline's picked faces were ignored, or with a stepover left
+from another type failed the plan: it now cuts only round the faces picked. An adaptive roughing with picks and
+stock left on the walls finds its faces with the same tool as the part.
+
+### Undo on a slow machine (2026-12-01)
+
+Undo and Redo no longer say the page is ready while the plan they set off is under way.
+
+### Indexed roughing on a fine part: seconds, not minutes (2026-11-30)
+
+Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl". Adding it asked the planner for a
+preview first, which looked for the angles by itself (five minutes on that part) while the plan waited. It is no longer
+asked without them, and finding the angles takes about 2 s there instead of two minutes: the same angles.
+
 ### A new setup's stock, and slow .scad parts (2026-12-01)
 
 Mar: "Stock doesn't show up and scad part doesn't load". With the stock's outline turned off (the toggle is
@@ -53,6 +131,23 @@ ends as the last one picked; two operations added one after the other are both a
 added from the detected holes and pockets, or any edit made while another is being checked, is kept. A number
 typed in the Stock or Part pane is kept whole when the pane is drawn again as it is typed.
 
+### A pocket with a rounded rim lights up alone (2026-11-30)
+
+On an STL whose rim is rounded over, the top and the pocket are one smooth face: hovering or picking the pocket lit
+the whole top, and a click on the top picked it. It is the pocket alone now (Mar's list).
+
+### Pockets that go through, or into another cavity (2026-11-30)
+
+A pocket through the part, whatever its outline, is picked as a pocket (Mar's list) and cut 0.2 mm past where it
+comes out. A pocket with an opening in its floor, or whose wall opens into another cavity, is found too: the
+outer one down to its own floor, the opening a pick of its own.
+
+### Pockets whose rim crosses a step (2026-11-30)
+
+A pocket cut across a step in the part's top is picked whole (Mar's list) and cleared from its highest rim, a
+step-down at a time: one with a flat floor was found before, but from its lowest rim, the first pass as
+deep as the step. A terrace beside a higher face, with a pocket in it, is not taken for one open pocket any more.
+
 ### The last pick can be removed (2026-11-30)
 
 The × on a pocket's, contour's or drilling's last pick (or Clear all) brought it back, and with a pocket the flat
@@ -68,6 +163,12 @@ the engine, and the pick was looked for to the last digit.
 Slots open at one or both ends, and notches in a side, are picked as pockets on the part (Mar's list), whatever their
 floor. The tool runs past the open side, so nothing is left at the edge. A flat floor can still be picked
 as a flat face.
+
+### The stock follows when played at once and turned (2026-11-30)
+
+Mar: "if you orbit during sim playback, the material cutting doesn't update (but the tool keeps moving)". Played
+the moment the playback opened, the mesh it follows with was not begun until the next pause, and the picture meanwhile
+fell seconds behind as the view turned. It is begun at once.
 
 ### Less memory (2026-11-30)
 

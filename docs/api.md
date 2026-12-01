@@ -204,14 +204,14 @@ All calls take and return JSON. No wasm-bindgen is needed.
   - `applyPicks(doc, {type, ids, setup, tool, index_a}, mesh)` returns `{params, notes}`:
     the fields picked features set on an operation of that type (drill: points, top, depth,
     peck; pocket: paths, top, depth, and `follow_floor` for one whose floor is not flat (its
-    `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", or "flat" when it is open at the side: `open`, for each edge of
+    `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
     its outline); contour: path, side, top, depth; face: depth; finishing:
     faces; rotary roughing: x_range), and notes such as "use Bore instead" for a hole the
     tool cannot drill. Python: `marcam.pickables(project, mesh, setup=...)` and
     `marcam.apply_picks(project, type, ids, mesh, ...)`; C: `marcam_pickables`,
     `marcam_apply_picks`; Rust: `marcam::pickables`;
   - each pickable also has a `signature` (its kind, label and numbers, without the mesh's
-    face ids). An operation keeps the signatures of what was picked for it in `picks` (`[]`: every pick was removed, its coordinates stay; absent: not known, an older project);
+    face ids). An operation keeps the signatures of what was picked for it in `picks` (`[]`: every pick was removed: a pocket, contour, drill, bore, chamfer or thread mill is then left out of the plan, its coordinates or not, until picked again; absent: never picked or not known, planned by its coordinates);
   - `replaceModel(doc, {model, file}, mesh)` replaces a mesh model with a new part (`mesh`:
     its bytes; `file`: the name the project gives it). Its placement, the setups, tools and
     operations stay. Every operation's `picks` are looked for on the new part (within
@@ -229,7 +229,7 @@ All calls take and return JSON. No wasm-bindgen is needed.
     the `zero` to write in the setup's `post`. Python: `marcam.work_zero(project, mesh, setup=...,
     faces=...)`; Rust: `marcam::work_zero`; CLI: `marcam work-zero`;
   - `wizardKnurl(doc, params, mesh)` runs the knurl wizard.
-  - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part;
+  - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part (`params.bar`: on a bar of that diameter on the 4th axis);
     `finishDerive(test)` the finish profile its grades give; `finishInfo(doc, {setup, tool,
     libraries})` what an adaptive finish's slider gives.
 - **Simulation:**

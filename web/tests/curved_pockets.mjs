@@ -53,9 +53,12 @@ export function floorAt(x, y) {
   return r >= 15 ? 0 : -6 + 3 * (1 - (r / 15) ** 2);
 }
 
-export function curvedPocketsTriangles() {
+export const curvedPocketsTriangles = () => block([[-HALF, filleted(), [1, 2, 3]], [HALF, domed(), [0, 1, 3]]]);
+
+/** Blocks 50 square side by side: each its middle's X, its pocket's rings, its outer sides. */
+function block(parts) {
   const T = [];
-  for (const [x0, rings, out] of [[-HALF, filleted(), [1, 2, 3]], [HALF, domed(), [0, 1, 3]]]) {
+  for (const [x0, rings, out] of parts) {
     const tri = (...q) => T.push(q.map(([x, y, z]) => [x + x0, y, z]));
     const edge = (z) =>
       Array.from({ length: N }, (_, k) => {
@@ -85,9 +88,28 @@ export function curvedPocketsTriangles() {
   return T.filter(([a, b, c]) => [[a, b], [b, c], [c, a]].every(([p, q]) => Math.hypot(...p.map((v, i) => v - q[i])) > 1e-9));
 }
 
+/** A 50 mm square block, a pocket 28 across at its rim, rounded 2, filleted 3 at its floor, 6 deep. */
+export function roundedRimTriangles() {
+  const rings = [at(square(14, 7, 0), 0)];
+  for (let k = 1; k <= 24; k++) {
+    const a = (k * 3.75 * Math.PI) / 180;
+    rings.push(at(square(14, 7, 2 * Math.sin(a)), -2 + 2 * Math.cos(a)));
+  }
+  for (let k = 0; k <= 24; k++) {
+    const a = (k * 3.75 * Math.PI) / 180;
+    rings.push(at(square(14, 7, 2 + 3 * (1 - Math.cos(a))), -6 + 3 * (1 - Math.sin(a))));
+  }
+  return block([[0, rings, [0, 1, 2, 3]]]);
+}
+export function roundedFloorAt(x, y) {
+  const s = inSquare(x, y, 14, 7);
+  if (s <= 0) return 0;
+  if (s < 2) return -2 + Math.sqrt(4 - s * s);
+  return s >= 5 ? -6 : -6 + 3 - Math.sqrt(Math.max(0, 9 - (5 - s) ** 2));
+}
+
 /** As a binary STL (a Buffer). */
-export function curvedPocketsStl() {
-  const T = curvedPocketsTriangles();
+export function curvedPocketsStl(T = curvedPocketsTriangles()) {
   const buf = Buffer.alloc(84 + 50 * T.length);
   buf.write("marcam test: pockets with curved floors", 0, "ascii");
   buf.writeUInt32LE(T.length, 80);

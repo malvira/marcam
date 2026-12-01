@@ -119,7 +119,8 @@ try {
       await js("document.getElementById('generate').click(); true");
       await sleep(300);
       // planned, or refused with a reason; the planning budget bounds it
-      await waitFor(() => js("['done', 'error', 'ready'].includes(document.body.dataset.state)"), "planning", 240000);
+      // (a hang guard, not a measured check: scaled on slow machines, 10 minutes at most)
+      await waitFor(() => js("['done', 'error', 'ready'].includes(document.body.dataset.state)"), "planning", Math.min(240000 * Number(process.env.MARCAM_PERF_SLACK || 1), 600000));
       const planned = await js("!!window.__marcam.state.result && document.body.dataset.state === 'done'");
       if (!planned) {
         outcome = `not planned: ${(await js("document.getElementById('error').textContent")).slice(0, 120)}`;

@@ -24,9 +24,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
-import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
+import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { openPart, stl } from "./open_pockets.mjs";
+import { barPart, flatBarPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -234,14 +234,22 @@ function bladesStl() {
 //   --only "<words>"    the core path and the sections whose heading has those words (a new
 //                       feature's own section, before it is merged)
 const ONLY = arg("--only")?.toLowerCase();
-const FAST = !!process.env.MARCAM_USEREYE_FAST || process.argv.includes("--fast") || !!ONLY;
+// MARCAM_USEREYE_SHARD=k/n: the whole run in n runs. Each section (by its heading) in one of them, the
+// core path in each, what comes before the sections in the first.
+const SHARD = /^([0-9]+)\/([0-9]+)$/.exec(process.env.MARCAM_USEREYE_SHARD || "")?.slice(1).map(Number) ?? null;
+const FAST = !!process.env.MARCAM_USEREYE_FAST || process.argv.includes("--fast") || !!ONLY || (!!SHARD && SHARD[0] !== 1);
 const wanted = [];
+const headings = [];
 const want = (heading) => {
-  const on = !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  if (SHARD && !headings.includes(heading)) headings.push(heading);
+  const on = SHARD ? headings.indexOf(heading) % SHARD[1] === SHARD[0] - 1 : !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
   if (on) wanted.push(heading);
   return on;
 };
 const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
+/** Why the sharp (exact) stock is not drawn here: "" where it is. Told by what draws: the app says it skipped it only
+ *  once it has been asked for, and read before that it was waited for and judged where there is none. */
+const softDrawn = () => read("window.__marcam.machining.state.exactSkipped || (() => { const gl = window.__marcam.state.three?.renderer.getContext(); if (!gl) return ''; const e = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'software GL' : ''; })()");
 const { S, B, read, events, url } = await start();
 /** The app up after a navigation (its engine answered: version, profiles, the knob loaded);
  *  if not in 2 minutes, what it was waiting on said before failing: its engine calls not
@@ -494,6 +502,12 @@ try {
   const settled = async () => {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
     await sleep(2500);
+    // (a slow machine: what was asked for begun only after it looked at rest, a load's plan; at rest is
+    // at rest still after that)
+    for (let i = 0; i < 5 && (await read("document.body.dataset.state === 'busy'")); i++) {
+      await waitFor(() => read("document.body.dataset.state !== 'busy'"), "the app at rest", 120000).catch(() => {});
+      await sleep(2500);
+    }
   };
   const partBox = (img, [x0, y0, w, h]) => {
     let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], sx = 0, n = 0;
@@ -1319,7 +1333,7 @@ try {
   // the same (the same G-code)
   const blades = join(mkdtempSync(join(tmpdir(), "marcam-blades-")), "blades.stl");
   writeFileSync(blades, bladesStl());
-  const indexedRun = async (what) => {
+  const indexedRun = async (what, file = blades, name = "blades", longest = 180000) => {
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
@@ -1347,8 +1361,8 @@ try {
     await click("#ptReplace", "Import model");
     const fc = await Promise.race([ch, sleep(10000).then(() => null)]);
     if (!fc) throw new Error(`${what}: no file chooser from Import model`);
-    await S("DOM.setFileInputFiles", { files: [blades], backendNodeId: fc.backendNodeId });
-    await waitFor(() => read("/blades/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the blades on the 4th axis", 60000);
+    await S("DOM.setFileInputFiles", { files: [file], backendNodeId: fc.backendNodeId });
+    await waitFor(() => read(`/${name}/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')`), `${name} on the 4th axis`, 60000);
     await settled();
     // (the bar round it: its Stock's Fit to part)
     await click("#tree .tree-setup.active [data-act=stock]");
@@ -1360,12 +1374,15 @@ try {
     await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent === 'Indexed roughing (3+1)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
     await waitFor(() => where("dialog[open] .tp-row", "flat 3\\.175"), `${what}: the library`, 30000);
+    const previews = await read("window.__marcam.calls.planPreview || 0");
     const t0 = Date.now();
     await click("dialog[open] .tp-row", "flat 3\\.175");
     // (Mar: "a real progress wheel") the operation's ring, as it plans: on the screen, filling
     const fills = [];
     let tab = null;
-    while (Date.now() - t0 < 180000) {
+    // (looked for up to the limit it is judged by: given up at 180 s, under CI's, it was judged
+    // not there, and the play button's time counted from before the plan's end)
+    while (Date.now() - t0 < Math.max(longest, 60000 * SLACK)) {
       const r = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); const e = document.querySelector('#tree .op-state.planning'); return { tab: t && /OK|issue/.test(t.textContent) && !document.querySelector('#tree .op-state.planning') ? t.textContent : null, ring: e && vis(e) ? (e.classList.contains('spin') ? 'spin' : +getComputedStyle(e).getPropertyValue('--p')) : null }; })()`);
       if (r.ring != null && fills[fills.length - 1] !== r.ring) fills.push(r.ring);
       if (r.tab) {
@@ -1402,7 +1419,8 @@ try {
     // (the holder check as the results show it: once its 3D confirmation is done)
     await waitFor(() => read("!!document.getElementById('holderCheck')"), `${what}: the holder check`, 120000 * SLACK).catch(() => {});
     const holder = await read("document.getElementById('holderCheck')?.textContent || ''");
-    return { tab, ms, playMs, gap: Math.round(gap), px, status, gcode, fills, ringAfter, holder };
+    const asked = (await read("window.__marcam.calls.planPreview || 0")) - previews;
+    return { tab, ms, playMs, gap: Math.round(gap), px, status, gcode, fills, ringAfter, holder, previews: asked, gapMs: Math.round(await read("window.__marcam.state.gapMs || 0")) };
   };
   const many = await indexedRun("workers");
   check("Indexed roughing (3+1) on a bladed part: its cuts on the screen within 60 s (the angles found across the workers)", !!many.tab && many.px > 400 && many.ms < 60000 * SLACK, JSON.stringify(many));
@@ -1416,6 +1434,20 @@ try {
     nums.length >= 3 && nums.every((f, i) => i === 0 || f > nums[i - 1]) && nums[nums.length - 1] > nums[0] && !many.ringAfter,
     `${JSON.stringify(many.fills)}; after ${many.ringAfter}`);
   await clean("indexed roughing across the workers");
+  // (Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl") the planner is not
+  // asked for a preview without its angles (it looked for them alone, minutes of a fine part, the plan behind
+  // it); Mar's own part, where it is (355,000 triangles): its angles and its cuts there in time
+  check("the planner is asked for no preview of it while its angles are looked for", many.previews === 0, `${many.previews} asked; the angles ${many.gapMs} ms`);
+  {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const small = join(local, "impeller-small.stl");
+    if (!existsSync(small)) console.log("      (skipped: no impeller-small.stl beside the checkout)");
+    else {
+      const r = await indexedRun("small_impeller", small, "impeller.small", 300000);
+      check("Indexed roughing on the small impeller: its angles within 20 s, its cuts on the screen within 100 s", !!r.tab && r.px > 400 && r.gapMs < 20000 * SLACK && r.ms < 100000 * SLACK && r.previews === 0, JSON.stringify(r).slice(0, 600));
+      await clean("indexed roughing on the small impeller");
+    }
+  }
   // (Mar: "the index roughing simulation playback is super chunky", "when you set the speed
   // slider high") its playback with the stock: Play, the speed slider dragged to the top
   // (x1000); it starts within seconds, the frames in budget, the stock at the end in time
@@ -3284,7 +3316,7 @@ try {
     // knob's knurl and turned body in their operations' colours on screen. (A browser
     // drawing without a GPU keeps the tiles: said, not checked.)
     {
-      const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+      const soft = await softDrawn();
       if (soft) console.log(`      (the exact stock skipped: ${soft})`);
       else {
         await waitFor(() => read("!!window.__marcam.machining.state.exact?.complete"), "the stock drawn exact", 120000 * SLACK).catch(() => {});
@@ -3680,6 +3712,8 @@ try {
     check("an operation takes it: planned and checked", got.t.tool === "ball-metal-2x6" && got.op === got.t.number && !got.error && /Holder\/shank/.test(got.holder), JSON.stringify(got));
     // My tools as it was saved before (the first 15, one renamed, one taken out): the rest are
     // added, the name and the one taken out kept; a tool taken out since stays out
+    // (put back after: the sections after this one, the finish test's, found no 3.175 ball left)
+    const libs0 = await read("JSON.stringify(['marcam.libraries', 'marcam.builtinSeen'].map((k) => [k, localStorage.getItem(k)]))");
     const mine = await read(`(async () => {
       const libs = JSON.parse(localStorage.getItem('marcam.libraries'));
       const first = ["spiral-o-metal-3.175x12", "ball-2x12", "corn-3.175x12"];
@@ -3700,6 +3734,7 @@ try {
     await read("(() => { const libs = JSON.parse(localStorage.getItem('marcam.libraries')); const m = libs.find((l) => l.id === 'my-tools'); m.tools = m.tools.filter((t) => t.id !== 'drill-0.5'); localStorage.setItem('marcam.libraries', JSON.stringify(libs)); return true; })()");
     const kept = await reload();
     check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 118 && /[(]118[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 117, JSON.stringify({ mine, grown, kept }));
+    await read(`(() => { for (const [k, v] of ${libs0}) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; })()`);
     await clean("Makera's tools in the library");
   }
   // ---------------------------------------------------------------- a dense model, typed in
@@ -4107,6 +4142,8 @@ try {
     const stockBtn = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === 'true' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()");
     if (stockBtn) await drag(stockBtn, stockBtn, 1);
     await sleep(800);
+    // (pressed once it can be: a press on it disabled does nothing, however long is waited after)
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button", 120000 * SLACK);
     await click("#vtPlay");
     await waitFor(() => read("document.body.dataset.playing === 'yes' && !!window.__marcam.state.machining?.session"), "the playback playing", 120000);
     await sleep(1500);
@@ -4199,7 +4236,7 @@ try {
     // project's loading left it off)
     const stockBtn2 = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === 'true' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()");
     if (stockBtn2) await drag(stockBtn2, stockBtn2, 1);
-    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const soft = await softDrawn();
     if (soft) console.log(`      (the stock at rest checked without the exact stock: ${soft})`);
     else {
       const t0 = Date.now();
@@ -4647,6 +4684,13 @@ try {
     const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
     check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
+    // (the adaptive pattern went 0.4 mm into the jaws) chosen in its form: planned, no warning of it
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.scrollIntoView({ block: 'center' }); s.value = 'adaptive'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(800);
+    await planned();
+    const adaptive = await read("({ pattern: document.querySelector('#opForm [name=pattern]')?.value, g: /roughing.{0,4}adaptive/i.test((window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' ')), jaws: /vise jaws/.test(document.getElementById('summary').innerText) })");
+    check("3D roughing, the adaptive pattern chosen: nothing cuts into the vise jaws", adaptive.pattern === "adaptive" && adaptive.g && !adaptive.jaws, JSON.stringify(adaptive));
+    await shot("rough3d_adaptive");
     await clean("3D roughing rapids");
   }
   // ---------------------------------------------------------------- adaptive finishing
@@ -4660,6 +4704,88 @@ try {
   // Pocket added on the dome grid's block: a warning beside the button says what to pick; left,
   // that it was not added; picked on the part, it is in the list and the warning is gone. An
   // operation that needs no pick is listed at once, with no warning
+  // ---------------------------------------------------------------- the view dragged while it plays
+  // (Mar: "if you orbit during sim playback, the material cutting doesn't update (but the tool keeps
+  // moving)") the corner's play button pressed on a fresh plan (the playback opened and played at once)
+  // and the view dragged round with the mouse all the while: the stock shown goes on with the
+  // playhead; the mouse held still, its picture changes where it is cut (the tool not drawn). The knob, on
+  // the 4th axis, and the finish test's domes and dishes in a vise (a ball, by its own menu)
+  if (want("the view dragged while it plays")) {
+    for (const part of ["the knob", "the finish test's block"]) {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      if (part === "the knob") {
+        await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+        await click("#loadExample");
+      } else {
+        await click("#menuTools > summary");
+        await sleep(250);
+        await click("#menuTools button", "^Finish test\.\.\.$");
+        await sleep(500);
+        await click("#finishWizard [name=material]");
+        for (const ch of "aluminium") await type(ch);
+        await key("Tab");
+        await sleep(1500);
+        await click("#ftCreate");
+        await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
+        await click("#finishLayout button", "^Close$");
+      }
+      await settled();
+      // (the knob example is written in the older format: its operations carry no state)
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && !!window.__marcam.state.result && window.__marcam.planIdle()"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      // (told by the drawing itself: the app says it skipped only once it is asked for the exact stock, and
+      // the playback was waited for an hour where there is none)
+      const soft = await softDrawn();
+      if (soft) {
+        console.log(`      (the exact stock skipped: ${soft})`);
+        break;
+      }
+      if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+      for (let k = 0; k < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; k++) await read("window.__marcam.machining.toggle('paths'); true");
+      await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button", 60000 * SLACK).catch(() => {});
+      await read("(() => { const s = document.getElementById('simSpeed'); s.value = '2'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); return true; })()");
+      await click(".view-toggles button[title^='Play']");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && m.playing); })()"), "playing", 240000 * SLACK).catch(() => {});
+      if (await read("window.__marcam.machining.state.view.tool")) await read("window.__marcam.machining.toggle('tool'); true");
+      const vr = await viewRect();
+      const c = [vr[0] + vr[2] / 2, vr[1] + vr[3] * 0.6];
+      // what is on the screen: the mesh kept for it, the rays' picture; how far the playhead is past it
+      const now = () => read("(() => { const m = window.__marcam.machining.state, x = m.exactMesh, ex = m.exact, t = m.session?.times; if (!ex) return null; const head = ex.uniforms.exCut.value - ex.base, mesh = !!x?.patch?.visible, rays = !!ex.quad.visible; const at = mesh ? x.patchCut - ex.base : rays && ex.rtCut != null ? ex.rtCut - ex.base : null; const time = (k) => (k > 0 ? t[Math.min(k, t.length) - 1] : 0); return { playing: !!m.playing, what: mesh ? 'mesh' : rays ? 'rays' : 'neither', head, at, late: at == null ? null : +((time(head) - time(at)) / 100).toFixed(2) }; })()");
+      const seen = [];
+      const t0 = Date.now();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c[0], y: c[1], button: "left", clickCount: 1 });
+      for (let i = 1; Date.now() - t0 < 9000; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + 90 * Math.sin(i / 12), y: c[1] + 25 * Math.sin(i / 9), button: "left", buttons: 1 });
+        await sleep(16);
+        if (i % 12 === 0) seen.push({ s: +((Date.now() - t0) / 1000).toFixed(1), ...(await now()) });
+      }
+      // held still, the button down: two pictures of it a second apart
+      const p = await shot("dragged_playing_a");
+      const a0 = await now();
+      await sleep(1200);
+      const q = await shot("dragged_playing_b");
+      const a1 = await now();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c[0], y: c[1], button: "left", clickCount: 1 });
+      if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+      await read("if (!window.__marcam.machining.state.view.tool) window.__marcam.machining.toggle('tool'); true");
+      let changed = 0;
+      for (let y = vr[1] + 40; y < vr[1] + vr[3]; y++)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+          const u = p.at(x, y), w = q.at(x, y);
+          if (Math.abs(u[0] - w[0]) + Math.abs(u[1] - w[1]) + Math.abs(u[2] - w[2]) > 24) changed++;
+        }
+      // (the first three seconds: the kept mesh being made, the rays meanwhile)
+      const later = seen.filter((x) => x.s > 3);
+      const late = later.map((x) => x.late ?? 99).sort((u, w) => u - w);
+      const detail = JSON.stringify({ seen: seen.length, what: [...new Set(seen.map((x) => x.what))], first: seen[0], moved: new Set(later.map((x) => x.at)).size, of: later.length, late: { median: late[late.length >> 1], most: late[late.length - 1] }, changed, still: [a0, a1] });
+      check(`${part}, played at once at x100 and dragged round: the stock goes on with the playhead (half the time within 0.5 s of it, never 2 s behind), its picture changing as it is cut`, later.length > 5 && later.every((x) => x.playing) && new Set(later.map((x) => x.at)).size >= 0.7 * later.length && late[late.length >> 1] <= 0.5 && late[late.length - 1] < 2 && a1.at > a0.at && changed > 20, detail);
+      await clean(`${part}, dragged while it plays`);
+    }
+  }
   // ---------------------------------------------------------------- sharp in the vise
   // (Mar: "where are we with the clear render everywhere?") a vise's block, and a piece a setup
   // before cut, turned over: the stock drawn exact as a bar's is, at rest, as the view turns and as
@@ -4675,7 +4801,7 @@ try {
     const open = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "planned, its playback ready", 240000 * SLACK).catch(() => {});
     await open();
     await sleep(2000);
-    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const soft = await softDrawn();
     if (soft) console.log(`      (the exact stock skipped: ${soft})`);
     else {
       const now = () => read("(() => { const m = window.__marcam.machining.state; const seen = () => [m.exact?.quad, m.exactMesh?.group, m.exactMesh?.patch].some((o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; }); return JSON.stringify({ exact: seen(), complete: !!m.exact?.complete, columns: !!m.stockMesh?.visible, base: m.exact?.base, pieces: m.exact?.count }); })()").then(JSON.parse);
@@ -4786,7 +4912,7 @@ try {
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.open && !m.busy && document.body.dataset.state === 'done'; })()"), "planned", 240000 * SLACK).catch(() => {});
     await sleep(2000);
-    const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+    const soft = await softDrawn();
     const SEEN = "const seenOf = (o) => { if (!o) return false; for (; o; o = o.parent) if (!o.visible) return false; return true; };";
     const now = () => read(`(() => { const st = window.__marcam.state, m = window.__marcam.machining.state, v = st.three; ${SEEN} return JSON.stringify({ exact: (seenOf(m.exact?.quad) || seenOf(m.exactMesh?.group) || seenOf(m.exactMesh?.patch)), complete: !!m.exact?.complete, columns: seenOf(m.stockMesh), sampled: (v.groups.sim.visible && v.groups.sim.children.length > 0) || (seenOf(v.groups.simFinal) && v.groups.simFinal.children.length > 0), picks: seenOf(st.tree.pickMesh), over: !!st.tree.pickMesh && st.tree.pickMesh.material === st.tree.pickMesh.userData.pick?.over, sel: st.tree.selected, base: m.exact?.base ?? null, pieces: m.exact?.count, playing: !!m.playing, segments: m.session?.segments, play: document.getElementById('vtPlay')?.disabled }); })()`).then(JSON.parse);
     const drawn = (what) => waitFor(() => read(`(() => { const m = window.__marcam.machining.state; ${SEEN} return !!(m.exact?.complete && seenOf(m.exact.quad)); })()`), what, 180000 * SLACK).catch(() => {});
@@ -5004,7 +5130,8 @@ try {
     const add = async (name) => {
       await read(`(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === ${JSON.stringify(name)}).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await click("#treeAdd");
-      const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12"), "the library", 4000).catch(() => null);
+      // (the library, for a first tool, or the operation's form: whichever comes, however slow the machine)
+      const lib = await waitFor(async () => (await where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12")) || (await read("(() => { const t = window.__marcam.state.tree; return !t.adding && (!!t.draft || !!t.selected); })()")) ? { row: await where("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12") } : null, "the library or the form", 4000 * SLACK).then((x) => x.row, () => null);
       if (lib) await click("dialog[open] .tp-row", "Spiral O Metal 3\.175 x 12");
       await settled();
     };
@@ -5063,7 +5190,7 @@ try {
   // its outline the walls', lit and in the list; planned by itself, clean, the note to finish it;
   // the domed one in a second operation; the stock simulated to the end: both cut down to their
   // floors, nothing into the part. The form as it was: no new field
-  const pocketEye = async (stl) => {
+  const pocketEye = async (stl, { kind = "vise", file: named = "pockets.stl" } = {}) => {
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
@@ -5073,7 +5200,7 @@ try {
     await click("#projectNew");
     await settled();
     {
-      const file = join(mkdtempSync(join(tmpdir(), "marcam-floors-")), "pockets.stl");
+      const file = join(mkdtempSync(join(tmpdir(), "marcam-floors-")), named);
       writeFileSync(file, stl);
       const doc = await S("DOM.getDocument");
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
@@ -5082,8 +5209,8 @@ try {
     await settled();
     await click("#tree .tree-setup.active [data-act=setup]");
     await settled();
-    if (await where("#treeDetails [data-setkind=vise]")) {
-      await click("#treeDetails [data-setkind=vise]");
+    if (await where(`#treeDetails [data-setkind=${kind}]`)) {
+      await click(`#treeDetails [data-setkind=${kind}]`);
       await settled();
     }
     await click("#tree .tree-setup.active [data-act=stock]");
@@ -5196,7 +5323,7 @@ try {
       const R = 3.175 / 2;
       let worst = 0;
       const low = [0, 0];
-      for (const [x, y, z] of pts) {
+      for (const [x, y, z] of height ? pts : []) {
         const px = x - c0[0], py = y - c0[1], pz = z - c0[2];
         if (pz >= -0.001) continue;
         for (const f of [0, 0.5, 0.99])
@@ -5207,7 +5334,7 @@ try {
         const half = px < 0 ? 0 : 1;
         low[half] = Math.min(low[half], pz);
       }
-      check("the tool never in the part (each point of the paths against the part's own shape)", worst < 0.02 && pts.length > 500, JSON.stringify({ worst: +worst.toFixed(4), n: pts.length }));
+      if (height) check("the tool never in the part (each point of the paths against the part's own shape)", worst < 0.02 && pts.length > 500, JSON.stringify({ worst: +worst.toFixed(4), n: pts.length }));
       // the stock, to the end
       if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
       await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
@@ -5223,7 +5350,7 @@ try {
       check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
       return low;
     };
-    return { addOp, addPocket, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
+    return { addOp, addPocket, frame, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
   };
   if (want("pockets of any floor")) {
     const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(curvedPocketsStl());
@@ -5254,7 +5381,15 @@ try {
   // on the part (the holes by "Select all similar"), then each pick's × clicked, one after another:
   // one fewer each time, none at the end, and none again after it is planned in the background
   if (want("every pick removed")) {
-    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const { addOp, seenAt, move, still } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    // (an operation whose picks are all removed is not planned: no badge)
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'none'].includes(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    /** The selected operation in the results: its G-code, its time, its badge; the whole's time and size. */
+    const inPlan = () => read("(() => { const st = window.__marcam.state, id = st.tree.selected; const ops = (st.result?.programs || []).flatMap((p) => p.toolpath?.ops || []); const g = (st.result?.programs || []).map((p) => p.gcode || '').join(''); return { path: ops.some((o) => o.id === id), time: (st.result?.programs || []).flatMap((p) => p.time?.ops || []).some((o) => o.id === id), total: (st.result?.programs || []).reduce((a, p) => a + (p.time?.total_s || 0), 0), lines: g.split(String.fromCharCode(10)).length, badge: document.querySelector('#tree .tree-op[data-op=\"' + id + '\"] .op-state')?.dataset.state, error: (() => { const e = document.getElementById('error'); return e && e.offsetWidth ? e.textContent.trim() : ''; })() }; })()");
     const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent)");
     const press = async (p) => {
       await move([p[0] - 1, p[1]]);
@@ -5302,6 +5437,7 @@ try {
       const tag = `unpick_${kind}_${clicks.length}`;
       await shot(`${tag}_picked`);
       check(`every pick removed (${what}): picked, in the list`, ok && got.length >= Math.max(clicks.length, similar ? 2 : 1) && (await read("document.querySelectorAll('#tree .tree-op').length")) === n0 + 1, JSON.stringify(got));
+      const was = await inPlan();
       const counts = [];
       for (let left = got.length; left > 0 && counts.length < 12; left = (await chips()).length) {
         const p = await read("(() => { const b = document.querySelector('#pickChips [data-unpick]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
@@ -5316,6 +5452,11 @@ try {
       const end = { chips: await chips(), info: await read("document.getElementById('pickInfo')?.textContent || ''"), none: await read("(() => { const e = document.getElementById('pickNone'); if (!e) return ''; e.scrollIntoView({ block: 'nearest' }); return e.textContent; })()") };
       await shot(`${tag}_none`);
       check(`every pick removed (${what}): each × takes one, none left, none back after it is planned`, counts.every((c, i) => c === got.length - 1 - i) && counts.length === got.length && !end.chips.length && !/picked/.test(end.info) && /^Nothing picked/.test(end.none), JSON.stringify({ got, counts, end }));
+      // (Mar) and it is not planned any more: no path, no time, no G-code of it; those that need no pick
+      // work on the whole part again
+      const now = await inPlan();
+      const needs = /^(Pocket|2D contour|Drilling)/.test(name);
+      check(`every pick removed (${what}): ${needs ? "not planned: no toolpath, no G-code, no time of it" : "planned on the whole part"}`, was.path && was.time && (needs ? !now.path && !now.time && now.badge === "none" && now.lines < was.lines && now.total < was.total && !/meanwhile/.test(end.none) : now.path && now.badge === "planned") && !now.error, JSON.stringify({ was, now }));
       // another operation selected, and this one again: still none
       await click("#tree [data-act=stock]");
       await settled();
@@ -5326,7 +5467,83 @@ try {
       await sleep(800);
       const again = await chips();
       check(`every pick removed (${what}): selected again: still none`, !again.length, JSON.stringify(again));
+      if (name === "Pocket (3-axis)" && clicks.length === 1) {
+        // saved to a file and opened again: still none, still not planned
+        const text = await read("JSON.stringify({ format: 'marcam-project', version: 1, project: JSON.parse(document.getElementById('job').value), meshes: {} })");
+        const p = JSON.parse(text);
+        const id = await read("window.__marcam.state.tree.selected");
+        check("every pick removed: kept so in the project", JSON.stringify(p.project.setups[0].operations.find((o) => o.id === id).picks) === "[]", text.slice(0, 0));
+        p.meshes[p.project.models[0].file] = readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")).toString("base64");
+        const file = join(mkdtempSync(join(tmpdir(), "marcam-unpick-")), "cleared.marcam.json");
+        writeFileSync(file, JSON.stringify(p));
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        await sleep(2500);
+        await planned();
+        await press(await read("(() => { const l = document.querySelectorAll('#tree .tree-op [data-act=select]'); const e = l[l.length - 1]; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()"));
+        await settled();
+        await sleep(1500);
+        const back = await inPlan();
+        check("every pick removed: saved and opened again: none, not planned", !(await chips()).length && !back.path && !back.time && back.badge === "none" && !back.error, JSON.stringify({ back, chips: await chips() }));
+        // picked again: planned again as it was
+        const re = await clickOn(floor);
+        const then = await inPlan();
+        check("every pick removed: picked again: planned again, as it was", re && then.path && then.time && then.badge === "planned" && Math.abs(then.lines - was.lines) <= 2, JSON.stringify({ was, then }));
+      }
     }
+  }
+  // ---------------------------------------------------------------- picks on roughing and waterlines
+  // (the page offers picks on both: a roughing with one failed to plan, a waterline cut everything)
+  // the bracket: a hole's wall picked for a waterline, the pocket's floor for a 3D roughing: planned,
+  // cutting there and nowhere else
+  if (want("picks on a 3D roughing and a waterline")) {
+    const { addOp, seenAt, move, planned, still, tilt } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    const holes = [[10, -12], [22, -12], [10, 12], [22, 12]];
+    const wall = [];
+    for (const [x, y] of holes) for (const z of [-0.6, -1.2, -2]) for (let k = 0; k < 16; k++) wall.push([x + 2.48 * Math.cos((k * Math.PI) / 8), y + 2.48 * Math.sin((k * Math.PI) / 8), z]);
+    // (the last operation's feed moves below the part's top, from its middle)
+    const cuts = async () => {
+      if (!(await read("!!window.__marcam.state.tree.regions?.tri"))) return [];
+      const c = await frameOf();
+      const g = await read("(window.__marcam.state.result?.programs || []).slice(-1)[0]?.toolpath.points ? (() => { const q = window.__marcam.state.result.programs.slice(-1)[0].toolpath.points, out = []; for (let i = 0; i < q.length / 4; i++) if (q[4 * i + 2] < -0.3) out.push([q[4 * i], q[4 * i + 1], q[4 * i + 2]]); return out; })() : []");
+      return g.map(([x, y, z]) => [x - c[0], y - c[1], z - c[2]]);
+    };
+    const frameOf = () => read("(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const b = new v.THREE.Box3().setFromArray(t.regions.tri); const c = b.getCenter(new v.THREE.Vector3()); return [c.x, c.y, b.max.z]; })()");
+    await still();
+    for (const [name, tool, pts, inside] of [
+      ["3D waterline finishing", "Ball nose 3\.175 x 22", wall, (p) => holes.some(([x, y]) => Math.hypot(p[0] - x, p[1] - y) < 2.5)],
+      ["3D roughing", "Spiral O Metal 3\.175 x 12", [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]], (p) => p[0] < 3 && Math.abs(p[1]) < 17],
+    ]) {
+      // (the operations share a program: what was there before this one is left out)
+      const there = new Set((await cuts()).map(String));
+      await addOp(name, tool, "surface");
+      await planned();
+      const own = async () => (await cuts()).filter((q) => !there.has(String(q)));
+      const before = await own();
+      await still();
+      let p = null;
+      for (const q of pts) if (!p) p = await seenAt(q);
+      if (!p) {
+        await tilt();
+        for (const q of pts) if (!p) p = await seenAt(q);
+      }
+      if (p) {
+        await move([p[0] - 1, p[1]]);
+        await move(p);
+        await sleep(400);
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length > 0"), "the pick in the list", 30000).catch(() => {});
+        await sleep(600);
+        await planned();
+      }
+      const after = await own();
+      const st = await read("({ chips: [...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent), badges: [...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => e.dataset.state) })");
+      check(`${name}: a pick on the part limits it, planned`, !!p && st.chips.length === 1 && st.badges.every((b) => b === "planned") && before.some((q) => !inside(q)) && after.length > 10 && after.every(inside), JSON.stringify({ st, before: before.length, after: after.length, out: after.filter((q) => !inside(q)).slice(0, 3) }));
+      await shot(`picks_${name.split(" ").slice(1).join("_")}`);
+    }
+    await clean("picks on a 3D roughing and a waterline");
   }
   // ---------------------------------------------------------------- pockets open at the side
   // (Mar: the list of pockets not handled yet) a slot open at both ends, its bottom round, and a notch
@@ -5352,6 +5569,237 @@ try {
     const low = await finish("open", openPart.height);
     check("cut to the slot's bottom (what a flat tool reaches) and to the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
     await clean("pockets open at the side");
+  }
+  // ---------------------------------------------------------------- the pockets of a STEP part
+  // (Mar: the list of what is left) a STEP file with each kind of pocket, its fillets faces of their
+  // own: imported, each clicked on the part, picked whole, planned clean, the stock cut to the end
+  if (want("the pockets of a STEP part") && existsSync(join(root, "web", "pkg", "marcam_step.wasm"))) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "step", "pockets.step")), { file: "pockets.step" });
+    const all = [];
+    for (const z of [-3, -5, -7, -9]) for (const y of [-3, 0, 3]) all.push([0, y, z], [14, y, z]);
+    for (const z of [-3, -5, -7, -9]) for (const x of [4, 7, 10]) all.push([x, 7, z], [x, -7, z]);
+    for (const [tag, label, pts] of [
+      ["rim", /Pocket 24\.00 x 20\.00, 6\.00 deep, curved floor/, [[-40, 4, -6], [-40, -4, -6], [-44, 0, -6]]],
+      ["open", /Pocket 12\.00 x 50\.00, 5\.00 deep, open at the side, curved floor/, [[-14, 8, -5], [-14, -8, -5], [-14, 0, -5]]],
+      ["step", /Pocket 20\.00 x 16\.00, 8\.00 deep, rim over a step, curved floor/, [[30, -12, -8], [34, -10, -8], [26, -14, -8]]],
+      ["rounded", /Pocket 18\.00 x 16\.00, 5\.00 deep, curved floor/, [[46, 12, -8], [48, 10, -8], [44, 13, -8]]],
+      ["through", /Pocket 14\.00 x 14\.00 through, 14\.00 deep/, all],
+    ]) {
+      await addPocket();
+      const a = await pickAt(`stepfile_${tag}`, pts);
+      check(`STEP part (${tag}): clicked on the part, picked whole, lit`, label.test(a.label) && a.more > (tag === "through" ? 100 : 400), JSON.stringify({ label: a.label, more: a.more, said: a.said }));
+    }
+    const l = await summary();
+    check("STEP part: the five planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 5, l.join(" | "));
+    await tilt();
+    await shot("stepfile_paths");
+    await finish("stepfile", null);
+    await clean("the pockets of a STEP part");
+  }
+  // ---------------------------------------------------------------- pockets on the 4th axis, indexed
+  // (Mar: the list of what is left) a block on an indexed setup, its pockets to the side: the index typed
+  // first, then each clicked on the part, picked as in a vise, planned clean, the bar simulated
+  // (and a flat one, the bar above its rim: cleared down to it, no rapid through the bar)
+  for (const [section, block, kinds] of [
+    ["pockets on the 4th axis, indexed", barPart, [
+      ["open", /Pocket 8\.00 x 24\.00, 5\.00 deep, open at the side, sloped floor/],
+      ["floor", /Pocket 14\.00 x 12\.00, 5\.00 deep, sloped floor/],
+      ["through", /Pocket 8\.00 x 10\.00 through, 14\.00 deep/],
+    ]],
+    ["a flat pocket on a bar, indexed", flatBarPart, [["flat", /Pocket 14\.00 x 12\.00, 5\.00 deep×?$/]]],
+  ]) {
+    if (!want(section)) continue;
+    const { addOp, pickAt, planned, still, summary } = await pocketEye(stl(turnedPart(block, 7, -90)), { kind: "indexed" });
+    const flatTool = "Spiral O Metal 3\\.175 x 12";
+    // (where the block's top is up: the A that turns it, found from the part's own faces)
+    const at = await read("(() => { const t = window.__marcam.state.tree; return t.doc.setups[0].kind; })()");
+    check("indexed: the setup is indexed 3+1", at === "indexed", at);
+    // the index a person would type: the one whose picks have the pockets
+    let index = null;
+    for (const a of [0, 90, 180, 270]) {
+      const n = await read(`window.__marcam.engine('pickables', window.__marcam.state.tree.doc, { setup: window.__marcam.state.tree.setup, index_a: ${a} }, window.__marcam.state.mesh).then(({ result }) => result.pickables.filter((p) => p.kind === 'pocket' && ${kinds[0][1]}.test(p.label)).length)`);
+      if (n) index ??= a;
+    }
+    check("indexed: the block's pockets are up at one index", index != null, String(index));
+    for (const [tag, label] of kinds) {
+      await addOp("Pocket (3-axis)", flatTool, "pocket");
+      if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
+      await click("#opForm input[name=index_a]");
+      await key("a", 2);
+      for (const ch of String(index)) await type(ch);
+      await key("Tab");
+      await waitFor(() => read(`window.__marcam.state.tree.pick?.indexA === ${index} && window.__marcam.state.tree.pick.list.some((x) => x.kind === 'pocket')`), "what is up at that index to pick", 30000).catch(() => {});
+      check(`indexed (${tag}): the index as typed`, (await read("document.querySelector('#opForm input[name=index_a]')?.value")) === String(index), String(index));
+      // a point of it seen on the part (the view turned round the bar till one is)
+      const find = () => read(`(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const x = t.pick?.list.find((p) => p.kind === 'pocket' && ${label}.test(p.label)); if (!x) return null; const want = new Set(x.faces); const el = v.renderer.domElement, r = el.getBoundingClientRect(), ray = new v.THREE.Raycaster(); for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id) || (x.on && !x.on[k])) continue; const q = new v.THREE.Vector3(...[0, 1, 2].map((d) => (t.regions.tri[9 * k + d] + t.regions.tri[9 * k + 3 + d] + t.regions.tri[9 * k + 6 + d]) / 3)); const p = t.pickMesh.localToWorld(q.clone()).project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; if (h && h.faceIndex === k) return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; } return null; })()`);
+      let p = null;
+      const [vx, vy, vw, vh] = await viewRect();
+      for (let turn = 0; turn < 8 && !p; turn++) {
+        await still();
+        p = await find();
+        if (!p) {
+          await drag([vx + vw * 0.5, vy + vh * 0.35], [vx + vw * 0.5 + 60, vy + vh * 0.35 + (turn % 2 ? -170 : 90)]);
+          await sleep(700);
+        }
+      }
+      await shot(`indexed_${tag}_before`);
+      if (p) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0] - 1, y: p[1] });
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+        await sleep(400);
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await waitFor(() => where("#pickChips .pick-chip"), "the pick", 30000).catch(() => {});
+        await planned();
+      }
+      const chip = await read("document.querySelector('#pickChips .pick-chip')?.textContent.trim() || ''");
+      const op = await read("(() => { const t = window.__marcam.state.tree; const o = t.doc.setups[0].operations.find((x) => x.id === t.selected); return { index: o?.index_a, badge: document.querySelector('#tree .tree-op[data-op=\"' + t.selected + '\"] .op-state')?.dataset.state }; })()");
+      await shot(`indexed_${tag}_picked`);
+      check(`indexed (${tag}): clicked on the part, picked as in a vise, planned`, label.test(chip) && op.index === index && op.badge === "planned", JSON.stringify({ chip, op, p }));
+    }
+    const l = await summary();
+    check(`indexed: the ${kinds.length} planned, no issues`, l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)), l.join(" | "));
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
+    await sleep(2000);
+    await shot(kinds.length > 1 ? "indexed_stock" : "indexed_flat_stock");
+    const sim = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /Simulated stock|rapid|gouge/i.test(l)).slice(0, 6)");
+    check("indexed: simulated, no rapid through the stock", sim.some((l) => /0 rapid\(s\) through stock/.test(l)), sim.join(" | "));
+    await clean(section);
+  }
+  // ---------------------------------------------------------------- pockets open on drafted sides
+  // (Mar: the list of what is left) the same slot and notch, the block's sides drafted 8 degrees: open
+  // there too, the tool past the sides, nothing cut into them
+  if (want("pockets open on drafted sides")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(draftedPart));
+    await addPocket();
+    const a = await pickAt("drafted_slot", [[-25, 5, -5.2], [-25, -10, -5.2], [-23, 0, openPart.height(-23, 0)], [-25, 0, -5.2]]);
+    check("a slot open on two drafted sides, clicked on the part: picked whole, lit", /Pocket 12\.00 x 5[01]\.[0-9]+, 5\.20 deep, open at the side, curved floor/.test(a.label) && a.more > 1500, JSON.stringify({ label: a.label, more: a.more, said: a.said }));
+    await addPocket();
+    const b = await pickAt("drafted_notch", [[40, 3, -5], [40, 0, -5], [45, 4, -5], [34, 0, -5]]);
+    check("a notch in a drafted side, clicked on its floor: picked, out to the floor's edge, lit", /Pocket 20\.70 x 14\.00, 5\.00 deep, open at the side/.test(b.label) && b.more > 800, JSON.stringify({ label: b.label, more: b.more }));
+    const l = await summary();
+    check("both planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 2, l.join(" | "));
+    await tilt();
+    await shot("drafted_paths");
+    const low = await finish("drafted", draftedPart.height);
+    check("cut to the slot's bottom and the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
+    await clean("pockets open on drafted sides");
+  }
+  // ---------------------------------------------------------------- a pocket over a step
+  // (Mar: the list of pockets not handled yet) a pocket whose rim crosses a step, its floor sloped: clicked
+  // on the part, picked whole from the highest rim, cleared a step-down at a time
+  if (want("a pocket over a step")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(stepPart));
+    await addPocket();
+    const a = await pickAt("step_pocket", [[-6, 4, -6.5], [6, 4, -7.5], [0, 5, -7], [-6, -4, -6.5]]);
+    check("a pocket whose rim crosses a step, clicked on its floor: picked whole, lit", /Pocket 24\.00 x 20\.00, 8\.00 deep, rim over a step, sloped floor/.test(a.label) && Math.abs(+a.depth - 8) < 0.01 && a.more > 1500, JSON.stringify({ label: a.label, depth: a.depth, more: a.more, said: a.said }));
+    check("the form has the fields a pocket always had", !a.fields.some((n) => /floor|rim/.test(n)), a.fields.join());
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    await tilt();
+    await shot("step_paths");
+    const tops = await read("(() => { const b = new window.__marcam.state.three.THREE.Box3().setFromArray(window.__marcam.state.tree.regions.tri); const z = (window.__marcam.state.result?.programs || []).flatMap((p) => { const v = p.toolpath.points, o = []; for (let i = 1; i < v.length / 4; i++) if (v[4 * i + 2] < b.max.z - 0.01 && Math.abs(v[4 * i + 2] - v[4 * i - 2]) < 1e-4) o.push(b.max.z - v[4 * i + 2]); return o; }); return Math.min(...z); })()");
+    check("the first level is a step-down under the high side's rim, not the low side's", tops > 0.05 && tops < 1.1, String(tops));
+    const low = await finish("step", stepPart.height);
+    check("cut down both sides of the step", low[0] < -6 && low[1] < -7, JSON.stringify(low));
+    await clean("a pocket over a step");
+  }
+  // ---------------------------------------------------------------- pockets that go through
+  // (Mar: the list of pockets not handled yet) a pocket with a sloped floor and an opening through it:
+  // picked down to its own floor, the opening a pick of its own; one straight through, with a ledge: picked,
+  // cut past where it comes out
+  if (want("pockets that go through")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(throughPart));
+    await addPocket();
+    const a = await pickAt("through_outer", [[-25, 7, -6], [-30, 7, throughPart.height(-30, 7)], [-18, -7, throughPart.height(-18, -7)], [-33, 0, throughPart.height(-33, 0)]]);
+    check("a pocket with an opening through its floor, clicked on its floor: picked down to its own floor, lit", /Pocket 24\.00 x 20\.00, 7\.00 deep, sloped floor/.test(a.label) && Math.abs(+a.depth - 7) < 0.01 && a.more > 800, JSON.stringify({ label: a.label, depth: a.depth, more: a.more }));
+    await addPocket();
+    const wall = [];
+    for (const z of [-7.5, -8.5, -10]) for (const y of [3.5, 0, -3.5]) wall.push([-29, y, z], [-21, y, z]);
+    for (const z of [-7.5, -8.5, -10]) for (const x of [-28, -25, -22]) wall.push([x, 4, z], [x, -4, z]);
+    const b = await pickAt("through_inner", wall);
+    check("the opening, clicked on its wall: a pick of its own, through", /Pocket 8\.00 x 8\.00 through/.test(b.label), JSON.stringify({ label: b.label, said: b.said }));
+    await addPocket();
+    const c = await pickAt("through_ledge", [[18, 4, -4], [18, 0, -4], [18, -4, -4]]);
+    check("a pocket straight through, clicked on its ledge: picked, 0.2 past where it comes out", /Pocket 20\.00 x 16\.00 through, 14\.00 deep/.test(c.label) && Math.abs(+c.depth - 14.2) < 0.01, JSON.stringify({ label: c.label, depth: c.depth }));
+    check("the note to hold the part is shown", /break through/.test(c.text), c.text.slice(-400));
+    const l = await summary();
+    check("the three planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 3, l.join(" | "));
+    await tilt();
+    await shot("through_paths");
+    const low = await finish("through", throughPart.height);
+    check("cut through on both sides", Math.abs(low[0] + 14.2) < 0.05 && Math.abs(low[1] + 14.2) < 0.05, JSON.stringify(low));
+    const listed = await read("[...document.querySelectorAll('#detected .detected-btn')].map((b) => b.textContent)");
+    check("Detected lists the pockets with a floor, as before", listed.some((t) => /24\.00 x 20\.00/.test(t)) && !listed.some((t) => /through,/.test(t)), listed.join(" | "));
+    await clean("pockets that go through");
+  }
+  // ---------------------------------------------------------------- a pocket with a rounded rim
+  // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one
+  // smooth face: hovered and picked, the pocket lights and the top does not; a click on the top picks nothing
+  if (want("a pocket with a rounded rim")) {
+    const { addOp, addPocket, pickAt, summary, cleanLines, finish, frame, planned, seenAt, move, still } = await pocketEye(curvedPocketsStl(roundedRimTriangles()));
+    await addPocket();
+    await still();
+    const top = (await seenAt([20, 0, 0])) || (await seenAt([20, 8, 0]));
+    const hoverTop = await (async () => {
+      await move([top[0] - 1, top[1]]);
+      await move(top);
+      await sleep(700);
+      return read("document.getElementById('pickInfo')?.textContent || ''");
+    })();
+    // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
+    const before = near(await shot("rounded_top_hover"), top);
+    const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    await move([floor[0] - 1, floor[1]]);
+    await move(floor);
+    await sleep(800);
+    const img = await shot("rounded_floor_hover");
+    const after = near(img, top), lit = near(img, floor);
+    const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    await move(top);
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await sleep(1000);
+    const none = await read("document.querySelectorAll('#tree .tree-op').length");
+    check("a click on the top picks nothing", none === 0, String(none));
+    const a = await pickAt("rounded", [[0, 6, -6], [0, 0, -6], [3, 3, -6]]);
+    check("the pocket clicked: picked, lit", /Pocket 28\.00 x 28\.00, 6\.00 deep/.test(a.label) && a.more > 800, JSON.stringify({ label: a.label, more: a.more }));
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    const low = await finish("rounded", roundedFloorAt);
+    check("cut to its floor", Math.abs(Math.min(...low) + 6) < 0.01, JSON.stringify(low));
+    // a finish on that pocket: picked the same way, it stays in the pocket
+    if (await where("#simClose")) await click("#simClose");
+    await addOp("3D parallel finishing", "Ball nose 3\\.175 x 22", "pocket");
+    await still();
+    const c = await frame();
+    const p = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6])) || (await seenAt([3, 3, -6]));
+    await move([p[0] - 1, p[1]]);
+    await move(p);
+    await sleep(600);
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    await waitFor(() => where("#pickChips .pick-chip"), "the finish's pick", 30000).catch(() => {});
+    // (the results those of the operation as picked: the plan on the whole part, from before the pick, is
+    // there till then)
+    await waitFor(() => read("(() => { const st = window.__marcam.state, id = st.tree.selected; return document.body.dataset.state !== 'busy' && !!st.job?.setups?.[0].operations.find((o) => o.id === id)?.geometry?.length && document.querySelector('#tree .tree-op[data-op=\"' + id + '\"] .op-state')?.dataset.state === 'planned'; })()"), "the finish planned as picked", 120000 * SLACK).catch(() => {});
+    await planned();
+    await shot("rounded_finish");
+    const fin = await read("(() => { const st = window.__marcam.state, id = st.tree.selected; for (const p of st.result?.programs || []) { const ops = (p.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); const k = ops.findIndex((o) => o.id === id); if (k < 0) continue; const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4; const q = p.toolpath.points, out = []; for (let i = ops[k].start; i < end; i++) out.push([0, 1, 2].map((d) => +q[4 * i + d].toFixed(3))); return out; } return []; })()");
+    const chip = await read("document.querySelector('#pickChips .pick-chip')?.textContent || ''");
+    const cuts = fin.map(([x, y, z]) => [x - c[0], y - c[1], z - c[2]]).filter((q) => q[2] < 0.002);
+    const past = cuts.filter(([x, y]) => Math.abs(x) > 14.15 || Math.abs(y) > 14.15);
+    check("a finish on the pocket picked on the part stays in it, not on the top", /Pocket 28/.test(chip) && cuts.length > 100 && !past.length, JSON.stringify({ chip, n: cuts.length, past: past.length, first: past[0] }));
+    // (and cut into nothing on its steep walls)
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
+    const gouges = await read("(document.body.innerText.match(/deepest gouge ([0-9.]+) mm/g) || []).map((x) => +x.match(/[0-9.]+/)[0])");
+    await shot("rounded_finish_stock");
+    check("the finish cuts into none of its steep walls", gouges.length > 0 && Math.max(...gouges) < 0.05, gouges.join());
+    await clean("a pocket with a rounded rim");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
@@ -5475,6 +5923,111 @@ try {
     check("adaptive finishing with the roughing switched off: warned on the screen (how much material, add a 3D roughing); gone with it on again", /material stands on the surface/.test(without) && /add a 3D roughing/.test(without) && !/add a 3D roughing/.test(withIt), JSON.stringify({ without, withIt }));
     await clean("adaptive finishing");
   }
+  // ---------------------------------------------------------------- adaptive finishing on the bar
+  // (Mar: queue these up) the finish test's bar on the 4th axis: roughed, then rotary adaptive
+  // finishing added by its name; its slider dragged, its Y offset typed
+  if (want("adaptive finish on the 4th axis")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_bar", "dome_bar.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const addBy = async (name, toolRe) => {
+      const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith(${JSON.stringify(name)})); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (!there) return false;
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", toolRe), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", toolRe);
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+      await planned();
+      return true;
+    };
+    const ops = () => read("JSON.parse(document.getElementById('job').value).setups[0].operations.map((o) => o.type)");
+    if (!(await ops()).includes("rotary_rough")) await addBy("Rotary roughing", "Spiral O Metal 3\\.175 x 12");
+    const offered = await addBy("Rotary adaptive finishing (surface finish)", "Ball nose 3\\.175 x 22");
+    check("rotary adaptive finishing is in the operation menu by its name", offered && (await ops()).includes("rotary_adaptive_finish"), JSON.stringify(await ops()));
+    const see = () => read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+    const form = () =>
+      read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const el = f?.querySelector('[data-slider]'); const w = el?.closest('.slider-field'); const r = el?.getBoundingClientRect(); const ticks = [...(w?.querySelectorAll('.slider-ticks span') || [])]; return { shown: !!el && vis(el), value: el ? +el.value : null, rect: r ? [r.left, r.top, r.width, r.height] : null, ticks: ticks.map((e) => e.textContent.trim()), ends: w?.querySelector('.slider-ends')?.innerText.replace(/\\s+/g, ' ').trim() || '', info: w?.querySelector('[data-slider-info]')?.textContent || '', feed: f?.querySelector('[name=feed]')?.value, tool: f?.querySelector('[name=tool]')?.selectedOptions[0]?.textContent || '', folded: ['slope_steep', 'y_offset', 'min_radius'].every((n) => !!f?.querySelector('#opMore [name=' + n + ']')), y: f?.querySelector('[name=y_offset]')?.value }; })()`);
+    // the finishing operation's own G-code: its length, its lines off the axis
+    const gcode = () => read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(''); let h = 0; for (let i = 0; i < g.length; i += 7) h = (h * 31 + g.charCodeAt(i)) | 0; return { n: g.length, h, off: (g.match(/ Y-?(1\\.5|0\\.7)\\d/g) || []).length, turns: (g.match(/ A-?\\d/g) || []).length }; })()");
+    await see();
+    await sleep(300);
+    const f0 = await form();
+    await shot("rotary_adaptive_finish");
+    check("rotary adaptive finishing: the same slider, its grades ticked; the splits, the Y offset and the least radius folded under More", f0.shown && f0.ticks.join() === "5,4,3" && f0.ends === "Best finish Fastest" && f0.folded && f0.y === "", JSON.stringify(f0));
+    check("rotary adaptive finishing: a ball, the grade and the planned time beside the slider", /ball/i.test(f0.tool) && /grade 4/.test(f0.info) && /planned time/.test(f0.info), JSON.stringify(f0));
+    const lines = [];
+    for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+    }
+    check("rotary adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
+    const g0 = await gcode();
+    check("rotary adaptive finishing: A turns as it cuts, and the tool stands off the axis where the ball would cut with its tip", g0.turns > 3000 && g0.off > 1000, JSON.stringify(g0));
+    const dragTo = async (v) => {
+      await see();
+      const f = await form();
+      const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
+      const [from, to] = [at(f.value), at(v)];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+      for (let i = 1; i <= 20; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
+        await sleep(90);
+      }
+      const during = await form();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      return during;
+    };
+    const during = await dragTo(0.95);
+    await planned();
+    await see();
+    const f1 = await form();
+    const g1 = await gcode();
+    await shot("rotary_adaptive_finish_fastest");
+    check("rotary adaptive finishing: dragged to Fastest: planned again by itself, a shorter program, grade 3, the slider and the feed as left", g1.n < g0.n && /grade 3/.test(f1.info) && Math.abs(f1.value - during.value) < 0.011 && f1.feed === f0.feed, JSON.stringify({ g0, g1, f1 }));
+    // its Y offset typed: never off the axis
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    await sleep(300);
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("0");
+    await key("Tab");
+    await planned();
+    const g2 = await gcode();
+    check("rotary adaptive finishing: Y offset 0: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
+    await clean("adaptive finish on the 4th axis");
+  }
   // ---------------------------------------------------------------- the picked entry hovered
   // (Mar: hovering a picked face or edge listed in an operation's settings highlights it on the
   // part) the bracket's holes drilled and its outline contoured, both from real clicks; each
@@ -5513,7 +6066,9 @@ try {
       await move(p[0], p[1]);
       await sleep(900);
     };
-    /** What is amber in the view, and what must not change: the camera, the panes, the entries. */
+    /** What is amber in the view, and what must not change: the camera (its numbers to 1e-9: the view's
+     *  controls work them out again as each frame is drawn, and they came back 1e-14 off on CI), the
+     *  panes, the entries. */
     const look = async (tag) => {
       const img = await shot(tag);
       const [x0, y0, w, h] = await viewRect();
@@ -5527,7 +6082,7 @@ try {
             sy += y;
           }
         }
-      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([v.camera.position.toArray(), v.camera.quaternion.toArray(), v.controls.target.toArray(), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
+      const still = await read("(() => { const v = window.__marcam.state.three; const r = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round).join(); }; return JSON.stringify([...[v.camera.position, v.camera.quaternion, v.controls.target].map((x) => x.toArray().map((y) => +y.toFixed(9) + 0)), r(document.getElementById('view3d')), r(document.getElementById('opForm')), [...document.querySelectorAll('#pickChips .pick-chip')].map(r)]); })()");
       return { n, at: n ? [sx / n, sy / n] : null, still };
     };
     const chipAt = (i) => read(`(() => { const e = document.querySelectorAll('#pickChips .pick-chip')[${i}]; if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()`);
@@ -6201,6 +6756,98 @@ try {
   // dome, the exceptions changed), shows the profile and saves it with the tool in the library;
   // adaptive finishing in that material then has the calibrated grades on its slider, solid,
   // and says what the profile gives; the profile is in the tool's form, after a reload too
+  // (Mar: "add the grading step") the same on a bar on the 4th axis: made from the wizard, its
+  // layout, its grades, the profile kept beside the block's and used by rotary adaptive finishing
+  if (want("bar finish test and its grades")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const menu = async (name) => {
+      await click("#menuTools > summary");
+      await sleep(250);
+      await click("#menuTools button", name);
+      await sleep(500);
+    };
+    await menu("^Finish test\\.\\.\\.$");
+    const pick = (n, re) => read(`(() => { const s = document.querySelector('#finishWizard [name=${n}]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+    const shown = (id) => read(`(() => { const vis = ${VISIBLE}; return vis(document.getElementById('${id}')); })()`);
+    const before = await shown("ftBar");
+    await pick("ball", "/Ball nose for metal 3\\.175|Ball.*metal.*3\\.175/i");
+    await click("#finishWizard [name=material]");
+    for (const ch of "aluminium") await type(ch);
+    await key("Tab");
+    await sleep(1500);
+    await pick("on", "/bar on the 4th axis/");
+    await sleep(200);
+    await shot("finish_bar_wizard");
+    check("finish test on a bar: chosen in the wizard, its diameter asked then only", !before && (await shown("ftBar")) && (await read("document.querySelector('#finishWizard [name=bar]').value")) === "25.4");
+    // a bar too thin: refused, with one that fits
+    const diameter = async (v) => {
+      await click("#finishWizard [name=bar]");
+      await key("a", 2);
+      for (const ch of v) await type(ch);
+      await key("Tab");
+    };
+    await diameter("16");
+    await click("#ftCreate");
+    await sleep(2500);
+    const refused = await read("document.getElementById('ftError').classList.contains('hidden') ? '' : document.getElementById('ftError').textContent");
+    check("finish test on a bar: one too thin is refused, with the diameter that fits", /4 domes do not fit round a 16 mm bar; [0-9.]+ mm or more/.test(refused), refused);
+    await diameter("25.4");
+    await click("#ftCreate");
+    await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
+    await sleep(600);
+    const layout = await read("(() => { const d = document.getElementById('finishLayout'); return { open: d.open, text: [...d.querySelectorAll('svg text')].map((e) => e.textContent), said: d.innerText }; })()");
+    await shot("finish_bar_layout");
+    check("finish test on a bar: its layout names every dome and dish by its A, with its scallop and feed, and where the notch is", layout.open && ["Dome 1 (A0)", "Dome 4 (A270)", "Dish 2 (A90)", "notch"].every((x) => layout.text.includes(x)) && layout.text.filter((x) => /^130% \(650\)$/.test(x)).length === 4 && /notch in the collar/.test(layout.said), JSON.stringify(layout).slice(0, 700));
+    await click("#finishLayout button", "^Close$");
+    await planned();
+    const made = await read("({ ops: [...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim().replace(/\\s+/g, ' ')), files: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent) })");
+    await shot("finish_bar_project");
+    check("finish test on a bar: roughed, then four domes and four dishes, in two files", made.ops.length === 9 && made.ops.some((x) => /Dome 1 \(A0\): 0\.004 mm, 100%/.test(x)) && made.ops.some((x) => /Dish 4 \(A270\): 0\.01 mm, 130%/.test(x)) && made.files.length === 2, JSON.stringify(made).slice(0, 700));
+    const lines = [];
+    for (const t of made.files) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
+    }
+    check("finish test on a bar: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
+    await menu("^Finish test grades");
+    for (let k = 0; k < 8; k++) {
+      await click(`#finishGrades [data-all="${k}"][data-g="${[5, 4][k % 2] - (k % 4 >= 2 ? 1 : 0) - (k >= 4 ? 1 : 0)}"]`);
+      await sleep(60);
+    }
+    await sleep(700);
+    const names = await read("[...document.querySelectorAll('#finishGrades .fg-dome strong')].map((e) => e.textContent)");
+    const prof = await read("document.getElementById('fgProfile').innerText");
+    await shot("finish_bar_grades");
+    check("finish test grades on a bar: a card for every dome and dish by its A; the profile they give", names.length === 8 && names[0] === "Dome 1 (A0)" && names[7] === "Dish 4 (A270)" && /8 of 8 domes and dishes graded/.test(prof) && /grades: 5, 4/.test(prof), JSON.stringify({ names, prof }));
+    await click("#fgSave");
+    await sleep(800);
+    const saved = await read("document.getElementById('fgSaved')?.textContent || document.getElementById('fgError').textContent");
+    check("finish test grades on a bar: saved to the tool library for the 4th axis", /^Saved: .*aluminium, on the 4th axis/i.test(saved), saved);
+    // (a block's profile saved in the same material: beside it, not over it)
+    const kept = await read("(() => { const l = JSON.parse(localStorage.getItem('marcam.libraries') || '[]'); return l.flatMap((x) => x.tools || []).flatMap((t) => (t.finish || []).map((p) => [p.material, !!p.test.bar])); })()");
+    check("finish test grades on a bar: the profile is the bar's own", kept.filter((x) => x[1]).length === 1, JSON.stringify(kept));
+    await click("#finishGrades button", "^Close$");
+    await planned();
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === 'Rotary adaptive finishing (surface finish)'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 10"), "added", 60000).catch(() => {});
+    await planned();
+    const info = () => read("document.querySelector('#opForm [data-slider-info]')?.textContent || ''");
+    await waitFor(async () => /profile: aluminium, 4th axis/i.test(await info()), "the profile's slider", 60000 * SLACK).catch(() => {});
+    await shot("finish_bar_calibrated");
+    const said = await info();
+    check("rotary adaptive finishing takes the bar's profile: grade, scallop, stepover and feed said on its slider", /^grade [345].* · scallop [0-9.]+ mm · stepover [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium, 4th axis/i.test(said) && !(await read("!!document.querySelector('#opForm .slider-ticks.estimate')")), said);
+    await clean("bar finish test");
+  }
   if (want("finish test and its profile")) {
     const open = async () => {
       await S("Page.navigate", { url });

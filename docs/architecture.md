@@ -55,7 +55,7 @@ defaults live in the engine, not in the page.
 | Group | Types |
 | --- | --- |
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `parting` |
-| 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_pocket`, `rotary_deburr` |
+| 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
 | 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
@@ -63,7 +63,11 @@ Which types an app offers depends on the setup; a `rotary_a` type needs a rotary
 3+1 plans a 3-axis type at fixed A angles.
 
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
-through the drop-cutter (`dropcutter.rs`). Rest operations work on the stock the operations before
+through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
+the drop-cutter's surface: on a vise over X and Y, round the bar over X and the arc, unrolled, the last row
+of cells beside the first (its module comment has the geometry). The finish test is made by `finish_test.rs` (the vise block) and
+`finish_bar.rs` (the bar), its grades turned into a profile by `finish_profile.rs`; `pick` takes the one tested
+on the setup's own axis first. Rest operations work on the stock the operations before
 them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
 tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason.
 
@@ -71,6 +75,9 @@ tolerance; `budget.rs` bounds the work, so a setting far too fine fails in secon
 recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields
 from them; `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
 again on a new version of the part. Coordinates typed by hand are an Advanced option.
+An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed
+coordinates, older projects: planned by them), and every pick removed (`[]`, kept in the file): a type that needs a
+pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) until it is picked again or coordinates are typed.
 
 **Work zero (`work_zero.rs`).** Where X0 Y0 Z0 of a setup's programs is: an anchor on the stock, the
 part or a picked point of the model (kept in the model's own coordinates), plus a typed offset.
@@ -102,22 +109,39 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   grid of 0.1 mm or less, each crossing found to a micron or two, and cleared by the flat pocket's
   offset loops, or adaptively, with its own outline as the last lap. Flat parts of the floor get a level
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
-  pocket is planned as before, byte for byte.
+  pocket is planned as before, byte for byte; only on a bar, indexed, with the bar standing above its rim
+  (`bar_over` in `lib.rs`: the 3D stock the moves before left, in its outline) it is cleared down to the rim first.
 - *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
-  above, up to the part's outer sides (upright, the outside beyond them in the plan; an opening through the
+  above, up to the part's outer sides (upright, or drafted up to 27 degrees either way, the outside beyond them in the plan; an opening through the
   part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
   it the rim, a wall that goes on up, or open (`open` in its data). Walls must face each other across it: a
   shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared
   to the part's floor like the others. Picked, the open edges are moved out 1.5 tool radii, the walls carried on,
   so the tool runs past the side.
-- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
-  together, and a click picks the smallest rim pocket it is in.
+  A run of open edges round the part's corners, with little wall, is a terrace beside the level, not a pocket.
+- *Its rim over a step (`open.rs` too):* a closed pocket between a level and walls that go on up past it is found
+  from the lower level; its top is the highest of them (`rim_low` the lowest), so it is cleared a
+  step-down at a time from there, the levels kept above the part as ever. A flat-floored one is also found from
+  its floor, as before (its top the lowest wall): both are in the list, this one first.
+- *Through, or into another cavity:* what the rim's flood would leak out of is taken as what is in the opening seen
+  from above, not what looks down. Its own walls ending on a face that looks down: `through`, its depth to where
+  they end and, picked, 0.2 past it (`BREAKTHROUGH`). An opening in its floor is left out of it (down to
+  where that opens) and is a pocket of its own. Round holes stay holes. The Detected list leaves the through
+  ones out (a honeycomb has hundreds): they are picked on the part.
+- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face. Such a pick has `lit` in its
+  data (its triangles, as a painted face's id; not in its signature): hovering, picking and what lights up go by it,
+  and a click on the top is not on the pocket. An operation bounded by it (a finish) gets that id (`pick:...`, as a
+  painted face's `tri:...`) instead of the whole faces (`Pickable::bounds`).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and
 the cuts before it where it uses them.
 
 **Parting** stops at a neck (`strategy/parting.rs`: 0.5 mm radius for a new one, never under 0.2).
+It starts from what the moves before left over its groove (`left_over` in `lib.rs`): cut in 3D, or, past
+`LEFT_OVER_SAMPLES` (500,000) places along those moves, read from the radial stock map, in seconds. The
+map never says less than stands there (it keeps what indexed cuts took from the side), so the parting
+starts no deeper, over air at worst.
 
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
@@ -216,7 +240,8 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
-  ones come; exports wait for the current results. View actions plan nothing.
+  ones come; exports wait for the current results. View actions plan nothing. An operation being added is
+  previewed by the planner, except an indexed roughing whose angles are not found yet.
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 

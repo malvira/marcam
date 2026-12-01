@@ -166,17 +166,18 @@ export class ExactMesh {
       while (!this.gone) {
         const { fine, quick, patchWant: want } = this;
         if (fine.cut === want && quick.cut != null) break;
-        // (how long the finest would take there)
-        const from = fine.cut == null ? null : fine.cut <= want ? fine.cut : Math.max(0, ...fine.starts.filter((c) => c <= want));
-        const soon = from != null && (want - from) * fine.perMove <= SOON_MS;
+        // (where each goes on from: where it is, or a snapshot nearer)
+        const near = (k) => Math.max(this.base, k.cut != null && k.cut <= want ? k.cut : this.base, ...k.starts.filter((c) => c <= want));
+        const from = near(fine);
+        // (how long the finest would take there; not made yet, the playback running: in between)
+        const soon = fine.cut != null && (want - from) * fine.perMove <= SOON_MS;
         if (quick.cut !== want && !(soon && quick.cut != null)) {
-          await this.patchTo(quick, want);
+          // (a share of the program at a time: where the playhead has gone meanwhile comes first)
+          await this.patchTo(quick, Math.min(want, near(quick) + this.share));
           continue;
         }
-        if (from == null) {
-          if (!this.allPrepared || this.running) break;
-          await this.patchTo(fine, want);
-        } else await this.patchTo(fine, soon ? want : Math.min(want, from + Math.max(100, Math.round((0.5 * SOON_MS) / fine.perMove))));
+        if (fine.cut == null && !this.allPrepared && !this.running) break;
+        await this.patchTo(fine, soon ? want : Math.min(want, from + Math.max(100, Math.round((0.5 * SOON_MS) / fine.perMove))));
       }
     } catch (e) {
       console.warn("exact stock, mesh kept:", e.message);
@@ -290,11 +291,13 @@ export class ExactMesh {
 
   /** Those kept made ready: at the playhead, and their snapshots up to `end`, a short step at a time when
    *  nothing else is asked of the workers. */
-  async prepare(cut, from, end) {
+  async prepare(cut, from, end, running = false) {
     if (this.preparing || this.gone) return;
     this.preparing = true;
+    this.base = from;
+    this.share = Math.max(1, Math.ceil((end - from) / 24));
     const t0 = performance.now();
-    await this.follow(cut);
+    await this.follow(cut, running);
     for (const k of [this.quick, this.fine]) {
       const STEPS = 48, each = Math.max(1, Math.round(STEPS / k.snaps));
       const t1 = performance.now();

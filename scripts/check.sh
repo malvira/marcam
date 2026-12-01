@@ -26,7 +26,13 @@ step() {
   s0=$(date +%s)
   echo "--- $name"
   rc=0
-  "$@" || rc=$?
+  # MARCAM_TEST_LOCK (the PC, scripts/pc-full.mjs): each step takes the machine's test lock for itself,
+  # so other threads' tests get turns between; its own seconds, without the wait, said
+  if [ -n "$MARCAM_TEST_LOCK" ]; then
+    bash "$MARCAM_TEST_LOCK" full-suite -- sh -c 's=$(date +%s); "$@"; r=$?; echo "--- ran $(( $(date +%s) - s )) s"; exit $r' sh "$@" || rc=$?
+  else
+    "$@" || rc=$?
+  fi
   if [ $rc -eq 0 ]; then
     echo "--- $name: ok, $(( $(date +%s) - s0 )) s"
   else
@@ -106,14 +112,23 @@ step "web app (e2e)" node web/tests/e2e.mjs
 step "command line build (release)" cargo build --release -p marcam-cli
 step "the same plan, command line and browser" node web/tests/same_plan.mjs
 PART=usereye
-step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
+# (under the machine's test lock, held 30 minutes at most: in several runs)
+if [ -n "$MARCAM_TEST_LOCK" ]; then
+  for k in 1 2 3 4 5; do step "web app as a person drives it (usereye) $k/5" env MARCAM_USEREYE_SHARD=$k/5 node web/tests/usereye.mjs; done
+else
+  step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
+fi
 PART=e2e
 # the exact stock the same however it came to be drawn
 step "the exact stock, the same however drawn" node web/tests/exact_same.mjs --project knob_indexed
 step "OpenSCAD parts as a person sees them" node web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 PART=stress
-step "stateful UI (stress)" node web/tests/stress.mjs
+if [ -n "$MARCAM_TEST_LOCK" ]; then
+  for k in 1 2 3 4 5 6; do step "stateful UI (stress) $k/6" env MARCAM_STRESS_SHARD=$k/6 node web/tests/stress.mjs; done
+else
+  step "stateful UI (stress)" node web/tests/stress.mjs
+fi
 PART=e2e
 step "viewer monkey" node web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50
 # the simulation fuzz in the browser (fixed seeds; the engine-level one runs with cargo test)

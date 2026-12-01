@@ -2806,7 +2806,9 @@ pub mod api {
             .into_iter()
             .flatten()
             .map(|s| match marcam::replace::find(s, &list) {
-                Ok(p) => json!({"id": p.id, "faces": p.faces, "label": p.label}),
+                Ok(p) => {
+                    json!({"id": p.id, "faces": p.faces, "label": p.label, "lit": p.data["lit"]})
+                }
                 Err(e) => json!({"error": e, "label": s["label"]}),
             })
             .collect();
@@ -3168,6 +3170,7 @@ pub mod api {
         json!({
             "calibrated": f.is_some(),
             "material": f.map(|p| p.material.clone()),
+            "bar": f.is_some_and(|p| p.test.bar),
             "ticks": ticks
                 .into_iter()
                 .map(|(at, g)| json!({"at": at, "label": g.to_string()}))

@@ -158,7 +158,7 @@ try {
       requestAnimationFrame(tick);
       return true; })()`);
     const t0 = Date.now();
-    await waitFor(() => js("!window.__marcam.state.machining.warming"), "the snapshots built", 300000);
+    await waitFor(() => js("!window.__marcam.state.machining.warming"), "the snapshots built", Math.min(300000 * SLACK, 600000));
     const builtIn = (Date.now() - t0) / 1000;
     await js("window.__probe.stop = true; window.__probe.obs?.disconnect(); true");
     const r = await js(`(() => { const P = window.__probe, m = window.__marcam.state.machining; const d = P.frames.slice(1).map((t, i) => t - P.frames[i]).sort((a, b) => a - b);
@@ -213,9 +213,16 @@ try {
     await waitFor(() => js("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "the replan", 240000);
     await js("window.__marcam.statsInBackground?.(); true");
     await sleep(300);
-    await waitFor(() => js("!window.__marcam.simLock.busy && !window.__marcam.simRing.active"), "the background simulation", 240000);
+    // (a hang guard, not the measured check: scaled as user-eye's waits are, 10 minutes at most. A CI runner drawing in
+    // software took 227 s here)
+    // (its result, and no simulation running: the ring is on for this test's own scrubbing too, every frame, and
+    // on a slow machine it never went off)
+    const waited0 = Date.now();
+    await waitFor(() => js("!!window.__marcam.state.sim && !window.__marcam.simLock.busy"), "the background simulation", Math.min(240000 * SLACK, 600000));
     const busyFor = (Date.now() - t0) / 1000;
     await js("window.__probe.stop = true; window.__probe.obs?.disconnect(); true");
+    // (and the scrubbing over, the ring goes off: one left on is a fault)
+    await waitFor(() => js("!window.__marcam.simRing.active && !window.__marcam.simLock.busy && !!window.__marcam.state.sim"), "the simulation ring off once the scrubbing is over", Math.max(0, Math.min(240000 * SLACK, 600000) - (Date.now() - waited0)));
     const r = await js(`(() => { const P = window.__probe; const d = P.frames.slice(1).map((t, i) => t - P.frames[i]).sort((a, b) => a - b);
       const q = (p) => d[Math.min(d.length - 1, Math.floor(p * d.length))] || 0;
       return { frames: d.length, median: q(0.5), p95: q(0.95), worst: d[d.length - 1] || 0, long: P.long.length, longMax: Math.max(0, ...P.long), longs: P.long.slice().sort((a, b) => b - a).slice(0, 5).map(Math.round) }; })()`);

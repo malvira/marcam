@@ -778,6 +778,7 @@ dependencies = [
  "marcam-cli",
  "marcam-core",
  "serde_json",
+ "solidcore-record",
  "solidcore-step",
  "solidcore-tess",
  "solidcraft-kernel",

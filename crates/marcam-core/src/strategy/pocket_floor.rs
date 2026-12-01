@@ -125,9 +125,7 @@ pub fn pocket_on_floor(
     }
     let region = Region::new(&op.paths, 1.0);
     let part = inside_of(mesh, &region);
-    if part.triangles.is_empty() {
-        return Err("the part has no floor inside the pocket's outline: pick it again".into());
-    }
+    // (none of it in the outline: a pocket straight through)
     let dc = DropCutter3::new(&part, c);
     let (w, l) = (
         region.hi[0] - region.lo[0] + 2.0 * d,
@@ -170,9 +168,15 @@ pub fn pocket_on_floor(
     }
     let top = op.top.unwrap_or(stock.max[2]);
     let bottom = top - op.depth;
-    // the step-down's levels, and the floor's flats between them: cut to their height
+    // the step-down's levels, and the floor's flats between them: cut to their height. (The stock
+    // can stand above the rim, a bar's well above: cleared down to it first, a step-down at a time)
+    let over = top.max(stock.max[2]);
+    let start = material_top(over);
     let mut zs = levels(top, bottom, op.step_down);
-    let start = material_top(top);
+    if start > top + 0.01 {
+        zs.extend(levels(over, top, op.step_down));
+    }
+    zs.retain(|&z| z < start - 1e-6 || (z - bottom).abs() < 1e-9);
     for z in flats(&part, &region, std::f64::consts::PI * r * r) {
         let z = z + op.leave_z;
         if z > bottom + 0.02 && z < start - 0.02 && !zs.iter().any(|&l| (l - z).abs() < AT) {
@@ -196,7 +200,9 @@ pub fn pocket_on_floor(
     let mut open = vec![true; n];
     let (mut plunges, mut plunged, mut cut) = (0, 0usize, false);
     let mut at = [f64::NAN; 2];
-    let mut above = top;
+    // (the first level from over the stock itself, which can stand above the rim: a sliver of it, less
+    // than a cell, is left beside the walls for their lap to take)
+    let mut above = start.max(top);
     // (the level before's outlines and loops: the same again where its area is)
     let mut last: Option<(Vec<Path>, Vec<Path>)> = None;
     for z in zs {

@@ -153,6 +153,9 @@ struct Tri {
     /// Largest distance of a vertex from the axis: no contact on this triangle puts the
     /// tool tip further out.
     r_max: f64,
+    /// A ball round it: the middle of its extents, how far its corners are from there.
+    mid: [f64; 3],
+    ball: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -221,7 +224,17 @@ impl DropCutter {
         let tris: Vec<Tri> = mesh
             .triangles
             .iter()
-            .map(|t| Tri {
+            .map(|t| {
+                let mid = [0, 1, 2].map(|k| {
+                    let v = [t[0][k], t[1][k], t[2][k]];
+                    0.5 * (v[0].min(v[1]).min(v[2]) + v[0].max(v[1]).max(v[2]))
+                });
+                let far = |p: &[f64; 3]| len2(len2(p[0] - mid[0], p[1] - mid[1]), p[2] - mid[2]);
+                (t, mid, t.iter().map(far).fold(0.0, f64::max))
+            })
+            .map(|(t, mid, ball)| Tri {
+                mid,
+                ball,
                 t: *t,
                 x_min: t[0][0].min(t[1][0]).min(t[2][0]),
                 x_max: t[0][0].max(t[1][0]).max(t[2][0]),
@@ -330,6 +343,70 @@ impl DropCutter {
             best = drop_turned(&self.cutter, &tri.t, [x, y], [s, c], best);
         }
         crate::budget::spend(looked);
+        best
+    }
+}
+
+/// [`DropCutter::radius_at_offset`] for queries one beside another: the triangle last rested on is
+/// looked at first, so that most of the others are passed over at a glance. The answers are the
+/// same.
+pub struct NearbyDrop<'a> {
+    dc: &'a DropCutter,
+    last: std::cell::Cell<u32>,
+}
+
+impl<'a> NearbyDrop<'a> {
+    pub fn new(dc: &'a DropCutter) -> NearbyDrop<'a> {
+        NearbyDrop {
+            dc,
+            last: std::cell::Cell::new(u32::MAX),
+        }
+    }
+
+    pub fn tip(&self, x: f64, a_deg: f64, y: f64, floor: f64) -> f64 {
+        let dc = self.dc;
+        let a = a_deg.to_radians();
+        let phi = (PI / 2.0 - a).rem_euclid(TAU);
+        let ix = (x - dc.x0) / dc.bx;
+        if crate::budget::over() || ix < 0.0 || ix >= dc.nx as f64 {
+            return floor;
+        }
+        let j = ((phi / TAU * dc.nphi as f64) as usize).min(dc.nphi - 1);
+        let (s, c) = a.dsin_cos();
+        let r = dc.cutter.radius();
+        let mut best = floor;
+        let (mut looked, mut passed) = (crate::budget::PER_QUERY, 0u64);
+        let last = self.last.get();
+        if let Some(tri) = dc.tris.get(last as usize) {
+            looked += 1;
+            best = drop_turned(&dc.cutter, &tri.t, [x, y], [s, c], best);
+        }
+        for &k in &dc.bins[ix as usize * dc.nphi + j] {
+            let tri = &dc.tris[k as usize];
+            if tri.r_max <= best {
+                break;
+            }
+            passed += 1;
+            // (no point of it is higher, or nearer the tool's axis, than of the ball round it)
+            let [mx, my, mz] = tri.mid;
+            let (dx, dy) = ((mx - x).abs(), (my * c - mz * s - y).abs());
+            let up = my * s + mz * c + tri.ball + 1e-9;
+            if k == last || dx > r + tri.ball + 1e-9 || dy > r + tri.ball + 1e-9 || up <= best {
+                continue;
+            }
+            let d = (len2(dx, dy) - tri.ball - 1e-9).max(0.0);
+            if d > r || up - dc.cutter.height(d) <= best {
+                continue;
+            }
+            looked += 1;
+            let higher = drop_turned(&dc.cutter, &tri.t, [x, y], [s, c], best);
+            if higher > best {
+                best = higher;
+                self.last.set(k);
+            }
+        }
+        // (one passed over at a glance is an eighth of the work, or less)
+        crate::budget::spend(looked + passed / 8);
         best
     }
 }

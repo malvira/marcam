@@ -22,6 +22,8 @@ fn summarize(v: &Value) -> Value {
     match v {
         Value::Object(m) => Value::Object(
             m.iter()
+                // (what lights up: the mesh's triangles)
+                .filter(|(k, _)| *k != "lit")
                 .filter_map(|(k, v)| summary_of(v).map(|s| (k.clone(), s)))
                 .collect(),
         ),
@@ -125,13 +127,14 @@ pub fn find<'a>(sig: &Value, list: &'a [Pickable]) -> Result<&'a Pickable, Strin
 
 /// The operation types whose picks are faces they are bounded by (not fields filled from
 /// the features).
-const FACE_TYPES: [&str; 7] = [
+const FACE_TYPES: [&str; 8] = [
     "raster3d",
     "adaptive_finish",
     "rough3d",
     "waterline",
     "rotary_finish",
     "rotary_parallel",
+    "rotary_adaptive_finish",
     "rotary_flowline",
 ];
 
@@ -210,9 +213,9 @@ pub fn resolve(
                 // bounded by the features' faces (their ids on the new model)
                 let mut ids: Vec<String> = Vec::new();
                 for x in &picks {
-                    for f in &x.faces {
-                        if !ids.contains(f) {
-                            ids.push(f.clone());
+                    for f in x.bounds() {
+                        if !ids.contains(&f) {
+                            ids.push(f);
                         }
                     }
                 }

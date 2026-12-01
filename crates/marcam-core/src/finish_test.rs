@@ -5,6 +5,7 @@
 //! finished with its own scallop and feed. A step 1 mm deep off the block's corner by dome (1,1)
 //! says which way round the block is.
 
+use crate::finish_bar::Bar;
 use crate::finish_profile::FinishTest;
 use crate::job::{Operation, ToolShape};
 use crate::mesh::{Mesh, Triangle};
@@ -368,6 +369,9 @@ pub struct FinishTestWizard {
     pub over: f64,
     #[serde(default)]
     pub machine: Option<String>,
+    /// On a bar of this diameter on the 4th axis, not a block in a vise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<f64>,
 }
 fn default_plunge() -> f64 {
     300.0
@@ -395,6 +399,9 @@ pub struct FinishTestProject {
 
 /// The part's file name.
 pub const FILE: &str = "finish_test.stl";
+
+/// The bar held by the chuck besides the part (mm).
+const HELD: f64 = 15.0;
 
 impl FinishTestWizard {
     /// The block for a ball of this radius: the domes far enough apart for it.
@@ -454,11 +461,10 @@ impl FinishTestWizard {
         let ToolShape::Flat { diameter: flat } = shapes[0] else {
             return Err("finish test: it is roughed with a flat end mill".into());
         };
-        let g = self.plate(radius)?;
         let test = FinishTest {
             tool: 2,
             radius,
-            dome_radius: g.dome_r,
+            dome_radius: 0.0,
             material: self.material.trim().into(),
             rpm: self.rpm as f64,
             feed: self.feed,
@@ -466,7 +472,16 @@ impl FinishTestWizard {
             feeds: self.feeds.clone(),
             adaptive: true,
             dishes: true,
+            bar: self.bar.is_some(),
             grades: Vec::new(),
+        };
+        if let Some(d) = self.bar {
+            return self.run_bar(d, p, test, flat, libraries, machine);
+        }
+        let g = self.plate(radius)?;
+        let test = FinishTest {
+            dome_radius: g.dome_r,
+            ..test
         };
         test.validate()?;
         let notes = Vec::new();
@@ -586,6 +601,125 @@ impl FinishTestWizard {
             file: FILE.into(),
             mesh,
             notes,
+        })
+    }
+
+    /// The same on a bar on the 4th axis: `p` with its tools, `test` with its settings.
+    fn run_bar(
+        &self,
+        diameter: f64,
+        mut p: Project,
+        mut test: FinishTest,
+        flat: f64,
+        libraries: &[ToolLibrary],
+        machine: Option<&MachineProfile>,
+    ) -> Result<FinishTestProject, String> {
+        if machine.is_some_and(|m| m.kinematics.rotary.is_empty()) {
+            return Err("finish test: a bar takes a machine with a 4th axis".into());
+        }
+        if flat > 2.04 * test.radius {
+            return Err(format!(
+                "finish test: the {flat} mm flat is too big to rough between the domes: one no bigger than the ball ({:.3} mm)",
+                2.0 * test.radius
+            ));
+        }
+        let cells = self.scallops.len() * self.feeds.len();
+        let g = Bar::new(0.5 * diameter, test.radius, cells, flat)?;
+        test.dome_radius = g.dome_r;
+        test.validate()?;
+        let mesh = g.mesh();
+        p.models = vec![serde_json::from_value(json!({
+            "id": "part", "name": "Finish test bar", "kind": "mesh", "file": FILE
+        }))
+        .map_err(|e| e.to_string())?];
+        let mut setup = json!({
+            "id": "finish_test", "name": "Finish test", "kind": "rotary",
+            "stock": {"shape": "cylinder", "radius": g.radius, "length": g.length() + HELD},
+            "material": test.material, "clearance": 3.0,
+            "holding": {"kind": "rotary_chuck", "tailstock": false},
+            "part": ["part"], "spindle_rpm": self.rpm, "operations": [], "outputs": []
+        });
+        if let Some(m) = &self.machine {
+            setup["machine"] = json!(m);
+        }
+        p.setups = vec![serde_json::from_value(setup).map_err(|e| e.to_string())?];
+        let part = mesh.clone();
+        let meshes = move |_: &str| Some(part.clone());
+        let mut ops: Vec<Value> = Vec::new();
+        let mut add = |kind: &str, tool: u32, name: &str, set: Value| -> Result<String, String> {
+            let mut o = p.op_defaults(
+                kind,
+                "finish_test",
+                Some(tool),
+                &[],
+                libraries,
+                machine,
+                &meshes,
+            )?;
+            for (k, v) in set.as_object().into_iter().flatten() {
+                o[k.as_str()] = v.clone();
+            }
+            let id = format!("op{}", ops.len() + 1);
+            o["id"] = json!(id);
+            o["name"] = json!(name);
+            let problems = crate::ops::check(&o, None);
+            if !problems.is_empty() {
+                return Err(format!("finish test: {}", problems.join("; ")));
+            }
+            ops.push(o);
+            Ok(id)
+        };
+        let rough = vec![add(
+            "rotary_rough",
+            1,
+            "Rough the bar",
+            json!({"x_range": [-g.length(), 0.0], "leave_radial": 0.15, "leave_axial": 0.15}),
+        )?];
+        let mut finish = Vec::new();
+        let half = 180.0 / cells as f64;
+        for dish in [false, true] {
+            let what = if dish { "Dish" } else { "Dome" };
+            let (x, h) = g.middle(dish);
+            for (r, f) in self.feeds.iter().enumerate() {
+                for (c, s) in self.scallops.iter().enumerate() {
+                    let k = r * self.scallops.len() + c;
+                    let a = g.a(k);
+                    finish.push(add(
+                        "rotary_adaptive_finish",
+                        2,
+                        &format!("{what} {} (A{a:.0}): {s} mm, {:.0}%", k + 1, 100.0 * f),
+                        json!({"x_range": [x - h, x + h], "a_range": [a - half, a + half],
+                               "finish": crate::strategy::adaptive_finish::finish_for(*s),
+                               "no_profile": true, "leave_radial": 0.0, "leave_axial": 0.0,
+                               "feed": (self.feed * f).round().max(1.0),
+                               "plunge_feed": self.plunge_feed}),
+                    )?);
+                }
+            }
+        }
+        let s = &mut p.setups[0];
+        s.operations = ops
+            .into_iter()
+            .map(|o| serde_json::from_value(o).map_err(|e| format!("finish test: {e}")))
+            .collect::<Result<_, String>>()?;
+        let out = |name: &str, title: &str, ids: Vec<String>| -> Result<_, String> {
+            serde_json::from_value(json!({"name": name, "title": title, "operations": ids}))
+                .map_err(|e| e.to_string())
+        };
+        s.outputs = vec![
+            out("finish_test_1_rough", "Finish test: rough the bar", rough)?,
+            out(
+                "finish_test_2_domes",
+                "Finish test: the domes and dishes",
+                finish,
+            )?,
+        ];
+        p.finish_test = Some(test);
+        Ok(FinishTestProject {
+            project: p,
+            file: FILE.into(),
+            mesh,
+            notes: Vec::new(),
         })
     }
 }

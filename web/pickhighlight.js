@@ -39,12 +39,12 @@ function tube(THREE, pts, r) {
   return out;
 }
 
-/** The faces' triangles. */
-function facesOf(THREE, regions, ids) {
+/** The faces' triangles (`part`: those of them that are the feature's, when not all). */
+function facesOf(THREE, regions, ids, part) {
   const want = new Set(ids);
   const on = regions.list.map((r) => want.has(r.id));
   const pos = [];
-  for (let k = 0; k < regions.of.length; k++) if (on[regions.of[k]]) for (let q = 0; q < 9; q++) pos.push(regions.tri[9 * k + q]);
+  for (let k = 0; k < regions.of.length; k++) if (on[regions.of[k]] && (!part || part[k])) for (let q = 0; q < 9; q++) pos.push(regions.tri[9 * k + q]);
   const out = new THREE.BufferGeometry();
   out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   out.computeVertexNormals();
@@ -59,7 +59,7 @@ export function lightUp(v, x, regions, indexA = 0) {
   const { THREE } = v;
   const edge = EDGES.includes(x.kind);
   const box = new THREE.Box3().setFromArray(regions.tri);
-  const g = edge ? tube(THREE, edgePoints(x), Math.max(0.05, box.getSize(new THREE.Vector3()).length() * 0.004)) : facesOf(THREE, regions, x.faces);
+  const g = edge ? tube(THREE, edgePoints(x), Math.max(0.05, box.getSize(new THREE.Vector3()).length() * 0.004)) : facesOf(THREE, regions, x.faces, x.on);
   const grp = new THREE.Group();
   // (just over the faces it lies on)
   const solid = new THREE.MeshLambertMaterial({ color: AMBER, emissive: AMBER, emissiveIntensity: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });

@@ -60,6 +60,29 @@ cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.
 merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
+**On the PC.** The same parts, and the GPU part, on one commit, in a worktree of its own (`marcam-full`):
+
+```bash
+node scripts/pc-full.mjs <commit>            # every part (--parts e2e,gpu: some); exit 0 passed
+node scripts/pc-full.mjs --status <commit>   # what was recorded: each part, and whether all passed
+```
+
+Each step takes the PC's test lock by itself (not the engine part's, which drives no browser), user-eye and stress in several runs
+(`MARCAM_USEREYE_SHARD`, `MARCAM_STRESS_SHARD`), so other threads' tests get turns. Results are lines of
+`pc-full.jsonl` beside the main clone, the logs in `pc-full-logs`.
+
+**The GPU part.** What needs a hardware GPU is not on CI: the exact stock's check skips there. It runs on
+the PC, on one commit, in a clean checkout; it builds the engine from it first:
+
+```bash
+node scripts/gpu-part.mjs                  # the commit checked out; exit 0 passed, 86 the GPU was reset
+node scripts/gpu-part.mjs --status <ref>   # what was recorded for a commit
+```
+
+A skip is a failure there. A commit is promoted to `:8001` only with it passed
+([release.md](release.md#promoting-to-port-8001)). Each result is a line of `gpu-part.jsonl` beside the main clone, with its
+commit, the GPU and its driver. Run it one test at a time, as any browser test on the PC.
+
 Sweep it at every merge and every couple of hours:
 
 ```bash
@@ -84,7 +107,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | viewer monkey | `node web/tests/viewmonkey.mjs --seed <n> --actions <n>` |
 | simulation fuzz | `node web/tests/simfuzz.mjs` |
 | frame budget | `node web/tests/perf.mjs --gate` |
-| exact stock | `node web/tests/exact_same.mjs --project knob_indexed` |
+| exact stock (skipped without a GPU: the app draws the tiles then) | `node web/tests/exact_same.mjs --project knob_indexed` |
 | exact stock's mesh (with the GPU: `MARCAM_E2E_GPU=1`) | `node web/tests/exact_mesh.mjs --project knob` |
 | the playback's kept mesh against the exact picture (with the GPU) | `node web/tests/exact_mesh.mjs --play` |
 | how closely a playback's stock follows the playhead (with the GPU) | `node web/tests/exact_play.mjs --project knob` (`--rays`: without the mesh) |
@@ -93,8 +116,9 @@ While fixing, rerun only what failed. Each suite runs alone:
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
-any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Open ones: `tests/pocket_open.rs` and usereye's
-"pockets open at the side" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
+any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Flat ones on a bar: `tests/bar_pocket.rs`, usereye's "a flat pocket on a bar, indexed". (A parallel finish beside steep walls: `tests/steep_finish.rs`.) Open ones: `tests/pocket_open.rs` and usereye's
+"pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
+`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
 
 ## Goldens
 
@@ -146,7 +170,7 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 ```
 
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
-`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`).
+`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
 
 ## Ports
 

@@ -24,7 +24,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |
-| Adaptive finishing on the bar (below) | not started |
+| Adaptive finishing on the bar (below) | done (2026-11-30) |
 
 ## Adaptive surface finishing
 
@@ -38,11 +38,11 @@ tool's profile), graded by eye, and turned into a finish profile kept with the t
 | 1. Vise version, finish slider, defaults only | done (2026-11-29) |
 | 2. Finish test, grades, finish profile | done (2026-11-29); **no real block has been cut and graded yet** |
 | 3. Feed and speed adapted per move | not started |
-| 4. Rotary version (radial tool axis; needs a wrapped test piece) | not started |
+| 4. Rotary version (`rotary_adaptive_finish`: radial tool axis, off the axis in Y at the tip) | done (2026-11-30); its test piece is `tests/fixtures/dome_bar`, made and graded by Tools > Finish test since 2026-12-01; **no real bar has been cut and graded yet** |
 | 5. Even engagement from the in-process stock | not started |
 | 6. Predicted finish view (UI) | only if Mar asks |
 
-Steps 3 to 6 wait for Mar.
+Steps 3, 5 and 6 wait for Mar.
 
 ## Done
 
@@ -59,8 +59,8 @@ Steps 3 to 6 wait for Mar.
   V-carving, relief milling from images; indexed 3+1 on the bar.
 - **Pockets of any floor** (2026-11-29, Mar asked): filleted, domed, sloped or stepped, picked by
   their rim and cleared level by level down to the part ([architecture.md](architecture.md),
-  "Pockets by their rim"). Open at the part's side (slots, notches) since 2026-11-30.
-  Not yet: one whose rim crosses a step; one that opens into another cavity or goes through (but for round holes in it).
+  "Pockets by their rim"). Open at the part's side (slots, notches) and
+  with a rim over a step since 2026-11-30, through or into another cavity since 2026-11-30.
 - **Carried stock** between vise and 4th axis, turned any way; work offsets (G54 and on), a work zero picked on the
   stock or the model (2026-11-29), canned
   drilling cycles and per-setup G-code options.
