@@ -27,11 +27,13 @@ concurrency:
 
 jobs:
   check:
-    name: check (${{ matrix.os }})
+    name: check (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit)
+        part: [engine, e2e, usereye, stress]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
     steps:
@@ -43,6 +45,8 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -55,6 +59,7 @@ jobs:
       - name: scripts/check.sh
         shell: bash
         env:
+          MARCAM_PART: ${{ matrix.part }}
           # no GPU on the runners: the web test's 3D view uses Chrome's software WebGL
           MARCAM_E2E_SOFTWARE_GL: "1"
           # STEP import (SolidCraft's kernel) is checked by the step job
@@ -67,7 +72,7 @@ jobs:
       # (diagnostic) how long the knob plans here, natively and as WebAssembly in Node: the
       # Windows runner has taken over two minutes for it in the browser, seconds elsewhere
       - name: knob timing
-        if: always()
+        if: always() && matrix.part == 'e2e'
         shell: bash
         run: |
           cargo build -q --release -p marcam-cli --bin marcam || true
@@ -85,7 +90,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: check-${{ matrix.os }}
+          name: check-${{ matrix.os }}-${{ matrix.part }}
           path: |
             check.log
             web/tests/screenshots/
