@@ -19,6 +19,23 @@ would cut with its tip the tool stands off the axis in Y, to the side and as far
 test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
 source and a project that cuts each with its own finish and feed).
 
+### An operation with every pick removed is not planned (2026-12-01)
+
+Mar's decision. A pocket, contour, drilling, bore, chamfer or thread mill whose picks are all removed (×, Clear all)
+is left out of the toolpaths, the G-code and the time, saved and opened again too, until something is picked again or
+coordinates are typed under Advanced. It had gone on cutting what had been picked. Operations that were never
+picked (typed coordinates, older projects) plan as before; facing, finishing and roughing with nothing picked work on
+the whole part, as before.
+
+### Adaptive roughing off the jaws; picks on a waterline (2026-12-01)
+
+Mar: "yes do those suggestions". Adaptive 3D roughing in a vise ran up to a tool's radius past its range, so below the
+jaws' top its edge went past the block and into them (on the impeller 0.4 mm). It now stays 0.5 mm above the jaws
+wherever its edge would come within 0.2 mm of their faces, and says so when that keeps it from part of its range. Like
+the other patterns, it clears on to the block's edges. A waterline's picked faces were ignored, or with a stepover left
+from another type failed the plan: it now cuts only round the faces picked. An adaptive roughing with picks and
+stock left on the walls finds its faces with the same tool as the part.
+
 ### Undo on a slow machine (2026-12-01)
 
 Undo and Redo no longer say the page is ready while the plan they set off is under way.
