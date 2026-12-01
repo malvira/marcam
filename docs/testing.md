@@ -67,7 +67,7 @@ node scripts/pc-full.mjs <commit>            # every part (--parts e2e,gpu: some
 node scripts/pc-full.mjs --status <commit>   # what was recorded: each part, and whether all passed
 ```
 
-Each step takes the PC's test lock by itself, user-eye and stress in several runs
+Each step takes the PC's test lock by itself (not the engine part's, which drives no browser), user-eye and stress in several runs
 (`MARCAM_USEREYE_SHARD`, `MARCAM_STRESS_SHARD`), so other threads' tests get turns. Results are lines of
 `pc-full.jsonl` beside the main clone, the logs in `pc-full-logs`.
 
