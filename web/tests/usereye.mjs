@@ -135,7 +135,8 @@ async function start() {
   // reading the page: where visible things are, and what they say (never the app's variables)
   const read = async (expr) => {
     const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    // (what was evaluated said: CI showed "reading 'value'" and nothing of where)
+    if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.exception?.description || r.exceptionDetails.text} in: ${expr.slice(0, 300)}`);
     return r.result.value;
   };
   await S("Page.navigate", { url });
@@ -1133,6 +1134,8 @@ try {
   await sleep(200);
   await click("#projectNew");
   await settled();
+  // (the new project in the tree: behind a plan of the one before, on a slow machine)
+  await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
   await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAddSetup");
   await settled();
@@ -1184,6 +1187,8 @@ try {
   await sleep(200);
   await click("#projectNew");
   await settled();
+  // (the new project in the tree: behind a plan of the one before, on a slow machine)
+  await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
   await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAddSetup");
   await settled();
@@ -1322,6 +1327,8 @@ try {
     await sleep(200);
     await click("#projectNew");
     await settled();
+    // (the new project in the tree: behind a plan of the one before, on a slow machine)
+    await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
     await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAddSetup");
     await settled();
@@ -1929,6 +1936,8 @@ try {
     await sleep(200);
     await click("#projectNew");
     await settled();
+    // (the new project in the tree: behind a plan of the one before, on a slow machine)
+    await waitFor(() => where("#treeAddKind"), "the new project's + Add setup", 60000);
     await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'rotary'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAddSetup");
     await settled();
@@ -4633,6 +4642,10 @@ try {
     const line = await waitFor(stats, "simulated", 240000 * SLACK).catch(() => null);
     const n = /(\d+) rapid\(s\) through stock/.exec(line || "");
     check("3D roughing the dome grid, its points 1 mm apart: the simulation finds no rapid through stock", !!n && Number(n[1]) === 0, JSON.stringify({ line }));
+    // (Mar's impeller: a thin shell left standing round the block) the tool's centre goes to the
+    // block's edges in X and in Y, and stays above the vise's jaws past the part's outline
+    const edge = await read(`(() => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const op = d.setups[0].operations.find((o) => o.type === 'rough3d'); let x = null, y = null, z = null; const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const l of (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10))) { const c = l.split('(')[0]; const m = (k) => { const r = new RegExp(k + '(-?[0-9.]+)').exec(c); return r ? +r[1] : null; }; x = m('X') ?? x; y = m('Y') ?? y; z = m('Z') ?? z; if (/^G1 /.test(c) && z < 0) { lo[0] = Math.min(lo[0], x); hi[0] = Math.max(hi[0], x); lo[1] = Math.min(lo[1], y); hi[1] = Math.max(hi[1], y); } } const t = document.getElementById('summary').innerText; return { moved: [hi[0] - lo[0], hi[1] - lo[1]], stock: [0, 1].map((k) => st.max[k] - st.min[k]), range: [op.x_range, op.y_range], jaws: /vise jaws/.test(t) }; })()`);
+    check("3D roughing: the tool goes to the block's edges, past the part's outline; nothing cuts into the vise jaws", edge.stock[0] > edge.range[0][1] - edge.range[0][0] + 1 && [0, 1].every((k) => Math.abs(edge.moved[k] - edge.stock[k]) < 0.02) && !edge.jaws, JSON.stringify(edge));
     await shot("rough3d_rapids");
     await clean("3D roughing rapids");
   }
@@ -5554,15 +5567,20 @@ try {
     await chipAt(3);
     await away();
     const rest = await look("hover_rest");
+    /** What is not as it was, named (the check's answer says which, not only that). */
+    const moved = (still) => {
+      const a = JSON.parse(rest.still), b = JSON.parse(still);
+      return ["camera", "camera turn", "target", "view", "form", "entries"].filter((_, i) => JSON.stringify(a[i]) !== JSON.stringify(b[i])).map((w) => { const i = ["camera", "camera turn", "target", "view", "form", "entries"].indexOf(w); return `${w} ${JSON.stringify(a[i])} -> ${JSON.stringify(b[i])}`; });
+    };
     const seen = [];
     for (let i = 0; i < 4; i++) {
       await hoverEntry(i);
       const s = await look(`hover_hole_${i}`);
       const c = await centreOf(i);
-      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, at: s.at?.map(Math.round) });
+      seen.push({ more: s.n - rest.n, off: s.at ? Math.round(Math.hypot(s.at[0] - c[0], s.at[1] - c[1])) : null, same: s.still === rest.still, moved: moved(s.still), at: s.at?.map(Math.round) });
     }
     check("hovering each hole's entry lights that hole on the part, and only that one (amber, where the hole is)", seen.every((s) => s.more >= 40 && s.off <= 25) && new Set(seen.map((s) => String(s.at))).size === 4, JSON.stringify({ rest: rest.n, seen }));
-    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => s.same)));
+    check("hovering the entries moves nothing: the camera, the view, the form and the entries as they were", seen.every((s) => s.same), JSON.stringify(seen.map((s) => (s.same ? true : s.moved))));
     // held on one: lit all the while
     await hoverEntry(1);
     const held = [];
@@ -5573,7 +5591,7 @@ try {
     check("held on an entry: lit all the while, no flicker", Math.min(...held) >= rest.n + 40 && Math.max(...held) - Math.min(...held) <= 0.1 * Math.max(...held), held.join());
     await away();
     const off = await look("hover_off");
-    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n }));
+    check("the pointer off the entry: the part as it was", off.n === rest.n && off.still === rest.still, JSON.stringify({ rest: rest.n, off: off.n, moved: moved(off.still) }));
     // from an entry straight into the 3D view (out of the panel): out too
     await hoverEntry(0);
     const [vx, vy, vw, vh] = await viewRect();
@@ -6241,7 +6259,7 @@ try {
     check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
   }
 } catch (e) {
-  check(`the path could be followed (${e.message})`, false);
+  check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});
 }
 if (ONLY && !wanted.length) check(`--only "${ONLY}" names a section`, false);

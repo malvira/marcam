@@ -965,13 +965,15 @@ try {
   // 8h. WebGPU stock simulation against the CPU (WASM): Simulate and playback, rotary and
   // 3-axis; indexed jobs and "GPU off" fall back and say so
   const webgpu = String(await js("const adp = navigator.gpu ? await navigator.gpu.requestAdapter() : null; String(!!adp)")) === "true";
-  const simulateWith = async (gpuOn) => {
+  // (the one asked for, at the grid and on the processor asked for: the coarse one made in the
+  // background after the plan could land first, and another grid's cells were compared; its
+  // stocks kept as it lands, before another comes)
+  const simulateWith = async (gpuOn, keep = "simS") => {
     await js(`document.getElementById('simGpu').checked = ${gpuOn}; window.__marcam.state.sim = null; document.getElementById('simulate').click(); true`);
-    await waitFor(() => js("!!window.__marcam.state.sim && document.body.dataset.state !== 'busy'"), "the simulation", 240000);
+    await waitFor(() => js(`(() => { const st = window.__marcam.state; if (!st.sim || !st.simKey || document.body.dataset.state === 'busy') return false; const [o, gpu] = JSON.parse(st.simKey); if (o.res !== document.getElementById('simRes').value || gpu !== ${gpuOn}) return false; window.__${keep} = st.sim.stocks.map(s => ({ h: Array.from(s.r || s.z), g: s.max_gouge, l: s.max_left, f: s.feature_cells, rh: s.rapid_hits })); window.__${keep}Backend = st.simBackend; return true; })()`), "the simulation", 240000);
     await settle();
-    return js("window.__marcam.state.simBackend");
+    return js(`window.__${keep}Backend`);
   };
-  const keepStocks = (name) => js(`window.__${name} = window.__marcam.state.sim.stocks.map(s => ({ h: Array.from(s.r || s.z), g: s.max_gouge, l: s.max_left, f: s.feature_cells, rh: s.rapid_hits })); true`);
   const compareStocks = () => js("let md = 0; window.__gpuS.forEach((s, p) => s.h.forEach((v, k) => { md = Math.max(md, Math.abs(v - window.__cpuS[p].h[k])); })); JSON.stringify({ md, gpu: window.__gpuS.map(s => [s.l.toFixed(3), s.rh, s.f]), cpu: window.__cpuS.map(s => [s.l.toFixed(3), s.rh, s.f]) })");
   for (const [ex, label] of [["knob", "rotary knob"], ["plate", "3-axis plate"]]) {
     await js(`document.getElementById('example').value = '${ex}'; document.getElementById('loadExample').click(); true`);
@@ -979,10 +981,8 @@ try {
     await sleep(1500);
     await clickGenerate();
     await waitDone(`${ex} generation for the GPU check`, 240000);
-    const bg = await simulateWith(true);
-    await keepStocks("gpuS");
-    const bc = await simulateWith(false);
-    await keepStocks("cpuS");
+    const bg = await simulateWith(true, "gpuS");
+    const bc = await simulateWith(false, "cpuS");
     const cmp = JSON.parse(await compareStocks());
     if (webgpu) {
       check(`WebGPU Simulate matches the CPU within 2 um (${label})`, String(bg).startsWith("GPU") && bc === "CPU (GPU off)" && cmp.md <= 0.002 && JSON.stringify(cmp.gpu) === JSON.stringify(cmp.cpu), `${bg} vs ${bc}; max difference ${cmp.md.toFixed(4)} mm; ${JSON.stringify(cmp.gpu)}`);

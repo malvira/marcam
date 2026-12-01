@@ -53,10 +53,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
-[ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, with STEP as its own Ubuntu
-job: on each push to `main`, on PRs, every three hours and on demand. A run in progress is not
+[ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
+(`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check), with STEP as its
+own Ubuntu job: on each push to `main`, on PRs, every three hours and on demand. A run in progress is not
 cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
-merge.
+merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
+commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
 Sweep it at every merge and every couple of hours:
 
@@ -150,7 +152,7 @@ Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their ow
 
 Test instances never use ports 8000 and 8001: those are Mar's. The suites pick a random free port
 (`freePort()` in `web/tests/harness.mjs` never returns those); a server you start by hand uses 8002
-or above. Only a post-deploy check goes to `:8000`, with `--url`.
+or above. Only a post-deploy check goes to `:8000`, or a promotion's to `:8001`, with `--url`.
 
 ## 3D left material
 

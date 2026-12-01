@@ -869,6 +869,14 @@ fn types() -> Vec<OperationType> {
                 if let Some(pp) = ps.iter_mut().find(|p| p.name == "pattern") {
                     *pp = p("pattern", "choice", "", "Back and forth linked at depth, every pass the same way, or adaptive: a steady load (the stepover's width, e.g. 0.1 to 0.2 of the tool with a deep step-down) following the material's edge.").choices(&["zigzag", "one_way", "adaptive"]);
                 }
+                for (name, text) in [
+                    ("x_range", "X extent of the tool centre (a vise: a side at the part's outline goes on to the block's edge)."),
+                    ("y_range", "Y extent of the tool centre (a vise: a side at the part's outline goes on to the block's edge, above the jaws)."),
+                ] {
+                    if let Some(pp) = ps.iter_mut().find(|p| p.name == name) {
+                        *pp = p(name, "vec2", "mm", text);
+                    }
+                }
                 // before the feeds
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("rest", "boolean", "", "Rest roughing (vise): cut only where the operations before it in the setup left material, e.g. a smaller tool after a larger one.").opt(json!(false)));
