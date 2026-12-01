@@ -543,6 +543,9 @@ fn bar_after_on(
     st
 }
 
+/// The places along the moves before ([`left_over`]) up to which they are cut in 3D.
+const LEFT_OVER_SAMPLES: f64 = 500_000.0;
+
 /// How far from the axis the bar (or the piece carried in) still stands over X `xa..xb` after the
 /// moves before: in 3D, the cuts of the indexed roughing too (a radial map keeps the bar where
 /// they took it from the side), of that stretch only.
@@ -564,6 +567,19 @@ fn left_over(job: &Job, prior: &[Vec<Move>], before: &[Move], xa: f64, xb: f64) 
         .into_iter()
         .filter(|s| !s.rapid)
         .collect();
+    // (a finishing pass of hundreds of thousands of moves over the stretch, the planning fuzz's: many
+    // minutes of it. The radial map instead, seconds: nowhere lower than what stands, so the parting
+    // starts no deeper, over air at worst where indexed cuts came in from the side)
+    let samples: f64 = segs
+        .iter()
+        .filter_map(|s| {
+            s.from
+                .map(|f| (dexel::seg_len(s, f) / 0.25).ceil().max(1.0))
+        })
+        .sum();
+    if samples > LEFT_OVER_SAMPLES {
+        return map_top(&bar_after(job, prior, before, xa, xb), xa, xb);
+    }
     dexel::replay(&mut dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
     let n = (((xb - xa) / h).ceil() as usize).max(1);
     let mut top = 0.0f64;

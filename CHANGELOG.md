@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A parting after a very long finish plans in seconds (2026-12-01)
+
+Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many
+minutes to find how much of the bar is left there. Past half a million places along those moves it reads
+the simpler stock map, which never says less than is there.
+
 ### Rotary adaptive finishing (2026-11-30)
 
 A new operation on the 4th axis, **Rotary adaptive finishing (surface finish)** (`rotary_adaptive_finish`; Mar: "yes,
