@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Indexed roughing on a fine part: seconds, not minutes (2026-11-30)
+
+Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl". Adding it asked the planner for a
+preview first, which looked for the angles by itself (five minutes on that part) while the plan waited. It is no longer
+asked without them, and finding the angles takes about 2 s there instead of two minutes: the same angles.
+
 ### A new setup's stock, and slow .scad parts (2026-12-01)
 
 Mar: "Stock doesn't show up and scad part doesn't load". With the stock's outline turned off (the toggle is
@@ -77,6 +83,12 @@ the engine, and the pick was looked for to the last digit.
 Slots open at one or both ends, and notches in a side, are picked as pockets on the part (Mar's list), whatever their
 floor. The tool runs past the open side, so nothing is left at the edge. A flat floor can still be picked
 as a flat face.
+
+### The stock follows when played at once and turned (2026-11-30)
+
+Mar: "if you orbit during sim playback, the material cutting doesn't update (but the tool keeps moving)". Played
+the moment the playback opened, the mesh it follows with was not begun until the next pause, and the picture meanwhile
+fell seconds behind as the view turned. It is begun at once.
 
 ### Less memory (2026-11-30)
 

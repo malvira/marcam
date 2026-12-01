@@ -680,7 +680,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (!xm) return null;
     if (playable && !xm.patchFailed) {
       if (!xm.preparing) {
-        if (idle && !running) xm.prepare(cut, ex.base, ex.base + m.session.segments);
+        // (played at once as well: its snapshots when it is paused)
+        if (idle) xm.prepare(cut, ex.base, ex.base + m.session.segments, running);
       } else if (xm.patchCut != null) {
         xm.follow(cut, running);
         // (at rest a second: the thin of it finer)
@@ -695,8 +696,14 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     for (const g of [xm.group, xm.patch]) if (g.parent !== v.groups.work) v.groups.work.add(g);
     const ppm = pixelsPerMm(v, ex, size);
     if (running && playable) {
+      // (too close in for it, or not as far on yet: the rays as long as they keep up, the view turning as
+      // well; else the nearest of the two to the playhead)
+      const late = (c) => (c == null ? Infinity : lateBy(c - ex.base, cut - ex.base));
+      const [mesh, cast] = [xm.patchFailed ? Infinity : late(xm.patchCut), ex.showing ? late(ex.rtCut) : Infinity];
+      if (mesh === Infinity) return null;
+      if (!(xm.patchFits(ppm) ? mesh <= Math.max(0.3, cast) : cast > 0.3 && mesh < cast)) return null;
       m.meshStill = false;
-      return xm.patchFits(ppm) ? xm.patch : null;
+      return xm.patch;
     }
     if (m.meshStill && ex.complete && ex.showing) return null;
     if (xm.fits(cut, ppm)) return xm.group;
@@ -706,6 +713,13 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const late = !ex.showing || ex.rtCut == null ? Infinity : Math.abs(ex.rtCut - cut);
     if (Math.abs(xm.patchCut - cut) < late) return xm.patchFits(ppm, true) ? xm.patch : null;
     return xm.patchCut === cut && xm.patchFits(ppm) ? xm.patch : null;
+  }
+
+  /** How long ago the playhead was at move `a`, now at `b` (seconds; scrubbed: by the moves between). */
+  function lateBy(a, b) {
+    if (a === b) return 0;
+    if (!m.playing || !m.session.times?.length) return Math.abs(b - a) / 100;
+    return Math.abs(timeAt(b) - timeAt(a)) / speedFactor();
   }
 
   /** How many pixels a millimetre is where the stock is nearest the view. */

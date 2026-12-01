@@ -1187,7 +1187,86 @@ pub struct DropCutter3 {
 const GROUP: usize = 12;
 const GROUPED: usize = 48;
 
+/// Each triangle's XY box.
+fn boxes_of(tris: &[[[f64; 3]; 3]]) -> Vec<[f64; 4]> {
+    tris.iter()
+        .map(|t| {
+            [
+                t[0][0].min(t[1][0]).min(t[2][0]),
+                t[0][1].min(t[1][1]).min(t[2][1]),
+                t[0][0].max(t[1][0]).max(t[2][0]),
+                t[0][1].max(t[1][1]).max(t[2][1]),
+            ]
+        })
+        .collect()
+}
+
+/// (a ball) each triangle's plane (see [`DropCutter3`]).
+fn planes_of(tris: &[[[f64; 3]; 3]], cutter: Cutter) -> Vec<[f64; 3]> {
+    match cutter {
+        Cutter::Ball { .. } => tris
+            .iter()
+            .map(|t| {
+                let (a, b) = (
+                    [0, 1, 2].map(|k| t[1][k] - t[0][k]),
+                    [0, 1, 2].map(|k| t[2][k] - t[0][k]),
+                );
+                let n = [
+                    a[1] * b[2] - a[2] * b[1],
+                    a[2] * b[0] - a[0] * b[2],
+                    a[0] * b[1] - a[1] * b[0],
+                ];
+                let g = [-n[0] / n[2], -n[1] / n[2]];
+                // (steeper than 89 degrees: not by its plane)
+                if g[0].abs().max(g[1].abs()) < 50.0 {
+                    [t[0][2] - g[0] * t[0][0] - g[1] * t[0][1], g[0], g[1]]
+                } else {
+                    [f64::NAN; 3]
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 impl DropCutter3 {
+    /// For a few queries: its triangles in one list, the highest first (the cells of [`DropCutter3::new`]
+    /// take far longer to make than a few queries of them save). It answers the same.
+    pub fn for_few(tris: Vec<[[f64; 3]; 3]>, cutter: Cutter) -> DropCutter3 {
+        let r = cutter.radius();
+        let boxes = boxes_of(&tris);
+        let planes = planes_of(&tris, cutter);
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for b in &boxes {
+            for c in 0..2 {
+                lo[c] = lo[c].min(b[c]);
+                hi[c] = hi[c].max(b[c + 2]);
+            }
+        }
+        if tris.is_empty() {
+            (lo, hi) = ([0.0; 2], [1.0; 2]);
+        }
+        let top = |k: &u32| {
+            let t = &tris[*k as usize];
+            t[0][2].max(t[1][2]).max(t[2][2])
+        };
+        let mut ids: Vec<u32> = (0..tris.len() as u32).collect();
+        ids.sort_by(|p, q| top(q).total_cmp(&top(p)));
+        DropCutter3 {
+            cutter,
+            x0: lo[0] - r,
+            y0: lo[1] - r,
+            cell: (hi[0] - lo[0]).max(hi[1] - lo[1]) + 2.0 * r + 1.0,
+            nx: 1,
+            ny: 1,
+            bins: vec![ids],
+            groups: vec![Vec::new()],
+            boxes,
+            planes,
+            tris,
+        }
+    }
+
     pub fn new(mesh: &Mesh, cutter: Cutter) -> DropCutter3 {
         let r = cutter.radius();
         let (lo, hi) = mesh.bounds().unwrap_or(([0.0; 3], [1.0; 3]));
@@ -1224,18 +1303,7 @@ impl DropCutter3 {
         for b in &mut bins {
             b.sort_by(|&p, &q| top(q).total_cmp(&top(p)));
         }
-        let boxes: Vec<[f64; 4]> = mesh
-            .triangles
-            .iter()
-            .map(|t| {
-                [
-                    t[0][0].min(t[1][0]).min(t[2][0]),
-                    t[0][1].min(t[1][1]).min(t[2][1]),
-                    t[0][0].max(t[1][0]).max(t[2][0]),
-                    t[0][1].max(t[1][1]).max(t[2][1]),
-                ]
-            })
-            .collect();
+        let boxes = boxes_of(&mesh.triangles);
         // (a finely made part: hundreds of triangles in a bin, all but a few of them out of the
         // tool's way; groups of neighbours are passed over whole)
         let mut groups: Vec<Vec<([f64; 4], f64)>> = vec![Vec::new(); bins.len()];
@@ -1278,31 +1346,7 @@ impl DropCutter3 {
                 })
                 .collect();
         }
-        let planes = match cutter {
-            Cutter::Ball { .. } => mesh
-                .triangles
-                .iter()
-                .map(|t| {
-                    let (a, b) = (
-                        [0, 1, 2].map(|k| t[1][k] - t[0][k]),
-                        [0, 1, 2].map(|k| t[2][k] - t[0][k]),
-                    );
-                    let n = [
-                        a[1] * b[2] - a[2] * b[1],
-                        a[2] * b[0] - a[0] * b[2],
-                        a[0] * b[1] - a[1] * b[0],
-                    ];
-                    let g = [-n[0] / n[2], -n[1] / n[2]];
-                    // (steeper than 89 degrees: not by its plane)
-                    if g[0].abs().max(g[1].abs()) < 50.0 {
-                        [t[0][2] - g[0] * t[0][0] - g[1] * t[0][1], g[0], g[1]]
-                    } else {
-                        [f64::NAN; 3]
-                    }
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let planes = planes_of(&mesh.triangles, cutter);
         DropCutter3 {
             cutter,
             tris: mesh.triangles.clone(),
