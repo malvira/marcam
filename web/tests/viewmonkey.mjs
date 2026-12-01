@@ -140,7 +140,7 @@ const INSTALL = `(() => {
       const c = census();
       const au = audit();
       const ms = M.machining.state;
-      frames.push({ part: c.part, path: c.path, tools: c.tools, audit: au, census: au.length || !c.path ? JSON.stringify({ c, open: ms.open, swapping: !!ms.swapping, session: !!ms.session, editing: !!ms.editing, expanded: !!ms.expanded, pos: ms.pos, paths: ms.view.paths, range: ms.paths?.cut.map((l) => l.geometry.drawRange.count + '/' + l.visible).join(' ') }) : null });
+      frames.push({ part: c.part, path: c.path, tools: c.tools, audit: au, census: au.length || !c.path || !c.part ? JSON.stringify({ c, open: ms.open, swapping: !!ms.swapping, session: !!ms.session, editing: !!ms.editing, expanded: !!ms.expanded, pos: ms.pos, paths: ms.view.paths, range: ms.paths?.cut.map((l) => l.geometry.drawRange.count + '/' + l.visible).join(' ') }) : null });
     }
     return r0(s, cam);
   };
@@ -329,6 +329,9 @@ try {
       // (a camera move still running from an action before: this one's camera not judged)
       const camSteady = Date.now() > camQuietAt;
       const before = await js(SNAP);
+      // (the frames drawn since the action before, one not waited for too: none drawn against the toggles)
+      const between = await js("(() => { const f = window.__monkey.frames.filter((x) => x.audit.length && !x.judged); return f.length ? { n: f.length, of: window.__monkey.frames.length, what: [...new Set(f.map((x) => x.audit.join(';')))].join(' | '), census: f[0].census } : null; })()");
+      if (between) fail(seed, i, `before ${a.name}: ${between.n} of ${between.of} frames drawn against the toggles since the action before (${between.what}) ${between.census}`);
       await js("window.__monkey.frames.length = 0; window.__monkey.recording = true; true");
       const t0 = Date.now();
       let what;
@@ -400,15 +403,17 @@ try {
         if (sim.result && !sim.stale && (sim.has || sim.shown) && !(sim.key && JSON.parse(sim.key)[0].res === what)) fail(seed, i, `resolution ${what}: the stock was not simulated again at it (${sim.key})`);
       }
       // no flicker: the part and the toolpaths in every frame when on before and after
-      const frames = await js("window.__monkey.frames.map((f) => [f.part ? 1 : 0, f.path ? 1 : 0, f.tools, f.audit.join(';')])");
+      const frames = await js("window.__monkey.frames.map((f) => ((f.judged = true), [f.part ? 1 : 0, f.path ? 1 : 0, f.tools, f.audit.join(';')]))");
+      {
+        const bad = frames.filter((f) => f[3]).map((f) => f[3]);
+        if (bad.length) fail(seed, i, `${a.name}: ${bad.length} of ${frames.length} frames drawn against the toggles (${[...new Set(bad)].join(" | ")}) ${await js("window.__monkey.frames.find((f) => f.audit.length)?.census")}`);
+      }
       if (frames.length > 2) {
         const [p0, t0f] = frames[0], [p1, t1f] = frames[frames.length - 1];
         const lostPart = p0 && p1 && frames.some((f) => !f[0]);
         const lostPath = t0f && t1f && before.view === after.view && frames.some((f) => !f[1]) && !playing && !may.has("pos");
-        if (lostPart && !may.has("view")) fail(seed, i, `${a.name}: the part vanished in ${frames.filter((f) => !f[0]).length} of ${frames.length} frames`);
+        if (lostPart && !may.has("view")) fail(seed, i, `${a.name}: the part vanished in ${frames.filter((f) => !f[0]).length} of ${frames.length} frames ${await js("(() => { const F = window.__monkey.frames, k = F.map((f, q) => (f.part ? -1 : q)).filter((q) => q >= 0); return JSON.stringify({ at: k, census: F[k[0]]?.census }); })()")}`);
         if (lostPath) fail(seed, i, `${a.name}: the toolpaths vanished in ${frames.filter((f) => !f[1]).length} of ${frames.length} frames ${await js("window.__monkey.frames.find((f) => !f.path)?.census")}`);
-        const bad = frames.filter((f) => f[3]).map((f) => f[3]);
-        if (bad.length) fail(seed, i, `${a.name}: ${bad.length} of ${frames.length} frames drawn against the toggles (${[...new Set(bad)].join(" | ")}) ${await js("window.__monkey.frames.find((f) => f.audit.length)?.census")}`);
       }
       const errs = app.pageErrors();
       if (errs.length > errs0) {
