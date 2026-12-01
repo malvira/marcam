@@ -2,16 +2,17 @@
 //! each other, their floor (of any shape) running out to the part's edge. Found by all that
 //! hangs from the level and is seen from above, up to the part's outer sides; its edge, seen from
 //! above, is the outline, each part of it the rim, a wall that goes on up, or open. What other
-//! levels' walls stand round it (a rim that crosses a step) belongs to it.
+//! levels' walls stand round it belongs to it: so a closed pocket whose rim crosses a step is found
+//! from the lower level, and starts at the highest.
 
-use super::rim::{kind_of, Known, MIN_DEPTH, MIN_SIZE};
+use super::rim::{kind_of, light_part, without_openings, Known, MIN_DEPTH, MIN_SIZE};
 use super::{
-    bbox, close, key, loops, r2, round_um, signed_area, tri_area, unit_normal, Key, Pickable, FLAT,
-    WALL,
+    bbox, close, fit_circle, key, loops, r2, round_um, signed_area, tri_area, unit_normal, Key,
+    Pickable, FLAT, WALL,
 };
 use crate::det::Det;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Levels looked at (the largest), and the least part of the part's up-facing area one has.
 const LEVELS: usize = 12;
@@ -241,6 +242,7 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
     };
     let mut out: Vec<(Pickable, Vec<[f64; 2]>)> = Vec::new();
     let mut taken: HashMap<String, usize> = HashMap::new();
+    let mut columns: HashMap<usize, HashMap<(i64, i64), f64>> = HashMap::new();
     for (zk, _, level) in levels {
         let z = zk as f64 / 1e3;
         if z < bottom + MIN_DEPTH {
@@ -285,6 +287,9 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
             let mut at = 0;
             let mut edges: Vec<(Key, Key)> = Vec::new();
             let mut side: HashMap<(Key, Key), Side> = HashMap::new();
+            // how high the wall over an edge goes, and the round holes left out
+            let mut rise: HashMap<(Key, Key), f64> = HashMap::new();
+            let mut drilled: BTreeSet<usize> = BTreeSet::new();
             while at < list.len() {
                 let i = list[at];
                 at += 1;
@@ -297,10 +302,29 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                         None => Side::Other,
                         Some(&j) if mine.contains(&j) => Side::Rim,
                         Some(&j) if edge_chamfer(k.of[j]) => Side::Open,
-                        Some(&j) if low(j) > z - 1e-4 => Side::Wall,
+                        Some(&j) if low(j) > z - 1e-4 => {
+                            // (its highest point over the edge's ends: the region can be
+                            // higher elsewhere)
+                            let w = k.of[j];
+                            let over = columns.entry(w).or_insert_with(|| {
+                                let mut m: HashMap<(i64, i64), f64> = HashMap::new();
+                                for &i in &k.regions[w].tris {
+                                    for p in &tris[i] {
+                                        let q = key(p);
+                                        let z = m.entry((q.0, q.1)).or_insert(f64::MIN);
+                                        *z = z.max(p[2]);
+                                    }
+                                }
+                                m
+                            });
+                            let at = |q: Key| over.get(&(q.0, q.1)).copied().unwrap_or(f64::MIN);
+                            rise.insert((a, b), at(a).max(at(b)));
+                            Side::Wall
+                        }
                         Some(&j) if nz[j] < -WALL => Side::Other,
                         Some(&j) if outer.is(j) => Side::Open,
                         Some(&j) if round.contains(&k.of[j]) && !at_rim.contains(&k.of[j]) => {
+                            drilled.insert(k.of[j]);
                             Side::Other
                         }
                         Some(&j) => {
@@ -315,17 +339,29 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                     side.insert((a, b), what);
                 }
             }
-            if !side.values().any(|&s| s == Side::Open) {
-                continue;
+            let any = |s: Side| side.values().any(|&o| o == s);
+            if !any(Side::Open) && !any(Side::Wall) {
+                continue; // closed, its rim at one level: found by it
             }
-            let Some((outline, sides, top)) = outline(k, &edges, &side) else {
+            let Some((outline, sides, top)) = outline(k, &edges, &side, &rise) else {
                 continue;
             };
+            let open_side = sides.contains(&Side::Open);
+            // (closed: on both sides of a step)
+            if !open_side && !(sides.contains(&Side::Wall) && top > z + MIN_DEPTH) {
+                continue;
+            }
             let area = signed_area(&outline);
             let (lo, hi) = bbox(&outline);
             if (hi[0] - lo[0]).min(hi[1] - lo[1]) < MIN_SIZE || !enclosed(&outline, &sides) {
                 continue;
             }
+            let rim: Vec<usize> = seeds
+                .iter()
+                .copied()
+                .filter(|s| part_of.get(s) == Some(&n))
+                .collect();
+            let (mut list, through) = without_openings(k, list, &rim);
             list.sort_unstable();
             let floor = list.iter().map(|&i| low(i)).fold(f64::INFINITY, f64::min);
             let depth = top - floor;
@@ -342,33 +378,63 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 let f = |k: &str| p.data[k].as_f64().unwrap_or(f64::NAN);
                 super::rim::within(l, mid) && f("top") >= top - 1e-3 && f("floor") <= floor + 1e-3
             };
-            if out.iter().any(|(p, l)| inside(p, l)) {
+            // (one inside an open one, a pocket in a slot's floor, is its own)
+            if out.iter().any(|(p, l)| {
+                inside(p, l) && (p.data["open"].is_null() || area > 0.3 * signed_area(l))
+            }) {
                 continue;
             }
             let kind = kind_of(k, &list, area, floor).unwrap_or("flat");
-            let mut faces: Vec<usize> = list.iter().map(|&i| k.of[i]).collect();
-            faces.sort_unstable();
-            faces.dedup();
+            if !open_side {
+                // part of a pocket found already (a ledge in it), or a round hole
+                let known = k.found.iter().filter(|p| p.kind == "pocket").any(|p| {
+                    let l: Vec<[f64; 2]> =
+                        serde_json::from_value(p.data["outline"].clone()).unwrap_or_default();
+                    l.len() > 3 && inside(p, &l)
+                });
+                let hole = fit_circle(&outline).is_some_and(|(c, r, misfit)| {
+                    misfit < (0.01 * r).max(0.02)
+                        && kind != "curved"
+                        && k.holes.iter().any(|h| {
+                            (h.1[0] - c[0]).dhypot(h.1[1] - c[1]) < 0.05
+                                && (drilled.contains(&h.0) || faces_of(k, &list).contains(&h.0))
+                        })
+                });
+                if known || hole {
+                    continue;
+                }
+            }
+            let faces = faces_of(k, &list);
             let ids: Vec<String> = faces
                 .iter()
                 .map(|&w| k.regions[w].info.id.clone())
                 .collect();
             let id = ids.first().cloned().unwrap_or_default();
-            let nth = taken.entry(id.clone()).or_insert(0);
+            let kind_id = if open_side {
+                "pocket_open"
+            } else {
+                "pocket_step"
+            };
+            let nth = taken.entry(format!("{kind_id}:{id}")).or_insert(0);
             *nth += 1;
             let id = if *nth > 1 {
-                format!("pocket_open:{id}:{nth}")
+                format!("{kind_id}:{id}:{nth}")
             } else {
-                format!("pocket_open:{id}")
+                format!("{kind_id}:{id}")
             };
             let open: Vec<bool> = sides.iter().map(|&s| s == Side::Open).collect();
-            let p = Pickable {
+            let mut p = Pickable {
                 id,
                 kind: "pocket".into(),
                 label: format!(
-                    "Pocket {:.2} x {:.2}, {depth:.2} deep, open at the side{}",
+                    "Pocket {:.2} x {:.2}, {depth:.2} deep, {}{}",
                     hi[0] - lo[0],
                     hi[1] - lo[1],
+                    if open_side {
+                        "open at the side"
+                    } else {
+                        "rim over a step"
+                    },
                     match kind {
                         "flat" => "",
                         "sloped" => ", sloped floor",
@@ -379,21 +445,40 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 ),
                 faces: ids,
                 similar: format!(
-                    "pocket:open:{kind}:{}:{}:{}",
+                    "{kind_id}:{kind}:{}:{}:{}",
                     r2(hi[0] - lo[0]),
                     r2(hi[1] - lo[1]),
                     r2(depth)
                 ),
-                data: json!({
-                    "floor": round_um(floor), "top": top, "depth": depth, "outline": close(&outline),
-                    "open": open, "islands": [], "floor_kind": kind
-                }),
+                data: if open_side {
+                    json!({
+                        "floor": round_um(floor), "top": top, "depth": depth, "outline": close(&outline),
+                        "open": open, "islands": [], "floor_kind": kind
+                    })
+                } else {
+                    json!({
+                        "floor": round_um(floor), "top": top, "depth": depth, "outline": close(&outline),
+                        "rim_low": round_um(z), "islands": [], "floor_kind": kind
+                    })
+                },
                 signature: Value::Null,
             };
+            if through {
+                p.data["through"] = json!(true);
+            }
+            light_part(k, &list, &mut p);
             out.push((p, outline));
         }
     }
     out.into_iter().map(|(p, _)| p).collect()
+}
+
+/// The regions of triangles `list`.
+fn faces_of(k: &Known, list: &[usize]) -> Vec<usize> {
+    let mut f: Vec<usize> = list.iter().map(|&i| k.of[i]).collect();
+    f.sort_unstable();
+    f.dedup();
+    f
 }
 
 /// Region `w` is a chamfer (a rounded edge) along the part's outer sides: bordered by the level
@@ -429,7 +514,12 @@ fn chamfer(k: &Known, w: usize, z: f64, level: &HashSet<usize>, outer: &mut Oute
 /// The edge of what hangs from a level, seen from above: the largest of its loops, counter-
 /// clockwise, without what is upright in it; what each of its edges is; its highest point.
 type Outline = (Vec<[f64; 2]>, Vec<Side>, f64);
-fn outline(k: &Known, edges: &[(Key, Key)], side: &HashMap<(Key, Key), Side>) -> Option<Outline> {
+fn outline(
+    k: &Known,
+    edges: &[(Key, Key)],
+    side: &HashMap<(Key, Key), Side>,
+    rise: &HashMap<(Key, Key), f64>,
+) -> Option<Outline> {
     let best = loops(edges)
         .into_iter()
         .map(|l| {
@@ -442,7 +532,7 @@ fn outline(k: &Known, edges: &[(Key, Key)], side: &HashMap<(Key, Key), Side>) ->
     }
     let l = best.1;
     let n = l.len();
-    let top = l.iter().map(|q| k.pos[q][2]).fold(f64::MIN, f64::max);
+    let mut top = l.iter().map(|q| k.pos[q][2]).fold(f64::MIN, f64::max);
     let (mut pts, mut sides): (Vec<[f64; 2]>, Vec<Side>) = (Vec::new(), Vec::new());
     for i in 0..n {
         let (a, b) = (l[i], l[(i + 1) % n]);
@@ -450,6 +540,7 @@ fn outline(k: &Known, edges: &[(Key, Key)], side: &HashMap<(Key, Key), Side>) ->
         if (q[0] - p[0]).dhypot(q[1] - p[1]) < 1e-4 {
             continue; // upright
         }
+        top = top.max(rise.get(&(a, b)).copied().unwrap_or(f64::MIN));
         pts.push([p[0], p[1]]);
         sides.push(*side.get(&(a, b))?);
     }
@@ -478,8 +569,33 @@ fn outline(k: &Known, edges: &[(Key, Key)], side: &HashMap<(Key, Key), Side>) ->
     };
     let walls = of(Side::Rim) + of(Side::Wall);
     let all = walls + of(Side::Open) + of(Side::Other);
+    // (a terrace beside the level, a pocket in it: open round the part's corners)
+    if walls < 0.6 * all && turns(&pts, &sides) {
+        return None;
+    }
     (of(Side::Rim) > 0.0 && walls >= 0.35 * all && of(Side::Other) < 0.05 * all)
         .then_some((pts, sides, top))
+}
+
+/// An open run of it goes round a corner of the part.
+fn turns(l: &[[f64; 2]], sides: &[Side]) -> bool {
+    let n = l.len();
+    let dir = |i: usize| {
+        let (a, b) = (l[i], l[(i + 1) % n]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = d[0].dhypot(d[1]).max(1e-12);
+        [d[0] / len, d[1] / len]
+    };
+    let open = |i: usize| sides[i] == Side::Open;
+    (0..n)
+        .filter(|&i| open(i) && !open((i + n - 1) % n))
+        .any(|i| {
+            let first = dir(i);
+            (i + 1..i + n).take_while(|&j| open(j % n)).any(|j| {
+                let d = dir(j % n);
+                first[0] * d[0] + first[1] * d[1] < 0.2
+            })
+        })
 }
 
 /// Walls that face each other across it: a shoulder or a corner has none.

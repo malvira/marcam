@@ -2806,7 +2806,9 @@ pub mod api {
             .into_iter()
             .flatten()
             .map(|s| match marcam::replace::find(s, &list) {
-                Ok(p) => json!({"id": p.id, "faces": p.faces, "label": p.label}),
+                Ok(p) => {
+                    json!({"id": p.id, "faces": p.faces, "label": p.label, "lit": p.data["lit"]})
+                }
                 Err(e) => json!({"error": e, "label": s["label"]}),
             })
             .collect();

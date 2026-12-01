@@ -24,9 +24,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
-import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
+import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { openPart, stl } from "./open_pockets.mjs";
+import { openPart, stepPart, stl, throughPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5356,6 +5356,93 @@ try {
     const low = await finish("open", openPart.height);
     check("cut to the slot's bottom (what a flat tool reaches) and to the notch's floor", low[0] < -4 && Math.abs(low[1] + 5) < 0.01, JSON.stringify(low));
     await clean("pockets open at the side");
+  }
+  // ---------------------------------------------------------------- a pocket over a step
+  // (Mar: the list of pockets not handled yet) a pocket whose rim crosses a step, its floor sloped: clicked
+  // on the part, picked whole from the highest rim, cleared a step-down at a time
+  if (want("a pocket over a step")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(stepPart));
+    await addPocket();
+    const a = await pickAt("step_pocket", [[-6, 4, -6.5], [6, 4, -7.5], [0, 5, -7], [-6, -4, -6.5]]);
+    check("a pocket whose rim crosses a step, clicked on its floor: picked whole, lit", /Pocket 24\.00 x 20\.00, 8\.00 deep, rim over a step, sloped floor/.test(a.label) && Math.abs(+a.depth - 8) < 0.01 && a.more > 1500, JSON.stringify({ label: a.label, depth: a.depth, more: a.more, said: a.said }));
+    check("the form has the fields a pocket always had", !a.fields.some((n) => /floor|rim/.test(n)), a.fields.join());
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    await tilt();
+    await shot("step_paths");
+    const tops = await read("(() => { const b = new window.__marcam.state.three.THREE.Box3().setFromArray(window.__marcam.state.tree.regions.tri); const z = (window.__marcam.state.result?.programs || []).flatMap((p) => { const v = p.toolpath.points, o = []; for (let i = 1; i < v.length / 4; i++) if (v[4 * i + 2] < b.max.z - 0.01 && Math.abs(v[4 * i + 2] - v[4 * i - 2]) < 1e-4) o.push(b.max.z - v[4 * i + 2]); return o; }); return Math.min(...z); })()");
+    check("the first level is a step-down under the high side's rim, not the low side's", tops > 0.05 && tops < 1.1, String(tops));
+    const low = await finish("step", stepPart.height);
+    check("cut down both sides of the step", low[0] < -6 && low[1] < -7, JSON.stringify(low));
+    await clean("a pocket over a step");
+  }
+  // ---------------------------------------------------------------- pockets that go through
+  // (Mar: the list of pockets not handled yet) a pocket with a sloped floor and an opening through it:
+  // picked down to its own floor, the opening a pick of its own; one straight through, with a ledge: picked,
+  // cut past where it comes out
+  if (want("pockets that go through")) {
+    const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(stl(throughPart));
+    await addPocket();
+    const a = await pickAt("through_outer", [[-25, 7, -6], [-30, 7, throughPart.height(-30, 7)], [-18, -7, throughPart.height(-18, -7)], [-33, 0, throughPart.height(-33, 0)]]);
+    check("a pocket with an opening through its floor, clicked on its floor: picked down to its own floor, lit", /Pocket 24\.00 x 20\.00, 7\.00 deep, sloped floor/.test(a.label) && Math.abs(+a.depth - 7) < 0.01 && a.more > 800, JSON.stringify({ label: a.label, depth: a.depth, more: a.more }));
+    await addPocket();
+    const wall = [];
+    for (const z of [-7.5, -8.5, -10]) for (const y of [3.5, 0, -3.5]) wall.push([-29, y, z], [-21, y, z]);
+    for (const z of [-7.5, -8.5, -10]) for (const x of [-28, -25, -22]) wall.push([x, 4, z], [x, -4, z]);
+    const b = await pickAt("through_inner", wall);
+    check("the opening, clicked on its wall: a pick of its own, through", /Pocket 8\.00 x 8\.00 through/.test(b.label), JSON.stringify({ label: b.label, said: b.said }));
+    await addPocket();
+    const c = await pickAt("through_ledge", [[18, 4, -4], [18, 0, -4], [18, -4, -4]]);
+    check("a pocket straight through, clicked on its ledge: picked, 0.2 past where it comes out", /Pocket 20\.00 x 16\.00 through, 14\.00 deep/.test(c.label) && Math.abs(+c.depth - 14.2) < 0.01, JSON.stringify({ label: c.label, depth: c.depth }));
+    check("the note to hold the part is shown", /break through/.test(c.text), c.text.slice(-400));
+    const l = await summary();
+    check("the three planned, clean", cleanLines(l) && (await read("document.querySelectorAll('#tree .tree-op').length")) === 3, l.join(" | "));
+    await tilt();
+    await shot("through_paths");
+    const low = await finish("through", throughPart.height);
+    check("cut through on both sides", Math.abs(low[0] + 14.2) < 0.05 && Math.abs(low[1] + 14.2) < 0.05, JSON.stringify(low));
+    const listed = await read("[...document.querySelectorAll('#detected .detected-btn')].map((b) => b.textContent)");
+    check("Detected lists the pockets with a floor, as before", listed.some((t) => /24\.00 x 20\.00/.test(t)) && !listed.some((t) => /through,/.test(t)), listed.join(" | "));
+    await clean("pockets that go through");
+  }
+  // ---------------------------------------------------------------- a pocket with a rounded rim
+  // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one
+  // smooth face: hovered and picked, the pocket lights and the top does not; a click on the top picks nothing
+  if (want("a pocket with a rounded rim")) {
+    const { addPocket, pickAt, summary, cleanLines, finish, seenAt, move, still } = await pocketEye(curvedPocketsStl(roundedRimTriangles()));
+    await addPocket();
+    await still();
+    const top = (await seenAt([20, 0, 0])) || (await seenAt([20, 8, 0]));
+    const hoverTop = await (async () => {
+      await move([top[0] - 1, top[1]]);
+      await move(top);
+      await sleep(700);
+      return read("document.getElementById('pickInfo')?.textContent || ''");
+    })();
+    // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
+    const before = near(await shot("rounded_top_hover"), top);
+    const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    await move([floor[0] - 1, floor[1]]);
+    await move(floor);
+    await sleep(800);
+    const img = await shot("rounded_floor_hover");
+    const after = near(img, top), lit = near(img, floor);
+    const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    await move(top);
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await sleep(1000);
+    const none = await read("document.querySelectorAll('#tree .tree-op').length");
+    check("a click on the top picks nothing", none === 0, String(none));
+    const a = await pickAt("rounded", [[0, 6, -6], [0, 0, -6], [3, 3, -6]]);
+    check("the pocket clicked: picked, lit", /Pocket 28\.00 x 28\.00, 6\.00 deep/.test(a.label) && a.more > 800, JSON.stringify({ label: a.label, more: a.more }));
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    const low = await finish("rounded", roundedFloorAt);
+    check("cut to its floor", Math.abs(Math.min(...low) + 6) < 0.01, JSON.stringify(low));
+    await clean("a pocket with a rounded rim");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });

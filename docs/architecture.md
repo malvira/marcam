@@ -108,8 +108,20 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared
   to the part's floor like the others. Picked, the open edges are moved out 1.5 tool radii, the walls carried on,
   so the tool runs past the side.
-- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
-  together, and a click picks the smallest rim pocket it is in.
+  A run of open edges round the part's corners, with little wall, is a terrace beside the level, not a pocket.
+- *Its rim over a step (`open.rs` too):* a closed pocket between a level and walls that go on up past it is found
+  from the lower level; its top is the highest of them (`rim_low` the lowest), so it is cleared a
+  step-down at a time from there, the levels kept above the part as ever. A flat-floored one is also found from
+  its floor, as before (its top the lowest wall): both are in the list, this one first.
+- *Through, or into another cavity:* what the rim's flood would leak out of is taken as what is in the opening seen
+  from above, not what looks down. Its own walls ending on a face that looks down: `through`, its depth to where
+  they end and, picked, 0.2 past it (`BREAKTHROUGH`). An opening in its floor is left out of it (down to
+  where that opens) and is a pocket of its own. Round holes stay holes. The Detected list leaves the through
+  ones out (a honeycomb has hundreds): they are picked on the part.
+- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face. Such a pick has `lit` in its
+  data (its triangles, as a painted face's id; not in its signature): hovering, picking and what lights up go by it,
+  and a click on the top is not on the pocket. Its `faces` are still whole faces: a finishing operation bounded by
+  them covers the top too (pick the surface finer for that).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and

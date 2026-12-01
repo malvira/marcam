@@ -314,13 +314,15 @@ mod picked {
                 .count(),
             2
         );
+        let through = ps.iter().filter(|p| p.data["through"] == true).count();
         assert_eq!(
-            n("pocket"),
+            n("pocket") - through,
             2,
             "recessed flats with sloped, textured sides are pockets"
         );
         assert_eq!(n("outline"), 1);
-        // (the holes are square on the grid: not round holes)
+        // (the holes are square on the grid: not round holes, but pockets through)
+        assert_eq!((n("hole"), through), (0, 2));
     }
 
     #[test]
