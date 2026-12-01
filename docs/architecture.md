@@ -118,8 +118,10 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   they end and, picked, 0.2 past it (`BREAKTHROUGH`). An opening in its floor is left out of it (down to
   where that opens) and is a pocket of its own. Round holes stay holes. The Detected list leaves the through
   ones out (a honeycomb has hundreds): they are picked on the part.
-- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face: they light up
-  together, and a click picks the smallest rim pocket it is in.
+- *An STL whose rim is rounded over smoothly* has its top and its pocket as one face. Such a pick has `lit` in its
+  data (its triangles, as a painted face's id; not in its signature): hovering, picking and what lights up go by it,
+  and a click on the top is not on the pocket. Its `faces` are still whole faces: a finishing operation bounded by
+  them covers the top too (pick the surface finer for that).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and

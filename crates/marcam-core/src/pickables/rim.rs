@@ -359,10 +359,11 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
                 }),
                 signature: Value::Null,
             });
-            if through {
-                if let Some(p) = out.last_mut() {
+            if let Some(p) = out.last_mut() {
+                if through {
                     p.data["through"] = json!(true);
                 }
+                light_part(k, &list, p);
             }
         }
     }
@@ -480,6 +481,30 @@ pub(super) fn without_openings(k: &Known, list: Vec<usize>, first: &[usize]) -> 
         list.into_iter().filter(|i| !out.contains(i)).collect(),
         false,
     )
+}
+
+/// (a rim rounded over: the top and the pocket are one face) What of its faces lights up, when not
+/// all of them: its triangles, as a painted face's id (`lit`; not in its signature).
+pub(super) fn light_part(k: &Known, list: &[usize], p: &mut Pickable) {
+    let mine: HashSet<usize> = list.iter().copied().collect();
+    let regions: Vec<&Region> = k
+        .regions
+        .iter()
+        .filter(|r| p.faces.contains(&r.info.id))
+        .collect();
+    if regions
+        .iter()
+        .all(|r| r.tris.iter().all(|i| mine.contains(i)))
+    {
+        return;
+    }
+    let mut on = vec![false; k.mesh.triangles.len()];
+    for r in regions {
+        for &i in &r.tris {
+            on[i] = mine.contains(&i);
+        }
+    }
+    p.data["lit"] = json!(crate::surface::painted_id(&on));
 }
 
 /// A round hole: its opening a circle about a round hole's wall of its own, whatever cones are in it.

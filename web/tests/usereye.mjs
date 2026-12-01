@@ -24,7 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
-import { curvedPocketsStl, floorAt } from "./curved_pockets.mjs";
+import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { openPart, stepPart, stl, throughPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
@@ -5400,6 +5400,45 @@ try {
     const listed = await read("[...document.querySelectorAll('#detected .detected-btn')].map((b) => b.textContent)");
     check("Detected lists the pockets with a floor, as before", listed.some((t) => /24\.00 x 20\.00/.test(t)) && !listed.some((t) => /through,/.test(t)), listed.join(" | "));
     await clean("pockets that go through");
+  }
+  // ---------------------------------------------------------------- a pocket with a rounded rim
+  // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one
+  // smooth face: hovered and picked, the pocket lights and the top does not; a click on the top picks nothing
+  if (want("a pocket with a rounded rim")) {
+    const { addPocket, pickAt, summary, cleanLines, finish, seenAt, move, still } = await pocketEye(curvedPocketsStl(roundedRimTriangles()));
+    await addPocket();
+    await still();
+    const top = (await seenAt([20, 0, 0])) || (await seenAt([20, 8, 0]));
+    const hoverTop = await (async () => {
+      await move([top[0] - 1, top[1]]);
+      await move(top);
+      await sleep(700);
+      return read("document.getElementById('pickInfo')?.textContent || ''");
+    })();
+    // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
+    const before = near(await shot("rounded_top_hover"), top);
+    const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    await move([floor[0] - 1, floor[1]]);
+    await move(floor);
+    await sleep(800);
+    const img = await shot("rounded_floor_hover");
+    const after = near(img, top), lit = near(img, floor);
+    const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    await move(top);
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
+    await sleep(1000);
+    const none = await read("document.querySelectorAll('#tree .tree-op').length");
+    check("a click on the top picks nothing", none === 0, String(none));
+    const a = await pickAt("rounded", [[0, 6, -6], [0, 0, -6], [3, 3, -6]]);
+    check("the pocket clicked: picked, lit", /Pocket 28\.00 x 28\.00, 6\.00 deep/.test(a.label) && a.more > 800, JSON.stringify({ label: a.label, more: a.more }));
+    const l = await summary();
+    check("planned by itself, clean", cleanLines(l), l.join(" | "));
+    const low = await finish("rounded", roundedFloorAt);
+    check("cut to its floor", Math.abs(Math.min(...low) + 6) < 0.01, JSON.stringify(low));
+    await clean("a pocket with a rounded rim");
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });

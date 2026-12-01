@@ -5,7 +5,7 @@
 //! levels' walls stand round it belongs to it: so a closed pocket whose rim crosses a step is found
 //! from the lower level, and starts at the highest.
 
-use super::rim::{kind_of, without_openings, Known, MIN_DEPTH, MIN_SIZE};
+use super::rim::{kind_of, light_part, without_openings, Known, MIN_DEPTH, MIN_SIZE};
 use super::{
     bbox, close, fit_circle, key, loops, r2, round_um, signed_area, tri_area, unit_normal, Key,
     Pickable, FLAT, WALL,
@@ -466,6 +466,7 @@ pub(super) fn pockets(k: &Known) -> Vec<Pickable> {
             if through {
                 p.data["through"] = json!(true);
             }
+            light_part(k, &list, &mut p);
             out.push((p, outline));
         }
     }

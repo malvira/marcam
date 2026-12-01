@@ -45,6 +45,11 @@ ends as the last one picked; two operations added one after the other are both a
 added from the detected holes and pockets, or any edit made while another is being checked, is kept. A number
 typed in the Stock or Part pane is kept whole when the pane is drawn again as it is typed.
 
+### A pocket with a rounded rim lights up alone (2026-11-30)
+
+On an STL whose rim is rounded over, the top and the pocket are one smooth face: hovering or picking the pocket lit
+the whole top, and a click on the top picked it. It is the pocket alone now (Mar's list).
+
 ### Pockets that go through, or into another cavity (2026-11-30)
 
 A pocket through the part, whatever its outline, is picked as a pocket (Mar's list) and cut 0.2 mm past where it
