@@ -603,8 +603,8 @@ try {
     const library = await js("!!document.getElementById('toolPick')?.open");
     if (library) {
       asked.push(kind);
-      askedFor.push(...(await js("JSON.parse(document.getElementById('tpList').dataset.tools).map((t) => t.kind ?? t.shape?.kind ?? t.tool?.shape?.kind ?? JSON.stringify(t).slice(0, 80))")));
-      await js("[...document.querySelectorAll('#tpList .tp-row')].find((r) => /3\.175/.test(r.textContent)).click(); true");
+      // (a type of two tool kinds: the library opens on every kind, its balls among them; a ball picked)
+      askedFor.push(await js("(() => { const tools = JSON.parse(document.getElementById('tpList').dataset.tools); const i = tools.findIndex((t) => t.kind === 'ball' && t.diameter === 3.175); if (i < 0) return 'no 3.175 ball listed'; document.querySelector('#tpList .tp-row[data-i=\"' + i + '\"]').click(); return tools[i].kind; })()"));
     }
     await waitFor(() => js(form), `the ${kind} form`, 60000);
     // blank fields, but text whose registry default is "" (none: e.g. a V-carve's text)
@@ -639,7 +639,7 @@ try {
     }
     took.push(`${kind} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
-  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 26 && asked.join() === "rotary_adaptive_finish" && askedFor.every((x) => /^ball$|^tapered_ball$/.test(x)) && askedFor.length > 0 && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
+  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 26 && asked.join() === "rotary_adaptive_finish" && askedFor.join() === "ball" && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
   check("rotary roughing's max bite: marked auto, empty and folded under More in a new form (worked out when planned)", !!autoSeen && autoSeen.there && autoSeen.empty && autoSeen.folded && autoSeen.auto, JSON.stringify(autoSeen));
   // changing the tool refreshes defaults the user hasn't edited
   await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
