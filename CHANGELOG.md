@@ -11,6 +11,11 @@ would cut with its tip the tool stands off the axis in Y, to the side and as far
 test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
 source and a project that cuts each with its own finish and feed).
 
+### A finish on a pocket with a rounded rim stays in it (2026-12-01)
+
+A finishing (or 3D roughing) operation picked on a pocket whose rim is rounded over into the top was bounded by the whole
+smooth face and went over the top too: it is bounded by the pocket (Mar's list).
+
 ### Pockets open on drafted sides (2026-12-01)
 
 A slot or notch that runs out through a drafted (sloped) outer side is open there, as through an upright one:

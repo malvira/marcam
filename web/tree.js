@@ -1054,7 +1054,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     } else if (mode?.faces) {
       // faces: the ones the rest cover
       const { result: found } = await engine("resolvePicks", t.doc, { setup: s.id, model, index_a: op.index_a ?? 0, signatures: keep }, state.mesh);
-      const ids = [...new Set(found.picks.flatMap((p) => p.faces || [])), ...(op.geometry || []).flatMap((g) => (g.kind === "faces" ? g.ids.filter(isPainted) : []))];
+      const ids = [...new Set(found.picks.flatMap((p) => (p.lit ? [p.lit] : p.faces || []))), ...(op.geometry || []).flatMap((g) => (g.kind === "faces" ? g.ids.filter(isPainted) : []))];
       op.geometry = (op.geometry || []).filter((g) => g.kind !== "faces");
       if (ids.length) op.geometry.push({ kind: "faces", model, ids });
       if (!op.geometry.length) delete op.geometry;
@@ -1584,6 +1584,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   /** Which of `list` the operation already uses (its faces, or its fields). */
+  /** The face ids that bound an operation by a feature: what of its faces is its own, when not all. */
+  const boundsOf = (x) => (x?.data.lit ? [x.data.lit] : x?.faces || []);
   /** The same signature, but for its numbers' last digits: the project read and written by the
    *  engine can change those (a face's area: picked, and not in the list). */
   function sameSig(a, b) {
@@ -1604,7 +1606,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (mode.faces) {
       const f = op.geometry?.find((g) => g.kind === "faces");
       if (!f) return [];
-      return list.filter((x) => x.faces.every((id) => f.ids.includes(id))).map((x) => x.id);
+      return list.filter((x) => boundsOf(x).every((id) => f.ids.includes(id))).map((x) => x.id);
     }
     const near = (a, b) => Math.abs(a - b) < 0.01;
     if (op.type === "drill") return list.filter((h) => (op.points || []).some((q) => near(q[0], h.data.center[0]) && near(q[1], h.data.center[1]))).map((h) => h.id);
@@ -1648,7 +1650,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (a rim rounded over, the top and the pocket one face: what of its faces is the pocket's)
     for (const x of list) if (x.data.lit) x.on = decodePainted(x.data.lit, t.regions.of.length);
     for (const x of list) for (const f of x.faces) (byFace.get(f) || byFace.set(f, []).get(f)).push(x);
-    for (const l of byFace.values()) l.sort((p, q) => mode.kinds.indexOf(p.kind) - mode.kinds.indexOf(q.kind));
+    // (one that is only part of a face first, where it is: a pocket whose rim is rounded over, not the
+    // whole of it and the top)
+    for (const l of byFace.values()) l.sort((p, q) => !!q.on - !!p.on || mode.kinds.indexOf(p.kind) - mode.kinds.indexOf(q.kind));
     if (t.picking) return;
     t.pick = { mode, list, byFace, sel: new Set(initialSel(op, list, mode)), hover: null, notes: [], opId: op.id, indexA: op.index_a ?? 0 };
     const { THREE } = v;
@@ -1831,7 +1835,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const { mode } = pk;
     keepPicks(op, pk.list, [...pk.sel]);
     if (mode.faces) {
-      const ids = [...new Set([...pk.sel].flatMap((id) => pk.list.find((x) => x.id === id)?.faces || []))];
+      const ids = [...new Set([...pk.sel].flatMap((id) => boundsOf(pk.list.find((x) => x.id === id))))];
       ids.push(...((op.geometry || []).find((g) => g.kind === "faces" && g.model === t.regions.model)?.ids || []).filter(isPainted));
       op.geometry = (op.geometry || []).filter((g) => !(g.kind === "faces" && g.model === t.regions.model));
       if (ids.length) op.geometry.push({ kind: "faces", model: t.regions.model, ids });

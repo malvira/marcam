@@ -1211,6 +1211,46 @@ impl Ctx<'_> {
     }
 }
 
+/// [`face_subset`] turned to `index`, for passes that keep to where the tool rests on it. A picked
+/// feature that is only part of a face (a pocket whose rim is rounded over into the top) has its
+/// edge a hair lower ([`RIM_LOWER`]): a flat tool out on the top, its corner on the pocket's edge at
+/// the top's height, rests on the top.
+fn faces_up(mesh: &Mesh, ids: &[String], index: f64) -> Result<Mesh, String> {
+    let sub = face_subset(mesh, ids)?;
+    let mut sub = if index != 0.0 {
+        sub.rotated_x(index)
+    } else {
+        sub
+    };
+    if ids.iter().any(|id| id.starts_with(surface::PICKED)) {
+        let key = |p: &mesh::Vec3| p.map(|c| (c * 1e4).round() as i64);
+        let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), usize> =
+            std::collections::HashMap::new();
+        for t in &sub.triangles {
+            for e in 0..3 {
+                let (a, b) = (key(&t[e]), key(&t[(e + 1) % 3]));
+                *edges
+                    .entry(if a < b { (a, b) } else { (b, a) })
+                    .or_default() += 1;
+            }
+        }
+        let rim: std::collections::HashSet<[i64; 3]> = edges
+            .into_iter()
+            .filter(|(_, n)| *n == 1)
+            .flat_map(|((a, b), _)| [a, b])
+            .collect();
+        for p in sub.triangles.iter_mut().flatten() {
+            if rim.contains(&key(p)) {
+                p[2] -= RIM_LOWER;
+            }
+        }
+    }
+    Ok(sub)
+}
+
+/// More than the hair by which the tool is held to rest on faces (1e-6).
+const RIM_LOWER: f64 = 1.1e-6;
+
 /// The triangles of `mesh` in its face regions `ids` ([`geometry::face_regions`] at 30°,
 /// the same regions a face selection names).
 pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
@@ -2917,12 +2957,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             let sel = if o.faces.is_empty() {
                                 None
                             } else {
-                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
-                                Some(if index != 0.0 {
-                                    sub.rotated_x(index)
-                                } else {
-                                    sub
-                                })
+                                Some(faces_up(mesh, &o.faces, index).map_err(err)?)
                             };
                             let mut o = o.clone();
                             if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
@@ -3057,12 +3092,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             let picked = if (adaptive || matches!(op, Operation::Waterline(_)))
                                 && !o.faces.is_empty()
                             {
-                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
-                                Some(if index != 0.0 {
-                                    sub.rotated_x(index)
-                                } else {
-                                    sub
-                                })
+                                Some(faces_up(mesh, &o.faces, index).map_err(err)?)
                             } else {
                                 None
                             };
@@ -3124,12 +3154,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 )
                                 .map_err(err)?
                             } else {
-                                let sub = face_subset(mesh, &o.faces).map_err(err)?;
-                                let sub = if index != 0.0 {
-                                    sub.rotated_x(index)
-                                } else {
-                                    sub
-                                };
+                                let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
                                 // the passes need cover only the faces, and the tool beside them
                                 let mut o = o.clone();
                                 if let Some((lo, hi)) = sub.bounds() {

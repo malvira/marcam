@@ -504,7 +504,7 @@ pub(super) fn light_part(k: &Known, list: &[usize], p: &mut Pickable) {
             on[i] = mine.contains(&i);
         }
     }
-    p.data["lit"] = json!(crate::surface::painted_id(&on));
+    p.data["lit"] = json!(crate::surface::picked_id(&on));
 }
 
 /// A round hole: its opening a circle about a round hole's wall of its own, whatever cones are in it.

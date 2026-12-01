@@ -125,8 +125,8 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   ones out (a honeycomb has hundreds): they are picked on the part.
 - *An STL whose rim is rounded over smoothly* has its top and its pocket as one face. Such a pick has `lit` in its
   data (its triangles, as a painted face's id; not in its signature): hovering, picking and what lights up go by it,
-  and a click on the top is not on the pocket. Its `faces` are still whole faces: a finishing operation bounded by
-  them covers the top too (pick the surface finer for that).
+  and a click on the top is not on the pocket. An operation bounded by it (a finish) gets that id (`pick:...`, as a
+  painted face's `tri:...`) instead of the whole faces (`Pickable::bounds`).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and

@@ -5346,7 +5346,7 @@ try {
       check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
       return low;
     };
-    return { addOp, addPocket, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
+    return { addOp, addPocket, frame, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
   };
   if (want("pockets of any floor")) {
     const { addPocket, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(curvedPocketsStl());
@@ -5637,7 +5637,7 @@ try {
   // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one
   // smooth face: hovered and picked, the pocket lights and the top does not; a click on the top picks nothing
   if (want("a pocket with a rounded rim")) {
-    const { addPocket, pickAt, summary, cleanLines, finish, seenAt, move, still } = await pocketEye(curvedPocketsStl(roundedRimTriangles()));
+    const { addOp, addPocket, pickAt, summary, cleanLines, finish, frame, planned, seenAt, move, still } = await pocketEye(curvedPocketsStl(roundedRimTriangles()));
     await addPocket();
     await still();
     const top = (await seenAt([20, 0, 0])) || (await seenAt([20, 8, 0]));
@@ -5670,6 +5670,28 @@ try {
     check("planned by itself, clean", cleanLines(l), l.join(" | "));
     const low = await finish("rounded", roundedFloorAt);
     check("cut to its floor", Math.abs(Math.min(...low) + 6) < 0.01, JSON.stringify(low));
+    // a finish on that pocket: picked the same way, it stays in the pocket
+    if (await where("#simClose")) await click("#simClose");
+    await addOp("3D parallel finishing", "Ball nose 3\\.175 x 22", "pocket");
+    await still();
+    const c = await frame();
+    const p = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6])) || (await seenAt([3, 3, -6]));
+    await move([p[0] - 1, p[1]]);
+    await move(p);
+    await sleep(600);
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+    await waitFor(() => where("#pickChips .pick-chip"), "the finish's pick", 30000).catch(() => {});
+    // (the results those of the operation as picked: the plan on the whole part, from before the pick, is
+    // there till then)
+    await waitFor(() => read("(() => { const st = window.__marcam.state, id = st.tree.selected; return document.body.dataset.state !== 'busy' && !!st.job?.setups?.[0].operations.find((o) => o.id === id)?.geometry?.length && document.querySelector('#tree .tree-op[data-op=\"' + id + '\"] .op-state')?.dataset.state === 'planned'; })()"), "the finish planned as picked", 120000 * SLACK).catch(() => {});
+    await planned();
+    await shot("rounded_finish");
+    const fin = await read("(() => { const st = window.__marcam.state, id = st.tree.selected; for (const p of st.result?.programs || []) { const ops = (p.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); const k = ops.findIndex((o) => o.id === id); if (k < 0) continue; const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4; const q = p.toolpath.points, out = []; for (let i = ops[k].start; i < end; i++) out.push([0, 1, 2].map((d) => +q[4 * i + d].toFixed(3))); return out; } return []; })()");
+    const chip = await read("document.querySelector('#pickChips .pick-chip')?.textContent || ''");
+    const cuts = fin.map(([x, y, z]) => [x - c[0], y - c[1], z - c[2]]).filter((q) => q[2] < 0.002);
+    const past = cuts.filter(([x, y]) => Math.abs(x) > 14.15 || Math.abs(y) > 14.15);
+    check("a finish on the pocket picked on the part stays in it, not on the top", /Pocket 28/.test(chip) && cuts.length > 100 && !past.length, JSON.stringify({ chip, n: cuts.length, past: past.length, first: past[0] }));
     await clean("a pocket with a rounded rim");
   }
   if (want("adaptive finishing")) {
