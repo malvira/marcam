@@ -285,9 +285,13 @@ of a Carvera tool holder; set your own for a Z1's collet. The lasers and the hol
   (pad 0, 2376 deg/min). Sources:
   [rotary feed rate](https://carvera-community.gitbook.io/docs/firmware/features/rotary-a-feed-rate),
   [firmware 2.1.0c](https://carvera-community.gitbook.io/docs/updates/firmware-controller-2.1.0c).
+- **The tool change is `T<n> M6`, the T word first** (all three Makera profiles), as `Carvera.cps`
+  and Makera's own programs write it. With `M6 T<n>` Makera Studio loaded the file but showed no
+  work area (its green rectangle); tested in Studio 2026-11-30 with one change at a time: the word
+  order alone brings it back, and the line ends, G54, comments, G94, the dwell and the order of S
+  and M3 do not matter to it.
 - **Where `Carvera.cps` differs from the marcam Z1 templates** (none of these change feeds or
   motion):
-  - the tool change is `T1M6`, where ours is `M6 T1`;
   - the program starts `G90 G94 G17` + `G21`, where ours is `G21 G90 G94` + `G17`;
   - at the end it turns A back to 0 and retracts with `G28` before `M30`, where ours does
     `G0 Z<safe>`.

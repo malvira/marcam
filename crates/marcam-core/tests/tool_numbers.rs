@@ -36,14 +36,14 @@ fn an_unindexed_tool_gets_the_next_free_number_and_a_warning() {
     p["unindexed"] = serde_json::json!([3]);
     let g = gcode(&p).join("\n");
     assert!(g.contains("T2"), "written as the next free number");
-    assert!(!g.contains("M6 T3"), "not as its project number");
+    assert!(!g.contains("T3 M6"), "not as its project number");
     assert!(
         g.contains("has no tool number in the project: written as T2"),
         "warned"
     );
     // indexed: as before, no warning
     let g0 = gcode(&plate()).join("\n");
-    assert!(g0.contains("M6 T3") && !g0.contains("Warning"));
+    assert!(g0.contains("T3 M6") && !g0.contains("Warning"));
 }
 
 #[test]

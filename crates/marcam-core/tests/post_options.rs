@@ -1,7 +1,7 @@
 //! G-code options: a drill operation written as a canned cycle (G83 with pecks, G81 without)
 //! on a machine that has them, as its moves on one that does not; the setup's work offset,
 //! header and footer lines, line numbers and no comments. The verifier and the time estimate
-//! read the cycles as the moves they make.
+//! read the cycles as the moves they make. A Makera tool change has its T word first.
 
 use marcam::job::{Job, PostOptions};
 use marcam::post::post_lines;
@@ -145,4 +145,48 @@ fn the_setup_s_work_offset_header_footer_numbers_and_comments() {
     let libs = marcam::profiles::builtin_libraries();
     let e = marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|_| None).unwrap_err();
     assert!(e.contains("work offset"), "{e}");
+}
+
+#[test]
+fn a_makera_tool_change_has_its_t_word_first() {
+    // (Makera Studio shows no work area for a program whose tool change is M6 T<n>)
+    let mut all = programs(&plate(false, None));
+    let knob = std::fs::read_to_string(root().join("examples/knob/knob.job.json")).unwrap();
+    all.extend(marcam::plan(&Job::from_json(&knob).unwrap()).unwrap());
+    for name in [
+        "makera-z1-4axis",
+        "makera-carvera-4axis",
+        "makera-carvera-air-4axis",
+    ] {
+        let m = Machine::builtin(name).unwrap();
+        let old = Machine {
+            tool_change: m.tool_change.replace("T{tool} M6", "M6 T{tool}"),
+            ..m.clone()
+        };
+        assert_ne!(old, m, "{name}");
+        for tp in &all {
+            let (g, was) = (post(tp, &m), post(tp, &old));
+            let (lines, before): (Vec<&str>, Vec<&str>) =
+                (g.lines().collect(), was.lines().collect());
+            assert_eq!(lines.len(), before.len());
+            let changes: Vec<&str> = lines
+                .iter()
+                .copied()
+                .filter(|l| !l.starts_with('(') && l.split_whitespace().any(|w| w == "M6"))
+                .collect();
+            assert!(!changes.is_empty(), "{name} {}", tp.name);
+            for l in &changes {
+                let w: Vec<&str> = l.split_whitespace().collect();
+                assert!(w[0].starts_with('T') && w[1] == "M6", "{name}: {l}");
+            }
+            // every other line is the same
+            let differ = lines.iter().zip(&before).filter(|(a, b)| a != b).count();
+            assert_eq!(differ, changes.len(), "{name} {}", tp.name);
+            let lim = limits_for(tp, &m);
+            assert_eq!(verify_gcode(&g, &lim), verify_gcode(&was, &lim));
+        }
+        // a vise program verifies clean (no A, so no A rates for it)
+        let tp = &all[0];
+        assert!(verify_gcode(&post(tp, &m), &limits_for(tp, &m)).is_empty());
+    }
 }

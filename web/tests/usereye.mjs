@@ -4548,7 +4548,7 @@ try {
     const text = file ? readFileSync(join(dl, file), "utf8") : "";
     await settled();
     const r3 = await row();
-    check("NC exports: Write saves knob_turn_chamfer.nc, the turning (T1) then the chamfer (T2) in it", file === "knob_turn_chamfer.nc" && text.startsWith("(knob_turn_chamfer)") && /M6 T1/.test(text) && /M6 T2/.test(text) && text.indexOf("M6 T1") < text.indexOf("M6 T2") && !/knurl/i.test(text), JSON.stringify({ file, lines: text.split("\n").length }));
+    check("NC exports: Write saves knob_turn_chamfer.nc, the turning (T1) then the chamfer (T2) in it", file === "knob_turn_chamfer.nc" && text.startsWith("(knob_turn_chamfer)") && /T1 M6/.test(text) && /T2 M6/.test(text) && text.indexOf("T1 M6") < text.indexOf("T2 M6") && !/knurl/i.test(text), JSON.stringify({ file, lines: text.split("\n").length }));
     check("NC exports: once written its line says in sync", /in sync/.test(r3) && !/out of sync/.test(r3), r3);
     // the chamfer's feed changed: planned again by itself, the export's file is now out of date
     await click("#tree .tree-op .tree-label", "V-bit flank chamfer");

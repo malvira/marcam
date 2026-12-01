@@ -102,7 +102,7 @@ digit; the 0.2 project test beside it, and the CLI's, do not.)
 
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
-the programs that were cut. The generated C header is the same idea: `MARCAM_BLESS=1` on
+the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30). The generated C header is the same idea: `MARCAM_BLESS=1` on
 `cargo test -p marcam-capi`.
 
 Example and fixture parts are written by `cargo run -p marcam-fixtures`; `-- --check` fails when a

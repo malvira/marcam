@@ -133,7 +133,8 @@ Carvera Air, and generic LinuxCNC, plus the Makera tool library. The post is a s
 and a feed mode: no per-machine code. The modes are `degrees_as_length`, `linear_only`,
 `inverse_time` (G93) and `surface_speed`.
 
-**Makera Z1.** A tool change is `M6 T<n>` **before** `M3`: the post always writes the tool change
+**Makera Z1.** A tool change is `T<n> M6` (the T word first: with `M6 T<n>` Makera Studio shows no
+work area for the file) **before** `M3`: the post always writes the tool change
 first, then the spindle start. The Z1 counts A degrees as distance in F (`degrees_as_length`, seen
 on the real machine), so F is the length of the (X, Z, A) vector per minute, with degrees as mm.
 The post converts the toolpath's surface feed to that.

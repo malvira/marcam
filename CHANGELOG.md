@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Makera Studio shows the work area of exported programs (2026-11-30)
+
+Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write
+the tool change as `T<n> M6`; with `M6 T<n>` Studio showed no work area. Nothing else in the programs
+changes: every move is as it was. The knob's goldens change in that one line each. Exports written before show as out of sync.
+
 ### Less memory (2026-11-30)
 
 Mar: "just do 1 and 2". The gouge check of indexed roughing holds the part turned to one angle at a time, not to
