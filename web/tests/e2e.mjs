@@ -586,15 +586,27 @@ try {
   // the types offered for this (rotary) setup: the 3-axis ones need a vise setup
   const typesAll = (await addTypes()).join(",");
   const allKinds = await js("window.__marcam.state.tree.types.map(t => t.kind).join(',')");
-  check("a rotary setup offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length === 25 && String(typesAll).split(",").length === 25, `${typesAll}`);
+  check("a rotary setup offers every operation type (3-axis ones indexed)", String(allKinds).split(",").length === 26 && String(typesAll).split(",").length === 26, `${typesAll}`);
   const filled = [];
   const took = [];
   let autoSeen = null;
+  // (the knob's tools are a flat and a V-bit: a type that takes only balls opens the library on them, and
+  // one picked there is added with it. Its own tool out of the project again after, by Undo)
+  const asked = [], askedFor = [];
   for (const kind of String(typesAll).split(",")) {
     const t0 = Date.now();
     const before = await js("document.querySelectorAll('#tree .tree-op').length");
     await js(`document.getElementById('treeAddType').value = '${kind}'; document.getElementById('treeAdd').click(); true`);
-    await waitFor(() => js(`!!document.getElementById('opForm') && ${SEL}?.type === '${kind}'`), `the ${kind} form`, 60000);
+    const text0 = await js("document.getElementById('job').value");
+    const form = `!!document.getElementById('opForm') && ${SEL}?.type === '${kind}'`;
+    await waitFor(() => js(`(${form}) || !!document.getElementById('toolPick')?.open`), `the ${kind} form, or the library for its tool`, 60000);
+    const library = await js("!!document.getElementById('toolPick')?.open");
+    if (library) {
+      asked.push(kind);
+      askedFor.push(...(await js("JSON.parse(document.getElementById('tpList').dataset.tools).map((t) => t.kind ?? t.shape?.kind ?? t.tool?.shape?.kind ?? JSON.stringify(t).slice(0, 80))")));
+      await js("[...document.querySelectorAll('#tpList .tp-row')].find((r) => /3\.175/.test(r.textContent)).click(); true");
+    }
+    await waitFor(() => js(form), `the ${kind} form`, 60000);
     // blank fields, but text whose registry default is "" (none: e.g. a V-carve's text)
     // (a setting the registry marks auto, empty on purpose: worked out when planned)
     // (the auto ones: there, empty, and folded away under More)
@@ -621,9 +633,13 @@ try {
     if (blanks) break;
     await treeAct(id, "delete");
     await settle();
+    for (let k = 0; library && k < 8 && (await js("document.getElementById('job').value")) !== text0; k++) {
+      await js("document.getElementById('undoSetup').click(); true");
+      await settle();
+    }
     took.push(`${kind} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
-  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 25 && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}`);
+  check("every operation type's new form is fully filled and applies cleanly (those needing a pick, or a program, wait for it)", filled.length === 26 && asked.join() === "rotary_adaptive_finish" && askedFor.every((x) => /^ball$|^tapered_ball$/.test(x)) && askedFor.length > 0 && filled.every((f) => f.endsWith("none blank")), `${filled.join(" ")}; ${took.join(", ")}; the library opened for ${asked.join()}: ${[...new Set(askedFor)].join()}`);
   check("rotary roughing's max bite: marked auto, empty and folded under More in a new form (worked out when planned)", !!autoSeen && autoSeen.there && autoSeen.empty && autoSeen.folded && autoSeen.auto, JSON.stringify(autoSeen));
   // changing the tool refreshes defaults the user hasn't edited
   await js("document.getElementById('treeAddType').value = 'rotary_finish'; document.getElementById('treeAdd').click(); true");
@@ -2975,7 +2991,11 @@ try {
         // (rotary turning's feeds are its roughing and finishing ones: no "feed"; waited for,
         // it ran out the time and the next type's form was judged too early)
         const ready = () => { const e = document.getElementById('opForm')?.elements; return sel()?.type === kind && e?.__type?.value === kind && !!(e.feed || e.rough_feed); };
-        for (let i = 0; i < 3600 && !ready(); i++) await new Promise((r) => setTimeout(r, 50));
+        // (a type whose tool the project lacks opens the library on those that suit it: the first picked)
+        for (let i = 0; i < 3600 && !ready(); i++) {
+          if (document.getElementById('toolPick')?.open) document.querySelector('#tpList .tp-row')?.click();
+          await new Promise((r) => setTimeout(r, 50));
+        }
         if (performance.now() - w0 > 5000) slow.push(kind + " " + Math.round(performance.now() - w0) + " ms");
         if (sel()?.type !== kind) out.push(kind + ": no form");
         const f = document.getElementById('opForm');
