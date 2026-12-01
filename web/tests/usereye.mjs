@@ -1365,7 +1365,9 @@ try {
     // (Mar: "a real progress wheel") the operation's ring, as it plans: on the screen, filling
     const fills = [];
     let tab = null;
-    while (Date.now() - t0 < 180000) {
+    // (looked for up to the limit it is judged by: given up at 180 s, under CI's, it was judged
+    // not there, and the play button's time counted from before the plan's end)
+    while (Date.now() - t0 < Math.max(180000, 60000 * SLACK)) {
       const r = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); const e = document.querySelector('#tree .op-state.planning'); return { tab: t && /OK|issue/.test(t.textContent) && !document.querySelector('#tree .op-state.planning') ? t.textContent : null, ring: e && vis(e) ? (e.classList.contains('spin') ? 'spin' : +getComputedStyle(e).getPropertyValue('--p')) : null }; })()`);
       if (r.ring != null && fills[fills.length - 1] !== r.ring) fills.push(r.ring);
       if (r.tab) {
@@ -4107,6 +4109,8 @@ try {
     const stockBtn = await read("(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title)); const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === 'true' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()");
     if (stockBtn) await drag(stockBtn, stockBtn, 1);
     await sleep(800);
+    // (pressed once it can be: a press on it disabled does nothing, however long is waited after)
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button", 120000 * SLACK);
     await click("#vtPlay");
     await waitFor(() => read("document.body.dataset.playing === 'yes' && !!window.__marcam.state.machining?.session"), "the playback playing", 120000);
     await sleep(1500);
