@@ -4714,7 +4714,9 @@ try {
       await settled();
       await waitFor(() => read("document.body.dataset.state === 'done' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
-      const soft = await read("window.__marcam.machining.state.exactSkipped || ''");
+      // (told by the drawing itself: the app says it skipped only once it is asked for the exact stock, and
+      // the playback was waited for an hour where there is none)
+      const soft = await read("window.__marcam.machining.state.exactSkipped || (() => { const gl = window.__marcam.state.three.renderer.getContext(); const e = gl.getExtension('WEBGL_debug_renderer_info'); return /swiftshader|llvmpipe|softpipe|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'software GL' : ''; })()");
       if (soft) {
         console.log(`      (the exact stock skipped: ${soft})`);
         break;
