@@ -236,21 +236,20 @@ fn uses_prior(op: &Operation) -> bool {
     }
 }
 
-/// Whether an operation in the bar's box `sb` is a flat pocket with its rim below the bar's
+/// Whether an operation in the bar's box `sb` is a pocket with its rim below the bar's
 /// radius: what stands above the rim is the bar as the moves before left it.
 fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
     let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
     match op {
-        Operation::Pocket(o) if !o.regions.is_empty() => o
-            .regions
-            .iter()
-            .any(|r| !r.follow_floor && below(r.top.or(o.top))),
-        Operation::Pocket(o) => !o.follow_floor && below(o.top),
+        Operation::Pocket(o) if !o.regions.is_empty() => {
+            o.regions.iter().any(|r| below(r.top.or(o.top)))
+        }
+        Operation::Pocket(o) => below(o.top),
         _ => false,
     }
 }
 
-/// How high the bar (or the piece carried in) stands in the flat pocket `op`'s outline after the
+/// How high the bar (or the piece carried in) stands in the pocket `op`'s outline after the
 /// moves before, the part turned to the pocket's angle; None where that is no higher than its rim.
 fn bar_over(
     job: &Job,
@@ -3047,6 +3046,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Ok(None)
                     }
                 };
+                let over_floor = |prior: &[Vec<Move>], o: &job::Pocket| {
+                    Ok::<f64, String>(match (three, o.top) {
+                        (false, Some(top)) => over_bar(prior, o)?.unwrap_or(top),
+                        _ => sb.max[2],
+                    })
+                };
                 // (in-process stock: planned once, then again from the material left in the
                 // way of its moves, when they start above it)
                 let start = (b.moves.len(), b.warnings.len(), b.x, b.r, b.a, b.p3);
@@ -3081,8 +3086,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 if one.follow_floor {
                                     let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                                     let c = cutter_for(o.tool, shape)?;
+                                    let over = over_floor(&ctx.prior, &one).map_err(err)?;
                                     strategy::pocket_floor::pocket_on_floor(
-                                        &mut b, c, &mesh, sb, safe_r, &one, left.1,
+                                        &mut b, c, &mesh, sb, safe_r, &one, left.1, over,
                                     )
                                     .map_err(err)?
                                 } else {
@@ -3117,8 +3123,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Pocket(o) if o.follow_floor => {
                             let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                             let c = cutter_for(o.tool, shape)?;
+                            let over = over_floor(&ctx.prior, o).map_err(err)?;
                             strategy::pocket_floor::pocket_on_floor(
-                                &mut b, c, &mesh, sb, safe_r, o, left.1,
+                                &mut b, c, &mesh, sb, safe_r, o, left.1, over,
                             )
                             .map_err(err)?
                         }

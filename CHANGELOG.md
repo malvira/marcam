@@ -92,6 +92,11 @@ Mar: "I don't see the slider for flowline". A new finishing operation with a fin
 axis's finishes and flowline) came with the project's first tool that fits, often the flat end mill, and the slider
 shows only for a ball. It comes with the project's ball (or tapered ball) when it has one, as adaptive finishing did.
 
+### Sloped, open and through pockets on a faced bar (2026-12-02)
+
+On an indexed bar they cleared from the bar's full radius whatever was cut before them; now from the bar as the operations
+before left it, as flat pockets do: on a bar faced down to the rim, no passes in the air.
+
 ### A parallel finish after a roughing in one level (2026-12-02)
 
 Mar: "fix the default setting to be reasonable". A new 3D parallel finish after a 3D roughing took the tool's

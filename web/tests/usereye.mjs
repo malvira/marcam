@@ -5670,8 +5670,10 @@ try {
       ["through", /Pocket 8\.00 x 10\.00 through, 14\.00 deep/],
     ]],
     ["a flat pocket on a bar, indexed", flatBarPart, [["flat", /Pocket 14\.00 x 12\.00, 5\.00 deep×?$/]]],
+    ["a rim pocket on a faced bar, indexed", barPart, [["faced", /Pocket 14\.00 x 12\.00, 5\.00 deep, sloped floor/]]],
   ]) {
     if (!want(section)) continue;
+    const faced = /faced bar/.test(section);
     const { addOp, pickAt, planned, still, summary } = await pocketEye(stl(turnedPart(block, 7, -90)), { kind: "indexed" });
     const flatTool = "Spiral O Metal 3\\.175 x 12";
     // (where the block's top is up: the A that turns it, found from the part's own faces)
@@ -5684,6 +5686,18 @@ try {
       if (n) index ??= a;
     }
     check("indexed: the block's pockets are up at one index", index != null, String(index));
+    if (faced) {
+      // the bar faced down to the block's top first (7.5 of its 14.5)
+      await addOp("Facing (3-axis)", flatTool, "flat_face");
+      if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
+      for (const [name, v] of [["index_a", index], ["depth", 7.5]]) {
+        await click(`#opForm input[name=${name}]`);
+        await key("a", 2);
+        for (const ch of String(v)) await type(ch);
+        await key("Tab");
+        await planned();
+      }
+    }
     for (const [tag, label] of kinds) {
       await addOp("Pocket (3-axis)", flatTool, "pocket");
       if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
@@ -5720,12 +5734,18 @@ try {
       await shot(`indexed_${tag}_picked`);
       check(`indexed (${tag}): clicked on the part, picked as in a vise, planned`, label.test(chip) && op.index === index && op.badge === "planned", JSON.stringify({ chip, op, p }));
     }
+    if (faced) {
+      // the heights it cuts at along, from the G-code (Z the machine's, the part turned to 90): the
+      // facing's last level at 7, the rim; after it the pocket's, none above it again
+      const z = await read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let z = null; const lv = []; for (const l of g.split(String.fromCharCode(10))) { const m = l.match(/Z(-?[0-9.]+)/); const nz = m ? +m[1] : z; if (/^G1/.test(l) && /[XY]/.test(l) && nz === z) lv.push(nz); z = nz; } const at = lv.indexOf(7); return { first: lv[0], at, after: at < 0 ? null : Math.max(...lv.slice(at).filter((v) => v !== 7)), low: Math.min(...lv) }; })()");
+      check("on the faced bar the pocket starts at its rim, no pass in the air above it", z.at > 0 && z.first > 13 && z.after < 7 && z.low < 3, JSON.stringify(z));
+    }
     const l = await summary();
     check(`indexed: the ${kinds.length} planned, no issues`, l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)), l.join(" | "));
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
     await sleep(2000);
-    await shot(kinds.length > 1 ? "indexed_stock" : "indexed_flat_stock");
+    await shot(kinds.length > 1 ? "indexed_stock" : `indexed_${kinds[0][0]}_stock`);
     const sim = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /Simulated stock|rapid|gouge/i.test(l)).slice(0, 6)");
     check("indexed: simulated, no rapid through the stock", sim.some((l) => /0 rapid\(s\) through stock/.test(l)), sim.join(" | "));
     // (its shallow ramps were called overloaded, off the simulation's coarse stock)
