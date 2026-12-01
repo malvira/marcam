@@ -2431,6 +2431,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 })?;
                 // (the bar as cut so far: the programs before simulated once, then each
                 // angle's moves on top as they come)
+                let picked = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(face_subset(&mesh, &o.faces).map_err(err)?)
+                };
                 let mut bar = indexed_bar(job, &ctx.prior);
                 let mut stock3d = indexed_dexel(job, &ctx.prior);
                 let mut applied = 0;
@@ -2461,6 +2466,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     budget::start(budget::OP_LIMIT);
                     let turned = mesh.rotated_x(index);
                     let dc = strategy::three_axis::DropCutter3::new(&turned, cg);
+                    let turned_sel = picked.as_ref().map(|s| s.rotated_x(index));
+                    let seld = turned_sel
+                        .as_ref()
+                        .map(|s| strategy::three_axis::DropCutter3::new(s, cg));
                     let cell = (c.radius() / 4.0).clamp(0.1, 0.5);
                     let (hm, bots) = match stock3d.as_mut() {
                         Some(dx) => {
@@ -2539,6 +2548,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             safe_r,
                             &oi,
                             None,
+                            seld.as_ref(),
                         )
                         .map_err(err)?;
                     }
@@ -2945,6 +2955,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             } else {
                                 None
                             };
+                            let picked = if adaptive && !o.faces.is_empty() {
+                                Some(face_subset(mesh, &o.faces).map_err(err)?)
+                            } else {
+                                None
+                            };
                             if adaptive {
                                 // the material's top: the stock, or what the moves before left
                                 let c = cutter.expect("set above");
@@ -2980,6 +2995,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     safe_r,
                                     o,
                                     wide.as_ref(),
+                                    picked.as_ref().map(|s| t3::DropCutter3::new(s, c)).as_ref(),
                                 )
                                 .map_err(err)?
                             } else if matches!(op, Operation::Waterline(_)) {

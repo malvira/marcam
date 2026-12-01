@@ -203,3 +203,68 @@ fn roughing_up_and_down_a_wall_keeps_out_of_it() {
         }
     }
 }
+
+/// (Picks on 3D roughing, as the page offers them, made the plan fail: "takes its geometry from
+/// its parameters, not from a selection".) A dome's faces picked: roughed there, nowhere else.
+#[test]
+fn picked_faces_limit_the_roughing() {
+    let plain = job(2.0, json!({}));
+    let mesh = load_mesh(&plain, &dir()).unwrap().unwrap();
+    let (regions, of) = marcam::geometry::face_regions(&mesh, 30.0);
+    // a dome: the faces round its middle
+    let dome = [-7.0, 0.0];
+    let k = (0..mesh.triangles.len())
+        .find(|&k| {
+            mesh.triangles[k]
+                .iter()
+                .all(|p| (p[0] - dome[0]).hypot(p[1] - dome[1]) < 1.0 && p[2] > -2.0)
+        })
+        .unwrap();
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for (t, _) in mesh.triangles.iter().zip(&of).filter(|(_, &r)| r == of[k]) {
+        for p in t {
+            for a in 0..2 {
+                (lo[a], hi[a]) = (lo[a].min(p[a]), hi[a].max(p[a]));
+            }
+        }
+    }
+    let cutters = |t: u32| {
+        plain
+            .tool(t)
+            .and_then(|d| marcam::cutter_for(t, d.shape).ok())
+    };
+    for set in [
+        json!({}),
+        json!({"rest": true}),
+        json!({"pattern": "one_way"}),
+        json!({"pattern": "adaptive"}),
+    ] {
+        let mut s = set.clone();
+        s["geometry"] = json!([{"kind": "faces", "model": "part", "ids": [regions[of[k]].id]}]);
+        let j = job(2.0, s);
+        let tps = plan_with_mesh(&j, Some(&mesh)).unwrap();
+        let mut hm = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.2);
+        let rapids: usize = tps.iter().map(|tp| hm.cut(tp, &cutters, 0.05).len()).sum();
+        assert_eq!(rapids, 0, "{set}: rapids through stock");
+        let mut cut = 0;
+        // (the tool resting on a face's edge reaches its diameter past it)
+        let d = 3.175 + 0.3;
+        for jj in 0..hm.ny {
+            for i in 0..hm.nx {
+                let (x, y) = (
+                    hm.x0 + (i as f64 + 0.5) * hm.cell,
+                    hm.y0 + (jj as f64 + 0.5) * hm.cell,
+                );
+                if hm.z[jj * hm.nx + i] > -1e-6 {
+                    continue;
+                }
+                cut += 1;
+                assert!(
+                    x > lo[0] - d && x < hi[0] + d && y > lo[1] - d && y < hi[1] + d,
+                    "{set}: cut at {x:.2}, {y:.2}, the faces {lo:?} to {hi:?}"
+                );
+            }
+        }
+        assert!(cut > 200, "{set}: {cut} cells cut");
+    }
+}

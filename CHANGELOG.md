@@ -23,6 +23,9 @@ roughed before plan again with it. Finishing, picked faces and the 4th axis are 
 The same part showed a 2 mm gouge: going up or down a steep wall between two samples, roughing went straight
 through the wall's corner. It now follows the wall there, in steps 0.02 mm across.
 
+Faces, pockets or holes picked on a 3D roughing (the page offers them) made the plan fail; they now limit the
+roughing to them, in every pattern and at every angle of an indexed one.
+
 ### Makera Studio shows the work area of exported programs (2026-11-30)
 
 Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write

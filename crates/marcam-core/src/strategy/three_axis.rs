@@ -2117,7 +2117,9 @@ pub fn raster3d_on(
                     top,
                     op,
                     &mut lifted,
-                    rest,
+                    // (faces picked: beside them stock is left standing, so no gap is crossed
+                    // at depth)
+                    if sel.is_some() { None } else { rest },
                     &mut air,
                     false,
                     if rough { Some(&was) } else { None },
@@ -3098,6 +3100,7 @@ pub fn adaptive_rough(
     safe: f64,
     op: &Raster3d,
     wide: Option<&ToBlock>,
+    sel: Option<&DropCutter3>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
     let r = dc.cutter.radius();
@@ -3150,7 +3153,8 @@ pub fn adaptive_rough(
         // only late, beside the blades, and slotted it 6-9 mm deep) within a tool's radius of
         // the range the tool may stand over the stock too, where it misses the part: that
         // stock is cleared a level at a time
-        if in_range || near_range {
+        // (faces picked: the tool stands only where it would come down on them)
+        if (in_range || near_range) && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1])) {
             surf[c] = dc.z_at(p[0], p[1], op.floor) + op.leave_z;
             if let Some(t) = wide {
                 // (the tool stood up to a radius past its own range before, and does)
