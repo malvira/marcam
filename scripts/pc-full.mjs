@@ -8,7 +8,9 @@
 // It checks the commit out in a worktree of its own (marcam-full beside the main clone, or
 // MARCAM_FULL_TREE), clean, and runs the commit's own scripts and tests there. Each step takes the PC's
 // test lock by itself (MARCAM_TEST_LOCK, else pc-test-lock/pc-test-lock.sh beside the main clone), so
-// other threads get turns. Results are lines of pc-full.jsonl beside the main clone, one a part: the
+// other threads get turns. Not the engine part's: it drives no browser (its GPU crate's tests take
+// gpu_guard.mjs's lock), so start it on its own, in a tree of its own, with what the others leave
+// (start /affinity, /belownormal). Results are lines of pc-full.jsonl beside the main clone, one a part: the
 // commit, the engine's hash, the machine, the seconds (without the waits for the lock), what failed. A
 // commit has passed when the last result of each part on it passed, all on the same engine.
 import { spawn, spawnSync } from "node:child_process";
@@ -82,6 +84,7 @@ const ENV = { step: { MARCAM_E2E_SOFTWARE_GL: "1", MARCAM_PERF_SLACK: "16" }, gp
 function run(part) {
   const [cmd, args] = COMMAND[part] ?? ["sh", ["scripts/check.sh"]];
   const env = { ...bare, ...(ENV[part] ?? { ...CI, MARCAM_PART: part }) };
+  if (part === "engine") delete env.MARCAM_TEST_LOCK;
   const log = createWriteStream(join(logs, `${part}.log`));
   return new Promise((done) => {
     let out = "";
@@ -117,6 +120,9 @@ for (const part of parts) {
   for (const l of out.split(/\r?\n/)) {
     const ran = /^--- ran (\d+) s$/.exec(l);
     if (ran) steps.push({ name: name ?? part, seconds: +ran[1] });
+    // (a step without the lock says its own time)
+    const timed = part === "engine" && /^(?:--- (.*): ok, (\d+) s|CHECK FAILED {2}(.*) \((\d+) s\))$/.exec(l);
+    if (timed) steps.push({ name: timed[1] ?? timed[3], seconds: +(timed[2] ?? timed[4]) });
     else if (l.startsWith("--- ") && !/: ok, \d+ s$/.test(l)) name = l.slice(4);
   }
   const failed = [...new Set(out.split(/\r?\n/).filter((l) => /^(FAIL\b|\d+ s FAIL\b|CHECK FAILED|GPU DRIVER RESET|GPU PART FAILED)|panicked at/.test(l)).map((l) => l.trim().slice(0, 300)))].slice(0, 40);
