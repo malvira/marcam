@@ -37,6 +37,7 @@ tool's profile), graded by eye, and turned into a finish profile kept with the t
 | --- | --- |
 | 1. Vise version, finish slider, defaults only | done (2026-11-29) |
 | 2. Finish test, grades, finish profile | done (2026-11-29); **no real block has been cut and graded yet** |
+| The finish slider on the other finishing operations (parallel, waterline, rotary finishing, rotary parallel, flowline, wall) | done (2026-11-30, Mar asked) |
 | 3. Feed and speed adapted per move | not started |
 | 4. Rotary version (radial tool axis; needs a wrapped test piece) | not started |
 | 5. Even engagement from the in-process stock | not started |

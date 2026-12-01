@@ -40,6 +40,7 @@ fn finish(angle: f64, pattern: &str, direction: &str, scallop: f64) -> Raster3d 
         pattern: pattern.into(),
         direction: direction.into(),
         scallop,
+        finish: None,
         faces: Vec::new(),
         rest: false,
         lead_in: 0.0,

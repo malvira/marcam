@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The finish slider on the other finishing operations (2026-11-30)
+
+Mar: the slider of adaptive finishing, from Best finish to Fastest, on the other operations that finish a
+surface: 3D parallel, waterline, rotary finishing, rotary parallel, rotary flowline and rotary wall finishing, with
+a ball (or a tapered ball). It sets the stepover (the step down of waterline and wall finishing), and with the
+tool's finish profile in the material the grades, the stepover and the feed come from that. The smoothing,
+the tolerance and the point spacing are kept fine enough for the scallop. Typing the spacing puts it back by
+hand. An operation saved before, or added and not moved, is planned exactly as before: the slider shows
+about where its spacing is.
+
 ### Makera Studio shows the work area of exported programs (2026-11-30)
 
 Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write

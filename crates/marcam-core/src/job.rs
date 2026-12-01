@@ -1273,6 +1273,11 @@ pub struct Raster3d {
     /// (ball or V-bit); `stepover` is used otherwise.
     #[serde(default)]
     pub scallop: f64,
+    /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
+    /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
+    /// spacing as given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<f64>,
     /// Face regions of the part mesh the tool may touch (ids from
     /// [`crate::geometry::face_regions`] at 30°, filled from a face selection): passes run
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
@@ -1818,6 +1823,11 @@ pub struct RotaryFinish {
     /// `along`: stepover measured at the part's largest radius; `around`: X advance per turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stepover_mm: Option<f64>,
+    /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
+    /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
+    /// spacing as given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<f64>,
     /// Sample spacing along X for `along` passes (mm).
     #[serde(default = "default_sample_mm")]
     pub sample_mm: f64,
@@ -1876,6 +1886,11 @@ pub struct RotaryFlowline {
     pub x_range: [f64; 2],
     /// Distance between passes across a channel's floor (mm, at its widest).
     pub stepover_mm: f64,
+    /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
+    /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
+    /// spacing as given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<f64>,
     /// Point spacing along X (mm).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,
@@ -1925,6 +1940,11 @@ pub struct RotaryWall {
     pub x_range: [f64; 2],
     /// Radial distance between waterlines (mm).
     pub step_down: f64,
+    /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
+    /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
+    /// spacing as given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<f64>,
     /// The tool upright this far off the axis in Y (mm; the faces either side of each wall
     /// with the offset to one side, then the other): its shank leans off the radius, clear of
     /// a wall leaning over the face it cuts. 0: over the axis.

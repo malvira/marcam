@@ -112,6 +112,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A together): passes along X, rings or a spiral; passes that follow the channels between an
   impeller's blades, or its blade sides; waterlines on the blades' faces along their twist. Each
   takes a tool offset in Y where that helps.
+- With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
+  `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
+  slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or
+  with the tool's finish profile in the material the stepover and the feed that gives. Without
+  it the spacing given is used.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,

@@ -1671,6 +1671,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 }));
             }
         }
+        // the finish slider's spacing and feed
+        let by_finish = match finish_profile::driven(op, tool, job.spindle_rpm as f64) {
+            Some(Ok(o)) => Some(o),
+            Some(Err(why)) => {
+                b.warnings.push(format!("{op_label}: {why}"));
+                None
+            }
+            None => None,
+        };
+        let op = by_finish.as_ref().unwrap_or(op);
         // validate before emitting anything
         let cutter = match (op, tool.shape) {
             (Operation::RotaryTurning(_), ToolShape::Flat { .. }) => {

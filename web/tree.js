@@ -111,7 +111,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const s = setup();
     if (!f || !op || !s) return;
     const ty = typeOf(op.type);
-    const val = (k) => (f.elements[k] && f.elements[k].value !== "" ? +f.elements[k].value : undefined);
+    // (a spacing the finish slider sets: what it gives)
+    const val = (k) => {
+      const e = f.elements[k];
+      const v = e?.dataset?.driven && e.value === "" ? parseFloat(e.placeholder) : e && e.value !== "" ? +e.value : NaN;
+      return Number.isNaN(v) ? undefined : v;
+    };
     const n = val("tool") ?? op.tool;
     const x = (t.doc?.tools || []).find((y) => y.number === n);
     try {
@@ -1129,11 +1134,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // rotary_finish (and rotary parallel) use one stepover or the other, depending on the
       // pattern
       if (p.name === "stepover_deg" && ["around", "circular", "spiral"].includes(op.pattern)) return;
-      if (p.name === "stepover_mm" && ["along", "line"].includes(op.pattern) && op.stepover_deg != null) return;
+      // (along, line: both drawn, the one in use shown: see syncDriven)
+      if (p.name === "stepover_mm" && ["along", "line"].includes(op.pattern) && op.stepover_deg != null && !onBall(op)) return;
       // a vise has no rotary axis to index
       if (p.name === "index_a" && isBox(setup())) return;
       // a straight knurl: no helix (its angle and families unused)
       if (ty.kind === "helical_knurl" && op.pattern === "straight" && (p.name === "helix_angle" || p.name === "families")) return;
+      // a finish slider that takes a ball
+      if (p.slider && p.auto && !onBall(op)) return;
       // several picked features: shown in the Geometry list, set by picking
       if (p.kind === "regions" || p.kind === "picked") return;
       const label = `${p.label || p.name.replace(/_/g, " ")}${p.unit ? ` (${p.unit})` : ""}`;
@@ -1189,6 +1197,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         html += `<label title="${esc(p.help)}">${label} <span class="muted">x y; x y; ...</span><input name="${p.name}" value="${esc(Array.isArray(v) ? pointsText(v) : "")}" placeholder="required"></label>`;
       } else if (p.kind === "points3") {
         html += `<label title="${esc(p.help)}">${label} <span class="muted">x y diameter; ...</span><input name="${p.name}" value="${esc(Array.isArray(v) ? v.map((q) => q.join(" ")).join("; ") : "")}" placeholder="none"></label>`;
+      } else if (p.driven_by && onBall(op)) {
+        // (its value set after it is drawn, see syncDriven: a drag of the slider that sets it is
+        // not cut short by the form drawn anew)
+        html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" data-driven="${p.driven_by}"></label>`;
       } else {
         // (a number left at its default, not written in the project: its default shown)
         const text = v == null ? (typeof p.default === "number" ? p.default : "") : Array.isArray(v) ? v.join(", ") : v;
@@ -1212,7 +1224,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (more) html += `<details class="op-more" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary>${more}</details>`;
     const faces = op.geometry?.find((g) => g.kind === "faces");
     const ax = op.geometry?.find((g) => g.kind === "axial_range");
-    if (op.type === "raster3d") html += `<div class="muted small" id="rasterInfo">${esc(rasterInfo(op))}</div>`;
+    if (op.type === "raster3d") html += `<div class="muted small" id="rasterInfo"></div>`;
     // tabs placed by hand: a click on the outline adds one there, a click on one removes it
     if (op.type === "contour" && !(t.draft && t.draft.op.id === op.id)) {
       const n = op.tab_at?.length || 0;
@@ -1270,28 +1282,35 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     ed.innerHTML = html;
     ed.__html = html;
     ed.__op = `${op.id}:${op.type}`;
+    syncDriven(op);
     carryEdits(before, ed.querySelector("#opForm"));
     refocus(ed, focus);
     syncSliders(op);
     showUses(op);
   }
 
-  /** What an adaptive finish's slider gives in its setup's material (the tool's finish profile
-   *  there, or the defaults): asked of the engine, the form drawn again when it comes; null
-   *  until then. */
+  /** Whether an operation's tool is a ball (or a tapered ball): what its finish slider takes. */
+  function onBall(op) {
+    const x = (t.doc?.tools || []).find((y) => y.number === op.tool);
+    return !!x && ["ball", "tapered_ball"].includes(toolInfo(x).kind);
+  }
+
+  /** What a finish slider gives in its setup's material (the tool's finish profile there, or the
+   *  defaults): asked of the engine, the form drawn again when it comes; null until then. */
   const finishInfos = new Map();
   function finishInfoOf(op) {
-    if (op?.type !== "adaptive_finish") return null;
+    const own = op?.type !== "adaptive_finish";
+    if (own && !(typeOf(op?.type)?.params.some((p) => p.slider) && onBall(op))) return null;
     const s = setup();
     const entry = t.doc?.tools?.find((x) => x.number === op.tool);
     if (!s || !entry) return null;
-    const key = JSON.stringify([s.id, s.material, s.spindle_rpm, entry, op.feed, t.profileGen || 0]);
+    const key = JSON.stringify([s.id, s.material, s.spindle_rpm, entry, op.feed, t.profileGen || 0, ...(own ? [op.type, op.min_slope, op.y_offset] : [])]);
     const got = finishInfos.get(key);
     if (got) return got.info;
     if (finishInfos.size > 40) finishInfos.clear();
     const was = { info: null };
     finishInfos.set(key, was);
-    engine("finishInfo", t.doc, { setup: s.id, tool: op.tool, feed: op.feed })
+    engine("finishInfo", t.doc, { setup: s.id, tool: op.tool, feed: op.feed, ...(own ? { op } : {}) })
       .then(({ result }) => {
         was.info = result;
         if (t.selected === op.id && !t.sliding) renderEditor();
@@ -1312,23 +1331,73 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const el of $("opForm")?.querySelectorAll("input[data-slider]") || []) {
       const p = typeOf(op.type)?.params.find((x) => x.name === el.name);
       if (!p) continue;
-      const v = op[p.name] ?? p.default ?? p.min;
+      const v = op[p.name] ?? p.default ?? byHand(op) ?? 0.5 * (p.min + p.max);
       // (moved by the person and not in the project yet: left there)
       if (el.dataset.moved && Math.abs(el.dataset.moved - v) < 1e-9) delete el.dataset.moved;
       if (!el.dataset.moved && t.sliding !== el.name) el.value = v;
       sliderInfo(op, p, el);
+    }
+    syncDriven(op);
+  }
+
+  /** The spacing of an operation whose finish slider is not set: about where on the slider it is
+   *  (null: not known), and said. */
+  const byAngle = (op) => op.stepover_deg != null && ["along", "line"].includes(op.pattern);
+  function byHand(op) {
+    const pts = finishInfoOf(op)?.points;
+    const [of, v] = op.scallop > 0 ? ["cusp", op.scallop] : ["stepover", byAngle(op) ? null : op.stepover_mm ?? op.stepover ?? op.step_down];
+    if (!pts || !(v > 0)) return null;
+    const off = (q) => Math.abs(Math.log(q[of] / v));
+    return pts.reduce((a, b) => (off(b) < off(a) ? b : a)).at;
+  }
+  const spacingWord = (op) => (["waterline", "rotary_wall"].includes(op.type) ? "step down" : "stepover");
+  function handText(op) {
+    if (op.scallop > 0) return `scallop ${op.scallop} mm set by hand`;
+    if (byAngle(op)) return `stepover ${op.stepover_deg}° set by hand`;
+    return `${spacingWord(op)} ${op.stepover_mm ?? op.stepover ?? op.step_down ?? "?"} mm set by hand`;
+  }
+  /** The finish slider's place, when it sets the operation's spacing (in the project, or moved
+   *  and not in it yet); null: the spacing is set by hand. */
+  function finishPlace(op, f = $("opForm")) {
+    const el = f?.querySelector("input[data-slider]");
+    const v = el?.dataset.moved ?? op.finish;
+    return el && v != null ? Number(v) : null;
+  }
+  /** The fields a finish slider sets: empty with what it gives as their hint; else their own
+   *  values. (A value typed and not applied yet is left.) */
+  function syncDriven(op) {
+    const f = $("opForm");
+    if (!f) return;
+    const at = finishPlace(op, f);
+    const pt = at == null ? null : finishInfoOf(op)?.points[Math.round(100 * at)];
+    for (const el of f.querySelectorAll("input[data-driven]")) {
+      const p = typeOf(op.type).params.find((x) => x.name === el.name);
+      if (el.value === el.defaultValue) el.value = el.defaultValue = at == null ? (op[el.name] ?? p.default ?? "") : "";
+      const v = el.name === "scallop" ? pt?.cusp : pt?.stepover;
+      el.placeholder = at != null ? (v ? `${+v.toPrecision(3)}, from Finish` : "from Finish") : p.required ? "required" : "";
+      // (an angular stepover and one in mm: the one in use)
+      if (el.name === "stepover_deg") el.closest("label").style.display = at == null ? "" : "none";
+      if (el.name === "stepover_mm") el.closest("label").style.display = at == null && byAngle(op) ? "none" : "";
+    }
+    const info = $("rasterInfo");
+    if (info && op.type === "raster3d") {
+      const text = rasterInfo(op, pt);
+      if (info.textContent !== text) info.textContent = text;
     }
   }
   function sliderInfo(op, p, el) {
     const info = $("opForm")?.querySelector(`[data-slider-info="${p.name}"]`);
     if (!info) return;
     const fi = finishInfoOf(op);
-    const cal = fi?.calibrated ? fi.points[Math.round((100 * (el.value - p.min)) / (p.max - p.min))] : null;
+    const own = op.type !== "adaptive_finish";
+    const hand = own && finishPlace(op) == null;
+    const here = fi?.points[Math.round((100 * (el.value - p.min)) / (p.max - p.min))];
+    const cal = fi?.calibrated ? here : null;
     const grade = p.slider.ticks.filter((k) => k.at <= Number(el.value) + 1e-9).pop();
     // (with a finish profile: what it gives there)
-    const said = cal
-      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · stepover ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
-      : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}` : "";
+    const said = hand ? handText(op) : cal
+      ? `${cal.grade ? `grade ${cal.grade}` : "below grade 3"}${cal.hollow_grade !== cal.grade ? ` (hollows ${cal.hollow_grade || "below 3"})` : ""} · scallop ${+cal.scallop.toPrecision(2)} mm · ${spacingWord(op)} ${+cal.stepover.toPrecision(2)} mm${cal.feed_mm ? ` · feed ${Math.round(cal.feed_mm)} mm/min` : ""} · profile: ${fi.material}`
+      : grade ? `${p.slider.estimate ? "estimated " : ""}grade ${grade.label}${own && here ? ` · scallop ${+here.scallop.toPrecision(2)} mm · ${spacingWord(op)} ${+here.stepover.toPrecision(2)} mm` : ""}` : "";
     const planned = setup().outputs.flatMap((o) => o.operations).filter((id) => opById(id)?.enabled !== false);
     const sec = state.result?.programs?.flatMap((q) => q.time?.ops || []).find((o) => (o.id ?? planned[o.index]) === op.id)?.seconds;
     const text = `${said}${sec != null && !el.dataset.moved ? ` · planned time ${(window.__marcam?.fmtTime || ((x) => `${Math.round(x)} s`))(sec)}` : ""}`;
@@ -1346,8 +1415,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // red as it came) the fields not a whole value yet: the form waits for them
     const halfTyped = [];
     const whole = { vec2: 2, rect: 4 };
+    const place = finishPlace(op, f);
+    const typed = [...f.querySelectorAll("input[data-driven]")].filter((e) => e.value !== "").map((e) => e.name);
     for (const p of ty.params) {
       const el = f.elements[p.name];
+      // (no longer a ball: no finish slider)
+      if (!el && p.slider && p.auto && (t.doc?.tools || []).some((x) => x.number === out.tool && toolInfo(x).kind) && !onBall(out)) delete out[p.name];
+      // (set by the finish slider; or typed over it: the others it set as they were, or none)
+      if (p.driven_by && place != null && !(el && el.value !== "")) {
+        if (typed.length && !p.required) delete out[p.name];
+        continue;
+      }
       if (!el) continue;
       if (p.kind === "boolean") out[p.name] = el.checked;
       else if (p.name === "tool" || p.kind === "integer") out[p.name] = el.value === "" || el.value === "__add" ? (p.name === "tool" ? op.tool : undefined) : parseInt(el.value, 10);
@@ -1379,7 +1457,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       } else {
         out[p.name] = el.value === "" ? undefined : Number(el.value);
         // (a slider not moved: its value as it was, not at the nearest of its steps)
-        if (p.slider && typeof op[p.name] === "number" && !el.dataset.moved) out[p.name] = op[p.name];
+        if (p.slider && (p.auto || typeof op[p.name] === "number") && !el.dataset.moved) out[p.name] = op[p.name];
+        // (the spacing it sets typed by hand)
+        if (p.slider && p.auto && place != null && typed.length) delete out[p.name];
         if (out[p.name] !== undefined && !Number.isFinite(out[p.name])) halfTyped.push(p.name);
       }
       if (out[p.name] === undefined) delete out[p.name];
@@ -1438,16 +1518,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
 
   /** What a 3D parallel finish will do: its stepover, rows and levels (and a hint when no 3D
    *  roughing comes before it, so it also clears the stock). */
-  function rasterInfo(op) {
+  function rasterInfo(op, by) {
     const s = setup();
     const span = Math.abs((op.y_range?.[1] ?? 0) - (op.y_range?.[0] ?? 0));
-    const step = op.stepover > 0 ? op.stepover : 0;
+    const step = by ? +by.stepover.toPrecision(3) : op.stepover > 0 ? op.stepover : 0;
     const rows = step ? Math.ceil(span / step) + 1 : 0;
     const top = s.stock?.shape === "box" ? s.stock.max[2] : isBox(s) ? 0 : stockRadius(s.stock);
     const depth = top - ((op.floor ?? 0) + (op.leave ?? 0));
     const levels = op.step_down > 0 ? Math.max(1, Math.ceil(depth / op.step_down - 1e-9)) : 1;
     const roughed = s.operations.some((o) => o.type === "rough3d" && o.enabled !== false);
-    let text = `stepover ${step} mm${op.scallop > 0 ? ` (a ${op.scallop} mm cusp)` : ""} · ${rows} rows · up to ${levels} level${levels === 1 ? "" : "s"}`;
+    let text = `stepover ${step} mm${by || op.scallop > 0 ? ` (a ${by ? +by.cusp.toPrecision(2) : op.scallop} mm cusp)` : ""} · ${rows} rows · up to ${levels} level${levels === 1 ? "" : "s"}`;
     if (!roughed && levels > 1) text += " — no 3D roughing before it, so it clears the stock too: add a 3D roughing to finish in one pass";
     return text;
   }
@@ -2915,6 +2995,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (el.isConnected) applyForm({ typing: true });
     }, 500);
   });
+  // a spacing typed: the finish slider no longer sets it
+  $("tree").addEventListener("input", (ev) => {
+    if (!ev.target.matches?.("#opForm input[data-driven]") || ev.target.value === "") return;
+    const el = ev.target.form.querySelector("input[data-slider]");
+    if (el) delete el.dataset.moved;
+  }, true);
   // a slider: what it gives said as it moves
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
@@ -2922,7 +3008,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     el.dataset.moved = el.value;
     const op = opById(t.selected);
     const p = op && typeOf(op.type)?.params.find((x) => x.name === el.name);
+    // (what it sets: no longer as typed)
+    for (const d of el.form.querySelectorAll("input[data-driven]")) d.value = d.defaultValue = "";
     if (p) sliderInfo(op, p, el);
+    if (p) syncDriven(op);
   }, true);
   $("tree").addEventListener("pointerdown", (ev) => {
     if (ev.target.matches?.("#opForm input[data-slider]")) t.sliding = ev.target.name;
