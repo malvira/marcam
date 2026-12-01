@@ -21,7 +21,7 @@ pub(super) const MIN_DEPTH: f64 = 0.25;
 /// A round hole no wider than this with a cone in it (a drill point, a countersink) is a hole.
 const DRILLED: f64 = 20.0;
 /// |nz| of a steep face: a drafted wall, a boss's side.
-const STEEP: f64 = 0.26;
+pub(super) const STEEP: f64 = 0.26;
 
 /// What the recogniser of flat floors knows, for this one.
 pub(super) struct Known<'a> {
@@ -428,7 +428,7 @@ fn down(k: &Known, i: usize) -> bool {
 }
 
 /// How far a point is from a closed line.
-fn off(l: &[[f64; 2]], p: [f64; 2]) -> f64 {
+pub(super) fn off(l: &[[f64; 2]], p: [f64; 2]) -> f64 {
     let n = l.len();
     (0..n)
         .map(|i| {
@@ -504,7 +504,7 @@ pub(super) fn light_part(k: &Known, list: &[usize], p: &mut Pickable) {
             on[i] = mine.contains(&i);
         }
     }
-    p.data["lit"] = json!(crate::surface::painted_id(&on));
+    p.data["lit"] = json!(crate::surface::picked_id(&on));
 }
 
 /// A round hole: its opening a circle about a round hole's wall of its own, whatever cones are in it.

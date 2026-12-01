@@ -107,7 +107,7 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
   pocket is planned as before, byte for byte.
 - *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
-  above, up to the part's outer sides (upright, the outside beyond them in the plan; an opening through the
+  above, up to the part's outer sides (upright, or drafted up to 27 degrees either way, the outside beyond them in the plan; an opening through the
   part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
   it the rim, a wall that goes on up, or open (`open` in its data). Walls must face each other across it: a
   shoulder or a corner step is not a pocket. Its floor can be flat (`floor_kind` "flat"): it is cleared
@@ -125,8 +125,8 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   ones out (a honeycomb has hundreds): they are picked on the part.
 - *An STL whose rim is rounded over smoothly* has its top and its pocket as one face. Such a pick has `lit` in its
   data (its triangles, as a painted face's id; not in its signature): hovering, picking and what lights up go by it,
-  and a click on the top is not on the pocket. Its `faces` are still whole faces: a finishing operation bounded by
-  them covers the top too (pick the surface finer for that).
+  and a click on the top is not on the pocket. An operation bounded by it (a finish) gets that id (`pick:...`, as a
+  painted face's `tri:...`) instead of the whole faces (`Pickable::bounds`).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and

@@ -939,7 +939,7 @@ impl Project {
             },
         };
         // (painted ones only: the faces not looked for)
-        let mut out = if ids.iter().all(|i| i.starts_with(crate::surface::PAINTED)) {
+        let mut out = if ids.iter().all(|i| crate::surface::is_triangles(i)) {
             Vec::new()
         } else {
             crate::geometry::face_regions(&mesh, 30.0).0

@@ -8,6 +8,19 @@ use crate::mesh::{cross, sub, Mesh};
 
 /// What a face id of painted triangles starts with.
 pub const PAINTED: &str = "tri:";
+/// ... and of those of a picked feature that are only part of a face (a pocket whose rim is rounded
+/// over into the top): set by picking, not painted.
+pub const PICKED: &str = "pick:";
+
+/// Whether a face id is a set of triangles (painted, or a picked feature's).
+pub fn is_triangles(id: &str) -> bool {
+    id.starts_with(PAINTED) || id.starts_with(PICKED)
+}
+
+/// [`painted_id`] of a picked feature's triangles.
+pub fn picked_id(on: &[bool]) -> String {
+    painted_id(on).replacen(PAINTED, PICKED, 1)
+}
 
 /// The id of a set of triangles (`on`: each of the part's, in order): how many triangles the part
 /// has, then by turns how many are out and in, in base 36.
@@ -44,7 +57,10 @@ fn base36(mut n: usize) -> String {
 
 /// The triangles of a painted face id on a part of `count` triangles; None: not such an id.
 pub fn painted(id: &str, count: usize) -> Option<Result<Vec<usize>, String>> {
-    let (n, runs) = id.strip_prefix(PAINTED)?.split_once(':')?;
+    let (n, runs) = id
+        .strip_prefix(PAINTED)
+        .or_else(|| id.strip_prefix(PICKED))?
+        .split_once(':')?;
     let of: usize = match n.parse() {
         Ok(n) => n,
         Err(_) => return Some(Err("a painted surface that cannot be read".into())),

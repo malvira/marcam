@@ -25,7 +25,7 @@ export function encodePainted(on) {
 
 /** The triangles of a painted id (null: another part's, or not readable). */
 export function decodePainted(id, count) {
-  const m = /^tri:(\d+):([0-9a-z.]*)$/.exec(id || "");
+  const m = /^(?:tri|pick):(\d+):([0-9a-z.]*)$/.exec(id || "");
   if (!m || +m[1] !== count) return null;
   const on = new Uint8Array(count);
   let at = 0, now = 0;

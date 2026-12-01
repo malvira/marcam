@@ -213,9 +213,9 @@ pub fn resolve(
                 // bounded by the features' faces (their ids on the new model)
                 let mut ids: Vec<String> = Vec::new();
                 for x in &picks {
-                    for f in &x.faces {
-                        if !ids.contains(f) {
-                            ids.push(f.clone());
+                    for f in x.bounds() {
+                        if !ids.contains(&f) {
+                            ids.push(f);
                         }
                     }
                 }

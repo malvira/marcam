@@ -642,3 +642,85 @@ fn a_rounded_rim_lights_the_pocket_not_the_top() {
     assert!(by_rim(&stl(&filleted())).data.get("lit").is_none());
     cleared("rounded rim", &m, &p, json!({}));
 }
+
+#[test]
+fn a_finish_on_a_rounded_rims_pocket_stays_in_it() {
+    let m = stl(&rounded_rim());
+    let p = by_rim(&m);
+    let plan = |ty: &str, kind: &str, faces: Value| -> Vec<[f64; 3]> {
+        let mut op = json!({"id": "op1", "type": ty, "tool": 1, "x_range": [-34.0, 34.0], "y_range": [-34.0, 34.0],
+            "floor": -6.0, "feed": 300.0, "plunge_feed": 60.0});
+        let extra = match ty {
+            "adaptive_finish" => json!({}),
+            "waterline" => json!({"step_down": 0.5, "sample": 0.3}),
+            _ => json!({"stepover": 0.8, "sample": 0.4, "step_down": 2.0}),
+        };
+        for (k, v) in extra.as_object().unwrap() {
+            op[k] = v.clone();
+        }
+        if !faces.is_null() {
+            op["faces"] = faces;
+        }
+        let project = json!({
+            "schema_version": "0.2", "name": "finish", "models": [],
+            "tools": [{"number": 1, "description": "3", "kind": kind, "diameter": 3.0, "flute_length": 12}],
+            "setups": [{
+                "id": "vise1", "machine": "makera-carvera-4axis",
+                "stock": {"shape": "box", "min": [-30.0, -30.0, -12.0], "max": [30.0, 30.0, 0.0]},
+                "clearance": 3.0, "holding": {"kind": "vise", "tailstock": false},
+                "part": [], "spindle_rpm": 12000,
+                "operations": [op],
+                "outputs": [{"name": "f", "title": "f", "operations": ["op1"]}]
+            }]
+        });
+        let libs = marcam::profiles::builtin_libraries();
+        let job = marcam::project::jobs_from_any_with(&project.to_string(), &libs, &|_| None)
+            .unwrap()
+            .remove(0)
+            .1;
+        plan_with_mesh(&job, Some(&m)).unwrap()[0]
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                marcam::Move::Line3 { x, y, z, .. } if *z < 0.002 => Some([*x, *y, *z]),
+                _ => None,
+            })
+            .collect()
+    };
+    for (ty, tool) in [
+        ("raster3d", "ball"),
+        ("raster3d", "flat"),
+        ("adaptive_finish", "ball"),
+        ("rough3d", "flat"),
+        ("waterline", "ball"),
+        ("waterline", "flat"),
+    ] {
+        let name = format!("{ty}, a {tool} tool");
+        let (v, _) = apply(ty, &[&p], &cx(None)).unwrap();
+        let ids = v["faces"].clone();
+        assert_eq!(ids.as_array().unwrap().len(), 1, "{name}");
+        assert!(ids[0].as_str().unwrap().starts_with("pick:"), "{name}");
+        let all = plan(ty, tool, Value::Null);
+        let mine = plan(ty, tool, ids);
+        assert!(mine.len() > 50, "{name}: {}", mine.len());
+        // (the tool touches the rim's edge from a little outside it at most)
+        let out = |q: &[f64; 3]| in_square([q[0], q[1]], 14.0, 7.0) < -0.1;
+        let past: Vec<&[f64; 3]> = mine.iter().filter(|q| out(q)).collect();
+        assert!(
+            past.is_empty(),
+            "{name}: {} of {} past the rim: {:?}",
+            past.len(),
+            mine.len(),
+            past[0]
+        );
+        if matches!(ty, "raster3d" | "adaptive_finish" | "waterline") {
+            assert!(
+                all.iter().any(out),
+                "{name}: the whole part goes on the top"
+            );
+        }
+        // down to the floor
+        let low = mine.iter().map(|q| q[2]).fold(f64::MAX, f64::min);
+        assert!(low < -5.0, "{ty}: {low}");
+    }
+}
