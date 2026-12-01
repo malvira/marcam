@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Undo on a slow machine (2026-12-01)
+
+Undo and Redo no longer say the page is ready while the plan they set off is under way.
+
 ### Indexed roughing on a fine part: seconds, not minutes (2026-11-30)
 
 Mar: "indexed roughing doesn't seem to generate ever using impeller-small.stl". Adding it asked the planner for a

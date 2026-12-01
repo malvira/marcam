@@ -740,6 +740,31 @@ const SCENARIOS = {
     },
     () => A.generate(),
   ],
+  // (the monkey, on a slow runner: Undo's refresh ended after the plan it set off had begun, and it
+  // said "ready" over it) every message to a worker 0.7 s late
+  "Undo with the engine slow: the page is not said to be ready while it plans": () => [
+    () => A.importStl(r0, "bracket.stl", "vise"),
+    () => A.addOp(r0, "face"),
+    () => A.addOp(r0, "raster3d"),
+    async () => {
+      await settle(800);
+      await js("(() => { const pm = Worker.prototype.postMessage; window.__pm = pm; Worker.prototype.postMessage = function (...a) { setTimeout(() => pm.apply(this, a), 700); }; return true; })()");
+      try {
+        const bad = [];
+        await js("(() => { window.__wrong = 0; window.__planned = 0; const f = () => { if (window.__marcam.state.planning) { window.__planned++; if (document.body.dataset.state !== 'busy') window.__wrong++; } window.__raf = requestAnimationFrame(f); }; f(); return true; })()");
+        await js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); true");
+        await sleep(4000);
+        await settle(800);
+        const r = await js("(cancelAnimationFrame(window.__raf), { wrong: window.__wrong, planned: window.__planned })");
+        if (!r.planned) bad.push("nothing was planned after the undo: nothing checked");
+        if (r.wrong) bad.push(`said to be ready or done in ${r.wrong} of ${r.planned} frames while it planned`);
+        return { log: `undo, the engine slow (${JSON.stringify(r)})`, extra: bad };
+      } finally {
+        await js("Worker.prototype.postMessage = window.__pm; true");
+        await settle(1500);
+      }
+    },
+  ],
   // (New during a long plan: the new project's tree came when the old plan was done)
   "a new project during a long plan: there at once, the old plan stopped": () => [
     () => A.importStl(r0, "bracket.stl", "vise"),
