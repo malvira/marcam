@@ -1,6 +1,6 @@
 // Unit tests of web/scad.js's pure parts.   node web/tests/scad.test.mjs
 import assert from "node:assert/strict";
-import { changedValues, fromSidecar, hasPreview, isScad, parseField, readParams, renderArgs, saidOf, scadLiteral, sidecar } from "../scad.js";
+import { changedValues, fromSidecar, hasPreview, previewText, isScad, parseField, readParams, renderArgs, saidOf, scadLiteral, sidecar } from "../scad.js";
 
 assert.ok(isScad("a.SCAD") && !isScad("a.stl"));
 assert.equal(scadLiteral([1, -2.5, true, 'a"b\\c\n']), '[1,-2.5,true,"a\\"b\\\\c\\n"]');
@@ -27,8 +27,10 @@ assert.equal(parseField(label, "8"), "8");
 
 // only what differs from the file is given to OpenSCAD, and only its own variables
 assert.deepEqual(changedValues(params, { w: 10, at: [1, 2, 4], other: 1, lid: false }), { at: [1, 2, 4], lid: false });
-const args = renderArgs(params, { at: [1, 2, 4], label: "a b" }, { preview: true });
-assert.deepEqual(args.slice(-6), ["-D", "$preview=true", "-D", 'label="a b"', "-D", "at=[1,2,4]"]);
+const args = renderArgs(params, { at: [1, 2, 4], label: "a b" });
+assert.deepEqual(args.slice(-4), ["-D", 'label="a b"', "-D", "at=[1,2,4]"]);
+// (the quick look: $preview from the first line, the file's line numbers kept)
+assert.equal(previewText("c = $preview;"), "$preview=true; c = $preview;");
 assert.ok(hasPreview("if ($preview) x();") && !hasPreview("preview = 1;"));
 assert.deepEqual(saidOf(["ECHO: 1", "WARNING: x", "Vertices: 8", "ERROR: y"]), ["WARNING: x", "ERROR: y"]);
 
