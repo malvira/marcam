@@ -8,9 +8,11 @@ name: CI
 # On main (each push), pull requests, every three hours and on demand. A run under way is
 # never cancelled: a newer push waits behind it (GitHub keeps only the newest waiting), so the
 # full suite always finishes on a recent main. The fast suite (fast.yml) gates the merges.
+# A tag full-<anything> runs it on that commit, beside main's, whatever is pushed after it.
 on:
   push:
     branches: [main]
+    tags: ["full-*"]
   pull_request:
   schedule:
     - cron: "17 */3 * * *"
@@ -77,7 +79,7 @@ jobs:
         shell: bash
         run: |
           # what failed (every FAIL and error line), then how it ended; long lines cut
-          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|Error)|panicked|^thread|Node\.js v' check.log | head -n 40; echo "--- the end:"; tail -n 25 check.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|[A-Za-z]*Error)|panicked|^thread|Node\.js v' check.log | head -n 40; echo "--- the end:"; tail -n 25 check.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=check.sh failed::${msg}"
       - name: keep the log and the web screenshots
         if: always()
@@ -124,7 +126,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|Error)|panicked|^thread|Node\.js v' check-step.log | head -n 40; echo "--- the end:"; tail -n 25 check-step.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+          msg=$( { grep -E '^(CHECK FAILED|FAIL|error|[A-Za-z]*Error)|panicked|^thread|Node\.js v' check-step.log | head -n 40; echo "--- the end:"; tail -n 25 check-step.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=check-step.sh failed::${msg}"
       - name: keep the log and the screenshots
         if: always()

@@ -56,7 +56,8 @@ first failure.
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, with STEP as its own Ubuntu
 job: on each push to `main`, on PRs, every three hours and on demand. A run in progress is not
 cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
-merge.
+merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
+commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
 Sweep it at every merge and every couple of hours:
 
