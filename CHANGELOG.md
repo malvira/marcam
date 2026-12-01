@@ -15,6 +15,11 @@ with its own scallop and feed. Its layout sheet and Tools > Finish test grades n
 give is kept beside the vise block's for the tool and material: a setup on the 4th axis uses the
 bar's, one in a vise the block's, each the other's where it has none of its own.
 
+### A parallel finish keeps out of steep walls (2026-12-01)
+
+3D parallel finishing up or down a near-vertical wall went straight from one sampled point to the next, through the wall's
+corner between them (up to 2.4 mm deep in a narrow sliver). Its moves are split to 0.02 mm there, as roughing's are.
+
 ### Flat pockets on a bar, indexed (2026-12-01)
 
 A flat pocket on a round bar with the bar standing above its rim went down to the rim by rapid, through the bar. The bar there
