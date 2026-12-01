@@ -4718,7 +4718,8 @@ try {
         await click("#finishLayout button", "^Close$");
       }
       await settled();
-      await waitFor(() => read("document.body.dataset.state !== 'busy' && document.querySelectorAll('#tree .op-state').length > 0 && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      // (the knob example is written in the older format: its operations carry no state)
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && !!window.__marcam.state.result && window.__marcam.planIdle()"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
       // (told by the drawing itself: the app says it skipped only once it is asked for the exact stock, and
       // the playback was waited for an hour where there is none)
