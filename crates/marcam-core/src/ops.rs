@@ -490,6 +490,40 @@ fn types() -> Vec<OperationType> {
             shapes_part: false,
         },
         OperationType {
+            kind: "rotary_adaptive_finish",
+            title: "Rotary adaptive finishing (surface finish)",
+            description: "Finishes the whole surface round the bar (or the faces picked) to one scallop height, A turning with X: rows where it is shallow, along the bar or round it as is quickest, levels at constant radius where it is steep, pencil passes along corners, each spaced by the surface's slope and curvature there. Where the ball would cut with its tip, which does not move, the tool stands off the axis in Y. One slider, from the best finish to the fastest.",
+            group: "finishing",
+            params: vec![
+                tool(),
+                p("x_range", "vec2", "mm", "Axial extent of the tool tip."),
+                p("a_range", "vec2", "deg", "Angular extent: a full turn, or a range.").opt(json!([0.0, 360.0])),
+                p("finish", "number", "", "From the best finish (a 0.002 mm scallop) to the fastest (0.02 mm). The ticks are the finish grades, where each starts: 5 no lines visible, 4 lines only at a glancing light, 3 lines visible, not felt. Estimated until a finish test is recorded.")
+                    .opt(json!(0.5))
+                    .min(0.0)
+                    .max(1.0)
+                    .label("Finish")
+                    .slider(finish_slider()),
+                feed(),
+                plunge(),
+                ramp(),
+                p("y_offset", "number", "mm", "Most the tool stands off the axis in Y (at most the ball's radius) where the ball would cut with its tip. Empty: the ball's radius; 0: never.").auto().label("Y offset").adv(),
+                p("slope_shallow", "number", "deg", "Surfaces shallower than this (from square to the radius) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
+                p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels at constant radius; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),
+                p("overlap", "number", "x tool radius", "How far the regions reach over each other.").opt(json!(0.3)).min(0.0).max(2.0).adv(),
+                p("finish_depth", "number", "mm", "First bring the whole surface to this much stock, with passes further apart, so the finish cuts the same thin layer everywhere; 0: straight to the surface.").opt(json!(0.0)).min(0.0).adv(),
+                p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0).adv(),
+                p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).label("Radial").adv(),
+                p("leave_axial", "number", "mm", "Stock to leave on the faces across the bar, along X (a ball tool).").opt(json!(0.0)).label("Axial (X)").adv(),
+                p("no_profile", "boolean", "", "Without the tool's finish profile in this material.").opt(json!(false)).label("Without finish profile").adv(),
+                p("smoothing", "number", "mm", "Smoothing tolerance: fewer, smoother moves within it. Empty: a small part of the scallop; 0: off.").auto().min(0.0).adv(),
+            ],
+            tool_shapes: &["ball", "tapered_ball"],
+            geometry: &["mesh", "profile", "axial_range"],
+            machine_needs: &["rotary_a"],
+            shapes_part: false,
+        },
+        OperationType {
             kind: "rotary_pocket",
             title: "Rotary pocket (4-axis simultaneous)",
             description: "Rough a pocket round the bar (between an impeller's blades, a recess in a cylinder) level by level in radius, each level cleared adaptively: the tool takes the stepover's width as it goes (a steady load, never a full-width slot but where it comes in, down a helix where it has room), X and A together.",
@@ -1146,6 +1180,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::RotaryParallel(_) => "rotary_parallel",
         Operation::RotaryFlowline(_) => "rotary_flowline",
         Operation::RotaryWall(_) => "rotary_wall",
+        Operation::RotaryAdaptiveFinish(_) => "rotary_adaptive_finish",
         Operation::RotaryPocket(_) => "rotary_pocket",
         Operation::RotaryDeburr(_) => "rotary_deburr",
         Operation::RotaryRough(_) => "rotary_rough",
@@ -1467,6 +1502,13 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
         "rotary_wall" => {
             v.insert("x_range".into(), json!(x_range));
             v.insert("step_down".into(), json!(0.3));
+            v.insert("feed".into(), json!(nice(1.25 * feed, 5.0).min(0.75 * cap)));
+            v.insert("plunge_feed".into(), json!(plunge));
+        }
+        "rotary_adaptive_finish" => {
+            v.insert("x_range".into(), json!(x_range));
+            v.insert("a_range".into(), json!(a_range));
+            v.insert("finish".into(), json!(0.5));
             v.insert("feed".into(), json!(nice(1.25 * feed, 5.0).min(0.75 * cap)));
             v.insert("plunge_feed".into(), json!(plunge));
         }

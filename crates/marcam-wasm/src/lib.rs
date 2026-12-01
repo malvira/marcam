@@ -3160,7 +3160,13 @@ pub mod api {
             },
             None => None,
         };
-        let op = op.filter(|o| !matches!(o, marcam::job::Operation::AdaptiveFinish(_)));
+        let op = op.filter(|o| {
+            !matches!(
+                o,
+                marcam::job::Operation::AdaptiveFinish(_)
+                    | marcam::job::Operation::RotaryAdaptiveFinish(_)
+            )
+        });
         if op.is_some() && fp::ball_radius(&t.shape).is_none() {
             return err("the finish slider takes a ball");
         }

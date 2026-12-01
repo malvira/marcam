@@ -15,6 +15,15 @@
 //! - between the two: whichever of them is shorter there;
 //! - corners the ball cannot get into: a pencil pass along them.
 //!
+//! Round the bar (4-axis simultaneous, [`plan_bar`]) it is the same surface unrolled: x, the arc
+//! at the part's largest radius for y, the tip's radius for z, the last row of cells beside the
+//! first. Slopes, curvatures and spacings are the round surface's own. Rows run along the bar, round it
+//! (all the way round: one helix, a ring at each end) or along a region's long axis, whichever
+//! is quickest at the speed A turns; levels are at constant radius. Where rows would be cut with
+//! the ball's tip, which does not move, the tool stands off the axis in Y
+//! ([`Move::YOffset`]: the ball's centre stays where it is), to the side where least of the region
+//! is still cut with it and as far as its shank stays clear.
+//!
 //! Steep and corners first, shallow last. Regions reach over each other by the overlap band,
 //! the passes' ends staggered; passes are entered and left along themselves, never straight
 //! down on the surface.
@@ -22,9 +31,10 @@
 use super::three_axis::{descent_feed, DropCutter3, RestMap, REST_CLEAR};
 #[allow(unused_imports)]
 use crate::det::Det;
-use crate::dropcutter::Cutter;
-use crate::job::AdaptiveFinish;
-use crate::toolpath::Builder;
+use crate::dropcutter::{Cutter, DropCutter, NearbyDrop};
+use crate::job::{AdaptiveFinish, RotaryAdaptiveFinish};
+use crate::toolpath::{gentle_descent, true_length, Builder, Move};
+use std::cell::Cell;
 
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
@@ -85,6 +95,9 @@ const CORNER_ANGLE: f64 = 25.0;
 const THICK: f64 = 0.75;
 /// The surface is a hollow from this curvature on (times the ball's radius).
 const HOLLOW: f64 = 0.05;
+/// Round the bar rows reach over the surface beside them where it rises no more than this over a
+/// grid step.
+const WALL: f64 = 3.0;
 /// A flat tool finishes what is no steeper than this (degrees).
 const FLAT_SLOPE: f64 = 1.5;
 
@@ -110,9 +123,66 @@ struct Field {
     /// Gradient and second derivatives (zx, zy, zxx, zxy, zyy), fitted without reaching over
     /// edges and corners.
     d: Vec<[f64; 5]>,
+    /// Round the bar's axis: y is the arc at a radius of so much, z the tip's radius.
+    round: Option<Round>,
+}
+
+/// The grid wrapped round the bar's axis.
+#[derive(Clone, Copy)]
+struct Round {
+    /// The radius y is measured at.
+    at: f64,
+    /// The ball's radius (its centre is that much further out than its tip).
+    ball: f64,
+    /// All the way round: the last row of cells lies beside the first.
+    full: bool,
 }
 
 impl Field {
+    /// The length of a full turn, as y measures it.
+    fn turn(&self) -> Option<f64> {
+        self.round.map(|r| std::f64::consts::TAU * r.at)
+    }
+    fn wraps(&self) -> bool {
+        self.round.is_some_and(|r| r.full)
+    }
+    /// How much longer (or shorter) than it reads a length along y is, for the ball's centre
+    /// with its tip at `z`.
+    fn stretch(&self, z: f64) -> f64 {
+        self.round.map_or(1.0, |r| ((z + r.ball) / r.at).max(1e-3))
+    }
+    /// `p` by whole turns next to `q`.
+    fn near(&self, p: [f64; 2], q: [f64; 2]) -> [f64; 2] {
+        match self.turn() {
+            Some(t) => [p[0], p[1] + ((q[1] - p[1]) / t).round() * t],
+            None => p,
+        }
+    }
+    /// How far apart two places are, round the axis the short way.
+    fn gap(&self, p: [f64; 2], q: [f64; 2]) -> f64 {
+        d2(self.near(p, q), q)
+    }
+    /// The cell above (`y` up) one, whose number is its own plus a row's.
+    fn above(&self, c: usize) -> usize {
+        let n = c + self.nx;
+        if n >= self.len() && self.wraps() {
+            n - self.len()
+        } else {
+            n
+        }
+    }
+    /// The surface's lengths at a cell, per step along x and y: xx, xy, yy.
+    fn metric(&self, c: usize) -> [f64; 3] {
+        let [zx, zy, ..] = self.d[c];
+        let w = self.stretch(self.z[c]);
+        [1.0 + zx * zx, zx * zy, w * w + zy * zy]
+    }
+    /// The way straight up the surface at a cell, in plan.
+    fn uphill(&self, c: usize) -> [f64; 2] {
+        let [zx, zy, ..] = self.d[c];
+        let w = self.stretch(self.z[c]);
+        [zx, zy / (w * w)]
+    }
     fn len(&self) -> usize {
         self.nx * self.ny
     }
@@ -127,20 +197,28 @@ impl Field {
     }
     fn at(&self, p: [f64; 2]) -> usize {
         let i = ((p[0] - self.x0) / self.h).round().max(0.0) as usize;
-        let j = ((p[1] - self.y0) / self.h).round().max(0.0) as usize;
+        let j = if self.wraps() {
+            ((p[1] - self.y0) / self.h)
+                .round()
+                .rem_euclid(self.ny as f64) as usize
+        } else {
+            ((p[1] - self.y0) / self.h).round().max(0.0) as usize
+        };
         j.min(self.ny - 1) * self.nx + i.min(self.nx - 1)
     }
     fn inside(&self, p: [f64; 2]) -> bool {
         let e = 0.501 * self.h;
         p[0] >= self.x0 - e
-            && p[1] >= self.y0 - e
             && p[0] <= self.px(self.nx - 1) + e
-            && p[1] <= self.py(self.ny - 1) + e
+            && (self.wraps() || (p[1] >= self.y0 - e && p[1] <= self.py(self.ny - 1) + e))
     }
     /// The cell `k` steps of `d` from `c`.
     fn step(&self, c: usize, d: (isize, isize), k: isize) -> Option<usize> {
         let i = (c % self.nx) as isize + d.0 * k;
-        let j = (c / self.nx) as isize + d.1 * k;
+        let mut j = (c / self.nx) as isize + d.1 * k;
+        if self.wraps() {
+            j = j.rem_euclid(self.ny as isize);
+        }
         (i >= 0 && j >= 0 && i < self.nx as isize && j < self.ny as isize)
             .then(|| j as usize * self.nx + i as usize)
     }
@@ -155,7 +233,7 @@ impl Field {
                 .map(|n| (self.z[n] - z).abs())
                 .fold(0.0, f64::max)
         };
-        (side((1, 0)).dhypot(side((0, 1))) / self.h)
+        (side((1, 0)).dhypot(side((0, 1)) / self.stretch(z)) / self.h)
             .datan()
             .to_degrees()
     }
@@ -164,6 +242,20 @@ impl Field {
     /// (a, b) in plan.
     fn curvature(&self, c: usize, a: f64, b: f64) -> f64 {
         let [zx, zy, zxx, zxy, zyy] = self.d[c];
+        if let Some(Round { at, ball, .. }) = self.round {
+            // (a surface of radius rho over x and the angle)
+            let rho = (self.z[c] + ball).max(1e-3);
+            let (rt, rxt, rtt, t) = (zy * at, zxy * at, zyy * at * at, b / at);
+            let i = a * a * (1.0 + zx * zx) + 2.0 * a * t * zx * rt + t * t * (rho * rho + rt * rt);
+            if i < 1e-18 {
+                return 0.0;
+            }
+            let n = (1.0 + zx * zx + (rt / rho).powi(2)).sqrt();
+            let ii = a * a * zxx
+                + 2.0 * a * t * (rxt - zx * rt / rho)
+                + t * t * (rtt - rho - 2.0 * rt * rt / rho);
+            return -ii / (i * n);
+        }
         let l2 = a * a + b * b + (a * zx + b * zy).powi(2);
         if l2 < 1e-18 {
             return 0.0;
@@ -303,19 +395,20 @@ fn average_bends(f: &mut Field) {
     }
 }
 
-fn around(c: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
+fn around(f: &Field, c: usize) -> impl Iterator<Item = usize> {
+    let (nx, ny, wraps) = (f.nx, f.ny, f.wraps());
     let (i, j) = ((c % nx) as isize, (c / nx) as isize);
     (-1..=1isize)
         .flat_map(move |dj| (-1..=1isize).map(move |di| (i + di, j + dj)))
         .filter(move |&(a, b)| {
-            (a, b) != (i, j) && a >= 0 && b >= 0 && a < nx as isize && b < ny as isize
+            (a, b) != (i, j) && a >= 0 && a < nx as isize && (wraps || (b >= 0 && b < ny as isize))
         })
-        .map(move |(a, b)| b as usize * nx + a as usize)
+        .map(move |(a, b)| b.rem_euclid(ny as isize) as usize * nx + a as usize)
 }
 
 /// Connected groups (8 neighbours) of the cells `of` is true for: each cell's group + 1, and
 /// the groups' cells.
-fn groups(of: &[bool], nx: usize, ny: usize) -> (Vec<u32>, Vec<Vec<usize>>) {
+fn groups(of: &[bool], f: &Field) -> (Vec<u32>, Vec<Vec<usize>>) {
     let mut id = vec![0u32; of.len()];
     let mut all = Vec::new();
     for s in 0..of.len() {
@@ -329,7 +422,7 @@ fn groups(of: &[bool], nx: usize, ny: usize) -> (Vec<u32>, Vec<Vec<usize>>) {
         while k < cells.len() {
             let c = cells[k];
             k += 1;
-            for n in around(c, nx, ny) {
+            for n in around(f, c) {
                 if of[n] && id[n] == 0 {
                     id[n] = g;
                     cells.push(n);
@@ -343,7 +436,7 @@ fn groups(of: &[bool], nx: usize, ny: usize) -> (Vec<u32>, Vec<Vec<usize>>) {
 
 /// How far each cell the surface is cut at is from the groups' own (mm, up to `reach`), and
 /// whose it is nearest.
-fn reach_out(f: &Field, id: &[u32], reach: f64) -> (Vec<f32>, Vec<u32>) {
+fn reach_out(f: &Field, id: &[u32], reach: f64, walls: bool) -> (Vec<f32>, Vec<u32>) {
     let mut dist = vec![f32::INFINITY; f.len()];
     let mut own = id.to_vec();
     let mut now: Vec<usize> = Vec::new();
@@ -357,9 +450,13 @@ fn reach_out(f: &Field, id: &[u32], reach: f64) -> (Vec<f32>, Vec<u32>) {
     while !now.is_empty() {
         let mut next = Vec::new();
         for &c in &now {
-            for n in around(c, f.nx, f.ny) {
+            for n in around(f, c) {
                 let across = n % f.nx != c % f.nx && n / f.nx != c / f.nx;
                 let v = dist[c] + if across { g } else { s };
+                // (round the bar not up or down a wall: its levels reach the foot)
+                if f.round.is_some() && !walls && (f.z[n] - f.z[c]).abs() > WALL * f.h {
+                    continue;
+                }
                 if v < dist[n] - 1e-6 && v as f64 <= reach + 1e-6 && f.on[n] {
                     dist[n] = v;
                     own[n] = own[c];
@@ -374,13 +471,15 @@ fn reach_out(f: &Field, id: &[u32], reach: f64) -> (Vec<f32>, Vec<u32>) {
 
 /// What the planner needs everywhere.
 struct Ctx<'a> {
-    dc: &'a DropCutter3,
+    part: Part<'a>,
     op: &'a AdaptiveFinish,
     f: Field,
     /// Stock left, up.
     up: f64,
     /// Where the ball cuts with its tip: up to this slope (its tangent), the spacing's share.
     tip: (f64, f64),
+    /// The same slope (degrees), without a profile too.
+    tip_slope: f64,
     /// In hollows: the spacing's share.
     hollow: f64,
     /// Along corners: the feed's share.
@@ -394,7 +493,38 @@ struct Ctx<'a> {
     sample: f64,
     safe: f64,
     top: f64,
-    rest: Option<&'a RestMap>,
+    rest: Option<Rest<'a>>,
+}
+
+/// The part under the tool: on a vise dropped on from above; round the bar, towards its axis.
+enum Part<'a> {
+    Flat(&'a DropCutter3),
+    Bar(Bar<'a>),
+}
+
+/// What a bar has besides.
+struct Bar<'a> {
+    dc: NearbyDrop<'a>,
+    /// The tool off the axis (its shank's clearance): reaching that far.
+    offset: Option<NearbyDrop<'a>>,
+    /// The tool's own ball (the one planned with is wider by the axial stock to leave).
+    ball: f64,
+    /// Most the tool is put off the axis in Y (0: never).
+    y_most: f64,
+    /// Most A turns (deg/min).
+    a_rate: f64,
+    /// By how much the pass being cut is turned from where it was planned (whole turns, as y).
+    turned: Cell<f64>,
+    /// How far off the axis in Y the tool is.
+    y: Cell<f64>,
+}
+
+/// The material left over the surface: how high a rapid must be over a place, read every
+/// `cell` along the way.
+#[derive(Clone, Copy)]
+struct Rest<'a> {
+    over: &'a dyn Fn(f64, f64) -> f64,
+    cell: f64,
 }
 
 /// One pass: its points (the tool's tip), and whether it goes round (its last point its first
@@ -403,6 +533,23 @@ struct Ctx<'a> {
 struct Pass {
     pts: Vec<[f64; 3]>,
     closed: bool,
+}
+
+impl Pass {
+    /// How far round the axis (as y) a closed pass ends from where it began: whole turns.
+    fn round(&self) -> f64 {
+        match (self.pts.first(), self.pts.last()) {
+            (Some(a), Some(b)) if self.closed => b[1] - a[1],
+            _ => 0.0,
+        }
+    }
+    /// The pass moved along y.
+    fn moved(mut self, by: f64) -> Pass {
+        if by != 0.0 {
+            self.pts.iter_mut().for_each(|p| p[1] += by);
+        }
+        self
+    }
 }
 
 fn d2(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -417,7 +564,104 @@ fn d3(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 impl Ctx<'_> {
     fn z(&self, x: f64, y: f64) -> f64 {
-        self.dc.z_at(x, y, self.op.floor) + self.up
+        self.up
+            + match &self.part {
+                Part::Flat(dc) => dc.z_at(x, y, self.op.floor),
+                Part::Bar(bar) => bar.dc.tip(x, self.angle(y), 0.0, self.op.floor),
+            }
+    }
+
+    /// The A (degrees) at a y round the bar.
+    fn angle(&self, y: f64) -> f64 {
+        (y / self.f.round.map_or(1.0, |r| r.at)).to_degrees()
+    }
+
+    /// Where the tool is (as the pass it is on was planned).
+    fn here(&self, b: &Builder) -> Option<[f64; 3]> {
+        match &self.part {
+            Part::Flat(_) => b.p3,
+            Part::Bar(bar) => {
+                let at = self.f.round.map_or(1.0, |r| r.at);
+                Some([b.x?, b.a.to_radians() * at - bar.turned.get(), b.r?])
+            }
+        }
+    }
+
+    /// A feed move there.
+    fn line(&self, b: &mut Builder, p: [f64; 3], feed: f64) {
+        match &self.part {
+            Part::Flat(_) => b.line3(p[0], p[1], p[2], UP, feed),
+            Part::Bar(bar) => {
+                let a = self.angle(p[1] + bar.turned.get());
+                let (x0, r0) = (b.x.unwrap_or(p[0]), b.r.unwrap_or(p[2]));
+                // (no faster than A turns)
+                let da = (a - b.a).abs();
+                let len = true_length(p[0] - x0, p[2] - r0, a - b.a, r0, p[2]);
+                let most = if da > 1e-9 {
+                    len * bar.a_rate / da
+                } else {
+                    f64::INFINITY
+                };
+                b.cut(p[0], p[2], a, feed.min(most), self.op.plunge_feed);
+            }
+        }
+    }
+
+    /// Straight up or down by rapid.
+    fn rapid_to(&self, b: &mut Builder, z: f64) {
+        match &self.part {
+            Part::Flat(_) => b.rapid3(None, None, Some(z)),
+            Part::Bar(_) => b.rapid_r(z),
+        }
+    }
+
+    /// By rapid, up at the safe height, to over `p`.
+    fn rapid_over(&self, b: &mut Builder, p: [f64; 3]) {
+        match &self.part {
+            Part::Flat(_) => b.rapid3(Some(p[0]), Some(p[1]), None),
+            Part::Bar(bar) => {
+                // the turn nearest to where A is
+                let t = self.f.turn().unwrap_or(1.0);
+                let now = self.angle(p[1] + bar.turned.get());
+                let k = ((b.a - now) / 360.0).round();
+                bar.turned.set(bar.turned.get() + k * t);
+                b.rapid(Some(p[0]), None, Some(self.angle(p[1] + bar.turned.get())));
+            }
+        }
+    }
+
+    /// The tool `y` off the axis from here on (round the bar).
+    fn offset(&self, b: &mut Builder, y: f64) {
+        if let Part::Bar(bar) = &self.part {
+            if bar.y.get() != y {
+                b.rapid_r(self.safe);
+                bar.y.set(y);
+                b.moves.push(Move::YOffset {
+                    y,
+                    ball_r: bar.ball,
+                });
+            }
+        }
+    }
+
+    fn y(&self) -> f64 {
+        match &self.part {
+            Part::Flat(_) => 0.0,
+            Part::Bar(bar) => bar.y.get(),
+        }
+    }
+
+    /// How far from its tip (degrees round it) the ball touches the surface at a cell, the tool
+    /// `y` off the axis.
+    fn touches(&self, c: usize, y: f64) -> f64 {
+        let [zx, zy, ..] = self.f.d[c];
+        let zy = zy / self.f.stretch(self.f.z[c]);
+        // the tool's axis leans by what it is off the radius
+        let rho = (self.f.z[c] + self.r).max(1e-3);
+        let s = (y / rho).clamp(-1.0, 1.0);
+        let up = (1.0 - s * s).sqrt();
+        let l = (1.0 + zx * zx + zy * zy).sqrt();
+        ((up + zy * s) / l).clamp(-1.0, 1.0).dacos().to_degrees()
     }
 
     /// The spacing of ball centres across the passes where the surface curves `k` across them.
@@ -436,22 +680,32 @@ impl Ctx<'_> {
     fn row_step(&self, c: usize, u: [f64; 2]) -> f64 {
         let [zx, zy, ..] = self.f.d[c];
         let w = [-u[1], u[0]];
+        let on_tip = match self.f.round {
+            Some(_) => self.touches(c, self.y()).to_radians().dtan() < self.tip.0,
+            None => zx.dhypot(zy) < self.tip.0,
+        };
+        let share = if on_tip { self.tip.1 } else { 1.0 };
+        if self.f.round.is_some() {
+            let [xx, xy, yy] = self.f.metric(c);
+            let g = |p: [f64; 2], q: [f64; 2]| {
+                p[0] * q[0] * xx + (p[0] * q[1] + p[1] * q[0]) * xy + p[1] * q[1] * yy
+            };
+            let (uu, uw, ww) = (g(u, u), g(u, w), g(w, w));
+            let a = -uw / uu;
+            let k = self.f.curvature(c, a * u[0] + w[0], a * u[1] + w[1]);
+            return share * self.centres(k) / (ww - uw * uw / uu).max(1e-12).sqrt();
+        }
         let (zu, zw) = (zx * u[0] + zy * u[1], zx * w[0] + zy * w[1]);
         // across the row, on the surface
         let a = -zu * zw / (1.0 + zu * zu);
         let k = self.f.curvature(c, a * u[0] + w[0], a * u[1] + w[1]);
-        let share = if zx.dhypot(zy) < self.tip.0 {
-            self.tip.1
-        } else {
-            1.0
-        };
         share * self.centres(k) * ((1.0 + zu * zu) / (1.0 + zu * zu + zw * zw)).sqrt()
     }
 
     /// The spacing on the surface of level contours at a cell.
     fn level_step(&self, c: usize) -> f64 {
-        let [zx, zy, ..] = self.f.d[c];
-        self.centres(self.f.curvature(c, zx, zy))
+        let [ux, uy] = self.f.uphill(c);
+        self.centres(self.f.curvature(c, ux, uy))
     }
 
     /// The highest a rapid must be over the straight way from `a` to `b`.
@@ -463,7 +717,10 @@ impl Ctx<'_> {
         let mut hi = z;
         for k in 0..=n {
             let t = k as f64 / n as f64;
-            hi = hi.max(rest.at(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t));
+            hi = hi.max((rest.over)(
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+            ));
         }
         (hi + REST_CLEAR).min(self.safe)
     }
@@ -471,51 +728,89 @@ impl Ctx<'_> {
     /// To above `p` by rapid from wherever the tool is, then down to it by feed.
     fn go(&self, b: &mut Builder, p: [f64; 3], first: bool) {
         let start = match self.rest {
-            Some(r) => (r.at(p[0], p[1]) + REST_CLEAR)
+            // (off the axis the tool leans over what is beside it)
+            Some(r) if self.y() == 0.0 => ((r.over)(p[0], p[1]) + REST_CLEAR)
                 .min(self.top + 1.0)
                 .max(p[2]),
-            None => (self.top + 1.0).max(p[2]),
+            _ => (self.top + 1.0).max(p[2]),
         };
         // a short way low over the material at the feed, if that is quicker than up to the
         // safe height and back
-        if let (false, Some(q), Some(_)) = (first, b.p3, self.rest) {
+        if let (false, Some(q), Some(_), true) = (first, self.here(b), self.rest, self.y() == 0.0) {
+            let planned = p;
+            let p = self.close(p, q);
             let up = self.over(xy(q), xy(p), q[2].max(start));
             let low = d2(xy(q), xy(p)) / self.op.feed.max(1.0);
             let high = 2.0 * (self.safe - up) / RAPID + 2.0 * RAPID_OVERHEAD;
             if up < self.safe && low <= high + d2(xy(q), xy(p)) / RAPID {
-                b.rapid3(None, None, Some(up));
-                b.line3(p[0], p[1], up, UP, self.op.feed);
+                self.rapid_to(b, up);
+                self.line(b, [p[0], p[1], up], self.op.feed);
                 if start < up {
-                    b.rapid3(None, None, Some(start));
+                    self.rapid_to(b, start);
                 }
-                b.line3(p[0], p[1], p[2], UP, self.op.plunge_feed);
+                self.line(b, p, self.op.plunge_feed);
+                self.turn_on(p[1] - planned[1]);
                 return;
             }
         }
-        b.rapid3(None, None, Some(self.safe));
-        b.rapid3(Some(p[0]), Some(p[1]), None);
-        b.rapid3(None, None, Some(start));
-        b.line3(p[0], p[1], p[2], UP, self.op.plunge_feed);
+        self.rapid_to(b, self.safe);
+        self.rapid_over(b, p);
+        self.rapid_to(b, start);
+        self.line(b, p, self.op.plunge_feed);
+    }
+
+    /// `p` by whole turns next to `q`.
+    fn close(&self, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+        let [x, y] = self.f.near(xy(p), xy(q));
+        [x, y, p[2]]
+    }
+
+    /// What was planned is cut `by` further round from here on (whole turns).
+    fn turn_on(&self, by: f64) {
+        if let Part::Bar(bar) = &self.part {
+            bar.turned.set(bar.turned.get() + by);
+        }
     }
 
     fn feed_to(&self, b: &mut Builder, p: [f64; 3]) {
-        let feed = match b.p3 {
-            Some(q) => descent_feed(q, p, self.op.feed, self.op.plunge_feed, b.ramp_tan),
-            None => self.op.feed,
+        // (round the bar the move itself carries how fast it may come down)
+        let feed = match (b.p3, &self.part) {
+            (Some(q), Part::Flat(_)) => {
+                descent_feed(q, p, self.op.feed, self.op.plunge_feed, b.ramp_tan)
+            }
+            _ => self.op.feed,
         };
-        b.line3(p[0], p[1], p[2], UP, feed);
+        self.line(b, p, feed);
     }
 
     /// Straight on the surface to `p`, split where it rises above the straight move.
     fn surface_to(&self, b: &mut Builder, p: [f64; 3], depth: u32) {
-        if let (Some(q), true) = (b.p3, depth < 10) {
+        if let (Some(q), true) = (self.here(b), depth < 10) {
             if d2(xy(q), xy(p)) > 0.004 {
                 let m = [0.5 * (q[0] + p[0]), 0.5 * (q[1] + p[1])];
                 let zm = self.z(m[0], m[1]);
-                if zm > 0.5 * (q[2] + p[2]) + self.tol {
+                // (round the bar, a steep move looked at more closely)
+                let steep = self.f.round.is_some() && (p[2] - q[2]).abs() > 0.7 * d2(xy(q), xy(p));
+                let under = |t: f64| {
+                    let m = [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * t);
+                    self.z(m[0], m[1]) > m[2] + self.tol
+                };
+                if zm > 0.5 * (q[2] + p[2]) + self.tol || (steep && (under(0.25) || under(0.75))) {
                     self.surface_to(b, [m[0], m[1], zm], depth + 1);
                     self.surface_to(b, p, depth + 1);
                     return;
+                }
+            }
+        }
+        if let (Some(q), Some(_)) = (self.here(b), self.f.round) {
+            // (round the bar, over a wall: up it, across, down)
+            let d = d2(xy(q), xy(p));
+            if (p[2] - q[2]).abs() > 2.0 * d + self.tol {
+                let m = [0.5 * (q[0] + p[0]), 0.5 * (q[1] + p[1])];
+                if self.z(m[0], m[1]) > 0.5 * (q[2] + p[2]) + self.tol {
+                    let top = q[2].max(p[2]);
+                    self.feed_to(b, [q[0], q[1], top]);
+                    self.feed_to(b, [p[0], p[1], top]);
                 }
             }
         }
@@ -564,20 +859,46 @@ impl Ctx<'_> {
         out
     }
 
+    /// Whether the straight moves of a way from `p` stay off the surface.
+    fn clear(&self, p: [f64; 3], way: &[[f64; 3]]) -> bool {
+        let mut a = p;
+        way.iter().all(|&q| {
+            let ok = [0.25, 0.5, 0.75].iter().all(|&t| {
+                let m = [0, 1, 2].map(|k| a[k] + (q[k] - a[k]) * t);
+                self.z(m[0], m[1]) <= m[2] + 2.0 * self.tol
+            });
+            a = q;
+            ok
+        })
+    }
+
     /// The way onto a pass (from the pass outwards), or off it.
     fn pass_lead(&self, pass: &Pass, end: bool) -> Vec<[f64; 3]> {
         let n = pass.pts.len();
         if pass.closed {
-            // on round it
+            // on round it (a ring round the axis ends a turn on from where it began)
+            let by = pass.round();
+            let moved = |p: [f64; 3], d: f64| [p[0], p[1] + d, p[2]];
             if end {
-                self.back_lead(pass.pts.iter().cloned())
+                self.back_lead(pass.pts.iter().map(|&p| moved(p, by)))
             } else {
-                self.back_lead(pass.pts.iter().rev().cloned())
+                self.back_lead(pass.pts.iter().rev().map(|&p| moved(p, -by)))
             }
-        } else if end {
-            self.lead(pass.pts[n - 1], pass.pts[n - 2])
         } else {
-            self.lead(pass.pts[0], pass.pts[1])
+            let (p, next) = if end {
+                (pass.pts[n - 1], pass.pts[n - 2])
+            } else {
+                (pass.pts[0], pass.pts[1])
+            };
+            let out = self.lead(p, next);
+            if self.f.round.is_none() || self.clear(p, &out) {
+                out
+            } else if end {
+                // (a wall ahead: back over itself)
+                self.back_lead(pass.pts.iter().rev().cloned())
+            } else {
+                self.back_lead(pass.pts.iter().cloned())
+            }
         }
     }
 
@@ -587,14 +908,26 @@ impl Ctx<'_> {
         self.go(b, way.next().unwrap_or(p), *first);
         *first = false;
         for q in way {
-            self.feed_to(b, q);
+            self.lead_to(b, q);
+        }
+        self.lead_to(b, p);
+    }
+
+    /// Along a lead: round the bar over an edge that stands up, not through it.
+    fn lead_to(&self, b: &mut Builder, p: [f64; 3]) {
+        if let (Some(q), Some(_)) = (self.here(b), self.f.round) {
+            if (p[2] - q[2]).abs() > 2.0 * d2(xy(q), xy(p)) {
+                let top = q[2].max(p[2]);
+                self.feed_to(b, [q[0], q[1], top]);
+                self.feed_to(b, [p[0], p[1], top]);
+            }
         }
         self.feed_to(b, p);
     }
 
     fn leave(&self, b: &mut Builder, pass: &Pass) {
         for p in self.pass_lead(pass, true) {
-            self.feed_to(b, p);
+            self.lead_to(b, p);
         }
     }
 }
@@ -615,15 +948,16 @@ fn contours(
     let mut segs: Vec<(usize, usize)> = Vec::new();
     for &k in cells {
         let (i, j) = (k % nx, k / nx);
-        if i + 1 >= nx || j + 1 >= f.ny || !keep(k) {
+        if i + 1 >= nx || (j + 1 >= f.ny && !f.wraps()) || !keep(k) {
             continue;
         }
-        let c = [k, k + 1, k + 1 + nx, k + nx];
+        let o = f.above(k);
+        let c = [k, k + 1, o + 1, o];
         let u = c.map(|v| f.z[v] > z);
         if u.iter().all(|&v| v) || u.iter().all(|&v| !v) {
             continue;
         }
-        let edges = [2 * k, 2 * (k + 1) + 1, 2 * (k + nx), 2 * k + 1];
+        let edges = [2 * k, 2 * (k + 1) + 1, 2 * o, 2 * k + 1];
         // going round the cell anticlockwise: a contour with the part on its right comes in
         // over the edge that goes into the part, and out over the one that leaves it
         let ins: Vec<usize> = (0..4).filter(|&e| !u[e] && u[(e + 1) % 4]).collect();
@@ -644,9 +978,15 @@ fn contours(
     let mut point = |e: usize| -> [f64; 2] {
         *known.entry(e).or_insert_with(|| {
             let k = e / 2;
-            let n = if e.is_multiple_of(2) { k + 1 } else { k + nx };
-            let (a, c) = if f.z[k] > z { (k, n) } else { (n, k) };
-            let (pa, pc) = (f.pos(a), f.pos(c));
+            let pk = f.pos(k);
+            let (n, pn) = if e.is_multiple_of(2) {
+                (k + 1, [f.px(k % nx + 1), pk[1]])
+            } else {
+                (f.above(k), [pk[0], f.py(k / nx + 1)])
+            };
+            let in_k = f.z[k] > z;
+            let (a, c) = if in_k { (k, n) } else { (n, k) };
+            let (pa, pc) = if in_k { (pk, pn) } else { (pn, pk) };
             let mix = |t: f64| [pa[0] + (pc[0] - pa[0]) * t, pa[1] + (pc[1] - pa[1]) * t];
             let over = |t: f64| {
                 let p = mix(t);
@@ -723,7 +1063,11 @@ fn contours(
             }
         }
         let closed = ids.len() > 3 && ids.first() == ids.last();
-        let raw: Vec<[f64; 2]> = ids.into_iter().map(&mut point).collect();
+        let mut raw: Vec<[f64; 2]> = ids.into_iter().map(&mut point).collect();
+        // (on past the last row of cells, round the axis)
+        for q in 1..raw.len() {
+            raw[q] = f.near(raw[q], raw[q - 1]);
+        }
         // (the grid's crossings can be very close together: not two within a third of a step)
         let mut pts: Vec<[f64; 2]> = Vec::with_capacity(raw.len());
         for (q, &p) in raw.iter().enumerate() {
@@ -803,12 +1147,20 @@ fn next_level(cx: &Ctx, z: f64, passes: &[Pass], guess: f64) -> f64 {
             if l < 1e-9 {
                 continue;
             }
-            let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+            let mut n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+            let wide = cx.f.stretch(z);
+            if cx.f.round.is_some() {
+                // (square to it on the bar, not in plan)
+                let m = [n[0], n[1] / (wide * wide)];
+                let l = m[0].dhypot(m[1]).max(1e-12);
+                n = m.map(|v| v / l);
+            }
+            let reach = 2.5 * (1.0 / wide).max(1.0);
             // how far out the tool rests this much lower
             let out = |drop: f64| -> Option<f64> {
                 let gap = |d: f64| cx.z(a[0] + n[0] * d, a[1] + n[1] * d) - (z - drop);
                 // (bracketed, then by false position, by halves where a wall makes it slow)
-                let (mut lo, mut hi) = ((0.0, drop), (2.5 * drop, gap(2.5 * drop)));
+                let (mut lo, mut hi) = ((0.0, drop), (reach * drop, gap(reach * drop)));
                 if hi.1 > 0.0 {
                     return None;
                 }
@@ -832,6 +1184,27 @@ fn next_level(cx: &Ctx, z: f64, passes: &[Pass], guess: f64) -> f64 {
                 Some(hi.0)
             };
             let Some(o1) = out(delta) else { continue };
+            if let Some(Round { at, ball, .. }) = cx.f.round {
+                // the ball's centres at the two levels below, as seen along the level
+                let rho = z + ball;
+                let dir = [n[0], n[1] * wide];
+                let dl = dir[0].dhypot(dir[1]).max(1e-12);
+                let place = |o: f64, drop: f64| {
+                    let (s, c) = (n[1] * o / at).dsin_cos();
+                    let q = rho - drop;
+                    [(n[0] * o * dir[0] + q * s * dir[1]) / dl, rho - q * c]
+                };
+                let p1 = place(o1, delta);
+                let c1 = p1[0].dhypot(p1[1]);
+                let k = out(2.0 * delta).map_or(0.0, |o2| {
+                    let p2 = place(o2, 2.0 * delta);
+                    let c2 = p2[0].dhypot(p2[1]);
+                    let between = (p2[0] - p1[0]).dhypot(p2[1] - p1[1]);
+                    2.0 * (p1[0] * p2[1] - p2[0] * p1[1]) / (c1 * c2 * between).max(1e-12)
+                });
+                best = best.min(cx.centres(k) * delta / c1.max(1e-9));
+                continue;
+            }
             let k = out(2.0 * delta).map_or(0.0, |o2| {
                 let sides = delta.dhypot(o1) * delta.dhypot(o2 - o1) * (2.0 * delta).dhypot(o2);
                 2.0 * (2.0 * o1 - o2) * delta / sides
@@ -857,8 +1230,8 @@ fn stagger(k: usize) -> f64 {
 /// rings, region after region.
 fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     let f = &cx.f;
-    let (id, all) = groups(mask, f.nx, f.ny);
-    let (dist, own) = reach_out(f, &id, cx.band + f.h);
+    let (id, all) = groups(mask, f);
+    let (dist, own) = reach_out(f, &id, cx.band + f.h, true);
     let mut cells_of: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
     for c in 0..f.len() {
         if own[c] != 0 {
@@ -905,7 +1278,7 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
                             .pts
                             .iter()
                             .step_by(4)
-                            .map(|&q| d2(xy(q), xy(p.pts[0])))
+                            .map(|&q| f.gap(xy(q), xy(p.pts[0])))
                             .fold(f64::INFINITY, f64::min);
                         (last.closed == p.closed && d < 4.0 * cx.flat.max(dz) + f.h)
                             .then_some((d, k))
@@ -925,10 +1298,10 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     }
     // nearest chain next, each from its top
     while !chains.is_empty() && !crate::budget::over() {
-        let from = b.p3.map_or([f.x0, f.y0], xy);
+        let from = cx.here(b).map_or([f.x0, f.y0], xy);
         let k = (0..chains.len())
             .min_by(|&p, &q| {
-                let d = |k: usize| d2(xy(chains[k][0].pts[0]), from);
+                let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
                 d(p).total_cmp(&d(q))
             })
             .expect("not empty");
@@ -944,7 +1317,7 @@ fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
     for p in chain {
         let mut p = p.clone();
         // down along the ring onto the next: on round the last one, moving over to it
-        let link = match (&last, b.p3) {
+        let link = match (&last, cx.here(b)) {
             (Some(l), Some(at)) if l.closed && p.closed => ring_link(cx, l, &p, at),
             _ => None,
         };
@@ -959,8 +1332,8 @@ fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
                 if let Some(l) = &last {
                     cx.leave(b, l);
                 }
-                if let (true, Some(q)) = (p.closed, b.p3) {
-                    p = turned_to(&p, xy(q));
+                if let (true, Some(q)) = (p.closed, cx.here(b)) {
+                    p = turned_to(cx, &p, xy(q));
                 }
                 let lead = cx.pass_lead(&p, false);
                 cx.enter(b, &lead, p.pts[0], first);
@@ -977,14 +1350,19 @@ fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
 }
 
 /// A ring begun at its point nearest `q`.
-fn turned_to(p: &Pass, q: [f64; 2]) -> Pass {
+fn turned_to(cx: &Ctx, p: &Pass, q: [f64; 2]) -> Pass {
     let n = p.pts.len() - 1;
     let k = (0..n)
-        .min_by(|&a, &c| d2(xy(p.pts[a]), q).total_cmp(&d2(xy(p.pts[c]), q)))
+        .min_by(|&a, &c| {
+            let d = |k: usize| cx.f.gap(xy(p.pts[k]), q);
+            d(a).total_cmp(&d(c))
+        })
         .unwrap_or(0);
+    let by = p.round();
     let mut pts: Vec<[f64; 3]> = p.pts[k..n].to_vec();
-    pts.extend_from_slice(&p.pts[..=k]);
-    Pass { pts, closed: true }
+    pts.extend(p.pts[..=k].iter().map(|v| [v[0], v[1] + by, v[2]]));
+    let at = cx.f.near(xy(pts[0]), q)[1] - pts[0][1];
+    Pass { pts, closed: true }.moved(at)
 }
 
 /// The way from a ring's end (`at`) on round it and over to the next ring; and the next ring
@@ -997,15 +1375,17 @@ fn ring_link(cx: &Ctx, from: &Pass, to: &Pass, at: [f64; 3]) -> Option<(Vec<[f64
     }
     let mut s = 0.0;
     let mut steps: Vec<(f64, [f64; 3])> = Vec::new();
+    // (on from the ring's end)
+    let by = from.round();
     for w in from.pts.windows(2) {
         s += d3(w[0], w[1]);
-        steps.push((s.min(len) / len, w[1]));
+        steps.push((s.min(len) / len, [w[1][0], w[1][1] + by, w[1][2]]));
         if s >= len {
             break;
         }
     }
     let last = steps.last()?.1;
-    let turned = turned_to(to, xy(last));
+    let turned = turned_to(cx, to, xy(last));
     let end = turned.pts[0];
     // (the next ring just below, not the far side of something)
     if d2(xy(end), xy(last)) > 6.0 * cx.flat + 2.0 * cx.f.h {
@@ -1014,9 +1394,10 @@ fn ring_link(cx: &Ctx, from: &Pass, to: &Pass, at: [f64; 3]) -> Option<(Vec<[f64
     // along the next ring too, back from where it arrives
     let mut back: Vec<(f64, [f64; 3])> = vec![(0.0, end)];
     let mut d = 0.0;
+    let by = turned.round();
     for w in turned.pts.windows(2).rev() {
         d += d3(w[0], w[1]);
-        back.push((d, w[0]));
+        back.push((d, [w[0][0], w[0][1] - by, w[0][2]]));
         if d > 1.5 * len {
             break;
         }
@@ -1064,7 +1445,7 @@ fn corners(f: &Field) -> (Vec<Corner>, Vec<bool>) {
             continue;
         }
         for (q, &d) in DIRS.iter().enumerate() {
-            let l = 2.0 * f.h * ((d.0 * d.0 + d.1 * d.1) as f64).sqrt();
+            let l = 2.0 * f.h * (d.0 as f64).dhypot(d.1 as f64 * f.stretch(f.z[c]));
             let (Some(m), Some(p)) = (f.step(c, d, -2), f.step(c, d, 2)) else {
                 continue;
             };
@@ -1096,10 +1477,11 @@ fn corners(f: &Field) -> (Vec<Corner>, Vec<bool>) {
     let mut used = vec![false; f.len()];
     let mut out = Vec::new();
     let vec = |a: usize, b: usize| {
-        (
-            (b % f.nx) as f64 - (a % f.nx) as f64,
-            (b / f.nx) as f64 - (a / f.nx) as f64,
-        )
+        let mut up = (b / f.nx) as f64 - (a / f.nx) as f64;
+        if f.wraps() {
+            up -= (up / f.ny as f64).round() * f.ny as f64;
+        }
+        ((b % f.nx) as f64 - (a % f.nx) as f64, up)
     };
     for s in 0..f.len() {
         if !ridge[s] || used[s] {
@@ -1142,7 +1524,7 @@ fn corners(f: &Field) -> (Vec<Corner>, Vec<bool>) {
                 }
                 let Some((_, k)) = best else { break };
                 // (the others it passes by are done with it)
-                for m in around(c, f.nx, f.ny) {
+                for m in around(f, c) {
                     used[m] |= ridge[m];
                 }
                 used[k] = true;
@@ -1163,7 +1545,10 @@ fn corner_pass(cx: &Ctx, chain: &Corner) -> Option<Pass> {
     for &(c, d) in chain {
         let dl = ((d.0 * d.0 + d.1 * d.1) as f64).sqrt();
         let e = [d.0 as f64 / dl, d.1 as f64 / dl];
-        let p = f.pos(c);
+        let mut p = f.pos(c);
+        if let Some(&l) = pts.last() {
+            p = f.near(p, xy(l));
+        }
         let zc = |t: f64| cx.z(p[0] + e[0] * t, p[1] + e[1] * t);
         let h = f.h * dl;
         // towards the steeper side
@@ -1211,9 +1596,11 @@ fn corner_pass(cx: &Ctx, chain: &Corner) -> Option<Pass> {
     if pts.len() < 3 || len < 0.5 * cx.r {
         return None;
     }
-    let closed = len > 12.0 * f.h && d2(xy(pts[0]), xy(pts[pts.len() - 1])) < 3.0 * f.h;
+    let end = xy(pts[pts.len() - 1]);
+    let closed = len > 12.0 * f.h && f.gap(xy(pts[0]), end) < 3.0 * f.h;
     if closed {
-        pts.push(pts[0]);
+        let [x, y] = f.near(xy(pts[0]), end);
+        pts.push([x, y, pts[0][2]]);
     }
     Some(Pass { pts, closed })
 }
@@ -1224,13 +1611,13 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
     let mut passes: Vec<Pass> = chains.iter().filter_map(|c| corner_pass(cx, c)).collect();
     let mut length = 0.0;
     while !passes.is_empty() && !crate::budget::over() {
-        let from = b.p3.map_or([f.x0, f.y0], xy);
+        let from = cx.here(b).map_or([f.x0, f.y0], xy);
         let (k, rev) = (0..passes.len())
             .flat_map(|k| [(k, false), (k, true)])
             .min_by(|&p, &q| {
                 let d = |(k, rev): (usize, bool)| {
                     let p = &passes[k].pts;
-                    d2(xy(if rev { p[p.len() - 1] } else { p[0] }), from)
+                    f.gap(xy(if rev { p[p.len() - 1] } else { p[0] }), from)
                 };
                 d(p).total_cmp(&d(q))
             })
@@ -1238,6 +1625,20 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
         let mut p = passes.swap_remove(k);
         if rev {
             p.pts.reverse();
+        }
+        if f.round.is_some() {
+            // (an edge may stand up between two points of it, its leads' too)
+            let mut pts = vec![p.pts[0]];
+            for w in p.pts.windows(2) {
+                let n = (d2(xy(w[0]), xy(w[1])) / 0.03).ceil().max(1.0) as usize;
+                for k in 1..n {
+                    let t = k as f64 / n as f64;
+                    let m = [0, 1].map(|i| w[0][i] + (w[1][i] - w[0][i]) * t);
+                    pts.push([m[0], m[1], cx.z(m[0], m[1])]);
+                }
+                pts.push(w[1]);
+            }
+            p.pts = pts;
         }
         // (an open one: in from over itself and out back over itself, a wall may be past it)
         let lead = if p.closed {
@@ -1248,7 +1649,7 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
         cx.enter(b, &lead, p.pts[0], first);
         let from = b.moves.len();
         for &q in &p.pts[1..] {
-            let a = b.p3.expect("cutting");
+            let a = cx.here(b).expect("cutting");
             length += d3(a, q);
             let m = [0.5 * (a[0] + q[0]), 0.5 * (a[1] + q[1])];
             if cx.z(m[0], m[1]) > 0.5 * (a[2] + q[2]) + 0.1 * cx.r {
@@ -1261,7 +1662,7 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
         // (slower, the ball touching on both sides, where the finish test's feet say so)
         if cx.corner_feed < 1.0 {
             for m in &mut b.moves[from..] {
-                if let crate::Move::Line3 { feed, .. } = m {
+                if let Move::Line3 { feed, .. } | Move::Cut { feed, .. } = m {
                     *feed = feed.min((cx.corner_feed * cx.op.feed).max(1.0));
                 }
             }
@@ -1272,14 +1673,313 @@ fn pencil(b: &mut Builder, cx: &Ctx, chains: &[Corner], first: &mut bool) -> f64
             cx.back_lead(p.pts.iter().rev().cloned())
         };
         for q in tail {
-            cx.feed_to(b, q);
+            cx.lead_to(b, q);
         }
     }
     length
 }
 
-/// Shallow regions: rows along each region's long axis, spaced by what each row's tightest point
-/// needs, back and forth, linked on the surface.
+/// A region's cells where they are, those past the seam of the turn moved on beside the rest;
+/// and whether the region goes all the way round the axis (then as they are).
+fn placed(f: &Field, cells: &[usize]) -> (Vec<[f64; 2]>, bool) {
+    let plain = || cells.iter().map(|&c| f.pos(c)).collect::<Vec<_>>();
+    let ends = |row: usize| cells.iter().any(|&c| c / f.nx == row);
+    if !f.wraps() || !ends(0) || !ends(f.ny - 1) {
+        return (plain(), false);
+    }
+    let of: std::collections::HashMap<usize, usize> =
+        cells.iter().enumerate().map(|(k, &c)| (c, k)).collect();
+    let mut pos: Vec<Option<[f64; 2]>> = vec![None; cells.len()];
+    pos[0] = Some(f.pos(cells[0]));
+    let mut now = vec![0usize];
+    while let Some(k) = now.pop() {
+        let p = pos[k].expect("set before it is looked at");
+        for n in around(f, cells[k]) {
+            let Some(&m) = of.get(&n) else { continue };
+            let q = f.near(f.pos(n), p);
+            match pos[m] {
+                None => {
+                    pos[m] = Some(q);
+                    now.push(m);
+                }
+                Some(was) if (was[1] - q[1]).abs() > 1.0 * f.h => return (plain(), true),
+                _ => {}
+            }
+        }
+    }
+    (pos.into_iter().flatten().collect(), false)
+}
+
+/// A shallow region: what of it is to be cut, and where.
+struct Region<'a> {
+    cells: &'a [usize],
+    pos: Vec<[f64; 2]>,
+    /// All the way round the axis.
+    round: bool,
+    /// Whether a place is in the region, or no further from it than this.
+    within: &'a dyn Fn([f64; 2], f64) -> bool,
+    near_corner: &'a [bool],
+}
+
+/// One row's stretch in the region: the rows it starts and ends on, its points.
+struct Run {
+    rows: [usize; 2],
+    pts: Vec<[f64; 2]>,
+}
+
+/// A region's rows along `u`, spaced by what each row's tightest point needs; round the axis and
+/// along it, one helix. None past the planning budget.
+fn lay(
+    cx: &Ctx,
+    g: &Region,
+    u: [f64; 2],
+    step: &dyn Fn(usize, [f64; 2]) -> f64,
+) -> Option<(Vec<f64>, Vec<Run>)> {
+    let f = &cx.f;
+    let w = [-u[1], u[0]];
+    // its extent along and across the rows
+    let (mut w0, mut w1) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut t0, mut t1) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in &g.pos {
+        let (t, v) = (p[0] * u[0] + p[1] * u[1], p[0] * w[0] + p[1] * w[1]);
+        w0 = w0.min(v);
+        w1 = w1.max(v);
+        t0 = t0.min(t);
+        t1 = t1.max(t);
+    }
+    // what each stretch across needs: its tightest point
+    let bins = ((w1 - w0) / f.h).ceil() as usize + 1;
+    // (across all the way round: the last beside the first)
+    let turns = g.round && u[1] == 0.0;
+    let bin = |v: f64| {
+        let k = ((v - w0) / f.h).round();
+        if turns {
+            k.rem_euclid(f.ny as f64) as usize
+        } else {
+            (k.max(0.0) as usize).min(bins - 1)
+        }
+    };
+    let bins = if turns { f.ny } else { bins };
+    let mut need = vec![f64::INFINITY; bins];
+    for (&c, p) in g.cells.iter().zip(&g.pos) {
+        if !g.near_corner[c] {
+            let k = bin(p[0] * w[0] + p[1] * w[1]);
+            need[k] = need[k].min(step(c, u));
+        }
+    }
+    let tightest = |a: f64, c: f64| {
+        let (i, j) = (bin(a), bin(c));
+        let least = |r: &[f64]| r.iter().cloned().fold(f64::INFINITY, f64::min);
+        if i <= j {
+            least(&need[i..=j])
+        } else {
+            least(&need[i..]).min(least(&need[..=j]))
+        }
+    };
+    let mut rows: Vec<f64> = Vec::new();
+    let (mut v, mut to) = (w0 - 0.7 * cx.band, w1 + 0.7 * cx.band);
+    if turns {
+        (v, to) = (w0, w0 + f.turn().unwrap_or(0.0));
+    } else if g.round {
+        // (a full ring at the ends of the range)
+        (v, to) = (v.max(-f.px(f.nx - 1)), to.min(-f.px(0)));
+    }
+    while v < to && rows.len() < 100_000 {
+        rows.push(v);
+        let s = tightest(v, v);
+        let s = if s.is_finite() { s } else { cx.flat };
+        // (and over the whole stretch to the next)
+        v += s.min(tightest(v, v + s));
+    }
+    if !turns {
+        rows.push(to);
+    }
+    // each row's runs inside the region and its overlap
+    let mut runs: Vec<Run> = Vec::new();
+    if g.round && u[0] == 0.0 {
+        // one helix, a ring at each end
+        let turn = f.turn().unwrap_or(0.0);
+        let n = ((turn / cx.sample).ceil() as usize).max(36);
+        let last = rows.len() - 1;
+        let mut run = Run {
+            rows: [0, 0],
+            pts: Vec::new(),
+        };
+        for k in 0..=last + 1 {
+            if crate::budget::over() {
+                return None;
+            }
+            let reach = cx.band * stagger(k);
+            let (from, to) = (rows[k.saturating_sub(1)], rows[k.min(last)]);
+            for i in (if k == 0 { 0 } else { 1 })..=n {
+                let t = i as f64 / n as f64;
+                let v = from + (to - from) * t;
+                let s = f.y0 + turn * (k as f64 + t);
+                let p = [s * u[0] + v * w[0], s * u[1] + v * w[1]];
+                let ok = (g.within)(p, reach);
+                if ok {
+                    if run.pts.is_empty() {
+                        run.rows[0] = k.min(last);
+                    }
+                    run.rows[1] = k.min(last);
+                    run.pts.push(p);
+                }
+                if (!ok || (k > last && i == n)) && !run.pts.is_empty() {
+                    let r = std::mem::replace(
+                        &mut run,
+                        Run {
+                            rows: [0, 0],
+                            pts: Vec::new(),
+                        },
+                    );
+                    if r.pts.len() >= 2 {
+                        runs.push(r);
+                    }
+                }
+            }
+        }
+        return Some((rows, runs));
+    }
+    let (ta, tb) = (t0 - cx.band, t1 + cx.band);
+    let m = (((tb - ta) / cx.sample).ceil() as usize).max(1);
+    for (k, &v) in rows.iter().enumerate() {
+        if crate::budget::over() {
+            return None;
+        }
+        let reach = cx.band * stagger(k);
+        let mut run: Vec<[f64; 2]> = Vec::new();
+        for i in 0..=m {
+            let t = ta + (tb - ta) * i as f64 / m as f64;
+            let p = [t * u[0] + v * w[0], t * u[1] + v * w[1]];
+            let ok = (g.within)(p, reach);
+            if ok {
+                run.push(p);
+            }
+            if (!ok || i == m) && !run.is_empty() {
+                let pts = std::mem::take(&mut run);
+                if pts.len() >= 2 {
+                    runs.push(Run { rows: [k, k], pts });
+                }
+            }
+        }
+    }
+    Some((rows, runs))
+}
+
+/// About how long a region's rows take (minutes), the A axis's speed counted.
+fn minutes(cx: &Ctx, rows: usize, runs: &[Run]) -> f64 {
+    let f = &cx.f;
+    let rate = match &cx.part {
+        Part::Bar(b) => b.a_rate,
+        Part::Flat(_) => f64::INFINITY,
+    };
+    let feed = cx.op.feed.max(1.0);
+    let ramp = cx.op.ramp_angle.clamp(0.0, 89.0).to_radians().dtan();
+    let mut t = 0.0;
+    for r in runs {
+        for q in r.pts.windows(2) {
+            let (za, zb) = (f.z[f.at(q[0])], f.z[f.at(q[1])]);
+            let wide = f.stretch(0.5 * (za + zb));
+            // (a wall's edge between two cells is no length of the row's)
+            let rise = (zb - za).abs().min(2.0 * f.h);
+            let l = (q[1][0] - q[0][0])
+                .dhypot((q[1][1] - q[0][1]) * wide)
+                .dhypot(rise);
+            let across = (q[1][0] - q[0][0]).dhypot((q[1][1] - q[0][1]) * wide);
+            // (down steeper than the ramp: at the plunge feed)
+            let down = if zb < za && !gentle_descent(za - zb, across, ramp) {
+                rise / cx.op.plunge_feed.max(1.0)
+            } else {
+                0.0
+            };
+            t += (l / feed)
+                .max((cx.angle(q[1][1]) - cx.angle(q[0][1])).abs() / rate)
+                .max(down);
+        }
+    }
+    // (across from row to row)
+    if let (Some(a), Some(b)) = (runs.first(), runs.last()) {
+        let (p, q) = (a.pts[0], b.pts[0]);
+        let wide = f.stretch(f.z[f.at(p)]);
+        t += ((q[0] - p[0]).dhypot((q[1] - p[1]) * wide) / feed)
+            .max((cx.angle(q[1]) - cx.angle(p[1])).abs() / rate);
+    }
+    // (a row broken up is left and come back to; each one's ends turned round at)
+    t + runs.len().saturating_sub(rows) as f64 * PIECE + runs.len() as f64 * END
+}
+
+/// About what coming back to a row costs (minutes).
+const PIECE: f64 = 0.015;
+/// About what a row's end costs.
+const END: f64 = 0.002;
+
+/// How much of a region the ball would cut with its tip, the tool `y` off the axis: a cell at
+/// the tip counts one, at the tip slope and past it nothing.
+fn on_tip(cx: &Ctx, cells: &[usize], y: f64) -> f64 {
+    let most = cx.tip_slope.to_radians().dsin().max(1e-6);
+    cells
+        .iter()
+        .map(|&c| {
+            let t = cx.touches(c, y).min(90.0).to_radians().dsin();
+            (1.0 - t / most).max(0.0)
+        })
+        .sum()
+}
+
+/// Most cells a lean of the tool is tried on.
+const LEAN_CELLS: usize = 8000;
+/// Higher than it would be by more than this (mm), and the tool off the axis touches something else
+/// than what its ball is on.
+const LEAN_TOL: f64 = 0.002;
+
+/// How far off the axis the tool is best put for a region (`cells`; `all` with what its passes'
+/// ends and leads reach): to the side, if any, where least of it is cut with the ball's tip, as
+/// far as its shank stays clear.
+fn best_offset(cx: &Ctx, cells: &[usize], all: &[usize]) -> f64 {
+    let Part::Bar(bar) = &cx.part else { return 0.0 };
+    let (Some(dc), true) = (&bar.offset, bar.y_most > 0.0) else {
+        return 0.0;
+    };
+    let f = &cx.f;
+    let low = all
+        .iter()
+        .map(|&c| f.z[c] + bar.ball)
+        .fold(f64::INFINITY, f64::min);
+    let most = bar.y_most.min(0.7 * low);
+    let now = on_tip(cx, cells, 0.0);
+    // (nothing to gain)
+    if most <= 0.02 || now < 0.02 * cells.len() as f64 {
+        return 0.0;
+    }
+    let every = all.len().div_ceil(LEAN_CELLS).max(1);
+    let clear = |y: f64| {
+        all.iter().step_by(every).all(|&c| {
+            let p = f.pos(c);
+            let rho = f.z[c] + bar.ball;
+            let a = cx.angle(p[1]) - (y / rho).dasin().to_degrees();
+            let z = (rho * rho - y * y).sqrt() - bar.ball;
+            dc.tip(p[0], a, y, 0.0) <= z + LEAN_TOL
+        })
+    };
+    let mut best = (0.95 * now, 0.0);
+    for part in [1.0, 0.5] {
+        for side in [1.0, -1.0] {
+            let y = ((side * part * most) * 1e4).round() * 1e-4;
+            let v = on_tip(cx, cells, y);
+            if v < best.0 && clear(y) {
+                best = (v, y);
+            }
+        }
+        if best.1 != 0.0 {
+            break;
+        }
+    }
+    best.1
+}
+
+/// Shallow regions: rows along each region's long axis (round the bar, whichever way is
+/// quickest), spaced by what each row's tightest point needs, back and forth, linked on the
+/// surface.
 fn shallow(
     b: &mut Builder,
     cx: &Ctx,
@@ -1289,89 +1989,73 @@ fn shallow(
     first: &mut bool,
 ) -> f64 {
     let f = &cx.f;
-    let (id, all) = groups(mask, f.nx, f.ny);
-    let (dist, own) = reach_out(f, &id, cx.band + f.h);
+    let (id, all) = groups(mask, f);
+    let (dist, own) = reach_out(f, &id, cx.band + f.h, false);
+    // (round the bar, the tool off the axis: what its passes and leads go over)
+    let mut over: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+    if matches!(&cx.part, Part::Bar(bar) if bar.y_most > 0.0) {
+        let (_, whose) = reach_out(f, &id, cx.band + cx.lead_size().1 + 2.0 * f.h, true);
+        for (c, &w) in whose.iter().enumerate() {
+            if w != 0 {
+                over[w as usize - 1].push(c);
+            }
+        }
+    }
     let mut length = 0.0;
     let mut left: Vec<usize> = (0..all.len()).collect();
     while !left.is_empty() {
-        let from = b.p3.map_or([f.x0, f.y0], xy);
+        let from = cx.here(b).map_or([f.x0, f.y0], xy);
         let k = (0..left.len())
             .min_by(|&p, &q| {
-                let d = |k: usize| d2(f.pos(all[left[k]][0]), from);
+                let d = |k: usize| f.gap(f.pos(all[left[k]][0]), from);
                 d(p).total_cmp(&d(q))
             })
             .expect("not empty");
         let g = left.remove(k);
         let cells = &all[g];
-        let u = long_axis(f, cells);
-        let w = [-u[1], u[0]];
-        // its extent along and across the rows
-        let (mut w0, mut w1) = (f64::INFINITY, f64::NEG_INFINITY);
-        let (mut t0, mut t1) = (f64::INFINITY, f64::NEG_INFINITY);
-        for &c in cells {
-            let p = f.pos(c);
-            let (t, v) = (p[0] * u[0] + p[1] * u[1], p[0] * w[0] + p[1] * w[1]);
-            w0 = w0.min(v);
-            w1 = w1.max(v);
-            t0 = t0.min(t);
-            t1 = t1.max(t);
-        }
-        // what each stretch across needs: its tightest point
-        let bins = ((w1 - w0) / f.h).ceil() as usize + 1;
-        let bin = |v: f64| (((v - w0) / f.h).round().max(0.0) as usize).min(bins - 1);
-        let mut need = vec![f64::INFINITY; bins];
-        for &c in cells {
-            if !near_corner[c] {
-                let p = f.pos(c);
-                let k = bin(p[0] * w[0] + p[1] * w[1]);
-                need[k] = need[k].min(step(c, u));
-            }
-        }
-        let tightest = |a: f64, c: f64| {
-            need[bin(a)..=bin(c)]
-                .iter()
-                .cloned()
-                .fold(f64::INFINITY, f64::min)
-        };
-        let mut rows: Vec<f64> = Vec::new();
-        let (mut v, to) = (w0 - 0.7 * cx.band, w1 + 0.7 * cx.band);
-        while v < to && rows.len() < 100_000 {
-            rows.push(v);
-            let s = tightest(v, v);
-            let s = if s.is_finite() { s } else { cx.flat };
-            // (and over the whole stretch to the next)
-            v += s.min(tightest(v, v + s));
-        }
-        rows.push(to);
-        // each row's runs inside the region and its overlap
+        let (pos, round) = placed(f, cells);
+        cx.offset(b, best_offset(cx, cells, &over[g]));
         let within = |p: [f64; 2], reach: f64| {
             let c = f.at(p);
             f.inside(p) && own[c] as usize == g + 1 && (dist[c] as f64) <= reach + 1e-6
         };
-        let mut runs: Vec<(usize, Vec<[f64; 2]>)> = Vec::new();
-        let (ta, tb) = (t0 - cx.band, t1 + cx.band);
-        let m = (((tb - ta) / cx.sample).ceil() as usize).max(1);
-        for (k, &v) in rows.iter().enumerate() {
-            if crate::budget::over() {
-                return length;
-            }
-            let reach = cx.band * stagger(k);
-            let mut run: Vec<[f64; 2]> = Vec::new();
-            for i in 0..=m {
-                let t = ta + (tb - ta) * i as f64 / m as f64;
-                let p = [t * u[0] + v * w[0], t * u[1] + v * w[1]];
-                let ok = within(p, reach);
-                if ok {
-                    run.push(p);
-                }
-                if (!ok || i == m) && !run.is_empty() {
-                    let r = std::mem::take(&mut run);
-                    if r.len() >= 2 {
-                        runs.push((k, r));
-                    }
+        let long = (!round).then(|| long_axis(f, &pos));
+        let region = Region {
+            cells,
+            pos,
+            round,
+            within: &within,
+            near_corner,
+        };
+        // the ways the rows can run: on a vise along it; round the bar the quickest
+        let mut ways: Vec<[f64; 2]> = long.into_iter().collect();
+        if f.round.is_some() {
+            for u in [[1.0, 0.0], [0.0, 1.0]] {
+                if !ways.contains(&u) {
+                    ways.push(u);
                 }
             }
         }
+        let mut best: Option<(f64, Vec<f64>, Vec<Run>)> = None;
+        for &u in &ways {
+            let Some((rows, runs)) = lay(cx, &region, u, step) else {
+                return length;
+            };
+            let t = if ways.len() > 1 {
+                let used: std::collections::HashSet<usize> =
+                    runs.iter().map(|r| r.rows[0]).collect();
+                minutes(cx, used.len(), &runs)
+            } else {
+                0.0
+            };
+            // (hardly quicker is no reason to turn instead of going along)
+            if best.as_ref().is_none_or(|b| t < 0.97 * b.0) {
+                best = Some((t, rows, runs));
+            }
+        }
+        let Some((_, rows, runs)) = best else {
+            continue;
+        };
         // joined back and forth while the way between stays in the region
         let stays = |a: [f64; 2], c: [f64; 2]| {
             let n = ((d2(a, c) / (0.5 * f.h)).ceil() as usize).max(1);
@@ -1393,19 +2077,22 @@ fn shallow(
             // a run of the next row or two beside this one's end, else the nearest
             let mut link: Option<(f64, usize, bool)> = None;
             let mut any: Option<(f64, usize, bool)> = None;
-            for (q, (k, r)) in runs.iter().enumerate() {
+            for (q, run) in runs.iter().enumerate() {
                 if done[q] {
                     continue;
                 }
+                let r = &run.pts;
                 for rev in [false, true] {
                     let s = if rev { r[r.len() - 1] } else { r[0] };
-                    let from = at.map(|t| t.1).or(b.p3.map(xy)).unwrap_or(s);
+                    let k = run.rows[usize::from(rev)];
+                    let from = at.map(|t| t.1).or(cx.here(b).map(xy)).unwrap_or(s);
+                    let s = f.near(s, from);
                     let d = d2(from, s);
                     if any.is_none_or(|t| d < t.0) {
                         any = Some((d, q, rev));
                     }
                     if let Some((k0, p)) = at {
-                        let gap = (rows[*k] - rows[k0]).abs();
+                        let gap = (rows[k] - rows[k0]).abs();
                         if (1..=2).contains(&k.abs_diff(k0))
                             && d < (4.0 * gap).max(1.5 * cx.band)
                             && link.is_none_or(|t| d < t.0)
@@ -1420,9 +2107,16 @@ fn shallow(
                 break;
             };
             done[q] = true;
-            let mut r = runs[q].1.clone();
+            let mut r = runs[q].pts.clone();
             if rev {
                 r.reverse();
+            }
+            if let (true, Some((_, p))) = (link.is_some(), at) {
+                // (round the axis, on from where the last one ended)
+                let by = f.near(r[0], p)[1] - r[0][1];
+                if by != 0.0 {
+                    r.iter_mut().for_each(|p| p[1] += by);
+                }
             }
             let pass = Pass {
                 pts: r.iter().map(|p| [p[0], p[1], cx.z(p[0], p[1])]).collect(),
@@ -1438,30 +2132,35 @@ fn shallow(
                 cx.enter(b, &lead, pass.pts[0], first);
             }
             for &p in &pass.pts[1..] {
-                length += b.p3.map_or(0.0, |a| d3(a, p));
+                length += cx.here(b).map_or(0.0, |a| d3(a, p));
                 cx.surface_to(b, p, 0);
             }
-            at = Some((runs[q].0, r[r.len() - 1]));
+            at = Some((runs[q].rows[usize::from(!rev)], r[r.len() - 1]));
             last = Some(pass);
         }
         if let Some(l) = &last {
             cx.leave(b, l);
         }
     }
+    cx.offset(b, 0.0);
     length
 }
 
 /// The direction rows run in a region: along its long axis (X when it has none).
-fn long_axis(f: &Field, cells: &[usize]) -> [f64; 2] {
-    let n = cells.len().max(1) as f64;
+fn long_axis(f: &Field, pos: &[[f64; 2]]) -> [f64; 2] {
+    let n = pos.len().max(1) as f64;
+    // (in cells)
+    let at = |p: &[f64; 2]| [((p[0] - f.x0) / f.h).round(), ((p[1] - f.y0) / f.h).round()];
     let (mut mx, mut my) = (0.0, 0.0);
-    for &c in cells {
-        mx += (c % f.nx) as f64 / n;
-        my += (c / f.nx) as f64 / n;
+    for p in pos {
+        let [x, y] = at(p);
+        mx += x / n;
+        my += y / n;
     }
     let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
-    for &c in cells {
-        let (x, y) = ((c % f.nx) as f64 - mx, (c / f.nx) as f64 - my);
+    for p in pos {
+        let [x, y] = at(p);
+        let (x, y) = (x - mx, y - my);
         xx += x * x;
         xy += x * y;
         yy += y * y;
@@ -1515,7 +2214,7 @@ fn classify(cx: &Ctx, slope: &[f64]) -> Vec<Kind> {
     while !next.is_empty() {
         let mut then = Vec::new();
         for &c in &next {
-            for n in around(c, f.nx, f.ny) {
+            for n in around(f, c) {
                 if f.on[n] && kind[n] == Kind::None && fits(slope[n], kind[c]) {
                     kind[n] = kind[c];
                     then.push(n);
@@ -1537,11 +2236,11 @@ fn classify(cx: &Ctx, slope: &[f64]) -> Vec<Kind> {
     }
     // a sharp edge the ball rolls over: the surface there is one point of the part
     for (c, k) in kind.iter_mut().enumerate() {
-        let [zx, zy, ..] = f.d[c];
-        let l = zx.dhypot(zy);
+        let [ux, uy] = f.uphill(c);
+        let l = ux.dhypot(uy);
         if matches!(k, Kind::Shallow | Kind::Transition)
             && l > 0.05
-            && f.curvature(c, zx / l, zy / l) > 0.85 / cx.r
+            && f.curvature(c, ux / l, uy / l) > 0.85 / cx.r
         {
             *k = Kind::None;
         }
@@ -1554,15 +2253,28 @@ fn classify(cx: &Ctx, slope: &[f64]) -> Vec<Kind> {
 fn settle(cx: &Ctx, slope: &[f64], kind: &mut [Kind]) {
     let f = &cx.f;
     let mid: Vec<bool> = kind.iter().map(|&k| k == Kind::Transition).collect();
-    let (_, parts) = groups(&mid, f.nx, f.ny);
+    let (_, parts) = groups(&mid, f);
     for cells in &parts {
-        let u = long_axis(f, cells);
+        let (pos, round) = placed(f, cells);
+        // (all the way round the bar: along it)
+        let u = if round {
+            [1.0, 0.0]
+        } else {
+            long_axis(f, &pos)
+        };
         let mut steps: Vec<f64> = cells.iter().map(|&c| cx.row_step(c, u)).collect();
         steps.sort_by(f64::total_cmp);
         let tight = steps[steps.len() / 20];
         let (mut rows, mut levels) = (0.0, 0.0);
         for &c in cells {
             let [zx, zy, ..] = f.d[c];
+            if f.round.is_some() {
+                let [xx, xy, yy] = f.metric(c);
+                let along = u[0] * u[0] * xx + 2.0 * u[0] * u[1] * xy + u[1] * u[1] * yy;
+                rows += along.sqrt() / tight;
+                levels += (xx * yy - xy * xy).max(0.0).sqrt() / cx.level_step(c);
+                continue;
+            }
             let zu = zx * u[0] + zy * u[1];
             rows += (1.0 + zu * zu).sqrt() / tight;
             levels += (1.0 + zx * zx + zy * zy).sqrt() / cx.level_step(c);
@@ -1578,7 +2290,7 @@ fn settle(cx: &Ctx, slope: &[f64], kind: &mut [Kind]) {
     }
     for (from, to) in [(Kind::Steep, Kind::Shallow), (Kind::Shallow, Kind::Steep)] {
         let of: Vec<bool> = kind.iter().map(|&k| k == from).collect();
-        let (_, parts) = groups(&of, f.nx, f.ny);
+        let (_, parts) = groups(&of, f);
         for cells in parts.iter().filter(|c| c.len() < 6) {
             if cells.iter().all(|&c| slope[c] < 75.0) {
                 for &c in cells {
@@ -1652,6 +2364,7 @@ pub fn plan(
         z: vec![op.floor + op.leave_z; nx * ny],
         on: vec![false; nx * ny],
         d: Vec::new(),
+        round: None,
     };
     for c in 0..f.len() {
         if c % nx == 0 && crate::budget::over() {
@@ -1682,8 +2395,9 @@ pub fn plan(
         // (a flat tool leaves no cusps on a flat: a tenth to four tenths of it apart)
         None => (0.2 + 0.6 * op.finish.clamp(0.0, 1.0)) * r,
     };
+    let over = rest.map(|m| (|x: f64, y: f64| m.at(x, y), m.cell));
     let mut cx = Ctx {
-        dc,
+        part: Part::Flat(dc),
         op,
         r,
         flat,
@@ -1693,20 +2407,44 @@ pub fn plan(
         tip: profile.map_or((0.0, 1.0), |p| {
             (p.tip_slope.to_radians().dtan(), at.tip.sqrt())
         }),
+        tip_slope: crate::finish_profile::DEFAULT_TIP_SLOPE,
         band: op.overlap.max(0.0) * r,
         tol: (0.1 * target).clamp(0.0002, 0.001),
         // (a straight move along a hollow stands off it little next to the scallop)
         sample: (1.6 * r * target).sqrt().clamp(0.05, 0.5),
         safe,
         top,
-        rest,
+        rest: over.as_ref().map(|(over, cell)| Rest { over, cell: *cell }),
         f,
     };
+    let stock = stock.map(|hm| |x: f64, y: f64| hm.at(x, y));
+    let sum = cut(
+        b,
+        &mut cx,
+        ball.is_some(),
+        stock.as_ref().map(|s| s as &dyn Fn(f64, f64) -> f64),
+        target,
+        profile,
+    );
+    b.rapid3(None, None, Some(safe));
+    Ok(sum)
+}
+
+/// The surface classified and cut.
+fn cut(
+    b: &mut Builder,
+    cx: &mut Ctx,
+    ball: bool,
+    stock: Option<&dyn Fn(f64, f64) -> f64>,
+    target: f64,
+    profile: Option<&crate::finish_profile::FinishProfile>,
+) -> Summary {
+    let (op, flat) = (cx.op, cx.flat);
     let slope: Vec<f64> = (0..cx.f.len()).map(|c| cx.f.steepest(c)).collect();
-    let kind = if ball.is_some() {
-        let mut kind = classify(&cx, &slope);
+    let kind = if ball {
+        let mut kind = classify(cx, &slope);
         average_bends(&mut cx.f);
-        settle(&cx, &slope, &mut kind);
+        settle(cx, &slope, &mut kind);
         kind
     } else {
         if (0..cx.f.len()).any(|c| cx.f.on[c] && slope[c] > FLAT_SLOPE) {
@@ -1724,17 +2462,17 @@ pub fn plan(
             })
             .collect()
     };
-    if let Some(hm) = stock {
-        too_thick(b, &cx, &kind, hm, 2.0 * r);
+    if let Some(stock) = stock {
+        too_thick(b, cx, &kind, stock, 2.0 * cx.r);
     }
     let mut first = true;
     if op.finish_depth > 0.0 {
         // the same regions, that much higher, a third of the tool's radius apart
         let d = op.finish_depth;
         cx.f.z.iter_mut().for_each(|z| *z += d);
-        (cx.up, cx.flat) = (cx.up + d, flat.max(0.33 * r));
+        (cx.up, cx.flat) = (cx.up + d, flat.max(0.33 * cx.r));
         b.comment("--- adaptive finishing: down to the finish depth ---");
-        regions(b, &cx, &kind, ball.is_some(), &mut first);
+        regions(b, cx, &kind, ball, &mut first);
         cx.f.z.iter_mut().for_each(|z| *z -= d);
         (cx.up, cx.flat) = (op.leave_z, flat);
     }
@@ -1746,18 +2484,237 @@ pub fn plan(
             p.material
         ))
     ));
-    let sum = regions(b, &cx, &kind, ball.is_some(), &mut first);
-    b.rapid3(None, None, Some(safe));
+    regions(b, cx, &kind, ball, &mut first)
+}
+
+/// Plan an adaptive finish round the bar: the tool dropped towards the axis, A turning with X.
+/// `dc` the part under the tool as planned with, `sel` the picked faces, `offset` the part under
+/// the tool as it is, reaching as far off the axis as it may be put; `ball` the tool's own ball's
+/// radius; `stock` the material the operations before left; `part_r` the part's largest radius;
+/// `a_rate` the most A turns (deg/min).
+#[allow(clippy::too_many_arguments)]
+pub fn plan_bar(
+    b: &mut Builder,
+    dc: &DropCutter,
+    sel: Option<&DropCutter>,
+    offset: Option<&DropCutter>,
+    ball: f64,
+    stock: Option<&crate::sim::RadialMap>,
+    part_r: f64,
+    top: f64,
+    safe: f64,
+    a_rate: f64,
+    op: &RotaryAdaptiveFinish,
+    profile: Option<&crate::finish_profile::FinishProfile>,
+) -> Result<Summary, String> {
+    let r = match dc.cutter() {
+        Cutter::Ball { radius } => radius,
+        Cutter::TaperedBall { tip_radius, .. } => tip_radius,
+        _ => return Err("rotary adaptive finishing takes a ball or a tapered ball".into()),
+    };
+    if op.slope_steep < op.slope_shallow {
+        return Err(format!(
+            "rotary adaptive finishing: the steep split ({}) is below the shallow one ({})",
+            op.slope_steep, op.slope_shallow
+        ));
+    }
+    let order = |v: [f64; 2]| [v[0].min(v[1]), v[0].max(v[1])];
+    let ([x0, x1], [a0, a1]) = (order(op.x_range), order(op.a_range));
+    let full = a1 - a0 >= 360.0 - 1e-9;
+    let at = part_r.max(r);
+    let (ya, yb) = (a0.to_radians() * at, a1.to_radians() * at);
+    let turn = std::f64::consts::TAU * at;
+    let span = if full { turn } else { yb - ya };
+    let mut h = (r / 10.0)
+        .clamp(0.02, 0.5)
+        .max(((x1 - x0) * span / MAX_POINTS).sqrt());
+    let ny = if full {
+        let n = (span / h).ceil();
+        h = span / n;
+        n as usize
+    } else {
+        (span / h + 1e-9).floor() as usize + 1
+    };
+    let nx = ((x1 - x0) / h + 1e-9).floor() as usize + 1;
+    if nx < 8 || ny < 8 {
+        return Err("rotary adaptive finishing: the area is smaller than the tool".into());
+    }
+    let floor = op.min_radius.max(0.0);
+    let mut f = Field {
+        x0: x0 + 0.5 * ((x1 - x0) - (nx - 1) as f64 * h),
+        y0: if full {
+            ya
+        } else {
+            ya + 0.5 * (span - (ny - 1) as f64 * h)
+        },
+        h,
+        nx,
+        ny,
+        z: vec![floor + op.leave_radial; nx * ny],
+        on: vec![false; nx * ny],
+        d: Vec::new(),
+        round: Some(Round { at, ball: r, full }),
+    };
+    let near = NearbyDrop::new(dc);
+    let sel = sel.map(NearbyDrop::new);
+    for c in 0..f.len() {
+        if c % nx == 0 && crate::budget::over() {
+            return Ok(Summary::default());
+        }
+        let [x, y] = f.pos(c);
+        let a = (y / at).to_degrees();
+        let z = near.tip(x, a, 0.0, -1.0);
+        if z > 0.0 && z >= floor - 1e-6 {
+            f.z[c] = z + op.leave_radial;
+            f.on[c] = sel
+                .as_ref()
+                .is_none_or(|s| super::rotary_finish::on_faces(z, s.tip(x, a, 0.0, -1.0), -1.0));
+        }
+    }
+    let m = ((0.3 * r / h).ceil() as usize).clamp(2, 3);
+    f.d = if full {
+        // (the last rows before the first, and the first after the last)
+        let k = (2 * m + 1).min(ny);
+        let rows = |from: usize, to: usize| f.z[from * nx..to * nx].iter().copied();
+        let z: Vec<f64> = rows(ny - k, ny)
+            .chain(rows(0, ny))
+            .chain(rows(0, k))
+            .collect();
+        fit(&z, nx, ny + 2 * k, h, m)[k * nx..(k + ny) * nx].to_vec()
+    } else {
+        fit(&f.z, nx, ny, h, m)
+    };
+    let point = match profile {
+        Some(p) => p.point(op.finish, r),
+        None => crate::finish_profile::default_point(op.finish, r),
+    };
+    let target = point.scallop;
+    // what the vise planner reads of the operation
+    let flat_op = AdaptiveFinish {
+        tool: op.tool,
+        index_a: 0.0,
+        x_range: [x0, x1],
+        y_range: [ya, yb],
+        finish: op.finish,
+        slope_shallow: op.slope_shallow,
+        slope_steep: op.slope_steep,
+        overlap: op.overlap,
+        no_profile: op.no_profile,
+        finish_depth: op.finish_depth,
+        floor,
+        leave_z: op.leave_radial,
+        leave_xy: 0.0,
+        faces: Vec::new(),
+        feed: op.feed,
+        plunge_feed: op.plunge_feed,
+        ramp_angle: op.ramp_angle,
+        smoothing: None,
+    };
+    let grown = stock.map(|s| grow(s, dc.cutter().radius()));
+    let over = grown.as_ref().map(|m| {
+        (
+            |x: f64, y: f64| stock_at(m, x, (y / at).to_degrees(), top),
+            0.5,
+        )
+    });
+    let mut cx = Ctx {
+        part: Part::Bar(Bar {
+            dc: near,
+            offset: offset.map(NearbyDrop::new),
+            ball,
+            y_most: op.y_offset.map_or(ball, f64::abs).min(ball),
+            a_rate,
+            turned: Cell::new(0.0),
+            y: Cell::new(0.0),
+        }),
+        op: &flat_op,
+        r,
+        flat: point.stepover,
+        up: op.leave_radial,
+        hollow: point.hollow.sqrt(),
+        corner_feed: profile.map_or(1.0, |p| p.corner_feed),
+        tip: profile.map_or((0.0, 1.0), |p| {
+            (p.tip_slope.to_radians().dtan(), point.tip.sqrt())
+        }),
+        tip_slope: profile.map_or(crate::finish_profile::DEFAULT_TIP_SLOPE, |p| p.tip_slope),
+        band: op.overlap.max(0.0) * r,
+        tol: (0.1 * target).clamp(0.0002, 0.001),
+        sample: (1.6 * r * target).sqrt().clamp(0.05, 0.5),
+        safe,
+        top,
+        rest: over.as_ref().map(|(over, cell)| Rest { over, cell: *cell }),
+        f,
+    };
+    let stock = stock.map(|m| |x: f64, y: f64| stock_at(m, x, (y / at).to_degrees(), top));
+    let sum = cut(
+        b,
+        &mut cx,
+        true,
+        stock.as_ref().map(|s| s as &dyn Fn(f64, f64) -> f64),
+        target,
+        profile,
+    );
+    b.rapid_r(safe);
     Ok(sum)
+}
+
+/// The stock's radius at `x` under the tool with the part at A `a` (`none` past the map's ends).
+fn stock_at(m: &crate::sim::RadialMap, x: f64, a: f64, none: f64) -> f64 {
+    let g = m.grid;
+    let i = ((x - g.x0) / g.dx).floor();
+    if i < 0.0 || i >= g.nx as f64 {
+        return none;
+    }
+    // (the part's angle under the tool)
+    let j = ((90.0 - a).rem_euclid(360.0) / 360.0 * g.na as f64) as usize % g.na;
+    m.r[i as usize * g.na + j] as f64
+}
+
+/// The stock as far out as it is anywhere within `radius` (and a cell) of each place.
+fn grow(m: &crate::sim::RadialMap, radius: f64) -> crate::sim::RadialMap {
+    let g = m.grid;
+    let mut out = m.clone();
+    let ki = (radius / g.dx).ceil() as usize + 1;
+    for i in 0..g.nx {
+        for j in 0..g.na {
+            let mut v = 0.0f32;
+            for q in i.saturating_sub(ki)..=(i + ki).min(g.nx - 1) {
+                v = v.max(m.r[q * g.na + j]);
+            }
+            out.r[i * g.na + j] = v;
+        }
+    }
+    let along = out.r.clone();
+    let step = std::f64::consts::TAU / g.na as f64;
+    for i in 0..g.nx {
+        let row = &along[i * g.na..(i + 1) * g.na];
+        for j in 0..g.na {
+            // (the tool's side reaches so far round material at that radius)
+            let mut v = row[j];
+            for k in 1..=g.na / 2 {
+                for q in [(j + k) % g.na, (j + g.na - k) % g.na] {
+                    let d = (k - 1) as f64 * step;
+                    let (s, c) = d.dsin_cos();
+                    if c > 0.0 && row[q] as f64 * s <= radius {
+                        v = v.max(row[q]);
+                    }
+                }
+            }
+            out.r[i * g.na + j] = v;
+        }
+    }
+    out
 }
 
 /// The material over the surface to be finished, along its normal: more than a finish should
 /// take (over an area as big as the tool's) is said. (The whole depth is cut in one pass.)
-fn too_thick(b: &mut Builder, cx: &Ctx, kind: &[Kind], hm: &crate::sim3::Heightmap3, d: f64) {
+fn too_thick(b: &mut Builder, cx: &Ctx, kind: &[Kind], stock: &dyn Fn(f64, f64) -> f64, d: f64) {
     let f = &cx.f;
-    let (mut n, mut most) = (0usize, 0.0f64);
+    let (mut n, mut most) = (0.0, 0.0f64);
     for (c, &k) in kind.iter().enumerate() {
         let [zx, zy, ..] = f.d[c];
+        let wide = f.stretch(f.z[c]);
+        let zy = zy / wide;
         let l = (1.0 + zx * zx + zy * zy).sqrt();
         // (not up a wall, whose stock is beside it)
         if k == Kind::None || l > 2.0 {
@@ -1769,15 +2726,23 @@ fn too_thick(b: &mut Builder, cx: &Ctx, kind: &[Kind], hm: &crate::sim3::Heightm
             p[1] + cx.r * zy / l,
             f.z[c] + cx.r * (1.0 - 1.0 / l),
         ];
-        let t = (hm.at(touch[0], touch[1]) - touch[2]) / l;
+        let t = if let Some(Round { at, .. }) = f.round {
+            // (beside the radius: round it)
+            let (side, up) = (cx.r * zy / l, touch[2]);
+            (stock(touch[0], p[1] + at * side.datan2(up)) - up.dhypot(side)) / l
+        } else {
+            (stock(touch[0], touch[1]) - touch[2]) / l
+        };
         if t > THICK * d {
-            n += 1;
+            n += wide;
             most = most.max(t);
         }
     }
-    if n as f64 * f.h * f.h > d * d {
+    if n * f.h * f.h > d * d {
         b.warnings.push(format!(
-            "adaptive finishing: up to {most:.1} mm of material stands on the surface, cut in one pass by a {d:.2} mm tool: add a 3D roughing before it"
+            "{}: up to {most:.1} mm of material stands on the surface, cut in one pass by a {d:.2} mm tool: add a {} roughing before it",
+            if f.round.is_some() { "rotary adaptive finishing" } else { "adaptive finishing" },
+            if f.round.is_some() { "rotary" } else { "3D" }
         ));
     }
 }

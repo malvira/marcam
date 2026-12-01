@@ -119,6 +119,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::RotaryParallel(_) => "rotary_parallel",
         Operation::RotaryFlowline(_) => "rotary_flowline",
         Operation::RotaryWall(_) => "rotary_wall",
+        Operation::RotaryAdaptiveFinish(_) => "rotary_adaptive_finish",
         Operation::RotaryPocket(_) => "rotary_pocket",
         Operation::RotaryDeburr(_) => "rotary_deburr",
         Operation::RotaryRough(_) => "rotary_rough",
@@ -227,7 +228,7 @@ fn uses_prior(op: &Operation) -> bool {
         Operation::Rough3d(r) => r.rest || !r.indexes.is_empty() || r.index_count > 0,
         Operation::RotaryRough(r) => r.rest,
         // (its rapids just over the material left)
-        Operation::AdaptiveFinish(_) => true,
+        Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
         // (its approach from the bar as the moves before left it; a parting's start)
         Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
         _ => false,
@@ -514,7 +515,21 @@ fn indexed_step(c: Option<&Cutter>) -> f64 {
 /// The bar (or the piece carried in) over X `xa..xb` as the moves before (the programs
 /// before, and this one's so far) left it: a radial map of it cut by them.
 fn bar_after(job: &Job, prior: &[Vec<Move>], before: &[Move], xa: f64, xb: f64) -> sim::RadialMap {
-    let grid = sim::Grid::new(xa - 0.5, xb + 0.5, 0.25, 72);
+    bar_after_on(
+        job,
+        prior,
+        before,
+        sim::Grid::new(xa - 0.5, xb + 0.5, 0.25, 72),
+    )
+}
+
+/// [`bar_after`] on another grid.
+fn bar_after_on(
+    job: &Job,
+    prior: &[Vec<Move>],
+    before: &[Move],
+    grid: sim::Grid,
+) -> sim::RadialMap {
     let mut st = sim::RadialMap::of_job(grid, job);
     let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
     let cutter = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
@@ -1259,6 +1274,7 @@ fn x_on_part(
         }
         Operation::RotaryFlowline(o) => (&mut o.x_range, true, Some(o.min_radius)),
         Operation::RotaryWall(o) => (&mut o.x_range, true, Some(o.min_radius)),
+        Operation::RotaryAdaptiveFinish(o) => (&mut o.x_range, true, Some(o.min_radius)),
         Operation::RotaryRough(o) => (&mut o.x_range, true, None),
         Operation::RotaryPocket(o) => (&mut o.x_range, false, None),
         Operation::Rough3d(o) => (&mut o.x_range, false, None),
@@ -1708,6 +1724,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 | Operation::RotaryParallel(_)
                 | Operation::RotaryFlowline(_)
                 | Operation::RotaryWall(_)
+                | Operation::RotaryAdaptiveFinish(_)
                 | Operation::RotaryPocket(_)
                 | Operation::RotaryRough(_)
                 | Operation::Raster3d(_)
@@ -1751,6 +1768,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     | Operation::RotaryParallel(_)
                     | Operation::RotaryFlowline(_)
                     | Operation::RotaryWall(_)
+                    | Operation::RotaryAdaptiveFinish(_)
                     | Operation::RotaryRough(_)
                     | Operation::RotaryPocket(_)
                     | Operation::Rough3d(_)
@@ -1848,6 +1866,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         let smooth_tol = match op {
             // (with a finish profile: a small part of its scallop)
             Operation::AdaptiveFinish(o) if o.smoothing.is_none() => {
+                let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
+                profile.map_or(op.smoothing(), |p| {
+                    (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
+                })
+            }
+            Operation::RotaryAdaptiveFinish(o) if o.smoothing.is_none() => {
                 let profile = tool.finish.as_ref().filter(|_| !o.no_profile);
                 profile.map_or(op.smoothing(), |p| {
                     (0.15 * p.point(o.finish, 1.0).scallop).min(0.002)
@@ -2033,6 +2057,86 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     strategy::rotary_wall(&mut b, &dc, safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+            }
+            (Operation::RotaryAdaptiveFinish(o), _) => {
+                let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+                // the bar as the operations before left it: rapids go just over it
+                let (x0, x1) = (
+                    o.x_range[0].min(o.x_range[1]),
+                    o.x_range[0].max(o.x_range[1]),
+                );
+                let reach = 2.0 * cutter.expect("set above").radius() + 1.0;
+                let left = bar_after_on(
+                    job,
+                    &ctx.prior,
+                    &b.moves,
+                    sim::Grid::new(x0 - reach, x1 + reach, 0.25, 360),
+                );
+                let mesh = ctx.surface(&prog.name)?;
+                let own = cutter.expect("set above");
+                let c = grown_for(own, o.leave_axial, &prog.name)?;
+                let ball = match own {
+                    Cutter::Ball { radius } => radius,
+                    Cutter::TaperedBall { tip_radius, .. } => tip_radius,
+                    _ => return Err(wrong("ball or tapered_ball")),
+                };
+                if let Some(y) = o.y_offset.filter(|y| y.abs() > ball + 1e-9) {
+                    return Err(err(format!(
+                        "a Y offset of {y} mm is more than the ball's radius ({ball} mm)"
+                    )));
+                }
+                let mut o = o.clone();
+                let sel = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(face_subset(mesh, &o.faces).map_err(err)?)
+                };
+                if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
+                    // the passes need cover only the faces, and the tool beside them
+                    let r = c.radius();
+                    o.x_range = [
+                        o.x_range[0].min(o.x_range[1]).max(lo[0] - r),
+                        o.x_range[0].max(o.x_range[1]).min(hi[0] + r),
+                    ];
+                }
+                // the feed and the splits the tool's finish profile gives
+                let profile = tool.finish.as_deref().filter(|_| !o.no_profile);
+                if let Some(p) = profile {
+                    let at = p.point(o.finish, 1.0);
+                    o.feed = p.feed_for(at.feed, o.feed, job.spindle_rpm as f64);
+                    (o.slope_shallow, o.slope_steep) = p.splits(o.slope_shallow, o.slope_steep);
+                }
+                // how fast A turns on the machine, where it is one of ours
+                let a_rate = job
+                    .machine
+                    .as_deref()
+                    .and_then(profiles::builtin_machine)
+                    .and_then(|m| m.kinematics.rotary.first().and_then(|a| a.max_feed))
+                    .unwrap_or(f64::INFINITY);
+                let dc = DropCutter::new(mesh, c);
+                let seld = sel.as_ref().map(|s| DropCutter::new(s, c));
+                // (the tool as it is, not wider by the axial stock to leave)
+                let y = o.y_offset.map_or(ball, f64::abs);
+                let offset = (y > 0.0).then(|| DropCutter::reaching(mesh, own, y));
+                let sum = strategy::adaptive_finish::plan_bar(
+                    &mut b,
+                    &dc,
+                    seld.as_ref(),
+                    offset.as_ref(),
+                    ball,
+                    Some(&left),
+                    mesh.max_radius(),
+                    job.stock.radius,
+                    safe_r,
+                    a_rate,
+                    &o,
+                    profile,
+                )
+                .map_err(err)?;
+                if sum == Default::default() && !budget::over() {
+                    b.warnings
+                        .push("rotary adaptive finishing: nothing to cut in its area".to_string());
+                }
             }
             (Operation::RotaryDeburr(o), _) => {
                 // the shank and the holder over the tip, dropped on the part as flat cylinders,
@@ -3321,7 +3425,7 @@ fn plan_cached(
             // (rotary rest roughing; and indexed 3+1 roughing on a bar, whose angles see
             // the bar as the programs before left it)
             Operation::RotaryRough(r) => r.rest,
-            Operation::AdaptiveFinish(_) => true,
+            Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
             // (a knurl comes in from the bar as the programs before left it; a parting starts there)
             Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
             _ => false,
@@ -3654,6 +3758,7 @@ pub fn gouge_check(
                     | Operation::RotaryParallel(_)
                     | Operation::RotaryFlowline(_)
                     | Operation::RotaryWall(_)
+                    | Operation::RotaryAdaptiveFinish(_)
                     | Operation::RotaryRough(_)
                     | Operation::RotaryPocket(_)
                     | Operation::Parting(_)

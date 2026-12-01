@@ -1034,7 +1034,9 @@ pub fn accepts(op_type: &str) -> &'static [&'static str] {
         "raster3d" | "rough3d" | "waterline" | "adaptive_finish" => {
             &["surface", "flat_face", "pocket", "hole", "side_face"]
         }
-        "rotary_finish" | "rotary_parallel" => &["cylindrical_band", "revolved_band", "surface"],
+        "rotary_finish" | "rotary_parallel" | "rotary_adaptive_finish" => {
+            &["cylindrical_band", "revolved_band", "surface"]
+        }
         "rotary_flowline" | "rotary_wall" | "rotary_pocket" | "rotary_deburr" => {
             &["cylindrical_band", "revolved_band", "surface"]
         }

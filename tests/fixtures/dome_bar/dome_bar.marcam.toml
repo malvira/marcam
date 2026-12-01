@@ -1,0 +1,158 @@
+# The finish test's bar (ballnose_dome_bar.scad) on the Z1's 4th axis: roughed, then each dome and dish
+# finished with its own scallop and feed (rotary adaptive finishing, without the tool's profile):
+#   A0 (under the notch)  0.004 mm, 100%     A90   0.010 mm, 100%
+#   A180                  0.004 mm, 130%     A270  0.010 mm, 130%
+# The feeds' 100% is 600 mm/min: set it to the tool's own.
+
+schema_version = "0.2"
+name = "ball nose finish test bar (Z1 4th axis)"
+
+[[models]]
+id = "part"
+name = "dome_bar.stl"
+kind = "mesh"
+file = "dome_bar.stl"
+
+[[tools]]
+number = 1
+description = "Flat 3.175"
+kind = "flat"
+diameter = 3.175
+flute_length = 12.0
+
+[[tools]]
+number = 2
+description = "Ball nose 3.175"
+kind = "ball"
+diameter = 3.175
+flute_length = 12.0
+
+[[setups]]
+id = "rotary"
+name = "Rotary"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "cylinder"
+radius = 12.7
+length = 60.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+name = "Roughing"
+type = "rotary_rough"
+tool = 1
+x_range = [-46.0, 0.0]
+step_down = 0.5
+step_x = 1.2
+leave_radial = 0.2
+feed = 600.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op2"
+name = "Dome 1 (A0): 0.004 mm, 100%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-24.0, -6.0]
+a_range = [-45.0, 45.0]
+finish = 0.301
+no_profile = true
+feed = 600.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op3"
+name = "Dome 2 (A90): 0.010 mm, 100%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-24.0, -6.0]
+a_range = [45.0, 135.0]
+finish = 0.699
+no_profile = true
+feed = 600.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op4"
+name = "Dome 3 (A180): 0.004 mm, 130%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-24.0, -6.0]
+a_range = [135.0, 225.0]
+finish = 0.301
+no_profile = true
+feed = 780.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op5"
+name = "Dome 4 (A270): 0.010 mm, 130%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-24.0, -6.0]
+a_range = [225.0, 315.0]
+finish = 0.699
+no_profile = true
+feed = 780.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op6"
+name = "Dish 1 (A0): 0.004 mm, 100%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-42.0, -28.0]
+a_range = [-45.0, 45.0]
+finish = 0.301
+no_profile = true
+feed = 600.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op7"
+name = "Dish 2 (A90): 0.010 mm, 100%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-42.0, -28.0]
+a_range = [45.0, 135.0]
+finish = 0.699
+no_profile = true
+feed = 600.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op8"
+name = "Dish 3 (A180): 0.004 mm, 130%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-42.0, -28.0]
+a_range = [135.0, 225.0]
+finish = 0.301
+no_profile = true
+feed = 780.0
+plunge_feed = 120.0
+
+[[setups.operations]]
+id = "op9"
+name = "Dish 4 (A270): 0.010 mm, 130%"
+type = "rotary_adaptive_finish"
+tool = 2
+x_range = [-42.0, -28.0]
+a_range = [225.0, 315.0]
+finish = 0.699
+no_profile = true
+feed = 780.0
+plunge_feed = 120.0
+
+[[setups.outputs]]
+name = "finish_test_bar"
+title = "Ball nose finish test bar"
+operations = ["op1", "op2", "op3", "op4", "op5", "op6", "op7", "op8", "op9"]

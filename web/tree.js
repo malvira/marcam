@@ -1296,11 +1296,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return !!x && ["ball", "tapered_ball"].includes(toolInfo(x).kind);
   }
 
+  /** Whether its slider sets one spacing all over (an adaptive finish spaces each place its own). */
+  const oneSpacing = (op) => !/adaptive_finish$/.test(op?.type || "");
+
   /** What a finish slider gives in its setup's material (the tool's finish profile there, or the
    *  defaults): asked of the engine, the form drawn again when it comes; null until then. */
   const finishInfos = new Map();
   function finishInfoOf(op) {
-    const own = op?.type !== "adaptive_finish";
+    const own = oneSpacing(op);
     if (own && !(typeOf(op?.type)?.params.some((p) => p.slider) && onBall(op))) return null;
     const s = setup();
     const entry = t.doc?.tools?.find((x) => x.number === op.tool);
@@ -1390,7 +1393,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const info = $("opForm")?.querySelector(`[data-slider-info="${p.name}"]`);
     if (!info) return;
     const fi = finishInfoOf(op);
-    const own = op.type !== "adaptive_finish";
+    const own = oneSpacing(op);
     const hand = own && finishPlace(op) == null;
     const here = fi?.points[Math.round((100 * (el.value - p.min)) / (p.max - p.min))];
     const cal = fi?.calibrated ? here : null;
@@ -1563,7 +1566,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (pocket, contour and face take one), "select all similar" adds the ones alike. Finishing
   // operations record the picked faces (a faces selection); the others take the fields the
   // engine fills from the picks (drill points and depth, a pocket's outline, ...).
-  const FACE_TYPES = ["raster3d", "rough3d", "waterline", "adaptive_finish", "rotary_finish", "rotary_parallel", "rotary_flowline"];
+  const FACE_TYPES = ["raster3d", "rough3d", "waterline", "adaptive_finish", "rotary_adaptive_finish", "rotary_finish", "rotary_parallel", "rotary_flowline"];
   const SINGLE = ["helical_knurl", "flank_chamfer", "engrave", "vcarve"];
   /** The parameters that are geometry typed as numbers (paths, points, corners, ranges, the
    *  body's ends, an edge, a cut's place, tabs' places): under Advanced, not in the form. */
