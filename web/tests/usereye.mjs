@@ -1366,7 +1366,9 @@ try {
     // (Mar: "a real progress wheel") the operation's ring, as it plans: on the screen, filling
     const fills = [];
     let tab = null;
-    while (Date.now() - t0 < longest) {
+    // (looked for up to the limit it is judged by: given up at 180 s, under CI's, it was judged
+    // not there, and the play button's time counted from before the plan's end)
+    while (Date.now() - t0 < Math.max(longest, 60000 * SLACK)) {
       const r = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); const e = document.querySelector('#tree .op-state.planning'); return { tab: t && /OK|issue/.test(t.textContent) && !document.querySelector('#tree .op-state.planning') ? t.textContent : null, ring: e && vis(e) ? (e.classList.contains('spin') ? 'spin' : +getComputedStyle(e).getPropertyValue('--p')) : null }; })()`);
       if (r.ring != null && fills[fills.length - 1] !== r.ring) fills.push(r.ring);
       if (r.tab) {

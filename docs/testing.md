@@ -60,6 +60,17 @@ cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.
 merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
+**The GPU part.** What needs a hardware GPU is not on CI: the exact stock's check skips there. It runs on
+the PC, on one commit, in a clean checkout with the engine built from it:
+
+```bash
+node scripts/gpu-part.mjs                  # the commit checked out; exit 0 passed, 86 the GPU was reset
+node scripts/gpu-part.mjs --status <ref>   # what was recorded for a commit
+```
+
+A skip is a failure there. Each result is a line of `gpu-part.jsonl` beside the main clone, with its
+commit. Run it one test at a time, as any browser test on the PC.
+
 Sweep it at every merge and every couple of hours:
 
 ```bash
