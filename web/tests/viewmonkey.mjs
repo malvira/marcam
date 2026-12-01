@@ -342,6 +342,9 @@ try {
       if (a.may.includes("cam")) { camQuietAt = Date.now() + (["othersetup", "carry", "delsetup"].includes(a.name) ? 5000 : 900); lastCam = `#${i} ${a.name}`; }
       // at once (mid-update: often the next action comes before this one settles)
       await sleep(80);
+      // (once a frame has come: the view is put as the toggles say as each is drawn, and between two, 100 ms apart
+      // in software, what is set but not drawn was judged)
+      await js("await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))); true");
       const now = await js("window.__monkey.audit()");
       if (now.length) {
         const c = await js("JSON.stringify({ c: window.__monkey.census(), open: window.__marcam.machining.state.open, swapping: !!window.__marcam.machining.state.swapping, session: !!window.__marcam.machining.state.session, tree: { draft: !!window.__marcam.state.tree?.draft, picking: !!window.__marcam.state.tree?.picking, tab: !!window.__marcam.state.tree?.tabMode } })");
