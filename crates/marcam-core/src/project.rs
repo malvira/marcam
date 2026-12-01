@@ -1032,6 +1032,15 @@ impl Project {
                     }
                     f.faces = face_ids;
                 }
+                Operation::RotaryAdaptiveFinish(f) => {
+                    if let Some(x) = b.x {
+                        f.x_range = clamp(f.x_range, x);
+                    }
+                    if let Some(a) = b.a {
+                        f.a_range = clamp(f.a_range, a);
+                    }
+                    f.faces = face_ids;
+                }
                 Operation::RotaryFlowline(f) => {
                     // (its X range kept where faces are picked: past their ends the tool still
                     // touches them, and the channels are found the same)

@@ -125,13 +125,14 @@ pub fn find<'a>(sig: &Value, list: &'a [Pickable]) -> Result<&'a Pickable, Strin
 
 /// The operation types whose picks are faces they are bounded by (not fields filled from
 /// the features).
-const FACE_TYPES: [&str; 7] = [
+const FACE_TYPES: [&str; 8] = [
     "raster3d",
     "adaptive_finish",
     "rough3d",
     "waterline",
     "rotary_finish",
     "rotary_parallel",
+    "rotary_adaptive_finish",
     "rotary_flowline",
 ];
 

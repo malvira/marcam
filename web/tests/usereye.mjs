@@ -5381,6 +5381,111 @@ try {
     check("adaptive finishing with the roughing switched off: warned on the screen (how much material, add a 3D roughing); gone with it on again", /material stands on the surface/.test(without) && /add a 3D roughing/.test(without) && !/add a 3D roughing/.test(withIt), JSON.stringify({ without, withIt }));
     await clean("adaptive finishing");
   }
+  // ---------------------------------------------------------------- adaptive finishing on the bar
+  // (Mar: queue these up) the finish test's bar on the 4th axis: roughed, then rotary adaptive
+  // finishing added by its name; its slider dragged, its Y offset typed
+  if (want("adaptive finish on the 4th axis")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "dome_bar", "dome_bar.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const addBy = async (name, toolRe) => {
+      const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith(${JSON.stringify(name)})); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (!there) return false;
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", toolRe), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", toolRe);
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+      await planned();
+      return true;
+    };
+    const ops = () => read("JSON.parse(document.getElementById('job').value).setups[0].operations.map((o) => o.type)");
+    if (!(await ops()).includes("rotary_rough")) await addBy("Rotary roughing", "Spiral O Metal 3\\.175 x 12");
+    const offered = await addBy("Rotary adaptive finishing (surface finish)", "Ball nose 3\\.175 x 22");
+    check("rotary adaptive finishing is in the operation menu by its name", offered && (await ops()).includes("rotary_adaptive_finish"), JSON.stringify(await ops()));
+    const see = () => read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+    const form = () =>
+      read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const el = f?.querySelector('[data-slider]'); const w = el?.closest('.slider-field'); const r = el?.getBoundingClientRect(); const ticks = [...(w?.querySelectorAll('.slider-ticks span') || [])]; return { shown: !!el && vis(el), value: el ? +el.value : null, rect: r ? [r.left, r.top, r.width, r.height] : null, ticks: ticks.map((e) => e.textContent.trim()), ends: w?.querySelector('.slider-ends')?.innerText.replace(/\\s+/g, ' ').trim() || '', info: w?.querySelector('[data-slider-info]')?.textContent || '', feed: f?.querySelector('[name=feed]')?.value, tool: f?.querySelector('[name=tool]')?.selectedOptions[0]?.textContent || '', folded: ['slope_steep', 'y_offset', 'min_radius'].every((n) => !!f?.querySelector('#opMore [name=' + n + ']')), y: f?.querySelector('[name=y_offset]')?.value }; })()`);
+    // the finishing operation's own G-code: its length, its lines off the axis
+    const gcode = () => read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(''); let h = 0; for (let i = 0; i < g.length; i += 7) h = (h * 31 + g.charCodeAt(i)) | 0; return { n: g.length, h, off: (g.match(/ Y-?(1\\.5|0\\.7)\\d/g) || []).length, turns: (g.match(/ A-?\\d/g) || []).length }; })()");
+    await see();
+    await sleep(300);
+    const f0 = await form();
+    await shot("rotary_adaptive_finish");
+    check("rotary adaptive finishing: the same slider, its grades ticked; the splits, the Y offset and the least radius folded under More", f0.shown && f0.ticks.join() === "5,4,3" && f0.ends === "Best finish Fastest" && f0.folded && f0.y === "", JSON.stringify(f0));
+    check("rotary adaptive finishing: a ball, the grade and the planned time beside the slider", /ball/i.test(f0.tool) && /grade 4/.test(f0.info) && /planned time/.test(f0.info), JSON.stringify(f0));
+    const lines = [];
+    for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+    }
+    check("rotary adaptive finishing: planned clean (the verifier's issues, the gouge check)", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length >= 1 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
+    const g0 = await gcode();
+    check("rotary adaptive finishing: A turns as it cuts, and the tool stands off the axis where the ball would cut with its tip", g0.turns > 3000 && g0.off > 1000, JSON.stringify(g0));
+    const dragTo = async (v) => {
+      await see();
+      const f = await form();
+      const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
+      const [from, to] = [at(f.value), at(v)];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+      for (let i = 1; i <= 20; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
+        await sleep(90);
+      }
+      const during = await form();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      return during;
+    };
+    const during = await dragTo(0.95);
+    await planned();
+    await see();
+    const f1 = await form();
+    const g1 = await gcode();
+    await shot("rotary_adaptive_finish_fastest");
+    check("rotary adaptive finishing: dragged to Fastest: planned again by itself, a shorter program, grade 3, the slider and the feed as left", g1.n < g0.n && /grade 3/.test(f1.info) && Math.abs(f1.value - during.value) < 0.011 && f1.feed === f0.feed, JSON.stringify({ g0, g1, f1 }));
+    // its Y offset typed: never off the axis
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    await sleep(300);
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("0");
+    await key("Tab");
+    await planned();
+    const g2 = await gcode();
+    check("rotary adaptive finishing: Y offset 0: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
+    await clean("adaptive finish on the 4th axis");
+  }
   // ---------------------------------------------------------------- the picked entry hovered
   // (Mar: hovering a picked face or edge listed in an operation's settings highlights it on the
   // part) the bracket's holes drilled and its outline contoured, both from real clicks; each

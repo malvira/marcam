@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing (2026-11-30)
+
+A new operation on the 4th axis, **Rotary adaptive finishing (surface finish)** (`rotary_adaptive_finish`; Mar: "yes,
+queue these up"): the adaptive finish of the vise round the bar, A turning with X, on the same finish slider and with
+the tool's finish profile. Each region is cut along the bar or round it, whichever is quicker; where the ball
+would cut with its tip the tool stands off the axis in Y, to the side and as far as its shank stays clear. A
+test bar to calibrate it on is in `tests/fixtures/dome_bar` (four domes and four dishes, with an OpenSCAD
+source and a project that cuts each with its own finish and feed).
+
 ### Makera Studio shows the work area of exported programs (2026-11-30)
 
 Mar: no green rectangle in Makera Studio for a Z1 vise program. The Makera profiles (Z1, Carvera, Carvera Air) write

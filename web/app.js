@@ -3238,7 +3238,7 @@ window.__marcam.finishTest = setupFinishTest({
   // (a profile saved or removed: the plans that use it made again, the forms told)
   onProfiles: () => {
     window.__marcam.tree?.profilesChanged?.();
-    if (state.result && $("autoGen").checked && /"adaptive_finish"/.test($("job").value)) generate({ auto: true });
+    if (state.result && $("autoGen").checked && /adaptive_finish"/.test($("job").value)) generate({ auto: true });
   },
 });
 $("menuFinishTest").addEventListener("click", () => window.__marcam.finishTest.openWizard());
