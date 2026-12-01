@@ -58,7 +58,6 @@ pre-release. `git tag --list 'stable-v*' --sort=-creatordate` lists them, the ne
 
 ### Rules
 
-
 - `node scripts/release.mjs --check` says whether the deployed commit is tagged. Before your own
   deploy, run it: if the last deploy was not tagged, tag it first (the version it should have had).
 - A deploy that fails its check on `:8000` and is rolled back gets no tag. A rollback to a tagged
