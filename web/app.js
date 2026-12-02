@@ -44,6 +44,11 @@ function startWorker(which = "main") {
     const { id, ok, result, error, ms } = ev.data;
     const p = pending.get(id);
     if (!p) return;
+    // (Mar: "draw the toolpaths as they are being generated") a plan's toolpaths as they come
+    if (ev.data.moves) {
+      if (p.cmd === "planAndPost") partialMoves(p.run, ev.data.moves);
+      return;
+    }
     // (where the call is, as it goes: for the diagnostics)
     if (ev.data.phase) {
       p.phase = ev.data.phase;
@@ -732,6 +737,8 @@ function clearResults(msg, actions = ["add"]) {
   if (actions?.includes("generate") && autoOn()) setTimeout(liveLoaded, 0);
   // the viewer's playback goes with them
   window.__marcam.machining?.reset?.();
+  // (and the lines of a plan as it went)
+  dropPartial();
   state.result = null;
   state.sim = null;
   state.job = null;
@@ -1081,7 +1088,10 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
-    const { result } = await engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true });
+    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: true });
+    // (its toolpaths drawn as they come, as this run's)
+    for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
+    const { result } = await call;
     // (the toolpaths handed to the simulating workers: the playback opens without planning them
     // all again, the impeller's 12 s)
     if (result.toolpaths_json) {
@@ -1094,6 +1104,10 @@ async function generate(opts = {}) {
     if (run !== state.genRun) return;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
+    // (its toolpaths drawn as they came: gone, the results show them; a paused operation's
+    // stay as far as they got)
+    const setupNow = state.tree?.setup;
+    dropPartial((op) => op != null && setupNow != null && isPaused(setupNow, op));
     state.result = result;
     state.planned = planInputs(job, setupArg);
     state.sim = null;
@@ -1128,6 +1142,7 @@ async function generate(opts = {}) {
     }, 0);
   } catch (e) {
     if (run === state.genRun) {
+      dropPartial((op) => op != null && state.tree?.setup != null && isPaused(state.tree.setup, op));
       state.planError = { doc: job, message: e.message };
       showError(e.message);
       setStatus("Failed", "error");
@@ -1845,7 +1860,7 @@ async function makeThree() {
     scene.add(sun);
     const axes = new THREE.AxesHelper(5);
     scene.add(axes);
-    const groups = { part: new THREE.Group(), stock: new THREE.Group(), path: new THREE.Group(), sim: new THREE.Group(), tool: new THREE.Group(), draft: new THREE.Group() };
+    const groups = { part: new THREE.Group(), stock: new THREE.Group(), path: new THREE.Group(), sim: new THREE.Group(), tool: new THREE.Group(), draft: new THREE.Group(), partial: new THREE.Group() };
     for (const g of Object.values(groups)) scene.add(g);
     const resize = () => {
       const w = host.clientWidth, h = host.clientHeight;
@@ -1875,7 +1890,7 @@ async function makeThree() {
         const g = v?.groups?.[k];
         parts.push(g ? `${g.visible ? g.children.length : -1}:${g.position.x},${g.position.y},${g.position.z}:${g.rotation.x}` : "");
       }
-      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, colorsGen, document.body.className, parts.join()].join("|");
+      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, groups.partial.children.length, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
     };
     const loop = (t) => {
       requestAnimationFrame(loop);
@@ -2055,6 +2070,54 @@ async function drawDraft(pts) {
   g.add(new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity: 0.95 })));
 }
 window.__marcam.previewDraft = previewDraft;
+
+// ---------------------------------------------------------------- toolpaths as they are made
+// (Mar: "can you draw the toolpaths as they are being generated? this would give a sense of
+// progress but also allow people to terminate generation early if parameters look bad") the
+// planner's moves come in batches (each operation's as it is done, and every 100 ms or so in
+// between: see the engine's moves hook), drawn over the results as they come, in the colour of
+// an operation being made, faint: each batch added as lines of its own, nothing drawn again.
+// When the plan's results come, the lines of the operations planned go (the results show
+// them); those of an operation paused meanwhile stay, until it is planned (a click on its pause
+// mark plans it again). A plan superseded: its lines stay until the plan after it lands.
+/** The lines drawn, by run: [{ run, op, line }]. */
+let partialLines = [];
+async function partialMoves(run, { meta, points }) {
+  if (run == null || run !== state.genRun || !points?.length) return;
+  const v = await getThree();
+  if (!v || v.failed || run !== state.genRun) return;
+  const n = points.length / 4;
+  const runs = meta.ops?.length ? meta.ops : [{ id: null, start: 0 }];
+  runs.forEach((r, k) => {
+    const end = k + 1 < runs.length ? runs[k + 1].start : n;
+    // (from the point before its first: the lines join up; a rapid's end starts no cut)
+    const from = Math.max(0, r.start - 1);
+    if (end - from < 2) return;
+    const cut = [], rap = [];
+    for (let i = from + 1; i < end; i++) (points[4 * i + 3] % 2 ? cut : rap).push(...pointXYZ(points, i - 1), ...pointXYZ(points, i));
+    for (const [segs, opacity] of [[cut, 0.75], [rap, 0.25]]) {
+      if (!segs.length) continue;
+      const geo = new v.THREE.BufferGeometry();
+      geo.setAttribute("position", new v.THREE.Float32BufferAttribute(segs, 3));
+      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity }));
+      line.userData.op = r.id;
+      v.groups.partial.add(line);
+      partialLines.push({ run, op: r.id, line });
+    }
+  });
+}
+/** The lines drawn as a plan went: those of `keep(op)` stay. */
+function dropPartial(keep = () => false) {
+  const g = state.three?.groups?.partial;
+  partialLines = partialLines.filter((e) => {
+    if (keep(e.op)) return true;
+    g?.remove(e.line);
+    e.line.geometry.dispose();
+    e.line.material.dispose();
+    return false;
+  });
+}
+window.__marcam.partialLines = () => partialLines.length;
 /** The stock's numbers (material left, gouges, rapids through it) when the viewer shows the
  *  stock: the batch simulation in the background, nothing asked (skipped when long). */
 // (Mar: "the sim is kinda glitchy to get started. I have to click on the window to get the
@@ -2556,6 +2619,8 @@ function legacyLayers() {
   if (groups.tailstock) groups.tailstock.visible = !!view?.tailstock;
   // (an operation's live preview: while it is being made, not after)
   if (groups.draft) groups.draft.visible = paths && !!state.tree?.draft;
+  // (a plan's toolpaths as they are made, and a paused one's as far as it got)
+  if (groups.partial) groups.partial.visible = paths && !wcs;
   // the playback shown (not stepped aside for picking or a new operation): it draws them
   const t = state.tree;
   const editing = window.__marcam.machining?.steppedAside ? window.__marcam.machining.steppedAside() : !!(t && (t.picking || t.draft || t.tabMode || t.wcsPick));

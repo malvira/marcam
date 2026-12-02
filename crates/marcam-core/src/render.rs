@@ -280,33 +280,100 @@ pub type Marked = (Vec<(f64, f64, f64, bool)>, Vec<(u32, usize)>);
 
 /// [`polyline`], and where each operation starts in it.
 pub fn polyline_marked(tp: &Toolpath) -> Marked {
-    let (mut x, mut r, mut a) = (None::<f64>, None::<f64>, 0.0f64);
-    let mut y = 0.0f64;
-    let mut pts = Vec::new();
-    let mut marks = Vec::new();
-    for m in &tp.moves {
-        if let Move::Operation { id, .. } = m {
-            marks.push((*id, pts.len()));
-            continue;
+    let mut st = Polyline::new(false);
+    let (mut pts, mut marks) = (Vec::new(), Vec::new());
+    st.feed(&tp.moves, &mut pts, &mut marks);
+    (pts, marks)
+}
+
+/// A polyline made as moves come (the page draws a plan's toolpaths while it is planned):
+/// [`polyline_marked`] (rotary) or [`polyline3_marked`] (`xyz`), fed a program's moves in
+/// pieces, in order, with the same points as from all of them at once.
+#[derive(Debug, Clone)]
+pub struct Polyline {
+    xyz: bool,
+    x: Option<f64>,
+    r: Option<f64>,
+    a: f64,
+    y: f64,
+    p: [Option<f64>; 3],
+}
+
+impl Polyline {
+    pub fn new(xyz: bool) -> Polyline {
+        Polyline {
+            xyz,
+            x: None,
+            r: None,
+            a: 0.0,
+            y: 0.0,
+            p: [None; 3],
         }
+    }
+
+    /// The points of `moves` (the ones after those fed before) added to `pts`, and where
+    /// each operation starts among them to `marks`.
+    pub fn feed(
+        &mut self,
+        moves: &[Move],
+        pts: &mut Vec<(f64, f64, f64, bool)>,
+        marks: &mut Vec<(u32, usize)>,
+    ) {
+        for m in moves {
+            if let Move::Operation { id, .. } = m {
+                marks.push((*id, pts.len()));
+                continue;
+            }
+            if self.xyz {
+                self.feed3(m, pts);
+            } else {
+                self.feed_rotary(m, pts);
+            }
+        }
+    }
+
+    fn feed3(&mut self, m: &Move, pts: &mut Vec<(f64, f64, f64, bool)>) {
+        let p = &mut self.p;
+        let cut = match *m {
+            Move::Rapid3 { x, y, z } => {
+                for (k, v) in [x, y, z].into_iter().enumerate() {
+                    if v.is_some() {
+                        p[k] = v;
+                    }
+                }
+                false
+            }
+            Move::Line3 { x, y, z, .. } => {
+                *p = [Some(x), Some(y), Some(z)];
+                true
+            }
+            _ => return,
+        };
+        if let [Some(x), Some(y), Some(z)] = *p {
+            pts.push((x, y, z, cut));
+        }
+    }
+
+    fn feed_rotary(&mut self, m: &Move, pts: &mut Vec<(f64, f64, f64, bool)>) {
+        let Polyline { x, r, a, y, .. } = self;
         if let Move::Pose { tip, axis, feed } = *m {
-            if let Ok(na) = crate::kinematics::solve_a(axis, a) {
-                a = na;
+            if let Ok(na) = crate::kinematics::solve_a(axis, *a) {
+                *a = na;
                 let q = crate::kinematics::to_machine(tip, na);
-                x = Some(q[0]);
-                y = q[1];
-                r = Some(q[2]);
+                *x = Some(q[0]);
+                *y = q[1];
+                *r = Some(q[2]);
                 let phi = tip[2].datan2(tip[1]).to_degrees();
                 pts.push((tip[0], tip[1].dhypot(tip[2]), 90.0 - phi, feed.is_some()));
             }
-            continue;
+            return;
         }
         let xyz = match *m {
             Move::Rapid3 {
                 x: mx,
                 y: my,
                 z: mz,
-            } => Some((mx.or(x), my.unwrap_or(y), mz.or(r), false)),
+            } => Some((mx.or(*x), my.unwrap_or(*y), mz.or(*r), false)),
             Move::Line3 {
                 x: mx,
                 y: my,
@@ -316,9 +383,9 @@ pub fn polyline_marked(tp: &Toolpath) -> Marked {
             _ => None,
         };
         if let Some((nx, ny, nz, cut)) = xyz {
-            x = nx;
-            y = ny;
-            r = nz;
+            *x = nx;
+            *y = ny;
+            *r = nz;
             if let (Some(px), Some(pz)) = (nx, nz) {
                 // part frame = machine turned back by A
                 let (s, c) = a.to_radians().dsin_cos();
@@ -326,7 +393,7 @@ pub fn polyline_marked(tp: &Toolpath) -> Marked {
                 let phi = zp.datan2(yp).to_degrees();
                 pts.push((px, yp.dhypot(zp), 90.0 - phi, cut));
             }
-            continue;
+            return;
         }
         let cut = match m {
             Move::Rapid {
@@ -334,14 +401,14 @@ pub fn polyline_marked(tp: &Toolpath) -> Marked {
                 r: nr,
                 a: na,
             } => {
-                x = nx.or(x);
-                r = nr.or(r);
-                a = na.unwrap_or(a);
-                y = 0.0;
+                *x = nx.or(*x);
+                *r = nr.or(*r);
+                *a = na.unwrap_or(*a);
+                *y = 0.0;
                 false
             }
             Move::Plunge { r: nr, .. } => {
-                r = Some(*nr);
+                *r = Some(*nr);
                 true
             }
             Move::Cut {
@@ -350,18 +417,17 @@ pub fn polyline_marked(tp: &Toolpath) -> Marked {
                 a: na,
                 ..
             } => {
-                x = Some(*nx);
-                r = Some(*nr);
-                a = *na;
+                *x = Some(*nx);
+                *r = Some(*nr);
+                *a = *na;
                 true
             }
-            _ => continue,
+            _ => return,
         };
-        if let (Some(x), Some(r)) = (x, r) {
-            pts.push((x, r, a, cut));
+        if let (Some(x), Some(r)) = (*x, *r) {
+            pts.push((x, r, *a, cut));
         }
     }
-    (pts, marks)
 }
 
 /// True when the toolpath moves in work XYZ (3-axis) rather than X/radius/A.
@@ -381,33 +447,9 @@ pub fn polyline3(tp: &Toolpath) -> Vec<(f64, f64, f64, bool)> {
 
 /// [`polyline3`], and where each operation starts in it (see [`polyline_marked`]).
 pub fn polyline3_marked(tp: &Toolpath) -> Marked {
-    let mut p: [Option<f64>; 3] = [None; 3];
-    let mut pts = Vec::new();
-    let mut marks = Vec::new();
-    for m in &tp.moves {
-        if let Move::Operation { id, .. } = m {
-            marks.push((*id, pts.len()));
-            continue;
-        }
-        let cut = match *m {
-            Move::Rapid3 { x, y, z } => {
-                for (k, v) in [x, y, z].into_iter().enumerate() {
-                    if v.is_some() {
-                        p[k] = v;
-                    }
-                }
-                false
-            }
-            Move::Line3 { x, y, z, .. } => {
-                p = [Some(x), Some(y), Some(z)];
-                true
-            }
-            _ => continue,
-        };
-        if let [Some(x), Some(y), Some(z)] = p {
-            pts.push((x, y, z, cut));
-        }
-    }
+    let mut st = Polyline::new(true);
+    let (mut pts, mut marks) = (Vec::new(), Vec::new());
+    st.feed(&tp.moves, &mut pts, &mut marks);
     (pts, marks)
 }
 

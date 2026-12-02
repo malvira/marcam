@@ -224,6 +224,12 @@ pub struct Builder {
     pub ramp_tan: f64,
     /// What the operation being planned warns about (the program's notes get them).
     pub warnings: Vec<String>,
+    /// (Mar: "draw the toolpaths as they are being generated") a program's own moves, told to
+    /// the moves hook as they come: its name and whether it is 3-axis ([`crate::MovesSoFar`]).
+    /// None (the default, and every builder an operation plans into on the side): not told.
+    pub stream: Option<(String, bool)>,
+    /// Moves kept since the hook was last told.
+    ticks: u32,
 }
 
 impl Default for Builder {
@@ -242,6 +248,36 @@ impl Builder {
             p3: None,
             ramp_tan: 0.0,
             warnings: Vec::new(),
+            stream: None,
+            ticks: 0,
+        }
+    }
+
+    /// A move kept: every [`crate::MOVES_TOLD_EVERY`] of them, the moves hook told the
+    /// program's moves so far (it decides whether to pass them on).
+    fn tick(&mut self) {
+        if self.stream.is_none() {
+            return;
+        }
+        self.ticks += 1;
+        if self.ticks >= crate::MOVES_TOLD_EVERY {
+            self.ticks = 0;
+            self.tell(None, true);
+        }
+    }
+
+    /// Tell the moves hook (if any) this program's moves so far: `done`, an operation just
+    /// planned (its number); `send`, false for moves replayed from the plan cache (already
+    /// drawn: only followed).
+    pub fn tell(&self, done: Option<u32>, send: bool) {
+        if let Some((program, three)) = &self.stream {
+            crate::moves_told(&crate::MovesSoFar {
+                program,
+                moves: &self.moves,
+                three: *three,
+                done,
+                send,
+            });
         }
     }
 
@@ -280,6 +316,7 @@ impl Builder {
         }
         if crate::budget::keep_move() {
             self.moves.push(Move::Rapid { x, r, a });
+            self.tick();
         }
     }
 
@@ -305,6 +342,7 @@ impl Builder {
         }
         if crate::budget::keep_move() {
             self.moves.push(Move::Rapid3 { x, y, z });
+            self.tick();
         }
     }
 
@@ -328,12 +366,14 @@ impl Builder {
             axis,
             feed,
         });
+        self.tick();
     }
 
     pub fn plunge(&mut self, r: f64, feed: f64) {
         self.r = Some(r);
         if crate::budget::keep_move() {
             self.moves.push(Move::Plunge { r, feed });
+            self.tick();
         }
     }
 
@@ -361,6 +401,7 @@ impl Builder {
                 feed,
                 plunge_cap,
             });
+            self.tick();
         }
         self.x = Some(x);
         self.r = Some(r);
