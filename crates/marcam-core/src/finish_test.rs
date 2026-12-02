@@ -372,6 +372,105 @@ pub struct FinishTestWizard {
     /// On a bar of this diameter on the 4th axis, not a block in a vise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<f64>,
+    /// The domes' and dishes' diameter, of a plate made elsewhere (the page's
+    /// `finish_test_plate.scad`, see [`FinishTestWizard::run_on`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dome_d: Option<f64>,
+}
+
+/// A cell's faces and its pick's signature.
+type Cell = (Vec<String>, Value);
+
+/// A plate made elsewhere (Mar: the .scad, its cells in walls of their own): each dome's and each
+/// dish's cell, found among the part's pockets, picked by its operation.
+struct Cells {
+    /// Of the domes, then of the dishes: [column along X][row along Y].
+    domes: Vec<Vec<Cell>>,
+    dishes: Vec<Vec<Cell>>,
+    /// The deepest pocket floor.
+    lowest: f64,
+}
+
+impl Cells {
+    /// The cells of `mesh` (Z up, the domes on the -X side, the dishes on the +X side): `cols` x
+    /// `rows` of each, the biggest pocket at each place (a dish's cell, not its bowl).
+    fn find(mesh: &Mesh, cols: usize, rows: usize) -> Result<Cells, String> {
+        use crate::pickables::Pickable;
+        let list = crate::pickables::pickables(
+            mesh,
+            crate::pickables::Frame::Xyz {
+                index_a: 0.0,
+                sides: false,
+            },
+        );
+        // each pocket's middle and size, from its outline
+        let mut at: Vec<(P2, f64, &Pickable)> = Vec::new();
+        for x in list.iter().filter(|x| x.kind == "pocket") {
+            let Some(o) = x.data["outline"].as_array() else {
+                continue;
+            };
+            let pts: Vec<P2> = o
+                .iter()
+                .filter_map(|q| Some([q[0].as_f64()?, q[1].as_f64()?]))
+                .collect();
+            if pts.is_empty() {
+                continue;
+            }
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for q in &pts {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(q[k]);
+                    hi[k] = hi[k].max(q[k]);
+                }
+            }
+            let mid = [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])];
+            let size = (hi[0] - lo[0]) * (hi[1] - lo[1]);
+            match at
+                .iter_mut()
+                .find(|(m, _, _)| (m[0] - mid[0]).hypot(m[1] - mid[1]) < 1.0)
+            {
+                Some(e) if e.1 < size => *e = (mid, size, x),
+                Some(_) => {}
+                None => at.push((mid, size, x)),
+            }
+        }
+        let side = |dish: bool| -> Result<Vec<Vec<Cell>>, String> {
+            let mut v: Vec<&(P2, f64, &Pickable)> =
+                at.iter().filter(|(m, _, _)| (m[0] > 0.0) == dish).collect();
+            if v.len() != cols * rows {
+                return Err(format!(
+                    "finish test: the plate has {} {} cells, not {} ({} x {})",
+                    v.len(),
+                    if dish { "dish" } else { "dome" },
+                    cols * rows,
+                    cols,
+                    rows
+                ));
+            }
+            // by X, then each column by Y
+            v.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            let mut out = Vec::new();
+            for c in 0..cols {
+                let mut col: Vec<_> = v[c * rows..(c + 1) * rows].to_vec();
+                col.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+                out.push(
+                    col.into_iter()
+                        .map(|(_, _, x)| (x.bounds(), x.signature.clone()))
+                        .collect(),
+                );
+            }
+            Ok(out)
+        };
+        let lowest = at
+            .iter()
+            .filter_map(|(_, _, x)| x.data["floor"].as_f64())
+            .fold(0.0, f64::min);
+        Ok(Cells {
+            domes: side(false)?,
+            dishes: side(true)?,
+            lowest,
+        })
+    }
 }
 fn default_plunge() -> f64 {
     300.0
@@ -434,6 +533,19 @@ impl FinishTestWizard {
         libraries: &[ToolLibrary],
         machine: Option<&MachineProfile>,
     ) -> Result<FinishTestProject, String> {
+        self.run_on(libraries, machine, None)
+    }
+
+    /// As [`FinishTestWizard::run`], on a plate made elsewhere when `given` (Mar: the page's
+    /// `finish_test_plate.scad`, rendered at the person's stock and the ball's radius): the stock
+    /// its box, flush; each dome's and dish's operation a pick of its own cell, the whole block its
+    /// box.
+    pub fn run_on(
+        &self,
+        libraries: &[ToolLibrary],
+        machine: Option<&MachineProfile>,
+        given: Option<&Mesh>,
+    ) -> Result<FinishTestProject, String> {
         let numbered = |v: &Value, n: u32| -> Result<ToolEntry, String> {
             let mut v = v.clone();
             v["number"] = json!(n);
@@ -479,30 +591,54 @@ impl FinishTestWizard {
             return self.run_bar(d, p, test, flat, libraries, machine);
         }
         let g = self.plate(radius)?;
+        let cells = match given {
+            Some(m) => Some(Cells::find(m, self.scallops.len(), self.feeds.len())?),
+            None => None,
+        };
         let test = FinishTest {
-            dome_radius: g.dome_r,
+            dome_radius: match (&cells, self.dome_d) {
+                (Some(_), Some(d)) => 0.5 * d,
+                _ => g.dome_r,
+            },
             ..test
         };
         test.validate()?;
         let notes = Vec::new();
+        // (a plate made elsewhere: a flat no bigger than the ball)
+        if cells.is_some() && flat > 2.0 * radius + 1e-9 {
+            return Err(format!(
+                "finish test: the {flat} mm flat is too big for the plate's cells: rough with a flat no bigger than the ball ({:.3} mm)",
+                2.0 * radius
+            ));
+        }
         // (Mar's 6 mm flat, the first of the list: it left 3 mm standing between the domes for the
         // ball to cut in one pass) what the flat leaves at the domes' feet, where two are nearest
         let left = g.left_between(flat);
-        if left > MOST_LEFT * 2.0 * radius || flat > 2.0 * (g.corner_r - 0.15) {
+        if cells.is_none() && (left > MOST_LEFT * 2.0 * radius || flat > 2.0 * (g.corner_r - 0.15))
+        {
             return Err(format!(
                 "finish test: the {flat} mm flat is too big: it leaves {left:.1} mm between the domes for the ball to cut in one pass. Rough with a flat no bigger than the ball ({:.3} mm)",
                 2.0 * radius
             ));
         }
-        let [bx, by] = g.block();
-        let mesh = g.mesh();
+        let (mesh, [x0, y0, z0], [x1, y1, _]) = match given {
+            Some(m) => {
+                let (lo, hi) = m.bounds().ok_or("finish test: the plate is empty")?;
+                (m.clone(), lo, hi)
+            }
+            None => {
+                let [bx, by] = g.block();
+                (g.mesh(), [-bx, -by, g.bottom()], [bx, by, 0.0])
+            }
+        };
+        let lowest = cells.as_ref().map_or(g.lowest(), |c| c.lowest);
         p.models = vec![serde_json::from_value(json!({
             "id": "part", "name": "Finish test block", "kind": "mesh", "file": FILE
         }))
         .map_err(|e| e.to_string())?];
         let mut setup = json!({
             "id": "finish_test", "name": "Finish test", "kind": "vise",
-            "stock": {"shape": "box", "min": [-bx, -by, g.bottom()], "max": [bx, by, self.over.max(0.0)]},
+            "stock": {"shape": "box", "min": [x0, y0, z0], "max": [x1, y1, self.over.max(0.0)]},
             "material": test.material, "clearance": 5.0,
             "holding": {"kind": "vise", "tailstock": false},
             "post": {"zero": crate::work_zero::WorkZero::vise_default()},
@@ -549,29 +685,51 @@ impl FinishTestWizard {
             "rough3d",
             1,
             "Rough the pockets, the dishes and the mark",
-            json!({"x_range": [-bx, bx], "y_range": [-by, by], "floor": g.lowest(),
+            json!({"x_range": [x0, x1], "y_range": [y0, y1], "floor": lowest,
                    "stepover": (25.0 * flat).round() / 100.0, "leave_z": 0.15, "leave_xy": 0.15}),
         )?);
         let mut finish = Vec::new();
+        let mut picked: Vec<(String, Cell)> = Vec::new();
         let h = 0.5 * g.pitch;
         for dish in [false, true] {
             let what = if dish { "Dish" } else { "Dome" };
             for (r, f) in self.feeds.iter().enumerate() {
                 for (c, s) in self.scallops.iter().enumerate() {
                     let [x, y] = g.dome(dish, c, r);
+                    let mut set = json!({
+                        "x_range": [x - h, x + h], "y_range": [y - h, y + h],
+                        "finish": crate::strategy::adaptive_finish::finish_for(*s),
+                        "no_profile": true, "floor": lowest,
+                        "leave_z": 0.0, "leave_xy": 0.0,
+                        "feed": (self.feed * f).round().max(1.0),
+                        "plunge_feed": self.plunge_feed});
+                    // (a plate made elsewhere: its cell picked, the whole block its box)
+                    let cell = cells
+                        .as_ref()
+                        .map(|k| (if dish { &k.dishes } else { &k.domes })[c][r].clone());
+                    if cell.is_some() {
+                        set["x_range"] = json!([x0, x1]);
+                        set["y_range"] = json!([y0, y1]);
+                    }
                     // (adaptive finishing as it comes: the operation the test is for)
-                    finish.push(add(
+                    let id = add(
                         "adaptive_finish",
                         2,
                         &format!("{what} {},{}: {s} mm, {:.0}%", c + 1, r + 1, 100.0 * f),
-                        json!({"x_range": [x - h, x + h], "y_range": [y - h, y + h],
-                               "finish": crate::strategy::adaptive_finish::finish_for(*s),
-                               "no_profile": true, "floor": g.lowest(),
-                               "leave_z": 0.0, "leave_xy": 0.0,
-                               "feed": (self.feed * f).round().max(1.0),
-                               "plunge_feed": self.plunge_feed}),
-                    )?);
+                        set,
+                    )?;
+                    if let Some(cell) = cell {
+                        picked.push((id.clone(), cell));
+                    }
+                    finish.push(id);
                 }
+            }
+        }
+        // (each picked cell: its faces, and the pick's signature, as a pick in the page sets them)
+        for (id, (faces, sig)) in picked {
+            if let Some(o) = ops.iter_mut().find(|o| o["id"] == id.as_str()) {
+                o["geometry"] = json!([{"kind": "faces", "model": "part", "ids": faces}]);
+                o["picks"] = json!([sig]);
             }
         }
         let s = &mut p.setups[0];

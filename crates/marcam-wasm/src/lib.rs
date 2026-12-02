@@ -3072,7 +3072,8 @@ pub mod api {
 
     /// The finish test's project for a tool and a material (`marcam::finish_test`): `opts` =
     /// {params, machine?, libraries?} -> {project, file, stl (base64), notes}.
-    pub fn wizard_finish_test(opts: &str) -> Value {
+    /// `mesh`: a plate made elsewhere (the page's finish_test_plate.scad rendered), else none.
+    pub fn wizard_finish_test(opts: &str, mesh: &[u8]) -> Value {
         let o: Value = match serde_json::from_str(opts) {
             Ok(o) => o,
             Err(e) => return err(e),
@@ -3091,7 +3092,15 @@ pub mod api {
                 Ok(w) => w,
                 Err(e) => return err(format!("finish test: {e}")),
             };
-        match w.run(&libs, machine.as_ref()) {
+        let given = if mesh.is_empty() {
+            None
+        } else {
+            match marcam::Mesh::from_bytes(mesh) {
+                Ok(m) => Some(m),
+                Err(e) => return err(format!("finish test: the plate: {e}")),
+            }
+        };
+        match w.run_on(&libs, machine.as_ref(), given.as_ref()) {
             Ok(r) => json!({
                 "project": r.project,
                 "file": r.file,
@@ -3268,7 +3277,7 @@ pub mod api {
             "face_regions" => face_regions(&d(a), &s(b), c),
             "surface_patches" => surface_patches(&d(a), &s(b), c),
             "wizard_knurl" => wizard_knurl(&d(a), &s(b), c),
-            "wizard_finish_test" => wizard_finish_test(&s(a)),
+            "wizard_finish_test" => wizard_finish_test(&s(a), c),
             "finish_derive" => finish_derive(&s(a)),
             "finish_info" => finish_info(&d(a), &s(b)),
             "body_project" => body_project(&s(a), b),

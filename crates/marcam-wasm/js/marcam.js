@@ -86,7 +86,8 @@ export async function load(source, opts = {}) {
     faceRegions: (doc, model, meshBytes) => call("face_regions", doc, model, meshBytes),
     wizardKnurl: (doc, params, meshBytes) => call("wizard_knurl", doc, params || {}, meshBytes),
     // the finish test's project: {params, machine?, libraries?} -> {project, file, stl, notes}
-    wizardFinishTest: (opts) => call("wizard_finish_test", opts || {}),
+    // (meshBytes: a plate made elsewhere, the page's finish_test_plate.scad rendered)
+    wizardFinishTest: (opts, meshBytes) => call("wizard_finish_test", opts || {}, null, meshBytes),
     // the finish profile a test's grades give: {graded, profile, ticks, scale, zones}
     finishDerive: (test) => call("finish_derive", test),
     // what an adaptive finish's slider gives: {setup, tool, feed?, libraries?}
