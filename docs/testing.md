@@ -28,7 +28,8 @@ sh scripts/check.sh --fast
 - the command line, and the WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
-- `usereye.mjs --fast` (the core path as a person drives it).
+- `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
+  ways while a plan holds its worker: `?testPlanBusyMs=N` makes each plan hold it N ms longer).
 
 Rules:
 

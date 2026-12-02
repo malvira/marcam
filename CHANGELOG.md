@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### A tool added while the toolpaths are planned shows at once (2026-12-02)
+
+Mar: a tool added from the library while a plan ran, from an operation's tool list or with "+ from library",
+was not listed and could not be picked until the plan was done. The project tree waited for the planning
+worker to check the project; it now asks another while a plan runs. A tool given a number with the Tool
+library's "use as...", or a tool the project uses edited there, also shows in the tree at once (the edited one
+planned again). A library tool added to a project still in the old format (the startup example) no longer says
+"missing field `kind`".
+
 ### Toolpaths drawn as they are planned: each in its own colour, indexed roughing angle by angle (2026-12-02)
 
 The lines of an operation being planned are drawn in its own colour (its swatch's), faint, not the

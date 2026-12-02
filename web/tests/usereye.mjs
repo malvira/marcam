@@ -1329,6 +1329,62 @@ try {
   check("0°: not turned, still on the axis with its front at X0", onAxis(pb3) && Math.abs(pb3.hi[0] - pb3.lo[0] - (pb0.hi[0] - pb0.lo[0])) < 0.05, `${JSON.stringify(pb0)} -> ${JSON.stringify(pb3)}`);
   await clean("the 4th axis's quarter turns");
   }
+  // ---------------------------------------------------------------- a tool added while it plans
+  // (Mar, 2026-12-01: a tool added from the library while a plan ran, from an operation's tool
+  // list or with the tree's "+ from library", showed and could be picked only once the plan was
+  // done: the tree asked the planning worker first) the startup knob, each plan holding its
+  // worker a minute (?testPlanBusyMs) as a long plan does: a tool added both ways is in the
+  // tree and the operation's tool list within seconds, the plan still running
+  {
+    await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=60000` });
+    const planning = () => read("(window.__marcam?.inFlight?.() || []).some((p) => p.cmd === 'planAndPost')");
+    await waitFor(planning, "a plan under way", 120000);
+    await waitFor(() => where("#tree .tree-op .tree-label"), "the operations in the tree", 30000);
+    const jobTools = () => read("JSON.parse(document.getElementById('job').value).tools.map((t) => t.number)");
+    const seen = (n) => read(`(() => { const sel = document.querySelector('#opForm select[name=tool]'); return { tree: !!document.querySelector('#tree .tree-tool[data-tool="${n}"]'), option: !!sel && [...sel.options].some((o) => o.value === '${n}' && !o.disabled), chosen: sel?.value ?? null }; })()`);
+    const within = async (n, ms) => {
+      const t0 = Date.now();
+      let s = await seen(n);
+      while (!(s.tree && s.option) && Date.now() - t0 < ms) {
+        await sleep(100);
+        s = await seen(n);
+      }
+      return { ...s, ms: Date.now() - t0 };
+    };
+    // an operation's tool list: Add tool from library..., a row picked
+    await click("#tree .tree-op .tree-label");
+    await waitFor(() => where("#opForm select[name=tool]"), "the operation's tool list", 15000);
+    const n0 = await jobTools();
+    await read("(() => { const e = document.querySelector('#opForm select[name=tool]'); e.value = '__add'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+    // (the list opens on the tools of the operation's type: its first one)
+    await click("#tpList .tp-row");
+    const n1 = Math.max(...(await jobTools()));
+    const a = await within(n1, 8000);
+    const busyA = await planning();
+    await shot("tool_added_while_planning");
+    check("while it plans: a tool added from the operation's tool list is in the tree and chosen in the list at once", n1 > Math.max(...n0) && a.tree && a.option && a.chosen === String(n1) && busyA, JSON.stringify({ n1, ...a, planning: busyA }));
+    // the tree's + from library
+    await click("#treeAddTool");
+    await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+    await click("#tpSearch");
+    for (const ch of "corn") await type(ch);
+    await sleep(300);
+    await click("#tpList .tp-row");
+    const n2 = Math.max(...(await jobTools()));
+    const t0 = Date.now();
+    while (!(await read(`!!document.querySelector('#tree .tree-tool[data-tool="${n2}"]')`)) && Date.now() - t0 < 8000) await sleep(100);
+    const treeMs = Date.now() - t0;
+    // and offered in the operation's tool list, picked there
+    await click("#tree .tree-op .tree-label");
+    await waitFor(() => where("#opForm select[name=tool]"), "the operation's tool list", 15000);
+    const b = await within(n2, 3000);
+    const busyB = await planning();
+    check("while it plans: a tool added with + from library is in the tree at once and can be picked for an operation", n2 > n1 && treeMs < 8000 && b.tree && b.option && busyB, JSON.stringify({ n2, treeMs, ...b, planning: busyB }));
+    // (left at once: the page's plan holds its worker a while yet)
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   if (want("indexed roughing, timed")) {
   // ---------------------------------------------------------------- indexed roughing, timed
   // (Mar's option b and a: the angle search across workers, the stock sampled coarser) a part
