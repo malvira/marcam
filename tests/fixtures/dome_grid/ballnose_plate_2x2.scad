@@ -1,7 +1,8 @@
 // Ball nose surface finish test plate for marcam (the part of Tools > Finish test).
 // A block with two pockets side by side: on the left half domes standing on a pocket's floor,
 // on the right the same number of dishes (hemispherical bowls) cut down from a shallow pocket.
-// A step off the block's corner by dome (1,1), front left, says which way round it is.
+// A small round pocket in the wall between the two pockets, toward the front, says which way
+// round it is (the domes are on the left); away from the block's edges, where clamps sit.
 //
 // All units mm. Origin: XY centered on the part, Z=0 at the top face
 // (the usual CAM work zero), so the part occupies Z = -stock_h .. 0.
@@ -28,8 +29,9 @@ block_y      = 0;
 block_h      = 0;
 
 /* [Orientation mark] */
-mark         = 6;    // legs of the step off the corner (0 = none)
+mark_d       = 4;    // diameter of the round mark in the middle wall (0 = none)
 mark_depth   = 1;    // how deep it is, from the top face
+mark_y       = 0;    // where along Y (0: halfway between the pockets' front edge and their middle)
 
 /* [Resolution] */
 $fn = 160;
@@ -60,6 +62,10 @@ assert(2 * foot_r <= pitch, str("fillets overlap: pitch at least ", 2 * foot_r))
 assert(foot_r - dome_r <= margin, str("fillet in the pocket wall: margin at least ", foot_r - dome_r));
 
 function arc(c, r, a0, a1, n) = [for (i = [0 : n]) c + r * [cos(a0 + (a1 - a0) * i / n), sin(a0 + (a1 - a0) * i / n)]];
+
+mark_at  = mark_y != 0 ? mark_y : -pocket_y / 4;
+assert(mark_d <= 0 || mark_d <= wall - 2, str("mark_d at most ", wall - 2, " (the middle wall less 1 mm each side)"));
+assert(mark_d <= 0 || abs(mark_at) + mark_d / 2 <= stock_y / 2 - 1, "mark_y: the mark off the block");
 
 echo(str("Stock ", stock_x, " x ", stock_y, " x ", stock_h));
 
@@ -104,10 +110,9 @@ module part() {
             }
             translate([-side_x, 0, -deep]) places() dome();
         }
-        if (mark > 0)
-            translate([-stock_x / 2, -stock_y / 2, -mark_depth])
-                linear_extrude(mark_depth + 1)
-                    polygon([[-1, -1], [mark + 1, -1], [-1, mark + 1]]);
+        if (mark_d > 0)
+            translate([0, mark_at, -mark_depth])
+                cylinder(d = mark_d, h = mark_depth + 1, $fn = 64);
     }
 }
 
