@@ -7144,7 +7144,11 @@ try {
       // planned, it cuts nothing, and its badge says so instead of the tick; then undone
       await click("#tree .tree-op .tree-label", "Dome 1,1");
       await sleep(600);
+      // (its Advanced, under the form: scrolled to, opened as a person opens it)
+      await read("(() => { const e = document.getElementById('opAdvanced') || document.querySelector('#opForm [name=x_range]'); e?.scrollIntoView({ block: 'center' }); return true; })()");
+      await sleep(300);
       if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) await click("#opAdvanced > summary");
+      await sleep(300);
       await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
       await click("#opForm [name=x_range]");
       await key("a", 2);
