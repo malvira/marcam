@@ -7079,9 +7079,10 @@ try {
         const rot = await read("JSON.stringify(window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate ?? null)");
         turned.push({ a, err, rot });
       }
-      await planned();
+      // (turned, its cells may cut nothing now: planned all the same, said so on their badges)
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'empty'].includes(e.dataset.state))"), "planned turned", 300000 * SLACK).catch(() => {});
       const state = await read("[...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => e.dataset.state).join(',')");
-      check("finish test: its part turned by X, Y and Z -90°: no error, turned each time, planned again", turned.every((x) => !x.err && x.rot && x.rot !== "null") && new Set(turned.map((x) => x.rot)).size === 3 && /^(planned,)*planned$/.test(state), JSON.stringify({ lib, turned, state }));
+      check("finish test: its part turned by X, Y and Z -90°: no error, turned each time, planned again", turned.every((x) => !x.err && x.rot && x.rot !== "null") && new Set(turned.map((x) => x.rot)).size === 3 && /^((planned|empty),)*(planned|empty)$/.test(state), JSON.stringify({ lib, turned, state }));
       await click("[data-preset=unturn]");
       await planned();
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
