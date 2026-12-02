@@ -7211,6 +7211,18 @@ try {
     const s4 = await slider();
     await shot("finish_calibrated_waterline");
     check("3D waterline finishing with the profile: its grades on the slider, solid; dragged, the grade, scallop, step down and feed it gives", !s4.estimate && s4.ticks.join() === s0.ticks.join() && /^grade [345]( \(hollows [34]\))? · scallop [0-9.]+ mm · step down [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s4.info), JSON.stringify({ s3, s4 }));
+    // (Mar: "fix the default setting to be reasonable") a parallel finish added after the roughing:
+    // the whole depth in one level, not Makera's 0.2 mm a pass for the ball in aluminium
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === '3D parallel finishing'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 13"), "added", 60000).catch(() => {});
+    await planned();
+    // (with the ball: Makera's raster data for it)
+    await read("(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => /ball/i.test(o.textContent)); if (o.selected) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
+    const level = await read("(() => { const f = document.getElementById('opForm'); return { title: f?.querySelector('.tree-outname')?.textContent || '', tool: f?.querySelector('[name=tool]')?.selectedOptions[0]?.textContent || '', depth: f?.querySelector('[name=step_down]')?.value, info: document.getElementById('rasterInfo')?.textContent || '' }; })()");
+    await shot("finish_parallel_one_level");
+    check("3D parallel finishing added after the roughing, with the tool's cutting data: the whole depth in one level", /3D parallel/.test(level.title) && +level.depth > 2 && /up to 1 level$/.test(level.info), JSON.stringify(level));
     await clean("finish test");
     // the tool library's form, after a reload
     await open();

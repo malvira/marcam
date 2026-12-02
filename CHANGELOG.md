@@ -19,6 +19,14 @@ steps did not hand the engine your libraries. They do now.
 Play pressed and another setup chosen before the playback was ready: the first setup's playback, its stock
 over the part, was drawn in the new setup's view for a moment. It is no longer drawn there.
 
+### A parallel finish after a roughing in one level (2026-12-02)
+
+Mar: "fix the default setting to be reasonable". A new 3D parallel finish after a 3D roughing took the tool's
+cutting data's depth per pass (Makera's 0.2 mm for a ball in aluminium): dozens of levels, each at the finish's
+stepover (20 h on the finish test's block), and refused as too fine to plan towards Best finish. It takes the
+whole depth in one level, as it does without cutting data. Without a roughing before it, it still clears the
+stock at the cutting data's depth. Operations already in a project keep theirs.
+
 ### The page says it is updating until the newest plan is there (2026-12-01)
 
 An edit made just as the toolpaths of the one before landed was planned while the status already said
