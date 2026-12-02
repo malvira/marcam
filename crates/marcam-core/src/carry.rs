@@ -264,6 +264,28 @@ pub fn carry_stock(
     meshes: &dyn Fn(&Job) -> Option<Mesh>,
     upto: Option<usize>,
 ) -> Result<(), String> {
+    carry_stock_with(jobs, meshes, upto, None)
+}
+
+/// [`carry_stock`], the setups before planned with `cache` (a host's [`crate::PlanCache`]):
+/// an edit to a setup before plans only the operations it changed there too (knob4: the vise
+/// setup's 1.6 s planned again for every edit to it, before the setup after it could plan).
+/// The same toolpaths, so the same stock.
+pub fn carry_stock_cached(
+    jobs: &mut [(String, Job)],
+    meshes: &dyn Fn(&Job) -> Option<Mesh>,
+    upto: Option<usize>,
+    cache: &mut crate::PlanCache,
+) -> Result<(), String> {
+    carry_stock_with(jobs, meshes, upto, Some(cache))
+}
+
+fn carry_stock_with(
+    jobs: &mut [(String, Job)],
+    meshes: &dyn Fn(&Job) -> Option<Mesh>,
+    upto: Option<usize>,
+    mut cache: Option<&mut crate::PlanCache>,
+) -> Result<(), String> {
     let last = upto.unwrap_or(jobs.len().saturating_sub(1));
     for k in 0..jobs.len().min(last + 1) {
         let Some(carry) = jobs[k].1.carry.clone() else {
@@ -318,8 +340,12 @@ pub fn carry_stock(
         }) {
             Some(l) => l,
             None => {
+                let planned = match cache.as_deref_mut() {
+                    Some(c) => crate::plan_with_mesh_cached(&prev, mesh.as_ref(), c),
+                    None => crate::plan_with_mesh(&prev, mesh.as_ref()),
+                };
                 let tps = std::sync::Arc::new(
-                    crate::plan_with_mesh(&prev, mesh.as_ref())
+                    planned
                         .map_err(|e| format!("setup {:?} (its stock goes on): {e}", jobs[p].0))?,
                 );
                 let cutters = |t: u32| {
