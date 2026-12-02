@@ -71,7 +71,9 @@ on the setup's own axis first. Rest operations work on the stock the operations 
 them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
 tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason. The finish
 slider (`finish`) is turned into a spacing, and with a finish profile a feed, before a strategy sees the
-operation (`finish_profile::driven`); adaptive finishing, which spaces each place its own way, does it itself.
+operation (`finish_profile::driven`); adaptive finishing, which spaces each place its own way, does it itself. On a vise it also
+tightens the point spacing and the tolerance to the scallop; on the 4th axis, whose moves are split where the surface
+rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields
@@ -239,11 +241,33 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
   simulating one. The workers that find the angles are ended once idle for 15 s: an engine's memory never
-  shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`).
+  shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
   previewed by the planner, except an indexed roughing whose angles are not found yet.
+- **Operations paused.** A click on an operation's badge in the tree (its progress wheel, its
+  planned or changed mark) pauses that operation; another click resumes it. A paused operation is
+  planned as if disabled, and so are the operations after it in its setup and those of later
+  setups that start from its stock: they are held (they may cut the stock it leaves), shown with a
+  muted dot. An operation added with Add operation starts paused. An edit that changes nothing
+  planned (one to a paused operation, its picks or settings) plans nothing (`planInputs`); a
+  resume plans once. Their toolpaths leave the view meanwhile, the results shown as not current;
+  an NC export with a paused or held operation is not written. Kept for the page only. Tests of
+  other things open the app with `?testNewOpsRun` (operations added planned at once).
+- **Toolpaths as they are planned.** `planAndPost` with `stream: true` tells the page a plan's
+  moves as they come: the engine's moves hook (`set_moves_hook`, `MovesSoFar`) is told a program's
+  moves every 2048 moves its builder keeps and as each operation is done; the worker turns the new
+  ones into points (`render::Polyline`, fed in pieces) and sends them at most every 100 ms (each
+  operation's last ones at once), up to 20,000 points a batch, with which operation each run of
+  points is of. Replayed operations are only followed. The page appends each batch to its operation's
+  lines (one buffer for cuts, one for rapids, grown by doubling), in the new-operation colour,
+  faint, over the results; they go when the results come, except
+  a paused operation's (as far as it got), which go once it is planned. Planning is the same with
+  or without it.
+- **Badges by place.** An operation shows as current when it, and every operation planned before
+  it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
+  moved leaves the ones before it current, never every badge "being planned".
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 

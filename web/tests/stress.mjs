@@ -18,6 +18,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { get as nodeHttpGet } from "node:http";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
+// (see harness.newOpsRun: operations added planned at once)
+const newOpsRun = (u) => (/[?&]testNewOpsRun\b/.test(u) ? u : u + (u.includes("?") ? "&" : "?") + "testNewOpsRun=1");
 
 softwareGl();
 // a GET over node:http, the body read to its end (Node's fetch has crashed on Windows CI in
@@ -97,7 +99,7 @@ process.on("uncaughtException", (e) => {
 const port = await freePort();
 const py = spawn(process.platform === "win32" ? "python" : "python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", root], { stdio: "ignore" });
 children.push(py);
-const url = `http://127.0.0.1:${port}/web/`;
+const url = newOpsRun(`http://127.0.0.1:${port}/web/`);
 await waitFor(() => httpOk(url), "the web server", 15000);
 const profile = mkdtempSync(join(tmpdir(), "marcam-stress-"));
 const dport = await freePort();

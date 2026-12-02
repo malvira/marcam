@@ -330,19 +330,31 @@ impl DropCutter {
         let (s, c) = a.dsin_cos();
         let r = self.cutter.radius();
         let mut best = floor;
-        let mut looked = crate::budget::PER_QUERY;
+        let (mut looked, mut passed) = (crate::budget::PER_QUERY, 0u64);
         for &k in &self.bins[ix as usize * self.nphi + j] {
-            looked += 1;
             let tri = &self.tris[k as usize];
             if tri.r_max <= best {
                 break;
             }
-            if tri.x_max < x - r || tri.x_min > x + r {
+            passed += 1;
+            // (a bin holds every triangle the tool could reach anywhere in it: on a fine mesh,
+            // thousands. Those whose ball is off the tool, or lower, passed over at a glance, as
+            // NearbyDrop does: the same answer, far quicker)
+            let [mx, my, mz] = tri.mid;
+            let (dx, dy) = ((mx - x).abs(), (my * c - mz * s - y).abs());
+            let up = my * s + mz * c + tri.ball + 1e-9;
+            if dx > r + tri.ball + 1e-9 || dy > r + tri.ball + 1e-9 || up <= best {
                 continue;
             }
+            let d = (len2(dx, dy) - tri.ball - 1e-9).max(0.0);
+            if d > r || up - self.cutter.height(d) <= best {
+                continue;
+            }
+            looked += 1;
             best = drop_turned(&self.cutter, &tri.t, [x, y], [s, c], best);
         }
-        crate::budget::spend(looked);
+        // (one passed over at a glance is an eighth of the work, or less)
+        crate::budget::spend(looked + passed / 8);
         best
     }
 }
@@ -733,6 +745,42 @@ mod tests {
             },
             720,
         )
+    }
+
+    #[test]
+    fn a_query_passes_over_only_what_cannot_touch_the_tool() {
+        // (the finned hub: fins standing beside the tool everywhere) every tool's tip where every
+        // triangle tried in turn puts it, off the axis in Y too
+        let mesh =
+            Mesh::from_bytes(include_bytes!("../../../tests/fixtures/finned_hub.stl")).unwrap();
+        for cutter in [
+            Cutter::Ball { radius: 1.0 },
+            Cutter::Flat { radius: 1.5 },
+            Cutter::Cone {
+                radius: 2.0,
+                half_angle: 0.6,
+            },
+        ] {
+            let dc = DropCutter::reaching(&mesh, cutter, 1.0);
+            let (lo, hi) = mesh.bounds().unwrap();
+            for i in 0..40 {
+                for k in 0..36 {
+                    let x = lo[0] + (hi[0] - lo[0]) * i as f64 / 39.0;
+                    let a = 10.0 * k as f64 + 0.37 * i as f64;
+                    let y = [0.0, 0.6, -0.9][(i + k) % 3];
+                    let (s, c) = a.to_radians().dsin_cos();
+                    let all = mesh
+                        .triangles
+                        .iter()
+                        .fold(0.0, |b, t| drop_turned(&cutter, t, [x, y], [s, c], b));
+                    assert_eq!(
+                        dc.radius_at_offset(x, a, y, 0.0),
+                        all,
+                        "{cutter:?} at {x} {a} {y}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -589,12 +589,19 @@ pub mod api {
         // operations planned before and unchanged are reused (the page's edits plan only what
         // they touch)
         // (`cache: false`: planned from scratch, the cache left alone: tests compare with it)
+        // (Mar: "draw the toolpaths as they are being generated") `stream: true`: the moves
+        // told to the page as they are planned (see stream_moves)
+        if opts["stream"] == true {
+            let ids = with_setup(&opts_v, || op_ids_and_colors(job_json)).map(|(ids, _)| ids);
+            crate::STREAM.with(|s| *s.borrow_mut() = Some(crate::Stream::new(ids)));
+        }
         let planned_now = if opts["cache"] == false {
             plan_with_mesh(&job, mesh.as_ref())
         } else {
             PLAN_CACHE
                 .with(|c| marcam::plan_with_mesh_cached(&job, mesh.as_ref(), &mut c.borrow_mut()))
         };
+        crate::STREAM.with(|s| *s.borrow_mut() = None);
         let tps = match planned_now {
             Ok(t) => t,
             Err(e) => return err(e),
@@ -3383,6 +3390,140 @@ extern "C" {
     fn marcam_phase(ptr: *const u8, len: usize);
 }
 
+/// A plan's moves told to the page as they come (`planAndPost` with `stream: true`).
+struct Stream {
+    /// The project ids of the operations, by planning number.
+    ids: Option<Vec<String>>,
+    program: String,
+    three: bool,
+    /// The moves of `program` turned into points so far.
+    upto: usize,
+    poly: marcam::render::Polyline,
+    /// When points were last sent (ms, the page's clock).
+    last: f64,
+    /// The operation the next points belong to (its planning number).
+    op: Option<u32>,
+}
+
+impl Stream {
+    fn new(ids: Option<Vec<String>>) -> Stream {
+        Stream {
+            ids,
+            program: String::new(),
+            three: false,
+            upto: 0,
+            poly: marcam::render::Polyline::new(false),
+            last: f64::NEG_INFINITY,
+            op: None,
+        }
+    }
+}
+
+thread_local! {
+    static STREAM: std::cell::RefCell<Option<Stream>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Points sent at most this often while an operation is planned (ms); each operation's last
+/// ones as soon as it is done.
+const STREAM_EVERY_MS: f64 = 100.0;
+/// Most points in one sending (thinned past it, as the preview is).
+const STREAM_MAX_POINTS: usize = 20_000;
+
+/// The moves hook: the new moves of a program, as points `[x, r|y, a|z, kind]` (as
+/// `toolpath.points`), sent to the page with which operation each run of them belongs to.
+fn stream_moves(m: &marcam::MovesSoFar) {
+    STREAM.with(|s| {
+        let mut s = s.borrow_mut();
+        let Some(st) = s.as_mut() else { return };
+        if st.program != m.program || st.three != m.three || m.moves.len() < st.upto {
+            st.program = m.program.to_string();
+            st.three = m.three;
+            st.upto = 0;
+            st.poly = marcam::render::Polyline::new(m.three);
+            st.op = None;
+        }
+        let now = now_ms();
+        if m.send && m.done.is_none() && now - st.last < STREAM_EVERY_MS {
+            return;
+        }
+        let (mut pts, mut marks) = (Vec::new(), Vec::new());
+        st.poly.feed(&m.moves[st.upto..], &mut pts, &mut marks);
+        st.upto = m.moves.len();
+        let first_op = st.op;
+        if let Some(&(id, _)) = marks.last() {
+            st.op = Some(id);
+        }
+        if !m.send || pts.is_empty() {
+            return;
+        }
+        st.last = now;
+        let kind0 = if m.three { 2u8 } else { 0 };
+        let stride = pts.len().div_ceil(STREAM_MAX_POINTS).max(1);
+        let mut out: Vec<f32> = Vec::with_capacity(4 * (pts.len() / stride + 8));
+        let mut runs = Vec::new();
+        let mut next = 0;
+        let id_of = |k: u32| st.ids.as_ref().and_then(|v| v.get(k as usize)).cloned();
+        if marks.first().is_none_or(|&(_, at)| at > 0) {
+            runs.push(serde_json::json!({ "id": first_op.and_then(id_of), "start": 0 }));
+        }
+        for (i, p) in pts.iter().enumerate() {
+            while next < marks.len() && marks[next].1 <= i {
+                runs.push(
+                    serde_json::json!({ "id": id_of(marks[next].0), "start": out.len() / 4 }),
+                );
+                next += 1;
+            }
+            let keep = stride == 1
+                || i % stride == 0
+                || i + 1 == pts.len()
+                || !p.3
+                || pts.get(i + 1).is_some_and(|q| !q.3);
+            if keep {
+                out.extend_from_slice(&[
+                    p.0 as f32,
+                    p.1 as f32,
+                    p.2 as f32,
+                    f32::from(kind0 + u8::from(p.3)),
+                ]);
+            }
+        }
+        let meta = serde_json::json!({
+            "program": m.program,
+            "done": m.done.and_then(id_of),
+            "ops": runs,
+        })
+        .to_string();
+        moves_to_js(&meta, &out);
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn marcam_moves(meta: *const u8, meta_len: usize, pts: *const f32, n: usize);
+    fn marcam_now() -> f64;
+}
+
+fn moves_to_js(meta: &str, pts: &[f32]) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: both are live slices for the call
+    unsafe {
+        marcam_moves(meta.as_ptr(), meta.len(), pts.as_ptr(), pts.len())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (meta, pts);
+}
+
+fn now_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: a plain import with no arguments
+    unsafe {
+        marcam_now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    0.0
+}
+
 fn phase_to_js(what: &str) {
     #[cfg(target_arch = "wasm32")]
     // SAFETY: the pointer and length are of a live &str for the call
@@ -3440,6 +3581,7 @@ pub unsafe extern "C" fn fc_call(
 ) -> *mut u8 {
     // (where a long call is, told to the page as it goes: set once)
     marcam::set_phase_hook(phase_to_js);
+    marcam::set_moves_hook(stream_moves);
     let name = String::from_utf8_lossy(slice(name_ptr, name_len)).into_owned();
     let out = api::call(
         &name,

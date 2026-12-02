@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
+import { findBrowser, freePort, httpGet, newOpsRun, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
@@ -94,6 +94,9 @@ async function start() {
     // Windows CI, `assert(!this.paused)`, after e2e had passed)
     await waitFor(async () => { try { return (await httpGet(url)).ok; } catch { return false; } }, "the server", 15000);
   }
+  // (operations added planned at once, as before Mar's "new ops should start paused": the
+  // sections of other things; "operations paused" opens the app as it is, see appAsIs)
+  url = newOpsRun(url);
   const profile = mkdtempSync(join(tmpdir(), "marcam-eye-"));
   const dport = await freePort();
   // (the File System Access API off: a page can't drive the file chooser it opens, Chrome
@@ -6115,8 +6118,10 @@ try {
       if (lib) await click("dialog[open] .tp-row", tool);
       await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
       await planned();
+      // (Mar: a new flowline came with the flat end mill, no slider) the project's ball, once it has one
+      const first = await read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
       await toTool(tool);
-      return true;
+      return first || "added";
     };
     const dragTo = async (v) => {
       const f = await form();
@@ -6142,8 +6147,9 @@ try {
     };
     const lines = () => read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')");
     const spaced = /(stepover|step down) [0-9.]+ mm/;
-    const each = async (title, field, name) => {
+    const each = async (title, field, name, second) => {
       const ok = await add(title, "Ball nose 3\\.175 x 22");
+      if (second) check(`${title} added to a project with a ball: it comes with the ball, its slider in the form`, /ball/i.test(ok), ok);
       const f0 = await form();
       const d0 = await doc();
       await shot(`finish_slider_${name}`);
@@ -6173,7 +6179,7 @@ try {
     await opened(join(root, "tests", "fixtures", "overhang_ledge.stl"), "rotary");
     await each("Rotary finishing (mesh)", "stepover_mm", "rotary_finish");
     await off();
-    await each("Rotary parallel (4-axis simultaneous)", "stepover_mm", "rotary_parallel");
+    await each("Rotary parallel (4-axis simultaneous)", "stepover_mm", "rotary_parallel", true);
     // the stepover typed: it is what is cut, the slider about where it puts it
     await typeIn("stepover_mm", "0.35");
     const t1 = await form();
@@ -6190,13 +6196,13 @@ try {
     await opened(join(root, "tests", "fixtures", "finned_hub.stl"), "rotary");
     await each("Rotary flowline (4-axis simultaneous)", "stepover_mm", "rotary_flowline");
     await off();
-    await each("Rotary wall finishing (4-axis simultaneous)", "step_down", "rotary_wall");
+    await each("Rotary wall finishing (4-axis simultaneous)", "step_down", "rotary_wall", true);
     await clean("the finish slider on the hub");
     await opened(join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl"), "vise");
     await add("3D roughing", "Spiral O Metal 3\\.175 x 12");
     await each("3D parallel finishing", "stepover", "raster3d");
     await off();
-    await each("3D waterline finishing", "step_down", "waterline");
+    await each("3D waterline finishing", "step_down", "waterline", true);
     await clean("the finish slider in the vise");
   }
   // ---------------------------------------------------------------- the picked entry hovered
@@ -7095,7 +7101,20 @@ try {
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     // (Mar: "X -90°: tool library "my-tools" is not loaded") its part turned by the Part's buttons, as
     // a person does: turned, no error, planned again; then back
-    {
+    if (!process.env.MARCAM_FT_SKIP_NEW) {
+      // (each step undone as a person does, Ctrl+Z until the project is as it was: counted, one too
+      // many took back the material the finish test's profile is for)
+      const jobNow = () => read("document.getElementById('job').value");
+      const undoTo = async (text, what) => {
+        await read("document.activeElement?.blur?.(); true");
+        for (let k = 0; k < 15 && (await jobNow()) !== text; k++) {
+          await key("z", 2);
+          await sleep(400);
+        }
+        check(`finish test: ${what} undone, the project as it was`, (await jobNow()) === text);
+        await planned();
+      };
+      const asMade = await jobNow();
       const lib = await read("JSON.stringify(window.__marcam.state.tree.doc.tools.map((x) => x.library ?? 'inline'))");
       await click("#tree .tree-setup.active [data-act=part]");
       await sleep(600);
@@ -7128,12 +7147,7 @@ try {
       // (back as it was: every turn undone, as a person does; 0° takes the turn away but leaves the
       // part where the turns about its middle moved it)
       await read("document.activeElement?.blur?.(); true");
-      for (let k = 0; k < 7; k++) {
-        await key("z", 2);
-        await sleep(300);
-      }
-      await waitFor(async () => (await read(rotNow)) === "null", "undone", 60000 * SLACK).catch(() => {});
-      await planned();
+      await undoTo(asMade, "the turns");
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
       const doc = await S("DOM.getDocument");
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#replaceModelFile" });
@@ -7142,25 +7156,21 @@ try {
       const line = await read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
       const err = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
       check("finish test: its model replaced by Replace model...: the Part line names the new file, no error", /dome/.test(line) && !err, `${line.trim()}; ${err}`);
-      await read("document.activeElement?.blur?.(); true");
-      await key("z", 2);
-      await planned();
+      await undoTo(asMade, "Replace model");
       // (Mar: dome cells planned in "0 s" with a green tick) a cell's X range typed off the block:
       // planned, it cuts nothing, and its badge says so instead of the tick; then undone
       await click("#tree .tree-op .tree-label", "Dome 1,1");
       await sleep(600);
-      if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) await click("#opAdvanced > summary");
-      await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
-      await click("#opForm [name=x_range]");
-      await key("a", 2);
-      for (const ch of "200 210") await type(ch);
-      await key("Tab");
+      // (the form refuses a range off the block, as it should: the project's range set as a saved
+      // project could have it, the old plate's cell on a new one)
+      await read("(async () => { await window.__marcam.tree.edit((doc) => { doc.setups[0].operations.find((o) => /Dome 1,1/.test(o.name)).x_range = [200, 210]; return 'Dome 1,1 off the block'; }); return true; })()");
       await sleep(1500);
       await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned again", 300000 * SLACK).catch(() => {});
       await settled();
       const badge = await read("JSON.stringify([...document.querySelectorAll('#tree .tree-op')].filter((e) => /Dome 1,1/.test(e.textContent)).map((e) => { const b = e.querySelector('.op-state'); return { state: b?.dataset.state, mark: b?.textContent, title: b?.title }; }))").then(JSON.parse);
       const others = await read("[...document.querySelectorAll('#tree .tree-op:not(.off)')].filter((e) => !/Dome 1,1/.test(e.textContent)).map((e) => e.querySelector('.op-state')?.dataset.state).join(',')");
-      check("finish test: a cell that cuts nothing (its X range off the block) is not ticked: its badge says it cuts nothing; the others ticked", badge.length === 1 && badge[0].state === "empty" && badge[0].mark === "⚠" && /cuts nothing/.test(badge[0].title) && /^(planned,)*planned$/.test(others), JSON.stringify({ badge, others }));
+      const ranged = await read("JSON.stringify(window.__marcam.state.tree.doc.setups[0].operations.find((o) => /Dome 1,1/.test(o.name))?.x_range)");
+      check("finish test: a cell that cuts nothing (its X range off the block) is not ticked: its badge says it cuts nothing; the others ticked", badge.length === 1 && badge[0].state === "empty" && badge[0].mark === "⚠" && /cuts nothing/.test(badge[0].title) && /^(planned,)*planned$/.test(others), JSON.stringify({ ranged, badge, others }));
       // (Mar: a dome picked on a new plate, its operation still boxed in the old ranges, cut
       // nothing) the domes picked on the part: its box opened to the whole block, it cuts again
       await read("document.activeElement?.blur?.(); true");
@@ -7183,10 +7193,7 @@ try {
       await settled();
       const picked = await read("JSON.stringify((() => { const st = window.__marcam.state; const op = st.tree.doc.setups[0].operations.find((o) => /Dome 1,1/.test(o.name)); const b = [...document.querySelectorAll('#tree .tree-op')].find((e) => /Dome 1,1/.test(e.textContent))?.querySelector('.op-state'); return { x: op.x_range, y: op.y_range, faces: (op.geometry || []).find((g) => g.kind === 'faces')?.ids?.length || 0, state: b?.dataset.state, stock: st.tree.doc.setups[0].stock }; })())").then(JSON.parse);
       check("finish test: the domes picked on a cell boxed off the block: its X and Y ranges open to the whole block, it cuts (ticked)", !!at && picked.faces > 0 && picked.x[0] === picked.stock.min[0] && picked.x[1] === picked.stock.max[0] && picked.y[0] === picked.stock.min[1] && picked.state === "planned", JSON.stringify({ at, ...picked }));
-      await read("document.activeElement?.blur?.(); true");
-      await key("z", 2);
-      await key("z", 2);
-      await planned();
+      await undoTo(asMade, "the range and the pick");
     }
     // the grades
     await menu("^Finish test grades");
@@ -7392,7 +7399,312 @@ try {
     const sz = (k) => +(fit.max[k] - fit.min[k]).toFixed(3);
     check("Fit to part with Margin 0: the block exactly the part's size, flush top and bottom", sz(0) === 63.8 && sz(1) === 34.9 && sz(2) === 3.2, JSON.stringify({ typedMargin, fit }));
     await clean("the finish test on the plate of its .scad");
+  }
 
+  // ---------------------------------------------------------------- operations paused
+  // (Mar: "clicking on the toolpath generation wait circle should pause it with a little pause
+  // symbol. that lets you pick geos and fiddle with settings without triggering regens"; "new ops
+  // should start paused"; "adding a new operation is triggering a full regen") the app as it is
+  // (no test knob): the plate example planned; an operation added with Add operation: a pause mark
+  // on its badge (two bars, seen in the pixels), nothing planned, no other badge being planned;
+  // its setting typed: still nothing planned; its mark clicked: one plan, that operation alone
+  // planned. Then an operation's tick clicked: paused, the ones after it waiting; its setting
+  // typed: nothing planned; resumed: one plan. Then the wheel itself clicked while an edit is
+  // planned: paused.
+  if (want("operations paused")) {
+    const asIs = url.replace(/[?&]testNewOpsRun=1/, "").replace(/\?$/, "");
+    await S("Page.navigate", { url: asIs });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const allPlanned = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => v === "planned") && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(allPlanned, "the plate example planned", 180000 * SLACK);
+    await settled();
+    // the badge as drawn, 4 times over: columns inked over most of its height, in runs (a pause
+    // mark: two bars; a tick: none)
+    const bars = async (css, name) => {
+      const r = await read(`(() => { const e = document.querySelector(${JSON.stringify(css)}); e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; })()`);
+      const sc = 4;
+      const { data } = await S("Page.captureScreenshot", { format: "png", clip: { x: r[0], y: r[1], width: r[2], height: r[3], scale: sc } });
+      const buf = Buffer.from(data, "base64");
+      writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_${name}.png`), buf);
+      const img = png(buf);
+      const bg = img.at(0, 0);
+      const inked = (x, y) => {
+        const p = img.at(x, y);
+        return Math.abs(p[0] - bg[0]) + Math.abs(p[1] - bg[1]) + Math.abs(p[2] - bg[2]) > 90;
+      };
+      const cols = [];
+      for (let x = 0; x < img.w; x++) {
+        let n = 0;
+        for (let y = 0; y < img.h; y++) n += inked(x, y);
+        cols.push(n / img.h);
+      }
+      let runs = 0, on = false;
+      for (const f of cols) {
+        if (f > 0.55 && !on) (runs++, (on = true));
+        else if (f < 0.2) on = false;
+      }
+      return { runs, cols: cols.map((f) => Math.round(f * 9)).join("") };
+    };
+    const badgeOf = (id) => `#tree .tree-op[data-op="${id}"] .op-state`;
+    const title = (id) => read(`document.querySelector(${JSON.stringify(badgeOf(id))})?.title || ''`);
+    // (engine calls counted: the plans asked for, and the added operation's preview)
+    const plans = () => read("JSON.stringify([window.__marcam.calls.planAndPost || 0, window.__marcam.calls.planPreview || 0])").then(JSON.parse);
+    const dimmed = () => read("+getComputedStyle(document.getElementById('view3d')).opacity < 0.9");
+    const status = () => read("document.getElementById('status').textContent");
+    /** Badge states seen, and whether the page said it was planning, over `ms`. */
+    const watch = async (ms) => {
+      const seen = {};
+      let busy = false;
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        for (const [k, v] of Object.entries(await states())) (seen[k] ||= new Set()).add(v);
+        busy ||= await read("document.body.dataset.state === 'busy' || /Updating/.test(document.getElementById('status').textContent)");
+        await sleep(100);
+      }
+      return { seen: Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v]])), busy };
+    };
+    const typeInto = async (css, text) => {
+      await click(css);
+      await key("a", 2);
+      for (const ch of text) await type(ch);
+      await key("Tab");
+    };
+    const before = Object.keys(await states());
+    // ---- an operation added: paused, nothing planned
+    const [a0, v0] = await plans();
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "flat"), "the library", 4000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "flat");
+    await waitFor(async () => Object.keys(await states()).length > before.length, "the operation added", 60000).catch(() => {});
+    const added = Object.keys(await states()).find((k) => !before.includes(k));
+    const w1 = await watch(4000);
+    const [a1, v1] = await plans();
+    const m1 = added ? await bars(badgeOf(added), "paused_new_op") : null;
+    const t1 = added ? await title(added) : "";
+    await shot("paused_new_op_tree");
+    check(
+      "an operation added: a pause mark on its badge, saying a click plans it; nothing planned, not even its preview; no other badge being planned",
+      !!added && m1?.runs === 2 && /paused.*click to resume/i.test(t1) && a1 === a0 && v1 === v0 && !w1.busy && before.every((k) => !w1.seen[k]?.includes("planning")),
+      JSON.stringify({ added, m1, t1, plans: a1 - a0, previews: v1 - v0, w1 }),
+    );
+    // its setting typed while paused: nothing planned, the field keeps it
+    const fieldCss = (await where("#opForm [name=step_down]")) ? "#opForm [name=step_down]" : "#opForm [name=feed]";
+    const f0 = await read(`document.querySelector('${fieldCss}')?.value`);
+    const want1 = f0 === "0.5" ? "0.4" : "0.5";
+    await typeInto(fieldCss, want1);
+    const w2 = await watch(4000);
+    const [a2, v2] = await plans();
+    const kept = await read(`document.querySelector('${fieldCss}')?.value`);
+    check("the paused operation's setting typed: nothing planned, the field keeps it, still paused", a2 === a0 && v2 === v0 && !w2.busy && kept === want1 && (await states())[added] === "paused", JSON.stringify({ fieldCss, kept, plans: a2 - a0, w2 }));
+    // resumed: one plan, the added operation alone planned
+    await click(badgeOf(added));
+    const w3 = await watch(1500);
+    await waitFor(allPlanned, "planned again", 120000 * SLACK).catch(() => {});
+    await settled();
+    const [a3] = await plans();
+    const st3 = await status();
+    const m3 = await bars(badgeOf(added), "resumed_new_op");
+    check(
+      "its pause mark clicked: planned once, the added operation alone (the others reused, never shown as being planned), every badge planned",
+      a3 - a2 === 1 && /planned 1 operation\b/.test(st3) && m3.runs === 0 && (await allPlanned()) && before.every((k) => !w3.seen[k]?.includes("planning")),
+      JSON.stringify({ plans: a3 - a2, st3, m3, w3 }),
+    );
+    // ---- an operation planned paused from its tick: the ones after it wait
+    await click(badgeOf("op2"));
+    await sleep(500);
+    await settled();
+    const p4 = await bars(badgeOf("op2"), "paused_op2");
+    const s4 = await states();
+    const t4 = await title("op2");
+    await shot("paused_op2");
+    const order = await read("JSON.parse(document.getElementById('job').value).setups[0].outputs.flatMap((o) => o.operations)");
+    const after2 = order.slice(order.indexOf("op2") + 1).filter((k) => s4[k]);
+    check("a planned operation's tick clicked: a pause mark in its place, the operations after it waiting on it", p4.runs === 2 && s4.op2 === "paused" && after2.length > 0 && after2.every((k) => s4[k] === "held") && /click to resume/i.test(t4), JSON.stringify({ p4, s4, t4, order }));
+    await click(`#tree .tree-op[data-op="op2"] .tree-label`);
+    await settled();
+    const [b0] = await plans();
+    const sd0 = await read("document.querySelector('#opForm [name=step_down]')?.value");
+    const want2 = sd0 === "1.5" ? "1.25" : "1.5";
+    await typeInto("#opForm [name=step_down]", want2);
+    const w5 = await watch(4000);
+    const [b1] = await plans();
+    const st5 = await status();
+    check("op2 paused, its step down typed: nothing planned, the field keeps it, the status says the results are without it", b1 === b0 && !w5.busy && (await read("document.querySelector('#opForm [name=step_down]')?.value")) === want2 && /without 1 paused operation and \d+ waiting/.test(st5), JSON.stringify({ plans: b1 - b0, w5, st5 }));
+    await click(badgeOf("op2"));
+    await waitFor(allPlanned, "planned again", 120000 * SLACK).catch(() => {});
+    await settled();
+    const [b2] = await plans();
+    const saved = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2').step_down");
+    const st6 = await status();
+    check("op2 resumed: planned once with the step down typed, every badge planned, the results current", b2 - b1 === 1 && String(saved) === want2 && (await allPlanned()) && !(await dimmed()) && !/paused/.test(st6), JSON.stringify({ plans: b2 - b1, saved, st6 }));
+    // ---- the wheel itself clicked while an edit is planned: paused
+    await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+    await settled();
+    const so0 = await read("document.querySelector('#opForm [name=stepover]')?.value");
+    await click("#opForm [name=stepover]");
+    await key("a", 2);
+    for (const ch of so0 === "0.35" ? "0.4" : "0.35") await type(ch);
+    let caught = false;
+    const t6 = Date.now();
+    while (Date.now() - t6 < 15000) {
+      if ((await states()).op5 === "planning") {
+        const at = await where(badgeOf("op5"));
+        if (at) {
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+          await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+          await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+          caught = true;
+          break;
+        }
+      }
+      await sleep(30);
+    }
+    await sleep(1000);
+    await settled();
+    if (caught) {
+      const p6 = await bars(badgeOf("op5"), "paused_wheel");
+      check("the progress wheel clicked while its operation is planned: paused, a pause mark in its place", (await states()).op5 === "paused" && p6.runs === 2, JSON.stringify({ p6, s: await states() }));
+      await click(badgeOf("op5"));
+      await waitFor(allPlanned, "planned again", 120000 * SLACK).catch(() => {});
+      await settled();
+      check("resumed from the wheel's pause mark: every operation planned", await allPlanned(), JSON.stringify(await states()));
+    } else console.log("      (the plan was over before the wheel could be clicked: that case not checked here)");
+    await clean("operations paused");
+    // (the sections after: operations added planned at once again)
+    await S("Page.navigate", { url });
+    await appUp();
+  }
+  // ---------------------------------------------------------------- toolpaths drawn as they are planned
+  // (Mar: "can you draw the toolpaths as they are being generated? this would give a sense of
+  // progress but also allow people to terminate generation early if parameters look bad") the
+  // plate example planned; its dome finish's stepover typed finer, as a person does: while it is
+  // planned, its new lines on the screen in the colour of an operation being made (pixels of the
+  // view, against the view before); its progress wheel clicked: paused, the lines as far as they
+  // got stay; its pause mark clicked: planned, those lines gone, the result's in their place.
+  if (want("toolpaths drawn as they are planned")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const allPlanned = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => v === "planned") && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(allPlanned, "the plate example planned", 180000 * SLACK);
+    await settled();
+    await read("window.__marcam.setView('top', {})");
+    await sleep(1500);
+    const vr = await viewRect();
+    // (the colour an operation being made is drawn in: read from what the view draws)
+    const draftRgb = await read("(async () => { const m = await import('./colors.js'); const h = m.color('draft'); return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); })()");
+    const hs = ([r, g, b]) => {
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      if (!d || mx < 90) return [0, 0];
+      const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return [(h * 60 + 360) % 360, d / mx];
+    };
+    const [h0] = hs(draftRgb);
+    /** Pixels of the view near the colour of an operation being made. */
+    const draftPx = (img) => {
+      let n = 0;
+      for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
+          // (by hue: drawn faint, over the view's background)
+          const [h, sat] = hs(img.at(x, y));
+          if (sat > 0.35 && Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0)) < 12) n++;
+        }
+      return n;
+    };
+    const px0 = draftPx(await shot("partial_before"));
+    await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+    await settled();
+    // (0.03 mm: the dome planned again for about 3 s, as a person sees a slow plan)
+    await click("#opForm [name=stepover]");
+    await key("a", 2);
+    for (const ch of "0.03") await type(ch);
+    // while it is planned: its lines grow on the screen, sampled as a person looks again
+    const seen = [];
+    let caught = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000 * SLACK) {
+      const s = await states();
+      if (s.op5 === "planning" && (await read("window.__marcam.partialLines() > 0"))) {
+        const n = draftPx(await shot("partial_during"));
+        if (!seen.length || n > seen[seen.length - 1] + 20) seen.push(n);
+        // (grown twice: its wheel clicked, the plan still going)
+        if (seen.length >= 3) {
+          const at = await where(`#tree .tree-op[data-op="op5"] .op-state`);
+          if ((await states()).op5 === "planning" && at) {
+            await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+            await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+            await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+            caught = true;
+          }
+          break;
+        }
+      } else if (s.op5 === "planned" && seen.length) break;
+      await sleep(150);
+    }
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in the colour of an operation being made, growing as it goes (two steps at least)", seen.length >= 3 && seen[0] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
+    if (caught) {
+      await sleep(1500);
+      await settled();
+      const kept = draftPx(await shot("partial_paused"));
+      const s = await states();
+      check("its progress wheel clicked while still planned: paused, its lines as far as they got still on the screen", s.op5 === "paused" && kept > px0 + 50 && (await read("window.__marcam.partialLines() > 0")), JSON.stringify({ s, kept, px0 }));
+      await click(`#tree .tree-op[data-op="op5"] .op-state`);
+      await waitFor(allPlanned, "planned again", 180000 * SLACK).catch(() => {});
+      await settled();
+      await sleep(1000);
+      const after = draftPx(await shot("partial_resumed"));
+      // (the finer result itself has more lines than before: measured against what was kept)
+      const left = await read("window.__marcam.partialLines()");
+      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && left === 0 && after < kept - (kept - px0) / 2, JSON.stringify({ after, kept, px0, left }));
+    } else check("its progress wheel clicked while it was still planned (the plan not over before it grew twice)", false, JSON.stringify(seen));
+    await read("document.activeElement?.blur?.(); true");
+    await clean("toolpaths drawn as they are planned");
+    // (the cost on a slow plan: Mar's small impeller opened and planned with its lines drawn as
+    // they come, and without them (?testNoStream), twice with: its time to planned, the page's
+    // long tasks meanwhile, the line objects drawn. A local fixture: skipped where it is not.)
+    const impF = join(process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local"), "impeller-adaptive-finish.marcam");
+    if (!existsSync(impF)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else {
+      const timeOpen = async (u, name) => {
+        await S("Page.navigate", { url: u });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; window.__longs = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longs.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); window.__maxObjects = 0; const tick = () => { window.__maxObjects = Math.max(window.__maxObjects, window.__marcam.state.three?.groups?.partial?.children.length || 0); requestAnimationFrame(tick); }; tick(); return true; })()");
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        const t0 = Date.now();
+        await S("DOM.setFileInputFiles", { files: [impF], nodeId });
+        await sleep(3000);
+        await waitFor(allPlanned, "the impeller planned", 900000 * SLACK).catch(() => {});
+        const ms = Date.now() - t0;
+        const longs = await read("window.__longs");
+        await shot(`impeller_${name}`);
+        return { ms, longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), longMax: Math.max(0, ...longs), batches: await read("window.__marcam.partialBatches()"), objects: await read("window.__maxObjects"), planned: await allPlanned() };
+      };
+      const noStream = url + (url.includes("?") ? "&" : "?") + "testNoStream";
+      const on1 = await timeOpen(url, "stream_on");
+      const off = await timeOpen(noStream, "stream_off");
+      const on2 = await timeOpen(url, "stream_on_again");
+      const on = on1.ms <= on2.ms ? on1 : on2;
+      console.log(`      (the small impeller opened and planned: with the lines ${on1.ms} / ${on2.ms} ms, without ${off.ms} ms)`);
+      check("the small impeller planned with its lines drawn as they come: no slower than without (within 15% and 3 s), no more long tasks of the page (within 10 and 1 s), a handful of line objects however many batches",
+        on1.planned && off.planned && on2.planned && on.ms <= off.ms * 1.15 + 3000 && on.longTasks <= off.longTasks + 10 && on.longMs <= off.longMs + 1000 && on.batches > 5 && on.objects <= 40,
+        JSON.stringify({ on1, on2, off }));
+    }
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

@@ -39,7 +39,9 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 
 ## How the app must behave
 
-- Everything updates live in the background. No Generate buttons.
+- Everything updates live in the background. No Generate buttons. The person may pause an
+  operation: a click on its badge in the tree (a pause mark; a click again plans once). New
+  operations start paused.
 - View actions (camera, toggles, playback) never plan again.
 - Background updates never reset a field, jump the camera or flicker.
 - Results show whether they are current or updating. Exports always use up-to-date results.

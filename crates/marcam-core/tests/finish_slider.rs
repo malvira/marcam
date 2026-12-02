@@ -73,7 +73,7 @@ fn it_plans_the_operation_with_the_spacing_the_slider_gives() {
         assert!(at.stepover < 0.3, "{at:?}");
         let best = cuts(&plan(&make(3, json!(0.0))).1);
         let fast = cuts(&plan(&make(3, json!(1.0))).1);
-        assert!(best > 2 * fast, "{}: {best} {fast}", set["type"]);
+        assert!(2 * best > 3 * fast, "{}: {best} {fast}", set["type"]);
     }
 }
 

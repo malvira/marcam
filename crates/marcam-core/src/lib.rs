@@ -1729,6 +1729,46 @@ fn too_fine(program: &str, op: &Operation) -> Error {
     ))
 }
 
+/// A program's moves as it is planned, told to the moves hook ([`set_moves_hook`]).
+pub struct MovesSoFar<'a> {
+    /// The program's name.
+    pub program: &'a str,
+    /// Its moves so far (from its first; the ones told before come first, unchanged unless
+    /// fewer than before: then a new plan of it).
+    pub moves: &'a [Move],
+    /// 3-axis (XYZ) rather than X, radius and A.
+    pub three: bool,
+    /// An operation just planned: its number (None: told part way through one).
+    pub done: Option<u32>,
+    /// False for moves replayed from the plan cache (shown already: only followed).
+    pub send: bool,
+}
+
+/// How many moves an operation plans between two tellings of the moves hook (the hook
+/// decides by time whether to pass them on).
+pub const MOVES_TOLD_EVERY: u32 = 2048;
+
+static MOVES: std::sync::OnceLock<fn(&MovesSoFar)> = std::sync::OnceLock::new();
+
+/// (Mar: "draw the toolpaths as they are being generated") told each program's moves as they
+/// are planned: every [`MOVES_TOLD_EVERY`] moves and as each operation is done (the
+/// browser's worker sends the new ones to the page, at most every 100 ms). Set once; nothing
+/// is told without it, and planning is the same with it.
+pub fn set_moves_hook(f: fn(&MovesSoFar)) {
+    let _ = MOVES.set(f);
+}
+
+/// Whether a moves hook is set.
+pub fn moves_hook_set() -> bool {
+    MOVES.get().is_some()
+}
+
+pub(crate) fn moves_told(m: &MovesSoFar) {
+    if let Some(f) = MOVES.get() {
+        f(m);
+    }
+}
+
 static PHASE: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
 /// Where the work is, told as it goes (which operation is planned, the checks): for
@@ -1858,6 +1898,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
     };
     let mut b = Builder::new();
+    if moves_hook_set() {
+        b.stream = Some((prog.name.clone(), three));
+    }
     if prog.reset_a {
         b.reset_a();
     }
@@ -2055,6 +2098,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     *id = *next_op;
                 }
                 b.moves.extend(moves);
+                // (followed, not drawn again: the page shows it already)
+                b.tell(None, false);
                 (b.x, b.r, b.a, b.p3) = hit.exit;
                 b.warnings.extend(hit.warnings.iter().cloned());
                 *next_op += 1;
@@ -2071,6 +2116,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // (where it starts: an operation that cuts nothing is taken back out to here, see below)
         let before_op = (b.x, b.r, b.a, b.p3, current, first_tool.clone());
         b.warnings.extend(x_warning);
+        let op_number = *next_op;
         b.operation(*next_op, op_name(op));
         // boring on a vise (not indexed): the post writes its circles as arcs
         if let Operation::Bore(o) = op {
@@ -3563,6 +3609,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 },
             );
         }
+        b.tell(Some(op_number), true);
     }
     Ok(Toolpath {
         name: prog.name.clone(),

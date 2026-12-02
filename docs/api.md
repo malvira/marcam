@@ -187,7 +187,11 @@ All calls take and return JSON. No wasm-bindgen is needed.
   - `planAndPost(doc, machine, mesh, {setup, libraries})` returns G-code, issues, the limit
     check, the gouge check and a toolpath polyline. Polyline points are `[x, r, a, kind]` for
     rotary programs (kind 0 rapid, 1 feed) and `[x, y, z, kind]` for 3-axis ones (kind 2
-    rapid, 3 feed); box setups also return `stock_box`.
+    rapid, 3 feed); box setups also return `stock_box`. With `stream: true` the toolpaths are
+    also told as they are planned, to `load(..., { onMoves(meta, points) })` (`points` as the
+    polyline's, `meta` `{program, done, ops: [{id, start}]}`); in Rust, `set_moves_hook` is told
+    each program's moves (`MovesSoFar`) as they are planned, and `render::Polyline` turns moves
+    fed in pieces into the same points.
 - **Operations:**
   - `opTypes()` lists the operation types;
   - `opDefaults(doc, {type, setup, tool, geometry, machine}, mesh)` returns a new operation

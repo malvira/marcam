@@ -94,6 +94,11 @@ export function stalePkg(dir = root) {
   for (const c of ["marcam-core", "marcam-wasm"]) if (existsSync(join(dir, "crates", c, "src"))) walk(join(dir, "crates", c, "src"));
   return newer.length ? `web/pkg/marcam.wasm is older than ${newer.slice(0, 3).join(", ")}${newer.length > 3 ? ` and ${newer.length - 3} more` : ""}: sh scripts/build-wasm.sh` : null;
 }
+/** The app's address with new operations planned at once (`testNewOpsRun`): in the app an
+ *  operation added starts paused (Mar), planned once its pause mark is clicked; the tests of
+ *  other things add operations and look at their toolpaths. usereye's "operations paused"
+ *  section checks the app as it is. */
+export const newOpsRun = (url) => (/[?&]testNewOpsRun\b/.test(url) ? url : url + (url.includes("?") ? "&" : "?") + "testNewOpsRun=1");
 
 export async function startApp(opts = {}) {
   const serveRoot = opts.root || root;
@@ -111,6 +116,7 @@ export async function startApp(opts = {}) {
     url = `http://127.0.0.1:${port}/web/`;
   }
   await waitFor(() => httpOk(url), "the web server", 15000);
+  url = newOpsRun(url);
   const profile = mkdtempSync(join(tmpdir(), "marcam-web-"));
   const dport = await freePort();
   await gpuGuard();

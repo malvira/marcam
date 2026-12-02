@@ -173,6 +173,18 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
 `node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
 
+Operations paused (an operation added: paused, its pause mark read in the pixels, its setting typed
+with no plan made, resumed with one plan of it alone; a planned one paused from its tick, the ones
+after it waiting): usereye's "operations paused", in the app as it is. The other browser tests open
+the app with `?testNewOpsRun` (an operation added is planned at once, as before new operations
+started paused): usereye, e2e, stress and `harness.startApp` add it (`newOpsRun`). An added
+operation planned alone at the engine: `tests/plan_cache.rs`.
+
+Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
+its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
+cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by
+hand) plans from scratch with and without `stream`.
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 

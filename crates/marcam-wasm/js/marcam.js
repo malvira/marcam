@@ -19,7 +19,10 @@ async function instantiate(source, imports) {
 }
 
 /** `opts.onPhase(text)`: told where a long call is as it goes (the operation being planned,
- *  the checks), for diagnostics. */
+ *  the checks), for diagnostics. `opts.onMoves(meta, points)`: a plan's toolpaths as they are
+ *  made (`planAndPost` with `stream: true`): `points` a Float32Array as `toolpath.points`, `meta`
+ *  {program, done, ops: [{id, start}]} (which operation each run of points is of; `done`: the
+ *  operation just finished). */
 export async function load(source, opts = {}) {
   let mem = null;
   const imports = {
@@ -27,6 +30,10 @@ export async function load(source, opts = {}) {
       marcam_phase: (ptr, len) => {
         if (opts.onPhase && mem) opts.onPhase(dec.decode(new Uint8Array(mem.buffer, ptr, len).slice()));
       },
+      marcam_moves: (meta, metaLen, pts, n) => {
+        if (opts.onMoves && mem) opts.onMoves(JSON.parse(dec.decode(new Uint8Array(mem.buffer, meta, metaLen).slice())), new Float32Array(mem.buffer, pts, n).slice());
+      },
+      marcam_now: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
     },
   };
   const inst = await instantiate(source, imports);

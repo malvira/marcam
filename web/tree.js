@@ -682,6 +682,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const states = e.operations.map((id) => of?.(s.id, id));
     const k = expKey(s, e.name);
     if (t.expErr.has(k)) return ["error", "⚠", `Its G-code could not be made: ${t.expErr.get(k)}`];
+    if (states.includes("paused") || states.includes("held")) return ["waiting", "◌", "Waiting: one of its operations is paused (click its pause mark in the tree to resume)"];
     if (t.expBusy.has(k) || states.includes("planning")) return ["generating", "⟳", "Generating: its G-code is being made from its operations' toolpaths"];
     const res = exportResult(s, e.name);
     if (!res || states.includes("pending")) return ["waiting", "◌", "Waiting on its operations' toolpaths"];
@@ -780,6 +781,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const e = s?.exports?.find((x) => x.name === name);
     if (!s || !e) return;
     const sid = s.id;
+    // (Mar) an operation of it paused: its file would be written without it
+    const paused = window.__marcam.pausedAmong?.(sid, e.operations) || [];
+    if (paused.length) return showError(`${name}.nc is not written: ${paused.join(", ")} ${paused.length === 1 ? "is" : "are"} paused or waiting on a paused operation. Click the pause mark in the tree to resume, then write it.`);
     try {
       const done = await writeExport({
         name,
@@ -2267,6 +2271,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           t.addNote = `${ty.title} was not added: something else was selected before it was ready. Press Add operation again.`;
           return showAddWhy();
         }
+        // (Mar: "new ops should start paused") planned once its badge's pause mark is clicked:
+        // its picks and settings made first, nothing planned meanwhile
+        if (window.__marcam.newOpsPaused !== false) window.__marcam.pauseOp?.(s.id, id, true);
         t.draft = { op: { id, ...result, ...(indexed ? { name: "Indexed roughing (3+1)", pattern: "adaptive", index_count: 6, indexes: [] } : {}) }, out, title: ty.title };
         render();
         await applyForm({ quiet: true });
@@ -3436,11 +3443,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** Each operation's badge: planned, waiting to be planned again, being planned, or failed
    *  (from the app's opState; in place, nothing else redrawn). */
   const STATE_BADGES = {
-    planned: ["✓", "Planned: the toolpath and time shown are this operation's as it is"],
-    pending: ["•", "Changed: it is planned again in a moment"],
+    planned: ["✓", "Planned: the toolpath and time shown are this operation's as it is (click to pause it)"],
+    pending: ["•", "Changed: it is planned again in a moment (click to pause it)"],
     planning: ["", "Being planned"],
     error: ["⚠", "Not planned: see the message"],
     empty: ["⚠", "Planned, but it cuts nothing: no move in its area (what it was picked on, or its ranges, may miss the part)"],
+    // (Mar: a click on the badge pauses the operation; its picks and settings then plan nothing)
+    paused: ["", "Paused: not planned while you pick and set it; click to resume (plans it)"],
+    held: ["•", "Waiting: an operation before it is paused (this one may cut the stock it leaves); click to pause this one too"],
   };
   function renderStates() {
     if (!t.doc) return;
@@ -3458,7 +3468,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         const known = pr && pr.f != null;
         el.classList.toggle("spin", !known);
         el.style.setProperty("--p", known ? pr.f.toFixed(3) : "0.25");
-        const label = known ? `${title}: ${Math.round(pr.f * 100)}%` : title;
+        const label = `${known ? `${title}: ${Math.round(pr.f * 100)}%` : title} (click to pause it)`;
         if (el.title !== label) {
           el.title = label;
           el.setAttribute("aria-label", label);
@@ -3519,5 +3529,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const info = box && scadInfo(box.dataset.file);
     if (info && line) line.innerHTML = scadStatus(info, esc);
   }
-  return { scadState, opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
+  // and a slider whose profile was asked before the grades were saved kept the estimates)
+  return { profilesChanged: () => state.tree.profilesChanged(), scadState, opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }
