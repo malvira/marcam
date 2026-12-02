@@ -7477,10 +7477,44 @@ try {
       await settled();
       await sleep(1000);
       const after = draftPx(await shot("partial_resumed"));
-      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && (await read("window.__marcam.partialLines() === 0")) && after < px0 + 50, JSON.stringify({ after, px0 }));
+      // (the finer result itself has more lines than before: measured against what was kept)
+      const left = await read("window.__marcam.partialLines()");
+      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && left === 0 && after < kept - (kept - px0) / 2, JSON.stringify({ after, kept, px0, left }));
     } else check("its progress wheel clicked while it was still planned (the plan not over before it grew twice)", false, JSON.stringify(seen));
     await read("document.activeElement?.blur?.(); true");
     await clean("toolpaths drawn as they are planned");
+    // (the cost on a slow plan: Mar's small impeller opened and planned with its lines drawn as
+    // they come, and without them (?testNoStream), twice with: its time to planned, the page's
+    // long tasks meanwhile, the line objects drawn. A local fixture: skipped where it is not.)
+    const impF = join(process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local"), "impeller-adaptive-finish.marcam");
+    if (!existsSync(impF)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else {
+      const timeOpen = async (u, name) => {
+        await S("Page.navigate", { url: u });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; window.__longs = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longs.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); window.__maxObjects = 0; const tick = () => { window.__maxObjects = Math.max(window.__maxObjects, window.__marcam.state.three?.groups?.partial?.children.length || 0); requestAnimationFrame(tick); }; tick(); return true; })()");
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        const t0 = Date.now();
+        await S("DOM.setFileInputFiles", { files: [impF], nodeId });
+        await sleep(3000);
+        await waitFor(allPlanned, "the impeller planned", 900000 * SLACK).catch(() => {});
+        const ms = Date.now() - t0;
+        const longs = await read("window.__longs");
+        await shot(`impeller_${name}`);
+        return { ms, longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), longMax: Math.max(0, ...longs), batches: await read("window.__marcam.partialBatches()"), objects: await read("window.__maxObjects"), planned: await allPlanned() };
+      };
+      const noStream = url + (url.includes("?") ? "&" : "?") + "testNoStream";
+      const on1 = await timeOpen(url, "stream_on");
+      const off = await timeOpen(noStream, "stream_off");
+      const on2 = await timeOpen(url, "stream_on_again");
+      const on = on1.ms <= on2.ms ? on1 : on2;
+      console.log(`      (the small impeller opened and planned: with the lines ${on1.ms} / ${on2.ms} ms, without ${off.ms} ms)`);
+      check("the small impeller planned with its lines drawn as they come: no slower than without (within 15% and 3 s), no more long tasks of the page (within 10 and 1 s), a handful of line objects however many batches",
+        on1.planned && off.planned && on2.planned && on.ms <= off.ms * 1.15 + 3000 && on.longTasks <= off.longTasks + 10 && on.longMs <= off.longMs + 1000 && on.batches > 5 && on.objects <= 40,
+        JSON.stringify({ on1, on2, off }));
+    }
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

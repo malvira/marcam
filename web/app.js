@@ -34,6 +34,8 @@ const $ = (id) => document.getElementById(id);
 const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob", "finishInfo", "finishDerive"]);
 const workers = { main: null, sim: null };
 const TEST_SIM_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testSimDelayMs") || 0);
+// (a test's knob, ?testNoStream: plans' toolpaths not drawn as they are made, to time the cost)
+const STREAM = !new URLSearchParams(location.search).has("testNoStream");
 let nextId = 1;
 const pending = new Map();
 /** A worker: started at load, and the simulating one again after a cancel (which ends it,
@@ -1088,7 +1090,7 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
-    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: true });
+    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM });
     // (its toolpaths drawn as they come, as this run's)
     for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
     const { result } = await call;
@@ -1890,7 +1892,7 @@ async function makeThree() {
         const g = v?.groups?.[k];
         parts.push(g ? `${g.visible ? g.children.length : -1}:${g.position.x},${g.position.y},${g.position.z}:${g.rotation.x}` : "");
       }
-      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, groups.partial.children.length, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
+      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, partialGen, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
     };
     const loop = (t) => {
       requestAnimationFrame(loop);
@@ -2076,12 +2078,16 @@ window.__marcam.previewDraft = previewDraft;
 // progress but also allow people to terminate generation early if parameters look bad") the
 // planner's moves come in batches (each operation's as it is done, and every 100 ms or so in
 // between: see the engine's moves hook), drawn over the results as they come, in the colour of
-// an operation being made, faint: each batch added as lines of its own, nothing drawn again.
-// When the plan's results come, the lines of the operations planned go (the results show
-// them); those of an operation paused meanwhile stay, until it is planned (a click on its pause
-// mark plans it again). A plan superseded: its lines stay until the plan after it lands.
-/** The lines drawn, by run: [{ run, op, line }]. */
+// an operation being made, faint: each batch appended to its operation's lines (one buffer for
+// its cuts, one for its rapids, grown by doubling: two objects an operation however many batches,
+// nothing drawn again). When the plan's results come, the lines of the operations planned go
+// (the results show them); those of an operation paused meanwhile stay, until it is planned (a
+// click on its pause mark plans it again). A plan superseded: its lines stay until the plan after
+// it lands.
+/** The lines drawn as plans went: [{ op, cut, line, arr, n }] (`n` floats used of `arr`). */
 let partialLines = [];
+/** Bumped with each batch drawn (the view draws again). */
+let partialGen = 0;
 async function partialMoves(run, { meta, points }) {
   partialMoves.batches = (partialMoves.batches || 0) + 1;
   if (run == null || run !== state.genRun || !points?.length) return;
@@ -2094,18 +2100,51 @@ async function partialMoves(run, { meta, points }) {
     // (from the point before its first: the lines join up; a rapid's end starts no cut)
     const from = Math.max(0, r.start - 1);
     if (end - from < 2) return;
-    const cut = [], rap = [];
-    for (let i = from + 1; i < end; i++) (points[4 * i + 3] % 2 ? cut : rap).push(...pointXYZ(points, i - 1), ...pointXYZ(points, i));
-    for (const [segs, opacity] of [[cut, 0.75], [rap, 0.25]]) {
-      if (!segs.length) continue;
-      const geo = new v.THREE.BufferGeometry();
-      geo.setAttribute("position", new v.THREE.Float32BufferAttribute(segs, 3));
-      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity }));
-      line.userData.op = r.id;
-      v.groups.partial.add(line);
-      partialLines.push({ run, op: r.id, line });
+    let nc = 0;
+    for (let i = from + 1; i < end; i++) if (points[4 * i + 3] % 2) nc++;
+    const cut = new Float32Array(6 * nc), rap = new Float32Array(6 * (end - from - 1 - nc));
+    let ic = 0, ir = 0;
+    for (let i = from + 1; i < end; i++) {
+      const isCut = points[4 * i + 3] % 2;
+      const out = isCut ? cut : rap;
+      const at = isCut ? ic : ir;
+      out.set(pointXYZ(points, i - 1), at);
+      out.set(pointXYZ(points, i), at + 3);
+      if (isCut) ic += 6;
+      else ir += 6;
     }
+    if (cut.length) appendPartial(v, r.id, true, cut);
+    if (rap.length) appendPartial(v, r.id, false, rap);
   });
+  partialGen++;
+}
+/** Segments `segs` (xyz pairs) added to operation `op`'s cut (or rapid) lines. */
+function appendPartial(v, op, isCut, segs) {
+  let e = partialLines.find((x) => x.op === op && x.cut === isCut);
+  const need = (e ? e.n : 0) + segs.length;
+  if (!e || need > e.arr.length) {
+    const arr = new Float32Array(Math.max(need, e ? 2 * e.arr.length : 6 * 4096));
+    if (e) arr.set(e.arr.subarray(0, e.n));
+    const geo = new v.THREE.BufferGeometry();
+    geo.setAttribute("position", new v.THREE.BufferAttribute(arr, 3).setUsage(v.THREE.DynamicDrawUsage));
+    if (e) {
+      e.line.geometry.dispose();
+      e.line.geometry = geo;
+      e.arr = arr;
+    } else {
+      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity: isCut ? 0.75 : 0.25 }));
+      line.userData.op = op;
+      line.frustumCulled = false;
+      v.groups.partial.add(line);
+      e = { op, cut: isCut, line, arr, n: 0 };
+      partialLines.push(e);
+    }
+  }
+  e.arr.set(segs, e.n);
+  e.n += segs.length;
+  const pos = e.line.geometry.getAttribute("position");
+  pos.needsUpdate = true;
+  e.line.geometry.setDrawRange(0, e.n / 3);
 }
 /** The lines drawn as a plan went: those of `keep(op)` stay. */
 function dropPartial(keep = () => false) {
@@ -2117,6 +2156,7 @@ function dropPartial(keep = () => false) {
     e.line.material.dispose();
     return false;
   });
+  partialGen++;
 }
 window.__marcam.partialLines = () => partialLines.length;
 window.__marcam.partialBatches = () => partialMoves.batches || 0;
