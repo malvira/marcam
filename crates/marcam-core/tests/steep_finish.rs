@@ -1,4 +1,4 @@
-//! 3D parallel finishing up and down steep walls: the straight move between two points the tool
+//! Finishing up and down steep walls: the straight move between two points the tool
 //! is dropped at must not go through the wall between them (it looked at the middle only).
 
 use marcam::dropcutter::Cutter;
@@ -42,10 +42,16 @@ fn block(draft: f64, step: f64) -> Mesh {
     }
 }
 
-fn worst(name: &str, m: &Mesh, kind: &str, extra: serde_json::Value) -> (f64, usize) {
+/// How deep the moves go into the part with the tool 0.03 mm slimmer (mm), and how many there are.
+fn worst(name: &str, m: &Mesh, ty: &str, kind: &str, extra: serde_json::Value) -> (f64, usize) {
     let d = 3.175;
-    let mut op = json!({"id": "op1", "type": "raster3d", "tool": 1, "x_range": [-20.0, 20.0], "y_range": [-20.0, 20.0],
-        "floor": -6.0, "stepover": 0.63, "sample": 0.4, "step_down": 10.0, "feed": 300.0, "plunge_feed": 60.0});
+    let mut op = json!({"id": "op1", "type": ty, "tool": 1, "x_range": [-20.0, 20.0], "y_range": [-20.0, 20.0],
+        "floor": -6.0, "feed": 300.0, "plunge_feed": 60.0});
+    if ty == "raster3d" {
+        for (k, v) in [("stepover", 0.63), ("sample", 0.4), ("step_down", 10.0)] {
+            op[k] = json!(v);
+        }
+    }
     for (k, v) in extra.as_object().unwrap() {
         op[k] = v.clone();
     }
@@ -66,7 +72,7 @@ fn worst(name: &str, m: &Mesh, kind: &str, extra: serde_json::Value) -> (f64, us
         .remove(0)
         .1;
     let tps = plan_with_mesh(&job, Some(m)).unwrap();
-    // the tool 0.03 mm slimmer: what still cuts into the part goes sideways into it by more
+    // (what still cuts into the part goes sideways into it by more)
     let r = d / 2.0 - 0.03;
     let dc = DropCutter3::new(
         m,
@@ -77,7 +83,7 @@ fn worst(name: &str, m: &Mesh, kind: &str, extra: serde_json::Value) -> (f64, us
         },
     );
     let mut p = [f64::NAN; 3];
-    let (mut w, mut n) = (0.0f64, 0);
+    let (mut w, mut n, mut at) = (0.0f64, 0, [0.0; 3]);
     for mv in &tps[0].moves {
         match mv {
             Move::Rapid3 { x, y, z } => {
@@ -95,7 +101,10 @@ fn worst(name: &str, m: &Mesh, kind: &str, extra: serde_json::Value) -> (f64, us
                     for i in 0..=k {
                         let t = i as f64 / k as f64;
                         let a = [0, 1, 2].map(|c| p[c] + (q[c] - p[c]) * t);
-                        w = w.max(dc.z_at(a[0], a[1], -20.0) - a[2]);
+                        let g = dc.z_at(a[0], a[1], -20.0) - a[2];
+                        if g > w {
+                            (w, at) = (g, a);
+                        }
                     }
                     n += 1;
                 }
@@ -104,35 +113,75 @@ fn worst(name: &str, m: &Mesh, kind: &str, extra: serde_json::Value) -> (f64, us
             _ => {}
         }
     }
-    eprintln!("{name}: {w:.3} mm into the part, {n} moves");
+    eprintln!("{name}: {w:.3} mm into the part at {at:.2?}, {n} moves");
     (w, n)
 }
 
-#[test]
-fn a_parallel_finish_keeps_out_of_steep_walls() {
+/// Each block, its drafts, with a ball and a flat tool, in each way of `extras`.
+fn none_gouges(ty: &str, extras: &[serde_json::Value]) {
     let mut bad = Vec::new();
     for draft in [0.0, 0.1, 0.5, 2.0] {
         for step in [0.15, 1.0] {
             let m = block(draft, step);
             for kind in ["ball", "flat"] {
-                for angle in [0.0, 37.0, 90.0] {
-                    for extra in [
-                        json!({}),
-                        json!({"pattern": "one_way", "sample": 0.3}),
-                        json!({"smoothing": 0.01}),
-                    ] {
-                        let mut e = extra.clone();
-                        e["angle"] = json!(angle);
-                        let name = format!("draft {draft}, step {step}, {kind}, A{angle}, {extra}");
-                        let (w, _) = worst(&name, &m, kind, e);
-                        // (0.03 slimmer: a ball's tip is 0.03 lower than the tool's)
-                        if w > 0.05 {
-                            bad.push(format!("{name}: {w:.3}"));
-                        }
+                for extra in extras {
+                    let name = format!("{ty}: draft {draft}, step {step}, {kind}, {extra}");
+                    let (w, n) = worst(&name, &m, ty, kind, extra.clone());
+                    assert!(n > 50, "{name}: {n} moves");
+                    // (0.03 slimmer: a ball's tip is 0.03 lower than the tool's)
+                    if w > 0.05 {
+                        bad.push(format!("{name}: {w:.3}"));
                     }
                 }
             }
         }
     }
-    assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "{} bad:
+{}",
+        bad.len(),
+        bad.join(
+            "
+"
+        )
+    );
+}
+
+#[test]
+fn a_parallel_finish_keeps_out_of_steep_walls() {
+    let mut extras = Vec::new();
+    for angle in [0.0, 37.0, 90.0] {
+        extras.push(json!({"angle": angle}));
+        extras.push(json!({"angle": angle, "pattern": "one_way", "sample": 0.3}));
+        extras.push(json!({"angle": angle, "smoothing": 0.01}));
+    }
+    none_gouges("raster3d", &extras);
+}
+
+#[test]
+fn a_waterline_keeps_out_of_steep_walls() {
+    none_gouges(
+        "waterline",
+        &[
+            json!({"step_down": 0.5, "sample": 0.3, "min_slope": 0.0}),
+            json!({"step_down": 0.5, "sample": 0.3, "min_slope": 30.0, "direction": "conventional"}),
+            json!({"step_down": 0.7, "sample": 0.1, "min_slope": 30.0, "smoothing": 0.01}),
+        ],
+    );
+}
+
+#[test]
+fn an_adaptive_finish_keeps_out_of_steep_walls() {
+    none_gouges(
+        "adaptive_finish",
+        &[
+            json!({"finish": 0.5}),
+            json!({"finish": 1.0}),
+            // (rows on the walls too, and levels on the floors)
+            json!({"finish": 1.0, "slope_shallow": 90.0, "slope_steep": 90.0}),
+            json!({"finish": 1.0, "slope_shallow": 0.0, "slope_steep": 0.0}),
+            json!({"finish": 1.0, "smoothing": 0.0, "finish_depth": 0.3}),
+        ],
+    );
 }

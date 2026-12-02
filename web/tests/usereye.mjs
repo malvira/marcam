@@ -26,7 +26,7 @@ import { inflateSync } from "node:zlib";
 import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
-import { barPart, flatBarPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
+import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
 import { glFlags, gpuGuard, onGpu, softwareGl } from "./gpu_guard.mjs";
 
 softwareGl();
@@ -5669,7 +5669,29 @@ try {
     await shot(kinds.length > 1 ? "indexed_stock" : "indexed_flat_stock");
     const sim = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /Simulated stock|rapid|gouge/i.test(l)).slice(0, 6)");
     check("indexed: simulated, no rapid through the stock", sim.some((l) => /0 rapid\(s\) through stock/.test(l)), sim.join(" | "));
+    // (its shallow ramps were called overloaded, off the simulation's coarse stock)
+    if (block === flatBarPart) check("nothing said to be overloaded", !(await read("/Overloaded/.test(document.body.innerText)")));
     await clean(section);
+  }
+  // ---------------------------------------------------------------- finishes beside steep walls
+  // (a pocket with upright walls: a waterline with a flat tool and an adaptive finish, simulated: nothing
+  // cut into the walls)
+  if (want("finishes beside steep walls")) {
+    const { addOp, planned } = await pocketEye(stl(steepPart));
+    await addOp("3D waterline finishing", "Spiral O Metal 3\\.175 x 12", "surface");
+    await planned();
+    await addOp("Adaptive finishing (surface finish)", "Ball nose 3\\.175 x 22", "surface");
+    await planned();
+    const kinds = await read("window.__marcam.state.job?.setups?.[0].operations.map((o) => [o.type, document.querySelector('#tree .tree-op[data-op=\"' + o.id + '\"] .op-state')?.dataset.state].join(':'))");
+    check("a waterline and an adaptive finish, planned", (kinds || []).join() === "waterline:planned,adaptive_finish:planned", JSON.stringify(kinds));
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
+    await sleep(2000);
+    await shot("steep_finishes");
+    const gouges = await read("(window.__marcam.state.sim?.stocks || []).map((s) => s?.max_gouge ?? null)");
+    const shown = await read("(document.body.innerText.match(/deepest gouge ([0-9.]+) mm/g) || []).map((x) => +x.match(/[0-9.]+/)[0])");
+    check("nothing cut into the walls (simulated)", gouges?.length >= 1 && gouges.every((g) => g != null && g < 0.05), JSON.stringify({ shown, gouges }));
+    await clean("finishes beside steep walls");
   }
   // ---------------------------------------------------------------- pockets open on drafted sides
   // (Mar: the list of what is left) the same slot and notch, the block's sides drafted 8 degrees: open

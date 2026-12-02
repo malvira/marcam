@@ -120,6 +120,10 @@ export const barPart = part([-30, -24, -16, -8, 6, 14, 22, 30], [-12, -6, -5, 5,
 /** The same block with one flat pocket, 14 x 12, 5 deep. */
 export const flatBarPart = part([-30, -8, 6, 30], [-12, -6, 6, 12], (x, y) => flat(x > -8 && x < 6 && Math.abs(y) < 6 ? -5 : 0));
 
+/** The same with the pocket 14.1 x 12: its walls off the simulation's cell centres (on one, a cell reads
+ *  the wall's top where a tool beside the wall cuts it). */
+export const steepPart = part([-30, -8, 6.1, 30], [-12, -6, 6, 12], (x, y) => flat(x > -8 && x < 6.1 && Math.abs(y) < 6 ? -5 : 0));
+
 /** As a binary STL (a Buffer). */
 export function stl(p) {
   const T = p.triangles();
