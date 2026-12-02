@@ -438,7 +438,8 @@ fn an_nc_export_added_or_changed_plans_nothing() {
 #[test]
 fn an_added_operation_alone_is_planned() {
     let libs = marcam::profiles::builtin_libraries();
-    for ex in ["plate/plate.marcam.toml"] {
+    let ex = "plate/plate.marcam.toml";
+    {
         let path = root().join("examples").join(ex);
         let dir = path.parent().unwrap().to_path_buf();
         let text = std::fs::read_to_string(&path).unwrap();
