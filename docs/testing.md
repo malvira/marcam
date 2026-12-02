@@ -69,7 +69,9 @@ headings), the Rust tests through `scripts/cargo-test-timed.mjs` (libtest's JSON
 artifact; `scripts/pc-full.mjs` under `pc-full-logs/<commit>/timings/<part>`.
 `node scripts/timing-report.mjs --pc <folder> --gh <folder>` (GitHub's artifacts downloaded and
 unpacked into one folder) prints the slowest checks with the PC's and GitHub's times and their ratio,
-then the steps' totals.
+then the steps' totals. A harness run by hand is timed the same way with
+`node --import ./web/tests/timings.mjs web/tests/<harness>.mjs`; user-eye's core path has no section
+(its checks' section is empty).
 
 **On the PC.** The same parts, and the GPU part, on one commit, in a worktree of its own (`marcam-full`):
 
