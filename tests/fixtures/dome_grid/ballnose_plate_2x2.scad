@@ -8,20 +8,23 @@
 // (the usual CAM work zero), so the part occupies Z = -stock_h .. 0.
 
 /* [Domes and dishes] */
-dome_d       = 10;   // half dome and dish diameter
+// (defaults for 3.2 mm stock and a 2 mm ball: the wizard's plate was dome_d 10, pitch 14,
+// depth_offset 1, fillet_r 1.5875, margin 5, wall 8, group_gap 8, floor_t 5, pocket_r 3)
+dome_d       = 4;    // half dome and dish diameter (full hemispheres)
 count_x      = 2;    // of each, along X
 count_y      = 2;    // of each, along Y
-pitch        = 14;   // center to center
-depth_offset = 1;    // dome tops and dish rims below the top face
+pitch        = 8;    // centre to centre, within the domes and within the dishes (the feet 2.3 apart: the 2 mm ball fits between)
+depth_offset = 0.2;  // dome tops and dish rims below the top face
 
-fillet_r     = 1.5875; // fillets at the dome feet, rounding of the dish rims: the ball's radius (3.175 ball); 0 = sharp
+fillet_r     = 1;    // fillets at the dome feet, rounding of the dish rims: the ball's radius (2 mm ball); 0 = sharp
 
 /* [Pockets and stock] */
-margin       = 5;    // gap from the outer domes to the pocket wall
-wall         = 8;    // walls round and between the pockets
-floor_t      = 5;    // material under the domes' pocket and the dishes
-pocket_r     = 3;    // pocket corner radius
-// The block's size: 0 = just big enough for the pockets and walls (92 x 50 x 11 at the defaults).
+margin       = 3;    // gap from the outer domes to the pocket wall
+wall         = 6;    // the walls round the outside of the pockets
+group_gap    = 6;    // the wall between the domes' pocket and the dishes' (the mark is in it)
+floor_t      = 1;    // material under the domes' pocket and the dishes
+pocket_r     = 1.5;  // pocket corner radius (at least the ball's radius)
+// The block's size: 0 = just big enough for the pockets and walls (54 x 30 x 3.2 at the defaults).
 // A bigger number fits it to your own stock: the pockets stay in the middle (walls grow), the
 // extra height goes under the floor. Smaller than needed: refused.
 block_x      = 0;
@@ -29,8 +32,8 @@ block_y      = 0;
 block_h      = 0;
 
 /* [Orientation mark] */
-mark_d       = 4;    // diameter of the round mark in the middle wall (0 = none)
-mark_depth   = 1;    // how deep it is, from the top face
+mark_d       = 3;    // diameter of the round mark in the middle wall (0 = none)
+mark_depth   = 0.5;  // how deep it is, from the top face
 mark_y       = 0;    // where along Y (0: halfway between the pockets' front edge and their middle)
 
 /* [Resolution] */
@@ -40,14 +43,14 @@ $fn = 160;
 dome_r   = dome_d / 2;
 pocket_x = (count_x - 1) * pitch + dome_d + 2 * margin;
 pocket_y = (count_y - 1) * pitch + dome_d + 2 * margin;
-need_x   = 2 * pocket_x + 3 * wall;
+need_x   = 2 * pocket_x + 2 * wall + group_gap;
 need_y   = pocket_y + 2 * wall;
 deep     = dome_r + depth_offset;
 need_h   = deep + floor_t;
 stock_x  = block_x > 0 ? block_x : need_x;
 stock_y  = block_y > 0 ? block_y : need_y;
 stock_h  = block_h > 0 ? block_h : need_h;
-side_x   = (pocket_x + wall) / 2;   // a pocket's middle from the block's
+side_x   = (pocket_x + group_gap) / 2;   // a pocket's middle from the block's
 
 // ---- fillet geometry (a circle in the XZ half plane, the flat at z = 0): tangent to the flat
 // and to the sphere, in the air by a dome's foot, in the material at a dish's rim ----
@@ -64,7 +67,8 @@ assert(foot_r - dome_r <= margin, str("fillet in the pocket wall: margin at leas
 function arc(c, r, a0, a1, n) = [for (i = [0 : n]) c + r * [cos(a0 + (a1 - a0) * i / n), sin(a0 + (a1 - a0) * i / n)]];
 
 mark_at  = mark_y != 0 ? mark_y : -pocket_y / 4;
-assert(mark_d <= 0 || mark_d <= wall - 2, str("mark_d at most ", wall - 2, " (the middle wall less 1 mm each side)"));
+assert(mark_d <= 0 || mark_d <= group_gap - 2, str("mark_d at most ", group_gap - 2, " (the middle wall less 1 mm each side)"));
+assert(mark_depth < stock_h, "mark_depth: through the block");
 assert(mark_d <= 0 || abs(mark_at) + mark_d / 2 <= stock_y / 2 - 1, "mark_y: the mark off the block");
 
 echo(str("Stock ", stock_x, " x ", stock_y, " x ", stock_h));
