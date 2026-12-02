@@ -7095,9 +7095,13 @@ try {
       await click("#tree .tree-setup.active [data-act=part]");
       await sleep(600);
       const turned = [];
+      const rotNow = "JSON.stringify(window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate ?? null)";
       for (const a of ["X", "Y", "Z"]) {
+        const was = await read(rotNow);
         await click(`#tree [data-preset=turn][data-axis=${a}][data-deg="-90"], [data-preset=turn][data-axis=${a}][data-deg="-90"]`);
-        await sleep(1200);
+        // (the engine asked where the part is first: on a slow PC a while)
+        await waitFor(async () => (await read(rotNow)) !== was || !(await read("document.getElementById('error').classList.contains('hidden')")), `turned about ${a}`, 60000 * SLACK).catch(() => {});
+        await sleep(500);
         const err = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
         const rot = await read("JSON.stringify(window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate ?? null)");
         turned.push({ a, err, rot });
