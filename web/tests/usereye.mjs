@@ -7165,9 +7165,12 @@ try {
     await click("#treeAdd");
     await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 13"), "added", 60000).catch(() => {});
     await planned();
+    // (with the ball: Makera's raster data for it)
+    await read("(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => /ball/i.test(o.textContent)); if (o.selected) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
     const level = await read("(() => { const f = document.getElementById('opForm'); return { title: f?.querySelector('.tree-outname')?.textContent || '', tool: f?.querySelector('[name=tool]')?.selectedOptions[0]?.textContent || '', depth: f?.querySelector('[name=step_down]')?.value, info: document.getElementById('rasterInfo')?.textContent || '' }; })()");
     await shot("finish_parallel_one_level");
-    check("3D parallel finishing added after the roughing, with the tool's cutting data: the whole depth in one level", /3D parallel/.test(level.title) && +level.depth > 2 && /up to 1 level/.test(level.info), JSON.stringify(level));
+    check("3D parallel finishing added after the roughing, with the tool's cutting data: the whole depth in one level", /3D parallel/.test(level.title) && +level.depth > 2 && /up to 1 level$/.test(level.info), JSON.stringify(level));
     await clean("finish test");
     // the tool library's form, after a reload
     await open();
