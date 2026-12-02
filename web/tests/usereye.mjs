@@ -7153,13 +7153,15 @@ try {
       await click("#opForm [name=x_range]");
       await key("a", 2);
       for (const ch of "200 210") await type(ch);
-      await key("Tab");
+      await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
       await sleep(1500);
       await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned again", 300000 * SLACK).catch(() => {});
       await settled();
       const badge = await read("JSON.stringify([...document.querySelectorAll('#tree .tree-op')].filter((e) => /Dome 1,1/.test(e.textContent)).map((e) => { const b = e.querySelector('.op-state'); return { state: b?.dataset.state, mark: b?.textContent, title: b?.title }; }))").then(JSON.parse);
       const others = await read("[...document.querySelectorAll('#tree .tree-op:not(.off)')].filter((e) => !/Dome 1,1/.test(e.textContent)).map((e) => e.querySelector('.op-state')?.dataset.state).join(',')");
-      check("finish test: a cell that cuts nothing (its X range off the block) is not ticked: its badge says it cuts nothing; the others ticked", badge.length === 1 && badge[0].state === "empty" && badge[0].mark === "⚠" && /cuts nothing/.test(badge[0].title) && /^(planned,)*planned$/.test(others), JSON.stringify({ badge, others }));
+      const ranged = await read("JSON.stringify(window.__marcam.state.tree.doc.setups[0].operations.find((o) => /Dome 1,1/.test(o.name))?.x_range)");
+      check("finish test: a cell that cuts nothing (its X range off the block) is not ticked: its badge says it cuts nothing; the others ticked", badge.length === 1 && badge[0].state === "empty" && badge[0].mark === "⚠" && /cuts nothing/.test(badge[0].title) && /^(planned,)*planned$/.test(others), JSON.stringify({ ranged, badge, others }));
       // (Mar: a dome picked on a new plate, its operation still boxed in the old ranges, cut
       // nothing) the domes picked on the part: its box opened to the whole block, it cuts again
       await read("document.activeElement?.blur?.(); true");
