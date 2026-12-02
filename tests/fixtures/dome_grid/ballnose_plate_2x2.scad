@@ -20,6 +20,12 @@ margin       = 5;    // gap from the outer domes to the pocket wall
 wall         = 8;    // walls round and between the pockets
 floor_t      = 5;    // material under the domes' pocket and the dishes
 pocket_r     = 3;    // pocket corner radius
+// The block's size: 0 = just big enough for the pockets and walls (92 x 50 x 11 at the defaults).
+// A bigger number fits it to your own stock: the pockets stay in the middle (walls grow), the
+// extra height goes under the floor. Smaller than needed: refused.
+block_x      = 0;
+block_y      = 0;
+block_h      = 0;
 
 /* [Orientation mark] */
 mark         = 6;    // legs of the step off the corner (0 = none)
@@ -32,10 +38,13 @@ $fn = 160;
 dome_r   = dome_d / 2;
 pocket_x = (count_x - 1) * pitch + dome_d + 2 * margin;
 pocket_y = (count_y - 1) * pitch + dome_d + 2 * margin;
-stock_x  = 2 * pocket_x + 3 * wall;
-stock_y  = pocket_y + 2 * wall;
+need_x   = 2 * pocket_x + 3 * wall;
+need_y   = pocket_y + 2 * wall;
 deep     = dome_r + depth_offset;
-stock_h  = deep + floor_t;
+need_h   = deep + floor_t;
+stock_x  = block_x > 0 ? block_x : need_x;
+stock_y  = block_y > 0 ? block_y : need_y;
+stock_h  = block_h > 0 ? block_h : need_h;
 side_x   = (pocket_x + wall) / 2;   // a pocket's middle from the block's
 
 // ---- fillet geometry (a circle in the XZ half plane, the flat at z = 0): tangent to the flat
@@ -44,6 +53,9 @@ f        = max(fillet_r, 0);
 foot_r   = sqrt(dome_r * dome_r + 2 * dome_r * f);   // where it meets the flat
 tangent  = atan2(f, foot_r);                         // elevation where it meets the sphere
 
+assert(stock_x >= need_x, str("block_x at least ", need_x));
+assert(stock_y >= need_y, str("block_y at least ", need_y));
+assert(stock_h >= need_h, str("block_h at least ", need_h));
 assert(2 * foot_r <= pitch, str("fillets overlap: pitch at least ", 2 * foot_r));
 assert(foot_r - dome_r <= margin, str("fillet in the pocket wall: margin at least ", foot_r - dome_r));
 
