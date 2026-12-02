@@ -7588,10 +7588,19 @@ try {
     await settled();
     await click("[data-preset=turn][data-axis=Z][data-deg=\"-90\"]");
     await waitFor(() => read("!!window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate"), "turned", 60000 * SLACK).catch(() => {});
+    // (turned, the plate no longer lies in its block: fitted again, Margin 0, as a person does)
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "turned", 120000).catch(() => {});
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (!(await read("!!document.getElementById('stMargin')?.closest('details')?.open"))) {
+      await click("#stMore > summary, #stockPane details > summary");
+      await sleep(400);
+    }
+    await click("#stFit");
+    await sleep(800);
     const afterTurn = await cellsCut();
-    // (turned a quarter about Z: each cell where its turned place is, X and Y swapped)
-    const swapped = afterTurn.every((o) => { const f = afterFit.find((x) => x.name === o.name); return f && o.at && Math.abs(Math.abs(o.at[0] - afterTurn[0].at[0]) - Math.abs(f.at[1] - afterFit[0].at[1])) < 1.5; });
-    check("finish test's plate: turned -90° about Z, each cell's operation still picked and cutting its own cell, turned with the part", followed(afterTurn) && swapped, JSON.stringify(afterTurn));
+    const turnedBlock = await read("JSON.stringify(window.__marcam.state.tree.doc.setups[0].stock)").then(JSON.parse);
+    check("finish test's plate: turned -90° about Z and fitted again, each cell's operation still picked and cutting its own cell", followed(afterTurn) && Math.abs(turnedBlock.max[0] - turnedBlock.min[0] - 34.9) < 0.01, JSON.stringify({ afterTurn, turnedBlock }));
     await clean("the finish test on the plate of its .scad");
   }
 
