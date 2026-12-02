@@ -225,6 +225,13 @@ All calls take and return JSON. No wasm-bindgen is needed.
     `{project, operations: [{setup, op, ok, picks, error}]}`. Python:
     `marcam.replace_model(project, mesh, file, model=None)`; Rust:
     `marcam::replace::replace_model`; CLI: `marcam replace-model`;
+  - `picksMoved(before, {after}, mesh)`: the part moved or turned in its setups (`before` the project as it
+    was, `after` as it is): every operation's picks and picked faces found again where it is now (a face's
+    id says where it is; its triangles do not change), the operations derived from them again; painted faces
+    stay. Returns `{project, operations}` as `replaceModel`. Rust: `marcam::replace::moved`. The page calls
+    it on every edit that moves or turns a part (Center on axis, Fit to part, the handles, the setup's form);
+  - `setupFrame(doc, {setup})` reads only the setup's stock, part and frame: an operation's picked or painted
+    faces (they need the part's mesh) are not read;
   - `workZero(doc, {setup, faces}, mesh)` returns a setup's work zero: `{origin, words, axis, zero,
     offset, work_offset, points, faces}` (`error` instead of `origin` when it cannot be worked
     out). `points` are the stock's and the part's (corners, centres; on the 4th axis the two ends),

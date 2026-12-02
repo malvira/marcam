@@ -127,6 +127,9 @@ Saved projects stay where they are until re-centred.
 
 On an indexed bar they cleared from the bar's full radius whatever was cut before them; now from the bar as the operations
 before left it, as flat pockets do: on a bar faced down to the rim, no passes in the air.
+Mar: "Center on axis: operation "op4": model "part" has no faces to select". Center on axis refused to move a part when
+an operation had faces picked or painted on it. It moves it, and the picks follow the part wherever it is moved or turned
+(Center on axis, Fit to part, the handles): the same faces, the operation derived from them again.
 
 ### A parallel finish after a roughing in one level (2026-12-02)
 

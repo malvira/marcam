@@ -1814,6 +1814,25 @@ pub fn jobs_from_any_with(
         .collect()
 }
 
+/// [`jobs_from_any_with`] without the operations' face selections: each setup's stock, part and
+/// frame, which need no mesh (a selection of a mesh's faces is not read: it needs the mesh). For the
+/// page's questions about where the part and the stock are.
+pub fn job_frames_from_any(
+    text: &str,
+    libraries: &[ToolLibrary],
+) -> Result<Vec<(String, Job)>, String> {
+    let text = &*crate::project_file::to_json_text(text)?;
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
+    if v.get("schema_version").and_then(Value::as_str) == Some(job::SCHEMA_VERSION) {
+        return jobs_from_any_with(text, libraries, &|_| None);
+    }
+    let (p, _) = Project::from_json_any(text)?;
+    p.setups
+        .iter()
+        .map(|s| Ok((s.id.clone(), p.setup_job_raw(s, libraries)?)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

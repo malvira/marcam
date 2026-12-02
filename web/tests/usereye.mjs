@@ -4155,6 +4155,55 @@ try {
     check("the Part selected, its handles; then Play: no part handles drawn over the stock as it plays",
       handlesOn(before) && shownBefore && !handlesOn(during) && !shownDuring, JSON.stringify({ before: before.n, during: during.n, shownBefore, shownDuring }));
     await clean("an odd count centred");
+    // (Mar: "Center on axis: operation "op4": model "part" has no faces to select") Mar's impeller project
+    // (a copy, where it is beside the checkout): Center on axis with a ticked operation on a painted
+    // surface and one bounded by a picked face: moved, no error, both still planned, the picked face
+    // found where the part is
+    {
+      const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+      const file = join(local, "impeller-adaptive-finish.marcam");
+      if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+      else {
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        {
+          const doc = await S("DOM.getDocument");
+          const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => read("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        // op3 ticked as well: bounded by a picked face (an id that says where it is)
+        const tick = await where("#tree .tree-op[data-op=op3] [data-act=enable]");
+        if (tick && !(await read("document.querySelector('#tree .tree-op[data-op=op3] [data-act=enable]').checked"))) {
+          await click("#tree .tree-op[data-op=op3] [data-act=enable]");
+          await settled();
+        }
+        const before = await read("JSON.stringify(window.__marcam.tree.state.doc.setups[0].operations.map((o) => [o.id, o.enabled !== false, JSON.stringify(o.geometry || []).slice(0, 60), o.error || '']))");
+        await click("#tree .tree-setup.active [data-act=part]");
+        await settled();
+        await click("button[data-preset=axis]", "Center on axis");
+        await settled();
+        await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned again", 600000 * SLACK).catch(() => {});
+        const after = await read(`(async () => {
+          const m = window.__marcam, t = m.tree.state, d = t.doc;
+          const r = (await m.engine('meshTriangles', d, { setup: t.setup }, m.state.mesh)).result;
+          const err = document.getElementById('error');
+          return JSON.stringify({ axis: r.axis, translate: d.models[0].translate, error: err?.offsetParent ? err.textContent : '',
+            ops: d.setups[0].operations.map((o) => [o.id, o.enabled !== false, JSON.stringify(o.geometry || []).slice(0, 60), o.error || '']),
+            states: [...document.querySelectorAll('#tree .tree-op')].map((e) => e.dataset.op + ':' + (e.querySelector('.op-state')?.dataset.state || '')) });
+        })()`).then(JSON.parse);
+        await shot("impeller_centred_with_picks");
+        const ok = (id) => after.ops.find((o) => o[0] === id)?.[3] === "" && after.states.includes(`${id}:planned`);
+        check("Mar's impeller with a painted surface and a picked face ticked: Center on axis moves it onto the axis, no error, both planned, the picked face found where it is now",
+          !after.error && !!after.axis && Math.hypot(after.axis[0], after.axis[1]) < 0.01 && ok("op3") && ok("op4") && after.ops.find((o) => o[0] === "op3")[2] !== JSON.parse(before).find((o) => o[0] === "op3")[2],
+          JSON.stringify({ before: JSON.parse(before), after }).slice(0, 900));
+        await clean("Mar's impeller centred with its picks");
+      }
+    }
   }
   // ---------------------------------------------------------------- tree rows: the whole row
   // (Mar: "the setup line is hard to click on. you have to click on the bold word only. this

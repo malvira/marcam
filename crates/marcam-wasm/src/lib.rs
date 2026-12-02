@@ -862,7 +862,23 @@ pub mod api {
         let opts: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
             .unwrap_or(Value::Null);
         let libs = libraries(&opts).unwrap_or_default();
-        match with_setup(&opts, || job_plain(job_json, &libs, &[])) {
+        // (Mar: "Center on axis: operation "op4": model "part" has no faces to select") the frame alone:
+        // an operation's painted faces need the mesh, not sent here, and are not this question's
+        let frame = || -> Result<marcam::Job, String> {
+            let mut jobs = marcam::project::job_frames_from_any(job_json, &libs)?;
+            let k = match SETUP.with(|s| s.borrow().clone()) {
+                Some(id) => jobs
+                    .iter()
+                    .position(|(sid, _)| *sid == id)
+                    .ok_or(format!("no setup {id:?}"))?,
+                None => 0,
+            };
+            if jobs.is_empty() {
+                return Err("the project has no setups".into());
+            }
+            Ok(jobs.swap_remove(k).1)
+        };
+        match with_setup(&opts, frame) {
             Ok(job) => json!({
                 "stock": job.stock,
                 "stock_box": job.stock_box,
@@ -2803,6 +2819,28 @@ pub mod api {
         }
     }
 
+    /// The part moved or turned in its setups (`before` the project as it was, `opts.after` as it is
+    /// now): every operation's picks found again where the part is now (see marcam::replace::moved).
+    /// Returns {project, operations: [{setup, op, ok, picks, error?}]}.
+    pub fn picks_moved(before: &str, opts: &str, mesh: &[u8]) -> Value {
+        let o: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        let before: Value = match serde_json::from_str(before) {
+            Ok(v) => v,
+            Err(e) => return err(format!("not JSON: {e}")),
+        };
+        let libs = libraries(&o).unwrap_or_default();
+        match marcam::replace::moved(
+            &before,
+            &o["after"],
+            &|src| src.mesh(mesh).map_err(|e| e.to_string()),
+            &|p, n| tool_diameter_in(p, n, &libs),
+        ) {
+            Ok((project, report)) => json!({"project": project, "operations": report}),
+            Err(e) => err(e),
+        }
+    }
+
     /// The features an operation's picks are on the part as it is: `opts` = {setup?, model?,
     /// index_a?, signatures: [...]}. Returns {picks: [{id, faces, label} | {error}]}.
     pub fn resolve_picks(doc: &str, opts: &str, mesh: &[u8]) -> Value {
@@ -3296,6 +3334,7 @@ pub mod api {
             "pickables" => pickables(&d(a), &s(b), c),
             "apply_picks" => apply_picks(&d(a), &s(b), c),
             "replace_model" => replace_model(&d(a), &s(b), c),
+            "picks_moved" => picks_moved(&d(a), &s(b), c),
             "resolve_picks" => resolve_picks(&d(a), &s(b), c),
             "op_types" => {
                 // each type with the pickable kinds it takes (marcam::pickables::accepts)

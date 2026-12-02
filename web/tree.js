@@ -86,6 +86,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   async function commit(opts = {}) {
     // (what Edit > Undo will say it undoes)
     if (opts.label) window.__marcam.project?.nameEdit?.(opts.label);
+    // (the part moved or turned: its operations' picks where it is now)
+    t.doc = (await window.__marcam.picksFollow?.(t.doc)) ?? t.doc;
     writeJob(t.doc, opts);
     await refresh();
     onChange?.();

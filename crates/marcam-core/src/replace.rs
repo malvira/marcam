@@ -209,69 +209,271 @@ pub fn resolve(
                 continue;
             }
             let picks: Vec<&Pickable> = found.into_iter().map(Result::unwrap).collect();
-            let applied = if FACE_TYPES.contains(&ty.as_str()) {
-                // bounded by the features' faces (their ids on the new model)
-                let mut ids: Vec<String> = Vec::new();
-                for x in &picks {
-                    for f in x.bounds() {
-                        if !ids.contains(&f) {
-                            ids.push(f);
+            report.push(take(
+                o,
+                &sid,
+                &id,
+                &ty,
+                &picks,
+                model,
+                &p,
+                sigs.len(),
+                tool_diameter,
+            ));
+        }
+    }
+    Ok((out, report))
+}
+
+/// An operation's picks found (`picks`): it derived again from them (bounded by their faces, or its
+/// fields filled from them), its error cleared and its signatures the features' as they are now; or,
+/// where that fails, put in error.
+#[allow(clippy::too_many_arguments)]
+fn take(
+    o: &mut Map<String, Value>,
+    sid: &str,
+    id: &str,
+    ty: &str,
+    picks: &[&Pickable],
+    model: &str,
+    p: &crate::project::Project,
+    count: usize,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+) -> OpReport {
+    let applied = if FACE_TYPES.contains(&ty) {
+        // bounded by the features' faces (their ids on the model as it is)
+        let mut ids: Vec<String> = Vec::new();
+        for x in picks {
+            for f in x.bounds() {
+                if !ids.contains(&f) {
+                    ids.push(f);
+                }
+            }
+        }
+        let mut geo: Vec<Value> = o
+            .get("geometry")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|g| g["kind"] != "faces")
+            .collect();
+        geo.push(json!({"kind": "faces", "model": model, "ids": ids}));
+        o.insert("geometry".into(), Value::Array(geo));
+        if let Some(side) = picks.iter().find(|x| x.kind == "side_face") {
+            o.insert("index_a".into(), side.data["index_a"].clone());
+        }
+        Ok(())
+    } else {
+        let cx = ApplyContext {
+            stock_top: pickables::stock_top(p, sid),
+            tool_diameter: o
+                .get("tool")
+                .and_then(Value::as_u64)
+                .and_then(|n| tool_diameter(p, n as u32)),
+            model: model.to_string(),
+            op: Some(Value::Object(o.clone())),
+        };
+        pickables::apply(ty, picks, &cx).map(|(params, _)| merge(o, params))
+    };
+    let (ok, error) = match applied {
+        Ok(()) => {
+            o.remove("error");
+            // the signatures of what was found: the model's numbers as they are now
+            o.insert(
+                "picks".into(),
+                Value::Array(picks.iter().map(|x| x.signature.clone()).collect()),
+            );
+            (true, None)
+        }
+        Err(e) => {
+            o.insert("error".into(), json!(e));
+            (false, Some(e))
+        }
+    };
+    OpReport {
+        setup: sid.to_string(),
+        op: id.to_string(),
+        ok,
+        picks: count,
+        error,
+    }
+}
+
+/// The part moved or turned in its setups (`before` to `after`, the same file): every operation's
+/// picks and picked faces found again where the part is now. A face's id says where it is (its
+/// place and size), so it changes with the part; its triangles do not. Each pick is found among the
+/// part's features as it was (by its signature), and then the feature made of the same faces among
+/// them as it is now; the operation is derived again from those, as [`resolve`] does after a
+/// replace. Faces picked without a signature go to the faces of the same triangles, and painted
+/// ones (their triangles' numbers) stay as they are. Setups whose part did not move are left alone.
+pub fn moved(
+    before: &Value,
+    after: &Value,
+    mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+) -> Result<(Value, Vec<OpReport>), String> {
+    let (p0, _) = crate::project::Project::from_json_any(&before.to_string())?;
+    let (p, _) = crate::project::Project::from_json_any(&after.to_string())?;
+    let mut out = after.clone();
+    let mut report = Vec::new();
+    let setups = out["setups"]
+        .as_array_mut()
+        .ok_or("the project has no setups")?;
+    for s in setups.iter_mut() {
+        let sid = s["id"].as_str().unwrap_or("").to_string();
+        if !p0.setups.iter().any(|x| x.id == sid) {
+            continue;
+        }
+        let Some(ops) = s["operations"].as_array_mut() else {
+            continue;
+        };
+        // (each index angle's part, as it was and as it is, its features and its faces' map)
+        struct Part {
+            index_a: f64,
+            model: String,
+            was: Vec<Pickable>,
+            now: Vec<Pickable>,
+            faces: std::collections::HashMap<String, String>,
+            moved: bool,
+        }
+        let mut cache: Vec<Part> = Vec::new();
+        for op in ops.iter_mut() {
+            let sigs: Vec<Value> = op["picks"].as_array().cloned().unwrap_or_default();
+            let faces_of = |g: &Value| g["kind"] == "faces";
+            let picked_faces = op["geometry"]
+                .as_array()
+                .is_some_and(|g| g.iter().any(faces_of));
+            if sigs.is_empty() && !picked_faces {
+                continue;
+            }
+            let index_a = op["index_a"].as_f64().unwrap_or(0.0);
+            if !cache.iter().any(|c| c.index_a == index_a) {
+                let (_, m0, f0) = pickables::setup_part(&p0, Some(&sid), None, index_a, mesh_of)?;
+                let (_, m1, f1) = pickables::setup_part(&p, Some(&sid), None, index_a, mesh_of)?;
+                let moved = m0.triangles != m1.triangles;
+                let mut faces = std::collections::HashMap::new();
+                if moved && m0.triangles.len() == m1.triangles.len() {
+                    // (the same triangles, in the same order: a face is the one its triangles are in)
+                    let (r0, of0) = crate::geometry::face_regions(&m0, 30.0);
+                    let (r1, of1) = crate::geometry::face_regions(&m1, 30.0);
+                    for (t, &k) in of0.iter().enumerate() {
+                        if let (Some(a), Some(b)) = (r0.get(k), of1.get(t).and_then(|&j| r1.get(j)))
+                        {
+                            faces.entry(a.id.clone()).or_insert_with(|| b.id.clone());
                         }
                     }
                 }
-                let mut geo: Vec<Value> = o
-                    .get("geometry")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|g| g["kind"] != "faces")
-                    .collect();
-                geo.push(json!({"kind": "faces", "model": model, "ids": ids}));
-                o.insert("geometry".into(), Value::Array(geo));
-                if let Some(side) = picks.iter().find(|x| x.kind == "side_face") {
-                    o.insert("index_a".into(), side.data["index_a"].clone());
-                }
-                Ok(())
-            } else {
-                let cx = ApplyContext {
-                    stock_top: pickables::stock_top(&p, &sid),
-                    tool_diameter: o
-                        .get("tool")
-                        .and_then(Value::as_u64)
-                        .and_then(|n| tool_diameter(&p, n as u32)),
-                    model: model.clone(),
-                    op: Some(Value::Object(o.clone())),
+                let (was, now) = if moved && !sigs.is_empty() {
+                    (pickables::pickables(&m0, f0), pickables::pickables(&m1, f1))
+                } else {
+                    (Vec::new(), Vec::new())
                 };
-                pickables::apply(&ty, &picks, &cx).map(|(params, _)| merge(o, params))
-            };
-            match applied {
-                Ok(()) => {
-                    o.remove("error");
-                    // the signatures of what was found: the new model's numbers
-                    o.insert(
-                        "picks".into(),
-                        Value::Array(picks.iter().map(|x| x.signature.clone()).collect()),
-                    );
-                    report.push(OpReport {
-                        setup: sid.clone(),
-                        op: id,
-                        ok: true,
-                        picks: sigs.len(),
-                        error: None,
-                    });
+                let model = setup_model(&p, &sid).unwrap_or_default();
+                cache.push(Part {
+                    index_a,
+                    model,
+                    was,
+                    now,
+                    faces,
+                    moved,
+                });
+            }
+            let part = cache.iter().find(|c| c.index_a == index_a).unwrap();
+            if !part.moved {
+                continue;
+            }
+            let id = op["id"].as_str().unwrap_or("").to_string();
+            let ty = op["type"].as_str().unwrap_or("").to_string();
+            let o = op.as_object_mut().unwrap();
+            if sigs.is_empty() {
+                // faces picked by their ids alone: those of the same triangles
+                let mut lost = Vec::new();
+                if let Some(geo) = o.get_mut("geometry").and_then(Value::as_array_mut) {
+                    for g in geo.iter_mut().filter(|g| faces_of(g)) {
+                        if let Some(ids) = g["ids"].as_array_mut() {
+                            for v in ids.iter_mut() {
+                                let Some(f) = v.as_str() else { continue };
+                                if crate::surface::is_triangles(f) {
+                                    continue;
+                                }
+                                match part.faces.get(f) {
+                                    Some(n) => *v = json!(n),
+                                    None => lost.push(f.to_string()),
+                                }
+                            }
+                        }
+                    }
                 }
-                Err(e) => {
-                    o.insert("error".into(), json!(e));
+                if !lost.is_empty() {
                     report.push(OpReport {
                         setup: sid.clone(),
                         op: id,
                         ok: false,
-                        picks: sigs.len(),
-                        error: Some(e),
+                        picks: 0,
+                        error: Some(format!("faces {lost:?}: not on the part where it is now")),
                     });
                 }
+                continue;
             }
+            // each pick: the feature it was, then the one of the same faces now
+            let same = |was: &Pickable| -> Option<&Pickable> {
+                let mut want: Vec<String> = was
+                    .bounds()
+                    .iter()
+                    .map(|f| {
+                        if crate::surface::is_triangles(f) {
+                            Some(f.clone())
+                        } else {
+                            part.faces.get(f).cloned()
+                        }
+                    })
+                    .collect::<Option<_>>()?;
+                want.sort();
+                part.now.iter().find(|q| {
+                    let mut got = q.bounds();
+                    got.sort();
+                    q.kind == was.kind && got == want
+                })
+            };
+            let found: Vec<Result<&Pickable, String>> = sigs
+                .iter()
+                .map(|g| {
+                    let was = find(g, &part.was)?;
+                    same(was).ok_or(format!(
+                        "{}: not found where the part is now: pick it again",
+                        was.label
+                    ))
+                })
+                .collect();
+            let missing: Vec<String> = found
+                .iter()
+                .filter_map(|r| r.as_ref().err().cloned())
+                .collect();
+            if !missing.is_empty() {
+                let e = missing.join("; ");
+                o.insert("error".into(), json!(e));
+                report.push(OpReport {
+                    setup: sid.clone(),
+                    op: id,
+                    ok: false,
+                    picks: sigs.len(),
+                    error: Some(e),
+                });
+                continue;
+            }
+            let picks: Vec<&Pickable> = found.into_iter().map(Result::unwrap).collect();
+            report.push(take(
+                o,
+                &sid,
+                &id,
+                &ty,
+                &picks,
+                &part.model,
+                &p,
+                sigs.len(),
+                tool_diameter,
+            ));
         }
     }
     Ok((out, report))

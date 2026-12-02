@@ -217,7 +217,7 @@ function showSimRing() {
 }
 /** Engine calls by command, since the page loaded (window.__marcam.calls). */
 const calls = {};
-const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "surfacePatches", "faceRegions", "finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
+const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "surfacePatches", "faceRegions", "finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen", "picksMoved"]);
 /** The editor's quick calls that need nothing the planner keeps (each is given all it reads).
  *  While a plan holds the planning worker they go to a worker of their own ("edit", ended
  *  once idle): a tool added during a long plan shows at once, not when the plan is done. */
@@ -314,6 +314,31 @@ function writeJob(job, opts = {}) {
   // operation is never left marked "changed" with nothing planned)
   else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(effective(job)), typing: !!opts.typing });
 }
+/** (Mar: "Center on axis: operation "op4": model "part" has no faces to select") `doc` with its
+ *  operations' picks found again where the part is, when an edit moved or turned it (a face's id
+ *  says where it is): as the project in the editor was, against `doc`. `doc` itself otherwise. */
+async function picksFollow(doc) {
+  let was;
+  try {
+    was = JSON.parse($("job").value);
+  } catch {
+    return doc;
+  }
+  if (doc?.schema_version !== "0.2" || was?.schema_version !== "0.2" || !state.mesh) return doc;
+  const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along])]);
+  if (placed(was) === placed(doc)) return doc;
+  const picked = (o) => o.picks?.length || o.geometry?.some((g) => g.kind === "faces");
+  if (!doc.setups?.some((s) => s.operations?.some(picked))) return doc;
+  try {
+    const { result } = await engineOn("main", "picksMoved", was, { after: doc }, state.mesh);
+    return result.project;
+  } catch (e) {
+    console.warn(`picks after the part moved: ${e.message}`);
+    return doc;
+  }
+}
+window.__marcam.picksFollow = picksFollow;
+
 /** Whether the current setup of `doc`, as planned, differs from the results' (its settings or
  *  any of its operations): what opState calls "pending". */
 function differsFromPlanned(doc) {

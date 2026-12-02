@@ -1244,6 +1244,8 @@ export function setupProject(ctx) {
 
   /** Write a changed project and regenerate; say what the change removed or added. */
   async function commitSetupChange(doc, report, undoOf, planNow = false) {
+    // (the part moved or turned: its operations' picks where it is now)
+    doc = (await window.__marcam.picksFollow?.(doc)) ?? doc;
     writeJob(doc);
     if (undoOf) keepUndo(undoOf.label, undoOf.job);
     const s0 = doc.setups.find((s) => s.id === state.tree?.setup) ?? doc.setups[0];
