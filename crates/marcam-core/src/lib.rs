@@ -8,6 +8,8 @@ pub mod body;
 pub mod budget;
 pub mod carry;
 pub mod carry_mesh;
+pub mod check_cache;
+pub use check_cache::CheckCache;
 pub mod collision;
 pub mod det;
 pub mod dexel;
@@ -4147,6 +4149,30 @@ pub fn gouge_check(
     tps: &[Toolpath],
     mesh: Option<&Mesh>,
 ) -> Result<Vec<GougeReport>, Error> {
+    gouge_check_with(job, tps, mesh, None)
+}
+
+/// [`gouge_check`], taking up where the run before (in `cache`) checked the same: only the
+/// operations from the first one changed (or whose moves before changed) are checked again,
+/// the reports the same as a check from the start (see [`check_cache`]).
+pub fn gouge_check_cached(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: Option<&Mesh>,
+    cache: &mut CheckCache,
+) -> Result<Vec<GougeReport>, Error> {
+    cache.gouge.begin();
+    let out = gouge_check_with(job, tps, mesh, Some(cache));
+    cache.gouge.end();
+    out
+}
+
+fn gouge_check_with(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: Option<&Mesh>,
+    mut cache: Option<&mut CheckCache>,
+) -> Result<Vec<GougeReport>, Error> {
     phase("gouge check");
     let _indexes = index_cache::scope();
     let revolved;
@@ -4162,6 +4188,14 @@ pub fn gouge_check(
     let mut out = Vec::new();
     // (by operation, not by tool: one tool may cut a knurl on purpose and finish the part)
     let all: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
+    // (the marks' keys: the part, the job but its programs)
+    let base = cache.as_ref().map(|_| {
+        let mut h = check_cache::job_base(job);
+        use std::hash::Hash;
+        index_cache::fingerprint(surface).hash(&mut h);
+        surface.triangles.len().hash(&mut h);
+        h
+    });
     for (tp, prog) in tps.iter().zip(&job.programs) {
         let is_checked = |o: &Operation| {
             matches!(
@@ -4233,7 +4267,79 @@ pub fn gouge_check(
         });
         let mut offset_dc: std::collections::HashMap<u32, std::rc::Rc<OffsetDrop>> =
             Default::default();
-        for m in &tp.moves {
+        // the marks: before each operation's marker (its moves before, each operation as it
+        // starts), and at the end; the latest of the run before taken up
+        let mut bounds: Vec<(usize, u64)> = Vec::new();
+        let mut end_key = 0;
+        let mut k0 = 0;
+        if let (Some(c), Some(base)) = (cache.as_deref_mut(), base.as_ref()) {
+            use std::hash::{Hash, Hasher};
+            let mut h = base.clone();
+            off_axis.hash(&mut h);
+            for (k, m) in tp.moves.iter().enumerate() {
+                if let Move::Operation { id, .. } = m {
+                    bounds.push((k, h.finish()));
+                    serde_json::to_string(&all.get(*id as usize))
+                        .unwrap_or_default()
+                        .hash(&mut h);
+                }
+                check_cache::hash_move(&mut h, m);
+            }
+            "end".hash(&mut h);
+            end_key = h.finish();
+            let found = c
+                .gouge
+                .find(end_key)
+                .map(|m| (bounds.len(), m))
+                .or_else(|| {
+                    bounds
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .find_map(|(j, b)| c.gouge.find(b.1).map(|m| (j, m)))
+                });
+            match found {
+                Some((j, m)) => {
+                    let m = m.clone();
+                    k0 = m.at;
+                    rep = GougeReport {
+                        program: tp.name.clone(),
+                        ..m.rep
+                    };
+                    cur = m.cur.and_then(|id| all.get(id as usize).map(|o| (id, *o)));
+                    (deepest, loaded, on_purpose, tool, itool) =
+                        (m.deepest, m.loaded, m.on_purpose, m.tool, m.itool);
+                    (x, r, a) = (m.x, m.r, m.a);
+                    c.gouge.carry(bounds[..j].iter().map(|b| b.1));
+                    c.gouge.resumed += 1;
+                    bounds.drain(..j);
+                }
+                None => c.gouge.fresh += 1,
+            }
+        }
+        let mut bi = 0;
+        for (k, m) in tp.moves.iter().enumerate().skip(k0) {
+            if bi < bounds.len() && bounds[bi].0 == k {
+                if let Some(c) = cache.as_deref_mut() {
+                    c.gouge.keep(
+                        bounds[bi].1,
+                        check_cache::GougeMark {
+                            at: k,
+                            rep: rep.clone(),
+                            cur: cur.map(|c| c.0),
+                            deepest,
+                            loaded,
+                            on_purpose,
+                            tool,
+                            itool,
+                            x,
+                            r,
+                            a,
+                        },
+                    );
+                }
+                bi += 1;
+            }
             if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
                 if off_axis {
                     if let Ok(na) = kinematics::solve_a(*axis, a) {
@@ -4366,6 +4472,24 @@ pub fn gouge_check(
             }
         }
         close(&mut rep, cur, deepest);
+        if let Some(c) = cache.as_deref_mut() {
+            c.gouge.keep(
+                end_key,
+                check_cache::GougeMark {
+                    at: tp.moves.len(),
+                    rep: rep.clone(),
+                    cur: None,
+                    deepest,
+                    loaded,
+                    on_purpose,
+                    tool,
+                    itool,
+                    x,
+                    r,
+                    a,
+                },
+            );
+        }
         out.push(rep);
     }
     Ok(out)
@@ -4585,9 +4709,59 @@ pub fn collision_check(
     tps: &[Toolpath],
     machine: &Machine,
 ) -> Result<Vec<collision::CollisionReport>, Error> {
+    collision_check_with(job, tps, machine, None)
+}
+
+/// [`collision_check`], taking up where the run before (in `cache`) simulated the same moves on
+/// the same stock: only from the first operation changed (or after a change before it) is the
+/// stock cut and checked again, the reports the same as a check from the start (see
+/// [`check_cache`]).
+pub fn collision_check_cached(
+    job: &Job,
+    tps: &[Toolpath],
+    machine: &Machine,
+    cache: &mut CheckCache,
+) -> Result<Vec<collision::CollisionReport>, Error> {
+    for m in &mut cache.rotary {
+        m.begin();
+    }
+    for m in &mut cache.block {
+        m.begin();
+    }
+    for m in &mut cache.confirm {
+        m.begin();
+    }
+    let out = collision_check_with(job, tps, machine, Some(&mut *cache));
+    for m in &mut cache.rotary {
+        m.end();
+    }
+    for m in &mut cache.block {
+        m.end();
+    }
+    for m in &mut cache.confirm {
+        m.end();
+    }
+    out
+}
+
+fn collision_check_with(
+    job: &Job,
+    tps: &[Toolpath],
+    machine: &Machine,
+    mut cache: Option<&mut CheckCache>,
+) -> Result<Vec<collision::CollisionReport>, Error> {
     phase("holder and shank check");
+    let base = cache.as_ref().map(|_| check_cache::job_base(job));
+    // (pass 0: the bodies as they are; 1: a near miss fatter)
+    let seed = |pass: u8| {
+        base.clone().map(|mut h| {
+            use std::hash::Hash;
+            pass.hash(&mut h);
+            h
+        })
+    };
     let bodies = |t: u32| job.tool(t).map(collision::ToolBody::of);
-    let mut out = collision_pass(job, tps, &bodies)?;
+    let mut out = collision_pass(job, tps, &bodies, marks_of(&mut cache, 0, seed(0)))?;
     // (near misses: the shank and holder [`collision::NEAR_MISS`] fatter, the holder as much
     // lower. The impeller turned
     // end for end: its roughing shank passed 0.02 mm from the stock and the check said
@@ -4605,12 +4779,24 @@ pub fn collision_check(
             b
         })
     };
-    let mut near = collision_pass(job, tps, &fat)?;
+    let mut near = collision_pass(job, tps, &fat, marks_of(&mut cache, 1, seed(1)))?;
     // (the shank's and the holder's contacts with the stock, confirmed in 3D: a round bar of
     // its own, nothing carried in)
     if job.stock_box.is_none() && job.carried.is_none() && job.stock.section.is_none() {
-        confirm_in_3d(job, tps, &mut out, &bodies);
-        confirm_in_3d(job, tps, &mut near, &fat);
+        confirm_in_3d(
+            job,
+            tps,
+            &mut out,
+            &bodies,
+            confirm_marks(&mut cache, 0, seed(0)),
+        );
+        confirm_in_3d(
+            job,
+            tps,
+            &mut near,
+            &fat,
+            confirm_marks(&mut cache, 1, seed(1)),
+        );
     }
     for (rep, tp) in out.iter_mut().zip(tps) {
         rep.needs = collision::needs(rep, tp, &bodies);
@@ -4663,11 +4849,43 @@ const CONFIRM_MARGIN: f64 = 0.25;
 /// holder, made [`CONFIRM_MARGIN`] wider and lower, hold none of the stock at any pose along
 /// it, 0.25 mm apart; any doubt keeps it. The chuck and the tailstock are not the stock: those
 /// stay.
+/// A collision pass's marks and the hash it starts from (see [`collision_pass`]).
+type PassMarks<'a> = (
+    &'a mut check_cache::Marks<collision::RotaryMark>,
+    &'a mut check_cache::Marks<collision::BlockMark>,
+    std::collections::hash_map::DefaultHasher,
+);
+
+fn marks_of<'a>(
+    cache: &'a mut Option<&mut CheckCache>,
+    pass: usize,
+    seed: Option<std::collections::hash_map::DefaultHasher>,
+) -> Option<PassMarks<'a>> {
+    let c = cache.as_deref_mut()?;
+    Some((&mut c.rotary[pass], &mut c.block[pass], seed?))
+}
+
+fn confirm_marks<'a>(
+    cache: &'a mut Option<&mut CheckCache>,
+    pass: usize,
+    seed: Option<std::collections::hash_map::DefaultHasher>,
+) -> Option<(
+    &'a mut check_cache::Marks<check_cache::ConfirmMark>,
+    std::collections::hash_map::DefaultHasher,
+)> {
+    let c = cache.as_deref_mut()?;
+    Some((&mut c.confirm[pass], seed?))
+}
+
 fn confirm_in_3d(
     job: &Job,
     tps: &[Toolpath],
     reps: &mut [collision::CollisionReport],
     bodies: &dyn Fn(u32) -> Option<collision::ToolBody>,
+    keyed: Option<(
+        &mut check_cache::Marks<check_cache::ConfirmMark>,
+        std::collections::hash_map::DefaultHasher,
+    )>,
 ) {
     use collision::Contact;
     use std::collections::HashSet;
@@ -4707,12 +4925,66 @@ fn confirm_in_3d(
     let Some(last) = segs.iter().rposition(|s| flagged.contains(&key(s))) else {
         return;
     };
-    let mut dx = dexel::Dexel::bar(job.stock.radius, job.stock.length, DEXEL_H);
     let tool = |t: u32| tool_solid(job, t);
     let m = CONFIRM_MARGIN;
     let mut clear: HashSet<(usize, usize)> = HashSet::new();
     let mut done = 0;
-    for (k, s) in segs.iter().enumerate().take(last + 1) {
+    // the marks: before each operation's (or program's) first segment, keyed by the segments
+    // before and which of them the passes flagged; the latest of the run before taken up
+    let mut bounds: Vec<(usize, u64)> = Vec::new();
+    let mut end_key = 0;
+    let mut k0 = 0;
+    let mut dx = None;
+    let mut keyed = keyed;
+    if let Some((marks, mut h)) = keyed.as_mut().map(|(m, h)| (&mut **m, h.clone())) {
+        use std::hash::{Hash, Hasher};
+        let mut prev = None;
+        for (k, s) in segs.iter().enumerate() {
+            if prev != Some((s.program, s.op)) {
+                bounds.push((k, h.finish()));
+                prev = Some((s.program, s.op));
+            }
+            check_cache::hash_segment(&mut h, s);
+            (flagged.contains(&key(s)), cuts.contains(&key(s))).hash(&mut h);
+        }
+        ("end", last).hash(&mut h);
+        end_key = h.finish();
+        let found = marks.find(end_key).map(|m| (bounds.len(), m)).or_else(|| {
+            bounds
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, b)| b.0 <= last)
+                .find_map(|(j, b)| marks.find(b.1).map(|m| (j, m)))
+        });
+        match found {
+            Some((j, mk)) => {
+                let mk = mk.clone();
+                (k0, done, clear) = (mk.at, mk.done, mk.clear);
+                dx = mk.dx;
+                marks.carry(bounds[..j].iter().map(|b| b.1));
+                marks.resumed += 1;
+                bounds.drain(..j);
+            }
+            None => marks.fresh += 1,
+        }
+    }
+    let mut dx =
+        dx.unwrap_or_else(|| dexel::Dexel::bar(job.stock.radius, job.stock.length, DEXEL_H));
+    let mut bi = 0;
+    for (k, s) in segs.iter().enumerate().take(last + 1).skip(k0) {
+        if bi < bounds.len() && bounds[bi].0 == k {
+            if let Some((marks, _)) = keyed.as_mut() {
+                let mk = check_cache::ConfirmMark {
+                    at: k,
+                    dx: Some(dx.clone()),
+                    done,
+                    clear: clear.clone(),
+                };
+                marks.keep(bounds[bi].1, mk);
+            }
+            bi += 1;
+        }
         if !flagged.contains(&key(s)) {
             continue;
         }
@@ -4793,6 +5065,15 @@ fn confirm_in_3d(
             clear.insert(key(s));
         }
     }
+    if let Some((marks, _)) = keyed.as_mut() {
+        let mk = check_cache::ConfirmMark {
+            at: last + 1,
+            dx: None,
+            done,
+            clear: clear.clone(),
+        };
+        marks.keep(end_key, mk);
+    }
     for (p, r) in reps.iter_mut().enumerate() {
         r.keep(|c| !(on_stock(c) && clear.contains(&(p, c.move_index))));
     }
@@ -4803,6 +5084,7 @@ fn collision_pass(
     job: &Job,
     tps: &[Toolpath],
     bodies: &dyn Fn(u32) -> Option<collision::ToolBody>,
+    marks: Option<PassMarks<'_>>,
 ) -> Result<Vec<collision::CollisionReport>, Error> {
     let res = sim::Resolution::preset("coarse").expect("built in");
     let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
@@ -4827,10 +5109,18 @@ fn collision_pass(
             })
             .collect());
     }
+    let (mut rot, mut blk, mut h) = match marks {
+        Some((r, b, h)) => (Some(r), Some(b), Some(h)),
+        None => (None, None, None),
+    };
     if let Some(sb) = &job.stock_box {
         let mut hm = sim3::Heightmap3::of_job(job, sb, res.cell_for(sb));
         for tp in tps {
-            let (_, rep) = collision::simulate_block(
+            let keyed = blk
+                .as_deref_mut()
+                .zip(h.take())
+                .map(|(marks, h)| collision::Keyed { marks, h });
+            let (_, rep, after) = collision::simulate_block_keyed(
                 &mut hm,
                 tp,
                 &cutters,
@@ -4839,7 +5129,9 @@ fn collision_pass(
                 sb.max[2],
                 job.jaws.map(|g| (*sb, sb.min[2] + g)),
                 job.fixture.as_ref(),
+                keyed,
             );
+            h = after;
             out.push(rep);
         }
     } else {
@@ -4856,7 +5148,11 @@ fn collision_pass(
         for (k, tp) in tps.iter().enumerate() {
             // the last program's stock is not needed after its last move that can touch
             let last = k + 1 == tps.len();
-            let (_, rep) = collision::simulate_rotary_flutes(
+            let keyed = rot
+                .as_deref_mut()
+                .zip(h.take())
+                .map(|(marks, h)| collision::Keyed { marks, h });
+            let (_, rep, after) = collision::simulate_rotary_flutes(
                 &mut stock,
                 tp,
                 &cutters,
@@ -4866,7 +5162,9 @@ fn collision_pass(
                 last,
                 job.fixture.as_ref(),
                 true,
+                keyed,
             );
+            h = after;
             out.push(rep);
         }
     }
