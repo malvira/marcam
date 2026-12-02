@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Operations after one whose feed changed stay planned (2026-12-02)
+
+A feed changed on one operation marked every operation after it as changed (its badge said to plan it again),
+though the engine keeps their toolpaths: where the tool goes does not depend on how fast it went before. Only
+an operation planned on the stock the earlier moves left (and a pocket on a bar) is now marked by an earlier
+operation's feed.
+
 ### 0° puts a part in a vise back where it was (2026-12-02)
 
 The Part's turns are about its middle; in a vise, 0° took the turn away but left the part where the turns had
