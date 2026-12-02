@@ -95,7 +95,16 @@ pub mod api {
                     .filter(|_| !mesh.is_empty())
                     .and_then(|src| src.mesh(mesh).ok())
             };
-            marcam::carry::carry_stock(&mut jobs, &part, Some(k))?;
+            // (with the plan cache: an edit to the setup before plans only what it changed
+            // there, as the page's plan of that setup did; its counts are this call's plan's)
+            PLAN_CACHE.with(|c| match c.try_borrow_mut() {
+                Ok(mut c) => {
+                    let r = marcam::carry::carry_stock_cached(&mut jobs, &part, Some(k), &mut c);
+                    c.take_counts();
+                    r
+                }
+                Err(_) => marcam::carry::carry_stock(&mut jobs, &part, Some(k)),
+            })?;
         }
         Ok(jobs.swap_remove(k).1)
     }
