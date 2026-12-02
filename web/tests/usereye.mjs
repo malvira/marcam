@@ -7400,9 +7400,7 @@ try {
   // view, against the view before); its progress wheel clicked: paused, the lines as far as they
   // got stay; its pause mark clicked: planned, those lines gone, the result's in their place.
   if (want("toolpaths drawn as they are planned")) {
-    // (each plan's result 6 s late, ?testPlanDelayMs: the lines drawn as it went stay on the
-    // screen that long, as on a slow plan)
-    await S("Page.navigate", { url: url + (url.includes("?") ? "&" : "?") + "testPlanDelayMs=6000" });
+    await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
@@ -7463,7 +7461,7 @@ try {
       if (s.op5 === "planned") break;
       await sleep(40);
     }
-    check("the dome finish's stepover typed: while it is planned, its lines on the screen as they come, in the colour of an operation being made", during != null && during > px0 + 50, JSON.stringify({ px0, during, draftRgb, batches: await read("window.__marcam.partialBatches()"), lines: await read("window.__marcam.partialLines()") }));
+    check("the dome finish's stepover typed: while it is planned, its lines on the screen as they come, in the colour of an operation being made", during != null && during > px0 + 50, JSON.stringify({ px0, during, draftRgb }));
     if (caught) {
       await sleep(1500);
       await settled();
