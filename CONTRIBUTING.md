@@ -121,7 +121,8 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
 - **Live, in the background.** No Generate buttons. View actions never plan again. Background
   updates never reset fields, jump the camera or flicker. Results show current or updating;
   exports always use up-to-date results. The one hold is the person's: a click on an operation's
-  badge pauses planning (a pause mark), another resumes it with one plan.
+  badge pauses it (a pause mark; the ones after it wait), another resumes it with one plan. New
+  operations start paused.
 - **Screen space goes to the viewer.**
 - **Every operation field is pre-filled** with a sensible default from the engine's registry.
 - **Operations are driven by picking** model features. Path coordinates typed by hand are a

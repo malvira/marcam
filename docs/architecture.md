@@ -246,12 +246,18 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
   previewed by the planner, except an indexed roughing whose angles are not found yet.
-- **Planning paused.** A click on an operation's badge in the tree (its progress wheel, or its
-  planned or changed mark) pauses live planning; the badges then show a pause mark. A plan under
-  way has its result dropped (its worker finishes, so the engine's plan cache keeps what it did).
-  Edits are kept and marked changed, the results dimmed as not current; a click on a pause mark
-  resumes with one plan of the project as it is. An NC export written while paused plans once
-  first. Only the person pauses; it lasts for the page (not remembered across a reload).
+- **Operations paused.** A click on an operation's badge in the tree (its progress wheel, its
+  planned or changed mark) pauses that operation; another click resumes it. A paused operation is
+  planned as if disabled, and so are the operations after it in its setup and those of later
+  setups that start from its stock: they are held (they may cut the stock it leaves), shown with a
+  muted dot. An operation added with Add operation starts paused. An edit that changes nothing
+  planned (one to a paused operation, its picks or settings) plans nothing (`planInputs`); a
+  resume plans once. Their toolpaths leave the view meanwhile, the results shown as not current;
+  an NC export with a paused or held operation is not written. Kept for the page only. Tests of
+  other things open the app with `?testNewOpsRun` (operations added planned at once).
+- **Badges by place.** An operation shows as current when it, and every operation planned before
+  it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
+  moved leaves the ones before it current, never every badge "being planned".
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 

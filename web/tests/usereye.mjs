@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import { findBrowser, freePort, httpGet, sleep, waitFor } from "./harness.mjs";
+import { findBrowser, freePort, httpGet, newOpsRun, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
@@ -94,6 +94,9 @@ async function start() {
     // Windows CI, `assert(!this.paused)`, after e2e had passed)
     await waitFor(async () => { try { return (await httpGet(url)).ok; } catch { return false; } }, "the server", 15000);
   }
+  // (operations added planned at once, as before Mar's "new ops should start paused": the
+  // sections of other things; "operations paused" opens the app as it is, see appAsIs)
+  url = newOpsRun(url);
   const profile = mkdtempSync(join(tmpdir(), "marcam-eye-"));
   const dport = await freePort();
   // (the File System Access API off: a page can't drive the file chooser it opens, Chrome
@@ -7208,16 +7211,19 @@ try {
     await shot("finish_library");
     check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
   }
-  // ---------------------------------------------------------------- planning paused
+  // ---------------------------------------------------------------- operations paused
   // (Mar: "clicking on the toolpath generation wait circle should pause it with a little pause
-  // symbol. that lets you pick geos and fiddle with settings without triggering regens") the
-  // plate example planned; its operation's badge clicked where it is on the screen: a pause mark
-  // (two bars, seen in the pixels) in its place; a setting typed: nothing planned, the field
-  // keeps it, the results dimmed as not current; the mark clicked again: planned once, with the
-  // setting. Then the wheel itself clicked while an edit is being planned: paused, its result
-  // never shown.
-  if (want("planning paused from the badge")) {
-    await S("Page.navigate", { url });
+  // symbol. that lets you pick geos and fiddle with settings without triggering regens"; "new ops
+  // should start paused"; "adding a new operation is triggering a full regen") the app as it is
+  // (no test knob): the plate example planned; an operation added with Add operation: a pause mark
+  // on its badge (two bars, seen in the pixels), nothing planned, no other badge being planned;
+  // its setting typed: still nothing planned; its mark clicked: one plan, that operation alone
+  // planned. Then an operation's tick clicked: paused, the ones after it waiting; its setting
+  // typed: nothing planned; resumed: one plan. Then the wheel itself clicked while an edit is
+  // planned: paused.
+  if (want("operations paused")) {
+    const asIs = url.replace(/[?&]testNewOpsRun=1/, "").replace(/\?$/, "");
+    await S("Page.navigate", { url: asIs });
     await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
@@ -7229,9 +7235,6 @@ try {
     };
     await waitFor(allPlanned, "the plate example planned", 180000 * SLACK);
     await settled();
-    await click("#tree .tree-op[data-op=op2] .tree-label");
-    await settled();
-    const badge = "#tree .tree-op[data-op=op2] .op-state";
     // the badge as drawn, 4 times over: columns inked over most of its height, in runs (a pause
     // mark: two bars; a tick: none)
     const bars = async (css, name) => {
@@ -7259,73 +7262,111 @@ try {
       }
       return { runs, cols: cols.map((f) => Math.round(f * 9)).join("") };
     };
-    const title = () => read(`document.querySelector(${JSON.stringify(badge)})?.title || ''`);
-    const plans = () => read("window.__marcam.calls.planAndPost || 0");
+    const badgeOf = (id) => `#tree .tree-op[data-op="${id}"] .op-state`;
+    const title = (id) => read(`document.querySelector(${JSON.stringify(badgeOf(id))})?.title || ''`);
+    // (engine calls counted: the plans asked for, and the added operation's preview)
+    const plans = () => read("JSON.stringify([window.__marcam.calls.planAndPost || 0, window.__marcam.calls.planPreview || 0])").then(JSON.parse);
     const dimmed = () => read("+getComputedStyle(document.getElementById('view3d')).opacity < 0.9");
-    const tick = await bars(badge, "pause_before");
-    const tip0 = await title();
-    check("planning paused: the planned badge says a click pauses planning, and is no pause mark", tick.runs === 0 && /click to pause planning/i.test(tip0), JSON.stringify({ tick, tip0 }));
-    await click(badge);
-    await sleep(400);
-    const p1 = await bars(badge, "pause_mark");
-    const tip1 = await title();
-    const st1 = await read("document.getElementById('status').textContent");
-    await shot("planning_paused");
-    check("planning paused: the badge clicked, a pause mark in its place (two bars), saying a click resumes", p1.runs === 2 && /paused.*click to resume/i.test(tip1) && /paused/i.test(st1), JSON.stringify({ p1, tip1, st1 }));
-    // a setting changed while paused: typed, then left
-    const n0 = await plans();
-    const sdCss = "#opForm [name=step_down]";
-    const sd0 = await read(`document.querySelector('${sdCss}')?.value`);
-    const want2 = sd0 === "1.5" ? "1.25" : "1.5";
-    await click(sdCss);
-    await key("a", 2);
-    for (const ch of want2) await type(ch);
-    await key("Tab");
-    const seen = new Set();
-    let busy = false;
-    const t0 = Date.now();
-    while (Date.now() - t0 < 4000) {
-      for (const v of Object.values(await states())) seen.add(v);
-      busy ||= await read("document.body.dataset.state === 'busy' || /Updating/.test(document.getElementById('status').textContent)");
-      await sleep(100);
-    }
-    const n1 = await plans();
-    const p2 = await bars(badge, "pause_changed");
-    const kept = await read(`document.querySelector('${sdCss}')?.value`);
-    const dim = await dimmed();
+    const status = () => read("document.getElementById('status').textContent");
+    /** Badge states seen, and whether the page said it was planning, over `ms`. */
+    const watch = async (ms) => {
+      const seen = {};
+      let busy = false;
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        for (const [k, v] of Object.entries(await states())) (seen[k] ||= new Set()).add(v);
+        busy ||= await read("document.body.dataset.state === 'busy' || /Updating/.test(document.getElementById('status').textContent)");
+        await sleep(100);
+      }
+      return { seen: Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v]])), busy };
+    };
+    const typeInto = async (css, text) => {
+      await click(css);
+      await key("a", 2);
+      for (const ch of text) await type(ch);
+      await key("Tab");
+    };
+    const before = Object.keys(await states());
+    // ---- an operation added: paused, nothing planned
+    const [a0, v0] = await plans();
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "flat"), "the library", 4000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "flat");
+    await waitFor(async () => Object.keys(await states()).length > before.length, "the operation added", 60000).catch(() => {});
+    const added = Object.keys(await states()).find((k) => !before.includes(k));
+    const w1 = await watch(4000);
+    const [a1, v1] = await plans();
+    const m1 = added ? await bars(badgeOf(added), "paused_new_op") : null;
+    const t1 = added ? await title(added) : "";
+    await shot("paused_new_op_tree");
     check(
-      "planning paused: a setting typed, nothing planned for 4 s, the field keeps it, the changed operation still shows the pause mark, the results dimmed as not current",
-      n1 === n0 && !busy && !seen.has("planning") && kept === want2 && p2.runs === 2 && dim,
-      JSON.stringify({ plans: n1 - n0, busy, seen: [...seen], kept, p2, dim }),
+      "an operation added: a pause mark on its badge, saying a click plans it; nothing planned, not even its preview; no other badge being planned",
+      !!added && m1?.runs === 2 && /paused.*click to resume/i.test(t1) && a1 === a0 && v1 === v0 && !w1.busy && before.every((k) => !w1.seen[k]?.includes("planning")),
+      JSON.stringify({ added, m1, t1, plans: a1 - a0, previews: v1 - v0, w1 }),
     );
-    // resumed: planned once, with the setting
-    await click(badge);
+    // its setting typed while paused: nothing planned, the field keeps it
+    const fieldCss = (await where("#opForm [name=step_down]")) ? "#opForm [name=step_down]" : "#opForm [name=feed]";
+    const f0 = await read(`document.querySelector('${fieldCss}')?.value`);
+    const want1 = f0 === "0.5" ? "0.4" : "0.5";
+    await typeInto(fieldCss, want1);
+    const w2 = await watch(4000);
+    const [a2, v2] = await plans();
+    const kept = await read(`document.querySelector('${fieldCss}')?.value`);
+    check("the paused operation's setting typed: nothing planned, the field keeps it, still paused", a2 === a0 && v2 === v0 && !w2.busy && kept === want1 && (await states())[added] === "paused", JSON.stringify({ fieldCss, kept, plans: a2 - a0, w2 }));
+    // resumed: one plan, the added operation alone planned
+    await click(badgeOf(added));
+    const w3 = await watch(1500);
     await waitFor(allPlanned, "planned again", 120000 * SLACK).catch(() => {});
     await settled();
-    const n2 = await plans();
-    const saved = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2').step_down");
-    const p3 = await bars(badge, "pause_resumed");
-    const dim3 = await dimmed();
-    const st3 = await read("document.getElementById('status').textContent");
-    await shot("planning_resumed");
+    const [a3] = await plans();
+    const st3 = await status();
+    const m3 = await bars(badgeOf(added), "resumed_new_op");
     check(
-      "planning resumed: the pause mark clicked, planned exactly once with the setting typed, every badge planned, the results no longer dimmed",
-      n2 - n1 === 1 && String(saved) === want2 && p3.runs === 0 && !dim3 && (await allPlanned()) && /Updated/.test(st3),
-      JSON.stringify({ plans: n2 - n1, saved, p3, dim3, st3 }),
+      "its pause mark clicked: planned once, the added operation alone (the others reused, never shown as being planned), every badge planned",
+      a3 - a2 === 1 && /planned 1 operation\b/.test(st3) && m3.runs === 0 && (await allPlanned()) && before.every((k) => !w3.seen[k]?.includes("planning")),
+      JSON.stringify({ plans: a3 - a2, st3, m3, w3 }),
     );
-    // the wheel itself clicked while an edit is planned: paused, its result not shown
-    await click("#tree .tree-op[data-op=op5] .tree-label");
+    // ---- an operation planned paused from its tick: the ones after it wait
+    await click(badgeOf("op2"));
+    await sleep(500);
     await settled();
-    const ring = "#tree .tree-op[data-op=op5] .op-state";
+    const p4 = await bars(badgeOf("op2"), "paused_op2");
+    const s4 = await states();
+    const t4 = await title("op2");
+    await shot("paused_op2");
+    const order = await read("JSON.parse(document.getElementById('job').value).setups[0].outputs.flatMap((o) => o.operations)");
+    const after2 = order.slice(order.indexOf("op2") + 1).filter((k) => s4[k]);
+    check("a planned operation's tick clicked: a pause mark in its place, the operations after it waiting on it", p4.runs === 2 && s4.op2 === "paused" && after2.length > 0 && after2.every((k) => s4[k] === "held") && /click to resume/i.test(t4), JSON.stringify({ p4, s4, t4, order }));
+    await click(`#tree .tree-op[data-op="op2"] .tree-label`);
+    await settled();
+    const [b0] = await plans();
+    const sd0 = await read("document.querySelector('#opForm [name=step_down]')?.value");
+    const want2 = sd0 === "1.5" ? "1.25" : "1.5";
+    await typeInto("#opForm [name=step_down]", want2);
+    const w5 = await watch(4000);
+    const [b1] = await plans();
+    const st5 = await status();
+    check("op2 paused, its step down typed: nothing planned, the field keeps it, the status says the results are without it", b1 === b0 && !w5.busy && (await read("document.querySelector('#opForm [name=step_down]')?.value")) === want2 && /without 1 paused operation and \d+ waiting/.test(st5), JSON.stringify({ plans: b1 - b0, w5, st5 }));
+    await click(badgeOf("op2"));
+    await waitFor(allPlanned, "planned again", 120000 * SLACK).catch(() => {});
+    await settled();
+    const [b2] = await plans();
+    const saved = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2').step_down");
+    const st6 = await status();
+    check("op2 resumed: planned once with the step down typed, every badge planned, the results current", b2 - b1 === 1 && String(saved) === want2 && (await allPlanned()) && !(await dimmed()) && !/paused/.test(st6), JSON.stringify({ plans: b2 - b1, saved, st6 }));
+    // ---- the wheel itself clicked while an edit is planned: paused
+    await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+    await settled();
     const so0 = await read("document.querySelector('#opForm [name=stepover]')?.value");
     await click("#opForm [name=stepover]");
     await key("a", 2);
     for (const ch of so0 === "0.35" ? "0.4" : "0.35") await type(ch);
     let caught = false;
-    const t1 = Date.now();
-    while (Date.now() - t1 < 15000) {
+    const t6 = Date.now();
+    while (Date.now() - t6 < 15000) {
       if ((await states()).op5 === "planning") {
-        const at = await where(ring);
+        const at = await where(badgeOf("op5"));
         if (at) {
           await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
           await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
@@ -7336,18 +7377,20 @@ try {
       }
       await sleep(30);
     }
-    await sleep(3000);
-    const after = (await states()).op5;
-    const p4 = await bars(ring, "pause_wheel");
-    if (caught) check("planning paused from the wheel: clicked while being planned, the plan's result not shown (the operation still changed), a pause mark in its place", after === "pending paused" && p4.runs === 2, JSON.stringify({ after, p4 }));
-    else console.log("      (the plan was over before the wheel could be clicked: that case not checked here)");
+    await sleep(1000);
+    await settled();
     if (caught) {
-      await click(ring);
+      const p6 = await bars(badgeOf("op5"), "paused_wheel");
+      check("the progress wheel clicked while its operation is planned: paused, a pause mark in its place", (await states()).op5 === "paused" && p6.runs === 2, JSON.stringify({ p6, s: await states() }));
+      await click(badgeOf("op5"));
       await waitFor(allPlanned, "planned again", 120000 * SLACK).catch(() => {});
       await settled();
-      check("planning resumed from the wheel's pause mark: every operation planned", await allPlanned(), JSON.stringify(await states()));
-    }
-    await clean("planning paused");
+      check("resumed from the wheel's pause mark: every operation planned", await allPlanned(), JSON.stringify(await states()));
+    } else console.log("      (the plan was over before the wheel could be clicked: that case not checked here)");
+    await clean("operations paused");
+    // (the sections after: operations added planned at once again)
+    await S("Page.navigate", { url });
+    await appUp();
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

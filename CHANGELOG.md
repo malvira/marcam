@@ -2,14 +2,23 @@
 
 ## Unreleased
 
-### Planning paused from the progress wheel (2026-12-02)
+### Operations paused from their badge; new operations start paused (2026-12-02)
 
-Mar: "clicking on the toolpath generation wait circle should pause it with a little pause symbol". A
-click on an operation's badge in the tree (its progress wheel while it plans, or its planned or changed
-mark) pauses live planning: each badge shows a pause mark, a plan under way is dropped, and edits (picks,
-settings) wait, marked changed, with the results dimmed as not current. A click on a pause mark resumes
-and plans once, with everything changed meanwhile. Writing an NC export while paused plans once first.
-The pause lasts for the page only (a reload starts unpaused).
+Mar: "clicking on the toolpath generation wait circle should pause it with a little pause symbol", "new
+ops should start paused". A click on an operation's badge in the tree (its progress wheel while it plans,
+or its planned or changed mark) pauses that operation: a pause mark in its place, and its picks and
+settings plan nothing. The operations after it in its setup (and those of setups made from its stock)
+wait on it, with a muted dot: they may cut the stock it leaves. A click on the pause mark resumes it and
+plans once. An operation added with Add operation starts paused. The results show not current
+meanwhile, and an NC export with a paused operation is not written. Pauses last for the page only (a
+reload starts with none).
+
+### Adding an operation no longer shows every operation being planned again (2026-12-02)
+
+Mar: "adding a new operation is triggering a full regen". The engine replanned only the new operation,
+but each badge's "as planned" check included the files' operation lists, so an operation added,
+deleted, duplicated or moved showed every operation as being planned. Now only the operations from
+the change on are.
 
 ### The finish slider plans across its range on the 4th axis (2026-12-02)
 

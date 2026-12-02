@@ -74,6 +74,12 @@ const EXPECTED_CONSOLE = [/favicon/i, /net::ERR_/, /Failed to load resource/];
 
 /** Start the server and the browser, open the app; resolves when its engine is ready.
  *  `opts.root`: serve another checkout (default this one). */
+/** The app's address with new operations planned at once (`testNewOpsRun`): in the app an
+ *  operation added starts paused (Mar), planned once its pause mark is clicked; the tests of
+ *  other things add operations and look at their toolpaths. usereye's "operations paused"
+ *  section checks the app as it is. */
+export const newOpsRun = (url) => (/[?&]testNewOpsRun\b/.test(url) ? url : url + (url.includes("?") ? "&" : "?") + "testNewOpsRun=1");
+
 export async function startApp(opts = {}) {
   const serveRoot = opts.root || root;
   const children = [];
@@ -87,6 +93,7 @@ export async function startApp(opts = {}) {
     url = `http://127.0.0.1:${port}/web/`;
   }
   await waitFor(() => httpOk(url), "the web server", 15000);
+  url = newOpsRun(url);
   const profile = mkdtempSync(join(tmpdir(), "marcam-web-"));
   const dport = await freePort();
   await gpuGuard();

@@ -431,3 +431,46 @@ fn an_nc_export_added_or_changed_plans_nothing() {
         again.iter().map(|(_, t)| t).collect::<Vec<_>>(),
     );
 }
+
+/// (Mar: "adding a new operation is triggering a full regen") an operation added to a 0.2
+/// project, as the app adds one (into the setup's last file): only it is planned; the
+/// operations already there are replayed from the cache.
+#[test]
+fn an_added_operation_alone_is_planned() {
+    let libs = marcam::profiles::builtin_libraries();
+    for ex in ["plate/plate.marcam.toml"] {
+        let path = root().join("examples").join(ex);
+        let dir = path.parent().unwrap().to_path_buf();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut v: Value =
+            serde_json::from_str(&marcam::project_file::to_json_text(&text).unwrap()).unwrap();
+        let jobs = |v: &Value| {
+            marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|src| src.load(&dir).ok())
+                .unwrap()
+        };
+        let (_, job) = jobs(&v).remove(0);
+        let mesh = marcam::load_mesh(&job, &dir).unwrap();
+        let mut cache = PlanCache::new();
+        plan_with_mesh_cached(&job, mesh.as_ref(), &mut cache).unwrap();
+        cache.take_counts();
+        let s = &mut v["setups"][0];
+        let mut added = s["operations"].as_array().unwrap().last().unwrap().clone();
+        added["id"] = serde_json::json!("op_added");
+        added["name"] = serde_json::json!("Added");
+        s["operations"].as_array_mut().unwrap().push(added);
+        let outs = s["outputs"].as_array_mut().unwrap();
+        outs.last_mut().unwrap()["operations"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!("op_added"));
+        let (_, job2) = jobs(&v).remove(0);
+        let fresh = plan_with_mesh(&job2, mesh.as_ref()).unwrap();
+        let cached = plan_with_mesh_cached(&job2, mesh.as_ref(), &mut cache).unwrap();
+        assert_eq!(cached, fresh, "{ex}: after the add");
+        assert_eq!(
+            cache.take_counts(),
+            (ops(&job), 1),
+            "{ex}: the added operation alone planned"
+        );
+    }
+}
