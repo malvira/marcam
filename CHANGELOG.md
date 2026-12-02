@@ -139,6 +139,8 @@ Waterline and adaptive finishing cut into near-vertical walls as the parallel fi
 narrow sliver): a waterline's contour is placed beside the wall, not by a straight line between two grid points; an adaptive
 finish's rows and leads are split down to the wall. A rotary finish or parallel with a flat tool and coarse sampling
 could cut up to 0.15 mm into an edge. Rotary flowline, wall and adaptive finishing had no such fault.
+In G-code: a rotary finish coming down a wall goes straight down it first, then on round (the knob's around-finish:
+two moves down its steps each become a few, 7 lines more).
 
 ### A parting after a very long finish plans in seconds (2026-12-01)
 
