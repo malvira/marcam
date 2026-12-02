@@ -4,6 +4,24 @@
 // material. Adaptive finishing then takes it from there.
 
 import { calcFeeds } from "./feeds.js";
+import { changedValues, saidOf, scadParams, scadToStl } from "./scad.js";
+
+/** (Mar) The plate the wizard cuts in a vise: this .scad, rendered at the person's stock and the
+ *  ball's radius (its cells, walls and mark), kept with the part so it can be changed later. */
+export const PLATE_SCAD = "../tests/fixtures/dome_grid/ballnose_plate_2x2.scad";
+/** The wizard's plate fields: the .scad's variable each sets, and its label. */
+const PLATE_FIELDS = [
+  ["block_x", "Stock X (mm, 0: just big enough)", 0],
+  ["block_y", "Stock Y (mm, 0: just big enough)", 0],
+  ["block_h", "Stock thickness (mm, 0: just big enough)", 0],
+  ["dome_d", "Dome and dish diameter (mm)", 4],
+  ["cell", "Cell size (mm)", 10],
+  ["cell_wall", "Wall between cells (mm)", 1.5],
+  ["group_gap", "Wall between domes and dishes (mm)", 6],
+  ["wall", "Outer walls (mm)", 6],
+  ["depth_offset", "Dome tops below the top (mm)", 0.2],
+  ["floor_t", "Floor under the cells (mm)", 1],
+];
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ZONES = [
@@ -173,17 +191,26 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       <details><summary>More</summary>
         <label>Scallops, a column each (mm) <input name="scallops" value="0.004, 0.01"></label>
         <label>Feeds, a row each (%) <input name="feeds" value="100, 130"></label>
-        <label id="ftOver">Stock above the block (mm) <input name="over" type="number" min="0" step="any" value="0.5"></label></details>
+        <label id="ftOver" class="hidden">Stock above the block (mm) <input name="over" type="number" min="0" step="any" value="0.5"></label></details>
+      <details id="ftPlate" open><summary>Plate</summary>
+        <label>Made <select name="plate" aria-label="Plate"><option value="scad">from finish_test_plate.scad: each dome and dish in a cell of its own, your stock</option><option value="own">as before (domes 10 mm, its own stock)</option></select></label>
+        <div id="ftScad">${PLATE_FIELDS.map(([n, label, v]) => `<label>${esc(label)} <input name="${n}" type="number" min="0" step="any" value="${v}"></label>`).join("")}
+        <div class="small"><a href="${PLATE_SCAD}" download="finish_test_plate.scad">Download the .scad</a></div></div></details>
       <div id="ftError" class="error small hidden"></div>
       <div class="row"><button type="submit" class="primary" id="ftCreate" value="go">Make the test</button> <button type="button" id="ftCancel">Cancel</button></div></form>`;
     const f = wiz.querySelector("form");
     let typed = false, typedRpm = false, typedFlat = false, plunge = null;
     f.elements.flat.addEventListener("change", () => (typedFlat = true));
-    f.elements.on.addEventListener("change", () => {
-      const bar = f.elements.on.value === "bar";
+    const shown = () => {
+      const bar = f.elements.on.value === "bar", scad = !bar && f.elements.plate.value === "scad";
       wiz.querySelector("#ftBar").classList.toggle("hidden", !bar);
-      wiz.querySelector("#ftOver").classList.toggle("hidden", bar);
-    });
+      wiz.querySelector("#ftPlate").classList.toggle("hidden", bar);
+      wiz.querySelector("#ftScad").classList.toggle("hidden", !scad);
+      // (the plate of the .scad: the stock its own size, flush, nothing to face)
+      wiz.querySelector("#ftOver").classList.toggle("hidden", bar || scad);
+    };
+    f.elements.on.addEventListener("change", shown);
+    f.elements.plate.addEventListener("change", shown);
     f.elements.feed.addEventListener("input", () => (typed = true));
     f.elements.rpm.addEventListener("input", () => (typedRpm = true));
     const matKey = (m) => String(m || "").toLowerCase().replace(/[\s_-]/g, "").replace(/^aluminum$/, "aluminium");
@@ -250,11 +277,36 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
         };
         if (params.bar != null && !(params.bar > 0)) throw new Error("Bar diameter: a number over 0");
         if (![...params.scallops, ...params.feeds].every((v) => v > 0)) throw new Error("Scallops and feeds: numbers over 0");
-        const { result } = await engine("wizardFinishTest", { params, machine: m ?? null, libraries: libraries() });
+        // (Mar) the plate of the .scad: rendered at the stock typed and the ball's radius, a cell for
+        // each scallop and feed; the engine picks each cell for its operation
+        let plate = null;
+        if (params.bar == null && f.elements.plate.value === "scad") {
+          const b = libTool(params.ball);
+          const d = b?.shape.kind === "tapered_ball" ? b.shape.tip_diameter : b?.shape.diameter;
+          if (!(d > 0)) throw new Error("The tool tested: its diameter is not known");
+          const text = await (await fetch(PLATE_SCAD)).text();
+          const sp = await scadParams(text);
+          const values = { fillet_r: d / 2, count_x: params.scallops.length, count_y: params.feeds.length, cell_walls: true };
+          for (const [n] of PLATE_FIELDS) {
+            const v = Number(f.elements[n].value);
+            if (!(v >= 0)) throw new Error(`${PLATE_FIELDS.find((x) => x[0] === n)[1]}: a number, 0 or more`);
+            values[n] = v;
+          }
+          err.textContent = "Making the plate...";
+          err.classList.remove("hidden");
+          const r = await scadToStl(text, sp, values);
+          const said = saidOf(r.log);
+          if (!r.stl) throw new Error(`The plate: ${said.join("; ") || "OpenSCAD made nothing"}`);
+          err.classList.add("hidden");
+          plate = { stl: r.stl, scad: { file: "finish_test_plate.scad", text, params: sp, values: changedValues(sp, values), log: said } };
+          params.over = 0;
+          params.dome_d = values.dome_d;
+        }
+        const { result } = await engine("wizardFinishTest", { params, machine: m ?? null, libraries: libraries() }, plate?.stl);
         if (!window.__marcam.project.mayDiscard("Make the finish test")) return;
         wiz.close();
-        const stl = typeof result.stl === "string" ? Uint8Array.from(atob(result.stl), (c) => c.charCodeAt(0)) : result.stl;
-        await window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null }, null);
+        const stl = plate ? plate.stl : typeof result.stl === "string" ? Uint8Array.from(atob(result.stl), (c) => c.charCodeAt(0)) : result.stl;
+        await window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null, ...(plate ? { scad: plate.scad } : {}) }, null);
         if (result.notes?.length) showError(result.notes.join("; "));
         // planned at once, its layout shown meanwhile
         $("generate").click();
@@ -265,6 +317,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       }
     });
     wiz.showModal();
+    shown();
     suggest();
   }
 

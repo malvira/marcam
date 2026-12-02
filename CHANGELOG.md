@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The finish test cut from its .scad, on your stock (2026-12-02)
+
+Mar: the finish test on 3.2 mm stock with a 2 mm ball, each dome and dish in a cell of its own. Tools > Finish
+test makes its plate from finish_test_plate.scad at first: its sizes asked (the stock's X, Y and thickness, the
+domes' diameter, the cells and walls; the fillets the ball's radius), the .scad offered to download, and kept
+with the part (its values change it later). The stock is the plate's box, flush, nothing to face; each dome's
+and dish's operation is a pick of its own cell. The plate as before is still there to choose.
+
 ### Quick clicks on the Part's turn buttons are all applied (2026-12-02)
 
 X, Y and Z -90° clicked one after another before the first had landed: the later turns were made on the

@@ -319,6 +319,8 @@ const type = async (ch) => {
 };
 /** Where on the screen a click picks the pickable `pred` finds (its faces, not hidden), or null. */
 const faceAt = (pred) => `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const tri = t.regions.tri; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (const w of [[1/3, 1/3, 1/3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) { const c = new v.THREE.Vector3(...[0, 1, 2].map((d) => w[0] * tri[9*k+d] + w[1] * tri[9*k+3+d] + w[2] * tri[9*k+6+d])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; const sx = ((p.x + 1) / 2) * rc.width, sy = ((1 - p.y) / 2) * rc.height; const on = (dx, dy) => { ray.setFromCamera(new v.THREE.Vector2(((sx + dx) / rc.width) * 2 - 1, -((sy + dy) / rc.height) * 2 + 1), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; return h && want.has(t.regions.list[t.regions.of[h.faceIndex]].id) ? h : null; }; const hit = on(0, 0); if (!hit || hit.point.distanceTo(c) > 0.05) continue; if (![[3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dy]) => on(dx, dy))) continue; return [Math.round(rc.left + sx), Math.round(rc.top + sy)]; } } return null; })()`;
+/** The finish test wizard's plate "as before" (its own 10 mm domes), for the checks made on it. */
+const oldPlate = () => read("(() => { const s = document.querySelector('#finishWizard [name=plate]'); if (s) { s.value = 'own'; s.dispatchEvent(new Event('change', { bubbles: true })); } return true; })()");
 const viewRect = () => read("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()");
 /** The negative checks, at every step: no dialog up, no Generate card, no red error. */
 const clean = async (what) => {
@@ -4731,6 +4733,7 @@ try {
         for (const ch of "aluminium") await type(ch);
         await key("Tab");
         await sleep(1500);
+        await oldPlate();
         await click("#ftCreate");
         await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 60000).catch(() => {});
         await click("#finishLayout button", "^Close$");
@@ -7050,6 +7053,8 @@ try {
     check("finish test: roughed with a flat no bigger than the ball", /3\.175/.test(flat0), flat0);
     // a flat too big to rough between the domes: refused, with why; then back
     const pickFlat = (re) => read(`(() => { const s = document.querySelector('#finishWizard [name=flat]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+    // (the checks below on the plate as before; the .scad's plate has a section of its own)
+    await oldPlate();
     const bigFlat = await pickFlat("/Spiral O Metal 6 x/");
     await click("#ftCreate");
     await sleep(2500);
@@ -7302,6 +7307,68 @@ try {
     const inForm = await read("(() => { const e = document.getElementById('tfFinishList'); e.scrollIntoView({ block: 'center' }); return e.innerText; })()");
     await shot("finish_library");
     check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
+  }
+
+  // (Mar: the finish test on 3.2 mm stock with a 2 mm ball, its domes and dishes each in a cell of
+  // their own) the wizard's plate made from finish_test_plate.scad at the stock typed: the stock its
+  // box, nothing to face, each dome's and dish's operation a pick of its own cell, each cutting there
+  if (want("finish test on the plate of its .scad")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuTools > summary");
+    await sleep(250);
+    await click("#menuTools button", "^Finish test\\.\\.\\.$");
+    await sleep(500);
+    const pick = (name, re) => read(`(() => { const s = document.querySelector('#finishWizard [name=${name}]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); if (!o) return ''; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+    const ball = await pick("ball", "/metal 2 x 6/i");
+    await click("#finishWizard [name=material]");
+    for (const ch of "aluminium") await type(ch);
+    await key("Tab");
+    await sleep(1500);
+    const flat = await pick("flat", "/Spiral O Metal 2 x/i");
+    const plate = await read("(() => { const vis = (e) => !!e && !e.closest('.hidden'); return { made: document.querySelector('#finishWizard [name=plate]').value, fields: [...document.querySelectorAll('#ftScad input')].filter(vis).map((e) => e.name), scad: !!document.querySelector('#ftScad a[download]') }; })()");
+    check("finish test: its wizard makes the plate of its .scad at first, its sizes asked, the .scad offered", plate.made === "scad" && plate.fields.includes("block_h") && plate.fields.includes("dome_d") && plate.scad, JSON.stringify(plate));
+    await click("#finishWizard [name=block_h]");
+    await key("a", 2);
+    for (const ch of "3.2") await type(ch);
+    await key("Tab");
+    await click("#ftCreate");
+    await waitFor(() => where("#finishLayout h3", "layout"), "the layout", 300000 * SLACK).catch(() => {});
+    await sleep(600);
+    const err0 = await read("document.getElementById('ftError')?.classList.contains('hidden') === false ? document.getElementById('ftError').textContent : ''");
+    if (await where("#finishLayout button", "^Close$")) await click("#finishLayout button", "^Close$");
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !!window.__marcam.state.result && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'empty', 'error'].includes(e.dataset.state))"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    await shot("finish_scad_plate");
+    const made = await read(`JSON.stringify((() => {
+      const st = window.__marcam.state, s = st.tree.doc.setups[0];
+      const times = {};
+      for (const p of st.result?.programs || []) for (const o of p.time?.ops || []) times[o.id] = Math.round(o.seconds);
+      // each operation's moves: the middle of their X Y box
+      const mid = {};
+      for (const p of st.result?.programs || []) {
+        const ops = (p.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start);
+        ops.forEach((o, k) => {
+          const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4;
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          for (let i = o.start; i < end; i++) { const x = p.toolpath.points[4 * i], y = p.toolpath.points[4 * i + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+          mid[o.id] = [+((x0 + x1) / 2).toFixed(1), +((y0 + y1) / 2).toFixed(1)];
+        });
+      }
+      const states = Object.fromEntries([...document.querySelectorAll('#tree .tree-op')].map((e) => [e.dataset.op, e.querySelector('.op-state')?.dataset.state]));
+      return { stock: s.stock, part: st.tree.doc.models[0]?.file, ops: s.operations.map((o) => ({ id: o.id, name: o.name, picks: o.picks?.length ?? null, faces: (o.geometry || []).find((g) => g.kind === 'faces')?.ids?.length ?? 0, s: times[o.id] ?? null, at: mid[o.id] ?? null, state: states[o.id] })) };
+    })())`).then(JSON.parse);
+    const cells = made.ops.filter((o) => /^(Dome|Dish) /.test(o.name));
+    const apart = cells.every((a, i) => cells.every((b, k) => k <= i || !a.at || !b.at || Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) > 5));
+    const st = made.stock;
+    check("finish test on the plate of its .scad (2 mm ball, 3.2 mm stock): the stock its box, flush, nothing to face; each dome and dish picked on its own cell, planned with its time, cutting there",
+      !err0 && /2 x 6/.test(ball) && /2 x/.test(flat) && st.max[2] === 0 && Math.abs(st.min[2] + 3.2) < 1e-6 && !made.ops.some((o) => /Face/.test(o.name)) && cells.length === 8 &&
+      cells.every((o) => o.picks === 1 && o.faces > 0 && o.s > 0 && o.state === "planned") && apart,
+      JSON.stringify({ err0, ball, flat, ...made }));
+    await clean("the finish test on the plate of its .scad");
+
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
