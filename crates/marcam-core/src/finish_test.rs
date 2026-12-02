@@ -624,7 +624,9 @@ impl FinishTestWizard {
         let (mesh, [x0, y0, z0], [x1, y1, _]) = match given {
             Some(m) => {
                 let (lo, hi) = m.bounds().ok_or("finish test: the plate is empty")?;
-                (m.clone(), lo, hi)
+                // (an STL's single precision: 31.899999618 is 31.9)
+                let r = |v: [f64; 3]| v.map(|x| (x * 1e4).round() / 1e4);
+                (m.clone(), r(lo), r(hi))
             }
             None => {
                 let [bx, by] = g.block();
