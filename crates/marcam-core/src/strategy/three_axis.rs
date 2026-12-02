@@ -1278,12 +1278,17 @@ impl DropCutter3 {
         if tris.is_empty() {
             (lo, hi) = ([0.0; 2], [1.0; 2]);
         }
-        let top = |k: &u32| {
-            let t = &tris[*k as usize];
-            t[0][2].max(t[1][2]).max(t[2][2])
-        };
+        let tops: Vec<f64> = tris
+            .iter()
+            .map(|t| t[0][2].max(t[1][2]).max(t[2][2]))
+            .collect();
         let mut ids: Vec<u32> = (0..tris.len() as u32).collect();
-        ids.sort_by(|p, q| top(q).total_cmp(&top(p)));
+        // (the highest first, equals by number: as a stable sort by top had them)
+        ids.sort_unstable_by(|&p, &q| {
+            tops[q as usize]
+                .total_cmp(&tops[p as usize])
+                .then(p.cmp(&q))
+        });
         DropCutter3 {
             cutter,
             x0: lo[0] - r,
@@ -1308,47 +1313,65 @@ impl DropCutter3 {
         let (x0, y0) = (lo[0] - r, lo[1] - r);
         let nx = (((hi[0] + r - x0) / cell).ceil() as usize).max(1);
         let ny = (((hi[1] + r - y0) / cell).ceil() as usize).max(1);
-        let mut bins = vec![Vec::new(); nx * ny];
         // (a fine part binned: seconds, told as it goes in a long step of a plan: its
-        // triangles binned, the bins sorted, then grouped, a third each)
+        // triangles counted into the bins, then put in them, then grouped, a third each)
         let n_tris = mesh.triangles.len().max(1);
-        let n_bins = bins.len().max(1);
         let told = |third: usize, k: usize, n: usize| {
             crate::phase_step("part binned", third * 1000 + k * 1000 / n, 3000)
         };
-        for (k, t) in mesh.triangles.iter().enumerate() {
+        let boxes = boxes_of(&mesh.triangles);
+        // each triangle's top, once
+        let tops: Vec<f64> = mesh
+            .triangles
+            .iter()
+            .map(|t| t[0][2].max(t[1][2]).max(t[2][2]))
+            .collect();
+        let top = |k: u32| tops[k as usize];
+        // the bins a triangle is in: [i0, i1] x [j0, j1]
+        let span = |k: usize| {
+            let bb = &boxes[k];
+            let i0 = (((bb[0] - r - x0) / cell).floor().max(0.0)) as usize;
+            let i1 = ((((bb[2] + r - x0) / cell).floor()) as usize).min(nx - 1);
+            let j0 = (((bb[1] - r - y0) / cell).floor().max(0.0)) as usize;
+            let j1 = ((((bb[3] + r - y0) / cell).floor()) as usize).min(ny - 1);
+            (i0, i1, j0, j1)
+        };
+        // highest triangles first: a query stops at the first one that cannot beat its best.
+        // (The triangles taken in that order, the highest first and equals by number, and each
+        // put in its bins: every bin in that order with no sort of its own, as a stable sort of
+        // each by top had it. The bins' lengths counted first: each made once at its size.)
+        let mut order: Vec<u32> = (0..mesh.triangles.len() as u32).collect();
+        order.sort_unstable_by(|&p, &q| top(q).total_cmp(&top(p)).then(p.cmp(&q)));
+        let mut lens = vec![0u32; nx * ny];
+        for k in 0..mesh.triangles.len() {
             if k % 4096 == 0 {
                 told(0, k, n_tris);
             }
-            let (mut a, mut b) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-            for p in t {
-                for c in 0..2 {
-                    a[c] = a[c].min(p[c]);
-                    b[c] = b[c].max(p[c]);
-                }
-            }
-            let i0 = (((a[0] - r - x0) / cell).floor().max(0.0)) as usize;
-            let i1 = ((((b[0] + r - x0) / cell).floor()) as usize).min(nx - 1);
-            let j0 = (((a[1] - r - y0) / cell).floor().max(0.0)) as usize;
-            let j1 = ((((b[1] + r - y0) / cell).floor()) as usize).min(ny - 1);
-            for i in i0..=i1 {
-                for j in j0..=j1 {
-                    bins[j * nx + i].push(k as u32);
+            let (i0, i1, j0, j1) = span(k);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    lens[j * nx + i] += 1;
                 }
             }
         }
-        // highest triangles first: a query stops at the first one that cannot beat its best
-        let top = |k: u32| {
-            let t = &mesh.triangles[k as usize];
-            t[0][2].max(t[1][2]).max(t[2][2])
-        };
-        for (k, b) in bins.iter_mut().enumerate() {
-            told(1, k, n_bins);
-            b.sort_by(|&p, &q| top(q).total_cmp(&top(p)));
+        let mut bins: Vec<Vec<u32>> = lens
+            .iter()
+            .map(|&n| Vec::with_capacity(n as usize))
+            .collect();
+        for (n, &k) in order.iter().enumerate() {
+            if n % 4096 == 0 {
+                told(1, n, n_tris);
+            }
+            let (i0, i1, j0, j1) = span(k as usize);
+            for j in j0..=j1 {
+                for i in i0..=i1 {
+                    bins[j * nx + i].push(k);
+                }
+            }
         }
-        let boxes = boxes_of(&mesh.triangles);
         // (a finely made part: hundreds of triangles in a bin, all but a few of them out of the
         // tool's way; groups of neighbours are passed over whole)
+        let n_bins = bins.len().max(1);
         let mut groups: Vec<Vec<([f64; 4], f64)>> = vec![Vec::new(); bins.len()];
         for (k, (b, g)) in bins.iter_mut().zip(&mut groups).enumerate() {
             told(2, k, n_bins);
@@ -1360,11 +1383,23 @@ impl DropCutter3 {
                 let bb = &boxes[k as usize];
                 0.5 * (bb[c] + bb[c + 2])
             };
-            b.sort_by(|&p, &q| mid(p, 1).total_cmp(&mid(q, 1)));
+            // (sorted as a stable sort would: equals kept in the order they were in)
+            let by = |s: &mut [u32], c: usize| {
+                let mut keyed: Vec<(f64, u32, u32)> = s
+                    .iter()
+                    .enumerate()
+                    .map(|(at, &k)| (mid(k, c), at as u32, k))
+                    .collect();
+                keyed.sort_unstable_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
+                for (d, (_, _, k)) in s.iter_mut().zip(keyed) {
+                    *d = k;
+                }
+            };
+            by(b, 1);
             let strips = ((b.len() / GROUP) as f64).sqrt().ceil().max(1.0) as usize;
             let per = b.len().div_ceil(strips).div_ceil(GROUP) * GROUP;
             for s in b.chunks_mut(per) {
-                s.sort_by(|&p, &q| mid(p, 0).total_cmp(&mid(q, 0)));
+                by(s, 0);
             }
             *g = b
                 .chunks(GROUP)
@@ -3653,6 +3688,112 @@ mod tests {
     use super::*;
     #[allow(unused_imports)]
     use crate::det::Det;
+
+    /// Test meshes for the index: the knob (turned), and a terraced grid (many triangles of
+    /// the same top, long bins).
+    pub(crate) fn index_meshes() -> Vec<Mesh> {
+        let knob = Mesh::from_bytes(
+            &std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../examples/knob/knob.stl"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mut grid = Mesh::default();
+        let z = |i: i32, j: i32| {
+            ((i as f64 * 0.37).sin() * 3.0 + (j as f64 * 0.21).cos()).round() * 0.5
+        };
+        let h = 0.2;
+        for i in 0..60 {
+            for j in 0..50 {
+                let p = |a: i32, b: i32| [a as f64 * h, b as f64 * h, z(a, b)];
+                grid.triangles.push([p(i, j), p(i + 1, j), p(i, j + 1)]);
+                grid.triangles
+                    .push([p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)]);
+            }
+        }
+        vec![knob.rotated_x(37.0), knob, grid]
+    }
+
+    #[test]
+    fn the_index_made_as_before() {
+        // (the bins as they were made before: filled by number, each sorted (stably) by top,
+        // long ones then by their middles' Y and in strips by X)
+        fn before(mesh: &Mesh, cutter: Cutter) -> Vec<Vec<u32>> {
+            let r = cutter.radius();
+            let (lo, hi) = mesh.bounds().unwrap_or(([0.0; 3], [1.0; 3]));
+            let cell = (0.5 * r).max(0.25);
+            let (x0, y0) = (lo[0] - r, lo[1] - r);
+            let nx = (((hi[0] + r - x0) / cell).ceil() as usize).max(1);
+            let ny = (((hi[1] + r - y0) / cell).ceil() as usize).max(1);
+            let mut bins = vec![Vec::new(); nx * ny];
+            for (k, t) in mesh.triangles.iter().enumerate() {
+                let (mut a, mut b) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+                for p in t {
+                    for c in 0..2 {
+                        a[c] = a[c].min(p[c]);
+                        b[c] = b[c].max(p[c]);
+                    }
+                }
+                let i0 = (((a[0] - r - x0) / cell).floor().max(0.0)) as usize;
+                let i1 = ((((b[0] + r - x0) / cell).floor()) as usize).min(nx - 1);
+                let j0 = (((a[1] - r - y0) / cell).floor().max(0.0)) as usize;
+                let j1 = ((((b[1] + r - y0) / cell).floor()) as usize).min(ny - 1);
+                for i in i0..=i1 {
+                    for j in j0..=j1 {
+                        bins[j * nx + i].push(k as u32);
+                    }
+                }
+            }
+            let top = |k: u32| {
+                let t = &mesh.triangles[k as usize];
+                t[0][2].max(t[1][2]).max(t[2][2])
+            };
+            for b in &mut bins {
+                b.sort_by(|&p, &q| top(q).total_cmp(&top(p)));
+            }
+            let boxes = boxes_of(&mesh.triangles);
+            for b in bins.iter_mut() {
+                if b.len() < GROUPED {
+                    continue;
+                }
+                let mid = |k: u32, c: usize| {
+                    let bb = &boxes[k as usize];
+                    0.5 * (bb[c] + bb[c + 2])
+                };
+                b.sort_by(|&p, &q| mid(p, 1).total_cmp(&mid(q, 1)));
+                let strips = ((b.len() / GROUP) as f64).sqrt().ceil().max(1.0) as usize;
+                let per = b.len().div_ceil(strips).div_ceil(GROUP) * GROUP;
+                for s in b.chunks_mut(per) {
+                    s.sort_by(|&p, &q| mid(p, 0).total_cmp(&mid(q, 0)));
+                }
+            }
+            bins
+        }
+        let mut long = 0;
+        for m in index_meshes() {
+            for c in [
+                Cutter::Flat { radius: 1.5875 },
+                Cutter::Ball { radius: 0.5 },
+                Cutter::Flat { radius: 0.1 },
+            ] {
+                let dc = DropCutter3::new(&m, c);
+                assert_eq!(dc.bins, before(&m, c), "{c:?}");
+                long += dc.groups.iter().filter(|g| !g.is_empty()).count();
+            }
+            // (for a few: one list, the highest first)
+            let few = DropCutter3::for_few(m.triangles.clone(), Cutter::Ball { radius: 1.0 });
+            let mut ids: Vec<u32> = (0..m.triangles.len() as u32).collect();
+            let top = |k: &u32| {
+                let t = &m.triangles[*k as usize];
+                t[0][2].max(t[1][2]).max(t[2][2])
+            };
+            ids.sort_by(|p, q| top(q).total_cmp(&top(p)));
+            assert_eq!(few.bins, vec![ids]);
+        }
+        assert!(long > 100, "{long}");
+    }
 
     #[test]
     fn levels_end_at_the_bottom() {

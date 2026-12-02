@@ -266,7 +266,18 @@ impl DropCutter {
         let nphi = 120; // 3 degree bins
         let bphi = TAU / nphi as f64;
         let mut bins = vec![Vec::new(); nx * nphi];
-        for (k, tri) in tris.iter().enumerate() {
+        // highest triangles first: a query stops at the first one that cannot beat its best.
+        // (The triangles put in their bins in that order, the highest first and equals by
+        // number: every bin in that order with no sort of its own, as a stable sort had it)
+        let mut order: Vec<u32> = (0..tris.len() as u32).collect();
+        order.sort_unstable_by(|&p, &q| {
+            tris[q as usize]
+                .r_max
+                .total_cmp(&tris[p as usize].r_max)
+                .then(p.cmp(&q))
+        });
+        for &k in &order {
+            let tri = &tris[k as usize];
             let t = &tri.t;
             let p2 = [[t[0][1], t[0][2]], [t[1][1], t[1][2]], [t[2][1], t[2][2]]];
             let rho = origin_distance_2d(p2);
@@ -294,13 +305,9 @@ impl DropCutter {
             };
             for i in i0..=i1 {
                 for &j in &phi_bins {
-                    bins[i * nphi + j].push(k as u32);
+                    bins[i * nphi + j].push(k);
                 }
             }
-        }
-        // highest triangles first: a query stops at the first one that cannot beat its best
-        for b in &mut bins {
-            b.sort_by(|&p, &q| tris[q as usize].r_max.total_cmp(&tris[p as usize].r_max));
         }
         DropCutter {
             cutter,
@@ -752,6 +759,39 @@ mod tests {
     #[allow(unused_imports)]
     use crate::det::Det;
     use crate::job::Profile;
+
+    #[test]
+    fn the_rotary_index_made_as_before() {
+        // (filled by number, each bin sorted (stably) by the triangles' radius)
+        let knob = Mesh::from_bytes(
+            &std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../examples/knob/knob.stl"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        for (m, c, reach) in [
+            (cyl(8.0, -10.0, 0.0), Cutter::Flat { radius: 1.5 }, 0.0),
+            (knob.clone(), Cutter::Ball { radius: 1.5875 }, 0.0),
+            (knob, Cutter::Flat { radius: 0.5 }, 2.0),
+        ] {
+            let dc = DropCutter::reaching(&m, c, reach);
+            let mut bins: Vec<Vec<u32>> = vec![Vec::new(); dc.bins.len()];
+            for (b, got) in bins.iter_mut().zip(&dc.bins) {
+                // (the same triangles, by number, then sorted as before)
+                let mut ks = got.clone();
+                ks.sort();
+                ks.sort_by(|&p, &q| {
+                    dc.tris[q as usize]
+                        .r_max
+                        .total_cmp(&dc.tris[p as usize].r_max)
+                });
+                *b = ks;
+            }
+            assert_eq!(dc.bins, bins, "{c:?}");
+        }
+    }
 
     fn cyl(r: f64, x0: f64, x1: f64) -> Mesh {
         Mesh::revolve(
