@@ -13,10 +13,17 @@
 dome_d       = 4;    // half dome and dish diameter (full hemispheres)
 count_x      = 2;    // of each, along X
 count_y      = 2;    // of each, along Y
-pitch        = 8;    // centre to centre, within the domes and within the dishes (the feet 2.3 apart: the 2 mm ball fits between)
+pitch        = 8;    // centre to centre, within the domes and within the dishes (without cell walls; with them: cell + cell_wall)
 depth_offset = 0.2;  // dome tops and dish rims below the top face
 
 fillet_r     = 1;    // fillets at the dome feet, rounding of the dish rims: the ball's radius (2 mm ball); 0 = sharp
+
+/* [Cells] */
+// Each dome and each dish in a small pocket of its own, walls between them: each found as a pocket
+// of its own by the app's picking. Off: the domes share one pocket and the dishes another.
+cell_walls   = true;
+cell         = 10;   // a cell pocket's size (its foot to its wall: 2.17, room for the 2 mm ball)
+cell_wall    = 1.5;  // the walls between the cells
 
 /* [Pockets and stock] */
 margin       = 3;    // gap from the outer domes to the pocket wall
@@ -24,7 +31,7 @@ wall         = 6;    // the walls round the outside of the pockets
 group_gap    = 6;    // the wall between the domes' pocket and the dishes' (the mark is in it)
 floor_t      = 1;    // material under the domes' pocket and the dishes
 pocket_r     = 1.5;  // pocket corner radius (at least the ball's radius)
-// The block's size: 0 = just big enough for the pockets and walls (54 x 30 x 3.2 at the defaults).
+// The block's size: 0 = just big enough for the pockets and walls (61 x 33.5 x 3.2 at the defaults; 54 x 30 x 3.2 without cell walls).
 // A bigger number fits it to your own stock: the pockets stay in the middle (walls grow), the
 // extra height goes under the floor. Smaller than needed: refused.
 block_x      = 0;
@@ -41,8 +48,9 @@ $fn = 160;
 
 // ---- derived sizes ----
 dome_r   = dome_d / 2;
-pocket_x = (count_x - 1) * pitch + dome_d + 2 * margin;
-pocket_y = (count_y - 1) * pitch + dome_d + 2 * margin;
+step     = cell_walls ? cell + cell_wall : pitch;
+pocket_x = cell_walls ? (count_x - 1) * step + cell : (count_x - 1) * pitch + dome_d + 2 * margin;
+pocket_y = cell_walls ? (count_y - 1) * step + cell : (count_y - 1) * pitch + dome_d + 2 * margin;
 need_x   = 2 * pocket_x + 2 * wall + group_gap;
 need_y   = pocket_y + 2 * wall;
 deep     = dome_r + depth_offset;
@@ -61,8 +69,10 @@ tangent  = atan2(f, foot_r);                         // elevation where it meets
 assert(stock_x >= need_x, str("block_x at least ", need_x));
 assert(stock_y >= need_y, str("block_y at least ", need_y));
 assert(stock_h >= need_h, str("block_h at least ", need_h));
-assert(2 * foot_r <= pitch, str("fillets overlap: pitch at least ", 2 * foot_r));
-assert(foot_r - dome_r <= margin, str("fillet in the pocket wall: margin at least ", foot_r - dome_r));
+assert(2 * foot_r <= step, str("fillets overlap: pitch at least ", 2 * foot_r));
+assert(!cell_walls || cell >= 2 * foot_r + 2, str("cell at least ", 2 * foot_r + 2, " (the fillet's foot, and room to its wall)"));
+assert(!cell_walls || cell_wall >= 1, "cell_wall at least 1");
+assert(cell_walls || foot_r - dome_r <= margin, str("fillet in the pocket wall: margin at least ", foot_r - dome_r));
 
 function arc(c, r, a0, a1, n) = [for (i = [0 : n]) c + r * [cos(a0 + (a1 - a0) * i / n), sin(a0 + (a1 - a0) * i / n)]];
 
@@ -80,9 +90,16 @@ module pocket(depth) {
                 square([pocket_x - 2 * pocket_r, pocket_y - 2 * pocket_r], center = true);
 }
 
+module cell_pocket(depth) {
+    translate([0, 0, -depth])
+        linear_extrude(depth + 1)
+            offset(r = pocket_r)
+                square([cell - 2 * pocket_r, cell - 2 * pocket_r], center = true);
+}
+
 module places() {
     for (i = [0 : count_x - 1], j = [0 : count_y - 1])
-        translate([(i - (count_x - 1) / 2) * pitch, (j - (count_y - 1) / 2) * pitch, 0])
+        translate([(i - (count_x - 1) / 2) * step, (j - (count_y - 1) / 2) * step, 0])
             children();
 }
 
@@ -108,8 +125,13 @@ module part() {
         union() {
             difference() {
                 translate([-stock_x / 2, -stock_y / 2, -stock_h]) cube([stock_x, stock_y, stock_h]);
-                translate([-side_x, 0, 0]) pocket(deep);
-                translate([side_x, 0, 0]) pocket(depth_offset);
+                if (cell_walls) {
+                    translate([-side_x, 0, 0]) places() cell_pocket(deep);
+                    translate([side_x, 0, 0]) places() cell_pocket(depth_offset);
+                } else {
+                    translate([-side_x, 0, 0]) pocket(deep);
+                    translate([side_x, 0, 0]) pocket(depth_offset);
+                }
                 translate([side_x, 0, -depth_offset]) places() dish();
             }
             translate([-side_x, 0, -deep]) places() dome();
