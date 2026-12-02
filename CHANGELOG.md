@@ -10,6 +10,11 @@ stepover (20 h on the finish test's block), and refused as too fine to plan towa
 whole depth in one level, as it does without cutting data. Without a roughing before it, it still clears the
 stock at the cutting data's depth. Operations already in a project keep theirs.
 
+### The page says it is updating until the newest plan is there (2026-12-01)
+
+An edit made just as the toolpaths of the one before landed was planned while the status already said
+"Updated": that plan's last step, the project tree drawn again, now leaves a newer plan's status alone.
+
 ### New vise setups: work zero at the stock's top lower left corner (2026-11-30)
 
 Mar: "WCS should default to lower left top face corner of stock". A new vise setup's work zero is there

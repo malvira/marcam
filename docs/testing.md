@@ -68,7 +68,8 @@ node scripts/pc-full.mjs --status <commit>   # what was recorded: each part, and
 ```
 
 Each step takes the PC's test lock by itself (not the engine part's, which drives no browser), user-eye and stress in several runs
-(`MARCAM_USEREYE_SHARD`, `MARCAM_STRESS_SHARD`), so other threads' tests get turns. Results are lines of
+(`MARCAM_USEREYE_SHARD`, `MARCAM_STRESS_SHARD`), so other threads' tests get turns (no hold past the lock's 30 minutes: stress's "every example" is a
+scenario an example). Results are lines of
 `pc-full.jsonl` beside the main clone, the logs in `pc-full-logs`.
 
 **The GPU part.** What needs a hardware GPU is not on CI: the exact stock's check skips there. It runs on
