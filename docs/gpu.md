@@ -64,6 +64,33 @@ maximum doesn't depend on the order it's taken in:
 All 12 G-code files of the five examples are byte-identical before and after, and the Z1
 goldens are unchanged.
 
+## Planning speedups, phase 1 (done, exact)
+
+Measured 2026-12-02 (`perf-assessment/phase1.md` beside the checkout): drop-cutter queries and index
+building were 90-99 % of every plan with a mesh, and the impeller's 3-axis index was built 15 times
+(twice per indexed-roughing angle, again per angle in the gouge check), about a second each. Four
+exact changes:
+- **Each index made once a plan** (`index_cache.rs`), and **made in about half the time**: the
+  triangles put in their bins already highest first, no sort per bin.
+- **The gouge and holder checks taken up where the last run left off** (`check_cache.rs`).
+- **The setup before a carried stock planned with the plan cache.**
+
+Native, `api::plan_and_post`, one thread for the checks:
+
+| Job | Before | After |
+| --- | ---: | ---: |
+| impeller (355,710 triangles), cold | 32.3 s | **19.2 s** |
+| impeller, last operation edited | 16.5 s | **8.5 s** |
+| impeller: plan / gouge check, cold | 20.6 / 8.0 s | 12.6 / 2.9 s |
+| knob4 vise setup, cold | 1.65 s | 0.76 s |
+| knob4 4th-axis setup after an edit to the vise setup | 2.25 s | 0.86 s |
+| knob (profile), any edit | 0.78 s | 0.18 s |
+| plate (finish test), cold | 19.6 s | 17.2 s |
+
+In the app (WASM, headless Chrome), the impeller: opened 44.5 → **24.0 s**, its last operation edited
+20.2 → **8.2 s**, its first edited 44.4 → 22.4 s (the same machining time estimates). The G-code of every example and every
+check's findings are byte-identical before and after.
+
 ## Determinism: why the GPU must not write G-code
 
 WebGPU's shading language (WGSL) has no 64-bit floats, and native `f64` on consumer GPUs is

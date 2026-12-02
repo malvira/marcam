@@ -71,6 +71,10 @@ Steps 3, 5 and 6 wait for Mar.
 - **Live app:** no Generate button; plans and simulates in the background; parts as STEP (SolidCraft's
   kernel) and OpenSCAD (its Customizer variables as live fields); NC exports; custom toolpaths;
   finer surface picking (patches, grow, brush).
+- **Planning speed, phase 1** (2026-12-02, Mar asked; merged 2026-12-03 after the first stable): drop-cutter indexes made once a plan and faster, the gouge and holder checks taken up
+  where the last run left off, the setup before a carried stock planned with the plan cache; the same
+  toolpaths and G-code. Next (measured, not started): the query loops on several threads, a finer rotary
+  index, the too-fine budget estimated before planning.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 

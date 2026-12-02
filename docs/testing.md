@@ -150,6 +150,14 @@ the knob's parting, and a LinuxCNC finishing. The CLI, MCP, C, WASM, Python and 
 **byte for byte**. (One test in `golden.rs` accepts a difference of one unit in the last printed
 digit; the 0.2 project test beside it, and the CLI's, do not.)
 
+The caches that make planning faster must not change a bit of what is planned or checked:
+`tests/plan_cache.rs` (operations reused), `tests/index_cache.rs` (drop-cutter indexes kept: plans and
+checks the same with it off, over every example and an indexed knob), `tests/check_cache.rs` (the
+gouge and holder checks taken up after first, last and no-op edits, holders, tools and the part
+changed, the same as from the start), `tests/carry_cache.rs` (the setup before a carried stock planned
+with the plan cache), and the unit tests beside them (`index_cache`, `check_cache`, `collision`: the
+indexes' bins as before; a bar, a block and the 3D bar taken up the same, state for state).
+
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
 the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30). The generated C header is the same idea: `MARCAM_BLESS=1` on
