@@ -521,17 +521,49 @@ function setupKey(doc, s) {
   return JSON.stringify([rest, doc.tools, doc.models, doc.unindexed || [], outputs.map((o) => [o.name, o.reset_a])]);
 }
 /** Operation `opId` of setup `s` as planned, with the ones planned before it in its setup (each
- *  with its file): it is planned again only when one of them changed, or it moved. */
+ *  with its file): it is planned again only when one of them changed, or it moved. (The engine's
+ *  cache key: an operation on its own is kept when only the feeds of one before it changed, since
+ *  where the tool goes and where it ends are the same; one planned on what the moves before left
+ *  is planned again, see onPrior.) */
 function placeKey(s, opId) {
+  const self = s.operations.find((x) => x.id === opId);
+  const whole = !self || onPrior(s, self);
   const out = [];
   for (const f of s.outputs?.length ? s.outputs : [{ name: "", operations: s.operations.map((o) => o.id) }])
     for (const id of f.operations || []) {
       const o = s.operations.find((x) => x.id === id);
       if (!o) continue;
-      out.push([f.name, id, opKey(o)]);
+      out.push([f.name, id, whole || id === opId ? opKey(o) : pathKey(o)]);
       if (id === opId) return JSON.stringify(out);
     }
   return JSON.stringify(out) + "|absent";
+}
+/** Whether operation `o` of setup `s` is planned on the stock the moves before it left, the
+ *  moves themselves in its engine key (their feeds too): the engine's uses_prior, and a pocket
+ *  on a bar (what stands above its rim). */
+function onPrior(s, o) {
+  switch (o.type) {
+    case "rough3d":
+      return !!(o.rest || o.indexes?.length || o.index_count > 0);
+    case "rotary_rough":
+      return !!o.rest;
+    case "adaptive_finish":
+    case "rotary_adaptive_finish":
+    case "helical_knurl":
+    case "parting":
+      return true;
+    case "pocket":
+      return s.stock?.shape !== "box";
+    default:
+      return false;
+  }
+}
+/** An operation before another as that one's plan sees it: its feeds left out (they change
+ *  neither where it cuts nor where it ends). */
+function pathKey(o) {
+  if (!o) return "";
+  const { name, color, feed, plunge_feed, ...rest } = o;
+  return JSON.stringify(rest);
 }
 /** An operation as planned (display-only fields left out: a colour or a name plans nothing). */
 function opKey(o) {

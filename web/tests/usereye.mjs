@@ -3101,7 +3101,7 @@ try {
     }
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    // (passes along X 2 mm apart, each the bar's whole depth: far more than the tool's bite)
+    // (passes along X about 2 mm apart, each the bar's whole depth: far more than the tool's bite)
     const finishId = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_finish').id");
     // (selected when it was added: a click on a selected operation's line deselects it, so
     // it is clicked only when its form is not the one shown; on when the form shows it)
@@ -3111,9 +3111,13 @@ try {
     await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'along'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await sleep(800);
     await settled();
-    await click("#opForm [name=stepover_mm]");
+    // (Mar, a new finish with a finish slider comes with the project's ball: along X on a ball it
+    // is spaced by angle, its stepover in degrees the one shown; 10° is about 2 mm at the hub's
+    // fins. On another tool, the stepover in mm)
+    const spacing = (await where("#opForm [name=stepover_deg]")) ? ["stepover_deg", "10"] : ["stepover_mm", "2"];
+    await click(`#opForm [name=${spacing[0]}]`);
     await key("a", 2);
-    for (const ch of "2") await type(ch);
+    for (const ch of spacing[1]) await type(ch);
     await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await sleep(1200);
