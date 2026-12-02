@@ -309,7 +309,10 @@ pub fn simulate3(
 }
 
 /// Top of the part over each cell centre (None where there is no part), for comparing the
-/// cut block against it.
+/// cut block against it. A centre on a wall (a hair either side of it at different heights)
+/// reads the lower side: a tool beside the wall, touching it, cuts the cell to there. (The app's
+/// steep-walls check: a row of centres on a pocket's wall read its top, and a ball down the wall
+/// "0.251 mm into the part".) On the part's outer side: no part there.
 pub fn part_top(hm: &Heightmap3, mesh: &Mesh) -> Vec<Option<f64>> {
     let dc = DropCutter3::new(mesh, Cutter::Flat { radius: 1e-4 });
     let mut out = Vec::with_capacity(hm.nx * hm.ny);
@@ -317,11 +320,30 @@ pub fn part_top(hm: &Heightmap3, mesh: &Mesh) -> Vec<Option<f64>> {
         for i in 0..hm.nx {
             let (x, y) = hm.centre(i, j);
             let z = dc.z_at(x, y, f64::NEG_INFINITY);
-            out.push(z.is_finite().then_some(z));
+            if !z.is_finite() {
+                out.push(None);
+                continue;
+            }
+            // (either side of any line through the centre but one along (1, 0.37))
+            let side = [1.0, -1.0].map(|s| {
+                dc.z_at(
+                    x + s * WALL_HAIR,
+                    y + s * 0.37 * WALL_HAIR,
+                    f64::NEG_INFINITY,
+                )
+            });
+            out.push(if side.iter().all(|v| v.is_finite()) {
+                Some(side.iter().fold(z, |a, &b| a.min(b)))
+            } else {
+                None
+            });
         }
     }
     out
 }
+
+/// How far either side of a cell centre the part's height is also read (mm): see [`part_top`].
+pub const WALL_HAIR: f64 = 1e-3;
 
 /// Material left above the part and gouges below it, over cells that have part; `tol` is
 /// the gouge threshold (mm). `gouge_at` is (x, y).

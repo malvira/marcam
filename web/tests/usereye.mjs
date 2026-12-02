@@ -5758,8 +5758,11 @@ try {
   // ---------------------------------------------------------------- finishes beside steep walls
   // (a pocket with upright walls: a waterline with a flat tool and an adaptive finish, simulated: nothing
   // cut into the walls)
-  if (want("finishes beside steep walls")) {
-    const { addOp, planned } = await pocketEye(stl(steepPart));
+  // (and on a pocket whose wall lies on a row of the simulation's cell centres: read there, the wall's
+  // top was taken for the part, and the tool beside it for a gouge)
+  for (const [section, block] of [["finishes beside steep walls", steepPart], ["a wall on the simulation's cells", flatBarPart]]) {
+    if (!want(section)) continue;
+    const { addOp, planned } = await pocketEye(stl(block));
     await addOp("3D waterline finishing", "Spiral O Metal 3\\.175 x 12", "surface");
     await planned();
     await addOp("Adaptive finishing (surface finish)", "Ball nose 3\\.175 x 22", "surface");
@@ -5769,11 +5772,11 @@ try {
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
     await sleep(2000);
-    await shot("steep_finishes");
+    await shot(block === steepPart ? "steep_finishes" : "steep_finishes_cells");
     const gouges = await read("(window.__marcam.state.sim?.stocks || []).map((s) => s?.max_gouge ?? null)");
     const shown = await read("(document.body.innerText.match(/deepest gouge ([0-9.]+) mm/g) || []).map((x) => +x.match(/[0-9.]+/)[0])");
     check("nothing cut into the walls (simulated)", gouges?.length >= 1 && gouges.every((g) => g != null && g < 0.05), JSON.stringify({ shown, gouges }));
-    await clean("finishes beside steep walls");
+    await clean(section);
   }
   // ---------------------------------------------------------------- pockets open on drafted sides
   // (Mar: the list of what is left) the same slot and notch, the block's sides drafted 8 degrees: open

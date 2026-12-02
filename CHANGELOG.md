@@ -143,6 +143,12 @@ test), and follows the stock as it is resized. On the 4th axis the default stays
 the rotation axis. Projects saved before keep their zero and their G-code. The finish test's block
 was zeroed at its middle; a new test is zeroed at that corner.
 
+### No false gouge where a cell lies on a wall (2026-12-02)
+
+The vise simulation could report a gouge (0.25 mm and more) where a tool ran down a vertical wall only touching it, when a
+row of its cells lay exactly on the wall: the part was read at the wall's top there. It is read just off the wall, on its
+lower side; a tool that goes into the wall is still said.
+
 ### The finish slider on the other finishing operations (2026-11-30)
 
 Mar: the slider of adaptive finishing, from Best finish to Fastest, on the other operations that finish a
