@@ -7123,7 +7123,7 @@ try {
       // (back as it was: every turn undone, as a person does; 0° takes the turn away but leaves the
       // part where the turns about its middle moved it)
       await read("document.activeElement?.blur?.(); true");
-      for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < 7; k++) {
         await key("z", 2);
         await sleep(300);
       }
