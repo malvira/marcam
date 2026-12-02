@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### An operation that cuts nothing adds nothing to the G-code (2026-12-02)
+
+An operation with nothing in its area still put its tool change and its moves to the safe height in the
+program (63 s for nothing). It now leaves only its name there; the next operation changes the tool.
+
 ### The part's size in its pane; Fit to part with Margin 0 is flush (2026-12-02)
 
 Mar: "there should be a way to figure out the overall bounding box for a part". The Part pane says the part's

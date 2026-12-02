@@ -560,3 +560,51 @@ fn the_bars_profile_is_the_fourth_axis_own() {
         .collect();
     assert_eq!(said.len(), 1, "{said:?}");
 }
+
+/// (Mar's finish test, a dome cell boxed off the block: "nothing to cut in its area", yet its tool
+/// change and its moves to the safe height were in the program, 63 s) an operation that cuts
+/// nothing keeps its marker only: no tool change, no move; the next one changes to the tool.
+#[test]
+fn an_operation_that_cuts_nothing_puts_nothing_in_the_program() {
+    let t = made();
+    let mut p = serde_json::to_value(&t.project).unwrap();
+    let ops = p["setups"][0]["operations"].as_array_mut().unwrap();
+    let k = ops
+        .iter()
+        .position(|o| o["type"] == "adaptive_finish")
+        .unwrap();
+    ops[k]["x_range"] = json!([200.0, 210.0]);
+    let libs = libraries(vec![]);
+    let j = job(&p, &libs, &t.mesh);
+    let tps = plan_with_mesh(&j, Some(&t.mesh)).unwrap();
+    let moves = &tps[1].moves;
+    let at = |n: usize| {
+        moves
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| matches!(m, Move::Operation { .. }))
+            .nth(n)
+            .unwrap()
+            .0
+    };
+    let (first, second) = (at(0), at(1));
+    assert_eq!(
+        second,
+        first + 1,
+        "the empty operation's marker alone: {:?}",
+        &moves[first..second.min(first + 6)]
+    );
+    // the tool changed once, by the next operation
+    assert_eq!(
+        moves
+            .iter()
+            .filter(|m| matches!(m, Move::ToolChange { .. }))
+            .count(),
+        1
+    );
+    assert!(
+        matches!(moves[second + 1], Move::ToolChange { tool: 2, .. }),
+        "{:?}",
+        &moves[second..second + 3]
+    );
+}

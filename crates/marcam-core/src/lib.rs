@@ -2068,6 +2068,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         let cache_from = b.moves.len();
         let warn_from = b.warnings.len();
+        // (where it starts: an operation that cuts nothing is taken back out to here, see below)
+        let before_op = (b.x, b.r, b.a, b.p3, current, first_tool.clone());
         b.warnings.extend(x_warning);
         b.operation(*next_op, op_name(op));
         // boring on a vise (not indexed): the post writes its circles as arcs
@@ -3520,6 +3522,32 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 }
             }
             b.a = a;
+        }
+        // (Mar's finish test, a dome cell boxed off the block: "nothing to cut in its area", yet its
+        // tool change and the moves to the safe height were in the program, 63 s) an operation
+        // with no cutting move: only its marker kept (the page says it cuts nothing), no tool
+        // change, no move
+        // (a canned cycle or G-code given as it is: its own moves, not these)
+        let own = matches!(
+            b.moves.get(cache_from),
+            Some(
+                Move::Operation { cycle: Some(_), .. }
+                    | Move::Operation {
+                        verbatim: Some(_),
+                        ..
+                    }
+            )
+        );
+        if !own
+            && !b.moves[op_start..].iter().any(|m| {
+                matches!(
+                    m,
+                    Move::Cut { .. } | Move::Plunge { .. } | Move::Line3 { .. } | Move::Pose { .. }
+                )
+            })
+        {
+            b.moves.truncate(cache_from + 1);
+            (b.x, b.r, b.a, b.p3, current, first_tool) = before_op;
         }
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
             if cache.map.len() >= PlanCache::MAX_OPS {
