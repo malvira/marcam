@@ -3493,5 +3493,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const info = box && scadInfo(box.dataset.file);
     if (info && line) line.innerHTML = scadStatus(info, esc);
   }
-  return { scadState, opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
+  // and a slider whose profile was asked before the grades were saved kept the estimates)
+  return { profilesChanged: () => state.tree.profilesChanged(), scadState, opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

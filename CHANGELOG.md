@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### A finish profile saved shows on the sliders at once (2026-12-02)
+
+Grades saved to the tool library while an operation with that tool had been looked at before: its finish slider
+kept the estimates (the planning had the profile). The forms are now told when a profile is saved or removed.
+
 ### Quick clicks on the Part's turn buttons are all applied (2026-12-02)
 
 X, Y and Z -90° clicked one after another before the first had landed: the later turns were made on the
