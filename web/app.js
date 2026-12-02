@@ -2118,6 +2118,8 @@ function dropPartial(keep = () => false) {
   });
 }
 window.__marcam.partialLines = () => partialLines.length;
+/** (diagnostics, timing) what a plan is asked with besides the project. */
+window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });
 /** The stock's numbers (material left, gouges, rapids through it) when the viewer shows the
  *  stock: the batch simulation in the background, nothing asked (skipped when long). */
 // (Mar: "the sim is kinda glitchy to get started. I have to click on the window to get the

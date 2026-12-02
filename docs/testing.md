@@ -180,6 +180,11 @@ the app with `?testNewOpsRun` (an operation added is planned at once, as before 
 started paused): usereye, e2e, stress and `harness.startApp` add it (`newOpsRun`). An added
 operation planned alone at the engine: `tests/plan_cache.rs`.
 
+Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
+its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
+cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a local probe, not
+committed) plans from scratch with and without `stream`.
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 

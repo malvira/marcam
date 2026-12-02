@@ -7392,6 +7392,92 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- toolpaths drawn as they are planned
+  // (Mar: "can you draw the toolpaths as they are being generated? this would give a sense of
+  // progress but also allow people to terminate generation early if parameters look bad") the
+  // plate example planned; its dome finish's stepover typed finer, as a person does: while it is
+  // planned, its new lines on the screen in the colour of an operation being made (pixels of the
+  // view, against the view before); its progress wheel clicked: paused, the lines as far as they
+  // got stay; its pause mark clicked: planned, those lines gone, the result's in their place.
+  if (want("toolpaths drawn as they are planned")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const allPlanned = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => v === "planned") && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(allPlanned, "the plate example planned", 180000 * SLACK);
+    await settled();
+    await read("window.__marcam.setView('top', {})");
+    await sleep(1500);
+    const vr = await viewRect();
+    // (the colour an operation being made is drawn in: read from what the view draws)
+    const draftRgb = await read("(async () => { const m = await import('./colors.js'); const h = m.color('draft'); return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); })()");
+    const hs = ([r, g, b]) => {
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      if (!d || mx < 90) return [0, 0];
+      const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return [(h * 60 + 360) % 360, d / mx];
+    };
+    const [h0] = hs(draftRgb);
+    /** Pixels of the view near the colour of an operation being made. */
+    const draftPx = (img) => {
+      let n = 0;
+      for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
+          // (by hue: drawn faint, over the view's background)
+          const [h, sat] = hs(img.at(x, y));
+          if (sat > 0.35 && Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0)) < 12) n++;
+        }
+      return n;
+    };
+    const px0 = draftPx(await shot("partial_before"));
+    await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+    await settled();
+    const so0 = await read("document.querySelector('#opForm [name=stepover]')?.value");
+    await click("#opForm [name=stepover]");
+    await key("a", 2);
+    for (const ch of so0 === "0.12" ? "0.13" : "0.12") await type(ch);
+    // while it is planned: its lines come in
+    let during = null, caught = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000 * SLACK) {
+      const s = await states();
+      if (s.op5 === "planning" && (await read("window.__marcam.partialLines() > 0"))) {
+        during = draftPx(await shot("partial_during"));
+        const at = await where(`#tree .tree-op[data-op="op5"] .op-state`);
+        if ((await states()).op5 === "planning" && at) {
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+          await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+          await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+          caught = true;
+        }
+        break;
+      }
+      if (s.op5 === "planned") break;
+      await sleep(40);
+    }
+    check("the dome finish's stepover typed: while it is planned, its lines on the screen as they come, in the colour of an operation being made", during != null && during > px0 + 50, JSON.stringify({ px0, during, draftRgb }));
+    if (caught) {
+      await sleep(1500);
+      await settled();
+      const kept = draftPx(await shot("partial_paused"));
+      const s = await states();
+      check("its progress wheel clicked while planned: paused, its lines as far as they got still on the screen", s.op5 === "paused" && kept > px0 + 50 && (await read("window.__marcam.partialLines() > 0")), JSON.stringify({ s, kept, px0 }));
+      await click(`#tree .tree-op[data-op="op5"] .op-state`);
+      await waitFor(allPlanned, "planned again", 180000 * SLACK).catch(() => {});
+      await settled();
+      await sleep(1000);
+      const after = draftPx(await shot("partial_resumed"));
+      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && (await read("window.__marcam.partialLines() === 0")) && after < px0 + 50, JSON.stringify({ after, px0 }));
+    } else console.log("      (the plan was over before its wheel could be clicked: the pause not checked here)");
+    await read("document.activeElement?.blur?.(); true");
+    await clean("toolpaths drawn as they are planned");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

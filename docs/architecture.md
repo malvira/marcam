@@ -241,7 +241,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
   simulating one. The workers that find the angles are ended once idle for 15 s: an engine's memory never
-  shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`).
+  shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
@@ -255,6 +255,15 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   resume plans once. Their toolpaths leave the view meanwhile, the results shown as not current;
   an NC export with a paused or held operation is not written. Kept for the page only. Tests of
   other things open the app with `?testNewOpsRun` (operations added planned at once).
+- **Toolpaths as they are planned.** `planAndPost` with `stream: true` tells the page a plan's
+  moves as they come: the engine's moves hook (`set_moves_hook`, `MovesSoFar`) is told a program's
+  moves every 2048 moves its builder keeps and as each operation is done; the worker turns the new
+  ones into points (`render::Polyline`, fed in pieces) and sends them at most every 100 ms (each
+  operation's last ones at once), up to 20,000 points a batch, with which operation each run of
+  points is of. Replayed operations are only followed. The page adds each batch as lines of its
+  own in the new-operation colour, faint, over the results; they go when the results come, except
+  a paused operation's (as far as it got), which go once it is planned. Planning is the same with
+  or without it.
 - **Badges by place.** An operation shows as current when it, and every operation planned before
   it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
   moved leaves the ones before it current, never every badge "being planned".
