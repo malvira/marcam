@@ -7383,7 +7383,12 @@ try {
     // Fit to part with Margin 0: the block the part's size, flush top and bottom
     await click("#tree .tree-setup.active [data-act=stock]");
     await settled();
-    if (!(await where("#stMargin")) && (await where("#stockPane details > summary"))) await click("#stockPane details > summary");
+    // (Margin is under the pane's More: opened as a person opens it)
+    if (!(await read("!!document.getElementById('stMargin')?.closest('details')?.open"))) {
+      await read("document.getElementById('stMargin')?.closest('details')?.scrollIntoView({ block: 'center' }), true");
+      await click("#stMore > summary, #stockPane details > summary");
+      await sleep(400);
+    }
     // (typed as a person does; the pane drawn again meanwhile: typed again)
     for (let k = 0; k < 3 && (await read("document.getElementById('stMargin')?.value")) !== "0"; k++) {
       await click("#stMargin");
