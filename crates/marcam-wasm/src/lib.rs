@@ -554,6 +554,9 @@ pub mod api {
 
     /// Plan, post, verify and gouge-check a job. `opts`: `{"max_points": n}` (default 200000).
     pub fn plan_and_post(job_json: &str, machine_text: &str, mesh: &[u8], opts: &str) -> Value {
+        // (the drop-cutter indexes planning made, kept for the gouge check after it, then let
+        // go: see marcam::index_cache)
+        let indexes = marcam::index_cache::scope();
         let opts_v: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
             .unwrap_or(Value::Null);
         let libs = match libraries(&opts_v) {
@@ -622,6 +625,7 @@ pub mod api {
             PLAN_CACHE.with(|c| c.borrow_mut().take_counts())
         };
         let gouges = gouge_check(&job, &tps, mesh.as_ref()).unwrap_or_default();
+        drop(indexes);
         // (a check that could not run says so: not shown, it read as nothing found)
         let (collisions, check_error) = match marcam::collision_check(&job, &tps, &machine) {
             Ok(c) => (c, None),

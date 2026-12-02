@@ -213,6 +213,16 @@ fn angular_span(angles: [f64; 3]) -> (f64, f64) {
 }
 
 impl DropCutter {
+    /// About how many bytes it holds (see [`crate::index_cache`]).
+    pub fn heap_bytes(&self) -> usize {
+        self.tris.len() * std::mem::size_of::<Tri>()
+            + self
+                .bins
+                .iter()
+                .map(|b| b.capacity() * 4 + std::mem::size_of::<Vec<u32>>())
+                .sum::<usize>()
+    }
+
     pub fn new(mesh: &Mesh, cutter: Cutter) -> DropCutter {
         DropCutter::reaching(mesh, cutter, 0.0)
     }
@@ -476,6 +486,12 @@ struct Node {
 const LEAF: usize = 6;
 
 impl OffsetDrop {
+    /// About how many bytes it holds (see [`crate::index_cache`]).
+    pub fn heap_bytes(&self) -> usize {
+        self.tris.len() * std::mem::size_of::<Triangle>()
+            + self.nodes.len() * std::mem::size_of::<Node>()
+    }
+
     pub fn new(mesh: &Mesh, cutter: Cutter) -> OffsetDrop {
         let mut of: Vec<([f64; 3], u32)> = mesh
             .triangles

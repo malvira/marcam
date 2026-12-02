@@ -1244,6 +1244,24 @@ fn planes_of(tris: &[[[f64; 3]; 3]], cutter: Cutter) -> Vec<[f64; 3]> {
 }
 
 impl DropCutter3 {
+    /// About how many bytes it holds (see [`crate::index_cache`]).
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        self.tris.len() * size_of::<[[f64; 3]; 3]>()
+            + self.boxes.len() * size_of::<[f64; 4]>()
+            + self.planes.len() * size_of::<[f64; 3]>()
+            + self
+                .bins
+                .iter()
+                .map(|b| b.capacity() * 4 + size_of::<Vec<u32>>())
+                .sum::<usize>()
+            + self
+                .groups
+                .iter()
+                .map(|g| g.capacity() * size_of::<([f64; 4], f64)>() + size_of::<Vec<u32>>())
+                .sum::<usize>()
+    }
+
     /// For a few queries: its triangles in one list, the highest first (the cells of [`DropCutter3::new`]
     /// take far longer to make than a few queries of them save). It answers the same.
     pub fn for_few(tris: Vec<[[f64; 3]; 3]>, cutter: Cutter) -> DropCutter3 {

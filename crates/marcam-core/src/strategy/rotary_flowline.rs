@@ -688,7 +688,7 @@ pub fn rotary_flowline_sides(
             mesh.max_radius()
         ));
     }
-    let dc = OffsetDrop::new(mesh, cutter);
+    let dc = crate::index_cache::offset(mesh, cutter);
     let picked = sel.map(|f| Picked::new(mesh, f, ball));
     let ys: Vec<f64> = if op.y_offset > 0.0 {
         signs.iter().map(|s| s * op.y_offset).collect()
