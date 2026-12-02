@@ -231,7 +231,9 @@ All calls take and return JSON. No wasm-bindgen is needed.
   - `wizardKnurl(doc, params, mesh)` runs the knurl wizard.
   - `wizardFinishTest({params, machine, libraries})` makes the finish test's project and part (`params.bar`: on a bar of that diameter on the 4th axis);
     `finishDerive(test)` the finish profile its grades give; `finishInfo(doc, {setup, tool,
-    libraries})` what an adaptive finish's slider gives.
+    op, libraries})` what a finish slider gives at 101 places on it (`op`: the operation, when it
+    is not an `adaptive_finish`; its `stepover` is then the operation's own spacing). In the registry
+    a parameter with `driven_by: "finish"` is what the slider sets when `finish` is given.
 - **Simulation:**
   - `gpuOpen(doc, {res, dx, na, cell, setup}, mesh)` / `gpuStats(opts, keyBytes)`: inputs
     for the WebGPU stock simulation (`web/gpu/stamp.wgsl`, run by `web/gpu/gpusim.js`) and

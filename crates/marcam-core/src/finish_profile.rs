@@ -12,6 +12,7 @@
 //! never goes past what was tested; what the grades don't say stays at the defaults.
 
 use crate::det::Det;
+use crate::job::{Operation, Tool, ToolShape};
 use crate::strategy::adaptive_finish as af;
 use serde::{Deserialize, Serialize};
 
@@ -666,6 +667,109 @@ impl FinishProfile {
     }
 }
 
+/// The ball a finish slider goes by: its radius (a tapered ball's, its tip's).
+pub fn ball_radius(shape: &ToolShape) -> Option<f64> {
+    match *shape {
+        ToolShape::Ball { diameter } => Some(0.5 * diameter),
+        ToolShape::TaperedBall { tip_diameter, .. } => Some(0.5 * tip_diameter),
+        ToolShape::Flat { .. } | ToolShape::Vbit { .. } => None,
+    }
+    .filter(|r| *r > 0.0)
+}
+
+/// The finish slider of an operation with one spacing all over (None: it has none, or it is
+/// not set).
+fn finish_of(op: &Operation) -> Option<f64> {
+    match op {
+        Operation::Raster3d(o) | Operation::Waterline(o) => o.finish,
+        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => o.finish,
+        Operation::RotaryFlowline(o) => o.finish,
+        Operation::RotaryWall(o) => o.finish,
+        _ => None,
+    }
+}
+
+/// What the finish slider at `finish` gives operation `op`, which has one spacing all over: the
+/// cusp that holds the grade in hollows too and, where the ball cuts with its tip, there as
+/// well; `stepover` is the operation's own spacing (a waterline's step down: on the shallowest
+/// slope it cuts the spacing on the surface is the cusp's). None: an operation without it, or
+/// no ball.
+pub fn point_for(op: &Operation, tool: &Tool, finish: f64) -> Option<SliderPoint> {
+    let r = ball_radius(&tool.shape)?;
+    let profile = tool.finish.as_deref();
+    let mut at = profile.map_or_else(|| default_point(finish, r), |p| p.point(finish, r));
+    let tip_slope = profile.map_or(0.0, |p| p.tip_slope.to_radians());
+    // (off its tip: the tool far enough off the axis in Y, or on walls)
+    let on_tip = match op {
+        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
+            o.y_offset.abs() < r * tip_slope.dsin()
+        }
+        Operation::Raster3d(_) | Operation::RotaryFlowline(_) => tip_slope > 0.0,
+        Operation::Waterline(_) | Operation::RotaryWall(_) => false,
+        _ => return None,
+    };
+    let share = at.hollow.min(1.0) * if on_tip { at.tip } else { 1.0 };
+    at.cusp *= share;
+    at.scallop *= share;
+    let surface = af::spacing(at.cusp, r);
+    at.stepover = match op {
+        Operation::Waterline(o) => surface * o.min_slope.clamp(30.0, 90.0).to_radians().dsin(),
+        _ => surface,
+    };
+    Some(at)
+}
+
+/// The operation as its finish slider has it: the spacing, the feed (with a finish profile),
+/// and the smoothing, the tolerance and the point spacing no coarser than the scallop bears.
+/// None: no slider set; Err: why it is not followed (the spacing as given is used).
+pub fn driven(op: &Operation, tool: &Tool, rpm: f64) -> Option<Result<Operation, String>> {
+    let finish = finish_of(op)?;
+    let Some((at, r)) = point_for(op, tool, finish).zip(ball_radius(&tool.shape)) else {
+        return Some(Err(
+            "the finish slider takes a ball; the operation's own spacing is used".into(),
+        ));
+    };
+    let feed = |own: f64| {
+        tool.finish
+            .as_deref()
+            .map_or(own, |p| p.feed_for(at.feed, own, rpm))
+    };
+    let smoothing = Some(op.smoothing().min(0.15 * at.scallop).min(0.002));
+    let tolerance = |own: f64| own.min((0.25 * at.scallop).max(0.0005));
+    // (a straight move along a hollow stands off it little next to the scallop)
+    let sample = |own: f64| own.min((1.6 * r * at.scallop).sqrt().clamp(0.05, 0.5));
+    let mut out = op.clone();
+    match &mut out {
+        Operation::Raster3d(o) => {
+            (o.scallop, o.stepover) = (at.cusp, at.stepover);
+            (o.sample, o.tolerance) = (sample(o.sample), tolerance(o.tolerance));
+            (o.feed, o.smoothing) = (feed(o.feed), smoothing);
+        }
+        Operation::Waterline(o) => {
+            o.step_down = at.stepover;
+            (o.sample, o.tolerance) = (sample(o.sample), tolerance(o.tolerance));
+            (o.feed, o.smoothing) = (feed(o.feed), smoothing);
+        }
+        Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
+            (o.stepover_deg, o.stepover_mm) = (None, Some(at.stepover));
+            (o.sample_mm, o.tolerance) = (sample(o.sample_mm), tolerance(o.tolerance));
+            (o.feed, o.smoothing) = (feed(o.feed), smoothing);
+        }
+        Operation::RotaryFlowline(o) => {
+            o.stepover_mm = at.stepover;
+            (o.sample_mm, o.tolerance) = (sample(o.sample_mm), tolerance(o.tolerance));
+            (o.feed, o.smoothing) = (feed(o.feed), smoothing);
+        }
+        Operation::RotaryWall(o) => {
+            o.step_down = at.stepover;
+            (o.sample_mm, o.tolerance) = (sample(o.sample_mm), tolerance(o.tolerance));
+            (o.feed, o.smoothing) = (feed(o.feed), smoothing);
+        }
+        _ => return None,
+    }
+    Some(Ok(out))
+}
+
 /// The profile for `material` among a tool's (by name, as cutting data is matched): the one from a
 /// test on the 4th axis for a setup there (`bar`), from the vise's block in a vise; else the other.
 pub fn pick<'a>(
@@ -748,6 +852,150 @@ mod tests {
         assert_eq!((pts[0].grade, pts[100].grade), (5, 3));
         // all zones alike: no tip zone, the default factor
         assert_eq!((p.tip_slope, p.scallop_factor), (0.0, af::SCALLOP_FACTOR));
+    }
+
+    fn op(v: serde_json::Value) -> Operation {
+        serde_json::from_value(v).unwrap()
+    }
+
+    /// One of each operation with a finish slider, at `finish`.
+    fn each(finish: serde_json::Value) -> Vec<Operation> {
+        use serde_json::json;
+        let raster = json!({"tool": 1, "x_range": [0, 9], "y_range": [0, 9], "stepover": 1.0,
+            "sample": 0.3, "step_down": 1.0, "floor": -5.0, "feed": 400.0, "plunge_feed": 100.0});
+        let rotary = json!({"tool": 1, "pattern": "line", "x_range": [-9, 0],
+            "stepover_deg": 3.0, "stepover_mm": 1.0, "step_down": 1.0, "feed": 400.0,
+            "plunge_feed": 100.0});
+        [
+            ("raster3d", &raster),
+            ("waterline", &raster),
+            ("rotary_finish", &rotary),
+            ("rotary_parallel", &rotary),
+            ("rotary_flowline", &rotary),
+            ("rotary_wall", &rotary),
+        ]
+        .into_iter()
+        .map(|(kind, v)| {
+            let mut v = v.clone();
+            v["type"] = json!(kind);
+            v["finish"] = finish.clone();
+            op(v)
+        })
+        .collect()
+    }
+
+    fn fields(o: &Operation) -> serde_json::Value {
+        serde_json::to_value(o).unwrap()
+    }
+
+    #[test]
+    fn the_slider_sets_the_spacing_of_the_other_finishing_operations() {
+        let r = 1.5875;
+        let ball = Tool::new(1, "ball", ToolShape::Ball { diameter: 2.0 * r });
+        let spacing = |o: &Operation| {
+            let v = fields(o);
+            match v["type"].as_str().unwrap() {
+                "waterline" | "rotary_wall" => v["step_down"].as_f64().unwrap(),
+                "raster3d" => v["stepover"].as_f64().unwrap(),
+                _ => v["stepover_mm"].as_f64().unwrap(),
+            }
+        };
+        for (best, fast) in each(0.0.into()).iter().zip(&each(1.0.into())) {
+            let (b, f) = (
+                driven(best, &ball, 12000.0).unwrap().unwrap(),
+                driven(fast, &ball, 12000.0).unwrap().unwrap(),
+            );
+            // (the slider's ends: 0.002 and 0.02 mm, the factor taken off; a waterline's step
+            // down on a slope of 30 degrees)
+            let share = if fields(best)["type"] == "waterline" {
+                0.5
+            } else {
+                1.0
+            };
+            let want = |s: f64| share * af::spacing(s / af::SCALLOP_FACTOR, r);
+            assert!((spacing(&b) - want(0.002)).abs() < 1e-9, "{b:?}");
+            assert!((spacing(&f) - want(0.02)).abs() < 1e-9, "{f:?}");
+            // the feed as given without a profile, the smoothing a small part of the scallop
+            assert_eq!(fields(&b)["feed"], 400.0);
+            assert!(b.smoothing() <= 0.0003 + 1e-12 && f.smoothing() <= 0.002 + 1e-12);
+            assert!(fields(&b)["tolerance"].as_f64().unwrap() <= 0.0005 + 1e-12);
+            // the angular stepover gives way
+            assert!(fields(&b).get("stepover_deg").is_none());
+        }
+        // (the raster's scallop, which its stepover goes by)
+        let o = driven(&each(0.5.into())[0], &ball, 0.0).unwrap().unwrap();
+        let cusp = af::target_scallop(0.5) / af::SCALLOP_FACTOR;
+        assert!((fields(&o)["scallop"].as_f64().unwrap() - cusp).abs() < 1e-12);
+        // not set: as it was; and no field more in its JSON
+        for o in each(serde_json::Value::Null) {
+            assert!(driven(&o, &ball, 12000.0).is_none());
+            assert!(fields(&o).get("finish").is_none());
+        }
+        // no ball: said, its own spacing
+        let flat = Tool::new(1, "flat", ToolShape::Flat { diameter: 3.0 });
+        for o in each(0.5.into()) {
+            assert!(driven(&o, &flat, 12000.0).unwrap().is_err());
+        }
+        // a tapered ball: its tip's
+        let tapered = Tool::new(
+            1,
+            "tapered",
+            ToolShape::TaperedBall {
+                tip_diameter: 1.0,
+                taper_angle: 3.0,
+                diameter: 3.175,
+            },
+        );
+        let o = driven(&each(1.0.into())[3], &tapered, 0.0)
+            .unwrap()
+            .unwrap();
+        assert!((spacing(&o) - af::spacing(0.02 / af::SCALLOP_FACTOR, 0.5)).abs() < 1e-9);
+        // a roughing has none
+        let mut v = fields(&each(0.5.into())[0]);
+        v["type"] = "rough3d".into();
+        assert!(driven(&op(v), &ball, 0.0).is_none());
+    }
+
+    #[test]
+    fn the_slider_with_a_profile_sets_the_feed_and_is_finer_on_the_tip() {
+        // (worse at the tip, graded 4 at best at the fastest feed)
+        let p = test(|c, r| {
+            let g = usual(c, r);
+            DomeGrades {
+                top: Some(g.saturating_sub(1).max(1)),
+                floor: Some(g.saturating_sub(1).max(1)),
+                ..DomeGrades::all(g)
+            }
+        })
+        .derive()
+        .unwrap();
+        let mut ball = Tool::new(1, "ball", ToolShape::Ball { diameter: 3.175 });
+        ball.finish = Some(Box::new(p.clone()));
+        for k in 0..=10 {
+            let at = k as f64 / 10.0;
+            let pt = p.point(at, 1.5875);
+            let all = each(at.into());
+            for o in &all {
+                let d = driven(o, &ball, 12000.0).unwrap().unwrap();
+                let feed = fields(&d)["feed"].as_f64().unwrap();
+                assert!((feed - p.feed_for(pt.feed, 400.0, 12000.0)).abs() < 1e-9);
+            }
+            // the parallel finish cuts with its tip on flats, the wall finish never
+            let raster = point_for(&all[0], &ball, at).unwrap();
+            let wall = point_for(&all[5], &ball, at).unwrap();
+            assert!((wall.cusp - pt.cusp).abs() < 1e-12);
+            assert!((raster.cusp - pt.cusp * pt.tip).abs() < 1e-12);
+            // a rotary parallel over the axis too; not with the tool off it in Y
+            let mut off = all[3].clone();
+            if let Operation::RotaryParallel(o) = &mut off {
+                o.y_offset = 0.8;
+            }
+            let over = point_for(&all[3], &ball, at).unwrap();
+            let off = point_for(&off, &ball, at).unwrap();
+            assert!((over.cusp - raster.cusp).abs() < 1e-12);
+            assert!((off.cusp - pt.cusp).abs() < 1e-12);
+        }
+        assert!(p.point(0.0, 1.5875).tip < 1.0, "{:?}", p.grades);
     }
 
     #[test]

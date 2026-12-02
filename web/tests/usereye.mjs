@@ -5139,6 +5139,7 @@ try {
     await add("Pocket (3-axis)");
     const w0 = await state();
     await shot("add_why_pocket");
+    if (!w0.why) console.log(`      (no reason shown: ${await read("(() => { const t = window.__marcam.state.tree; return JSON.stringify({ adding: t.adding, draft: t.draft?.op.type ?? null, selected: t.selected, types: [...document.getElementById('treeAddType').options].map((o) => o.textContent.trim()).join(), type: document.getElementById('treeAddType').value, dialog: document.querySelector('dialog[open]:not(.embedded)')?.id ?? null, rows: document.querySelectorAll('#tpList .tp-row').length, first: document.querySelector('#tpList .tp-row')?.textContent.slice(0, 60) ?? null, setup: t.doc?.setups.find((s) => s.id === t.setup)?.kind ?? null, tools: t.doc?.tools?.length, inFlight: window.__marcam.inFlight(), state: document.body.dataset.state, status: document.getElementById('status').textContent.slice(0, 90), error: document.getElementById('error').textContent.slice(0, 160) }); })()")})`);
     check("a Pocket added with nothing picked: not in the list, a warning says why and what to pick", w0.ops.length === 0 && /^Pocket \(3-axis\) is not in the list yet\. Nothing picked\. Pick .*pocket/.test(w0.why), JSON.stringify(w0));
     await click("#tree [data-act=stock]");
     await settled();
@@ -5884,7 +5885,8 @@ try {
       // (slowly: planning starts under the drag)
       for (let i = 1; i <= 20; i++) {
         await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
-        await sleep(90);
+        // (paused on the way, as a person does: the form was drawn again under the held slider, the drag lost)
+        await sleep(i === 10 ? 1500 : 90);
       }
       const during = await form();
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
@@ -6002,7 +6004,8 @@ try {
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
       for (let i = 1; i <= 20; i++) {
         await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 20, y: to[1], button: "left", buttons: 1 });
-        await sleep(90);
+        // (paused on the way, as a person does: the form was drawn again under the held slider, the drag lost)
+        await sleep(i === 10 ? 1500 : 90);
       }
       const during = await form();
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
@@ -6027,6 +6030,146 @@ try {
     const g2 = await gcode();
     check("rotary adaptive finishing: Y offset 0: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
     await clean("adaptive finish on the 4th axis");
+  }
+  // ---------------------------------------------------------------- finish slider
+  // (Mar: the finish slider on the other finishing operations) each one added by its name with a
+  // ball: the slider of adaptive finishing in its form, about where its stepover (or step down)
+  // puts it; dragged with the mouse: what it gives said as it moves, the spacing's own field giving
+  // way to it, planned again by itself, longer towards Best finish; the spacing typed: the
+  // operation's again. No slider with a flat tool
+  if (want("finish slider")) {
+    const opened = async (file, kind) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectNew");
+      await settled();
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await settled();
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await settled();
+      if (await where(`#treeDetails [data-setkind=${kind}]`)) await click(`#treeDetails [data-setkind=${kind}]`);
+      await settled();
+      await click("#tree .tree-setup.active [data-act=stock]");
+      await settled();
+      if (await where("button", "^Fit to part$")) await click("button", "^Fit to part$");
+      await settled();
+    };
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const doc = () => read("(() => { const s = JSON.parse(document.getElementById('job').value).setups[0]; return s.operations[s.operations.length - 1]; })()");
+    const form = () =>
+      read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const el = f?.querySelector('[data-slider]'); el?.scrollIntoView({ block: 'center' }); const w = el?.closest('.slider-field'); const r = el?.getBoundingClientRect(); const ticks = [...(w?.querySelectorAll('.slider-ticks span') || [])]; return { title: f?.querySelector('.tree-outname')?.textContent || '', shown: !!el && vis(el), value: el ? +el.value : null, rect: r ? [r.left, r.top, r.width, r.height] : null, ticks: ticks.map((e) => e.textContent.trim()).join(), ends: w?.querySelector('.slider-ends')?.innerText.replace(/\\s+/g, ' ').trim() || '', info: w?.querySelector('[data-slider-info]')?.textContent || '', fields: [...(f?.querySelectorAll('[name=stepover],[name=stepover_mm],[name=stepover_deg],[name=step_down],[name=scallop]') || [])].filter((e) => e.getBoundingClientRect().height > 0).map((e) => [e.name, e.value, e.placeholder]), error: f?.querySelector('#opErrors:not(.hidden)')?.textContent || '' }; })()`);
+    const toTool = async (re) => {
+      const now = await read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
+      if (new RegExp(re).test(now)) return;
+      const got = await read(`(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => new RegExp(${JSON.stringify(re)}).test(o.textContent)); s.value = o ? o.value : '__add'; s.dispatchEvent(new Event('change', { bubbles: true })); return !!o; })()`);
+      if (!got) {
+        await waitFor(() => where("dialog[open] .tp-row", re), "the library", 15000).catch(() => null);
+        await click("dialog[open] .tp-row", re);
+      }
+      await planned();
+    };
+    const add = async (title, tool) => {
+      const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith(${JSON.stringify(title)})); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (!there) return false;
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", tool), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", tool);
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+      await planned();
+      await toTool(tool);
+      return true;
+    };
+    const dragTo = async (v) => {
+      const f = await form();
+      const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
+      const [from, to] = [at(f.value), at(v)];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+      // (slowly: planning starts under the drag)
+      for (let i = 1; i <= 16; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 16, y: to[1], button: "left", buttons: 1 });
+        // (paused on the way, as a person does)
+        await sleep(i === 8 ? 1500 : 90);
+      }
+      const during = await form();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      await planned();
+      return during;
+    };
+    // (the planned time said, in seconds)
+    const secs = (info) => {
+      const m = /planned time (?:(\d+) h ?)?(?:(\d+) min ?)?(?:(\d+(?:\.\d+)?) s)?/.exec(info);
+      return m ? 3600 * (m[1] || 0) + 60 * (m[2] || 0) + +(m[3] || 0) : 0;
+    };
+    const lines = () => read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')");
+    const spaced = /(stepover|step down) [0-9.]+ mm/;
+    const each = async (title, field, name) => {
+      const ok = await add(title, "Ball nose 3\\.175 x 22");
+      const f0 = await form();
+      const d0 = await doc();
+      await shot(`finish_slider_${name}`);
+      check(`${title}: the finish slider in its form, its grades and its ends, the spacing set by hand`, ok && f0.shown && f0.ticks === "5,4,3" && f0.ends === "Best finish Fastest" && /set by hand/.test(f0.info) && d0.finish === undefined, JSON.stringify({ f0, d0 }));
+      const during = await dragTo(0.9);
+      const f1 = await form();
+      const d1 = await doc();
+      await shot(`finish_slider_${name}_fast`);
+      check(`${title}: dragged towards Fastest: grade 3 and the spacing said as it moves, its field giving way to it, planned again`, Math.abs(during.value - 0.9) < 0.04 && /estimated grade 3/.test(during.info) && spaced.test(during.info) && Math.abs(d1.finish - during.value) < 0.011 && Math.abs(f1.value - during.value) < 0.011 && d1[field] === d0[field] && f1.fields.some((q) => q[0] === field && q[1] === "" && /^[0-9.]+, from Finish$/.test(q[2])) && !f1.error && secs(f1.info) > 0, JSON.stringify({ during, f1, d1 }));
+      await dragTo(0.3);
+      const f2 = await form();
+      const v = await lines();
+      await shot(`finish_slider_${name}_best`);
+      check(`${title}: dragged towards Best finish: grade 5, longer; clean`, /grade 5/.test(f2.info) && secs(f2.info) > 1.3 * secs(f1.info) && /Verifier: 0 issues/.test(v) && !/GOUGE:/.test(v), JSON.stringify({ f1: f1.info, f2: f2.info, v }));
+    };
+    const typeIn = async (field, text) => {
+      await click(`#opForm input[name=${field}]`);
+      await key("a", 2);
+      for (const ch of text) await type(ch);
+      await key("Tab");
+      await planned();
+    };
+    const off = async () => {
+      await read("(() => { const e = [...document.querySelectorAll('#tree .tree-op:not(.off) [data-act=enable]')].pop(); e.scrollIntoView({ block: 'center' }); e.click(); return true; })()");
+      await planned();
+    };
+    await opened(join(root, "tests", "fixtures", "overhang_ledge.stl"), "rotary");
+    await each("Rotary finishing (mesh)", "stepover_mm", "rotary_finish");
+    await off();
+    await each("Rotary parallel (4-axis simultaneous)", "stepover_mm", "rotary_parallel");
+    // the stepover typed: it is what is cut, the slider about where it puts it
+    await typeIn("stepover_mm", "0.35");
+    const t1 = await form();
+    const td = await doc();
+    await shot("finish_slider_typed");
+    check("the stepover typed over the slider's: it is the operation's again, the slider about where it puts it", td.finish === undefined && td.stepover_mm === 0.35 && /stepover 0\.35 mm set by hand/.test(t1.info) && t1.value > 0.6 && t1.fields.some((q) => q[0] === "stepover_mm" && q[1] === "0.35"), JSON.stringify({ t1, td }));
+    await dragTo(0.5);
+    await toTool("Spiral O Metal 3\\.175 x 12");
+    const t2 = await form();
+    const t2d = await doc();
+    await shot("finish_slider_flat");
+    check("a flat tool: no finish slider, its own stepover", !t2.shown && t2.fields.some((q) => q[0] === "stepover_mm" && +q[1] > 0) && t2d.finish === undefined, JSON.stringify({ t2, t2d }));
+    await clean("the finish slider on the bar");
+    await opened(join(root, "tests", "fixtures", "finned_hub.stl"), "rotary");
+    await each("Rotary flowline (4-axis simultaneous)", "stepover_mm", "rotary_flowline");
+    await off();
+    await each("Rotary wall finishing (4-axis simultaneous)", "step_down", "rotary_wall");
+    await clean("the finish slider on the hub");
+    await opened(join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl"), "vise");
+    await add("3D roughing", "Spiral O Metal 3\\.175 x 12");
+    await each("3D parallel finishing", "stepover", "raster3d");
+    await off();
+    await each("3D waterline finishing", "step_down", "waterline");
+    await clean("the finish slider in the vise");
   }
   // ---------------------------------------------------------------- the picked entry hovered
   // (Mar: hovering a picked face or edge listed in an operation's settings highlights it on the
@@ -6994,6 +7137,28 @@ try {
     check("adaptive finishing with the profile: at Best finish grade 5, the hollows' own grade said (the dishes were graded worse)", /^grade 5 \(hollows 4\) /.test(s2.info), s2.info);
     const gc = await read("(window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join('').match(/finish profile: [a-z]+/i)?.[0] || ''");
     check("adaptive finishing with the profile: at Fastest the last grade, the G-code says the profile, the feed field as it was", /^grade [34] /.test(s1.info) && s1.info.startsWith(`grade ${s0.ticks[s0.ticks.length - 1]}`) && /finish profile: aluminium/i.test(gc) && s1.feed === s0.feed, JSON.stringify({ s1, gc }));
+    // (Mar: the slider on the other finishing operations) the profile on theirs too
+    await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === '3D waterline finishing'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-op').length === 12"), "added", 60000).catch(() => {});
+    await planned();
+    // (added with the project's first tool that can: the ball)
+    await read("(() => { const s = document.querySelector('#opForm [name=tool]'); const o = [...s.options].find((o) => /ball/i.test(o.textContent)); if (o.selected) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await planned();
+    await planned();
+    const s3 = await slider();
+    const mid = (x) => [s3.rect[0] + 8 + (s3.rect[2] - 16) * x, s3.rect[1] + s3.rect[3] / 2];
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: mid(s3.value)[0], y: mid(0)[1] });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: mid(s3.value)[0], y: mid(0)[1], button: "left", clickCount: 1 });
+    for (let i = 1; i <= 10; i++) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: mid(s3.value)[0] + ((mid(0.5)[0] - mid(s3.value)[0]) * i) / 10, y: mid(0)[1], button: "left", buttons: 1 });
+      await sleep(80);
+    }
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: mid(0.5)[0], y: mid(0)[1], button: "left", clickCount: 1 });
+    await planned();
+    const s4 = await slider();
+    await shot("finish_calibrated_waterline");
+    check("3D waterline finishing with the profile: its grades on the slider, solid; dragged, the grade, scallop, step down and feed it gives", !s4.estimate && s4.ticks.join() === s0.ticks.join() && /^grade [345]( \(hollows [34]\))? · scallop [0-9.]+ mm · step down [0-9.]+ mm · feed [0-9]+ mm\/min · profile: aluminium/i.test(s4.info), JSON.stringify({ s3, s4 }));
     await clean("finish test");
     // the tool library's form, after a reload
     await open();

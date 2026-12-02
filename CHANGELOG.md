@@ -10,6 +10,21 @@ test), and follows the stock as it is resized. On the 4th axis the default stays
 the rotation axis. Projects saved before keep their zero and their G-code. The finish test's block
 was zeroed at its middle; a new test is zeroed at that corner.
 
+### The finish slider on the other finishing operations (2026-11-30)
+
+Mar: the slider of adaptive finishing, from Best finish to Fastest, on the other operations that finish a
+surface: 3D parallel, waterline, rotary finishing, rotary parallel, rotary flowline and rotary wall finishing, with
+a ball (or a tapered ball). It sets the stepover (the step down of waterline and wall finishing), and with the
+tool's finish profile in the material the grades, the stepover and the feed come from that. The smoothing,
+the tolerance and the point spacing are kept fine enough for the scallop. Typing the spacing puts it back by
+hand. An operation saved before, or added and not moved, is planned exactly as before: the slider shows
+about where its spacing is.
+
+### A slider held still keeps its drag (2026-12-01)
+
+An operation's slider paused on while dragged is no longer drawn again under the pointer, the drag lost: the form
+waits until it is let go, then applies where it was dragged to.
+
 ### A parting after a very long finish plans in seconds (2026-12-01)
 
 Found by the planning fuzz: after some hundreds of thousands of moves over its groove, planning a parting took many
