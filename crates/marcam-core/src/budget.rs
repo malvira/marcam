@@ -12,6 +12,11 @@ use std::cell::Cell;
 /// [`PER_QUERY`] a query): half a minute natively at the most, about a minute in the browser.
 /// The largest real operations use about 50 million.
 pub const OP_LIMIT: u64 = 300_000_000;
+/// Query work an adaptive finish may use (on a vise or round the bar). Its slider asks for a
+/// scallop down to 2 microns: at that end on a fine part (Mar's impeller body, 355,000 triangles,
+/// a 3 mm ball) its steep walls alone take some 400 million, every one a drop of the ball the
+/// finish needs; about 40 s natively. The other operations keep [`OP_LIMIT`].
+pub const FINISH_LIMIT: u64 = 1_000_000_000;
 /// The work a query counts besides the triangles or points it reads.
 pub const PER_QUERY: u64 = 16;
 /// Moves one operation may keep (each takes about 50 bytes, but planned, posted and played

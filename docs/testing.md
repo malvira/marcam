@@ -186,6 +186,12 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
 `node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
 
+Mar's impeller project (`fixtures-local/impeller-adaptive-finish.marcam`, skipped without it): its
+part centred with a picked and a painted operation (usereye's "an odd count centred"; the picks that
+follow a part moved: `tests/picks_moved.rs`), and its rotary adaptive finish dragged from Best finish to
+Fastest, planned at each place with the gouge check within 0.02 mm (usereye's "rotary adaptive finish
+across its slider").
+
 Operations paused (an operation added: paused, its pause mark read in the pixels, its setting typed
 with no plan made, resumed with one plan of it alone; a planned one paused from its tick, the ones
 after it waiting): usereye's "operations paused", in the app as it is. The other browser tests open

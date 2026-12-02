@@ -23,6 +23,16 @@ A feed changed on one operation marked every operation after it as changed (its 
 though the engine keeps their toolpaths: where the tool goes does not depend on how fast it went before. Only
 an operation planned on the stock the earlier moves left (and a pocket on a bar) is now marked by an earlier
 operation's feed.
+### Rotary adaptive finishing plans across its whole slider (2026-12-02)
+
+Mar: rotary adaptive finishing on the impeller "is set too fine to plan" towards Best finish (the slider at 0 to
+0.4). Its work limit was the one for every operation, set to refuse a mistyped stepover in seconds; at its
+best end on a part as fine as the impeller its steep walls alone read some 400 million triangles, every
+one a drop of the ball the finish needs. Adaptive finishing (on a vise and round the bar) now has a limit
+of 1 billion, about 40 s of planning there natively; the other operations keep theirs. And at 0.6 a move
+from one row to the next, 2.5 mm across the hub, cut 0.04 mm into it: it was looked at only at its
+middle. Such links are now looked at a quarter of the way along too, and split where the surface stands
+above them.
 
 ### 0° puts a part in a vise back where it was (2026-12-02)
 

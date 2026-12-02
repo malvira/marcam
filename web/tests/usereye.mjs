@@ -4210,6 +4210,74 @@ try {
       }
     }
   }
+  // ---------------------------------------------------------------- rotary adaptive finish across its slider
+  // (Mar: rotary adaptive finishing "is set too fine to plan" on the impeller towards Best finish;
+  // and at 0.6 a link from row to row 0.04 mm into the hub) Mar's impeller project (a copy, where it
+  // is beside the checkout), centred, its adaptive finish ticked and dragged along its slider, as a
+  // person does: planned at every place, nothing in red, the gouge check clean
+  if (want("rotary adaptive finish across its slider")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-adaptive-finish.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      }
+      await waitFor(() => read("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+      const planned = async () => {
+        await settled();
+        await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op')].every((e) => !e.querySelector('[data-act=enable]')?.checked || ['planned', 'error'].includes(e.querySelector('.op-state')?.dataset.state))"), "planned", 900000 * SLACK).catch(() => {});
+        await settled();
+      };
+      await planned();
+      // centred on the axis, its adaptive finish (op3) ticked and open
+      await click("#tree .tree-setup.active [data-act=part]");
+      await settled();
+      await click("button[data-preset=axis]", "Center on axis");
+      await planned();
+      if (!(await read("document.querySelector('#tree .tree-op[data-op=op3] [data-act=enable]').checked"))) {
+        await click("#tree .tree-op[data-op=op3] [data-act=enable]");
+        await planned();
+      }
+      await click("#tree .tree-op[data-op=op3] .tree-label");
+      await settled();
+      const see = () => read("document.querySelector('#opForm [data-slider]')?.scrollIntoView({ block: 'center' }), true");
+      const slider = () => read("(() => { const el = document.querySelector('#opForm [data-slider]'); const r = el?.getBoundingClientRect(); return el ? { value: +el.value, rect: [r.left, r.top, r.width, r.height] } : null; })()");
+      const result = () =>
+        read(`(() => { const e = document.getElementById('error'); const p = (window.__marcam.state.result?.programs || [])[0]; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op3'); return { finish: op?.finish, error: e?.offsetParent ? e.textContent.slice(0, 200) : '', state: document.querySelector('#tree .tree-op[data-op=op3] .op-state')?.dataset.state || '', gouge: p?.gouge ? +p.gouge.max_depth.toFixed(4) : null, cuts: (p?.warnings || []).filter((w) => /^GOUGE: /.test(w)).length, lines: (p?.gcode || '').split(String.fromCharCode(10)).length, status: document.getElementById('status').textContent.slice(0, 90) }; })()`);
+      const seen = [];
+      for (const v of [0, 0.4, 0.6, 1]) {
+        await see();
+        const f = await slider();
+        if (!f) break;
+        const at = (x) => [f.rect[0] + 8 + (f.rect[2] - 16) * x, f.rect[1] + f.rect[3] / 2];
+        const [from, to] = [at(f.value), at(v)];
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+        for (let i = 1; i <= 12; i++) {
+          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * i) / 12, y: to[1], button: "left", buttons: 1 });
+          await sleep(90);
+        }
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+        const t0 = Date.now();
+        await sleep(1500);
+        await planned();
+        seen.push({ at: v, s: Math.round((Date.now() - t0) / 1000), ...(await result()) });
+      }
+      await shot("impeller_adaptive_finish_slider");
+      check("Mar's impeller, its rotary adaptive finish dragged along its slider (Best finish to Fastest): planned at every place, never \"too fine to plan\", nothing in red",
+        seen.length === 4 && seen.every((r) => r.state === "planned" && !r.error && Math.abs(r.finish - r.at) < 0.03), JSON.stringify(seen));
+      check("Mar's impeller, its rotary adaptive finish at every place on its slider: the gouge check within 0.02 mm (no link from row to row into the hub)",
+        seen.length === 4 && seen.every((r) => r.gouge !== null && r.gouge < 0.02 && r.cuts === 0), JSON.stringify(seen.map((r) => [r.at, r.gouge, r.cuts, r.lines, r.s])));
+      await clean("rotary adaptive finish across its slider");
+    }
+  }
   // ---------------------------------------------------------------- tree rows: the whole row
   // (Mar: "the setup line is hard to click on. you have to click on the bold word only. this
   // is different than the other lines in the tree where you can click anywhere on the row")

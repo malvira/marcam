@@ -1724,8 +1724,17 @@ fn too_fine(program: &str, op: &Operation) -> Error {
         "program {program}: {} is set too fine to plan: it needs more than {} million moves or {} billion surface checks (minutes, and more memory than the app has). Raise its stepover (or scallop), sample spacing, step-down or helix pitch, or narrow its range",
         op_name(op),
         budget::MOVE_LIMIT / 1_000_000,
-        budget::OP_LIMIT as f64 / 1e9
+        op_limit(op) as f64 / 1e9
     ))
+}
+
+/// The query work operation `op` may use ([`budget`]): an adaptive finish's slider reaches finer
+/// than the others' settings, at its best end on a fine part ([`budget::FINISH_LIMIT`]).
+pub fn op_limit(op: &Operation) -> u64 {
+    match op {
+        Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => budget::FINISH_LIMIT,
+        _ => budget::OP_LIMIT,
+    }
 }
 
 /// A program's moves as it is planned, told to the moves hook ([`set_moves_hook`]).
@@ -1915,7 +1924,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             op_name(op),
             prog.name
         ));
-        let _budget = budget::Guard::start(budget::OP_LIMIT);
+        let _budget = budget::Guard::start(op_limit(op));
         b.ramp_tan = op
             .ramp_angle()
             .map_or(0.0, |deg| deg.clamp(0.0, 89.0).to_radians().dtan());

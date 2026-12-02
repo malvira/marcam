@@ -789,8 +789,12 @@ impl Ctx<'_> {
             if d2(xy(q), xy(p)) > 0.004 {
                 let m = [0.5 * (q[0] + p[0]), 0.5 * (q[1] + p[1])];
                 let zm = self.z(m[0], m[1]);
-                // (round the bar, a steep move looked at more closely)
-                let steep = self.f.round.is_some() && (p[2] - q[2]).abs() > 0.7 * d2(xy(q), xy(p));
+                // (round the bar, a steep move looked at more closely; and one longer than the
+                // passes' own, a link from row to row: Mar's impeller, a link 2.5 mm across the
+                // hub sound at its middle, 0.04 mm into it a quarter of the way along)
+                let steep = self.f.round.is_some()
+                    && ((p[2] - q[2]).abs() > 0.7 * d2(xy(q), xy(p))
+                        || d2(xy(q), xy(p)) > 2.0 * self.sample);
                 let under = |t: f64| {
                     let m = [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * t);
                     self.z(m[0], m[1]) > m[2] + self.tol
