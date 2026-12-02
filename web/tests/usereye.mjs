@@ -6109,8 +6109,10 @@ try {
       if (lib) await click("dialog[open] .tp-row", tool);
       await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
       await planned();
+      // (Mar: a new flowline came with the flat end mill, no slider) the project's ball, once it has one
+      const first = await read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
       await toTool(tool);
-      return true;
+      return first || "added";
     };
     const dragTo = async (v) => {
       const f = await form();
@@ -6136,8 +6138,9 @@ try {
     };
     const lines = () => read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:/.test(l)).join(' | ')");
     const spaced = /(stepover|step down) [0-9.]+ mm/;
-    const each = async (title, field, name) => {
+    const each = async (title, field, name, second) => {
       const ok = await add(title, "Ball nose 3\\.175 x 22");
+      if (second) check(`${title} added to a project with a ball: it comes with the ball, its slider in the form`, /ball/i.test(ok), ok);
       const f0 = await form();
       const d0 = await doc();
       await shot(`finish_slider_${name}`);
@@ -6167,7 +6170,7 @@ try {
     await opened(join(root, "tests", "fixtures", "overhang_ledge.stl"), "rotary");
     await each("Rotary finishing (mesh)", "stepover_mm", "rotary_finish");
     await off();
-    await each("Rotary parallel (4-axis simultaneous)", "stepover_mm", "rotary_parallel");
+    await each("Rotary parallel (4-axis simultaneous)", "stepover_mm", "rotary_parallel", true);
     // the stepover typed: it is what is cut, the slider about where it puts it
     await typeIn("stepover_mm", "0.35");
     const t1 = await form();
@@ -6184,13 +6187,13 @@ try {
     await opened(join(root, "tests", "fixtures", "finned_hub.stl"), "rotary");
     await each("Rotary flowline (4-axis simultaneous)", "stepover_mm", "rotary_flowline");
     await off();
-    await each("Rotary wall finishing (4-axis simultaneous)", "step_down", "rotary_wall");
+    await each("Rotary wall finishing (4-axis simultaneous)", "step_down", "rotary_wall", true);
     await clean("the finish slider on the hub");
     await opened(join(root, "tests", "fixtures", "dome_grid", "ballnose_dome_grid.stl"), "vise");
     await add("3D roughing", "Spiral O Metal 3\\.175 x 12");
     await each("3D parallel finishing", "stepover", "raster3d");
     await off();
-    await each("3D waterline finishing", "step_down", "waterline");
+    await each("3D waterline finishing", "step_down", "waterline", true);
     await clean("the finish slider in the vise");
   }
   // ---------------------------------------------------------------- the picked entry hovered

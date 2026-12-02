@@ -11,6 +11,10 @@ tolerance no finer than the scallop. The 4th axis's surface lookup also passes o
 cannot touch the tool: the same toolpaths, in a third of the time on a fine part (the impeller's flowline at Best
 finish: 27 s natively, all of the slider plannable).
 
+Mar: "I don't see the slider for flowline". A new finishing operation with a finish slider (parallel, waterline, the 4th
+axis's finishes and flowline) came with the project's first tool that fits, often the flat end mill, and the slider
+shows only for a ball. It comes with the project's ball (or tapered ball) when it has one, as adaptive finishing did.
+
 ### A parallel finish after a roughing in one level (2026-12-02)
 
 Mar: "fix the default setting to be reasonable". A new 3D parallel finish after a 3D roughing took the tool's

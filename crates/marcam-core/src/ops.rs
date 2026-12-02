@@ -218,6 +218,12 @@ fn ramp() -> ParamSpec {
     .max(89.0)
 }
 
+/// A ball (or tapered ball) tool operation type `t` (`kind`) can take.
+fn ball_for(x: &crate::job::Tool, kind: &str, t: &OperationType) -> bool {
+    let k = tool_kind(&x.shape);
+    matches!(k, "ball" | "tapered_ball") && !not_for(x, kind) && t.tool_shapes.contains(&k)
+}
+
 /// Every operation type marcam can plan.
 pub fn registry() -> Vec<OperationType> {
     let mut all = types();
@@ -1374,16 +1380,15 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
     // tool: the one asked for, else the first the operation accepts
     let tool = match cx.tool {
         Some(n) => job.tool(n).ok_or(format!("tool T{n} is not defined"))?,
-        // (an adaptive finish takes a flat tool for flats only: a ball first)
-        None if kind == "adaptive_finish"
-            && job
-                .tools
-                .iter()
-                .any(|x| matches!(tool_kind(&x.shape), "ball" | "tapered_ball")) =>
+        // (a finish with a finish slider, which takes a ball: a ball first. An adaptive finish
+        // takes a flat tool for flats only; Mar's new flowline came with the flat end mill, no
+        // slider in its form)
+        None if t.params.iter().any(|p| p.slider.is_some())
+            && job.tools.iter().any(|x| ball_for(x, kind, &t)) =>
         {
             job.tools
                 .iter()
-                .find(|x| matches!(tool_kind(&x.shape), "ball" | "tapered_ball"))
+                .find(|x| ball_for(x, kind, &t))
                 .expect("found above")
         }
         None => job
@@ -2223,6 +2228,16 @@ G0 Z16
             part_xy: None,
             part_z: None,
         };
+        // (Mar) a finish with a finish slider takes the ball (T3), not the first tool (T1, flat)
+        for kind in [
+            "rotary_flowline",
+            "rotary_parallel",
+            "rotary_wall",
+            "rotary_finish",
+        ] {
+            assert_eq!(defaults(kind, &cx).unwrap()["tool"], json!(3), "{kind}");
+        }
+        assert_eq!(defaults("rotary_rough", &cx).unwrap()["tool"], json!(1));
         let turn = defaults("rotary_turning", &cx).unwrap();
         assert_eq!(
             (
