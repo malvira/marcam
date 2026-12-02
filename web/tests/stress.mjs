@@ -904,8 +904,9 @@ const SCENARIOS = {
     },
     () => A.generate(),
   ],
-  "every example: add every type, generate, save and reopen": () =>
-    EXAMPLES.flatMap((ex) => [
+  // (each example a scenario of its own: on the PC each in a hold of the test lock, all of them
+  // together held it past its 30 minutes)
+  ...Object.fromEntries(EXAMPLES.map((ex) => [`every example (${ex}): add every type, generate, save and reopen`, () => [
       () => A.loadExample({ pick: () => ex }),
       async () => {
         const types = await js("[...document.querySelectorAll('#treeAddType option')].map((o) => o.value)");
@@ -921,7 +922,7 @@ const SCENARIOS = {
       },
       () => A.generate(),
       () => A.saveReopen(),
-    ]),
+    ]])),
   "imported STLs: every type before and after Apply, picks, generate": () =>
     STLS.flatMap(([name]) => [
       () => A.importStl(r0, name, name === "knob.stl" ? "rotary" : "vise"),
