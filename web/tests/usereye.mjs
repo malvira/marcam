@@ -3089,13 +3089,15 @@ try {
     await waitFor(async () => { const a = await atNow(); return a && want && JSON.parse(a).move === want.move; }, "the playback at the entry", 120000 * SLACK).catch(() => null);
     await sleep(500);
     const at = await atNow().then((a) => (a ? JSON.parse(a) : null));
+    // (not there: what the playback was doing, said)
+    const playback = at ? null : await read("JSON.stringify((() => { const m = window.__marcam.machining.state; return { session: !!m.session, moves: !!m.session?.moves, segments: m.session?.segments, busy: !!m.busy, pos: m.pos, open: !!m.open, expanded: !!m.expanded, swapping: !!m.swapping, planning: !!window.__marcam.state.planning, state: document.body.dataset.state, status: document.getElementById('status').textContent, inFlight: window.__marcam.inFlight() }; })())").then(JSON.parse).catch((e) => e.message);
     // (the fold stays as left through an update of the results)
     await read("(() => { const i = window.__marcam.state.tab ?? 0; document.querySelectorAll('#tabs button')[i]?.click(); return true; })()");
     await sleep(500);
     const kept = await read("!!document.getElementById('heavyBites')?.open");
     await shot("overload_jumped");
     check("the overload warning folds to its line (folded at first, unfolded with a click, kept so); its entry clicked: the playback at that move, the tool there, the view centred on it",
-      folded && unfolded && kept && !!want && !!at && at.expanded && at.move === want.move && at.toTarget < 0.5, JSON.stringify({ folded, unfolded, kept, want, at }));
+      folded && unfolded && kept && !!want && !!at && at.expanded && at.move === want.move && at.toTarget < 0.5, JSON.stringify({ folded, unfolded, kept, want, at, ...(playback ? { playback } : {}) }));
     await clean("an overloaded operation");
   }
   // ---------------------------------------------------------------- knurl: diamond or straight
