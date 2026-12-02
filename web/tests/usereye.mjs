@@ -7110,6 +7110,16 @@ try {
       await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'empty'].includes(e.dataset.state))"), "planned turned", 300000 * SLACK).catch(() => {});
       const state = await read("[...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => e.dataset.state).join(',')");
       check("finish test: its part turned by X, Y and Z -90°: no error, turned each time, planned again", turned.every((x) => !x.err && x.rot && x.rot !== "null") && new Set(turned.map((x) => x.rot)).size === 3 && /^((planned|empty),)*(planned|empty)$/.test(state), JSON.stringify({ lib, turned, state }));
+      // (a person clicking the three quickly, the first turn still in flight: none lost) back to 0°,
+      // X, Y and Z -90° one after the other at once: the same turn as one at a time
+      const slow = await read(rotNow);
+      await click("[data-preset=unturn]");
+      await waitFor(async () => (await read(rotNow)) === "null", "unturned", 60000 * SLACK).catch(() => {});
+      for (const a of ["X", "Y", "Z"]) await click(`#tree [data-preset=turn][data-axis=${a}][data-deg="-90"], [data-preset=turn][data-axis=${a}][data-deg="-90"]`);
+      await waitFor(async () => (await read(rotNow)) === slow, "the three turns", 90000 * SLACK).catch(() => {});
+      await sleep(1500);
+      const fast = await read(rotNow);
+      check("finish test: X, Y and Z -90° clicked at once: none lost, the same turn as one at a time", fast === slow && slow !== "null", JSON.stringify({ slow, fast }));
       await click("[data-preset=unturn]");
       await planned();
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
