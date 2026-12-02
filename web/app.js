@@ -34,6 +34,9 @@ const $ = (id) => document.getElementById(id);
 const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob", "finishInfo", "finishDerive"]);
 const workers = { main: null, sim: null };
 const TEST_SIM_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testSimDelayMs") || 0);
+// (a test's knob, ?testPlanDelayMs=N: a plan's result answered N ms late, its toolpaths drawn as
+// they came left on the screen meanwhile, so a test can see them and click its wheel)
+const TEST_PLAN_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testPlanDelayMs") || 0);
 let nextId = 1;
 const pending = new Map();
 /** A worker: started at load, and the simulating one again after a cancel (which ends it,
@@ -69,6 +72,11 @@ function startWorker(which = "main") {
     }
     // (a test's knob, ?testSimDelayMs=N: a simulation answered N ms late, its ring up
     // meanwhile, so a test can cancel it or open another project over it; timing only)
+    if (TEST_PLAN_DELAY && p.cmd === "planAndPost" && !p.delayed) {
+      p.delayed = true;
+      setTimeout(() => pending.get(id) === p && w.onmessage(ev), TEST_PLAN_DELAY);
+      return;
+    }
     if (TEST_SIM_DELAY && (p.cmd === "simulate" || p.cmd === "simOpen") && !p.delayed) {
       p.delayed = true;
       setTimeout(() => pending.get(id) === p && w.onmessage(ev), TEST_SIM_DELAY);
@@ -2083,6 +2091,7 @@ window.__marcam.previewDraft = previewDraft;
 /** The lines drawn, by run: [{ run, op, line }]. */
 let partialLines = [];
 async function partialMoves(run, { meta, points }) {
+  partialMoves.batches = (partialMoves.batches || 0) + 1;
   if (run == null || run !== state.genRun || !points?.length) return;
   const v = await getThree();
   if (!v || v.failed || run !== state.genRun) return;
@@ -2118,6 +2127,7 @@ function dropPartial(keep = () => false) {
   });
 }
 window.__marcam.partialLines = () => partialLines.length;
+window.__marcam.partialBatches = () => partialMoves.batches || 0;
 /** (diagnostics, timing) what a plan is asked with besides the project. */
 window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });
 /** The stock's numbers (material left, gouges, rapids through it) when the viewer shows the
