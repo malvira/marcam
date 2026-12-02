@@ -2,7 +2,7 @@
 // WebSocket (no npm packages): serves the repository, opens the app, evaluates in the page,
 // takes screenshots and collects page errors and network requests.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -74,8 +74,32 @@ const EXPECTED_CONSOLE = [/favicon/i, /net::ERR_/, /Failed to load resource/];
 
 /** Start the server and the browser, open the app; resolves when its engine is ready.
  *  `opts.root`: serve another checkout (default this one). */
+/** Why the served engine (web/pkg) is not this checkout's, or null: its wrapper not the source's,
+ *  or its wasm older than an engine source (a test once ran a stale wrapper, the feature it
+ *  tested not reaching the engine). MARCAM_STALE_PKG_OK=1 to run anyway. */
+export function stalePkg(dir = root) {
+  const pkg = join(dir, "web", "pkg");
+  if (!existsSync(join(pkg, "marcam.wasm"))) return "web/pkg/marcam.wasm is missing: sh scripts/build-wasm.sh";
+  const js = join(dir, "crates", "marcam-wasm", "js", "marcam.js");
+  if (existsSync(js) && (!existsSync(join(pkg, "marcam.js")) || !readFileSync(js).equals(readFileSync(join(pkg, "marcam.js"))))) return "web/pkg/marcam.js is not crates/marcam-wasm/js/marcam.js: sh scripts/build-wasm.sh";
+  const built = statSync(join(pkg, "marcam.wasm")).mtimeMs;
+  const newer = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const f = join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (/\.rs$/.test(e.name) && statSync(f).mtimeMs > built + 1000) newer.push(f.slice(dir.length + 1));
+    }
+  };
+  for (const c of ["marcam-core", "marcam-wasm"]) if (existsSync(join(dir, "crates", c, "src"))) walk(join(dir, "crates", c, "src"));
+  return newer.length ? `web/pkg/marcam.wasm is older than ${newer.slice(0, 3).join(", ")}${newer.length > 3 ? ` and ${newer.length - 3} more` : ""}: sh scripts/build-wasm.sh` : null;
+}
+
 export async function startApp(opts = {}) {
   const serveRoot = opts.root || root;
+  // (served here: the engine must be this checkout's; one already served, its own deploy)
+  const stale = !opts.url && !process.env.MARCAM_STALE_PKG_OK ? stalePkg(serveRoot) : null;
+  if (stale) throw new Error(`the engine served is not this checkout's: ${stale}`);
   const children = [];
   const cleanup = () => children.forEach((c) => { try { c.kill(); } catch {} });
   process.on("exit", cleanup);

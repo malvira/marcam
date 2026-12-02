@@ -101,7 +101,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | one Rust test file | `cargo test -p marcam-core --test <name>` |
 | command line | `cargo test --release -p marcam-cli --test cli` |
 | engine in WebAssembly | `node crates/marcam-wasm/js/test.mjs` |
-| JS unit tests | `node web/tests/meshes.test.mjs`, `project.test.mjs`, `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`) |
+| JS unit tests | `node web/tests/meshes.test.mjs`, `project.test.mjs`, `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
 | web app | `node web/tests/e2e.mjs` |
 | the CLI and the browser plan the same G-code | `node web/tests/same_plan.mjs` (needs the release CLI) |
 | stateful UI | `node web/tests/stress.mjs --only scenarios --match "<words>"`; a failure prints `--seeds` to replay |

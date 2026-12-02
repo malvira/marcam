@@ -75,7 +75,9 @@ of the main clone, detached at the deployed commit and kept clean, with `scripts
 deploy swaps files, and the server keeps running.
 
 1. Build the engine at the merged commit, in your own clone: `sh scripts/build-wasm.sh` (and
-   `sh scripts/build-step-wasm.sh` if STEP import changed).
+   `sh scripts/build-step-wasm.sh` if STEP import changed). Then
+   `node scripts/pkg-check.mjs`: it fails if `web/pkg` is not this commit's engine (a stale wrapper or
+   wasm once let a test pass without the change it tested).
 2. Keep a copy of `marcam-serve`'s `web/pkg`, for a rollback.
 3. In `marcam-serve`: check that `git status` is clean, fetch, and
    `git checkout --detach <merged commit>`. Straight after it, copy your `web/pkg/marcam.js` and
