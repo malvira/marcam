@@ -7367,6 +7367,27 @@ try {
       !err0 && /2 x 6/.test(ball) && /2 x/.test(flat) && st.max[2] === 0 && Math.abs(st.min[2] + 3.2) < 1e-6 && !made.ops.some((o) => /Face/.test(o.name)) && cells.length === 8 &&
       cells.every((o) => o.picks === 1 && o.faces > 0 && o.s > 0 && o.state === "planned") && apart,
       JSON.stringify({ err0, ball, flat, ...made }));
+    console.log(`      (the plate rendered in the page: ${JSON.stringify(await read("JSON.stringify(window.__marcam.finishPlate || null)"))})`);
+    // (Mar: "a way to figure out the overall bounding box for a part") its Part pane says its size
+    await click("#tree .tree-setup.active [data-act=part]");
+    await waitFor(() => read("/^Size [0-9]/.test(document.getElementById('ptSize')?.textContent || '')"), "the part's size", 60000).catch(() => {});
+    const size = await read("document.getElementById('ptSize')?.textContent || ''");
+    check("the Part pane says the part's size as placed, and where it is", /^Size 63\.8 x 34\.9 x 3\.2 mm: X -31\.9 to 31\.9, Y -17\.45 to 17\.45, Z -3\.2 to 0$/.test(size), size);
+    // Fit to part with Margin 0: the block the part's size, flush top and bottom
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await sleep(500);
+    if (!(await where("#stMargin")) && (await where("#stockPane details > summary"))) await click("#stockPane details > summary");
+    await click("#stMargin");
+    await key("a", 2);
+    await type("0");
+    await key("Tab");
+    await sleep(300);
+    await click("#stFit");
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "fitted", 120000).catch(() => {});
+    await sleep(800);
+    const fit = await read("JSON.stringify(window.__marcam.state.tree.doc.setups[0].stock)").then(JSON.parse);
+    const sz = (k) => +(fit.max[k] - fit.min[k]).toFixed(3);
+    check("Fit to part with Margin 0: the block exactly the part's size, flush top and bottom", sz(0) === 63.8 && sz(1) === 34.9 && sz(2) === 3.2, JSON.stringify(fit));
     await clean("the finish test on the plate of its .scad");
 
   }

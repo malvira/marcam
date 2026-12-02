@@ -92,6 +92,26 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
 
   const setup = () => t.doc?.setups.find((s) => s.id === t.setup);
+  /** (Mar: "a way to figure out the overall bounding box for a part") setup `s`'s part as placed:
+   *  its size and where it is, "X x Y x Z mm: X a to b, Y c to d, Z e to f"; null until the engine
+   *  says (then the Part pane's line is filled in). */
+  function partSize(s) {
+    const m = meshModelOf(t.doc, s);
+    if (!m || !state.mesh) return null;
+    const key = JSON.stringify([s.id, m.file, m.rotate || null, m.translate || null, m.axis || null, s.stock || null, state.mesh.length]);
+    const got = (t.partSizes ||= new Map()).get(key);
+    if (got !== undefined) return got;
+    t.partSizes.set(key, null);
+    engine("meshTriangles", t.doc, { setup: s.id, max_triangles: 1 }, state.mesh).then(({ result }) => {
+      const [lo, hi] = result.bounds;
+      const f = (v) => +v.toFixed(2);
+      const text = `${f(hi[0] - lo[0])} x ${f(hi[1] - lo[1])} x ${f(hi[2] - lo[2])} mm: X ${f(lo[0])} to ${f(hi[0])}, Y ${f(lo[1])} to ${f(hi[1])}, Z ${f(lo[2])} to ${f(hi[2])}`;
+      t.partSizes.set(key, text);
+      const el = $("ptSize");
+      if (el && el.dataset.setup === s.id) el.textContent = `Size ${text}`;
+    }).catch(() => t.partSizes.delete(key));
+    return null;
+  }
   // the operation being edited: a new one (draft), an applied one whose type is being changed
   // (retype, written on Apply), else the project's
   const opById = (id) =>
@@ -345,7 +365,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const m = meshModelOf(t.doc, s);
       html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s) });
     } else if (t.focus === "part" && !t.selected) {
-      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file) });
+      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s) });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
     } else if (!t.selected) {
@@ -2324,7 +2344,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const bytes = m && window.__marcam.meshFor?.(m.file);
       if (!bytes) return;
       const { parseStl } = await import("./project.js");
-      const label = fitStock(t.doc, s, parseStl(bytes).tris, t.stMargin ?? (s.kind === "vise" || s.holding?.kind === "vise" ? 2 : 0.5));
+      const label = fitStock(t.doc, s, parseStl(bytes).tris, t.stMargin ?? (s.kind === "vise" || s.holding?.kind === "vise" ? 2 : 0.5), { z: true });
       if (label) {
         staleFitWarning();
         await commit({ label });

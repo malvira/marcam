@@ -295,6 +295,8 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
           err.textContent = "Making the plate...";
           err.classList.remove("hidden");
           const r = await scadToStl(text, sp, values);
+          // (diagnostics: how long the plate took to render)
+          window.__marcam.finishPlate = { ms: Math.round(r.ms), bytes: r.stl?.length ?? 0 };
           const said = saidOf(r.log);
           if (!r.stl) throw new Error(`The plate: ${said.join("; ") || "OpenSCAD made nothing"}`);
           err.classList.add("hidden");

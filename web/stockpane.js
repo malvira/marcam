@@ -184,6 +184,8 @@ export function partPane(doc, s, esc, opts = {}) {
   const m = meshModelOf(doc, s);
   const from = carriedFrom(doc, s);
   let html = `<div id="partPane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Part <span class="muted">${esc(m?.file || (s.part?.length ? "revolved profile" : "no model"))}</span></div>`;
+  // (Mar) its bounding box as placed (filled in when the engine says)
+  if (m) html += `<div id="ptSize" class="muted small" data-setup="${esc(s.id)}">${opts.size ? `Size ${esc(opts.size)}` : "Size ..."}</div>`;
   // (Mar) its model: its own, another setup's, none, or a new file (Replace model)
   if (!from) {
     const own = m ? `<option value="own" selected>its own: ${esc(m.file)}</option>` : s.part?.length ? `<option value="own" selected>its revolved profile</option>` : "";
@@ -461,15 +463,19 @@ export function applyPartField(doc, s, id, val) {
 
 /** Fit to part: the smallest stock of the setup's type round its part (`tris`, mm), `margin`
  *  round it; the part placed in it. */
-export function fitStock(doc, s, tris, margin) {
+export function fitStock(doc, s, tris, margin, opts = {}) {
   const m = meshModelOf(doc, s);
   if (!m || !tris) return null;
   const kind = kindOf(s);
   const vise = kind === "vise";
   const sp = stockSpecOf(s.stock) || { shape: vise ? "block" : "round" };
   const axis = vise ? Object.entries(UP_AXIS).find(([, v]) => v === (m.axis ?? "x"))?.[0] ?? "z" : m.axis ?? "x";
-  const spec = { shape: sp.shape, mode: "fit", margin, dims: { angle: sp.dims?.angle ?? 0 }, ...(vise && sp.shape === "block" ? { margins: { xl: margin, xh: margin, yl: margin, yh: margin } } : {}), ...(s.holding?.chuck ? { chuck: s.holding.chuck } : {}) };
-  const place = placePart(tris, { kind, axis, up: axis, margin, stock: spec, rotate: m.rotate, along: s.holding?.along });
+  // (Mar: Margin 0, a 3.2 mm plate fitted to a 5.7 mm block) `opts.z`: the margin in Z too, under
+  // the part, and over it up to the usual 0.5 (the default 2: 0.5 over, 2 under, as before; 0:
+  // flush top and bottom)
+  const z = vise && sp.shape === "block" && opts.z ? { bottom: margin } : {};
+  const spec = { shape: sp.shape, mode: "fit", margin, dims: { angle: sp.dims?.angle ?? 0 }, ...(vise && sp.shape === "block" ? { margins: { xl: margin, xh: margin, yl: margin, yh: margin, ...z } } : {}), ...(s.holding?.chuck ? { chuck: s.holding.chuck } : {}) };
+  const place = placePart(tris, { kind, axis, up: axis, margin, stock: spec, rotate: m.rotate, along: s.holding?.along, ...(z.bottom != null ? { origin: Math.min(margin, 0.5) } : {}) });
   s.stock = place.stock;
   const was = m.translate?.[0] ?? 0;
   // (an impeller put back in its bar by Fit to part: its X ranges were left 70 mm off it)

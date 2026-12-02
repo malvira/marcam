@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The part's size in its pane; Fit to part with Margin 0 is flush (2026-12-02)
+
+Mar: "there should be a way to figure out the overall bounding box for a part". The Part pane says the part's
+size as it is placed, and where it is. In a vise, Fit to part takes the Margin under the part too, and over it
+up to the usual 0.5 mm: Margin 0 makes the block exactly the part's size, flush top and bottom (the default 2
+is as before: 0.5 over, 2 under).
+
 ### The finish test cut from its .scad, on your stock (2026-12-02)
 
 Mar: the finish test on 3.2 mm stock with a 2 mm ball, each dome and dish in a cell of its own. Tools > Finish
