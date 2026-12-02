@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Quick clicks on the Part's turn buttons are all applied (2026-12-02)
+
+X, Y and Z -90° clicked one after another before the first had landed: the later turns were made on the
+project as it was and lost. Each now waits for the one before.
+
 ### A pick sets where a finishing operation cuts, not its old box (2026-12-02)
 
 Mar's finish test on a new plate: a dome picked for a finishing operation cut next to nothing in "0 s", the

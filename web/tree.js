@@ -429,7 +429,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  its middle onto the axis (`axis`), halfway along the bar (`along`), its front at the
    *  bar's face (`front`) or its back at the bar's end (`back`). A part of its own is moved;
    *  a carried one moves with its stock (the stock's offset). */
-  async function placePreset(which, label, data = {}) {
+  // (X, Y and Z -90° clicked quickly: each asked the engine where the part was, and the turns
+  // after the first were made on the project before it, then lost) one after another, each on the
+  // project as the one before left it
+  let placing = Promise.resolve();
+  function placePreset(which, label, data = {}) {
+    const run = placing.then(() => placeOne(which, label, data));
+    placing = run.catch(() => {});
+    return run;
+  }
+  async function placeOne(which, label, data = {}) {
     const s = setup();
     if (!s) return;
     let lo, hi, len, box, turns;
