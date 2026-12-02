@@ -37,10 +37,23 @@ export function carryTyped(before, after, s) {
   const flat = Math.abs(D[2][2] - 1) < 1e-9;
   let errors = 0;
   for (const o of s.operations || []) {
-    if (o.type === "custom" || Array.isArray(o.picks)) continue;
-    const has = ["x_range", "y_range", "points", "holes", "path", "paths", "rect"].some((k) => Array.isArray(o[k]));
+    if (o.type === "custom") continue;
+    // (picked: its points and outlines the engine works out again from the picks; its X and Y
+    // ranges, its box, move here. Mar's finish test after Fit to part: each cell's box left where
+    // the block had been, its faces out of it, "the area is smaller than the tool")
+    const picked = Array.isArray(o.picks) && o.picks.length > 0;
+    const has = (picked ? ["x_range", "y_range"] : ["x_range", "y_range", "points", "holes", "path", "paths", "rect"]).some((k) => Array.isArray(o[k]));
     if (!has) continue;
     if (still && at([0, 0, 0]).every((v) => Math.abs(v) < 1e-9)) continue;
+    if (!flat && picked) {
+      // (turned about X or Y: the picks say where it cuts, its box the whole block)
+      const st = s.stock;
+      if (st?.shape === "box" && Array.isArray(o.x_range) && Array.isArray(o.y_range)) {
+        o.x_range = [st.min[0], st.max[0]];
+        o.y_range = [st.min[1], st.max[1]];
+      }
+      continue;
+    }
     if (!flat) {
       o.error = "Its coordinates (X and Y ranges, points or outline) cannot follow the part turned about X or Y: set them again, or pick what it works on";
       errors++;
@@ -65,6 +78,7 @@ export function carryTyped(before, after, s) {
       if (Array.isArray(o.x_range)) o.x_range = o.x_range.map((v) => r3(D[0][0] * v + o0[0])).sort((a, b) => a - b);
       if (Array.isArray(o.y_range)) o.y_range = o.y_range.map((v) => r3(D[1][1] * v + o0[1])).sort((a, b) => a - b);
     }
+    if (picked) continue;
     for (const k of ["points", "holes", "path"]) if (Array.isArray(o[k])) o[k] = list(o[k]);
     if (Array.isArray(o.paths)) o.paths = o.paths.map(list);
     if (Array.isArray(o.rect) && o.rect.length === 4) {
