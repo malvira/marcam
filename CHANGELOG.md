@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 0° puts a part in a vise back where it was (2026-12-02)
+
+The Part's turns are about its middle; in a vise, 0° took the turn away but left the part where the turns had
+moved it. It now stays with its middle where it is, as it was before the turns.
+
 ### An operation that cuts nothing adds nothing to the G-code (2026-12-02)
 
 An operation with nothing in its area still put its tool change and its moves to the safe height in the

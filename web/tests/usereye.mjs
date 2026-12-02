@@ -7118,6 +7118,10 @@ try {
       const lib = await read("JSON.stringify(window.__marcam.state.tree.doc.tools.map((x) => x.library ?? 'inline'))");
       await click("#tree .tree-setup.active [data-act=part]");
       await sleep(600);
+      // (where the part is, as its pane says: 0° after the turns puts it back there)
+      const sizeNow = () => read("document.getElementById('ptSize')?.textContent || ''");
+      await waitFor(async () => /^Size [0-9]/.test(await sizeNow()), "the part's size", 60000).catch(() => {});
+      const placed = await sizeNow();
       const turned = [];
       const rotNow = "JSON.stringify(window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate ?? null)";
       for (const a of ["X", "Y", "Z"]) {
@@ -7147,6 +7151,12 @@ try {
       // (back as it was: every turn undone, as a person does; 0° takes the turn away but leaves the
       // part where the turns about its middle moved it)
       await read("document.activeElement?.blur?.(); true");
+      // 0°: not turned, and where it was before the turns (they turned it about its middle)
+      await click("[data-preset=unturn]");
+      await waitFor(async () => (await read(rotNow)) === "null", "unturned", 60000 * SLACK).catch(() => {});
+      await waitFor(async () => (await sizeNow()) === placed, "its place shown", 30000).catch(() => {});
+      const back = await sizeNow();
+      check("finish test: 0° after the turns: the part back where it was, not moved by the turns", back === placed && (await read(rotNow)) === "null", JSON.stringify({ placed, back }));
       await undoTo(asMade, "the turns");
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
       const doc = await S("DOM.getDocument");

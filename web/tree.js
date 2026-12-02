@@ -491,7 +491,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       }
       if (!what) return;
       // (on the 4th axis: kept on the axis, its middle where it was, its front where it was)
-      const m = !carriedFrom(t.doc, s) && kindOfSetup(s) !== "vise" ? t.doc.models.find((x) => s.part?.includes(x.id) && x.kind === "mesh") : null;
+      // (in a vise, 0°: its middle where it was; the turns about its middle had moved it, and 0°
+      // left it there)
+      const vise = kindOfSetup(s) === "vise";
+      const m = !carriedFrom(t.doc, s) && (!vise || which === "unturn") ? t.doc.models.find((x) => s.part?.includes(x.id) && x.kind === "mesh") : null;
       if (m) {
         let b;
         try {
@@ -500,7 +503,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           return showError(`${label}: ${e.message}`);
         }
         const r = (v) => Math.round(v * 1000) / 1000;
-        const d = [hi[0] - b[1][0], mid[1] - (b[0][1] + b[1][1]) / 2, mid[2] - (b[0][2] + b[1][2]) / 2];
+        const d = vise ? [0, 1, 2].map((i) => mid[i] - (b[0][i] + b[1][i]) / 2) : [hi[0] - b[1][0], mid[1] - (b[0][1] + b[1][1]) / 2, mid[2] - (b[0][2] + b[1][2]) / 2];
         // (its front where it was: the operations' X ranges where they are)
         m.translate = (m.translate || [0, 0, 0]).map((v, i) => r(v + d[i]));
       }
