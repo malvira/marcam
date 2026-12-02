@@ -61,6 +61,16 @@ cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.
 merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
+**Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
+`timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through
+`web/tests/timings.mjs` (loaded into every node run by `NODE_OPTIONS`; user-eye's sections by their
+headings), the Rust tests through `scripts/cargo-test-timed.mjs` (libtest's JSON report with
+`--report-time`), each step's total in `sections.jsonl`. CI keeps them in each job's `check-*`
+artifact; `scripts/pc-full.mjs` under `pc-full-logs/<commit>/timings/<part>`.
+`node scripts/timing-report.mjs --pc <folder> --gh <folder>` (GitHub's artifacts downloaded and
+unpacked into one folder) prints the slowest checks with the PC's and GitHub's times and their ratio,
+then the steps' totals.
+
 **On the PC.** The same parts, and the GPU part, on one commit, in a worktree of its own (`marcam-full`):
 
 ```bash

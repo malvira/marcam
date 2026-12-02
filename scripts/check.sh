@@ -12,6 +12,14 @@
 # (scripts/full-suite.mjs lists the last CI run's).
 cd "$(dirname "$0")/.."
 FAILED=""
+# (Mar) each check's and each test's time: the node harnesses through web/tests/timings.mjs, the Rust
+# tests through scripts/cargo-test-timed.mjs, each step's total in sections.jsonl; all under
+# MARCAM_TIMINGS_DIR (default timings/ here), kept with CI's check-* artifacts and the PC's full runs
+export MARCAM_TIMINGS_DIR="${MARCAM_TIMINGS_DIR:-$(pwd)/timings}"
+mkdir -p "$MARCAM_TIMINGS_DIR"
+here=$(pwd -W 2>/dev/null || pwd)
+case "$here" in /*) timings_url="file://$here/web/tests/timings.mjs" ;; *) timings_url="file:///$here/web/tests/timings.mjs" ;; esac
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import=$timings_url"
 # MARCAM_PART: the full suite in parts, each a job of its own in CI (all in one ran into its 350
 # minutes there): engine, e2e, usereye or stress. Every step is in one part ("all": in each); a
 # part that is none of these is an error. Not set: everything.
@@ -33,6 +41,7 @@ step() {
   else
     "$@" || rc=$?
   fi
+  printf '{"name":"%s","part":"%s","fast":%s,"s":%s,"pass":%s}\n' "$(printf '%s' "$name" | sed 's/"/\\"/g')" "${MARCAM_PART:-all}" "$([ -n "$FAST" ] && echo true || echo false)" "$(( $(date +%s) - s0 ))" "$([ $rc -eq 0 ] && echo true || echo false)" >> "$MARCAM_TIMINGS_DIR/sections.jsonl"
   if [ $rc -eq 0 ]; then
     echo "--- $name: ok, $(( $(date +%s) - s0 )) s"
   else
@@ -54,8 +63,8 @@ if [ "$1" = "--fast" ]; then
   step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
   # (golden.rs and the CLI's knob run: every golden G-code, byte for byte)
   step "engine: unit tests, golden G-code, export, gouges, collisions, simulation" \
-    cargo test --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim --test rough_rapids
-  step "command line" cargo test --release -p marcam-cli --test cli
+    node scripts/cargo-test-timed.mjs engine-fast --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim --test rough_rapids
+  step "command line" node scripts/cargo-test-timed.mjs cli-fast --release -p marcam-cli --test cli
   step "WebAssembly build" sh scripts/build-wasm.sh
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
   step "meshes" node web/tests/meshes.test.mjs
@@ -80,7 +89,7 @@ else
   step "lints" cargo clippy --workspace --all-targets -- -D warnings
 fi
 step "lints (gpu)" cargo clippy -p marcam-cli --features gpu --all-targets -- -D warnings
-step "Rust tests" cargo test --no-fail-fast
+step "Rust tests" node scripts/cargo-test-timed.mjs all --no-fail-fast
 # the GPU prototype against the CPU (skips, saying so, without a hardware GPU)
 # one test at a time: several GPU devices opened at once have hung (a test burned 15 min of
 # CPU in parallel, 5 s alone)
@@ -88,7 +97,7 @@ step "GPU tests" node scripts/gpu-run.mjs cargo test --no-fail-fast -p marcam-gp
 # the SolidCraft plugin: tests, the guest linted and packed, and the real host when
 # SOLIDCRAFT_CLI names a solidcraft-cli (skipped otherwise, saying so)
 step "command line build" cargo build -p marcam-cli
-step "SolidCraft adapter" cargo test --no-fail-fast -p marcam-solidcraft
+step "SolidCraft adapter" node scripts/cargo-test-timed.mjs solidcraft --no-fail-fast -p marcam-solidcraft
 step "SolidCraft guest lints" cargo clippy -p marcam-solidcraft --lib --target wasm32-unknown-unknown -- -D warnings
 step "SolidCraft plugin" sh scripts/build-solidcraft-plugin.sh
 step "SolidCraft end to end" sh scripts/e2e-solidcraft.sh

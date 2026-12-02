@@ -247,6 +247,8 @@ const want = (heading) => {
   if (SHARD && !headings.includes(heading)) headings.push(heading);
   const on = SHARD ? headings.indexOf(heading) % SHARD[1] === SHARD[0] - 1 : !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
   if (on) wanted.push(heading);
+  // (its checks' times by section: web/tests/timings.mjs)
+  if (on) globalThis.__timingSection?.(heading);
   return on;
 };
 const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);

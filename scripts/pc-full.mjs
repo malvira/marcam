@@ -85,6 +85,8 @@ function run(part) {
   const [cmd, args] = COMMAND[part] ?? ["sh", ["scripts/check.sh"]];
   const env = { ...bare, ...(ENV[part] ?? { ...CI, MARCAM_PART: part }) };
   if (part === "engine") delete env.MARCAM_TEST_LOCK;
+  // (each check's and test's time, kept with the logs: scripts/timing-report.mjs)
+  env.MARCAM_TIMINGS_DIR = join(logs, "timings", part);
   const log = createWriteStream(join(logs, `${part}.log`));
   return new Promise((done) => {
     let out = "";

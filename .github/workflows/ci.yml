@@ -99,6 +99,7 @@ jobs:
           path: |
             check.log
             web/tests/screenshots/
+            timings/
           if-no-files-found: ignore
 
   # STEP import: SolidCraft's kernel, which cargo fetches from its GitHub repository at the
