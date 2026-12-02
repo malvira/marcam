@@ -115,6 +115,7 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
   pocket is planned as before, byte for byte; only on a bar, indexed, with the bar standing above its rim
   (`bar_over` in `lib.rs`: the 3D stock the moves before left, in its outline) it is cleared down to the rim first.
+  A rim pocket on a bar starts at the same measure.
 - *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
   above, up to the part's outer sides (upright, or drafted up to 27 degrees either way, the outside beyond them in the plan; an opening through the
   part is not the outside), chamfers along them left out. Its edge seen from above is the outline, each part of
@@ -240,8 +241,10 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
-  simulating one. The workers that find the angles are ended once idle for 15 s: an engine's memory never
-  shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
+  simulating one. While a plan holds the planning worker, the editor's quick calls (`checkProject`,
+  `opDefaults`, `opTypes`) go to an "edit" worker, so a tool added or an operation's tool changed shows at
+  once, not when the plan ends. That worker and the ones that find the angles are ended once idle for 15 s:
+  an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
@@ -260,9 +263,11 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   moves every 2048 moves its builder keeps and as each operation is done; the worker turns the new
   ones into points (`render::Polyline`, fed in pieces) and sends them at most every 100 ms (each
   operation's last ones at once), up to 20,000 points a batch, with which operation each run of
-  points is of. Replayed operations are only followed. The page appends each batch to its operation's
-  lines (one buffer for cuts, one for rapids, grown by doubling), in the new-operation colour,
-  faint, over the results; they go when the results come, except
+  points is of. Replayed operations are only followed; moves planned in another frame and rewritten
+  (an indexed angle's, `Builder::hold`) are told once rewritten, angle by angle; moves rewritten
+  shorter (smoothing) are followed again, nothing sent twice. The page appends each batch to its operation's
+  lines (one buffer for cuts, one for rapids, grown by doubling), in the operation's own colour
+  (its swatch's), faint, over the results; they go when the results come, except
   a paused operation's (as far as it got), which go once it is planned. Planning is the same with
   or without it.
 - **Badges by place.** An operation shows as current when it, and every operation planned before

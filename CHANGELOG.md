@@ -27,6 +27,23 @@ domes' diameter, the cells and walls; the fillets the ball's radius), the .scad 
 with the part (its values change it later). The stock is the plate's box, flush, nothing to face; each dome's
 and dish's operation is a pick of its own cell. The plate as before is still there to choose.
 
+### A tool added while the toolpaths are planned shows at once (2026-12-02)
+
+Mar: a tool added from the library while a plan ran, from an operation's tool list or with "+ from library",
+was not listed and could not be picked until the plan was done. The project tree waited for the planning
+worker to check the project; it now asks another while a plan runs. A tool given a number with the Tool
+library's "use as...", or a tool the project uses edited there, also shows in the tree at once (the edited one
+planned again). A library tool added to a project still in the old format (the startup example) no longer says
+"missing field `kind`".
+
+### Toolpaths drawn as they are planned: each in its own colour, indexed roughing angle by angle (2026-12-02)
+
+The lines of an operation being planned are drawn in its own colour (its swatch's), faint, not the
+new-operation colour, which read as part of whichever operation was drawn in it beside them. Indexed
+roughing shows each angle's cuts as soon as that angle is done (on the small impeller the view sat
+still for 11 s while its later angles were planned), and its lines are no longer drawn first in the
+machine's frame.
+
 ### A finish profile saved shows on the sliders at once (2026-12-02)
 
 Grades saved to the tool library while an operation with that tool had been looked at before: its finish slider
@@ -65,7 +82,7 @@ over the part, was drawn in the new setup's view for a moment. It is no longer d
 
 Mar: "can you draw the toolpaths as they are being generated? this would give a sense of progress but also
 allow people to terminate generation early if parameters look bad". While an operation is planned, its
-toolpath appears in the view as it is made (in the new-operation colour, faint), a little at a time. To stop
+toolpath appears in the view as it is made (in its own colour, faint), a little at a time. To stop
 it, click its progress wheel in the tree: it is paused, and what it had made stays on the screen as not
 current; a click on its pause mark plans it again and the finished toolpath takes its place.
 
@@ -99,6 +116,11 @@ finish: 27 s natively, all of the slider plannable).
 Mar: "I don't see the slider for flowline". A new finishing operation with a finish slider (parallel, waterline, the 4th
 axis's finishes and flowline) came with the project's first tool that fits, often the flat end mill, and the slider
 shows only for a ball. It comes with the project's ball (or tapered ball) when it has one, as adaptive finishing did.
+
+### Sloped, open and through pockets on a faced bar (2026-12-02)
+
+On an indexed bar they cleared from the bar's full radius whatever was cut before them; now from the bar as the operations
+before left it, as flat pockets do: on a bar faced down to the rim, no passes in the air.
 
 ### A parallel finish after a roughing in one level (2026-12-02)
 
@@ -147,6 +169,8 @@ Waterline and adaptive finishing cut into near-vertical walls as the parallel fi
 narrow sliver): a waterline's contour is placed beside the wall, not by a straight line between two grid points; an adaptive
 finish's rows and leads are split down to the wall. A rotary finish or parallel with a flat tool and coarse sampling
 could cut up to 0.15 mm into an edge. Rotary flowline, wall and adaptive finishing had no such fault.
+In G-code: a rotary finish coming down a wall goes straight down it first, then on round (the knob's around-finish:
+two moves down its steps each become a few, 7 lines more).
 
 ### A parting after a very long finish plans in seconds (2026-12-01)
 

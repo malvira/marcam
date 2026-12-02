@@ -136,9 +136,11 @@ function prepare(cmd, result, transfer) {
 }
 
 self.onmessage = async (ev) => {
-  const { id, cmd, args } = ev.data;
+  const { id, cmd, args, busyMs } = ev.data;
   try {
     const cam = await ready;
+    // (a test's knob: this worker held as a long plan holds it, see testPlanBusyMs in app.js)
+    if (busyMs) for (const end = performance.now() + busyMs; performance.now() < end; );
     if (typeof cam[cmd] !== "function") throw new Error(`unknown command ${cmd}`);
     const t0 = performance.now();
     current = id;

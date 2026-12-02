@@ -36,6 +36,9 @@ const workers = { main: null, sim: null };
 const TEST_SIM_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testSimDelayMs") || 0);
 // (a test's knob, ?testNoStream: plans' toolpaths not drawn as they are made, to time the cost)
 const STREAM = !new URLSearchParams(location.search).has("testNoStream");
+// (a test's knob, ?testPlanBusyMs=N: each plan holds its worker N ms longer, as a long plan
+// does, so a test can edit the project meanwhile; timing only)
+const TEST_PLAN_BUSY = Math.max(0, +new URLSearchParams(location.search).get("testPlanBusyMs") || 0);
 let nextId = 1;
 const pending = new Map();
 /** A worker: started at load, and the simulating one again after a cancel (which ends it,
@@ -93,7 +96,7 @@ function startWorker(which = "main") {
  *  when next asked. */
 const IDLE_MS = 15000;
 function endWhenIdle(which, w) {
-  if (!/^pool\d+$/.test(which)) return;
+  if (!/^pool\d+$|^edit$/.test(which)) return;
   clearTimeout(w.idleTimer);
   w.idleTimer = setTimeout(() => {
     if (workers[which] !== w || [...pending.values()].some((p) => p.worker === which)) return;
@@ -215,8 +218,13 @@ function showSimRing() {
 /** Engine calls by command, since the page loaded (window.__marcam.calls). */
 const calls = {};
 const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "surfacePatches", "faceRegions", "finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
+/** The editor's quick calls that need nothing the planner keeps (each is given all it reads).
+ *  While a plan holds the planning worker they go to a worker of their own ("edit", ended
+ *  once idle): a tool added during a long plan shows at once, not when the plan is done. */
+const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults"]);
+const planBusy = () => [...pending.values()].some((p) => p.worker === "main" && p.cmd === "planAndPost");
 function engine(cmd, ...args) {
-  return engineOn(SIM_WORKER.has(cmd) ? "sim" : "main", cmd, ...args);
+  return engineOn(SIM_WORKER.has(cmd) ? "sim" : EDIT_CMDS.has(cmd) && planBusy() ? "edit" : "main", cmd, ...args);
 }
 
 /** The angles indexed 3D roughing finds for itself (index count, no indexes), by what they
@@ -255,7 +263,7 @@ function engineOn(which, cmd, ...args) {
   if (!workers[which]) startWorker(which);
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now() });
-    workers[which].postMessage({ id, cmd, args });
+    workers[which].postMessage({ id, cmd, args, ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : {}) });
   });
 }
 
@@ -2097,8 +2105,8 @@ window.__marcam.previewDraft = previewDraft;
 // (Mar: "can you draw the toolpaths as they are being generated? this would give a sense of
 // progress but also allow people to terminate generation early if parameters look bad") the
 // planner's moves come in batches (each operation's as it is done, and every 100 ms or so in
-// between: see the engine's moves hook), drawn over the results as they come, in the colour of
-// an operation being made, faint: each batch appended to its operation's lines (one buffer for
+// between: see the engine's moves hook), drawn over the results as they come, in the operation's
+// own colour, faint: each batch appended to its operation's lines (one buffer for
 // its cuts, one for its rapids, grown by doubling: two objects an operation however many batches,
 // nothing drawn again). When the plan's results come, the lines of the operations planned go
 // (the results show them); those of an operation paused meanwhile stay, until it is planned (a
@@ -2152,7 +2160,10 @@ function appendPartial(v, op, isCut, segs) {
       e.line.geometry = geo;
       e.arr = arr;
     } else {
-      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity: isCut ? 0.75 : 0.25 }));
+      // (in the operation's own colour, its swatch's, faint: in the new-operation colour they read
+      // as part of whichever operation was drawn in that colour beside them)
+      const hex = setupOpColors().get(op) || color("draft");
+      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: parseInt(hex.slice(1), 16), transparent: true, opacity: isCut ? 0.5 : 0.2 }));
       line.userData.op = op;
       line.frustumCulled = false;
       v.groups.partial.add(line);
@@ -3116,6 +3127,8 @@ function useTool(i, target) {
     else job.tools.push(jt);
     writeJob(job);
     renderTools();
+    // (in the tree and the operations' tool lists now, not when a plan next ends)
+    window.__marcam.tree?.refresh();
     $("importInfo").textContent = `T${number} is now ${t.name}`;
   } catch (e) {
     showError(e.message);
@@ -3257,6 +3270,13 @@ function saveForm(ev) {
   saveLibrary(lib);
   $("toolForm").classList.add("hidden");
   renderLibraries(lib.id);
+  // (a tool the project uses, edited: its sizes in the tree now, and planned again with them)
+  let used = false;
+  try {
+    used = (readJob().tools || []).some((x) => x.library === lib.id && x.tool === tool.id);
+  } catch {}
+  window.__marcam.tree?.refresh();
+  if (used) markStale();
 }
 
 async function importBytes(bytes, name) {

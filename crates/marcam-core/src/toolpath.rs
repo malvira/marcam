@@ -230,6 +230,9 @@ pub struct Builder {
     pub stream: Option<(String, bool)>,
     /// Moves kept since the hook was last told.
     ticks: u32,
+    /// Moves being planned in another frame, to be rewritten (an indexed angle's, in the
+    /// machine frame at A = index, turned into general moves once done): not told until then.
+    pub hold: bool,
 }
 
 impl Default for Builder {
@@ -250,13 +253,14 @@ impl Builder {
             warnings: Vec::new(),
             stream: None,
             ticks: 0,
+            hold: false,
         }
     }
 
     /// A move kept: every [`crate::MOVES_TOLD_EVERY`] of them, the moves hook told the
     /// program's moves so far (it decides whether to pass them on).
     fn tick(&mut self) {
-        if self.stream.is_none() {
+        if self.stream.is_none() || self.hold {
             return;
         }
         self.ticks += 1;

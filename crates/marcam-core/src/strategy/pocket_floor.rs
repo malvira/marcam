@@ -99,7 +99,7 @@ fn flats(mesh: &Mesh, region: &Region, area: f64) -> Vec<f64> {
 
 /// Clear `op` ([`Pocket::follow_floor`]) of the part `mesh` with the cutter `c`. `leave_xy`:
 /// the walls' stock to leave; the floor's is the operation's `leave_z` (its depth already that
-/// much less).
+/// much less). `over`: how high the stock stands in its outline.
 #[allow(clippy::too_many_arguments)]
 pub fn pocket_on_floor(
     b: &mut Builder,
@@ -109,6 +109,7 @@ pub fn pocket_on_floor(
     safe: f64,
     op: &Pocket,
     leave_xy: f64,
+    over: f64,
 ) -> Result<(), String> {
     use super::adaptive::{clear_level, Grid, Params};
     let d = 2.0 * c.radius();
@@ -170,7 +171,7 @@ pub fn pocket_on_floor(
     let bottom = top - op.depth;
     // the step-down's levels, and the floor's flats between them: cut to their height. (The stock
     // can stand above the rim, a bar's well above: cleared down to it first, a step-down at a time)
-    let over = top.max(stock.max[2]);
+    let over = top.max(over);
     let start = material_top(over);
     let mut zs = levels(top, bottom, op.step_down);
     if start > top + 0.01 {

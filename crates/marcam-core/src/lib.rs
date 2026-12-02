@@ -236,21 +236,20 @@ fn uses_prior(op: &Operation) -> bool {
     }
 }
 
-/// Whether an operation in the bar's box `sb` is a flat pocket with its rim below the bar's
+/// Whether an operation in the bar's box `sb` is a pocket with its rim below the bar's
 /// radius: what stands above the rim is the bar as the moves before left it.
 fn under_bar(op: &Operation, sb: &job::StockBox) -> bool {
     let below = |top: Option<f64>| top.is_some_and(|t| t < sb.max[2] - 1e-6);
     match op {
-        Operation::Pocket(o) if !o.regions.is_empty() => o
-            .regions
-            .iter()
-            .any(|r| !r.follow_floor && below(r.top.or(o.top))),
-        Operation::Pocket(o) => !o.follow_floor && below(o.top),
+        Operation::Pocket(o) if !o.regions.is_empty() => {
+            o.regions.iter().any(|r| below(r.top.or(o.top)))
+        }
+        Operation::Pocket(o) => below(o.top),
         _ => false,
     }
 }
 
-/// How high the bar (or the piece carried in) stands in the flat pocket `op`'s outline after the
+/// How high the bar (or the piece carried in) stands in the pocket `op`'s outline after the
 /// moves before, the part turned to the pocket's angle; None where that is no higher than its rim.
 fn bar_over(
     job: &Job,
@@ -2904,6 +2903,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         }
                     };
                     let indexed_from = b.moves.len();
+                    // (planned in the machine frame, rewritten below: told once it is)
+                    b.hold = true;
                     let before = (b.x, b.r, b.a, b.p3);
                     let indexed_start = [b.x.unwrap_or(sb.min[0]), 0.0, safe_r];
                     b.rapid_r(safe_r);
@@ -2970,6 +2971,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     if deep_pass && !cut_any {
                         // (what it left said all the same; its own warnings, of moves gone, not)
                         b.moves.truncate(indexed_from);
+                        b.hold = false;
                         b.warnings.truncate(warned);
                         b.warnings.extend(said);
                         (b.x, b.r, b.a, b.p3) = before;
@@ -2985,6 +2987,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.r = Some(safe_r);
                     let tail = b.moves.split_off(indexed_from);
                     b.moves.extend(general_moves(tail, indexed_start, index));
+                    // (each angle's cuts drawn as soon as it is done)
+                    b.hold = false;
+                    b.tell(None, true);
                     // (the first pass done at every angle: the deep one, angle by angle)
                     if queue.is_empty() && !deep_pass {
                         queue.extend(deep.drain(..).map(|(a, cap)| (a, Some(cap))));
@@ -3015,6 +3020,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let index = op3.index_a().unwrap_or(0.0);
                 let indexed_from = b.moves.len();
                 let indexed_start = [b.x.unwrap_or(sb.min[0]), 0.0, safe_r];
+                // (on the 4th axis: planned in the machine frame, rewritten below)
+                b.hold = !three;
                 if !three {
                     // indexed 3+1: up to the safe radius, turn A, then cut in X/Y/Z
                     b.rapid_r(safe_r);
@@ -3040,6 +3047,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     } else {
                         Ok(None)
                     }
+                };
+                let over_floor = |prior: &[Vec<Move>], o: &job::Pocket| {
+                    Ok::<f64, String>(match (three, o.top) {
+                        (false, Some(top)) => over_bar(prior, o)?.unwrap_or(top),
+                        _ => sb.max[2],
+                    })
                 };
                 // (in-process stock: planned once, then again from the material left in the
                 // way of its moves, when they start above it)
@@ -3075,8 +3088,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 if one.follow_floor {
                                     let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                                     let c = cutter_for(o.tool, shape)?;
+                                    let over = over_floor(&ctx.prior, &one).map_err(err)?;
                                     strategy::pocket_floor::pocket_on_floor(
-                                        &mut b, c, &mesh, sb, safe_r, &one, left.1,
+                                        &mut b, c, &mesh, sb, safe_r, &one, left.1, over,
                                     )
                                     .map_err(err)?
                                 } else {
@@ -3111,8 +3125,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Pocket(o) if o.follow_floor => {
                             let mesh = ctx.surface(&prog.name)?.rotated_x(index);
                             let c = cutter_for(o.tool, shape)?;
+                            let over = over_floor(&ctx.prior, o).map_err(err)?;
                             strategy::pocket_floor::pocket_on_floor(
-                                &mut b, c, &mesh, sb, safe_r, o, left.1,
+                                &mut b, c, &mesh, sb, safe_r, o, left.1, over,
                             )
                             .map_err(err)?
                         }
@@ -3488,6 +3503,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let tail = b.moves.split_off(indexed_from);
                     b.moves.extend(general_moves(tail, indexed_start, index));
                 }
+                b.hold = false;
             }
             _ => unreachable!("tool shape validated above"),
         }
@@ -3609,6 +3625,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 },
             );
         }
+        b.hold = false;
         b.tell(Some(op_number), true);
     }
     Ok(Toolpath {

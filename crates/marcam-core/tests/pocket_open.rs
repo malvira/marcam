@@ -791,8 +791,8 @@ fn drafted_outer_sides_are_open_too() {
     assert!(pockets(&m).is_empty(), "{:?}", labels(&pockets(&m)));
 }
 
-#[test]
-fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
+/// The kinds of rim pockets, each in a block 50 x 40.
+fn rim_kinds() -> Vec<(&'static str, Mesh)> {
     let through = columns(
         &[-25.0, -10.0, 10.0, 25.0],
         &[-20.0, -8.0, 8.0, 20.0],
@@ -804,7 +804,7 @@ fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
             }
         },
     );
-    for (name, m) in [
+    vec![
         ("slot", slot(|_| -5.0)),
         (
             "round slot",
@@ -813,7 +813,12 @@ fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
         ("notch", notch(0.1)),
         ("over a step", over_a_step(|x| -7.0 - x / 12.0)),
         ("through", through),
-    ] {
+    ]
+}
+
+#[test]
+fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
+    for (name, m) in rim_kinds() {
         let upright = pockets(&m);
         // the part's middle on the axis
         let lifted = Mesh {
@@ -894,6 +899,125 @@ fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
                 assert!(
                     low < floor + 1.6,
                     "{name}: down to {low} for a floor at {floor}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn on_a_bar_faced_down_to_the_rim_a_rim_pocket_starts_there() {
+    const BAR: f64 = 22.0;
+    const TOP: f64 = 6.0;
+    for (name, m) in rim_kinds() {
+        // in the bar, the part's middle on the axis
+        let placed = Mesh {
+            triangles: m
+                .triangles
+                .iter()
+                .map(|t| t.map(|p| [p[0] - 40.0, p[1], p[2] + TOP]))
+                .collect(),
+            faces: vec![],
+        };
+        let index = 90.0;
+        let turned = placed.rotated_x(-index);
+        let frame = Frame::Xyz {
+            index_a: index,
+            sides: true,
+        };
+        let p = pickables(&turned, frame)
+            .into_iter()
+            .find(|p| p.kind == "pocket")
+            .unwrap();
+        for adaptive in [name == "over a step"] {
+            for faced in [false, true] {
+                let name = format!("{name}, adaptive {adaptive}, faced {faced}");
+                let (params, _) = apply(
+                    "pocket",
+                    &[&p],
+                    &ApplyContext {
+                        stock_top: Some(BAR),
+                        ..cx()
+                    },
+                )
+                .unwrap();
+                let mut op = json!({"id": "op2", "type": "pocket", "tool": 1, "index_a": index, "step_down": 1.0,
+                    "stepover": if adaptive { 0.25 } else { 0.5 }, "adaptive": adaptive, "feed": 300.0, "plunge_feed": 60.0, "ramp": 3.0});
+                for (k, v) in params {
+                    op[&k] = v;
+                }
+                let top = op["top"]
+                    .as_f64()
+                    .unwrap_or_else(|| op["regions"][0]["top"].as_f64().expect("a top"));
+                let face = json!({"id": "op1", "type": "pocket", "tool": 1, "index_a": index, "depth": BAR - top,
+                    "rect": [-70.0, -26.0, -10.0, 26.0], "step_down": 4.0, "stepover": 0.5, "feed": 300.0, "plunge_feed": 60.0});
+                let ops = if faced {
+                    json!([face, op])
+                } else {
+                    json!([op])
+                };
+                let outs: Vec<Value> = ops
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|o| json!({"name": o["id"], "title": "i", "operations": [o["id"]]}))
+                    .collect();
+                let project = json!({
+                    "schema_version": "0.2", "name": "indexed", "models": [],
+                    "tools": [{"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": D, "flute_length": 40, "stickout": 45}],
+                    "setups": [{
+                        "id": "s1", "kind": "indexed", "machine": "makera-z1-4axis",
+                        "stock": {"shape": "cylinder", "radius": BAR, "length": 80.0},
+                        "clearance": 3.0, "holding": {"kind": "rotary_chuck", "tailstock": false},
+                        "part": [], "spindle_rpm": 12000,
+                        "operations": ops, "outputs": outs
+                    }]
+                });
+                let libs = marcam::profiles::builtin_libraries();
+                let job =
+                    marcam::project::jobs_from_any_with(&project.to_string(), &libs, &|_| None)
+                        .unwrap()
+                        .remove(0)
+                        .1;
+                let tps = plan_with_mesh(&job, Some(&turned)).unwrap();
+                // the highest it cuts at, level
+                let (s, c) = index.to_radians().sin_cos();
+                let z: Vec<f64> = tps
+                    .last()
+                    .unwrap()
+                    .moves
+                    .iter()
+                    .filter_map(|m| match m {
+                        marcam::Move::Pose {
+                            tip, feed: Some(_), ..
+                        } => Some(s * tip[1] + c * tip[2]),
+                        _ => None,
+                    })
+                    .collect();
+                let high = z
+                    .windows(2)
+                    .filter(|w| (w[0] - w[1]).abs() < 1e-6)
+                    .map(|w| w[0])
+                    .fold(f64::MIN, f64::max);
+                if faced {
+                    assert!(high < top, "{name}: {high} for a rim at {top}");
+                } else {
+                    assert!(high > BAR - 1.1, "{name}: {high}");
+                }
+                let segs = marcam::sim::segments(&tps);
+                let mut dx = marcam::dexel::Dexel::bar(BAR, 80.0, 0.4);
+                let solid = marcam::dexel::ToolSolid {
+                    radius: R,
+                    ball: false,
+                    height: 40.0,
+                    cone: 0.0,
+                    tip: 0.0,
+                };
+                let r = marcam::dexel::replay(&mut dx, &segs, &|_| Some(solid), 0.5, 0.5);
+                assert!(
+                    r.rapid_hits.is_empty(),
+                    "{name}: {} rapid(s) through the bar",
+                    r.rapid_hits.len()
                 );
             }
         }

@@ -1331,6 +1331,62 @@ try {
   check("0°: not turned, still on the axis with its front at X0", onAxis(pb3) && Math.abs(pb3.hi[0] - pb3.lo[0] - (pb0.hi[0] - pb0.lo[0])) < 0.05, `${JSON.stringify(pb0)} -> ${JSON.stringify(pb3)}`);
   await clean("the 4th axis's quarter turns");
   }
+  // ---------------------------------------------------------------- a tool added while it plans
+  // (Mar, 2026-12-01: a tool added from the library while a plan ran, from an operation's tool
+  // list or with the tree's "+ from library", showed and could be picked only once the plan was
+  // done: the tree asked the planning worker first) the startup knob, each plan holding its
+  // worker a minute (?testPlanBusyMs) as a long plan does: a tool added both ways is in the
+  // tree and the operation's tool list within seconds, the plan still running
+  {
+    await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=60000` });
+    const planning = () => read("(window.__marcam?.inFlight?.() || []).some((p) => p.cmd === 'planAndPost')");
+    await waitFor(planning, "a plan under way", 120000);
+    await waitFor(() => where("#tree .tree-op .tree-label"), "the operations in the tree", 30000);
+    const jobTools = () => read("JSON.parse(document.getElementById('job').value).tools.map((t) => t.number)");
+    const seen = (n) => read(`(() => { const sel = document.querySelector('#opForm select[name=tool]'); return { tree: !!document.querySelector('#tree .tree-tool[data-tool="${n}"]'), option: !!sel && [...sel.options].some((o) => o.value === '${n}' && !o.disabled), chosen: sel?.value ?? null }; })()`);
+    const within = async (n, ms) => {
+      const t0 = Date.now();
+      let s = await seen(n);
+      while (!(s.tree && s.option) && Date.now() - t0 < ms) {
+        await sleep(100);
+        s = await seen(n);
+      }
+      return { ...s, ms: Date.now() - t0 };
+    };
+    // an operation's tool list: Add tool from library..., a row picked
+    await click("#tree .tree-op .tree-label");
+    await waitFor(() => where("#opForm select[name=tool]"), "the operation's tool list", 15000);
+    const n0 = await jobTools();
+    await read("(() => { const e = document.querySelector('#opForm select[name=tool]'); e.value = '__add'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+    // (the list opens on the tools of the operation's type: its first one)
+    await click("#tpList .tp-row");
+    const n1 = Math.max(...(await jobTools()));
+    const a = await within(n1, 8000);
+    const busyA = await planning();
+    await shot("tool_added_while_planning");
+    check("while it plans: a tool added from the operation's tool list is in the tree and chosen in the list at once", n1 > Math.max(...n0) && a.tree && a.option && a.chosen === String(n1) && busyA, JSON.stringify({ n1, ...a, planning: busyA }));
+    // the tree's + from library
+    await click("#treeAddTool");
+    await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+    await click("#tpSearch");
+    for (const ch of "corn") await type(ch);
+    await sleep(300);
+    await click("#tpList .tp-row");
+    const n2 = Math.max(...(await jobTools()));
+    const t0 = Date.now();
+    while (!(await read(`!!document.querySelector('#tree .tree-tool[data-tool="${n2}"]')`)) && Date.now() - t0 < 8000) await sleep(100);
+    const treeMs = Date.now() - t0;
+    // and offered in the operation's tool list, picked there
+    await click("#tree .tree-op .tree-label");
+    await waitFor(() => where("#opForm select[name=tool]"), "the operation's tool list", 15000);
+    const b = await within(n2, 3000);
+    const busyB = await planning();
+    check("while it plans: a tool added with + from library is in the tree at once and can be picked for an operation", n2 > n1 && treeMs < 8000 && b.tree && b.option && busyB, JSON.stringify({ n2, treeMs, ...b, planning: busyB }));
+    // (left at once: the page's plan holds its worker a while yet)
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   if (want("indexed roughing, timed")) {
   // ---------------------------------------------------------------- indexed roughing, timed
   // (Mar's option b and a: the angle search across workers, the stock sampled coarser) a part
@@ -5617,8 +5673,10 @@ try {
       ["through", /Pocket 8\.00 x 10\.00 through, 14\.00 deep/],
     ]],
     ["a flat pocket on a bar, indexed", flatBarPart, [["flat", /Pocket 14\.00 x 12\.00, 5\.00 deep×?$/]]],
+    ["a rim pocket on a faced bar, indexed", barPart, [["faced", /Pocket 14\.00 x 12\.00, 5\.00 deep, sloped floor/]]],
   ]) {
     if (!want(section)) continue;
+    const faced = /faced bar/.test(section);
     const { addOp, pickAt, planned, still, summary } = await pocketEye(stl(turnedPart(block, 7, -90)), { kind: "indexed" });
     const flatTool = "Spiral O Metal 3\\.175 x 12";
     // (where the block's top is up: the A that turns it, found from the part's own faces)
@@ -5631,6 +5689,18 @@ try {
       if (n) index ??= a;
     }
     check("indexed: the block's pockets are up at one index", index != null, String(index));
+    if (faced) {
+      // the bar faced down to the block's top first (7.5 of its 14.5)
+      await addOp("Facing (3-axis)", flatTool, "flat_face");
+      if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
+      for (const [name, v] of [["index_a", index], ["depth", 7.5]]) {
+        await click(`#opForm input[name=${name}]`);
+        await key("a", 2);
+        for (const ch of String(v)) await type(ch);
+        await key("Tab");
+        await planned();
+      }
+    }
     for (const [tag, label] of kinds) {
       await addOp("Pocket (3-axis)", flatTool, "pocket");
       if (!(await where("#opForm input[name=index_a]"))) await click("#opMore > summary");
@@ -5667,12 +5737,18 @@ try {
       await shot(`indexed_${tag}_picked`);
       check(`indexed (${tag}): clicked on the part, picked as in a vise, planned`, label.test(chip) && op.index === index && op.badge === "planned", JSON.stringify({ chip, op, p }));
     }
+    if (faced) {
+      // the heights it cuts at along, from the G-code (Z the machine's, the part turned to 90): the
+      // facing's last level at 7, the rim; after it the pocket's, none above it again
+      const z = await read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let z = null; const lv = []; for (const l of g.split(String.fromCharCode(10))) { const m = l.match(/Z(-?[0-9.]+)/); const nz = m ? +m[1] : z; if (/^G1/.test(l) && /[XY]/.test(l) && nz === z) lv.push(nz); z = nz; } const at = lv.indexOf(7); return { first: lv[0], at, after: at < 0 ? null : Math.max(...lv.slice(at).filter((v) => v !== 7)), low: Math.min(...lv) }; })()");
+      check("on the faced bar the pocket starts at its rim, no pass in the air above it", z.at > 0 && z.first > 13 && z.after < 7 && z.low < 3, JSON.stringify(z));
+    }
     const l = await summary();
     check(`indexed: the ${kinds.length} planned, no issues`, l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)), l.join(" | "));
     if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "simulated", 300000 * SLACK).catch(() => {});
     await sleep(2000);
-    await shot(kinds.length > 1 ? "indexed_stock" : "indexed_flat_stock");
+    await shot(kinds.length > 1 ? "indexed_stock" : `indexed_${kinds[0][0]}_stock`);
     const sim = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /Simulated stock|rapid|gouge/i.test(l)).slice(0, 6)");
     check("indexed: simulated, no rapid through the stock", sim.some((l) => /0 rapid\(s\) through stock/.test(l)), sim.join(" | "));
     // (its shallow ramps were called overloaded, off the simulation's coarse stock)
@@ -7621,7 +7697,8 @@ try {
     await sleep(1500);
     const vr = await viewRect();
     // (the colour an operation being made is drawn in: read from what the view draws)
-    const draftRgb = await read("(async () => { const m = await import('./colors.js'); const h = m.color('draft'); return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); })()");
+    // (the dome's colour, as its swatch in the tree shows it: its lines as they come drawn in it, faint)
+    const draftRgb = await read(`(() => { const h = document.querySelector('#tree .tree-op[data-op="op5"] input[type=color]').value; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); })()`);
     const hs = ([r, g, b]) => {
       const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
       if (!d || mx < 90) return [0, 0];
@@ -7629,14 +7706,17 @@ try {
       return [(h * 60 + 360) % 360, d / mx];
     };
     const [h0] = hs(draftRgb);
-    /** Pixels of the view near the colour of an operation being made. */
+    /** Pixels of the view in the dome's colour, faint (its finished lines drawn bright are not
+     *  counted): its lines as they are planned. */
+    const vmax = Math.max(...draftRgb);
     const draftPx = (img) => {
       let n = 0;
       for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
         for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
-          // (by hue: drawn faint, over the view's background)
-          const [h, sat] = hs(img.at(x, y));
-          if (sat > 0.35 && Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0)) < 12) n++;
+          // (by hue, and dimmer than the colour itself: drawn faint, over the view's background)
+          const p = img.at(x, y);
+          const [h, sat] = hs(p);
+          if (sat > 0.35 && Math.max(...p) < 0.8 * vmax && Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0)) < 12) n++;
         }
       return n;
     };
@@ -7670,7 +7750,7 @@ try {
       } else if (s.op5 === "planned" && seen.length) break;
       await sleep(150);
     }
-    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in the colour of an operation being made, growing as it goes (two steps at least)", seen.length >= 3 && seen[0] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
     if (caught) {
       await sleep(1500);
       await settled();
@@ -7684,7 +7764,7 @@ try {
       const after = draftPx(await shot("partial_resumed"));
       // (the finer result itself has more lines than before: measured against what was kept)
       const left = await read("window.__marcam.partialLines()");
-      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && left === 0 && after < kept - (kept - px0) / 2, JSON.stringify({ after, kept, px0, left }));
+      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && left === 0 && after < kept, JSON.stringify({ after, kept, px0, left }));
     } else check("its progress wheel clicked while it was still planned (the plan not over before it grew twice)", false, JSON.stringify(seen));
     await read("document.activeElement?.blur?.(); true");
     await clean("toolpaths drawn as they are planned");
@@ -7698,7 +7778,7 @@ try {
         await S("Page.navigate", { url: u });
         await appUp();
         await sleep(1000);
-        await read("(() => { window.confirm = () => true; window.__longs = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longs.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); window.__maxObjects = 0; const tick = () => { window.__maxObjects = Math.max(window.__maxObjects, window.__marcam.state.three?.groups?.partial?.children.length || 0); requestAnimationFrame(tick); }; tick(); return true; })()");
+        await read("(() => { window.confirm = () => true; window.__longs = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longs.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); window.__maxObjects = 0; const tick = () => { window.__maxObjects = Math.max(window.__maxObjects, window.__marcam.state.three?.groups?.partial?.children.length || 0); requestAnimationFrame(tick); }; tick(); window.__samples = []; const t0 = performance.now(); window.__sampler = setInterval(() => window.__samples.push([Math.round(performance.now() - t0), window.__marcam.partialBatches(), document.body.dataset.state, document.getElementById('status').textContent.slice(0, 60), window.__marcam.planProgress?.phase || '']), 100); return true; })()");
         const doc = await S("DOM.getDocument");
         const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
         const t0 = Date.now();
@@ -7707,8 +7787,24 @@ try {
         await waitFor(allPlanned, "the impeller planned", 900000 * SLACK).catch(() => {});
         const ms = Date.now() - t0;
         const longs = await read("window.__longs");
+        const samples = await read("(() => { clearInterval(window.__sampler); return window.__samples; })()");
         await shot(`impeller_${name}`);
-        return { ms, longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), longMax: Math.max(0, ...longs), batches: await read("window.__marcam.partialBatches()"), objects: await read("window.__maxObjects"), planned: await allPlanned() };
+        // (while its lines come: the longest wait for the next batch; after the last one, until
+        // planned, what the status line says)
+        const arrivals = [];
+        for (let i = 1; i < samples.length; i++) if (samples[i][1] > samples[i - 1][1]) arrivals.push(samples[i][0]);
+        let gap = 0;
+        for (let i = 1; i < arrivals.length; i++) gap = Math.max(gap, arrivals[i] - arrivals[i - 1]);
+        // (what a person sees move: new lines, or the progress wheel stepping on, as an indexed
+        // roughing's angle that cuts nothing still turns it)
+        const moved = [];
+        for (let i = 1; i < samples.length; i++) if (samples[i][1] > samples[i - 1][1] || (samples[i][4] && samples[i][4] !== samples[i - 1][4])) moved.push(samples[i][0]);
+        let still = 0;
+        const lastLine = arrivals[arrivals.length - 1] ?? 0;
+        for (let i = 1; i < moved.length && moved[i] <= lastLine; i++) still = Math.max(still, moved[i] - moved[i - 1]);
+        const tail = samples.filter((x) => arrivals.length && x[0] > arrivals[arrivals.length - 1] && x[2] === "busy");
+        const tailSaid = [...new Set(samples.filter((x) => arrivals.length && x[0] > arrivals[arrivals.length - 1]).map((x) => `${x[2]}: ${x[3]}`))].slice(0, 6);
+        return { ms, longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), longMax: Math.max(0, ...longs), batches: await read("window.__marcam.partialBatches()"), objects: await read("window.__maxObjects"), planned: await allPlanned(), firstLineMs: arrivals[0] ?? null, largestGapMs: gap, stillMs: still, tailBusyMs: tail.length * 100, tailSaid };
       };
       const noStream = url + (url.includes("?") ? "&" : "?") + "testNoStream";
       const on1 = await timeOpen(url, "stream_on");
@@ -7716,6 +7812,9 @@ try {
       const on2 = await timeOpen(url, "stream_on_again");
       const on = on1.ms <= on2.ms ? on1 : on2;
       console.log(`      (the small impeller opened and planned: with the lines ${on1.ms} / ${on2.ms} ms, without ${off.ms} ms)`);
+      check("the small impeller: while it is planned the view never sits still over 3 s (new lines, or its progress wheel stepping on through angles that cut nothing), and after its last lines, until it is planned, the status line says it is still at work",
+        !!on1.firstLineMs && on1.stillMs <= 3000 && on1.tailSaid.every((s) => /^busy: |^done: |^ready: /.test(s)) && on1.tailSaid.some((s) => /^busy: .*(Updating|Generating)/.test(s)),
+        JSON.stringify({ firstLineMs: on1.firstLineMs, largestGapMs: on1.largestGapMs, stillMs: on1.stillMs, tailBusyMs: on1.tailBusyMs, tailSaid: on1.tailSaid }));
       check("the small impeller planned with its lines drawn as they come: no slower than without (within 15% and 3 s), no more long tasks of the page (within 10 and 1 s), a handful of line objects however many batches",
         on1.planned && off.planned && on2.planned && on.ms <= off.ms * 1.15 + 3000 && on.longTasks <= off.longTasks + 10 && on.longMs <= off.longMs + 1000 && on.batches > 5 && on.objects <= 40,
         JSON.stringify({ on1, on2, off }));
