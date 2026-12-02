@@ -689,8 +689,10 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
             .unwrap_or_else(|| "makera-z1-4axis".into());
         let profile = crate::profiles_cmd::resolve_machine(&reg, &wanted)?;
         let mesh = marcam::load_mesh(job, dir).map_err(|e| e.to_string())?;
+        let indexes = marcam::index_cache::scope();
         let tps = marcam::plan_with_mesh(job, mesh.as_ref()).map_err(|e| e.to_string())?;
         let gouges = marcam::gouge_check(job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
+        drop(indexes);
         let collisions =
             marcam::collision_check(job, &tps, &profile.post).map_err(|e| e.to_string())?;
         let limits: Vec<Value> = marcam::profiles::check_limits(job, &tps, &profile)

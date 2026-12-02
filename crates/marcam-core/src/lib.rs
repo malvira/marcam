@@ -26,6 +26,7 @@ pub mod gcode_in;
 pub mod geom;
 pub mod geometry;
 pub mod gpu_input;
+pub mod index_cache;
 pub mod job;
 pub mod kinematics;
 pub mod left3d;
@@ -1656,7 +1657,7 @@ fn general_moves(moves: Vec<Move>, start: [f64; 3], a_deg: f64) -> Vec<Move> {
 fn gouge_of(moves: &[Move], mesh: &Mesh, c: Cutter) -> Option<(f64, f64, f64, f64)> {
     // (a tool running along a wall touches it: checked a hair thinner, only what cuts into it)
     let c = c.grown(-0.05).unwrap_or(c);
-    let dc = strategy::three_axis::DropCutter3::new(mesh, c);
+    let dc = index_cache::dc3(mesh, None, c);
     let mut worst: Option<(f64, f64, f64, f64)> = None;
     let mut prev: Option<[f64; 3]> = None;
     for m in moves {
@@ -2395,10 +2396,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
                 if o.y_offset != 0.0 {
                     // (the tool upright off the axis: the drop along its own line)
-                    let dc = DropCutter::reaching(mesh, c, o.y_offset.abs());
+                    let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
                     strategy::rotary_wall_offset(&mut b, &dc, safe_r, o)
                 } else {
-                    let dc = DropCutter::new(mesh, c);
+                    let dc = index_cache::rotary(mesh, c, 0.0);
                     strategy::rotary_wall(&mut b, &dc, safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
@@ -2458,16 +2459,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     .and_then(profiles::builtin_machine)
                     .and_then(|m| m.kinematics.rotary.first().and_then(|a| a.max_feed))
                     .unwrap_or(f64::INFINITY);
-                let dc = DropCutter::new(mesh, c);
-                let seld = sel.as_ref().map(|s| DropCutter::new(s, c));
+                let dc = index_cache::rotary(mesh, c, 0.0);
+                let seld = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                 // (the tool as it is, not wider by the axial stock to leave)
                 let y = o.y_offset.map_or(ball, f64::abs);
-                let offset = (y > 0.0).then(|| DropCutter::reaching(mesh, own, y));
+                let offset = (y > 0.0).then(|| index_cache::rotary(mesh, own, y));
                 let sum = strategy::adaptive_finish::plan_bar(
                     &mut b,
                     &dc,
-                    seld.as_ref(),
-                    offset.as_ref(),
+                    seld.as_deref(),
+                    offset.as_deref(),
                     ball,
                     Some(&left),
                     mesh.max_radius(),
@@ -2495,14 +2496,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let reach = body.holder_radius.max(body.shank_radius) + 1.0;
                 let left = bar_after(job, &ctx.prior, &b.moves, x0 - reach, x1 + reach);
                 let mesh = ctx.surface(&prog.name)?;
-                let dc = DropCutter::new(mesh, cutter.expect("set above"));
+                let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
                 // (each as the near-miss check has it: fatter by a near miss)
                 let (rs, rh) = (
                     body.shank_radius + collision::NEAR_MISS,
                     body.holder_radius + collision::NEAR_MISS,
                 );
-                let shank = DropCutter::new(mesh, Cutter::Flat { radius: rs });
-                let holder = DropCutter::new(mesh, Cutter::Flat { radius: rh });
+                let shank = index_cache::rotary(mesh, Cutter::Flat { radius: rs }, 0.0);
+                let holder = index_cache::rotary(mesh, Cutter::Flat { radius: rh }, 0.0);
                 let stock_under = |x: f64, a: f64, rad: f64, at_r: f64| -> f64 {
                     let g = left.grid;
                     let half = (rad / at_r.max(1.0)).min(std::f64::consts::PI).to_degrees();
@@ -2532,7 +2533,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
             (Operation::RotaryPocket(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
-                let dc = DropCutter::new(mesh, cutter.expect("set above"));
+                let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
                 // the stock: the bar (or the piece carried in), or with `rest` as the
                 // operations before (and this program so far) left it, in 3D
                 let rest3d = if o.rest {
@@ -2585,9 +2586,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     )
                 };
                 if o.sides == job::FlowSides::OverAxis {
-                    let on = sel.as_ref().map(|s| DropCutter::new(s, c));
-                    let dc = DropCutter::new(mesh, c);
-                    strategy::rotary_flowline(&mut b, &dc, on.as_ref(), safe_r, o)
+                    let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+                    let dc = index_cache::rotary(mesh, c, 0.0);
+                    strategy::rotary_flowline(&mut b, &dc, on.as_deref(), safe_r, o)
                 } else {
                     strategy::rotary_flowline_sides(&mut b, mesh, sel.as_ref(), c, safe_r, o)
                 }
@@ -2597,13 +2598,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let mesh = ctx.surface(&prog.name)?;
                 // (its axial stock to leave: the tool wider by it)
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let dc = DropCutter::new(mesh, c);
+                let dc = index_cache::rotary(mesh, c, 0.0);
                 let sel = if o.faces.is_empty() {
                     None
                 } else {
                     let sub = face_subset(mesh, &o.faces)
                         .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
-                    Some(DropCutter::new(&sub, c))
+                    Some(index_cache::rotary(&sub, c, 0.0))
                 };
                 // (rotary parallel's tool offset in Y: a ball's, at most its radius; planned
                 // over the axis, the post puts it off it)
@@ -2628,8 +2629,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y, ball_r });
                 }
-                strategy::rotary_finish_on(&mut b, &dc, sel.as_ref(), mesh.max_radius(), safe_r, o)
-                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                strategy::rotary_finish_on(
+                    &mut b,
+                    &dc,
+                    sel.as_deref(),
+                    mesh.max_radius(),
+                    safe_r,
+                    o,
+                )
+                .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 if let Some((_, ball_r)) = offset {
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y: 0.0, ball_r });
@@ -2655,7 +2663,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let rest_bar: Option<sim::RadialMap> = None;
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let dc = DropCutter::new(mesh, c);
+                let dc = index_cache::rotary(mesh, c, 0.0);
                 // a bar carried from an earlier setup: where it is turned down already
                 let column = rest_bar
                     .as_ref()
@@ -2921,17 +2929,16 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     k_angle += 1;
                     // (each angle its own share of the work: one is a 3-axis roughing)
                     budget::start(budget::OP_LIMIT);
-                    let turned = mesh.rotated_x(index);
                     // (the part binned for the tool at this angle: most of an angle's time on a
                     // fine part, then the cuts so far on its stock, then that stock seen from
-                    // here: told as they go)
+                    // here: told as they go; each angle's index made once: the deep pass and the
+                    // gouge check ask for it again)
                     step_span(Some((0, 600)));
-                    let dc = strategy::three_axis::DropCutter3::new(&turned, cg);
+                    let dc = index_cache::dc3(&mesh, Some(index), cg);
                     step_span(None);
-                    let turned_sel = picked.as_ref().map(|s| s.rotated_x(index));
-                    let seld = turned_sel
+                    let seld = picked
                         .as_ref()
-                        .map(|s| strategy::three_axis::DropCutter3::new(s, cg));
+                        .map(|s| index_cache::dc3(s, Some(index), cg));
                     let cell = (c.radius() / 4.0).clamp(0.1, 0.5);
                     let (hm, bots) = match stock3d.as_mut() {
                         Some(dx) => {
@@ -3012,7 +3019,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             safe_r,
                             &oi,
                             None,
-                            seld.as_ref(),
+                            seld.as_deref(),
                             None,
                         )
                         .map_err(err)?;
@@ -3203,7 +3210,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Face(o) if o.clear_to_stock => {
                             let mesh = ctx.mesh.ok_or_else(|| err("facing to the stock's edges needs the part's model (to go round it)".to_string()))?;
                             let c = cutter_for(o.tool, shape).map_err(|e| err(e.to_string()))?;
-                            let dc = t3::DropCutter3::new(mesh, c);
+                            let dc = index_cache::dc3(mesh, None, c);
                             t3::face_clear(&mut b, d, sb, safe_r, o, &dc).map_err(err)?
                         }
                         Operation::Face(o) => t3::face(&mut b, d, sb, safe_r, o).map_err(err)?,
@@ -3296,7 +3303,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             } else {
                                 ctx.surface(&prog.name)?
                             };
-                            let turned = (index != 0.0).then(|| mesh.rotated_x(index));
+                            let turned = (index != 0.0).then_some(index);
                             let c = cutter.expect("set above");
                             let c = c.grown(o.leave_xy).ok_or_else(|| {
                                 err(format!(
@@ -3304,7 +3311,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     o.leave_xy
                                 ))
                             })?;
-                            let dc = t3::DropCutter3::new(turned.as_ref().unwrap_or(mesh), c);
+                            let dc = index_cache::dc3(mesh, turned, c);
                             let sel = if o.faces.is_empty() {
                                 None
                             } else {
@@ -3328,12 +3335,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 (o.slope_shallow, o.slope_steep) =
                                     p.splits(o.slope_shallow, o.slope_steep);
                             }
-                            let seld = sel.as_ref().map(|s| t3::DropCutter3::new(s, c));
+                            let seld = sel.as_ref().map(|s| index_cache::dc3(s, None, c));
                             let sum = strategy::adaptive_finish::plan(
                                 &mut b,
                                 &dc,
                                 &c,
-                                seld.as_ref(),
+                                seld.as_deref(),
                                 left.as_ref().map(|l| &l.0),
                                 left.as_ref().map(|l| &l.1),
                                 sb.max[2],
@@ -3391,7 +3398,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             } else {
                                 ctx.surface(&prog.name)?
                             };
-                            let turned = (index != 0.0).then(|| mesh.rotated_x(index));
+                            let turned = (index != 0.0).then_some(index);
                             let c = cutter.expect("set above");
                             // (the walls' stock to leave: the tool wider by it)
                             let c = c.grown(o.leave_xy).ok_or_else(|| {
@@ -3400,7 +3407,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     o.leave_xy
                                 ))
                             })?;
-                            let dc = t3::DropCutter3::new(turned.as_ref().unwrap_or(mesh), c);
+                            let dc = index_cache::dc3(mesh, turned, c);
                             // 3D roughing in a vise: a range that ends at the part's outline
                             // clears on to the block's edges
                             let wide = (three
@@ -3422,10 +3429,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     ))
                                 })?;
                                 let gc = cutter_for(o.rest_tool, t.shape)?;
-                                let surface = turned.as_ref().unwrap_or(mesh);
-                                let big_dc = t3::DropCutter3::new(surface, gc);
+                                let big_dc = index_cache::dc3(mesh, turned, gc);
                                 let point =
-                                    t3::DropCutter3::new(surface, Cutter::Flat { radius: 1e-4 });
+                                    index_cache::dc3(mesh, turned, Cutter::Flat { radius: 1e-4 });
                                 Some(t3::RestFinish::new(
                                     &big_dc,
                                     &point,
@@ -3447,7 +3453,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             } else {
                                 None
                             };
-                            let picked = picked.as_ref().map(|s| t3::DropCutter3::new(s, c));
+                            let picked = picked.as_ref().map(|s| index_cache::dc3(s, None, c));
                             if adaptive {
                                 // the material's top: the stock, or what the moves before left
                                 let c = cutter.expect("set above");
@@ -3483,12 +3489,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     safe_r,
                                     o,
                                     wide.as_ref(),
-                                    picked.as_ref(),
+                                    picked.as_deref(),
                                     job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
                                 )
                                 .map_err(err)?
                             } else if matches!(op, Operation::Waterline(_)) {
-                                t3::waterline(&mut b, &dc, picked.as_ref(), sb, safe_r, o)
+                                t3::waterline(&mut b, &dc, picked.as_deref(), sb, safe_r, o)
                                     .map_err(err)?
                             } else if o.faces.is_empty() {
                                 t3::raster3d_on(
@@ -3523,7 +3529,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     o.x_range = clip(o.x_range, lo[0], hi[0]);
                                     o.y_range = clip(o.y_range, lo[1], hi[1]);
                                 }
-                                let seld = t3::DropCutter3::new(&sub, c);
+                                let seld = index_cache::dc3(&sub, None, c);
                                 t3::raster3d_on(
                                     &mut b,
                                     &dc,
@@ -3802,6 +3808,8 @@ fn plan_cached(
     if job.schema_version != job::SCHEMA_VERSION {
         return Err(Error::UnsupportedSchema(job.schema_version.clone()));
     }
+    // (the drop-cutter indexes made once each: see index_cache)
+    let _indexes = index_cache::scope();
     let mut ctx = Ctx {
         job,
         profile: job
@@ -4140,6 +4148,7 @@ pub fn gouge_check(
     mesh: Option<&Mesh>,
 ) -> Result<Vec<GougeReport>, Error> {
     phase("gouge check");
+    let _indexes = index_cache::scope();
     let revolved;
     let surface = match (mesh, &job.part.profile) {
         (Some(m), _) => m,
@@ -4149,7 +4158,7 @@ pub fn gouge_check(
         }
         (None, None) => return Ok(Vec::new()),
     };
-    let mut cutters: std::collections::HashMap<u32, DropCutter> = Default::default();
+    let mut cutters: std::collections::HashMap<u32, std::rc::Rc<DropCutter>> = Default::default();
     let mut out = Vec::new();
     // (by operation, not by tool: one tool may cut a knurl on purpose and finish the part)
     let all: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
@@ -4194,7 +4203,7 @@ pub fn gouge_check(
         // the cutters checked for the operation it is in, with the tool loaded
         let set = |loaded: Option<u32>,
                    cur: Option<(u32, &Operation)>,
-                   cutters: &mut std::collections::HashMap<u32, DropCutter>|
+                   cutters: &mut std::collections::HashMap<u32, std::rc::Rc<DropCutter>>|
          -> (Option<u32>, Option<(u32, Cutter)>) {
             let (Some(t), Some((_, o))) = (loaded, cur) else {
                 return (None, None);
@@ -4205,7 +4214,7 @@ pub fn gouge_check(
             if is_checked(o) {
                 cutters
                     .entry(t)
-                    .or_insert_with(|| DropCutter::new(surface, c));
+                    .or_insert_with(|| index_cache::rotary(surface, c, 0.0));
                 (Some(t), None)
             } else {
                 (None, is_indexed(o).then_some((t, c)))
@@ -4222,7 +4231,8 @@ pub fn gouge_check(
             Operation::RotaryFlowline(f) => f.sides != job::FlowSides::OverAxis,
             _ => false,
         });
-        let mut offset_dc: std::collections::HashMap<u32, OffsetDrop> = Default::default();
+        let mut offset_dc: std::collections::HashMap<u32, std::rc::Rc<OffsetDrop>> =
+            Default::default();
         for m in &tp.moves {
             if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
                 if off_axis {
@@ -4231,7 +4241,7 @@ pub fn gouge_check(
                         let q = kinematics::to_machine(*tip, na);
                         if let std::collections::hash_map::Entry::Vacant(e) = offset_dc.entry(t) {
                             if let Some(c) = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok()) {
-                                e.insert(OffsetDrop::new(surface, c));
+                                e.insert(index_cache::offset(surface, c));
                             }
                         }
                         if let Some(dc) = offset_dc.get(&t) {
@@ -4367,7 +4377,7 @@ pub fn gouge_check(
 #[derive(Default)]
 struct TurnedDrops {
     made: std::collections::HashSet<(u32, u64)>,
-    list: Vec<((u32, f64), strategy::three_axis::DropCutter3)>,
+    list: Vec<((u32, f64), std::rc::Rc<strategy::three_axis::DropCutter3>)>,
     /// How often one given up was asked for again: twice as many kept each time.
     doubled: u32,
 }
@@ -4392,10 +4402,8 @@ impl TurnedDrops {
                 // (the ones before given up first: never one more than are kept)
                 self.list
                     .drain(..(self.list.len() + 1).saturating_sub(keep));
-                self.list.push((
-                    key,
-                    strategy::three_axis::DropCutter3::new(&surface.rotated_x(angle), c),
-                ));
+                self.list
+                    .push((key, index_cache::dc3(surface, Some(angle), c)));
                 self.list.len() - 1
             }
         };

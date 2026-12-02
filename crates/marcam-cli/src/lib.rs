@@ -759,8 +759,11 @@ fn run_setup(
     let machine: Machine = profile.post.clone();
     let out = PathBuf::from(o.flag("out").unwrap_or("."));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    // (the indexes planning made, kept for the gouge check: see marcam::index_cache)
+    let indexes = marcam::index_cache::scope();
     let (tps, mesh) = plan_job_with_mesh(&job, job_path)?;
     let gouges = gouge_check(&job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
+    drop(indexes);
     let collisions = marcam::collision_check(&job, &tps, &machine).map_err(|e| e.to_string())?;
     let mut bad = 0;
     for i in marcam::profiles::check_limits(&job, &tps, &profile) {
