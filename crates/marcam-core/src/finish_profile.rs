@@ -735,7 +735,11 @@ pub fn driven(op: &Operation, tool: &Tool, rpm: f64) -> Option<Result<Operation,
             .map_or(own, |p| p.feed_for(at.feed, own, rpm))
     };
     let smoothing = Some(op.smoothing().min(0.15 * at.scallop).min(0.002));
+    // (on a vise: the surface's grid; the 4th axis's moves are split where the surface rises
+    // above them, so their own spacing stands and the tolerance goes no finer than the scallop:
+    // finer, the impeller's flowline needed more than the planning budget, Mar)
     let tolerance = |own: f64| own.min((0.25 * at.scallop).max(0.0005));
+    let tolerance_bar = |own: f64| own.min(at.scallop.max(0.002));
     // (a straight move along a hollow stands off it little next to the scallop)
     let sample = |own: f64| own.min((1.6 * r * at.scallop).sqrt().clamp(0.05, 0.5));
     let mut out = op.clone();
@@ -752,17 +756,17 @@ pub fn driven(op: &Operation, tool: &Tool, rpm: f64) -> Option<Result<Operation,
         }
         Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => {
             (o.stepover_deg, o.stepover_mm) = (None, Some(at.stepover));
-            (o.sample_mm, o.tolerance) = (sample(o.sample_mm), tolerance(o.tolerance));
+            o.tolerance = tolerance_bar(o.tolerance);
             (o.feed, o.smoothing) = (feed(o.feed), smoothing);
         }
         Operation::RotaryFlowline(o) => {
             o.stepover_mm = at.stepover;
-            (o.sample_mm, o.tolerance) = (sample(o.sample_mm), tolerance(o.tolerance));
+            o.tolerance = tolerance_bar(o.tolerance);
             (o.feed, o.smoothing) = (feed(o.feed), smoothing);
         }
         Operation::RotaryWall(o) => {
             o.step_down = at.stepover;
-            (o.sample_mm, o.tolerance) = (sample(o.sample_mm), tolerance(o.tolerance));
+            o.tolerance = tolerance_bar(o.tolerance);
             (o.feed, o.smoothing) = (feed(o.feed), smoothing);
         }
         _ => return None,
@@ -918,7 +922,17 @@ mod tests {
             // the feed as given without a profile, the smoothing a small part of the scallop
             assert_eq!(fields(&b)["feed"], 400.0);
             assert!(b.smoothing() <= 0.0003 + 1e-12 && f.smoothing() <= 0.002 + 1e-12);
-            assert!(fields(&b)["tolerance"].as_f64().unwrap() <= 0.0005 + 1e-12);
+            // (the tolerance no coarser than the scallop; the point spacing, on a vise, too)
+            let vise = matches!(best, Operation::Raster3d(_) | Operation::Waterline(_));
+            let tol = fields(&b)["tolerance"].as_f64().unwrap();
+            assert!(tol <= if vise { 0.0005 } else { 0.002 } + 1e-12, "{b:?}");
+            let sample = |o: &Operation| {
+                fields(o)
+                    .get("sample")
+                    .or(fields(o).get("sample_mm"))
+                    .cloned()
+            };
+            assert_eq!(sample(&b) == sample(best), !vise, "{b:?}");
             // the angular stepover gives way
             assert!(fields(&b).get("stepover_deg").is_none());
         }

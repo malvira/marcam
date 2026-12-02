@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The finish slider plans across its range on the 4th axis (2026-12-02)
+
+Mar: "things over 3 fail to plan" (the impeller's flowline, its body picked). Towards Best finish the slider made the
+4th-axis finishes' point spacing and tolerance finer as well as their stepover, and the flowline ran past the planning
+budget from the middle of the slider on. On the 4th axis it now keeps the operation's point spacing and makes the
+tolerance no finer than the scallop. The 4th axis's surface lookup also passes over, at a glance, the triangles that
+cannot touch the tool: the same toolpaths, in a third of the time on a fine part (the impeller's flowline at Best
+finish: 27 s natively, all of the slider plannable).
+
 ### A parallel finish after a roughing in one level (2026-12-02)
 
 Mar: "fix the default setting to be reasonable". A new 3D parallel finish after a 3D roughing took the tool's

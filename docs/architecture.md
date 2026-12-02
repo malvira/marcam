@@ -71,7 +71,9 @@ on the setup's own axis first. Rest operations work on the stock the operations 
 them left (`dexel.rs` on a bar, a heightmap in a vise). `smoothing.rs` thins moves within a
 tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason. The finish
 slider (`finish`) is turned into a spacing, and with a finish profile a feed, before a strategy sees the
-operation (`finish_profile::driven`); adaptive finishing, which spaces each place its own way, does it itself.
+operation (`finish_profile::driven`); adaptive finishing, which spaces each place its own way, does it itself. On a vise it also
+tightens the point spacing and the tolerance to the scallop; on the 4th axis, whose moves are split where the surface
+rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields
