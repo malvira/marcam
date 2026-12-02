@@ -36,6 +36,45 @@ steps did not hand the engine your libraries. They do now.
 Play pressed and another setup chosen before the playback was ready: the first setup's playback, its stock
 over the part, was drawn in the new setup's view for a moment. It is no longer drawn there.
 
+### Toolpaths drawn as they are planned (2026-12-02)
+
+Mar: "can you draw the toolpaths as they are being generated? this would give a sense of progress but also
+allow people to terminate generation early if parameters look bad". While an operation is planned, its
+toolpath appears in the view as it is made (in the new-operation colour, faint), a little at a time. To stop
+it, click its progress wheel in the tree: it is paused, and what it had made stays on the screen as not
+current; a click on its pause mark plans it again and the finished toolpath takes its place.
+
+### Operations paused from their badge; new operations start paused (2026-12-02)
+
+Mar: "clicking on the toolpath generation wait circle should pause it with a little pause symbol", "new
+ops should start paused". A click on an operation's badge in the tree (its progress wheel while it plans,
+or its planned or changed mark) pauses that operation: a pause mark in its place, and its picks and
+settings plan nothing. The operations after it in its setup (and those of setups made from its stock)
+wait on it, with a muted dot: they may cut the stock it leaves. A click on the pause mark resumes it and
+plans once. An operation added with Add operation starts paused. The results show not current
+meanwhile, and an NC export with a paused operation is not written. Pauses last for the page only (a
+reload starts with none).
+
+### Adding an operation no longer shows every operation being planned again (2026-12-02)
+
+Mar: "adding a new operation is triggering a full regen". The engine replanned only the new operation,
+but each badge's "as planned" check included the files' operation lists, so an operation added,
+deleted, duplicated or moved showed every operation as being planned. Now only the operations from
+the change on are.
+
+### The finish slider plans across its range on the 4th axis (2026-12-02)
+
+Mar: "things over 3 fail to plan" (the impeller's flowline, its body picked). Towards Best finish the slider made the
+4th-axis finishes' point spacing and tolerance finer as well as their stepover, and the flowline ran past the planning
+budget from the middle of the slider on. On the 4th axis it now keeps the operation's point spacing and makes the
+tolerance no finer than the scallop. The 4th axis's surface lookup also passes over, at a glance, the triangles that
+cannot touch the tool: the same toolpaths, in a third of the time on a fine part (the impeller's flowline at Best
+finish: 27 s natively, all of the slider plannable).
+
+Mar: "I don't see the slider for flowline". A new finishing operation with a finish slider (parallel, waterline, the 4th
+axis's finishes and flowline) came with the project's first tool that fits, often the flat end mill, and the slider
+shows only for a ball. It comes with the project's ball (or tapered ball) when it has one, as adaptive finishing did.
+
 ### A parallel finish after a roughing in one level (2026-12-02)
 
 Mar: "fix the default setting to be reasonable". A new 3D parallel finish after a 3D roughing took the tool's

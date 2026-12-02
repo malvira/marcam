@@ -34,6 +34,8 @@ const $ = (id) => document.getElementById(id);
 const SIM_WORKER = new Set(["simulate", "simOpen", "simSeek", "simWarm", "simClose", "gpuOpen", "gpuStats", "simSurface", "simHeavy", "simExact", "exactJob", "finishInfo", "finishDerive"]);
 const workers = { main: null, sim: null };
 const TEST_SIM_DELAY = Math.max(0, +new URLSearchParams(location.search).get("testSimDelayMs") || 0);
+// (a test's knob, ?testNoStream: plans' toolpaths not drawn as they are made, to time the cost)
+const STREAM = !new URLSearchParams(location.search).has("testNoStream");
 let nextId = 1;
 const pending = new Map();
 /** A worker: started at load, and the simulating one again after a cancel (which ends it,
@@ -44,6 +46,11 @@ function startWorker(which = "main") {
     const { id, ok, result, error, ms } = ev.data;
     const p = pending.get(id);
     if (!p) return;
+    // (Mar: "draw the toolpaths as they are being generated") a plan's toolpaths as they come
+    if (ev.data.moves) {
+      if (p.cmd === "planAndPost") partialMoves(p.run, ev.data.moves);
+      return;
+    }
     // (where the call is, as it goes: for the diagnostics)
     if (ev.data.phase) {
       p.phase = ev.data.phase;
@@ -297,7 +304,7 @@ function writeJob(job, opts = {}) {
   // (a change that plans nothing, as an NC export's, is planned after all when what is planned
   // differs from the results anyway, as a 0.1 project's first edit writing it as 0.2 does: an
   // operation is never left marked "changed" with nothing planned)
-  else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(job), typing: !!opts.typing });
+  else window.__marcam.project?.changed({ stale: !opts.display || differsFromPlanned(effective(job)), typing: !!opts.typing });
 }
 /** Whether the current setup of `doc`, as planned, differs from the results' (its settings or
  *  any of its operations): what opState calls "pending". */
@@ -308,6 +315,8 @@ function differsFromPlanned(doc) {
   const ps = state.job.setups?.find((x) => x.id === id);
   if (!s || !ps) return !!s !== !!ps;
   if (setupKey(doc, s) !== setupKey(state.job, ps)) return true;
+  const order = (x) => JSON.stringify(x.outputs?.map((o) => o.operations));
+  if (order(s) !== order(ps)) return true;
   return s.operations.length !== ps.operations.length || s.operations.some((o) => opKey(o) !== opKey(ps.operations.find((x) => x.id === o.id)));
 }
 
@@ -367,6 +376,113 @@ function scheduleAuto() {
   window.__marcam.tree?.renderStates?.();
 }
 
+// ---- operations paused (Mar: "clicking on the toolpath generation wait circle should pause it
+// with a little pause symbol. that lets you pick geos and fiddle with settings without triggering
+// regens"; "new ops should start paused"): a click on an operation's badge in the tree pauses
+// that operation, another resumes it. A paused operation is left out of the plans (as if
+// disabled) and so are the operations after it in its setup, and every operation of the setups
+// after that start from its stock: they are held, since they may cut the stock it leaves
+// (planning them without it would show and post toolpaths for stock that is not there). Their
+// last toolpaths go from the view until it is resumed; the results show not current meanwhile.
+// An operation added with Add operation starts paused. Kept for the page only: a reload starts
+// with nothing paused.
+const pausedOps = new Set();
+const pauseKey = (setupId, opId) => `${setupId}/${opId}`;
+function isPaused(setupId, opId) {
+  return pausedOps.has(pauseKey(setupId, opId));
+}
+/** The operations of `doc` held behind a paused one (keys as pauseKey). */
+function heldOps(doc) {
+  const held = new Set();
+  if (!pausedOps.size || doc?.schema_version !== "0.2") return held;
+  let carry = false;
+  for (const s of doc.setups || []) {
+    let blocked = carry && s.stock?.shape === "from_previous";
+    for (const o of planOrder(s)) {
+      if (o.enabled === false) continue;
+      if (isPaused(s.id, o.id)) blocked = true;
+      else if (blocked) held.add(pauseKey(s.id, o.id));
+    }
+    carry = blocked;
+  }
+  return held;
+}
+/** The operations `effective` disabled (left out of `planInputs`: one added paused plans nothing). */
+const pausedCopies = new WeakSet();
+/** `doc` as planned: its paused and held operations disabled (`doc` itself when none are). */
+function effective(doc) {
+  if (!pausedOps.size || doc?.schema_version !== "0.2") return doc;
+  const held = heldOps(doc);
+  let any = false;
+  const setups = doc.setups.map((s) => ({
+    ...s,
+    operations: s.operations.map((o) => {
+      if (o.enabled === false || !(isPaused(s.id, o.id) || held.has(pauseKey(s.id, o.id)))) return o;
+      any = true;
+      const off = { ...o, enabled: false };
+      pausedCopies.add(off);
+      return off;
+    }),
+  }));
+  return any ? { ...doc, setups } : doc;
+}
+/** Pause (or resume) operation `opId` of setup `setupId`: the plan made again without it (or
+ *  with it), at once. */
+function pauseOp(setupId, opId, on = !isPaused(setupId, opId)) {
+  const k = pauseKey(setupId, opId);
+  if (on === pausedOps.has(k)) return;
+  if (on) pausedOps.add(k);
+  else pausedOps.delete(k);
+  if (state.result) state.stale = true;
+  // (resumed: planned now, not half a second later)
+  if (!on && autoOn() && !pointerHeld) {
+    clearTimeout(autoTimer);
+    autoTimer = null;
+    autoPending = false;
+    generate({ auto: true });
+  } else scheduleAuto();
+  window.__marcam.tree?.renderStates?.();
+}
+/** (Mar: results show whether they are current) the status line's note of what the results
+ *  leave out: the operations paused, and those waiting on them, in the setup shown. */
+function pausedNote() {
+  let doc;
+  try {
+    doc = readJob();
+  } catch {
+    return "";
+  }
+  const s = doc.setups?.find((x) => x.id === state.tree?.setup);
+  if (!s || !pausedOps.size) return "";
+  const held = heldOps(doc);
+  const on = planOrder(s).filter((o) => o.enabled !== false);
+  const p = on.filter((o) => isPaused(s.id, o.id)).length;
+  const h = on.filter((o) => held.has(pauseKey(s.id, o.id))).length;
+  return p ? ` (without ${p} paused operation${p === 1 ? "" : "s"}${h ? ` and ${h} waiting on ${p === 1 ? "it" : "them"}` : ""})` : "";
+}
+/** A setup's paused (or held) operations among `ids` (an NC export's). */
+function pausedAmong(setupId, ids) {
+  let doc;
+  try {
+    doc = readJob();
+  } catch {
+    return [];
+  }
+  const held = heldOps(doc);
+  return ids.filter((id) => isPaused(setupId, id) || held.has(pauseKey(setupId, id)));
+}
+/** What plan `job` (as planned) is made from: the same, the same toolpaths. */
+function planInputs(job, setupArg) {
+  // (an operation paused or held makes no toolpath: as if it were not there)
+  const gone = new Set();
+  const setups = job?.setups?.map((s) => {
+    const ops = s.operations.filter((o) => !pausedCopies.has(o) || (gone.add(`${s.id}/${o.id}`), false));
+    const keep = (ids) => (ids || []).filter((id) => !gone.has(`${s.id}/${id}`));
+    return { ...s, operations: ops, outputs: s.outputs?.map((o) => ({ ...o, operations: keep(o.operations) })) };
+  });
+  return JSON.stringify([planKey(setups ? { ...job, setups } : job, setupArg, libraries()), machineArg()]);
+}
+
 // ---- when the results are current: nothing waiting, nothing being planned
 let settleWaiters = [];
 function planIdle() {
@@ -389,8 +505,25 @@ function setupKey(doc, s) {
   if (!doc || !s) return "";
   // (its NC exports left out: an export added, ticked, renamed or written plans nothing; with
   // them in, every operation showed "changed" after one, and stayed so, nothing being planned)
+  // (the files' operation lists left out too, Mar: "adding a new operation is triggering a full
+  // regen": an operation added, deleted or moved changed every operation's key, and every badge
+  // showed "being planned" though the engine replayed them; where each operation is planned is
+  // compared operation by operation, see placeKey)
   const { operations, outputs, name, exports, ...rest } = s;
-  return JSON.stringify([rest, doc.tools, doc.models, doc.unindexed || [], outputs.map((o) => [o.name, o.operations, o.reset_a])]);
+  return JSON.stringify([rest, doc.tools, doc.models, doc.unindexed || [], outputs.map((o) => [o.name, o.reset_a])]);
+}
+/** Operation `opId` of setup `s` as planned, with the ones planned before it in its setup (each
+ *  with its file): it is planned again only when one of them changed, or it moved. */
+function placeKey(s, opId) {
+  const out = [];
+  for (const f of s.outputs?.length ? s.outputs : [{ name: "", operations: s.operations.map((o) => o.id) }])
+    for (const id of f.operations || []) {
+      const o = s.operations.find((x) => x.id === id);
+      if (!o) continue;
+      out.push([f.name, id, opKey(o)]);
+      if (id === opId) return JSON.stringify(out);
+    }
+  return JSON.stringify(out) + "|absent";
 }
 /** An operation as planned (display-only fields left out: a colour or a name plans nothing). */
 function opKey(o) {
@@ -402,6 +535,7 @@ function opKey(o) {
  *  (live updating off and never planned) for operation `opId` of setup `setupId`. */
 /** A setup's operations in the order they are planned: its G-code files' in turn (else as
  *  listed). */
+const outOf = (s, id) => s.outputs?.find((o) => o.operations?.includes(id))?.name ?? "";
 function planOrder(s) {
   const ids = s.outputs?.length ? s.outputs.flatMap((o) => o.operations || []) : s.operations.map((o) => o.id);
   return ids.map((id) => s.operations.find((o) => o.id === id)).filter(Boolean);
@@ -416,7 +550,7 @@ function firstChanged(doc, was, setupId) {
   const n = Math.max(oa.length, ob.length);
   for (let i = 0; i < n; i++) {
     const x = oa[i], y = ob[i];
-    if (!x || !y || x.id !== y.id || opKey(x) !== opKey(y)) return i;
+    if (!x || !y || x.id !== y.id || opKey(x) !== opKey(y) || outOf(a, x.id) !== outOf(b, y.id)) return i;
   }
   return null;
 }
@@ -435,14 +569,20 @@ function opState(setupId, opId) {
   } catch {
     return "none";
   }
-  const s = doc.setups?.find((x) => x.id === setupId);
+  let s = doc.setups?.find((x) => x.id === setupId);
   const op = s?.operations?.find((o) => o.id === opId);
   if (!op) return "none";
   if (op.enabled === false) return "off";
   if (cleared(op)) return "none";
+  // (Mar) paused by a click on its badge, or held behind one paused before it
+  if (isPaused(setupId, opId)) return "paused";
+  if (heldOps(doc).has(pauseKey(setupId, opId))) return "held";
+  // (compared as planned: the paused and held operations left out)
+  doc = effective(doc);
+  s = doc.setups.find((x) => x.id === setupId);
   const same = (planned) => {
     const ps = planned?.setups?.find((x) => x.id === setupId);
-    return !!ps && setupKey(planned, ps) === setupKey(doc, s) && opKey(ps.operations.find((o) => o.id === opId)) === opKey(op);
+    return !!ps && setupKey(planned, ps) === setupKey(doc, s) && placeKey(ps, opId) === placeKey(s, opId);
   };
   if (state.planError && same(state.planError.doc)) return "error";
   // (Mar: "changing a parameter in a later operation seems to force a regeneration of all the
@@ -619,6 +759,8 @@ function clearResults(msg, actions = ["add"]) {
   if (actions?.includes("generate") && autoOn()) setTimeout(liveLoaded, 0);
   // the viewer's playback goes with them
   window.__marcam.machining?.reset?.();
+  // (and the lines of a plan as it went)
+  dropPartial();
   state.result = null;
   state.sim = null;
   state.job = null;
@@ -905,6 +1047,30 @@ async function generate(opts = {}) {
     showError(e.message);
     return;
   }
+  // (Mar) every operation to plan paused or held: nothing planned, the last results kept,
+  // shown as not current
+  if (opts.auto && hasEnabledOps(job) && !hasEnabledOps(effective(job))) {
+    if (state.result) {
+      state.stale = true;
+      document.body.classList.add("stale");
+      selectTab(state.tab);
+    }
+    setStatus("Every operation to plan is paused: click a pause mark in the tree to resume", "ready");
+    window.__marcam.tree?.renderStates?.();
+    checkSettled();
+    return;
+  }
+  job = effective(job);
+  // (an edit that changes nothing planned, as one to a paused operation, or a pause of an
+  // operation not planned: no plan)
+  if (opts.auto && !opts.force && state.result && !state.planError && !state.planning && state.planned === planInputs(job, job.schema_version === "0.2" ? state.tree?.setup : undefined)) {
+    state.stale = false;
+    document.body.classList.remove("stale");
+    if (pausedOps.size) setStatus(`Nothing to plan: the change is to paused operations${pausedNote()}. Click a pause mark in the tree to plan it`, "ready");
+    window.__marcam.tree?.renderStates?.();
+    checkSettled();
+    return;
+  }
   if (!hasEnabledOps(job)) {
     // (planned by itself: nothing to plan is no error, a quiet hint to add an operation)
     if (opts.auto) {
@@ -944,7 +1110,10 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
-    const { result } = await engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true });
+    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM });
+    // (its toolpaths drawn as they come, as this run's)
+    for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
+    const { result } = await call;
     // (the toolpaths handed to the simulating workers: the playback opens without planning them
     // all again, the impeller's 12 s)
     if (result.toolpaths_json) {
@@ -957,7 +1126,12 @@ async function generate(opts = {}) {
     if (run !== state.genRun) return;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
+    // (its toolpaths drawn as they came: gone, the results show them; a paused operation's
+    // stay as far as they got)
+    const setupNow = state.tree?.setup;
+    dropPartial((op) => op != null && setupNow != null && isPaused(setupNow, op));
     state.result = result;
+    state.planned = planInputs(job, setupArg);
     state.sim = null;
     state.job = job;
     state.stale = false;
@@ -977,7 +1151,7 @@ async function generate(opts = {}) {
     // what was planned (operations unchanged since the last plan are reused)
     const pc = result.plan_cache;
     const what = pc && pc.reused ? ` (planned ${pc.planned} operation${pc.planned === 1 ? "" : "s"}, ${pc.reused} unchanged)` : "";
-    setStatus(`${opts.auto ? "Updated" : "Generated"} ${result.programs.length} program(s) in ${(ms / 1000).toFixed(1)} s${what}, ${issues} issue(s); estimated machining time ${fmtTime(result.time_total_s)}`, "done");
+    setStatus(`${opts.auto ? "Updated" : "Generated"} ${result.programs.length} program(s) in ${(ms / 1000).toFixed(1)} s${what}, ${issues} issue(s); estimated machining time ${fmtTime(result.time_total_s)}${pausedNote()}`, "done");
     // the simulated stock was shown: simulated again in the background, coarse first
     // (once this run is over: after the `finally` below)
     if (hadSim && opts.auto) setTimeout(backgroundSimulate, 0);
@@ -990,6 +1164,7 @@ async function generate(opts = {}) {
     }, 0);
   } catch (e) {
     if (run === state.genRun) {
+      dropPartial((op) => op != null && state.tree?.setup != null && isPaused(state.tree.setup, op));
       state.planError = { doc: job, message: e.message };
       showError(e.message);
       setStatus("Failed", "error");
@@ -1707,7 +1882,7 @@ async function makeThree() {
     scene.add(sun);
     const axes = new THREE.AxesHelper(5);
     scene.add(axes);
-    const groups = { part: new THREE.Group(), stock: new THREE.Group(), path: new THREE.Group(), sim: new THREE.Group(), tool: new THREE.Group(), draft: new THREE.Group() };
+    const groups = { part: new THREE.Group(), stock: new THREE.Group(), path: new THREE.Group(), sim: new THREE.Group(), tool: new THREE.Group(), draft: new THREE.Group(), partial: new THREE.Group() };
     for (const g of Object.values(groups)) scene.add(g);
     const resize = () => {
       const w = host.clientWidth, h = host.clientHeight;
@@ -1737,7 +1912,7 @@ async function makeThree() {
         const g = v?.groups?.[k];
         parts.push(g ? `${g.visible ? g.children.length : -1}:${g.position.x},${g.position.y},${g.position.z}:${g.rotation.x}` : "");
       }
-      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, colorsGen, document.body.className, parts.join()].join("|");
+      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, partialGen, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
     };
     const loop = (t) => {
       requestAnimationFrame(loop);
@@ -1863,6 +2038,13 @@ function previewDraft(doc, setupId, opId) {
     drawDraft(null);
     return;
   }
+  // (Mar: "new ops should start paused") a paused one, or one held behind a paused one, is
+  // not planned, not even for its preview
+  if (isPaused(setupId, opId) || heldOps(doc).has(pauseKey(setupId, opId))) {
+    drawDraft(null);
+    return;
+  }
+  doc = effective(doc);
   draftTimer = setTimeout(async () => {
     // (Mar: "indexed roughing doesn't seem to generate ever") its angles not found yet: the planner would
     // look for them on its one core, minutes of a fine part, the plan itself (its angles found
@@ -1910,6 +2092,96 @@ async function drawDraft(pts) {
   g.add(new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity: 0.95 })));
 }
 window.__marcam.previewDraft = previewDraft;
+
+// ---------------------------------------------------------------- toolpaths as they are made
+// (Mar: "can you draw the toolpaths as they are being generated? this would give a sense of
+// progress but also allow people to terminate generation early if parameters look bad") the
+// planner's moves come in batches (each operation's as it is done, and every 100 ms or so in
+// between: see the engine's moves hook), drawn over the results as they come, in the colour of
+// an operation being made, faint: each batch appended to its operation's lines (one buffer for
+// its cuts, one for its rapids, grown by doubling: two objects an operation however many batches,
+// nothing drawn again). When the plan's results come, the lines of the operations planned go
+// (the results show them); those of an operation paused meanwhile stay, until it is planned (a
+// click on its pause mark plans it again). A plan superseded: its lines stay until the plan after
+// it lands.
+/** The lines drawn as plans went: [{ op, cut, line, arr, n }] (`n` floats used of `arr`). */
+let partialLines = [];
+/** Bumped with each batch drawn (the view draws again). */
+let partialGen = 0;
+async function partialMoves(run, { meta, points }) {
+  partialMoves.batches = (partialMoves.batches || 0) + 1;
+  if (run == null || run !== state.genRun || !points?.length) return;
+  const v = await getThree();
+  if (!v || v.failed || run !== state.genRun) return;
+  const n = points.length / 4;
+  const runs = meta.ops?.length ? meta.ops : [{ id: null, start: 0 }];
+  runs.forEach((r, k) => {
+    const end = k + 1 < runs.length ? runs[k + 1].start : n;
+    // (from the point before its first: the lines join up; a rapid's end starts no cut)
+    const from = Math.max(0, r.start - 1);
+    if (end - from < 2) return;
+    let nc = 0;
+    for (let i = from + 1; i < end; i++) if (points[4 * i + 3] % 2) nc++;
+    const cut = new Float32Array(6 * nc), rap = new Float32Array(6 * (end - from - 1 - nc));
+    let ic = 0, ir = 0;
+    for (let i = from + 1; i < end; i++) {
+      const isCut = points[4 * i + 3] % 2;
+      const out = isCut ? cut : rap;
+      const at = isCut ? ic : ir;
+      out.set(pointXYZ(points, i - 1), at);
+      out.set(pointXYZ(points, i), at + 3);
+      if (isCut) ic += 6;
+      else ir += 6;
+    }
+    if (cut.length) appendPartial(v, r.id, true, cut);
+    if (rap.length) appendPartial(v, r.id, false, rap);
+  });
+  partialGen++;
+}
+/** Segments `segs` (xyz pairs) added to operation `op`'s cut (or rapid) lines. */
+function appendPartial(v, op, isCut, segs) {
+  let e = partialLines.find((x) => x.op === op && x.cut === isCut);
+  const need = (e ? e.n : 0) + segs.length;
+  if (!e || need > e.arr.length) {
+    const arr = new Float32Array(Math.max(need, e ? 2 * e.arr.length : 6 * 4096));
+    if (e) arr.set(e.arr.subarray(0, e.n));
+    const geo = new v.THREE.BufferGeometry();
+    geo.setAttribute("position", new v.THREE.BufferAttribute(arr, 3).setUsage(v.THREE.DynamicDrawUsage));
+    if (e) {
+      e.line.geometry.dispose();
+      e.line.geometry = geo;
+      e.arr = arr;
+    } else {
+      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity: isCut ? 0.75 : 0.25 }));
+      line.userData.op = op;
+      line.frustumCulled = false;
+      v.groups.partial.add(line);
+      e = { op, cut: isCut, line, arr, n: 0 };
+      partialLines.push(e);
+    }
+  }
+  e.arr.set(segs, e.n);
+  e.n += segs.length;
+  const pos = e.line.geometry.getAttribute("position");
+  pos.needsUpdate = true;
+  e.line.geometry.setDrawRange(0, e.n / 3);
+}
+/** The lines drawn as a plan went: those of `keep(op)` stay. */
+function dropPartial(keep = () => false) {
+  const g = state.three?.groups?.partial;
+  partialLines = partialLines.filter((e) => {
+    if (keep(e.op)) return true;
+    g?.remove(e.line);
+    e.line.geometry.dispose();
+    e.line.material.dispose();
+    return false;
+  });
+  partialGen++;
+}
+window.__marcam.partialLines = () => partialLines.length;
+window.__marcam.partialBatches = () => partialMoves.batches || 0;
+/** (diagnostics, timing) what a plan is asked with besides the project. */
+window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });
 /** The stock's numbers (material left, gouges, rapids through it) when the viewer shows the
  *  stock: the batch simulation in the background, nothing asked (skipped when long). */
 // (Mar: "the sim is kinda glitchy to get started. I have to click on the window to get the
@@ -2411,6 +2683,8 @@ function legacyLayers() {
   if (groups.tailstock) groups.tailstock.visible = !!view?.tailstock;
   // (an operation's live preview: while it is being made, not after)
   if (groups.draft) groups.draft.visible = paths && !!state.tree?.draft;
+  // (a plan's toolpaths as they are made, and a paused one's as far as it got)
+  if (groups.partial) groups.partial.visible = paths && !wcs;
   // the playback shown (not stepped aside for picking or a new operation): it draws them
   const t = state.tree;
   const editing = window.__marcam.machining?.steppedAside ? window.__marcam.machining.steppedAside() : !!(t && (t.picking || t.draft || t.tabMode || t.wcsPick));
@@ -3139,6 +3413,24 @@ $("autoGen").addEventListener("change", () => {
 });
 window.__marcam.autoDelay = AUTO_DELAY;
 window.__marcam.opState = opState;
+window.__marcam.pauseOp = pauseOp;
+// (a test's knob, ?testNewOpsRun: an operation added planned at once, as before; the tests of
+// other things add operations and look at their toolpaths)
+window.__marcam.newOpsPaused = !new URLSearchParams(location.search).has("testNewOpsRun");
+window.__marcam.isPaused = isPaused;
+window.__marcam.pausedAmong = pausedAmong;
+window.__marcam.effective = effective;
+// (a click on an operation's badge pauses or resumes it: before the tree's own click, which
+// would select the operation)
+window.addEventListener("click", (e) => {
+  const el = e.target?.closest?.("#tree .op-state");
+  if (!el || !/^(planned|pending|planning|paused|held)$/.test(el.dataset.state || "")) return;
+  const s = state.tree?.setup;
+  if (!s) return;
+  e.preventDefault();
+  e.stopPropagation();
+  pauseOp(s, el.dataset.stateFor);
+}, true);
 window.__marcam.liveLoaded = liveLoaded;
 window.__marcam.whenSettled = whenSettled;
 window.__marcam.planIdle = planIdle;
@@ -3295,7 +3587,7 @@ window.__marcam.finishTest = setupFinishTest({
   // (a profile saved or removed: the plans that use it made again, the forms told)
   onProfiles: () => {
     window.__marcam.tree?.profilesChanged?.();
-    if (state.result && $("autoGen").checked && /adaptive_finish"/.test($("job").value)) generate({ auto: true });
+    if (state.result && $("autoGen").checked && /adaptive_finish"/.test($("job").value)) generate({ auto: true, force: true });
   },
 });
 $("menuFinishTest").addEventListener("click", () => window.__marcam.finishTest.openWizard());

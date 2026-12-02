@@ -346,6 +346,12 @@ details.menu[open] > summary { border-color: var(--accent); }
 .op-state.planning.spin { animation: sim-ring-spin 1s linear infinite; }
 .op-state.error { color: var(--bad); }
 .op-state.empty { color: #d97706; }
+/* (Mar) a click on an operation's badge pauses it; paused, a pause mark (two bars) in its place;
+   held behind a paused one, a muted dot */
+.op-state.planned, .op-state.pending, .op-state.planning, .op-state.paused, .op-state.held { cursor: pointer; }
+.op-state.held { color: var(--muted); }
+.op-state.paused { color: #d97706; width: 1em; height: 1em; vertical-align: -0.15em;
+  background: linear-gradient(to right, transparent 18%, currentColor 18% 40%, transparent 40% 60%, currentColor 60% 82%, transparent 82%) center / 100% 80% no-repeat; }
 .menu-check { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 2px 4px; }
 
 /* the setup dialog's stock: a shape picker, the sizes for that shape, an end view */

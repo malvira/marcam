@@ -9,7 +9,11 @@ import { load } from "./pkg/marcam.js";
 
 // (where a long call is: told to the page as it goes, for its diagnostics)
 let current = null;
-const ready = load(new URL("./pkg/marcam.wasm", import.meta.url), { onPhase: (phase) => current != null && self.postMessage({ id: current, phase }) });
+const ready = load(new URL("./pkg/marcam.wasm", import.meta.url), {
+  onPhase: (phase) => current != null && self.postMessage({ id: current, phase }),
+  // (a plan's toolpaths as they are made: handed over, not copied)
+  onMoves: (meta, points) => current != null && self.postMessage({ id: current, moves: { meta, points } }, [points.buffer]),
+});
 
 /** base64 text -> bytes (a plain loop: Uint8Array.from with a mapper is far slower). */
 function bytes(s) {
