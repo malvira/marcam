@@ -2097,8 +2097,8 @@ window.__marcam.previewDraft = previewDraft;
 // (Mar: "can you draw the toolpaths as they are being generated? this would give a sense of
 // progress but also allow people to terminate generation early if parameters look bad") the
 // planner's moves come in batches (each operation's as it is done, and every 100 ms or so in
-// between: see the engine's moves hook), drawn over the results as they come, in the colour of
-// an operation being made, faint: each batch appended to its operation's lines (one buffer for
+// between: see the engine's moves hook), drawn over the results as they come, in the operation's
+// own colour, faint: each batch appended to its operation's lines (one buffer for
 // its cuts, one for its rapids, grown by doubling: two objects an operation however many batches,
 // nothing drawn again). When the plan's results come, the lines of the operations planned go
 // (the results show them); those of an operation paused meanwhile stay, until it is planned (a
@@ -2152,7 +2152,10 @@ function appendPartial(v, op, isCut, segs) {
       e.line.geometry = geo;
       e.arr = arr;
     } else {
-      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: colorNum("draft"), transparent: true, opacity: isCut ? 0.75 : 0.25 }));
+      // (in the operation's own colour, its swatch's, faint: in the new-operation colour they read
+      // as part of whichever operation was drawn in that colour beside them)
+      const hex = setupOpColors().get(op) || color("draft");
+      const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: parseInt(hex.slice(1), 16), transparent: true, opacity: isCut ? 0.5 : 0.2 }));
       line.userData.op = op;
       line.frustumCulled = false;
       v.groups.partial.add(line);

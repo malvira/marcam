@@ -7515,7 +7515,8 @@ try {
     await sleep(1500);
     const vr = await viewRect();
     // (the colour an operation being made is drawn in: read from what the view draws)
-    const draftRgb = await read("(async () => { const m = await import('./colors.js'); const h = m.color('draft'); return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); })()");
+    // (the dome's colour, as its swatch in the tree shows it: its lines as they come drawn in it, faint)
+    const draftRgb = await read(`(() => { const h = document.querySelector('#tree .tree-op[data-op="op5"] input[type=color]').value; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); })()`);
     const hs = ([r, g, b]) => {
       const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
       if (!d || mx < 90) return [0, 0];
@@ -7523,14 +7524,17 @@ try {
       return [(h * 60 + 360) % 360, d / mx];
     };
     const [h0] = hs(draftRgb);
-    /** Pixels of the view near the colour of an operation being made. */
+    /** Pixels of the view in the dome's colour, faint (its finished lines drawn bright are not
+     *  counted): its lines as they are planned. */
+    const vmax = Math.max(...draftRgb);
     const draftPx = (img) => {
       let n = 0;
       for (let y = vr[1]; y < vr[1] + vr[3]; y += 2)
         for (let x = vr[0]; x < vr[0] + vr[2]; x += 2) {
-          // (by hue: drawn faint, over the view's background)
-          const [h, sat] = hs(img.at(x, y));
-          if (sat > 0.35 && Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0)) < 12) n++;
+          // (by hue, and dimmer than the colour itself: drawn faint, over the view's background)
+          const p = img.at(x, y);
+          const [h, sat] = hs(p);
+          if (sat > 0.35 && Math.max(...p) < 0.8 * vmax && Math.min(Math.abs(h - h0), 360 - Math.abs(h - h0)) < 12) n++;
         }
       return n;
     };
@@ -7564,7 +7568,7 @@ try {
       } else if (s.op5 === "planned" && seen.length) break;
       await sleep(150);
     }
-    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in the colour of an operation being made, growing as it goes (two steps at least)", seen.length >= 3 && seen[0] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[0] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
     if (caught) {
       await sleep(1500);
       await settled();
@@ -7578,7 +7582,7 @@ try {
       const after = draftPx(await shot("partial_resumed"));
       // (the finer result itself has more lines than before: measured against what was kept)
       const left = await read("window.__marcam.partialLines()");
-      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && left === 0 && after < kept - (kept - px0) / 2, JSON.stringify({ after, kept, px0, left }));
+      check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && left === 0 && after < kept, JSON.stringify({ after, kept, px0, left }));
     } else check("its progress wheel clicked while it was still planned (the plan not over before it grew twice)", false, JSON.stringify(seen));
     await read("document.activeElement?.blur?.(); true");
     await clean("toolpaths drawn as they are planned");

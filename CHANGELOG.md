@@ -40,7 +40,7 @@ over the part, was drawn in the new setup's view for a moment. It is no longer d
 
 Mar: "can you draw the toolpaths as they are being generated? this would give a sense of progress but also
 allow people to terminate generation early if parameters look bad". While an operation is planned, its
-toolpath appears in the view as it is made (in the new-operation colour, faint), a little at a time. To stop
+toolpath appears in the view as it is made (in its own colour, faint), a little at a time. To stop
 it, click its progress wheel in the tree: it is paused, and what it had made stays on the screen as not
 current; a click on its pause mark plans it again and the finished toolpath takes its place.
 
