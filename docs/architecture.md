@@ -260,7 +260,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   moves every 2048 moves its builder keeps and as each operation is done; the worker turns the new
   ones into points (`render::Polyline`, fed in pieces) and sends them at most every 100 ms (each
   operation's last ones at once), up to 20,000 points a batch, with which operation each run of
-  points is of. Replayed operations are only followed. The page appends each batch to its operation's
+  points is of. Replayed operations are only followed; moves planned in another frame and rewritten
+  (an indexed angle's, `Builder::hold`) are told once rewritten, angle by angle; moves rewritten
+  shorter (smoothing) are followed again, nothing sent twice. The page appends each batch to its operation's
   lines (one buffer for cuts, one for rapids, grown by doubling), in the operation's own colour
   (its swatch's), faint, over the results; they go when the results come, except
   a paused operation's (as far as it got), which go once it is planned. Planning is the same with

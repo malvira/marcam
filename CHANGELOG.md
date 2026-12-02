@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Toolpaths drawn as they are planned: each in its own colour, indexed roughing angle by angle (2026-12-02)
+
+The lines of an operation being planned are drawn in its own colour (its swatch's), faint, not the
+new-operation colour, which read as part of whichever operation was drawn in it beside them. Indexed
+roughing shows each angle's cuts as soon as that angle is done (on the small impeller the view sat
+still for 11 s while its later angles were planned), and its lines are no longer drawn first in the
+machine's frame.
+
 ### A finish profile saved shows on the sliders at once (2026-12-02)
 
 Grades saved to the tool library while an operation with that tool had been looked at before: its finish slider

@@ -3426,12 +3426,20 @@ fn stream_moves(m: &marcam::MovesSoFar) {
     STREAM.with(|s| {
         let mut s = s.borrow_mut();
         let Some(st) = s.as_mut() else { return };
-        if st.program != m.program || st.three != m.three || m.moves.len() < st.upto {
+        if st.program != m.program || st.three != m.three {
             st.program = m.program.to_string();
             st.three = m.three;
             st.upto = 0;
             st.poly = marcam::render::Polyline::new(m.three);
             st.op = None;
+        } else if m.moves.len() < st.upto {
+            // (moves rewritten shorter, as smoothing does: followed again from the start, nothing
+            // sent twice; what was sent stays drawn until the results come)
+            st.poly = marcam::render::Polyline::new(m.three);
+            let (mut pts, mut marks) = (Vec::new(), Vec::new());
+            st.poly.feed(m.moves, &mut pts, &mut marks);
+            st.upto = m.moves.len();
+            return;
         }
         let now = now_ms();
         if m.send && m.done.is_none() && now - st.last < STREAM_EVERY_MS {

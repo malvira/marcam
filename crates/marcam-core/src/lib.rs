@@ -2902,6 +2902,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         }
                     };
                     let indexed_from = b.moves.len();
+                    // (planned in the machine frame, rewritten below: told once it is)
+                    b.hold = true;
                     let before = (b.x, b.r, b.a, b.p3);
                     let indexed_start = [b.x.unwrap_or(sb.min[0]), 0.0, safe_r];
                     b.rapid_r(safe_r);
@@ -2968,6 +2970,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     if deep_pass && !cut_any {
                         // (what it left said all the same; its own warnings, of moves gone, not)
                         b.moves.truncate(indexed_from);
+                        b.hold = false;
                         b.warnings.truncate(warned);
                         b.warnings.extend(said);
                         (b.x, b.r, b.a, b.p3) = before;
@@ -2983,6 +2986,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.r = Some(safe_r);
                     let tail = b.moves.split_off(indexed_from);
                     b.moves.extend(general_moves(tail, indexed_start, index));
+                    // (each angle's cuts drawn as soon as it is done)
+                    b.hold = false;
+                    b.tell(None, true);
                     // (the first pass done at every angle: the deep one, angle by angle)
                     if queue.is_empty() && !deep_pass {
                         queue.extend(deep.drain(..).map(|(a, cap)| (a, Some(cap))));
@@ -3013,6 +3019,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let index = op3.index_a().unwrap_or(0.0);
                 let indexed_from = b.moves.len();
                 let indexed_start = [b.x.unwrap_or(sb.min[0]), 0.0, safe_r];
+                // (on the 4th axis: planned in the machine frame, rewritten below)
+                b.hold = !three;
                 if !three {
                     // indexed 3+1: up to the safe radius, turn A, then cut in X/Y/Z
                     b.rapid_r(safe_r);
@@ -3486,6 +3494,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let tail = b.moves.split_off(indexed_from);
                     b.moves.extend(general_moves(tail, indexed_start, index));
                 }
+                b.hold = false;
             }
             _ => unreachable!("tool shape validated above"),
         }
@@ -3581,6 +3590,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 },
             );
         }
+        b.hold = false;
         b.tell(Some(op_number), true);
     }
     Ok(Toolpath {

@@ -7596,7 +7596,7 @@ try {
         await S("Page.navigate", { url: u });
         await appUp();
         await sleep(1000);
-        await read("(() => { window.confirm = () => true; window.__longs = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longs.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); window.__maxObjects = 0; const tick = () => { window.__maxObjects = Math.max(window.__maxObjects, window.__marcam.state.three?.groups?.partial?.children.length || 0); requestAnimationFrame(tick); }; tick(); return true; })()");
+        await read("(() => { window.confirm = () => true; window.__longs = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longs.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); window.__maxObjects = 0; const tick = () => { window.__maxObjects = Math.max(window.__maxObjects, window.__marcam.state.three?.groups?.partial?.children.length || 0); requestAnimationFrame(tick); }; tick(); window.__samples = []; const t0 = performance.now(); window.__sampler = setInterval(() => window.__samples.push([Math.round(performance.now() - t0), window.__marcam.partialBatches(), document.body.dataset.state, document.getElementById('status').textContent.slice(0, 60)]), 100); return true; })()");
         const doc = await S("DOM.getDocument");
         const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
         const t0 = Date.now();
@@ -7605,8 +7605,17 @@ try {
         await waitFor(allPlanned, "the impeller planned", 900000 * SLACK).catch(() => {});
         const ms = Date.now() - t0;
         const longs = await read("window.__longs");
+        const samples = await read("(() => { clearInterval(window.__sampler); return window.__samples; })()");
         await shot(`impeller_${name}`);
-        return { ms, longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), longMax: Math.max(0, ...longs), batches: await read("window.__marcam.partialBatches()"), objects: await read("window.__maxObjects"), planned: await allPlanned() };
+        // (while its lines come: the longest wait for the next batch; after the last one, until
+        // planned, what the status line says)
+        const arrivals = [];
+        for (let i = 1; i < samples.length; i++) if (samples[i][1] > samples[i - 1][1]) arrivals.push(samples[i][0]);
+        let gap = 0;
+        for (let i = 1; i < arrivals.length; i++) gap = Math.max(gap, arrivals[i] - arrivals[i - 1]);
+        const tail = samples.filter((x) => arrivals.length && x[0] > arrivals[arrivals.length - 1] && x[2] === "busy");
+        const tailSaid = [...new Set(samples.filter((x) => arrivals.length && x[0] > arrivals[arrivals.length - 1]).map((x) => `${x[2]}: ${x[3]}`))].slice(0, 6);
+        return { ms, longTasks: longs.length, longMs: longs.reduce((a, b) => a + b, 0), longMax: Math.max(0, ...longs), batches: await read("window.__marcam.partialBatches()"), objects: await read("window.__maxObjects"), planned: await allPlanned(), firstLineMs: arrivals[0] ?? null, largestGapMs: gap, tailBusyMs: tail.length * 100, tailSaid };
       };
       const noStream = url + (url.includes("?") ? "&" : "?") + "testNoStream";
       const on1 = await timeOpen(url, "stream_on");
@@ -7614,6 +7623,9 @@ try {
       const on2 = await timeOpen(url, "stream_on_again");
       const on = on1.ms <= on2.ms ? on1 : on2;
       console.log(`      (the small impeller opened and planned: with the lines ${on1.ms} / ${on2.ms} ms, without ${off.ms} ms)`);
+      check("the small impeller: its lines come steadily while it is planned (no wait over 3 s for the next batch), and after the last of them, until it is planned, the status line says it is still at work",
+        !!on1.firstLineMs && on1.largestGapMs <= 3000 * SLACK && on1.tailSaid.every((s) => /^busy: |^done: |^ready: /.test(s)) && on1.tailSaid.some((s) => /^busy: .*(Updating|Generating)/.test(s)),
+        JSON.stringify({ firstLineMs: on1.firstLineMs, largestGapMs: on1.largestGapMs, tailBusyMs: on1.tailBusyMs, tailSaid: on1.tailSaid }));
       check("the small impeller planned with its lines drawn as they come: no slower than without (within 15% and 3 s), no more long tasks of the page (within 10 and 1 s), a handful of line objects however many batches",
         on1.planned && off.planned && on2.planned && on.ms <= off.ms * 1.15 + 3000 && on.longTasks <= off.longTasks + 10 && on.longMs <= off.longMs + 1000 && on.batches > 5 && on.objects <= 40,
         JSON.stringify({ on1, on2, off }));
