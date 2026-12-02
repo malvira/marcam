@@ -2978,6 +2978,12 @@ try {
     await settle();
     const gaps = await js(`await (async () => {
       const t = window.__marcam.state.tree, out = [], slow = [];
+      const toolKind = (n) => {
+        const x = (t.doc?.tools || []).find((y) => y.number === n);
+        if (!x?.library) return x ? x.only || x.kind : null;
+        const libs = [...(window.__marcam.state.registry?.libraries || []), ...(window.__marcam.planArgs?.().libraries || [])];
+        return libs.find((l) => l.id === x.library)?.tools.find((y) => y.id === x.tool)?.shape?.kind ?? null;
+      };
       const kinds = [...document.getElementById('treeAddType').options].map((o) => o.value);
       for (const kind of kinds) {
         // (the tree draws its Add box again after a cancel: found each time)
@@ -3007,6 +3013,8 @@ try {
           // (documented: regions are the Geometry list, "picked" ones are set by picking; one of rotary finishing's two stepovers;
           // no index on a vise)
           if (p.kind === "regions" || p.kind === "picked" || /^stepover_(deg|mm)$/.test(p.name) || p.name === "index_a") continue;
+          // (the finish slider: for a ball or a tapered ball only, the tool as the form has it)
+          if (p.slider && p.auto && !["ball", "tapered_ball"].includes(toolKind(sel()?.tool))) continue;
           if (!f?.elements[p.name]) out.push(kind + "." + p.name);
         }
         // (in the project at once: deleted again)

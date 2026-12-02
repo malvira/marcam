@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Play, then another setup: the part stays (2026-12-02)
+
+Play pressed and another setup chosen before the playback was ready: the first setup's playback, its stock
+over the part, was drawn in the new setup's view for a moment. It is no longer drawn there.
+
 ### The page says it is updating until the newest plan is there (2026-12-01)
 
 An edit made just as the toolpaths of the one before landed was planned while the status already said

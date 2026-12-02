@@ -1526,6 +1526,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // one simulation at a time (the engine does one thing at a time, and two on the GPU at
     // once can stall it): after the one running
     if (!simLock) return openLocked(job, opts);
+    // (what the status said before: put back if the playback is not drawn after all)
+    if (!opts.auto) opts = { ...opts, before: [$("status").textContent, document.body.dataset.state] };
     return simLock.run("playback", () => {
       if (!opts.auto) setStatus("Opening machining simulation...", "busy");
       return openLocked(job, opts);
@@ -1582,6 +1584,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         ({ result } = await engine("simOpen", job, { ...(simOpts?.() || {}), libraries: libraries(), setup, machine: typeof machine === "string" ? machine : null, path_only: !stock, solid: stock, snapshot_mb: snapshotMb() }, state.mesh));
       } finally {
         m.autoOpening = false;
+      }
+      // (another setup chosen while it was made: the playback of the one before is not drawn in
+      // its view, its stock over the part there for a moment; the new setup's plan opens its own)
+      if (mine === epoch && setup !== (job.schema_version === "0.2" ? state.tree?.setup : undefined)) {
+        if (opts.before && $("status").textContent === "Opening machining simulation...") setStatus(opts.before[0], state.planning ? "busy" : opts.before[1] === "busy" ? "done" : opts.before[1]);
+        return;
       }
       result.path = f32(result.path);
       result.times = result.times ? f32(result.times) : null;

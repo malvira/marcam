@@ -140,7 +140,7 @@ const INSTALL = `(() => {
       const c = census();
       const au = audit();
       const ms = M.machining.state;
-      frames.push({ part: c.part, path: c.path, tools: c.tools, audit: au, census: au.length || !c.path || !c.part ? JSON.stringify({ c, open: ms.open, swapping: !!ms.swapping, session: !!ms.session, editing: !!ms.editing, expanded: !!ms.expanded, pos: ms.pos, paths: ms.view.paths, range: ms.paths?.cut.map((l) => l.geometry.drawRange.count + '/' + l.visible).join(' ') }) : null });
+      const st = window.__marcam.state; frames.push({ tr: [Math.round(performance.now()), st.tree?.setup, 'sess ' + (ms.session ? ms.session.segments + (ms.stock ? 'S' : '') : '-'), (ms.open ? 'o' : '-') + (ms.expanded ? 'x' : '-') + (ms.swapping ? 'w' : '-') + (ms.busy ? 'b' : '-') + (ms.playing ? 'p' : '-') + (ms.editing ? 'e' : '-'), 'pos ' + ms.pos, 'mach' + c.mach, 'leg' + c.legacy.part + '/' + c.legacy.stock + '/' + c.legacy.sim, 'sh' + c.shared, 'ms' + c.machStock, 'sf' + c.simFinal, 'sim' + !!st.sim, 'stk' + ms.view.stock, st.planning ? 'planning' : '', st.result?.setupId, document.body.className].join(' '), part: c.part, path: c.path, tools: c.tools, audit: au, census: au.length || !c.path || !c.part ? JSON.stringify({ c, open: ms.open, swapping: !!ms.swapping, session: !!ms.session, editing: !!ms.editing, expanded: !!ms.expanded, pos: ms.pos, paths: ms.view.paths, range: ms.paths?.cut.map((l) => l.geometry.drawRange.count + '/' + l.visible).join(' ') }) : null });
     }
     return r0(s, cam);
   };
@@ -412,7 +412,7 @@ try {
         const [p0, t0f] = frames[0], [p1, t1f] = frames[frames.length - 1];
         const lostPart = p0 && p1 && frames.some((f) => !f[0]);
         const lostPath = t0f && t1f && before.view === after.view && frames.some((f) => !f[1]) && !playing && !may.has("pos");
-        if (lostPart && !may.has("view")) fail(seed, i, `${a.name}: the part vanished in ${frames.filter((f) => !f[0]).length} of ${frames.length} frames ${await js("(() => { const F = window.__monkey.frames, k = F.map((f, q) => (f.part ? -1 : q)).filter((q) => q >= 0); return JSON.stringify({ at: k, census: F[k[0]]?.census }); })()")}`);
+        if (lostPart && !may.has("view")) fail(seed, i, `${a.name}: the part vanished in ${frames.filter((f) => !f[0]).length} of ${frames.length} frames ${await js("(() => { const F = window.__monkey.frames, k = F.map((f, q) => (f.part ? -1 : q)).filter((q) => q >= 0); return JSON.stringify({ at: k, census: F[k[0]]?.census, tr: F.slice(Math.max(0, k[0] - 6), k[k.length - 1] + 6).map((f) => f.tr) }); })()")}`);
         if (lostPath) fail(seed, i, `${a.name}: the toolpaths vanished in ${frames.filter((f) => !f[1]).length} of ${frames.length} frames ${await js("window.__monkey.frames.find((f) => !f.path)?.census")}`);
       }
       const errs = app.pageErrors();
