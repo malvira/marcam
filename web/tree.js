@@ -3081,7 +3081,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   });
   $("tree").addEventListener("input", (ev) => {
     const el = ev.target;
-    if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT" || el.id === "stMargin") return;
+    // (Margin typed, Fit to part clicked at once: the change came after the click, through awaits,
+    // and Fit took the margin before) kept as it is typed
+    if (el.id === "stMargin") {
+      if (el.value.trim() !== "" && Number.isFinite(+el.value)) t.stMargin = +el.value;
+      return;
+    }
+    if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT") return;
     if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
     paneLater(el, 150, async (el) => {
       const s = setup();
