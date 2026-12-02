@@ -7095,6 +7095,25 @@ try {
       await read("document.activeElement?.blur?.(); true");
       await key("z", 2);
       await planned();
+      // (Mar: dome cells planned in "0 s" with a green tick) a cell's X range typed off the block:
+      // planned, it cuts nothing, and its badge says so instead of the tick; then undone
+      await click("#tree .tree-op .tree-label", "Dome 1,1");
+      await sleep(600);
+      if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) await click("#opAdvanced > summary");
+      await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
+      await click("#opForm [name=x_range]");
+      await key("a", 2);
+      for (const ch of "200 210") await type(ch);
+      await key("Tab");
+      await sleep(1500);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned again", 300000 * SLACK).catch(() => {});
+      await settled();
+      const badge = await read("JSON.stringify([...document.querySelectorAll('#tree .tree-op')].filter((e) => /Dome 1,1/.test(e.textContent)).map((e) => { const b = e.querySelector('.op-state'); return { state: b?.dataset.state, mark: b?.textContent, title: b?.title }; }))").then(JSON.parse);
+      const others = await read("[...document.querySelectorAll('#tree .tree-op:not(.off)')].filter((e) => !/Dome 1,1/.test(e.textContent)).map((e) => e.querySelector('.op-state')?.dataset.state).join(',')");
+      check("finish test: a cell that cuts nothing (its X range off the block) is not ticked: its badge says it cuts nothing; the others ticked", badge.length === 1 && badge[0].state === "empty" && badge[0].mark === "⚠" && /cuts nothing/.test(badge[0].title) && /^(planned,)*planned$/.test(others), JSON.stringify({ badge, others }));
+      await read("document.activeElement?.blur?.(); true");
+      await key("z", 2);
+      await planned();
     }
     // the grades
     await menu("^Finish test grades");

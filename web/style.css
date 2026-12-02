@@ -345,6 +345,7 @@ details.menu[open] > summary { border-color: var(--accent); }
   -webkit-mask: radial-gradient(circle, transparent 0.28em, #000 0.33em); mask: radial-gradient(circle, transparent 0.28em, #000 0.33em); }
 .op-state.planning.spin { animation: sim-ring-spin 1s linear infinite; }
 .op-state.error { color: var(--bad); }
+.op-state.empty { color: #d97706; }
 .menu-check { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 2px 4px; }
 
 /* the setup dialog's stock: a shape picker, the sizes for that shape, an end view */

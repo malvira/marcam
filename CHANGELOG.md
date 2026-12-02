@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### An operation that cuts nothing is not ticked (2026-12-02)
+
+Mar's finish test, its part turned: dome and dish operations planned in "0 s" showed the green tick. An
+operation planned with no move at all now shows a warning badge instead, saying it cuts nothing (what it was
+picked on, or its ranges, may miss the part).
+
 ### A project with your own tools turns, picks and replaces its model (2026-12-02)
 
 Mar: "X -90°: tool library "my-tools" is not loaded". With a tool from your own library (My tools, as the

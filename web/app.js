@@ -398,7 +398,7 @@ function opKey(o) {
   const { name, color, ...rest } = o;
   return JSON.stringify(rest);
 }
-/** "planned", "pending" (changed: planned again in a moment), "planning", "error" or "none"
+/** "planned", "empty" (planned, no move of it), "pending" (changed: planned again in a moment), "planning", "error" or "none"
  *  (live updating off and never planned) for operation `opId` of setup `setupId`. */
 /** A setup's operations in the order they are planned: its G-code files' in turn (else as
  *  listed). */
@@ -449,8 +449,16 @@ function opState(setupId, opId) {
   // toolpaths") while planning, an operation before the first one changed in its setup is
   // kept as planned (the engine reuses it): only that one and the ones after are planned
   if (state.planning && same(state.planning)) return state.result && same(state.job) && before(firstChanged(state.planning, state.job, setupId), s, opId) ? "planned" : "planning";
-  if (state.result && same(state.job)) return "planned";
+  // (Mar: dome cells that cut nothing, shown planned in 0 s) planned, and not a move of it: said
+  if (state.result && same(state.job)) return cutsNothing(s, opId) ? "empty" : "planned";
   return autoOn() ? "pending" : "none";
+}
+/** Whether the plan shown has operation `opId` of setup `s` in it with no time at all: no move. */
+function cutsNothing(s, opId) {
+  if (state.result.setupId != null && state.result.setupId !== s.id) return false;
+  const order = planOrder(s).filter((o) => o.enabled !== false && !cleared(o)).map((o) => o.id);
+  const t = state.result.programs?.flatMap((p) => p.time?.ops || []).find((o) => (o.id ?? order[o.index]) === opId);
+  return !!t && !(t.seconds > 0.05);
 }
 window.addEventListener("pointerdown", () => {
   pointerHeld = true;

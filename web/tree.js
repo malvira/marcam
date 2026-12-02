@@ -3396,6 +3396,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     pending: ["•", "Changed: it is planned again in a moment"],
     planning: ["", "Being planned"],
     error: ["⚠", "Not planned: see the message"],
+    empty: ["⚠", "Planned, but it cuts nothing: no move in its area (what it was picked on, or its ranges, may miss the part)"],
   };
   function renderStates() {
     if (!t.doc) return;
