@@ -453,12 +453,19 @@ function opState(setupId, opId) {
   if (state.result && same(state.job)) return cutsNothing(s, opId) ? "empty" : "planned";
   return autoOn() ? "pending" : "none";
 }
-/** Whether the plan shown has operation `opId` of setup `s` in it with no time at all: no move. */
+/** Whether the plan shown has operation `opId` of setup `s` in it with no move of its own (its
+ *  stretch of the program's toolpath empty: its time can still be the tool change's). */
 function cutsNothing(s, opId) {
   if (state.result.setupId != null && state.result.setupId !== s.id) return false;
-  const order = planOrder(s).filter((o) => o.enabled !== false && !cleared(o)).map((o) => o.id);
-  const t = state.result.programs?.flatMap((p) => p.time?.ops || []).find((o) => (o.id ?? order[o.index]) === opId);
-  return !!t && !(t.seconds > 0.05);
+  for (const p of state.result.programs || []) {
+    const ops = (p.toolpath?.ops || []).filter((o) => o.start != null);
+    const k = ops.findIndex((o) => o.id === opId);
+    if (k < 0) continue;
+    const next = ops.slice(k + 1).find((o) => o.start != null && o.start >= ops[k].start);
+    const end = next ? next.start : (p.toolpath.points?.length ?? 0) / 4;
+    return end - ops[k].start <= 0;
+  }
+  return false;
 }
 window.addEventListener("pointerdown", () => {
   pointerHeld = true;
