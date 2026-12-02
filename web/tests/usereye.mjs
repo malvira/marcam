@@ -7065,6 +7065,37 @@ try {
       lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|GOUGE:|Machine limits/.test(l))")));
     }
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
+    // (Mar: "X -90°: tool library "my-tools" is not loaded") its part turned by the Part's buttons, as
+    // a person does: turned, no error, planned again; then back
+    {
+      const lib = await read("JSON.stringify(window.__marcam.state.tree.doc.tools.map((x) => x.library ?? 'inline'))");
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(600);
+      const turned = [];
+      for (const a of ["X", "Y", "Z"]) {
+        await click(`#tree [data-preset=turn][data-axis=${a}][data-deg="-90"], [data-preset=turn][data-axis=${a}][data-deg="-90"]`);
+        await sleep(1200);
+        const err = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
+        const rot = await read("JSON.stringify(window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate ?? null)");
+        turned.push({ a, err, rot });
+      }
+      await planned();
+      const state = await read("[...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => e.dataset.state).join(',')");
+      check("finish test: its part turned by X, Y and Z -90°: no error, turned each time, planned again", turned.every((x) => !x.err && x.rot && x.rot !== "null") && new Set(turned.map((x) => x.rot)).size === 3 && /^(planned,)*planned$/.test(state), JSON.stringify({ lib, turned, state }));
+      await click("[data-preset=unturn]");
+      await planned();
+      // (and its model replaced, by the Part's Replace model...: the same error) then undone
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#replaceModelFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "examples", "plate", "dome.stl")], nodeId });
+      await settled();
+      const line = await read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
+      const err = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
+      check("finish test: its model replaced by Replace model...: the Part line names the new file, no error", /dome/.test(line) && !err, `${line.trim()}; ${err}`);
+      await read("document.activeElement?.blur?.(); true");
+      await key("z", 2);
+      await planned();
+    }
     // the grades
     await menu("^Finish test grades");
     check("finish test grades: the scale said, the domes and the dishes as the block lies, a dish with its own zones", !!(await where("#finishGrades h3", "grades")) && /no lines visible/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && /felt with a fingernail/.test(await read("document.querySelector('#finishGrades .fg-scale').innerText")) && (await read("[document.querySelectorAll('#finishGrades .fg-dome').length, document.querySelectorAll('#finishGrades .fg-dome.dish').length].join()")) === "8,4" && /Rim[^]*Sides[^]*Bottom/.test(await read("document.querySelector('#finishGrades .fg-dome.dish').innerText")) && (await read("document.getElementById('fgSave').disabled")) === true);

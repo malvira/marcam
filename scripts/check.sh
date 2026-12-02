@@ -60,6 +60,7 @@ if [ "$1" = "--fast" ]; then
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
   step "meshes" node web/tests/meshes.test.mjs
   step "projects" node web/tests/project.test.mjs
+  step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
   step "surface picking" node web/tests/surfacepick.test.mjs
   step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
@@ -104,6 +105,7 @@ step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
 step "meshes" node web/tests/meshes.test.mjs
 step "projects" node web/tests/project.test.mjs
+step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
 step "surface picking" node web/tests/surfacepick.test.mjs
 step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
 step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs

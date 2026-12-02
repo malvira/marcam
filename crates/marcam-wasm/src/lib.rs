@@ -2544,15 +2544,17 @@ pub mod api {
             Ok(x) => x,
             Err(e) => return err(e),
         };
-        let (model, setup) = match serde_json::from_str::<Value>(model.trim()) {
-            Ok(Value::Object(o)) => (
+        // (and the person's libraries, `{"libraries": [...]}`: a project with one of their tools)
+        let (model, setup, libs) = match serde_json::from_str::<Value>(model.trim()) {
+            Ok(o @ Value::Object(_)) => (
                 o.get("model")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
                 o.get("setup").and_then(Value::as_str).map(str::to_string),
+                libraries(&o),
             ),
-            _ => (model.trim().to_string(), None),
+            _ => (model.trim().to_string(), None, libraries(&json!({}))),
         };
         let Some(m) = p.models.iter().find(|m| m.id == model) else {
             // a carried piece with no model: its faces
@@ -2561,7 +2563,7 @@ pub mod api {
                 .then(|| carried_only(&p, setup.as_deref()))
                 .flatten()
             {
-                let piece = match carried_piece(doc, &s.id, mesh) {
+                let piece = match libs.and_then(|l| carried_piece(doc, &s.id, mesh, &l)) {
                     Ok(m) => m,
                     Err(e) => return err(e),
                 };
@@ -2641,11 +2643,13 @@ pub mod api {
 
     /// (a setup that takes what a setup before left, with no model of its own) the cut piece
     /// it takes, as a mesh in its frame: what is picked on there.
-    fn carried_piece(doc: &str, setup: &str, mesh: &[u8]) -> Result<Mesh, String> {
-        let libs = libraries(&json!({}))?;
-        let job = with_setup(&json!({ "setup": setup }), || {
-            job_any_mesh(doc, &libs, mesh)
-        })?;
+    fn carried_piece(
+        doc: &str,
+        setup: &str,
+        mesh: &[u8],
+        libs: &[ToolLibrary],
+    ) -> Result<Mesh, String> {
+        let job = with_setup(&json!({ "setup": setup }), || job_any_mesh(doc, libs, mesh))?;
         let c = job
             .carried
             .as_deref()
@@ -2690,7 +2694,8 @@ pub mod api {
         if let Some(s) = carried_only(&p, o["setup"].as_str())
             .filter(|_| o["model"].as_str().is_none_or(str::is_empty))
         {
-            let part = carried_piece(doc, &s.id, mesh)?;
+            // (the person's libraries: a project with one of their tools)
+            let part = carried_piece(doc, &s.id, mesh, &libraries(o)?)?;
             let kind = s.kind.clone().unwrap_or_else(|| "rotary".into());
             let frame = if kind == "rotary" {
                 pickables::Frame::Rotary

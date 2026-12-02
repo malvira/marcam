@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A project with your own tools turns, picks and replaces its model (2026-12-02)
+
+Mar: "X -90°: tool library "my-tools" is not loaded". With a tool from your own library (My tools, as the
+finish test's), turning the part, sizing the stock, picking and Replace model failed with that error: those
+steps did not hand the engine your libraries. They do now.
+
 ### Play, then another setup: the part stays (2026-12-02)
 
 Play pressed and another setup chosen before the playback was ready: the first setup's playback, its stock

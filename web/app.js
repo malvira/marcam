@@ -207,7 +207,7 @@ function showSimRing() {
 }
 /** Engine calls by command, since the page loaded (window.__marcam.calls). */
 const calls = {};
-const WITH_LIBRARIES = new Set(["finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
+const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "surfacePatches", "faceRegions", "finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen"]);
 function engine(cmd, ...args) {
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : "main", cmd, ...args);
 }
@@ -236,6 +236,11 @@ function engineOn(which, cmd, ...args) {
   // the person's tool libraries: their tools' cutting data for new operations' defaults
   // (and every command that reads the project: one of their tools is found in them)
   if (WITH_LIBRARIES.has(cmd) && args[1] && typeof args[1] === "object" && !args[1].libraries) args[1] = { ...args[1], libraries: libraries() };
+  // (faceRegions: its options as JSON text)
+  else if (WITH_LIBRARIES.has(cmd) && typeof args[1] === "string" && args[1].startsWith("{")) {
+    const o = JSON.parse(args[1]);
+    if (!o.libraries) args[1] = JSON.stringify({ ...o, libraries: libraries() });
+  }
   // (a simulating worker: told which toolpaths it was handed, the planner's for this project)
   if (SIMULATING.has(which) && PLANS.has(cmd) && args[0] && args[1] && typeof args[1] === "object") args[1] = { ...args[1], plan_key: planKey(args[0], args[1].setup, args[1].libraries) };
   const id = nextId++;
