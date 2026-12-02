@@ -85,7 +85,9 @@ pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) unti
 part or a picked point of the model (kept in the model's own coordinates), plus a typed offset.
 `plan_program` works it out and hands it on as the toolpath's `post.origin`; only `post.rs`
 (`shift_work_zero`) and the verifier's safe height read it. Moves, the simulation and the plan
-cache's key never depend on it. On the 4th axis it stays on the rotation axis (X only). The web
+cache's key never depend on it. On the 4th axis it stays on the rotation axis (X only). A new vise setup is
+anchored to the stock's top lower left corner (`vise_default`); one without an anchor (older files)
+is never given one. The web
 app's side is `web/wcs.js`: the pane, the triad, and picking in the view.
 
 **Pockets by their rim (`pickables/rim.rs`, `strategy/pocket_floor.rs`).** A pocket whose floor is not

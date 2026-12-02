@@ -51,7 +51,10 @@ below; JSON reads too). It holds:
   the cycles as the moves they make.
 
   The work zero (WCS origin) is in the same `post`: `"zero"` is what X0 Y0 Z0 is anchored to,
-  `"origin": [x, y, z]` an offset from it (mm). With neither, it is the setup's own zero: a
+  `"origin": [x, y, z]` an offset from it (mm). A new vise setup (the web app's,
+  `wizardFinishTest`'s; `WorkZero::vise_default()` in Rust) is anchored to the lower left corner of
+  the stock's top face, `{"on": "stock", "at": ["min", "min", "max"]}`; a 4th-axis one has none.
+  With neither, it is the setup's own zero: a
   vise's is the block's low X and Y corner and its top, the 4th axis's the bar's front on the
   axis. Anchors:
 

@@ -57,6 +57,11 @@ fn the_wizards_project_faces_roughs_and_cuts_every_dome_its_own_way() {
     let (back, _) = marcam::project::Project::from_json_any(&toml).unwrap();
     assert_eq!(back.finish_test, t.project.finish_test);
     let s = &t.project.setups[0];
+    // (its work zero the block's top lower left corner, as a new vise setup's)
+    assert_eq!(
+        s.post.as_ref().and_then(|p| p.zero.clone()),
+        Some(marcam::work_zero::WorkZero::vise_default())
+    );
     let kinds: Vec<_> = s
         .operations
         .iter()

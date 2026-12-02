@@ -52,6 +52,16 @@ pub enum WorkZero {
     },
 }
 
+impl WorkZero {
+    /// A new vise setup's: the stock's top face, its lower left corner. (A setup that says
+    /// nothing keeps its own zero; the 4th axis's is the bar's front, on the rotation axis.)
+    pub fn vise_default() -> WorkZero {
+        WorkZero::Stock {
+            at: [Side::Min, Side::Min, Side::Max],
+        }
+    }
+}
+
 /// Two opposite corners.
 pub type Bounds = [Vec3; 2];
 

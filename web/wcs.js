@@ -4,7 +4,7 @@
 // (a hole or a cylinder its axis). On the 4th axis the zero stays on the rotation axis: only X.
 // Where it is, and every point it can be put at, is the engine's (workZero).
 
-import { kindOf } from "./project.js";
+import { kindOf, VISE_ZERO } from "./project.js";
 
 const REGISTERS = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3", "G54.1 P1", "G54.1 P2", "G54.1 P3"];
 const AXES = ["X", "Y", "Z"];
@@ -13,7 +13,9 @@ const COLOURS = [0xe5484d, 0x46a758, 0x3e8fff];
 const STOCK_DOT = 0xffb020, PART_DOT = 0x2dd4bf, HOT = 0xffffff;
 const r3 = (x) => Math.round(x * 1000) / 1000 || 0;
 const isRotary = (s) => kindOf(s) !== "vise";
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// (whatever order their fields were saved in)
+const plain = (z) => (z ? JSON.stringify([z.on, z.at, z.label ?? ""]) : "");
+const same = (a, b) => plain(a) === plain(b);
 const cap = (x) => x[0].toUpperCase() + x.slice(1);
 
 export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, partModel, endPicking, showError }) {
@@ -73,14 +75,15 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     const cur = s.post?.zero ?? null;
     const points = got?.points || [];
     const opt = (v, text) => `<option value="${esc(JSON.stringify(v))}" ${same(v, cur) ? "selected" : ""}>${esc(text)}</option>`;
-    let html = opt(null, rotary ? "bar front (usual)" : "setup zero (usual)");
+    // (a vise: the default corner first; the setup's own zero is what older projects have)
+    let html = rotary ? opt(null, "Bar front (default)") : opt(VISE_ZERO, "Stock top, lower left corner (default)") + opt(null, "Setup zero");
     const group = (kind, name) => {
       // (the bar's front is the usual one)
-      const list = points.filter((p) => p.kind === kind && (same(p.zero, cur) || !(rotary && kind === "stock" && p.at[0] === 0)));
+      const list = points.filter((p) => p.kind === kind && !(!rotary && same(p.zero, VISE_ZERO)) && (same(p.zero, cur) || !(rotary && kind === "stock" && p.at[0] === 0)));
       return list.length ? `<optgroup label="${name}">${list.map((p) => opt(p.zero, cap(p.label))).join("")}</optgroup>` : "";
     };
     html += group("stock", "Stock") + group("part", "Part");
-    if (cur && !points.some((p) => same(p.zero, cur))) html += `<optgroup label="Picked">${opt(cur, cur.on === "point" ? cap(cur.label || "a picked point") : cap(got?.words || cur.on))}</optgroup>`;
+    if (cur && !(!rotary && same(cur, VISE_ZERO)) && !points.some((p) => same(p.zero, cur))) html += `<optgroup label="Picked">${opt(cur, cur.on === "point" ? cap(cur.label || "a picked point") : cap(got?.words || cur.on))}</optgroup>`;
     return html;
   }
 
@@ -89,7 +92,8 @@ export function setupWcs({ t, state, engine, $, esc, setup, commit, getThree, pa
     if (pick) return isRotary(s) ? "Click a dot, or a face: the zero goes to its X, on the axis." : "Click a dot, a face (its centre) or a hole (its axis).";
     if (got?.error) return got.error;
     const o = originOf(s);
-    if (isRotary(s)) return o[0] ? `X${r3(o[0])} from the setup zero; Y0 Z0 on the rotation axis.` : "X0 at the bar's front, Y0 Z0 on the rotation axis.";
+    if (!isRotary(s) && same(s.post?.zero, VISE_ZERO) && !s.post.origin) return "X0 Y0 Z0 at the lower left corner (X-, Y-) of the stock's top face.";
+    if (isRotary(s)) return o[0] ? `X${r3(o[0])} from the setup zero; Y0 Z0 on the rotation axis.` : "X0 at the bar's front; Y0 Z0 stay on the rotation axis.";
     if (o.some((v) => v)) return `At X${r3(o[0])} Y${r3(o[1])} Z${r3(o[2])} from the setup zero.`;
     // (a block resized keeps its part where it is: its corner may be off the setup's zero)
     const low = got?.points?.find((p) => p.label === "stock top, X- Y- corner");

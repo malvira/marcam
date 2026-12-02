@@ -542,6 +542,10 @@ export function dropZero(s) {
   if (!Object.keys(s.post).length) delete s.post;
 }
 
+/** A new vise setup's work zero (Mar): the stock's top face, its lower left corner; as the engine's
+ *  WorkZero::vise_default. (The 4th axis's stays at the bar's front, on the rotation axis.) */
+export const VISE_ZERO = { on: "stock", at: ["min", "min", "max"] };
+
 /** The setup's kind: its own, else from its stock (a block: vise; a bar: rotary). */
 export function kindOf(setup) {
   return setup?.kind ?? (setup?.stock?.shape === "box" ? "vise" : "rotary");
@@ -1054,8 +1058,12 @@ export function setupProject(ctx) {
     }
     if (cfg.machine) s.machine = cfg.machine;
     if (cfg.setupName) s.name = cfg.setupName;
-    // (a block made a bar, or back: its work zero was the other's, on it or off the axis)
-    if ((was === "vise") !== (kind === "vise")) dropZero(s);
+    // (a block made a bar, or back, or a new setup's first type: its work zero was the other's, on
+    // it or off the axis; a vise's is the default corner)
+    if ((was === "vise") !== (kind === "vise")) {
+      dropZero(s);
+      if (kind === "vise") s.post = { ...s.post, zero: structuredClone(VISE_ZERO) };
+    }
     const held = s.holding;
     s.holding = { kind: kind === "vise" ? "vise" : "rotary_chuck", tailstock: kind !== "vise" && !!cfg.tailstock };
     const model = ownModel(doc, s);

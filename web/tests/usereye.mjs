@@ -6445,7 +6445,7 @@ try {
     const t0 = await triad("wcs_pane");
     const cam0 = await camera();
     const usable = await where("#wcsPick");
-    check("the setup's details have its work zero: the usual, the points of the stock and the part in a list, offsets X Y Z at 0, the register, Pick", !!usable && /usual/.test(p0.at) && p0.points > 20 && p0.fields === "X0 Y0 Z0" && p0.reg === "", JSON.stringify(p0));
+    check("the setup's details have its work zero: the setup's own (an older project's), the points of the stock and the part in a list, offsets X Y Z at 0, the register, Pick", !!usable && /^Setup zero$/.test(p0.at) && p0.points > 20 && p0.fields === "X0 Y0 Z0" && p0.reg === "", JSON.stringify(p0));
     check("its triad is in the view", !!t0.at, JSON.stringify(t0));
     // picked on the stock: its top centre
     await click("#wcsPick");
@@ -6767,6 +6767,131 @@ try {
     await toggle("The stock as the setup starts", true);
     await toggle("Simulated stock", false);
     await clean("a new 4th-axis setup and a slow .scad");
+  }
+  // ---------------------------------------------------------------- a new vise setup's work zero
+  // (Mar: "WCS should default to lower left top face corner of stock") New project, + Add setup: its
+  // work zero there, said in the pane, the triad on it, the G-code from it; it follows the stock;
+  // the 4th axis's is the bar's front, and made a vise again it is the corner again
+  if (want("a new vise setup's default zero")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-zero-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    const pick = (id, v) => read(`(() => { const s = document.getElementById('${id}'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => !/pending|planning/.test(e.dataset.state))"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const gcode = async () => {
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await click("#download");
+      const f = await waitFor(() => readdirSync(dl).find((x) => x.endsWith(".nc")), "the .nc file", 30000);
+      await sleep(400);
+      return readFileSync(join(dl, f), "utf8");
+    };
+    const words = (g, k) => g.split("\n").filter((l) => /^G[01] /.test(l)).flatMap((l) => [...l.matchAll(new RegExp(`\\b${k}(-?[\\d.]+)`, "g"))].map((m) => +m[1]));
+    const mid = (a) => Math.round(50 * (Math.min(...a) + Math.max(...a))) / 100;
+    const openSetup = async () => {
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await waitFor(() => read("!!document.getElementById('wcsPane')"), "the setup's details", 30000);
+      await waitFor(() => read("document.getElementById('wcsZero').options.length > (document.querySelectorAll('#wcsPane input').length === 1 ? 1 : 3)"), "the points", 60000);
+      await read("(() => { document.getElementById('wcsPane').scrollIntoView({ block: 'center' }); return true; })()");
+      await sleep(1200);
+    };
+    const pane = () => read("({ at: document.getElementById('wcsZero').selectedOptions[0]?.textContent, note: document.getElementById('wcsNote').textContent, fields: document.querySelectorAll('#wcsPane input').length })");
+    /** Whether the triad's ball (the white pixels its three arms meet at) is on the dot that says
+     *  `re`: the pointer put on it, Pick on. */
+    const onDot = async (re, name) => {
+      await click("#wcsPick");
+      await waitFor(() => read("document.getElementById('wcsPick').getAttribute('aria-pressed') === 'true'"), "picking the work zero", 60000);
+      await sleep(800);
+      const [x0, y0, w, h] = await viewRect();
+      const img = await shot(name);
+      const near = (p, c) => p.every((v, i) => Math.abs(v - c[i]) < 14);
+      const arms = [[0xe5, 0x48, 0x4d], [0x46, 0xa7, 0x58], [0x3e, 0x8f, 0xff]].map((c) => {
+        const pts = [];
+        for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (near(img.at(x, y), c)) pts.push([x, y]);
+        return pts;
+      });
+      let sx = 0, sy = 0, n = 0;
+      if (arms.every((a) => a.length > 10))
+        for (let y = y0; y < y0 + h; y++)
+          for (let x = x0; x < x0 + w; x++)
+            if (img.at(x, y).every((v) => v > 232) && arms.every((a) => a.some(([p, q]) => Math.hypot(p - x, q - y) < 14))) (sx += x), (sy += y), n++;
+      let says = "";
+      if (n) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(sx / n) - 1, y: Math.round(sy / n), buttons: 0 });
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(sx / n), y: Math.round(sy / n), buttons: 0 });
+        await sleep(300);
+        says = await read("(() => { const e = document.getElementById('wcsChip'); return e && !e.classList.contains('hidden') ? e.textContent : ''; })()");
+      }
+      await key("Escape");
+      await sleep(400);
+      return { n, says, ok: re.test(says) };
+    };
+    await pick("treeAddKind", "vise");
+    await click("#treeAddSetup");
+    await settled();
+    await pick("treeAddType", "face");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row");
+    await planned();
+    const g0 = await gcode();
+    await openSetup();
+    const p0 = await pane();
+    const d0 = await onDot(/^Stock top, X- Y- corner$/, "zero_default");
+    check("a new vise setup: its work zero is the lower left corner of the stock's top face, said in its details", /^Stock top, lower left corner \(default\)$/.test(p0.at) && /lower left corner \(X-, Y-\) of the stock's top face/.test(p0.note), JSON.stringify(p0));
+    check("the triad is on that corner", d0.ok, JSON.stringify(d0));
+    const c0 = { x: mid(words(g0, "X")), y: mid(words(g0, "Y")), z: Math.min(...words(g0, "Z")) };
+    check("the G-code is from it: the facing about X30 Y20 of the 60 x 40 plate, at its top; said in it", /\(Zero: stock top, X- Y- corner, X0\.000 Y0\.000 Z0\.000/.test(g0) && Math.abs(c0.x - 30) < 4 && Math.abs(c0.y - 20) < 6 && c0.z <= 0 && c0.z > -3, JSON.stringify(c0));
+    // the stock resized: the corner, not the place it was
+    await read("(() => { document.getElementById('stX').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
+    const at = await where("#stX");
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+    await key("a", 2);
+    for (const c of "80") await type(c);
+    await planned();
+    const g1 = await gcode();
+    await openSetup();
+    const p1 = await pane();
+    const d1 = await onDot(/^Stock top, X- Y- corner$/, "zero_stock_resized");
+    check("the stock made longer: still its corner, the triad and the G-code with it", p1.at === p0.at && p1.note === p0.note && d1.ok && /\(Zero: stock top, X- Y- corner, X-10\.000 Y0\.000 Z0\.000/.test(g1), JSON.stringify({ p1, d1, head: g1.split("\n").slice(0, 4) }));
+    // the 4th axis, and back
+    await read("(() => { document.getElementById('setupType').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
+    await click("#setupType [data-setkind=rotary]");
+    await planned();
+    await openSetup();
+    const p2 = await pane();
+    await shot("zero_rotary");
+    check("made a 4th-axis setup: the bar's front, on the rotation axis (said), X only", /^Bar front \(default\)$/.test(p2.at) && /Y0 Z0 stay on the rotation axis/.test(p2.note) && p2.fields === 1, JSON.stringify(p2));
+    await read("(() => { document.getElementById('setupType').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
+    await click("#setupType [data-setkind=vise]");
+    await planned();
+    await openSetup();
+    const p3 = await pane();
+    check("made a vise again: the stock's corner again", p3.at === p0.at, JSON.stringify(p3));
+    // another setup, carrying on from it
+    await pick("treeAddKind", "vise");
+    await read("(() => { document.getElementById('treeAddSetup').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
+    await click("#treeAddSetup");
+    await planned();
+    await openSetup();
+    const p4 = await pane();
+    check("+ Add setup, continuing from the one before: its stock's corner too", p4.at === p0.at, JSON.stringify(p4));
+    await clean("a new vise setup's work zero");
   }
   // ---------------------------------------------------------------- finish test and its profile
   // Mar's calibration: Tools > Finish test makes the test block's project for a tool and a
