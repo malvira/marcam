@@ -7120,7 +7120,14 @@ try {
       await sleep(1500);
       const fast = await read(rotNow);
       check("finish test: X, Y and Z -90° clicked at once: none lost, the same turn as one at a time", fast === slow && slow !== "null", JSON.stringify({ slow, fast }));
-      await click("[data-preset=unturn]");
+      // (back as it was: every turn undone, as a person does; 0° takes the turn away but leaves the
+      // part where the turns about its middle moved it)
+      await read("document.activeElement?.blur?.(); true");
+      for (let k = 0; k < 8; k++) {
+        await key("z", 2);
+        await sleep(300);
+      }
+      await waitFor(async () => (await read(rotNow)) === "null", "undone", 60000 * SLACK).catch(() => {});
       await planned();
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
       const doc = await S("DOM.getDocument");
