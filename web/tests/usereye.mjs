@@ -1132,6 +1132,9 @@ try {
   await settled();
   await openMore("stockPane");
   await typeInto("#stRotY", "90");
+  // (CI's Windows run: the knurl added before the turn was in the project, its body read off the
+  // part as the vise held it, radius 31 and 36 on a 21 mm bar) the turn in the project first
+  await waitFor(() => read("(JSON.parse(document.getElementById('job').value).setups[1]?.stock?.rotate || [])[1] === 90"), "the stock turned", 30000).catch(() => {});
   await settled();
   await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'helical_knurl'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAdd");
