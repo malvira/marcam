@@ -441,3 +441,42 @@ fn threads_and_chamfers_take_the_brackets_holes() {
         &["hole", "pocket", "outline", "edge_loop"]
     );
 }
+
+/// (Mar's finish-test plate: a pick of one cell picked all alike) surfaces alike (the finish
+/// test's dishes: the same height and area) have signatures of their own, by where they are, and
+/// a signature finds its own surface only.
+#[test]
+fn surfaces_alike_are_told_apart_by_where_they_are() {
+    let mesh = marcam::finish_test::Plate::default().mesh();
+    let list = marcam::pickables::pickables(
+        &mesh,
+        marcam::pickables::Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+        },
+    );
+    let surfaces: Vec<_> = list.iter().filter(|p| p.kind == "surface").collect();
+    let mut alike = 0;
+    for a in &surfaces {
+        let near = |x: &serde_json::Value, y: &serde_json::Value| {
+            (x.as_f64().unwrap_or(0.0) - y.as_f64().unwrap_or(1e9)).abs() < 0.01
+        };
+        let twins = surfaces
+            .iter()
+            .filter(|b| {
+                b.id != a.id
+                    && near(&b.data["area"], &a.data["area"])
+                    && near(&b.data["z"][0], &a.data["z"][0])
+                    && near(&b.data["z"][1], &a.data["z"][1])
+            })
+            .count();
+        alike += twins;
+        let found = marcam::replace::find(&a.signature, &list).unwrap();
+        assert_eq!(found.id, a.id, "{} found {}", a.label, found.id);
+    }
+    assert!(
+        alike > 0,
+        "the plate has surfaces alike: {}",
+        surfaces.len()
+    );
+}

@@ -7560,6 +7560,68 @@ try {
     await clean("the finish test on the plate of its .scad");
   }
 
+  // (Mar: on the finish test's plate one dome picked four at once, and × and Clear all did not
+  // take them away) cells alike (the plate of the .scad, no spread: mirror twins): a click on one
+  // picks that one only; × takes it away; Clear all clears them
+  if (want("picks on cells alike")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await read(`(async () => {
+      const scad = await import('./scad.js');
+      const text = await (await fetch('../tests/fixtures/dome_grid/ballnose_plate_2x2.scad')).text();
+      const sp = await scad.scadParams(text);
+      const out = await scad.scadToStl(text, sp, { fillet_r: 1, count_x: 2, count_y: 2, cell_walls: true, cell_spread: 0 });
+      const libs = JSON.parse(localStorage.getItem('marcam.libraries') || '[]');
+      const params = { ball: { library: 'my-tools', tool: 'ball-metal-2x6' }, flat: { library: 'my-tools', tool: 'spiral-o-metal-2x8' }, material: 'aluminium', rpm: 12000, feed: 500, scallops: [0.004, 0.01], feeds: [1, 1.3], over: 0, dome_d: 4 };
+      const { result } = await window.__marcam.engine('wizardFinishTest', { params, machine: null, libraries: libs }, out.stl);
+      await window.__marcam.project.openParsed({ project: result.project, mesh: out.stl, meshName: result.file, view: null }, null);
+      return true;
+    })()`);
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const sel = () => read("JSON.stringify((() => { const t = window.__marcam.state.tree; return { sel: t.pick ? [...t.pick.sel] : null, geom: [...document.querySelectorAll('#geometryList .geom-row')].length }; })())").then(JSON.parse);
+    await click("#tree .tree-op .tree-label", "Dome 2,1");
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "picking", 60000).catch(() => {});
+    await settled();
+    const before = await sel();
+    // a cell alike its mirror twin: the first dome's surface, clicked from the top
+    await read("window.__marcam.setView('top', {})");
+    await sleep(1000);
+    const target = await read("(() => { const l = window.__marcam.state.tree.pick.list; const sel = window.__marcam.state.tree.pick.sel; const twin = (x) => l.some((y) => y !== x && y.kind === x.kind && y.label === x.label); return l.find((x) => x.kind === 'surface' && twin(x) && !sel.has(x.id))?.id || ''; })()");
+    const at = target ? await read(faceAt(`(x) => x.id === ${JSON.stringify(target)}`)) : null;
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+    }
+    await sleep(2500);
+    await settled();
+    const after = await sel();
+    const added = (after.sel || []).filter((id) => !(before.sel || []).includes(id));
+    check("cells alike: a click on one surface picks that one only, not its twins", !!at && added.length === 1 && added[0] === target, JSON.stringify({ target, at, before: before.sel, after: after.sel }));
+    // × on its chip: gone, nothing else changed
+    await click(`#pickChips [data-unpick="${target}"]`);
+    await sleep(2000);
+    await settled();
+    const unpicked = await sel();
+    check("cells alike: × on the pick takes that one away, the others as they were", JSON.stringify(unpicked.sel) === JSON.stringify(before.sel), JSON.stringify({ before: before.sel, now: unpicked.sel }));
+    // Clear: every pick gone, and not back when the operation is shown again
+    await click("#clearFaces");
+    await sleep(2000);
+    await settled();
+    await click("#tree .tree-op .tree-label", "Dome 1,1");
+    await sleep(1500);
+    await click("#tree .tree-op .tree-label", "Dome 2,1");
+    await waitFor(() => read("!!window.__marcam.state.tree.pick?.list?.length"), "picking", 60000).catch(() => {});
+    await settled();
+    const cleared = await read("JSON.stringify((() => { const t = window.__marcam.state.tree; const op = t.doc.setups[0].operations.find((o) => /Dome 2,1/.test(o.name)); return { sel: t.pick ? [...t.pick.sel] : null, picks: op.picks ?? null, faces: (op.geometry || []).filter((g) => g.kind === 'faces').length }; })())").then(JSON.parse);
+    check("cells alike: Clear clears every pick, and they do not come back when the operation is shown again", (cleared.sel || []).length === 0 && !(cleared.picks || []).length && cleared.faces === 0, JSON.stringify(cleared));
+    await shot("picks_alike");
+    await clean("picks on cells alike");
+  }
+
   // ---------------------------------------------------------------- operations paused
   // (Mar: "clicking on the toolpath generation wait circle should pause it with a little pause
   // symbol. that lets you pick geos and fiddle with settings without triggering regens"; "new ops

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A pick on one of features alike picks that one only; Clear clears (2026-12-02)
+
+Mar's finish-test plate: picking one dome picked four, and × and Clear all did not take them away. A surface's
+signature had only its height and area, so surfaces alike (mirror cells) were all found again for one pick; it
+now says where the surface is too (saved picks still find theirs). Clear also forgets the picks themselves,
+which came back when the operation was next shown.
+
 ### Operations after one whose feed changed stay planned (2026-12-02)
 
 A feed changed on one operation marked every operation after it as changed (its badge said to plan it again),

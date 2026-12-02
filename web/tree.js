@@ -2527,6 +2527,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const op = opById(t.selected);
       op.geometry = (op.geometry || []).filter((g) => g.kind !== "faces");
       if (!op.geometry.length) delete op.geometry;
+      // (Mar: Clear did not clear) the picks' signatures too: kept, they were found again when the
+      // operation was next shown, and its faces came back
+      noPicks(op);
       if (t.pick) t.pick.sel.clear();
       paintPicked();
       return commit();

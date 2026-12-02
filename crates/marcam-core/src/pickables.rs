@@ -818,7 +818,21 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             label: format!("Surface Z{:.2}..{:.2}, {:.1} mm2", r.z[0], r.z[1], r.area),
             faces: vec![r.info.id.clone()],
             similar: format!("surface:{}", r.info.id),
-            data: json!({"z": r.z, "area": r.area}),
+            // (Mar's finish-test plate: mirror cells alike, a surface's signature its height and
+            // area only, so a pick of one found all alike again) where it is in X and Y too
+            data: {
+                let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+                for &t in &r.tris {
+                    for v in &mesh.triangles[t] {
+                        for k in 0..2 {
+                            lo[k] = lo[k].min(v[k]);
+                            hi[k] = hi[k].max(v[k]);
+                        }
+                    }
+                }
+                let r4 = |v: f64| (v * 1e4).round() / 1e4;
+                json!({"z": r.z, "area": r.area, "x": [r4(lo[0]), r4(hi[0])], "y": [r4(lo[1]), r4(hi[1])]})
+            },
             signature: Value::Null,
         });
     }
