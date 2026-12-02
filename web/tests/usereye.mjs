@@ -7438,43 +7438,47 @@ try {
     const px0 = draftPx(await shot("partial_before"));
     await click(`#tree .tree-op[data-op="op5"] .tree-label`);
     await settled();
-    const so0 = await read("document.querySelector('#opForm [name=stepover]')?.value");
+    // (0.03 mm: the dome planned again for about 3 s, as a person sees a slow plan)
     await click("#opForm [name=stepover]");
     await key("a", 2);
-    for (const ch of so0 === "0.12" ? "0.13" : "0.12") await type(ch);
-    // while it is planned: its lines come in
-    let during = null, caught = false;
+    for (const ch of "0.03") await type(ch);
+    // while it is planned: its lines grow on the screen, sampled as a person looks again
+    const seen = [];
+    let caught = false;
     const t0 = Date.now();
     while (Date.now() - t0 < 60000 * SLACK) {
       const s = await states();
       if (s.op5 === "planning" && (await read("window.__marcam.partialLines() > 0"))) {
-        during = draftPx(await shot("partial_during"));
-        const at = await where(`#tree .tree-op[data-op="op5"] .op-state`);
-        if ((await states()).op5 === "planning" && at) {
-          await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
-          await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
-          await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
-          caught = true;
+        const n = draftPx(await shot("partial_during"));
+        if (!seen.length || n > seen[seen.length - 1] + 20) seen.push(n);
+        // (grown twice: its wheel clicked, the plan still going)
+        if (seen.length >= 3) {
+          const at = await where(`#tree .tree-op[data-op="op5"] .op-state`);
+          if ((await states()).op5 === "planning" && at) {
+            await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+            await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+            await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+            caught = true;
+          }
+          break;
         }
-        break;
-      }
-      if (s.op5 === "planned") break;
-      await sleep(40);
+      } else if (s.op5 === "planned" && seen.length) break;
+      await sleep(150);
     }
-    check("the dome finish's stepover typed: while it is planned, its lines on the screen as they come, in the colour of an operation being made", during != null && during > px0 + 50, JSON.stringify({ px0, during, draftRgb }));
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in the colour of an operation being made, growing as it goes (two steps at least)", seen.length >= 3 && seen[0] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
     if (caught) {
       await sleep(1500);
       await settled();
       const kept = draftPx(await shot("partial_paused"));
       const s = await states();
-      check("its progress wheel clicked while planned: paused, its lines as far as they got still on the screen", s.op5 === "paused" && kept > px0 + 50 && (await read("window.__marcam.partialLines() > 0")), JSON.stringify({ s, kept, px0 }));
+      check("its progress wheel clicked while still planned: paused, its lines as far as they got still on the screen", s.op5 === "paused" && kept > px0 + 50 && (await read("window.__marcam.partialLines() > 0")), JSON.stringify({ s, kept, px0 }));
       await click(`#tree .tree-op[data-op="op5"] .op-state`);
       await waitFor(allPlanned, "planned again", 180000 * SLACK).catch(() => {});
       await settled();
       await sleep(1000);
       const after = draftPx(await shot("partial_resumed"));
       check("its pause mark clicked: planned, the lines drawn as it went gone (the result's in their place)", (await allPlanned()) && (await read("window.__marcam.partialLines() === 0")) && after < px0 + 50, JSON.stringify({ after, px0 }));
-    } else console.log("      (the plan was over before its wheel could be clicked: the pause not checked here)");
+    } else check("its progress wheel clicked while it was still planned (the plan not over before it grew twice)", false, JSON.stringify(seen));
     await read("document.activeElement?.blur?.(); true");
     await clean("toolpaths drawn as they are planned");
   }

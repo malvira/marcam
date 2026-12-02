@@ -2083,6 +2083,7 @@ window.__marcam.previewDraft = previewDraft;
 /** The lines drawn, by run: [{ run, op, line }]. */
 let partialLines = [];
 async function partialMoves(run, { meta, points }) {
+  partialMoves.batches = (partialMoves.batches || 0) + 1;
   if (run == null || run !== state.genRun || !points?.length) return;
   const v = await getThree();
   if (!v || v.failed || run !== state.genRun) return;
@@ -2118,6 +2119,7 @@ function dropPartial(keep = () => false) {
   });
 }
 window.__marcam.partialLines = () => partialLines.length;
+window.__marcam.partialBatches = () => partialMoves.batches || 0;
 /** (diagnostics, timing) what a plan is asked with besides the project. */
 window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });
 /** The stock's numbers (material left, gouges, rapids through it) when the viewer shows the
