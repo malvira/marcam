@@ -7090,7 +7090,20 @@ try {
     check("finish test: planned clean in both files", lines.filter((l) => /^Verifier: 0 issues/.test(l)).length === 2 && !lines.some((l) => /GOUGE:/.test(l)), lines.join(" | "));
     // (Mar: "X -90°: tool library "my-tools" is not loaded") its part turned by the Part's buttons, as
     // a person does: turned, no error, planned again; then back
-    {
+    if (!process.env.MARCAM_FT_SKIP_NEW) {
+      // (each step undone as a person does, Ctrl+Z until the project is as it was: counted, one too
+      // many took back the material the finish test's profile is for)
+      const jobNow = () => read("document.getElementById('job').value");
+      const undoTo = async (text, what) => {
+        await read("document.activeElement?.blur?.(); true");
+        for (let k = 0; k < 15 && (await jobNow()) !== text; k++) {
+          await key("z", 2);
+          await sleep(400);
+        }
+        check(`finish test: ${what} undone, the project as it was`, (await jobNow()) === text);
+        await planned();
+      };
+      const asMade = await jobNow();
       const lib = await read("JSON.stringify(window.__marcam.state.tree.doc.tools.map((x) => x.library ?? 'inline'))");
       await click("#tree .tree-setup.active [data-act=part]");
       await sleep(600);
@@ -7123,12 +7136,7 @@ try {
       // (back as it was: every turn undone, as a person does; 0° takes the turn away but leaves the
       // part where the turns about its middle moved it)
       await read("document.activeElement?.blur?.(); true");
-      for (let k = 0; k < 7; k++) {
-        await key("z", 2);
-        await sleep(300);
-      }
-      await waitFor(async () => (await read(rotNow)) === "null", "undone", 60000 * SLACK).catch(() => {});
-      await planned();
+      await undoTo(asMade, "the turns");
       // (and its model replaced, by the Part's Replace model...: the same error) then undone
       const doc = await S("DOM.getDocument");
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#replaceModelFile" });
@@ -7137,9 +7145,7 @@ try {
       const line = await read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
       const err = await read("document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent");
       check("finish test: its model replaced by Replace model...: the Part line names the new file, no error", /dome/.test(line) && !err, `${line.trim()}; ${err}`);
-      await read("document.activeElement?.blur?.(); true");
-      await key("z", 2);
-      await planned();
+      await undoTo(asMade, "Replace model");
       // (Mar: dome cells planned in "0 s" with a green tick) a cell's X range typed off the block:
       // planned, it cuts nothing, and its badge says so instead of the tick; then undone
       await click("#tree .tree-op .tree-label", "Dome 1,1");
@@ -7176,10 +7182,7 @@ try {
       await settled();
       const picked = await read("JSON.stringify((() => { const st = window.__marcam.state; const op = st.tree.doc.setups[0].operations.find((o) => /Dome 1,1/.test(o.name)); const b = [...document.querySelectorAll('#tree .tree-op')].find((e) => /Dome 1,1/.test(e.textContent))?.querySelector('.op-state'); return { x: op.x_range, y: op.y_range, faces: (op.geometry || []).find((g) => g.kind === 'faces')?.ids?.length || 0, state: b?.dataset.state, stock: st.tree.doc.setups[0].stock }; })())").then(JSON.parse);
       check("finish test: the domes picked on a cell boxed off the block: its X and Y ranges open to the whole block, it cuts (ticked)", !!at && picked.faces > 0 && picked.x[0] === picked.stock.min[0] && picked.x[1] === picked.stock.max[0] && picked.y[0] === picked.stock.min[1] && picked.state === "planned", JSON.stringify({ at, ...picked }));
-      await read("document.activeElement?.blur?.(); true");
-      await key("z", 2);
-      await key("z", 2);
-      await planned();
+      await undoTo(asMade, "the range and the pick");
     }
     // the grades
     await menu("^Finish test grades");
