@@ -4105,10 +4105,16 @@ try {
     }
     await click("#tree .tree-setup.active [data-act=part]");
     await settled();
+    // where it turns, and its box's middle, as the engine reads the part now
+    const where5 = () => read("(async () => { const m = window.__marcam; const t = m.tree.state; const r = (await m.engine('meshTriangles', t.doc, { setup: t.setup }, m.state.mesh)).result; return { axis: r.axis, mid: [(r.bounds[0][1] + r.bounds[1][1]) / 2, (r.bounds[0][2] + r.bounds[1][2]) / 2], length: r.bounds[1][0] - r.bounds[0][0], model: t.doc.models[0].axis }; })()");
+    // (Mar: "it still looks like the impeller doesn't center correctly") put on the 4th axis, nothing
+    // pressed: where it turns on the axis already, not its box's middle
+    const put = await where5();
+    check("the five-blade part put on the 4th axis, nothing pressed: where it turns on the axis (within 0.01 mm), not its box's middle",
+      !!put.axis && Math.hypot(put.axis[0], put.axis[1]) < 0.01 && Math.hypot(put.mid[0], put.mid[1]) > 0.3, JSON.stringify(put));
     await click("button[data-preset=axis]", "Center on axis");
     await settled();
-    // where it turns, and its box's middle, as the engine reads the part now
-    const placed = await read("(async () => { const m = window.__marcam; const t = m.tree.state; const r = (await m.engine('meshTriangles', t.doc, { setup: t.setup }, m.state.mesh)).result; return { axis: r.axis, mid: [(r.bounds[0][1] + r.bounds[1][1]) / 2, (r.bounds[0][2] + r.bounds[1][2]) / 2], length: r.bounds[1][0] - r.bounds[0][0], model: t.doc.models[0].axis }; })()");
+    const placed = await where5();
     check("a short, wide five-blade part made along Z: on the 4th axis along it as it turns; Center on axis: where it turns on the axis (within 0.01 mm), not its box's middle",
       Math.abs(placed.length - 10) < 0.01 && !!placed.axis && Math.hypot(placed.axis[0], placed.axis[1]) < 0.01 && Math.hypot(placed.mid[0], placed.mid[1]) > 0.3, JSON.stringify(placed));
     await click("#tree .tree-setup.active [data-act=stock]");
@@ -4116,6 +4122,13 @@ try {
     if (await where("button", "^Fit to part$")) {
       await click("button", "^Fit to part$");
       await settled();
+    }
+    {
+      // the stock fitted to it: still where it turns on the axis, the bar round that
+      const fit = await where5();
+      const bar = await read("window.__marcam.tree.state.doc.setups.find((x) => x.id === window.__marcam.tree.state.setup)?.stock");
+      await shot("star_fitted_on_axis");
+      check("the five-blade part, the stock fitted to it (Fit to part): where it turns still on the axis (within 0.01 mm)", !!fit.axis && Math.hypot(fit.axis[0], fit.axis[1]) < 0.01, JSON.stringify({ fit, bar }));
     }
     await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_rough'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");

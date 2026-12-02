@@ -116,6 +116,12 @@ finish: 27 s natively, all of the slider plannable).
 Mar: "I don't see the slider for flowline". A new finishing operation with a finish slider (parallel, waterline, the 4th
 axis's finishes and flowline) came with the project's first tool that fits, often the flat end mill, and the slider
 shows only for a ball. It comes with the project's ball (or tapered ball) when it has one, as adaptive finishing did.
+### A part put on the 4th axis centred where it turns (2026-12-02)
+
+Mar: "it still looks like the impeller doesn't center correctly". Put on a rotary setup, and with Fit to part, a
+part was centred by its box: the five-blade impeller's hub 0.57 mm off the axis. Where a part turns about an axis
+(round, or the same every so many degrees), that axis goes on A, as Center on axis does; the box's middle otherwise.
+Saved projects stay where they are until re-centred.
 
 ### Sloped, open and through pockets on a faced bar (2026-12-02)
 

@@ -164,9 +164,17 @@ export function mapAxis(p, axis) {
  *  most that holds: an impeller's blades), or not (0), as the engine's Mesh::turning_axis
  *  judges. `tris`: flat xyz, three points a triangle. */
 function turnsAbout(tris, axis) {
+  return turning(tris, (p) => mapAxis(p, axis)).k;
+}
+
+/** How the part turns about an axis along X once `map`ped (its turns `k` as [`turnsAbout`]), and
+ *  where that axis is across X (`at`: its Y, Z, through its volume's centroid; null where it does
+ *  not turn), as the engine's Mesh::turning_axis. */
+function turning(tris, map) {
   const n = Math.floor(tris.length / 9);
-  if (!n) return 0;
-  const P = (i) => mapAxis([tris[3 * i], tris[3 * i + 1], tris[3 * i + 2]], axis);
+  const none = { k: 0, at: null };
+  if (!n) return none;
+  const P = (i) => map([tris[3 * i], tris[3 * i + 1], tris[3 * i + 2]]);
   let v = 0, cy = 0, cz = 0;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let t = 0; t < n; t++) {
@@ -178,7 +186,7 @@ function turnsAbout(tris, axis) {
     cz += d * (a[2] + b[2] + c[2]);
   }
   const size = Math.max(hi[1] - lo[1], hi[2] - lo[2], 1e-9);
-  if (Math.abs(v) < 1e-9 * size ** 3) return 0;
+  if (Math.abs(v) < 1e-9 * size ** 3) return none;
   cy /= 4 * v;
   cz /= 4 * v;
   const BINS = 360;
@@ -191,7 +199,7 @@ function turnsAbout(tris, axis) {
     const k = Math.min(BINS - 1, Math.floor((((Math.atan2(z, y) * 180) / Math.PI) + 360) % 360));
     if (Number.isNaN(outer[k]) || outer[k] < r) outer[k] = r;
   }
-  if (outer.every(Number.isNaN)) return 0;
+  if (outer.every(Number.isNaN)) return none;
   const known = outer.slice();
   const near = (k, step) => {
     for (let o = 1; o < BINS; o++) {
@@ -202,7 +210,7 @@ function turnsAbout(tris, axis) {
   };
   for (let k = 0; k < BINS; k++) if (Number.isNaN(known[k])) outer[k] = Math.max(near(k, 1), near(k, BINS - 1));
   const big = Math.max(...outer), small = Math.min(...outer), tol = 0.03 * big;
-  if (big - small <= tol) return Infinity;
+  if (big - small <= tol) return { k: Infinity, at: [cy, cz] };
   for (let k = 24; k >= 2; k--) {
     const shift = Math.round(BINS / k);
     const d = outer.map((r, i) => {
@@ -212,9 +220,9 @@ function turnsAbout(tris, axis) {
     });
     const mean = d.reduce((x, y) => x + y, 0) / BINS;
     d.sort((x, y) => x - y);
-    if (mean <= 0.5 * tol && d[Math.floor(0.95 * BINS)] <= tol) return k;
+    if (mean <= 0.5 * tol && d[Math.floor(0.95 * BINS)] <= tol) return { k, at: [cy, cz] };
   }
-  return 0;
+  return none;
 }
 
 /** The model axis to put along the bar on the 4th axis: X, unless the part clearly turns about
@@ -510,7 +518,10 @@ export function placePart(tris, opts = {}) {
     const stock = { shape: "box", min: [0, 0, r3(-(size[2] + top + mg.bottom))], max: [r3(size[0] + mg.xl + mg.xh), r3(size[1] + mg.yl + mg.yh), 0] };
     return { axis: ax, translate, stock, size };
   }
-  const cy = (lo[1] + hi[1]) / 2, cz = (lo[2] + hi[2]) / 2;
+  // (Mar's impeller: put on by its box's middle, its hub 0.57 mm off the axis) on the axis where it
+  // turns about, round or the same every k-th of a turn; else by its box's middle
+  const turns = turning(tris, map).at;
+  const [cy, cz] = turns ?? [(lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   const shift = opts.origin ?? 0;
   const translate = [-hi[0] + shift, -cy, -cz];
   const shape = spec?.shape && spec.shape !== "block" ? spec.shape : "round";
