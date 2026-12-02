@@ -351,9 +351,24 @@ pub fn moved(
             if !cache.iter().any(|c| c.index_a == index_a) {
                 let (_, m0, f0) = pickables::setup_part(&p0, Some(&sid), None, index_a, mesh_of)?;
                 let (_, m1, f1) = pickables::setup_part(&p, Some(&sid), None, index_a, mesh_of)?;
-                let moved = m0.triangles != m1.triangles;
+                let turned = m0.triangles != m1.triangles;
+                // (Mar: the finish test's picks to be made again after the stock was resized) the
+                // stock changed, the part where it was: the same features, derived again (a depth
+                // from the stock's top)
+                let stock = |q: &crate::project::Project| {
+                    q.setups
+                        .iter()
+                        .find(|x| x.id == sid)
+                        .and_then(|x| serde_json::to_value(&x.stock).ok())
+                };
+                let moved = turned || stock(&p0) != stock(&p);
                 let mut faces = std::collections::HashMap::new();
-                if moved && m0.triangles.len() == m1.triangles.len() {
+                if !turned {
+                    let (r0, _) = crate::geometry::face_regions(&m0, 30.0);
+                    for r in r0 {
+                        faces.insert(r.id.clone(), r.id);
+                    }
+                } else if m0.triangles.len() == m1.triangles.len() {
                     // (the same triangles, in the same order: a face is the one its triangles are in)
                     let (r0, of0) = crate::geometry::face_regions(&m0, 30.0);
                     let (r1, of1) = crate::geometry::face_regions(&m1, 30.0);

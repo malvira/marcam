@@ -7278,10 +7278,11 @@ try {
         const rot = await read("JSON.stringify(window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate ?? null)");
         turned.push({ a, err, rot });
       }
-      // (turned, its cells may cut nothing now: planned all the same, said so on their badges)
-      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'empty'].includes(e.dataset.state))"), "planned turned", 300000 * SLACK).catch(() => {});
+      // (turned, its cells may cut nothing now, or (turned about X or Y) their boxes cannot follow:
+      // planned all the same, said so on their badges)
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'empty', 'error'].includes(e.dataset.state))"), "planned turned", 300000 * SLACK).catch(() => {});
       const state = await read("[...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => e.dataset.state).join(',')");
-      check("finish test: its part turned by X, Y and Z -90°: no error, turned each time, planned again", turned.every((x) => !x.err && x.rot && x.rot !== "null") && new Set(turned.map((x) => x.rot)).size === 3 && /^((planned|empty),)*(planned|empty)$/.test(state), JSON.stringify({ lib, turned, state }));
+      check("finish test: its part turned by X, Y and Z -90°: no error, turned each time, planned again", turned.every((x) => !x.err && x.rot && x.rot !== "null") && new Set(turned.map((x) => x.rot)).size === 3 && /^((planned|empty|error),)*(planned|empty|error)$/.test(state), JSON.stringify({ lib, turned, state }));
       // (a person clicking the three quickly, the first turn still in flight: none lost) back to 0°,
       // X, Y and Z -90° one after the other at once: the same turn as one at a time
       const slow = await read(rotNow);
@@ -7557,6 +7558,40 @@ try {
     const fit = await read("JSON.stringify(window.__marcam.state.tree.doc.setups[0].stock)").then(JSON.parse);
     const sz = (k) => +(fit.max[k] - fit.min[k]).toFixed(3);
     check("Fit to part with Margin 0: the block exactly the part's size, flush top and bottom", sz(0) === 63.8 && sz(1) === 34.9 && sz(2) === 3.2, JSON.stringify({ typedMargin, fit }));
+    // (Mar: every operation to be picked again after the stock was resized and the part turned) its
+    // cells follow: after Fit (the part moved into the new block), then turned about Z, each dome's
+    // and dish's operation still picked, planned, cutting its own cell where it is now
+    const cellsCut = async () => {
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+      return read(`JSON.stringify((() => {
+        const st = window.__marcam.state, s = st.tree.doc.setups[0];
+        const mid = {};
+        for (const p of st.result?.programs || []) {
+          const ops = (p.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start);
+          ops.forEach((o, k) => {
+            const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4;
+            if (end <= o.start) return;
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+            for (let i = o.start; i < end; i++) { const x = p.toolpath.points[4 * i], y = p.toolpath.points[4 * i + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+            mid[o.id] = [+((x0 + x1) / 2).toFixed(1), +((y0 + y1) / 2).toFixed(1)];
+          });
+        }
+        const states = Object.fromEntries([...document.querySelectorAll('#tree .tree-op')].map((e) => [e.dataset.op, e.querySelector('.op-state')?.dataset.state]));
+        return s.operations.filter((o) => /^(Dome|Dish) /.test(o.name)).map((o) => ({ name: o.name.slice(0, 8), picks: o.picks?.length ?? null, error: o.error || null, at: mid[o.id] ?? null, state: states[o.id] }));
+      })())`).then(JSON.parse);
+    };
+    const followed = (cs) => cs.length === 8 && cs.every((o) => o.picks === 1 && !o.error && o.at && o.state === "planned") && cs.every((a, i) => cs.every((b, k) => k <= i || Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) > 5));
+    const afterFit = await cellsCut();
+    check("finish test's plate: after Fit to part moved it, each cell's operation still picked and cutting its own cell", followed(afterFit), JSON.stringify(afterFit));
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    await click("[data-preset=turn][data-axis=Z][data-deg=\"-90\"]");
+    await waitFor(() => read("!!window.__marcam.state.tree.doc.models.find((m) => m.kind === 'mesh')?.rotate"), "turned", 60000 * SLACK).catch(() => {});
+    const afterTurn = await cellsCut();
+    // (turned a quarter about Z: each cell where its turned place is, X and Y swapped)
+    const swapped = afterTurn.every((o) => { const f = afterFit.find((x) => x.name === o.name); return f && o.at && Math.abs(Math.abs(o.at[0] - afterTurn[0].at[0]) - Math.abs(f.at[1] - afterFit[0].at[1])) < 1.5; });
+    check("finish test's plate: turned -90° about Z, each cell's operation still picked and cutting its own cell, turned with the part", followed(afterTurn) && swapped, JSON.stringify(afterTurn));
     await clean("the finish test on the plate of its .scad");
   }
 

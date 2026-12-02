@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Operations follow the part when the stock changes too, and their typed coordinates follow it (2026-12-02)
+
+Mar: after resizing the stock and turning the part, every operation of the finish test had to be picked again.
+Picked operations are found again when the stock changes as well as when the part moves or turns (a depth
+from the stock's top is worked out again). In a vise, operations with coordinates of their own (X and Y
+ranges, points, outlines, no picks) move and turn with the part about Z; turned about X or Y they are put in
+error, saying so, instead of a guess.
+
 ### A pick on one of features alike picks that one only; Clear clears (2026-12-02)
 
 Mar's finish-test plate: picking one dome picked four, and × and Clear all did not take them away. A surface's
