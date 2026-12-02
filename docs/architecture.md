@@ -246,6 +246,12 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
   previewed by the planner, except an indexed roughing whose angles are not found yet.
+- **Planning paused.** A click on an operation's badge in the tree (its progress wheel, or its
+  planned or changed mark) pauses live planning; the badges then show a pause mark. A plan under
+  way has its result dropped (its worker finishes, so the engine's plan cache keeps what it did).
+  Edits are kept and marked changed, the results dimmed as not current; a click on a pause mark
+  resumes with one plan of the project as it is. An NC export written while paused plans once
+  first. Only the person pauses; it lasts for the page (not remembered across a reload).
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 

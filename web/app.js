@@ -345,7 +345,58 @@ let autoTimer = null;
 let autoPending = false;
 let pointerHeld = false;
 function autoOn() {
-  return $("autoGen").checked;
+  return $("autoGen").checked && !planPaused;
+}
+// ---- planning paused (Mar: "clicking on the toolpath generation wait circle should pause it
+// with a little pause symbol. that lets you pick geos and fiddle with settings without
+// triggering regens"): a click on an operation's badge in the tree (its progress wheel, or its
+// mark when planned) pauses; edits then wait, kept as changed, and nothing is planned until
+// a click on the pause mark resumes, which plans once with the project as it is then. Only
+// the person pauses, for this page only (not remembered across a reload).
+let planPaused = false;
+// (a plan under way when paused: its result dropped, planned again on resume)
+let pausedDropped = false;
+function setPlanPaused(on) {
+  on = !!on;
+  if (on === planPaused) return;
+  planPaused = on;
+  if (on) {
+    clearTimeout(autoTimer);
+    autoTimer = null;
+    autoPending = false;
+    if (state.planning) {
+      // (its worker left to finish: the engine keeps what it planned, so the plan on resume
+      // reuses it; its result never shown, being of the project before the edits to come)
+      state.genRun = (state.genRun || 0) + 1;
+      state.planning = null;
+      window.__marcam.planProgress = null;
+      pausedDropped = true;
+      $("generate").disabled = $("simulate").disabled = false;
+    }
+    // (results not current: said on them, as with live updating off)
+    if (state.stale && state.result) {
+      document.body.classList.add("stale");
+      selectTab(state.tab);
+    }
+    setStatus("Planning paused: edits wait until it is resumed (click the pause mark in the tree)", "ready");
+    checkSettled();
+  } else if ($("autoGen").checked && (state.stale || pausedDropped || !state.result)) {
+    pausedDropped = false;
+    // one plan, at once, of the project as it is now
+    clearTimeout(autoTimer);
+    autoTimer = null;
+    autoPending = false;
+    generate({ auto: true });
+  } else {
+    pausedDropped = false;
+    setStatus("Planning resumed", "ready");
+  }
+  window.__marcam.tree?.renderStates?.();
+}
+/** Whether the results are behind the project while planning is paused (an export then plans
+ *  once before it writes: exports always use up-to-date results). */
+function pausedBehind() {
+  return planPaused && $("autoGen").checked && !state.planning && (state.stale || pausedDropped);
 }
 function scheduleAuto() {
   if (!autoOn()) return;
@@ -369,6 +420,13 @@ function planIdle() {
 }
 /** Resolves once the results match the project (at once when they do). */
 function whenSettled() {
+  // (paused, the results behind: planned once for it, planning staying paused)
+  if (pausedBehind()) {
+    pausedDropped = false;
+    const p = new Promise((r) => settleWaiters.push(r));
+    generate({ auto: true });
+    return p;
+  }
   return planIdle() ? Promise.resolve() : new Promise((r) => settleWaiters.push(r));
 }
 function checkSettled() {
@@ -445,7 +503,7 @@ function opState(setupId, opId) {
   // kept as planned (the engine reuses it): only that one and the ones after are planned
   if (state.planning && same(state.planning)) return state.result && same(state.job) && before(firstChanged(state.planning, state.job, setupId), s, opId) ? "planned" : "planning";
   if (state.result && same(state.job)) return "planned";
-  return autoOn() ? "pending" : "none";
+  return autoOn() || planPaused ? "pending" : "none";
 }
 window.addEventListener("pointerdown", () => {
   pointerHeld = true;
@@ -705,7 +763,7 @@ async function loadExampleInto(name) {
   await window.__marcam.tree?.refresh();
   if (epoch !== state.epoch) return false;
   updateSimResInfo();
-  if (state.registry) setStatus(autoOn() ? `Loaded the ${name} example: planning it...` : `Loaded the ${name} example: Generate to plan it`, "ready");
+  if (state.registry) setStatus(autoOn() ? `Loaded the ${name} example: planning it...` : planPaused ? `Loaded the ${name} example: planning paused` : `Loaded the ${name} example: Generate to plan it`, "ready");
   liveLoaded();
   return true;
 }
@@ -3119,6 +3177,18 @@ $("autoGen").addEventListener("change", () => {
 });
 window.__marcam.autoDelay = AUTO_DELAY;
 window.__marcam.opState = opState;
+window.__marcam.planPaused = () => planPaused;
+window.__marcam.setPlanPaused = setPlanPaused;
+// (the click on a badge: before the tree's own, which would select the operation)
+window.addEventListener("click", (e) => {
+  const el = e.target?.closest?.("#tree .op-state");
+  if (!el || !$("autoGen").checked) return;
+  const st = el.dataset.state || "";
+  if (!/^(planned|pending|planning)/.test(st)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setPlanPaused(!planPaused);
+}, true);
 window.__marcam.liveLoaded = liveLoaded;
 window.__marcam.whenSettled = whenSettled;
 window.__marcam.planIdle = planIdle;
@@ -3275,7 +3345,7 @@ window.__marcam.finishTest = setupFinishTest({
   // (a profile saved or removed: the plans that use it made again, the forms told)
   onProfiles: () => {
     window.__marcam.tree?.profilesChanged?.();
-    if (state.result && $("autoGen").checked && /adaptive_finish"/.test($("job").value)) generate({ auto: true });
+    if (state.result && autoOn() && /adaptive_finish"/.test($("job").value)) generate({ auto: true });
   },
 });
 $("menuFinishTest").addEventListener("click", () => window.__marcam.finishTest.openWizard());

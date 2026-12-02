@@ -173,6 +173,10 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
 `node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
 
+Planning paused from an operation's badge (clicked at its place, the pause mark read in the
+pixels, a setting typed with no plan made, resumed with exactly one): usereye's "planning paused
+from the badge".
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 

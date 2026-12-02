@@ -3392,8 +3392,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** Each operation's badge: planned, waiting to be planned again, being planned, or failed
    *  (from the app's opState; in place, nothing else redrawn). */
   const STATE_BADGES = {
-    planned: ["✓", "Planned: the toolpath and time shown are this operation's as it is"],
-    pending: ["•", "Changed: it is planned again in a moment"],
+    planned: ["✓", "Planned: the toolpath and time shown are this operation's as it is (click to pause planning)"],
+    pending: ["•", "Changed: it is planned again in a moment (click to pause planning)"],
     planning: ["", "Being planned"],
     error: ["⚠", "Not planned: see the message"],
   };
@@ -3406,14 +3406,20 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (Mar: "a real progress wheel") being planned: a ring filled as far as the plan has got
     // (operation i of n, and angle k of m in indexed roughing); turning where that is unknown
     const pr = window.__marcam?.planProgress;
+    // (Mar) planning paused by a click on a badge: a pause mark in place of the planned and
+    // changed ones (green and amber as theirs), a click on it resuming
+    const paused = !!window.__marcam?.planPaused?.();
     for (const el of document.querySelectorAll("#tree .op-state")) {
-      const st = of(s.id, el.dataset.stateFor);
-      const [mark, title] = STATE_BADGES[st] || ["", ""];
+      const real = of(s.id, el.dataset.stateFor);
+      const st = paused && (real === "planned" || real === "pending") ? `${real} paused` : real;
+      const [mark, title] = st.endsWith(" paused")
+        ? ["", real === "pending" ? "Planning paused (this operation changed): click to resume" : "Planning paused: click to resume"]
+        : STATE_BADGES[st] || ["", ""];
       if (st === "planning") {
         const known = pr && pr.f != null;
         el.classList.toggle("spin", !known);
         el.style.setProperty("--p", known ? pr.f.toFixed(3) : "0.25");
-        const label = known ? `${title}: ${Math.round(pr.f * 100)}%` : title;
+        const label = `${known ? `${title}: ${Math.round(pr.f * 100)}%` : title} (click to pause planning)`;
         if (el.title !== label) {
           el.title = label;
           el.setAttribute("aria-label", label);

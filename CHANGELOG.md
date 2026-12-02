@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Planning paused from the progress wheel (2026-12-02)
+
+Mar: "clicking on the toolpath generation wait circle should pause it with a little pause symbol". A
+click on an operation's badge in the tree (its progress wheel while it plans, or its planned or changed
+mark) pauses live planning: each badge shows a pause mark, a plan under way is dropped, and edits (picks,
+settings) wait, marked changed, with the results dimmed as not current. A click on a pause mark resumes
+and plans once, with everything changed meanwhile. Writing an NC export while paused plans once first.
+The pause lasts for the page only (a reload starts unpaused).
+
 ### The finish slider plans across its range on the 4th axis (2026-12-02)
 
 Mar: "things over 3 fail to plan" (the impeller's flowline, its body picked). Towards Best finish the slider made the
