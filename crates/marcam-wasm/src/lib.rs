@@ -300,6 +300,9 @@ pub mod api {
     thread_local! {
         /// Operations planned before (see marcam::PlanCache).
         static PLAN_CACHE: std::cell::RefCell<marcam::PlanCache> = std::cell::RefCell::new(marcam::PlanCache::new());
+        /// The gouge and collision checks' work before (see marcam::CheckCache): an edit
+        /// checks again only from the first operation it changed.
+        static CHECK_CACHE: std::cell::RefCell<marcam::CheckCache> = std::cell::RefCell::new(marcam::CheckCache::new());
         /// The last plan_and_post's toolpaths, operation ids and post: an NC export added,
         /// changed or renamed is posted from them (post_exports), nothing planned again.
         static LAST_POST: std::cell::RefCell<Option<LastPost>> = const { std::cell::RefCell::new(None) };
@@ -624,10 +627,25 @@ pub mod api {
         } else {
             PLAN_CACHE.with(|c| c.borrow_mut().take_counts())
         };
-        let gouges = gouge_check(&job, &tps, mesh.as_ref()).unwrap_or_default();
+        // (`cache: false`: checked from scratch, the cache left alone)
+        let cached = opts["cache"] != false;
+        let gouges = if cached {
+            CHECK_CACHE.with(|c| {
+                marcam::gouge_check_cached(&job, &tps, mesh.as_ref(), &mut c.borrow_mut())
+            })
+        } else {
+            gouge_check(&job, &tps, mesh.as_ref())
+        }
+        .unwrap_or_default();
         drop(indexes);
         // (a check that could not run says so: not shown, it read as nothing found)
-        let (collisions, check_error) = match marcam::collision_check(&job, &tps, &machine) {
+        let checked = if cached {
+            CHECK_CACHE
+                .with(|c| marcam::collision_check_cached(&job, &tps, &machine, &mut c.borrow_mut()))
+        } else {
+            marcam::collision_check(&job, &tps, &machine)
+        };
+        let (collisions, check_error) = match checked {
             Ok(c) => (c, None),
             Err(e) => (Vec::new(), Some(e.to_string())),
         };

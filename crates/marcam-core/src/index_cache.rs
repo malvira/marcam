@@ -113,7 +113,7 @@ pub fn kept_bytes() -> usize {
 }
 
 /// A fingerprint of a mesh's triangles: every coordinate's bits, two independent 64-bit lanes.
-fn fingerprint(mesh: &Mesh) -> [u64; 2] {
+pub(crate) fn fingerprint(mesh: &Mesh) -> [u64; 2] {
     #[inline]
     fn mix(a: u64, b: u64) -> u64 {
         let m = (a as u128).wrapping_mul(b as u128);
@@ -261,12 +261,13 @@ mod tests {
     use super::*;
 
     fn tri_mesh(dz: f64) -> Mesh {
-        let mut m = Mesh::default();
-        m.triangles = vec![
-            [[0.0, 0.0, 1.0 + dz], [10.0, 0.0, 1.0], [0.0, 10.0, 2.0]],
-            [[10.0, 0.0, 1.0], [10.0, 10.0, 3.0], [0.0, 10.0, 2.0]],
-        ];
-        m
+        Mesh {
+            triangles: vec![
+                [[0.0, 0.0, 1.0 + dz], [10.0, 0.0, 1.0], [0.0, 10.0, 2.0]],
+                [[10.0, 0.0, 1.0], [10.0, 10.0, 3.0], [0.0, 10.0, 2.0]],
+            ],
+            ..Default::default()
+        }
     }
 
     #[test]

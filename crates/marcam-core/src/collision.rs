@@ -734,13 +734,69 @@ pub fn simulate_rotary(
     check_only: bool,
     fixture: Option<&crate::job::Fixture>,
 ) -> (SimStats, CollisionReport) {
-    simulate_rotary_flutes(
-        stock, tp, cutter_for, body_for, step, bar, check_only, fixture, false,
-    )
+    let (st, rep, _) = simulate_rotary_flutes(
+        stock, tp, cutter_for, body_for, step, bar, check_only, fixture, false, None,
+    );
+    (st, rep)
+}
+
+/// The state of [`simulate_rotary_flutes`] before a move (see [`crate::check_cache`]).
+#[derive(Clone)]
+pub(crate) struct RotaryMark {
+    k: usize,
+    stock: RadialMap,
+    st: SimStats,
+    rep: CollisionReport,
+    since: f64,
+    above: AboveFlutes,
+}
+
+/// The state of [`simulate_block`] before a move.
+#[derive(Clone)]
+pub(crate) struct BlockMark {
+    k: usize,
+    hm: Heightmap3,
+    st: SimStats,
+    rep: CollisionReport,
+    since: f64,
+}
+
+/// A run's marks and the hash of everything before (the job, the programs before, ...): taken
+/// up where the moves before are the same, left before each operation's first move and at the
+/// end. The hash is left after all the program's moves.
+pub(crate) struct Keyed<'a, S> {
+    pub(crate) marks: &'a mut crate::check_cache::Marks<S>,
+    pub(crate) h: std::collections::hash_map::DefaultHasher,
+}
+
+/// Where the marks go: before each operation's first segment (index, key), and the end's key
+/// (with what else decides where the run ends).
+fn bounds_of<S>(
+    keyed: &mut Option<Keyed<'_, S>>,
+    segs: &[Segment],
+    end_with: impl std::hash::Hash,
+) -> (Vec<(usize, u64)>, u64) {
+    use std::hash::{Hash, Hasher};
+    let Some(kd) = keyed.as_mut() else {
+        return (Vec::new(), 0);
+    };
+    let mut out = Vec::new();
+    let mut prev = None;
+    for (k, s) in segs.iter().enumerate() {
+        if prev != Some(s.op) {
+            out.push((k, kd.h.finish()));
+            prev = Some(s.op);
+        }
+        crate::check_cache::hash_segment(&mut kd.h, s);
+    }
+    let mut he = kd.h.clone();
+    ("end", end_with).hash(&mut he);
+    (out, he.finish())
 }
 
 /// [`simulate_rotary`]; with `flutes`, also what each move takes above its tool's flutes
-/// ([`Contact::AboveFlutes`]).
+/// ([`Contact::AboveFlutes`]). With `keyed`, it takes up the latest mark of the run before
+/// that its moves lead to, and leaves its own.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn simulate_rotary_flutes(
     stock: &mut RadialMap,
@@ -752,7 +808,12 @@ pub(crate) fn simulate_rotary_flutes(
     check_only: bool,
     fixture: Option<&crate::job::Fixture>,
     flutes: bool,
-) -> (SimStats, CollisionReport) {
+    mut keyed: Option<Keyed<'_, RotaryMark>>,
+) -> (
+    SimStats,
+    CollisionReport,
+    Option<std::collections::hash_map::DefaultHasher>,
+) {
     // (the chuck and the tailstock reach as far out as they are)
     let reach_fx = fixture.map_or(0.0, |f| {
         f.chuck(-bar.1)
@@ -799,15 +860,61 @@ pub(crate) fn simulate_rotary_flutes(
     let mut k = 0;
     let mut since = f64::INFINITY;
     let mut above = AboveFlutes::default();
+    // (the marks: the latest of the run before that these moves lead to taken up; none once
+    // the count is full, the rest of the moves then deciding what is said)
+    let (bounds, end_key) = bounds_of(&mut keyed, &segs, (check_only, end));
+    let mut bi = 0;
+    if let Some(kd) = keyed.as_mut() {
+        let at_end = kd.marks.find(end_key).map(|m| (bounds.len(), m));
+        let found = at_end.or_else(|| {
+            bounds
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, b)| b.0 <= end)
+                .find_map(|(j, b)| kd.marks.find(b.1).map(|m| (j, m)))
+        });
+        match found {
+            Some((j, m)) => {
+                (k, st, since, above) = (m.k, m.st.clone(), m.since, m.above.clone());
+                stock.clone_from(&m.stock);
+                rep = CollisionReport {
+                    program: tp.name.clone(),
+                    ..m.rep.clone()
+                };
+                bi = j;
+                kd.marks.resumed += 1;
+                // (the marks before it stand: kept for the next run)
+                kd.marks.carry(bounds[..j].iter().map(|b| b.1));
+            }
+            None => kd.marks.fresh += 1,
+        }
+    }
     while k < end {
+        if bi < bounds.len() && bounds[bi].0 == k {
+            if let Some(kd) = keyed.as_mut().filter(|_| !rep.full()) {
+                let m = RotaryMark {
+                    k,
+                    stock: stock.clone(),
+                    st: st.clone(),
+                    rep: rep.clone(),
+                    since,
+                    above: above.clone(),
+                };
+                kd.marks.keep(bounds[bi].1, m);
+            }
+            bi += 1;
+        }
         // the count full in the last program: its stock is not needed
         if check_only && rep.full() {
             break;
         }
         // a run of moves that cannot touch (or the rest, once the count is full): cut together
         let mut e = k;
+        // (to the next mark at most)
+        let next = bounds.get(bi).map_or(usize::MAX, |b| b.0);
         // (in runs of at most WORK_RUN: the work done told as it goes)
-        while e < end && e - k < WORK_RUN && (rep.full() || risky(&segs[e]).is_none()) {
+        while e < end && e < next && e - k < WORK_RUN && (rep.full() || risky(&segs[e]).is_none()) {
             e += 1;
         }
         if e > k {
@@ -871,7 +978,21 @@ pub(crate) fn simulate_rotary_flutes(
         crate::work(1);
         k += 1;
     }
-    (st, rep)
+    let h = keyed.map(|kd| {
+        if k >= end && !rep.full() {
+            let m = RotaryMark {
+                k,
+                stock: stock.clone(),
+                st: st.clone(),
+                rep: rep.clone(),
+                since,
+                above,
+            };
+            kd.marks.keep(end_key, m);
+        }
+        kd.h
+    });
+    (st, rep, h)
 }
 
 /// [`sim3::simulate3`] that also checks the tool bodies (see [`simulate_rotary`]); `top` is
@@ -887,13 +1008,76 @@ pub fn simulate_block(
     jaws: Option<(crate::job::StockBox, f64)>,
     fixture: Option<&crate::job::Fixture>,
 ) -> (SimStats, CollisionReport) {
+    let (st, rep, _) =
+        simulate_block_keyed(hm, tp, cutter_for, body_for, step, top, jaws, fixture, None);
+    (st, rep)
+}
+
+/// [`simulate_block`], taking up and leaving marks as [`simulate_rotary_flutes`] does.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn simulate_block_keyed(
+    hm: &mut Heightmap3,
+    tp: &Toolpath,
+    cutter_for: &dyn Fn(u32) -> Option<Cutter>,
+    body_for: &dyn Fn(u32) -> Option<ToolBody>,
+    step: f64,
+    top: f64,
+    jaws: Option<(crate::job::StockBox, f64)>,
+    fixture: Option<&crate::job::Fixture>,
+    mut keyed: Option<Keyed<'_, BlockMark>>,
+) -> (
+    SimStats,
+    CollisionReport,
+    Option<std::collections::hash_map::DefaultHasher>,
+) {
     let mut st = SimStats::default();
     let mut rep = CollisionReport {
         program: tp.name.clone(),
         ..Default::default()
     };
     let mut since = f64::INFINITY;
-    for seg in sim3::segments3(std::slice::from_ref(tp)) {
+    let segs = sim3::segments3(std::slice::from_ref(tp));
+    let (bounds, end_key) = bounds_of(&mut keyed, &segs, ());
+    let (mut k0, mut bi) = (0, 0);
+    if let Some(kd) = keyed.as_mut() {
+        let at_end = kd.marks.find(end_key).map(|m| (bounds.len(), m));
+        let found = at_end.or_else(|| {
+            bounds
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(j, b)| kd.marks.find(b.1).map(|m| (j, m)))
+        });
+        match found {
+            Some((j, m)) => {
+                (k0, st, since) = (m.k, m.st.clone(), m.since);
+                hm.clone_from(&m.hm);
+                rep = CollisionReport {
+                    program: tp.name.clone(),
+                    ..m.rep.clone()
+                };
+                bi = j;
+                kd.marks.resumed += 1;
+                kd.marks.carry(bounds[..j].iter().map(|b| b.1));
+            }
+            None => kd.marks.fresh += 1,
+        }
+    }
+    for (k, seg) in segs.iter().enumerate().skip(k0) {
+        if bi < bounds.len() && bounds[bi].0 == k {
+            if let Some(kd) = keyed.as_mut() {
+                let m = BlockMark {
+                    k,
+                    hm: hm.clone(),
+                    st: st.clone(),
+                    rep: rep.clone(),
+                    since,
+                };
+                kd.marks.keep(bounds[bi].1, m);
+            }
+            bi += 1;
+        }
+        let seg = *seg;
         // (the jaws' top may be above the stock's when it is gripped whole)
         let reach = jaws.map_or(top, |(_, jt)| top.max(jt));
         let body = seg
@@ -923,7 +1107,18 @@ pub fn simulate_block(
         let eff = sim3::apply_segment3(hm, &seg, c.as_ref(), step);
         tally(&mut st, &seg, &eff);
     }
-    (st, rep)
+    let h = keyed.map(|kd| {
+        let m = BlockMark {
+            k: segs.len(),
+            hm: hm.clone(),
+            st: st.clone(),
+            rep: rep.clone(),
+            since,
+        };
+        kd.marks.keep(end_key, m);
+        kd.h
+    });
+    (st, rep, h)
 }
 
 /// A move cut into moves at most `step` mm (of the tip's travel, or of arc) long.
@@ -958,7 +1153,7 @@ pub(crate) const FLUTE_WINDOW: f64 = 1.0;
 pub(crate) const FLUTE_AREA: f64 = 0.05;
 
 /// What the moves of late have taken above their tool's flutes.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct AboveFlutes {
     volume: f64,
     travel: f64,
@@ -1106,5 +1301,128 @@ fn tally(st: &mut SimStats, seg: &Segment, e: &sim::SegmentEffect) {
 pub fn attach_lines(rep: &mut CollisionReport, lines: &[usize]) {
     for c in &mut rep.collisions {
         c.line = lines.get(c.move_index).copied();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check_cache::Marks;
+    use std::collections::hash_map::DefaultHasher;
+
+    fn example(file: &str) -> (crate::Job, Toolpath) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples")
+            .join(file);
+        let text = std::fs::read_to_string(&dir).unwrap();
+        let d = dir.parent().unwrap();
+        let libs = crate::profiles::builtin_libraries();
+        let (_, job) = crate::project::jobs_from_any_with(&text, &libs, &|s| s.load(d).ok())
+            .unwrap()
+            .remove(0);
+        let mesh = crate::load_mesh(&job, d).unwrap();
+        let mut tps = crate::plan_with_mesh(&job, mesh.as_ref()).unwrap();
+        (job, tps.remove(0))
+    }
+
+    /// Its last operation's moves changed: every third left out.
+    fn last_edited(tp: &Toolpath) -> Toolpath {
+        let at = tp
+            .moves
+            .iter()
+            .rposition(|m| matches!(m, crate::Move::Operation { .. }))
+            .unwrap();
+        let mut out = tp.clone();
+        out.moves = tp.moves[..=at]
+            .iter()
+            .cloned()
+            .chain(
+                tp.moves[at + 1..]
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, m)| {
+                        i % 3 != 1
+                            || !matches!(m, crate::Move::Cut { .. } | crate::Move::Line3 { .. })
+                    })
+                    .map(|(_, m)| m.clone()),
+            )
+            .collect();
+        assert_ne!(out.moves.len(), tp.moves.len());
+        out
+    }
+
+    /// (the tools in short holders: collisions to find)
+    fn short(job: &crate::Job) -> impl Fn(u32) -> Option<ToolBody> + '_ {
+        |t| {
+            job.tool(t).map(|d| {
+                let mut b = ToolBody::of(d);
+                b.flute_length = b.flute_length.min(1.0);
+                b.stickout = b.flute_length + 0.5;
+                b.holder_radius = 15.0;
+                b
+            })
+        }
+    }
+
+    #[test]
+    fn a_bar_taken_up_is_the_bar_cut_from_the_start() {
+        let (job, tp) = example("knob/knob_finish.marcam.toml");
+        let cutters = |t: u32| job.tool(t).and_then(|d| crate::cutter_for(t, d.shape).ok());
+        let bodies = short(&job);
+        let len = job.stock.length.max(1.0);
+        let bar = (job.stock.radius, -len, 0.0);
+        let run = |tp: &Toolpath, marks: Option<&mut Marks<RotaryMark>>| {
+            let mut stock = RadialMap::of_job(sim::Grid::new(-len - 1.0, 3.0, 0.3, 180), &job);
+            let keyed = marks.map(|marks| Keyed {
+                marks,
+                h: DefaultHasher::new(),
+            });
+            let (st, rep, _) = simulate_rotary_flutes(
+                &mut stock, tp, &cutters, &bodies, 0.4, bar, false, None, true, keyed,
+            );
+            assert!(rep.count > 0, "nothing found");
+            format!("{stock:?} {st:?} {rep:?}")
+        };
+        let mut marks = Marks::new(64);
+        marks.begin();
+        assert_eq!(run(&tp, Some(&mut marks)), run(&tp, None));
+        let ed = last_edited(&tp);
+        marks.begin();
+        assert_eq!(run(&ed, Some(&mut marks)), run(&ed, None));
+        assert_eq!((marks.resumed, marks.fresh), (1, 1));
+        // (and the same again: the end taken up)
+        marks.begin();
+        assert_eq!(run(&ed, Some(&mut marks)), run(&ed, None));
+        assert_eq!((marks.resumed, marks.fresh), (2, 1));
+    }
+
+    #[test]
+    fn a_block_taken_up_is_the_block_cut_from_the_start() {
+        let (job, tp) = example("plate/plate.marcam.toml");
+        let sb = job.stock_box.unwrap();
+        let cutters = |t: u32| job.tool(t).and_then(|d| crate::cutter_for(t, d.shape).ok());
+        let bodies = short(&job);
+        let run = |tp: &Toolpath, marks: Option<&mut Marks<BlockMark>>| {
+            let mut hm = Heightmap3::of_job(&job, &sb, 0.5);
+            let keyed = marks.map(|marks| Keyed {
+                marks,
+                h: DefaultHasher::new(),
+            });
+            let (st, rep, _) = simulate_block_keyed(
+                &mut hm, tp, &cutters, &bodies, 0.4, sb.max[2], None, None, keyed,
+            );
+            assert!(rep.count > 0, "nothing found");
+            format!("{hm:?} {st:?} {rep:?}")
+        };
+        let mut marks = Marks::new(64);
+        marks.begin();
+        assert_eq!(run(&tp, Some(&mut marks)), run(&tp, None));
+        let ed = last_edited(&tp);
+        marks.begin();
+        assert_eq!(run(&ed, Some(&mut marks)), run(&ed, None));
+        assert_eq!((marks.resumed, marks.fresh), (1, 1));
+        marks.begin();
+        assert_eq!(run(&ed, Some(&mut marks)), run(&ed, None));
+        assert_eq!((marks.resumed, marks.fresh), (2, 1));
     }
 }
