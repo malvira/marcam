@@ -7589,8 +7589,16 @@ try {
     // a cell alike its mirror twin: the first dome's surface, clicked from the top
     await read("window.__marcam.setView('top', {})");
     await sleep(1000);
-    const target = await read("(() => { const l = window.__marcam.state.tree.pick.list; const sel = window.__marcam.state.tree.pick.sel; const twin = (x) => l.some((y) => y !== x && y.kind === x.kind && y.label === x.label); return l.find((x) => x.kind === 'surface' && twin(x) && !sel.has(x.id))?.id || ''; })()");
-    const at = target ? await read(faceAt(`(x) => x.id === ${JSON.stringify(target)}`)) : null;
+    // (one inside a cell, seen from the top: a dome's or a dish's, not the block's sides)
+    const candidates = await read("(() => { const l = window.__marcam.state.tree.pick.list; const sel = window.__marcam.state.tree.pick.sel; const twin = (x) => l.some((y) => y !== x && y.kind === x.kind && y.label === x.label); return l.filter((x) => x.kind === 'surface' && twin(x) && !sel.has(x.id) && x.data.z[1] < -0.05 && x.data.z[0] > -3).map((x) => x.id); })()");
+    let target = "", at = null;
+    for (const id of candidates) {
+      at = await read(faceAt(`(x) => x.id === ${JSON.stringify(id)}`));
+      if (at) {
+        target = id;
+        break;
+      }
+    }
     if (at) {
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
