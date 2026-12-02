@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A parallel finish after a roughing in one level (2026-12-02)
+
+Mar: "fix the default setting to be reasonable". A new 3D parallel finish after a 3D roughing took the tool's
+cutting data's depth per pass (Makera's 0.2 mm for a ball in aluminium): dozens of levels, each at the finish's
+stepover (20 h on the finish test's block), and refused as too fine to plan towards Best finish. It takes the
+whole depth in one level, as it does without cutting data. Without a roughing before it, it still clears the
+stock at the cutting data's depth. Operations already in a project keep theirs.
+
 ### New vise setups: work zero at the stock's top lower left corner (2026-11-30)
 
 Mar: "WCS should default to lower left top face corner of stock". A new vise setup's work zero is there

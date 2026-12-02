@@ -768,7 +768,20 @@ impl Project {
             let cap = machine
                 .and_then(|m| m.max_feed)
                 .map_or(f64::INFINITY, |c| 0.75 * c);
+            // (Mar) a parallel finish after a 3D roughing takes the whole depth in one level, not
+            // the cutting data's depth per pass (Makera's 0.2 mm: dozens of levels, each at the
+            // finish's stepover)
+            let one_level = (kind == "raster3d"
+                && job
+                    .programs
+                    .iter()
+                    .flat_map(|p| &p.operations)
+                    .any(|o| matches!(o, job::Operation::Rough3d(_))))
+            .then(|| v["step_down"].clone());
             crate::ops::apply_cutting(&mut v, &p, s.spindle_rpm as f64, d, cap);
+            if let Some(depth) = one_level.filter(|d| !d.is_null()) {
+                v["step_down"] = depth;
+            }
         }
         if !geometry.is_empty() {
             v["geometry"] = serde_json::to_value(geometry).map_err(|e| e.to_string())?;

@@ -166,6 +166,41 @@ fn new_operations_take_the_tools_cutting_data_for_the_setups_material() {
 }
 
 #[test]
+fn a_parallel_finish_after_a_roughing_takes_the_whole_depth_whatever_the_cutting_data() {
+    // (the ball's raster data with Makera's depth a pass)
+    let mut lib = libs();
+    for t in lib[0]
+        .tools
+        .iter_mut()
+        .filter(|t| t.id == "ball-metal-3.175x10")
+    {
+        for p in t
+            .presets
+            .iter_mut()
+            .filter(|p| p.op.as_deref() == Some("raster3d"))
+        {
+            p.stepdown = Some(0.2);
+        }
+    }
+    let of = |p: &Project, kind: &str, tool: u32| {
+        p.op_defaults(kind, "vise1", Some(tool), &[], &lib, None, &|_| None)
+            .unwrap()
+    };
+    let mut al = with_material(Some("aluminium"));
+    // (no roughing before it: it clears the stock too, a depth per pass)
+    assert_eq!(of(&al, "raster3d", 3)["step_down"], json!(0.2));
+    let mut o = al.setups[0].operations[0].clone();
+    o.id = "rough".into();
+    o.op = serde_json::from_value(of(&al, "rough3d", 1)).unwrap();
+    al.setups[0].operations.push(o);
+    al.setups[0].outputs[0].operations.push("rough".into());
+    let after = of(&al, "raster3d", 3);
+    let depth = after["step_down"].as_f64().unwrap();
+    assert!(depth > 2.0, "{after}");
+    assert_eq!(after["feed"], json!(420.0), "the rest of its cutting data");
+}
+
+#[test]
 fn a_material_change_updates_only_untouched_values() {
     let mut p = with_material(Some("hardwood"));
     // two pockets with T1, made with the hardwood defaults; the second one's feed typed over

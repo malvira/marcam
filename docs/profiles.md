@@ -129,7 +129,7 @@ specific. Materials match ignoring case, spaces, `-` and `_` ("aluminum" is "alu
 | `op` | operation type (`"pocket"`, `"rotary_turning"` ...; absent: any) |
 | `rpm` | the spindle speed the feeds are for: they are scaled to the setup's speed (same chip load) |
 | `feed`, `plunge` | mm/min (a roughing+finishing operation finishes at 85% of the feed) |
-| `stepdown` | depth per pass, mm |
+| `stepdown` | depth per pass, mm (not for a 3D parallel finish after a 3D roughing: that one takes the whole depth in one level) |
 | `stepover` | mm (an operation that takes its stepover as a fraction of the tool gets it divided by the diameter) |
 | `ramp_angle` | degrees |
 
