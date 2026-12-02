@@ -317,6 +317,8 @@ const type = async (ch) => {
   await S("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, windowsVirtualKeyCode: ch === "." ? 190 : ch === "-" ? 189 : ch.charCodeAt(0) });
   await S("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
 };
+/** Where on the screen a click picks the pickable `pred` finds (its faces, not hidden), or null. */
+const faceAt = (pred) => `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const tri = t.regions.tri; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (const w of [[1/3, 1/3, 1/3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) { const c = new v.THREE.Vector3(...[0, 1, 2].map((d) => w[0] * tri[9*k+d] + w[1] * tri[9*k+3+d] + w[2] * tri[9*k+6+d])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; const sx = ((p.x + 1) / 2) * rc.width, sy = ((1 - p.y) / 2) * rc.height; const on = (dx, dy) => { ray.setFromCamera(new v.THREE.Vector2(((sx + dx) / rc.width) * 2 - 1, -((sy + dy) / rc.height) * 2 + 1), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; return h && want.has(t.regions.list[t.regions.of[h.faceIndex]].id) ? h : null; }; const hit = on(0, 0); if (!hit || hit.point.distanceTo(c) > 0.05) continue; if (![[3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dy]) => on(dx, dy))) continue; return [Math.round(rc.left + sx), Math.round(rc.top + sy)]; } } return null; })()`;
 const viewRect = () => read("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()");
 /** The negative checks, at every step: no dialog up, no Generate card, no red error. */
 const clean = async (what) => {
@@ -1547,7 +1549,6 @@ try {
     // a feature picked as a person does: (Mar: no "Done picking": picking is on while the
     // operation is selected) a click on it in the 3D view (turned to the iso view first if it
     // cannot be seen), nothing pressed after: its path planned and drawn on its own
-    const faceAt = (pred) => `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const tri = t.regions.tri; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (const w of [[1/3, 1/3, 1/3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) { const c = new v.THREE.Vector3(...[0, 1, 2].map((d) => w[0] * tri[9*k+d] + w[1] * tri[9*k+3+d] + w[2] * tri[9*k+6+d])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; const sx = ((p.x + 1) / 2) * rc.width, sy = ((1 - p.y) / 2) * rc.height; const on = (dx, dy) => { ray.setFromCamera(new v.THREE.Vector2(((sx + dx) / rc.width) * 2 - 1, -((sy + dy) / rc.height) * 2 + 1), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; return h && want.has(t.regions.list[t.regions.of[h.faceIndex]].id) ? h : null; }; const hit = on(0, 0); if (!hit || hit.point.distanceTo(c) > 0.05) continue; if (![[3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dy]) => on(dx, dy))) continue; return [Math.round(rc.left + sx), Math.round(rc.top + sy)]; } } return null; })()`;
     // (the view still: a turn of the camera animates; aimed mid-turn, the click landed where
     // the part had been)
     const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
@@ -7112,7 +7113,30 @@ try {
       const badge = await read("JSON.stringify([...document.querySelectorAll('#tree .tree-op')].filter((e) => /Dome 1,1/.test(e.textContent)).map((e) => { const b = e.querySelector('.op-state'); return { state: b?.dataset.state, mark: b?.textContent, title: b?.title }; }))").then(JSON.parse);
       const others = await read("[...document.querySelectorAll('#tree .tree-op:not(.off)')].filter((e) => !/Dome 1,1/.test(e.textContent)).map((e) => e.querySelector('.op-state')?.dataset.state).join(',')");
       check("finish test: a cell that cuts nothing (its X range off the block) is not ticked: its badge says it cuts nothing; the others ticked", badge.length === 1 && badge[0].state === "empty" && badge[0].mark === "⚠" && /cuts nothing/.test(badge[0].title) && /^(planned,)*planned$/.test(others), JSON.stringify({ badge, others }));
+      // (Mar: a dome picked on a new plate, its operation still boxed in the old ranges, cut
+      // nothing) the domes picked on the part: its box opened to the whole block, it cuts again
       await read("document.activeElement?.blur?.(); true");
+      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "picking", 60000).catch(() => {});
+      await settled();
+      const domes = "(x) => x.kind === 'surface' && x.data?.z?.[0] === -6 && x.data?.z?.[1] === -1";
+      let at = await read(faceAt(domes));
+      if (!at) {
+        await read("window.__marcam.setView('iso', {})");
+        await sleep(1000);
+        at = await read(faceAt(domes));
+      }
+      if (at) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await sleep(1500);
+      }
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned after the pick", 300000 * SLACK).catch(() => {});
+      await settled();
+      const picked = await read("JSON.stringify((() => { const st = window.__marcam.state; const op = st.tree.doc.setups[0].operations.find((o) => /Dome 1,1/.test(o.name)); const b = [...document.querySelectorAll('#tree .tree-op')].find((e) => /Dome 1,1/.test(e.textContent))?.querySelector('.op-state'); return { x: op.x_range, y: op.y_range, faces: (op.geometry || []).find((g) => g.kind === 'faces')?.ids?.length || 0, state: b?.dataset.state, stock: st.tree.doc.setups[0].stock }; })())").then(JSON.parse);
+      check("finish test: the domes picked on a cell boxed off the block: its X and Y ranges open to the whole block, it cuts (ticked)", !!at && picked.faces > 0 && picked.x[0] === picked.stock.min[0] && picked.x[1] === picked.stock.max[0] && picked.y[0] === picked.stock.min[1] && picked.state === "planned", JSON.stringify({ at, ...picked }));
+      await read("document.activeElement?.blur?.(); true");
+      await key("z", 2);
       await key("z", 2);
       await planned();
     }

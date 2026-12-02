@@ -1934,6 +1934,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       op.geometry = (op.geometry || []).filter((g) => !(g.kind === "faces" && g.model === t.regions.model));
       if (ids.length) op.geometry.push({ kind: "faces", model: t.regions.model, ids });
       if (!op.geometry.length) delete op.geometry;
+      // (Mar's finish test on a new plate: a dome picked, its operation still boxed in the old
+      // plate's X and Y ranges, cut next to nothing) picked faces: they say where it cuts, its box
+      // opened to the whole block (and its floor to the block's bottom)
+      const st = setup()?.stock;
+      if (ids.length && st?.shape === "box" && Array.isArray(op.x_range) && Array.isArray(op.y_range)) {
+        op.x_range = [st.min[0], st.max[0]];
+        op.y_range = [st.min[1], st.max[1]];
+        if (typeof op.floor === "number" && op.floor > st.min[2]) op.floor = st.min[2];
+      }
       pk.notes = [];
       // a side face (indexed): the index that turns it up
       const side = [...pk.sel].map((id) => pk.list.find((x) => x.id === id)).find((x) => x?.kind === "side_face");

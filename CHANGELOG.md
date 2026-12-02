@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A pick sets where a finishing operation cuts, not its old box (2026-12-02)
+
+Mar's finish test on a new plate: a dome picked for a finishing operation cut next to nothing in "0 s", the
+operation still boxed in the old plate's X and Y ranges. Faces picked for adaptive finishing, 3D parallel,
+waterline or 3D roughing now open its X and Y ranges to the whole block (and its floor to the block's bottom):
+what is picked says where it cuts.
+
 ### An operation that cuts nothing is not ticked (2026-12-02)
 
 Mar's finish test, its part turned: dome and dish operations planned in "0 s" showed the green tick. An
