@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Planning and its checks faster, the same toolpaths (2026-12-02)
+
+The drop-cutter indexes a plan needs are made once: an indexed roughing made each angle's twice and
+the gouge check made them again, and every operation of a vise setup made the same one. Each is also
+made in about half the time. The gouge and holder checks after a plan take up where the plan before
+left off: an edit to the last operation checks only it, an edit that changes no toolpath checks nothing
+again. An edit to the setup a carried stock comes from plans only what it changed there. Toolpaths, G-code
+and every check's findings are exactly as before. Mar's impeller in the app: 44.5 s → 24.0 s to plan, 20.2 s → 8.2 s
+after an edit to its last operation ([gpu.md](docs/gpu.md)).
+
 ### A tool added while the toolpaths are planned shows at once (2026-12-02)
 
 Mar: a tool added from the library while a plan ran, from an operation's tool list or with "+ from library",
