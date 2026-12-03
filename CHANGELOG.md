@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### e2e Replace model: checked once the replaced part and the Undo are in (2026-12-03)
+
+Full-14 on the PC under load: the project was read before the engine had answered (the page is not busy
+while it reads the new part, and the tree reads the project a moment after an Undo). The same checks, made
+once the action has landed. Reproduced with the engine's replies 1 s late: red before, green after. Test only.
+
 ### SolidCraft adapter test: flowline and wall finishing on the knob cut nothing, and say why (2026-12-03)
 
 Full-14's engine part: the test asked every operation's program on the knob for more than 10 lines,

@@ -1998,12 +1998,19 @@ try {
     // gone, so the pocket is in error: marked, named, not planned. Undo brings the old part
     // back; saved and reopened the error stays; picked again, it plans.
     const picksKept = (await doc()).setups[0].operations.every((o) => o.picks?.length === 1);
+    // the tree drawn from the project as it is now (it reads it through the engine, a moment later);
+    // not so in a minute: the checks below say what is shown
+    const treeShowsProject = () => waitFor(() => js("(() => { const t = window.__marcam.state.tree.doc, d = JSON.parse(document.getElementById('job').value); return !!t && t.models[0].file === d.models[0].file && JSON.stringify(t.setups[0].operations.map((o) => o.error || '')) === JSON.stringify(d.setups[0].operations.map((o) => o.error || '')); })()"), "the tree showing the project", 60000).catch(() => {});
     const replaceWith = async (name) => {
       const b64 = readFileSync(join(fx, name)).toString("base64");
       await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${b64}"), (c) => c.charCodeAt(0))], "${name}")); const i = document.getElementById('replaceModelFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       await sleep(500);
+      // (the page is not busy while the engine reads the new part: on a loaded machine the project
+      // was read before it said the new file) the new part in the project, then the tree showing it
+      await waitFor(() => js(`JSON.parse(document.getElementById('job').value).models[0].file === ${JSON.stringify(name)}`), `the project on ${name}`, 240000).catch(() => {});
       await waitFor(() => js("document.body.dataset.state !== 'busy'"), `replaced by ${name}`, 240000);
       await settle();
+      await treeShowsProject();
     };
     await replaceWith("oval_grip_one_oval.stl");
     const r1 = await js(`(() => { const d = JSON.parse(document.getElementById('job').value), ops = d.setups[0].operations;
@@ -2021,6 +2028,8 @@ try {
     // undo: the old part and the pocket as it was
     await js("document.getElementById('undoSetup').click(); true");
     await settle(800);
+    await waitFor(() => js("JSON.parse(document.getElementById('job').value).models[0].file === 'oval_grip.stl'"), "the old part back", 60000).catch(() => {});
+    await treeShowsProject();
     const r2 = await js("(() => { const d = JSON.parse(document.getElementById('job').value); return { file: d.models[0].file, errs: d.setups[0].operations.filter((o) => o.error).length, warn: document.querySelectorAll('#tree .op-error').length }; })()");
     check("the editor says why it is not planned; Undo brings the old part back, no operation in error",
       /Not planned: Pocket/.test(edMsg) && r2.file === "oval_grip.stl" && r2.errs === 0 && r2.warn === 0, `${edMsg} | ${JSON.stringify(r2)}`);
