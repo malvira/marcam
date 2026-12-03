@@ -7384,6 +7384,11 @@ try {
       const slow = await read(rotNow);
       await click("[data-preset=unturn]");
       await waitFor(async () => (await read(rotNow)) === "null", "unturned", 60000 * SLACK).catch(() => {});
+      // (full-16, Ubuntu, its log: X's press came 0.3 s after 0° was clicked and hit no button: the tree
+      // had 0° in hand, but the project had not, and the pane was drawn again after, its buttons moved;
+      // the X turn never clicked) 0° in the project and the tree drawn from it before the three clicks
+      await waitFor(() => read("(JSON.parse(document.getElementById('job').value).models.find((m) => m.kind === 'mesh')?.rotate ?? null) === null && document.body.dataset.state !== 'busy'"), "0° in the project", 60000 * SLACK).catch(() => {});
+      await settled();
       // (full-14 and full-15, Ubuntu: Y's turn lost, not seen on the PC) what the page saw of the three
       // clicks and when the project turned, said if they are lost: the presses, releases and clicks
       // (on which button, still in the page or drawn again), and the rotation as it changed

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### User-eye's quick turns: the three clicks wait for 0° to be in the project (2026-12-03)
+
+Full-16, Ubuntu, from the clicks' own log: X's press came 0.3 s after 0° was clicked, before 0° was in the
+project; the part pane was drawn again after it, its buttons moved, and the press hit no button. The three
+clicks now wait for 0° to be in the project and the tree drawn from it; the check is unchanged. Test only.
+
 ### User-eye's quick Pause/Play: started from early in the job, playing (2026-12-03)
 
 Full-16, Windows: the speed test's drags were slow enough there for the job to play to its end at x100, where
