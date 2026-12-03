@@ -60,6 +60,11 @@ stable before. `release.yml` makes it GitHub's latest release, no pre-release. T
 from there: a feature 1.0.0 to 1.1.0, a fix 1.1.0 to 1.1.1. `git tag --list 'stable-v*' --sort=-creatordate`
 lists the stables, the newest first (the older `stable-v0.x` tags were made before this rule).
 
+Right after each stable release (Mar, 2026-12-03), the whole full suite runs again on the released commit,
+on both sides: `node scripts/pc-full.mjs <commit>` on the PC and the next `full-*` tag on GitHub. While a
+stable is being wrapped up, only the parts that failed are run again; the fixes made for it can break
+checks that passed before, and this run finds them. Its reds go into the normal fix queue.
+
 ### Rules
 
 - `node scripts/release.mjs --check` says whether the deployed commit is tagged. Before your own
