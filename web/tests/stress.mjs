@@ -301,7 +301,12 @@ const A = {
     await settle();
     await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${b64(path)}"), (c) => c.charCodeAt(0))], "${name}")); const i = document.getElementById('importStlFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     // (Mar: no setup dialogs) placed at once on the 4th axis; its type then in its Setup
-    await waitFor(() => js("(() => { try { return JSON.parse(document.getElementById('job').value).setups?.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the STL imported", 60000).catch(async (e) => {
+    // (full-16, the PC, the diagnostic below: the import done, its one setup in the project, the page
+    // busy with the starter operations' first plan, 55-69 s in under three suites at once; the 60 s
+    // wait had held the import and that plan together) the import first, then its plan, as the other
+    // waits for the app are
+    await waitFor(() => js("(() => { try { return JSON.parse(document.getElementById('job').value).setups?.length === 1; } catch { return false; } })()"), "the STL in the project", 60000).catch(() => {});
+    await waitFor(() => js("(() => { try { return JSON.parse(document.getElementById('job').value).setups?.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the STL imported", 240000).catch(async (e) => {
       // (full-14 and full-15, the PC: this wait ran out now and then, on a busy machine and an idle one,
       // and 20 runs since did not show it) what the page was doing, three times 5 s apart (moving on or
       // stuck), its picture and its console: said, then failed as before

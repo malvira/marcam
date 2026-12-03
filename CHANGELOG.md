@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Stress: an imported STL waited for, then its first plan, each as long as the app's own waits (2026-12-03)
+
+Full-16 on the PC, from the import's own diagnostic: the import was done, its setup in the project, and the
+page busy with the starter operations' first plan, 55 to 69 s in with three suites running at once; one 60 s
+wait had held the import and the plan together. The import is waited for on its own, then the plan on the
+240 s the stress test's other waits for the app take; the check is unchanged. Test only.
+
 ### User-eye's quick turns: the three clicks wait for 0° to be in the project (2026-12-03)
 
 Full-16, Ubuntu, from the clicks' own log: X's press came 0.3 s after 0° was clicked, before 0° was in the
