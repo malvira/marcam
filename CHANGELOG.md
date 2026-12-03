@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Frame-budget test: what the background simulation is doing, said every 20 s while it is waited for (2026-12-03)
+
+Full-14 and full-15, Windows: the wait for the background simulation ran out (at 10, then 20 minutes), the
+work in flight young each time it was looked at. Not seen on the PC. The run now says what is in flight and
+the engine calls so far every 20 s while it waits, so the next one tells restarted from slow. The checks are
+unchanged. Test only.
+
 ### User-eye's quick turns: what the page saw of the three clicks, said when one is lost (2026-12-03)
 
 Full-14 and full-15, Ubuntu: X, Y and Z -90° clicked at once turned the part by X and Z only, with the

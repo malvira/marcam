@@ -222,7 +222,14 @@ try {
     // (the simulations' lock is held by this test's seeks too, frame after frame on a slow machine: judged by the
     // background's own calls, none in flight for a second)
     let quiet = 0;
+    // (full-14 and full-15, Windows: never quiet, the background work young each time it was looked at;
+    // restarted, or slow, not told) what is in flight, every 20 s while it is waited for: said only
+    let lastSaid = Date.now();
     await waitFor(async () => {
+      if (Date.now() - lastSaid > 20000) {
+        lastSaid = Date.now();
+        console.log(`      (the background simulation, waited for: ${await js("JSON.stringify({ sim: !!window.__marcam.state.sim, lock: window.__marcam.simLock.busy, inFlight: window.__marcam.inFlight().map((c) => c.cmd + '@' + c.worker + ' ' + c.s + 's ' + (c.phase || '')), calls: window.__marcam.calls })").catch((e) => e.message)})`);
+      }
       const done = await js("!!window.__marcam.state.sim && !window.__marcam.inFlight().some((c) => c.cmd === 'simulate')");
       quiet = done ? quiet || Date.now() : 0;
       return quiet && Date.now() - quiet > 1000;
