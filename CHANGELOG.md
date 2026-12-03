@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### While the small impeller is planned, its progress wheel keeps moving between its lines (2026-12-03)
+
+Full-suite red on the PC: while the small impeller was planned, the view sat still for 4 to 5 s at a time,
+with no new line and the wheel where it was. That happened at every indexed-roughing angle, while the part
+was binned for the tool at that angle and its stock cut and seen from there, and while the rotary flowline
+sampled the surface before its first pass. The operation's progress wheel now fills on through those steps
+as they get done, and lines are passed on every 512 moves instead of 2048. The toolpaths and G-code are
+unchanged. Shown on the PC, the impeller opened in the app: the longest still went from 5.2 s to 1.1 s.
+
 ### Typing on in the next field after an edit is applied keeps the focus (2026-12-03)
 
 Since the tree is drawn at once on its own edits (0.10.22), an edit applied as its field lost the focus (a click

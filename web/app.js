@@ -63,11 +63,14 @@ function startWorker(which = "main") {
       const w = /^\[work (\d+)\/1000\]$/.exec(ev.data.phase);
       if (w) return void workSaid(p.cmd, +w[1] / 1000);
       // (Mar: "a real progress wheel") how far a plan has got: operation i of n, and angle k
-      // of m in indexed roughing; one operation with nothing within it: not known
-      const m = p.cmd === "planAndPost" && /\[op (\d+)\/(\d+)\](?: \[angle (\d+)\/(\d+)\])?/.exec(ev.data.phase);
+      // of m in indexed roughing; within either, how far a long step has got into it, j of l
+      // (the part binned at an angle and its stock seen from there, a surface sampled: seconds
+      // with no new line); one operation with nothing within it: not known
+      const m = p.cmd === "planAndPost" && /\[op (\d+)\/(\d+)\](?: \[angle (\d+)\/(\d+)\])?(?: \[[a-z ]+ (\d+)\/(\d+)\])?/.exec(ev.data.phase);
       if (m) {
-        const [i, n, k, a] = [+m[1], +m[2], +m[3] || 0, +m[4] || 0];
-        const f = n > 1 || a ? (i - 1 + (a ? (k - 1) / a : 0)) / n : null;
+        const [i, n, k, a, j, l] = [+m[1], +m[2], +m[3] || 0, +m[4] || 0, +m[5] || 0, +m[6] || 0];
+        const within = l ? j / l : 0;
+        const f = n > 1 || a || l ? (i - 1 + (a ? (k - 1 + within) / a : within)) / n : null;
         window.__marcam.planProgress = { f, phase: ev.data.phase };
         window.__marcam.tree?.renderStates?.();
       }

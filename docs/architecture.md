@@ -263,7 +263,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   other things open the app with `?testNewOpsRun` (operations added planned at once).
 - **Toolpaths as they are planned.** `planAndPost` with `stream: true` tells the page a plan's
   moves as they come: the engine's moves hook (`set_moves_hook`, `MovesSoFar`) is told a program's
-  moves every 2048 moves its builder keeps and as each operation is done; the worker turns the new
+  moves every 512 moves its builder keeps and as each operation is done; the worker turns the new
   ones into points (`render::Polyline`, fed in pieces) and sends them at most every 100 ms (each
   operation's last ones at once), up to 20,000 points a batch, with which operation each run of
   points is of. Replayed operations are only followed; moves planned in another frame and rewritten
@@ -272,7 +272,13 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   lines (one buffer for cuts, one for rapids, grown by doubling), in the operation's own colour
   (its swatch's), faint, over the results; they go when the results come, except
   a paused operation's (as far as it got), which go once it is planned. Planning is the same with
-  or without it.
+  or without it. Between lines, the badge's progress wheel
+  fills as the plan goes: the phase hook is told `[op i/n]`, `[angle k/m]` in indexed roughing,
+  and within either how far a long step has got, `[what j/1000]` of the operation (or angle), at
+  each twentieth of the step (`step_span`, `phase_step`): an indexed angle's part binned for the
+  tool (to 600), its stock cut by the moves so far (to 800) and seen from the angle (to 900); a
+  rotary flowline's surface sampled round the axis, X by X (to 350). The page fills the wheel
+  to `(i - 1 + (k - 1 + j/l)/m)/n`.
 - **Badges by place.** An operation shows as current when it, and every operation planned before
   it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
   moved leaves the ones before it current, never every badge "being planned".

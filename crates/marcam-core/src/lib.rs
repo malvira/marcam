@@ -1023,11 +1023,15 @@ fn indexed_stock_dexel(
         .into_iter()
         .filter(|s| s.move_index >= *applied && !s.rapid)
         .collect();
+    step_span(Some((600, 800)));
     dexel::replay(dx, &segs, &|t| tool_solid(job, t), 0.25, 0.0);
+    step_span(Some((800, 900)));
     *applied = before.len();
     let mut hm = sim3::Heightmap3::new(sb, cell);
     let mut bots = vec![hm.bottom; hm.nx * hm.ny];
     for j in 0..hm.ny {
+        // (the stock seen from this angle: most of an angle's time, its rows told as they go)
+        phase_step("stock seen", j, hm.ny);
         for i in 0..hm.nx {
             let (x, y) = hm.centre(i, j);
             let k = j * hm.nx + i;
@@ -1040,6 +1044,7 @@ fn indexed_stock_dexel(
             }
         }
     }
+    step_span(None);
     hm.top = hm.z.iter().copied().fold(sb.min[2], f64::max);
     (hm, bots)
 }
@@ -1754,7 +1759,7 @@ pub struct MovesSoFar<'a> {
 
 /// How many moves an operation plans between two tellings of the moves hook (the hook
 /// decides by time whether to pass them on).
-pub const MOVES_TOLD_EVERY: u32 = 2048;
+pub const MOVES_TOLD_EVERY: u32 = 512;
 
 static MOVES: std::sync::OnceLock<fn(&MovesSoFar)> = std::sync::OnceLock::new();
 
@@ -1790,6 +1795,71 @@ pub fn set_phase_hook(f: fn(&str)) {
 pub fn phase(what: &str) {
     if let Some(f) = PHASE.get() {
         f(what);
+    }
+}
+
+thread_local! {
+    /// Where the plan being made is, as last told: its operation (`[op i/n]`) and, in indexed
+    /// roughing, its angle (`[angle k/m]`); a step within it is told after it ([`phase_step`]).
+    /// Empty between plans.
+    static PLAN_PHASE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// The share of the operation (or angle) the step under way stands for, per mille from
+    /// and to ([`step_span`]); None: no step told.
+    static STEP_SPAN: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
+    /// The twentieth of the step under way last told.
+    static STEP_TOLD: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+/// Tell the phase hook where the plan is (an operation; an angle of one), and keep it for the
+/// steps within it ([`phase_step`]), none under way; an empty `what` (the plan over) tells
+/// nothing.
+pub(crate) fn plan_phase(what: String) {
+    if !what.is_empty() {
+        phase(&what);
+    }
+    PLAN_PHASE.with(|p| *p.borrow_mut() = what);
+    step_span(None);
+}
+
+/// The long step that begins stands for per mille `from` to `to` of the operation (or angle)
+/// being planned ([`phase_step`] tells how far into it the work is); None: no step.
+pub(crate) fn step_span(span: Option<(usize, usize)>) {
+    STEP_SPAN.with(|s| s.set(span));
+    STEP_TOLD.with(|t| t.set(usize::MAX));
+}
+
+/// (Mar: "a real progress wheel"; the small impeller's view sat still 4 s at each indexed
+/// angle while its part was binned and its stock seen from there, and 5 s while the flowline
+/// sampled its channels) `k` of the `n` units of the step under way ([`step_span`]) done:
+/// told after where the plan is as `[what p/1000]`, `p` how far into the operation (or angle)
+/// that is, at each twentieth of the step (the page's wheel fills on through it). Nothing
+/// without a phase hook, outside a plan or a step.
+pub(crate) fn phase_step(what: &str, k: usize, n: usize) {
+    if PHASE.get().is_none() || n == 0 || k > n {
+        return;
+    }
+    let Some((from, to)) = STEP_SPAN.with(|s| s.get()) else {
+        return;
+    };
+    let twentieth = k * 20 / n;
+    if STEP_TOLD.with(|t| t.replace(twentieth)) == twentieth {
+        return;
+    }
+    PLAN_PHASE.with(|p| {
+        let p = p.borrow();
+        if !p.is_empty() {
+            let at = from + (to.saturating_sub(from)) * k / n;
+            phase(&format!("{p} [{what} {at}/1000]"));
+        }
+    });
+}
+
+/// Ends the plan's phase ([`plan_phase`]) when dropped: no step told after it.
+struct PlanPhaseEnd;
+
+impl Drop for PlanPhaseEnd {
+    fn drop(&mut self) {
+        plan_phase(String::new());
     }
 }
 
@@ -1838,6 +1908,8 @@ pub fn work_end(began: bool) {
 const INDEXED_REACH: f64 = 5.0;
 
 fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Toolpath, Error> {
+    // (where the plan is, for the steps within it: forgotten when it is over, however it ends)
+    let _plan_phase = PlanPhaseEnd;
     let job = ctx.job;
     // where the programs' zero is (the G-code is written from there; nothing planned changes)
     let zero = work_zero::resolve(job, ctx.mesh).map_err(Error::Invalid)?;
@@ -1919,7 +1991,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         // (Mar: "a real progress wheel") with where it is: operation i of n
         let op_at = *next_op + 1;
         let op_total: usize = job.programs.iter().map(|p| p.operations.len()).sum();
-        phase(&format!(
+        plan_phase(format!(
             "planning {} ({}) [op {op_at}/{op_total}]",
             op_name(op),
             prog.name
@@ -2839,7 +2911,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let mut k_angle = 0;
                 while let Some((index, cap)) = queue.pop_front() {
                     // (and within it, angle k of m: each angle twice at most)
-                    phase(&format!(
+                    plan_phase(format!(
                         "planning {} ({}) [op {op_at}/{op_total}] [angle {}/{}]",
                         op_name(op),
                         prog.name,
@@ -2850,7 +2922,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     // (each angle its own share of the work: one is a 3-axis roughing)
                     budget::start(budget::OP_LIMIT);
                     let turned = mesh.rotated_x(index);
+                    // (the part binned for the tool at this angle: most of an angle's time on a
+                    // fine part, then the cuts so far on its stock, then that stock seen from
+                    // here: told as they go)
+                    step_span(Some((0, 600)));
                     let dc = strategy::three_axis::DropCutter3::new(&turned, cg);
+                    step_span(None);
                     let turned_sel = picked.as_ref().map(|s| s.rotated_x(index));
                     let seld = turned_sel
                         .as_ref()

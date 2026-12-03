@@ -1291,7 +1291,17 @@ impl DropCutter3 {
         let nx = (((hi[0] + r - x0) / cell).ceil() as usize).max(1);
         let ny = (((hi[1] + r - y0) / cell).ceil() as usize).max(1);
         let mut bins = vec![Vec::new(); nx * ny];
+        // (a fine part binned: seconds, told as it goes in a long step of a plan: its
+        // triangles binned, the bins sorted, then grouped, a third each)
+        let n_tris = mesh.triangles.len().max(1);
+        let n_bins = bins.len().max(1);
+        let told = |third: usize, k: usize, n: usize| {
+            crate::phase_step("part binned", third * 1000 + k * 1000 / n, 3000)
+        };
         for (k, t) in mesh.triangles.iter().enumerate() {
+            if k % 4096 == 0 {
+                told(0, k, n_tris);
+            }
             let (mut a, mut b) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
             for p in t {
                 for c in 0..2 {
@@ -1314,14 +1324,16 @@ impl DropCutter3 {
             let t = &mesh.triangles[k as usize];
             t[0][2].max(t[1][2]).max(t[2][2])
         };
-        for b in &mut bins {
+        for (k, b) in bins.iter_mut().enumerate() {
+            told(1, k, n_bins);
             b.sort_by(|&p, &q| top(q).total_cmp(&top(p)));
         }
         let boxes = boxes_of(&mesh.triangles);
         // (a finely made part: hundreds of triangles in a bin, all but a few of them out of the
         // tool's way; groups of neighbours are passed over whole)
         let mut groups: Vec<Vec<([f64; 4], f64)>> = vec![Vec::new(); bins.len()];
-        for (b, g) in bins.iter_mut().zip(&mut groups) {
+        for (k, (b, g)) in bins.iter_mut().zip(&mut groups).enumerate() {
+            told(2, k, n_bins);
             if b.len() < GROUPED {
                 continue;
             }

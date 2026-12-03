@@ -210,7 +210,22 @@ pub fn rotary_flowline(
         .map(|i| x0 + (x1 - x0) * i as f64 / m as f64)
         .collect();
     let sector = op.span == FlowSpan::Sector;
-    let chans = channels(&cl, &xs, op.wall_height.max(0.0), sector);
+    // (the surface sampled round the axis, X by X, as the channels are found: seconds on a fine
+    // part, told row by row)
+    let per_row = (360.0 / SEARCH_DEG).round() as usize;
+    let sampled = std::cell::Cell::new(0usize);
+    let cl_told = |x: f64, a: f64| {
+        let k = sampled.get();
+        if k.is_multiple_of(per_row) {
+            crate::phase_step("surface", k / per_row, xs.len());
+        }
+        sampled.set(k + 1);
+        cl(x, a)
+    };
+    // (about a third of the operation on the small impeller)
+    crate::step_span(Some((0, 350)));
+    let chans = channels(&cl_told, &xs, op.wall_height.max(0.0), sector);
+    crate::step_span(None);
     if chans.is_empty() {
         b.warnings.push(
             "rotary flowline: no channel between walls in its X range, nothing to follow".into(),
@@ -724,9 +739,12 @@ pub fn rotary_flowline_sides(
         };
         // (the search's drops, once; between two about as high, between them)
         let na = (360.0 / SEARCH_DEG).round() as usize;
+        crate::step_span(Some((0, 350)));
         let rows: Vec<Vec<f64>> = xs
             .iter()
-            .map(|&x| {
+            .enumerate()
+            .map(|(ix, &x)| {
+                crate::phase_step("surface", ix, xs.len());
                 let mut row = vec![0.0; na];
                 for k in (0..na).step_by(COARSE) {
                     row[k] = side.cl(x, k as f64 * SEARCH_DEG);
@@ -749,6 +767,7 @@ pub fn rotary_flowline_sides(
             let i = (((x - x0) / dxs.max(1e-12)).round().max(0.0) as usize).min(rows.len() - 1);
             rows[i][((a.rem_euclid(360.0) / SEARCH_DEG).round() as usize) % na]
         };
+        crate::step_span(None);
         let chans = channels(&cached, &xs, op.wall_height.max(0.0), true);
         for c in &chans {
             if crate::budget::over() {

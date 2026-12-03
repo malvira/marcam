@@ -1374,8 +1374,9 @@ pub fn replay(
     let mut out = Replay::default();
     // (a bite is what the tool takes per mm its tip moved since the last place it cut from)
     let mut last: Option<[f64; 3]> = None;
-    for seg in segs {
+    for (k, seg) in segs.iter().enumerate() {
         crate::work(1);
+        crate::phase_step("stock cut", k, segs.len());
         let (Some(from), Some(t)) = (seg.from, seg.tool.and_then(tool_for)) else {
             continue;
         };
