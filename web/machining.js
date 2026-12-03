@@ -918,6 +918,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** The toolpath drawn: at rest all of it alike; while moving, what has been played and
    *  (faint) what is to come; "up to the playhead": only what has been played. */
   /** The playhead: the clock's place while playing (see frame), else the stock's. */
+  /** Where the slider stands while paused: where the stock is going (the place the playhead was
+   *  left at, or put), not each step of its way there. (Paused while the stock was behind the
+   *  playhead, the slider went back to the stock and crept up to it again; full-16, the PC) */
+  function shownAt() {
+    return m.busy && m.target != null ? Math.max(0, Math.min(m.target, m.session?.segments ?? m.target)) : head();
+  }
   function head() {
     if (m.playing && m.head != null) return m.head;
     // (scrubbed, the exact stock shown: where the slider is at once, the engine's stock catching up)
@@ -1216,7 +1222,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         for (const t of res.tiles) by.set(t.key.join(","), t);
         m.session.solid.tiles = [...by.values()];
       }
-      if (!m.playing) $("simScrub").value = String(head());
+      if (!m.playing) $("simScrub").value = String(shownAt());
       placeTool();
       return;
     }
@@ -1280,7 +1286,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       m.stockMesh.geometry.attributes.color.needsUpdate = true;
       barNormals(m.stockMesh.geometry, i0 - 1, i1 + 1);
     }
-    if (!m.playing) $("simScrub").value = String(head());
+    if (!m.playing) $("simScrub").value = String(shownAt());
     placeTool();
   }
 

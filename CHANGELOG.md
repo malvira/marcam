@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Paused, the playback's slider stays where it was left while the stock catches up (2026-12-03)
+
+Full-16 on the PC: Pause pressed while the stock was behind the playhead sent the slider back to where the
+stock was, then it crept forward as the stock caught up: "Pause stops it" saw it move (34 to 46, 80 to 94).
+Paused, the slider now shows where the stock is going, the place Pause left it. Shown on the PC: before,
+the slider moved after Pause in both runs; after, 103 to 103.
+
 ### The part's buttons stay put while its new size is worked out (2026-12-03)
 
 Full-16, Ubuntu: in a part pane narrow enough for the size line to wrap to two lines, a turn showed "Size ..."
