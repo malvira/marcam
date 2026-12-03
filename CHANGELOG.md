@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The playback and the view without it are not drawn together when it steps aside (2026-12-03)
+
+Full-14 and full-15's viewer monkey: a setup added (continuing) or the tool library opened while a playback
+was up drew the playback and the part of the view without it at once, until the next frame put it right.
+Stepping aside (nothing to play, picking, a new operation's preview, tabs) now hides the playback in the same
+step that shows the part. Shown on the plate: before, both drawn; after, the part alone. The viewer monkey
+checks it directly at the start of each seed.
+
 ### Each stable release is the next major version (2026-12-03)
 
 Mar: the first stable release (port 8001) is v1.0.0, the next v2.0.0, and so on; features and fixes between

@@ -2774,6 +2774,10 @@ function legacyLayers() {
   const editing = window.__marcam.machining?.steppedAside ? window.__marcam.machining.steppedAside() : !!(t && (t.picking || t.draft || t.tabMode || t.wcsPick));
   // (shown while it opens, too: its scene is drawn before it counts as open)
   if (!editing && groups.machining?.visible) for (const k of ["part", "stock", "sim", "path", "tool"]) groups[k].visible = false;
+  // (stepped aside, the view without it shown: the playback hidden here too, not only at the next
+  // frame's syncFrame; full-14 and full-15's viewer monkey saw both drawn at once, a setup added or
+  // the library opened while the old playback was still up)
+  else if (editing && groups.machining?.visible) groups.machining.visible = false;
 }
 window.__marcam.legacyLayers = legacyLayers;
 

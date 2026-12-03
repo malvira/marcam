@@ -316,6 +316,12 @@ try {
       throw new Error(`${e.message}: ${await js("JSON.stringify({ result: !!window.__marcam.state.result, open: window.__marcam.machining.state.open, state: document.body.dataset.state, status: document.getElementById('status').textContent, error: document.getElementById('error').textContent, inFlight: window.__marcam.inFlight(), stale: window.__marcam.state.stale, planIdle: window.__marcam.planIdle() })")} ${app.pageErrors().join(" | ").slice(0, 900)}`);
     });
     await js(INSTALL);
+    // (full-14/15: the playback and the view without it drawn at once) stepped aside, as a setup with
+    // nothing to play or a pick does, the layers set at once leave only the view without it
+    {
+      const r = await js(`(() => { const M = window.__marcam, v = M.state.three, g = v.groups; if (!g.machining?.visible) return ""; const shown = (o) => { for (let x = o; x; x = x.parent) { if (!x.visible) return false; if (x === v.scene) return true; } return false; }; const was = M.state.tree.tabMode; M.state.tree.tabMode = true; M.legacyLayers(); const both = shown(g.machining) && shown(g.part); M.state.tree.tabMode = was; M.legacyLayers(); return both ? "both" : "one"; })()`);
+      if (r === "both") fail(seed, 0, "stepped aside: the playback and the view without it drawn together by the layers set at once");
+    }
     const acts = actions(r, app);
     const total = acts.reduce((n, a) => n + a.w, 0);
     const pickAct = () => { let k = r.f() * total; for (const a of acts) { k -= a.w; if (k < 0) return a; } return acts[0]; };
