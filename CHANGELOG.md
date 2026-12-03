@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The part's buttons stay put while its new size is worked out (2026-12-03)
+
+Full-16, Ubuntu: in a part pane narrow enough for the size line to wrap to two lines, a turn showed "Size ..."
+on one line until the new size came, moving every button below it up and back down; a click meant for one
+hit another, or nothing. The size line keeps its height meanwhile. Shown on the plate in a 320 px pane, the
+size worked out 1.5 s late: before, the buttons moved 17 px and back; after, they stay put.
+
 ### Stress: an imported STL waited for, then its first plan, each as long as the app's own waits (2026-12-03)
 
 Full-16 on the PC, from the import's own diagnostic: the import was done, its setup in the project, and the

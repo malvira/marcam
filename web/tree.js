@@ -114,7 +114,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const text = `${f(hi[0] - lo[0])} x ${f(hi[1] - lo[1])} x ${f(hi[2] - lo[2])} mm: X ${f(lo[0])} to ${f(hi[0])}, Y ${f(lo[1])} to ${f(hi[1])}, Z ${f(lo[2])} to ${f(hi[2])}`;
       t.partSizes.set(key, text);
       const el = $("ptSize");
-      if (el && el.dataset.setup === s.id) el.textContent = `Size ${text}`;
+      if (el && el.dataset.setup === s.id) {
+        el.textContent = `Size ${text}`;
+        el.style.minHeight = "";
+      }
     }).catch(() => t.partSizes.delete(key));
     return null;
   }
@@ -371,7 +374,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const m = meshModelOf(t.doc, s);
       html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s) });
     } else if (t.focus === "part" && !t.selected) {
-      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s) });
+      // (the size line as high as it was while the new size is worked out: its "Size ..." one line where
+      // the size had wrapped to two moved every button below it up and back down; full-16, Ubuntu)
+      const sizeEl = $("ptSize");
+      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
     } else if (!t.selected) {

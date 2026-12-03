@@ -185,7 +185,7 @@ export function partPane(doc, s, esc, opts = {}) {
   const from = carriedFrom(doc, s);
   let html = `<div id="partPane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Part <span class="muted">${esc(m?.file || (s.part?.length ? "revolved profile" : "no model"))}</span></div>`;
   // (Mar) its bounding box as placed (filled in when the engine says)
-  if (m) html += `<div id="ptSize" class="muted small" data-setup="${esc(s.id)}">${opts.size ? `Size ${esc(opts.size)}` : "Size ..."}</div>`;
+  if (m) html += `<div id="ptSize" class="muted small" data-setup="${esc(s.id)}"${!opts.size && opts.sizeMinH ? ` style="min-height:${opts.sizeMinH.toFixed(3)}px"` : ""}>${opts.size ? `Size ${esc(opts.size)}` : "Size ..."}</div>`;
   // (Mar) its model: its own, another setup's, none, or a new file (Replace model)
   if (!from) {
     const own = m ? `<option value="own" selected>its own: ${esc(m.file)}</option>` : s.part?.length ? `<option value="own" selected>its revolved profile</option>` : "";
