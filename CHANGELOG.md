@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### An operation added or deleted shows in the tree at once, not after the engine's check (2026-12-03)
+
+Full-15's stress (Ubuntu, Windows, the PC): an operation added or deleted while a plan held the engine was
+missing from the tree, or still in it, until the engine had checked the project. The tree is drawn from the
+edit as soon as it is written, then again from the check. Shown with every check 0.8 s late: before, the
+stress monkey's seeds 3 and 4 found the tree a row out; after, none.
+
 ### Frame-budget test: what the background simulation is doing, said every 20 s while it is waited for (2026-12-03)
 
 Full-14 and full-15, Windows: the wait for the background simulation ran out (at 10, then 20 minutes), the

@@ -89,6 +89,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (the part moved or turned: its operations' picks where it is now)
     t.doc = (await window.__marcam.picksFollow?.(t.doc)) ?? t.doc;
     writeJob(t.doc, opts);
+    // (the edit in the tree at once, as it is in the project: drawn after the engine's check only,
+    // an operation added or deleted while a plan held the engine was missing, or still there, for
+    // as long as the check took; full-15's stress)
+    render();
     await refresh();
     onChange?.();
   }
