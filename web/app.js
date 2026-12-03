@@ -339,12 +339,28 @@ async function picksFollow(doc) {
   for (const s of doc.setups || []) if (was.setups?.some((x) => x.id === s.id)) carryTyped(was, doc, s);
   const picked = (o) => o.picks?.length || o.geometry?.some((g) => g.kind === "faces");
   if (!doc.setups?.some((s) => s.operations?.some(picked))) return doc;
+  // (full-17: Fit to part, then the page said done, idle, for as long as the picks were found
+  // again, the project not yet written and nothing waiting to be planned; what was read then
+  // was the plan before's) busy from here until the caller has written the project and its
+  // plan is waiting (or, nothing to plan, as it was)
+  const before = [$("status").textContent, document.body.dataset.state];
+  following++;
+  setStatus("Updating the toolpaths...", "busy");
   try {
     const { result } = await engineOn("main", "picksMoved", was, { after: doc }, state.mesh);
     return result.project;
   } catch (e) {
     console.warn(`picks after the part moved: ${e.message}`);
     return doc;
+  } finally {
+    // (the caller writes the project in the same turn as this returns: after it, a plan
+    // waiting is busy itself)
+    setTimeout(() => {
+      following--;
+      if (!planIdle()) return;
+      if ($("status").textContent === "Updating the toolpaths..." && document.body.dataset.state === "busy") setStatus(before[0], before[1] === "busy" ? "done" : before[1]);
+      checkSettled();
+    }, 0);
   }
 }
 window.__marcam.picksFollow = picksFollow;
@@ -528,8 +544,10 @@ function planInputs(job, setupArg) {
 
 // ---- when the results are current: nothing waiting, nothing being planned
 let settleWaiters = [];
+/** Edits whose picks are being found again where the part is now (see picksFollow). */
+let following = 0;
 function planIdle() {
-  return !autoTimer && !autoPending && !state.planning;
+  return !autoTimer && !autoPending && !state.planning && !following;
 }
 /** Resolves once the results match the project (at once when they do). */
 function whenSettled() {

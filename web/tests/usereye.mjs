@@ -7660,6 +7660,27 @@ try {
       await sleep(400);
     }
     const typedMargin = await read("document.getElementById('stMargin')?.value");
+    // (full-17: after Fit, the page said done and idle while the picks were found again where
+    // the part is now, the edit not yet in the project; what was read then was the plan
+    // before's) from the click until its plan is in, never idle with an edit not written: looked
+    // at every 20 ms in the page
+    await read(`(() => {
+      const P = (window.__fitGap = { idle: [], looks: 0, stop: false });
+      const r0 = window.__marcam.state.result;
+      const tick = () => {
+        if (P.stop) return;
+        P.looks++;
+        const st = window.__marcam.state;
+        if (document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && st.result === r0) {
+          let job = null;
+          try { job = JSON.stringify(JSON.parse(document.getElementById('job').value)); } catch {}
+          if (st.tree?.doc && job !== JSON.stringify(st.tree.doc) && P.idle.length < 5) P.idle.push({ ms: Math.round(performance.now()), status: document.getElementById('status').textContent.slice(0, 80) });
+        }
+        setTimeout(tick, 20);
+      };
+      tick();
+      return true;
+    })()`);
     await click("#stFit");
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "fitted", 120000).catch(() => {});
     await sleep(800);
@@ -7691,6 +7712,8 @@ try {
     };
     const followed = (cs) => cs.length === 8 && cs.every((o) => o.picks === 1 && !o.error && o.at && o.state === "planned") && cs.every((a, i) => cs.every((b, k) => k <= i || Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) > 5));
     const afterFit = await cellsCut();
+    const gap = await read("(() => { const P = window.__fitGap; P.stop = true; return JSON.stringify({ idle: P.idle, looks: P.looks }); })()").then(JSON.parse);
+    check("finish test's plate: from Fit to part until its plan is in, the page busy, never idle with the edit not yet in the project", gap.looks > 0 && !gap.idle.length, JSON.stringify(gap));
     check("finish test's plate: after Fit to part moved it, each cell's operation still picked and cutting its own cell", followed(afterFit), JSON.stringify(afterFit));
     await click("#tree .tree-setup.active [data-act=part]");
     await settled();

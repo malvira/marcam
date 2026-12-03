@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### After Fit to part or Center on axis, the page is busy until the new toolpaths are in (2026-12-03)
+
+Full-17, Ubuntu: after Fit to part, the page said done and nothing waiting while the operations' picks were
+found again where the part is now; the edit was not yet in the project and no plan waited. What was read then
+was the plan before's, and a moment later every operation showed "changed". From the edit until its plan is
+waiting, the page now says "Updating the toolpaths..." and counts as busy (and when nothing is planned, says
+again what it said before). The same for Center on axis and any edit that moves or turns the part.
+
 ### While the small impeller is planned, its progress wheel keeps moving between its lines (2026-12-03)
 
 Full-suite red on the PC: while the small impeller was planned, the view sat still for 4 to 5 s at a time,
