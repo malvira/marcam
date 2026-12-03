@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### User-eye's quick Pause/Play: started from early in the job, playing (2026-12-03)
+
+Full-16, Windows: the speed test's drags were slow enough there for the job to play to its end at x100, where
+it stops; the four quick Pause/Play clicks then began from a stop and ended stopped, as they should. The test
+now pauses, puts the playhead a tenth of the way and plays before them; the checks are unchanged. Test only.
+
 ### Play starts from where the playhead was put, not from where the stock still was (2026-12-03)
 
 Full-16, Windows: the playhead put back (paused) and Play pressed before the stock had caught up there

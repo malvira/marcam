@@ -4386,6 +4386,15 @@ try {
     const framesOk = runs.every((r) => r.worst < (r.factor > 50 ? 150 : 50) * SL);
     check("playback: the speed slider dragged low, high, low while playing: the machine clock runs at the speed shown (within 10%) each time", rateOk, JSON.stringify(runs.map((r) => ({ shown: r.shown, rate: +r.rate.toFixed(2) }))));
     check("playback: frames in budget (none held over 50 ms at x2; over 150 ms at x100, the turning part's exact frames)", framesOk, JSON.stringify(runs.map((r) => ({ worst: Math.round(r.worst), lag: r.lag }))));
+    // (full-16, Windows: the drags above, slow there, let the job play to its end at x100, where it
+    // stops; four clicks from a stop end stopped, as they should) playing again from early in the
+    // job, as the checks below take it to be: paused, the playhead set to a tenth of the way, Play
+    if (await read("window.__marcam.state.machining.playing")) await click("#simPlay");
+    await waitFor(() => read("!window.__marcam.state.machining.playing"), "paused before the clicks", 30000 * Number(process.env.MARCAM_PERF_SLACK || 1)).catch(() => {});
+    await read("(() => { const s = document.getElementById('simScrub'); s.value = String(Math.round(+s.max / 10)); s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await waitFor(() => read("!window.__marcam.state.machining.busy"), "the playhead set", 60000 * Number(process.env.MARCAM_PERF_SLACK || 1)).catch(() => {});
+    await click("#simPlay");
+    await waitFor(async () => { const a = await read("window.__marcam.state.machining.head ?? -1"); await sleep(300); return (await read("window.__marcam.state.machining.head ?? -1")) > a; }, "playing before the clicks", 30000 * Number(process.env.MARCAM_PERF_SLACK || 1)).catch(() => {});
     // one loop: Pause and Play pressed quickly twice; the clock still at the speed shown
     await click("#simPlay");
     await click("#simPlay");
