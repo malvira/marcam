@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A part turn or place button clicked while the tree is drawn again is not lost (2026-12-03)
+
+Full-14, Ubuntu: X, Y and Z -90° clicked quickly turned the part by X and Z only: the first turn drew the
+part pane again between the second click's press and its release, and the browser made no click of it. A
+part button pressed, drawn again, and released on its new self is clicked, as the person did.
+
 ### User-eye's overload warning: what the playback does while its entry is waited for, said (2026-12-03)
 
 Full-14, Ubuntu: the playback never reached the warning's move (made again, a seek on its way). Not

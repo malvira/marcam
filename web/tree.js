@@ -2220,6 +2220,28 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (kind === "input") surf.onInput(ev.target);
     }, true);
   }
+  // (X, Y and Z -90° clicked quickly on a slow machine, full-14: the first turn drew the part pane
+  // again between the second's press and its release, and that click never came; the turn was
+  // lost) a part button pressed, drawn again before it was let go, and let go on its new self:
+  // clicked, as the person did
+  let pressed = null;
+  $("tree").addEventListener("pointerdown", (ev) => {
+    const b = ev.button === 0 ? ev.target.closest?.(".part-presets [data-preset]") : null;
+    pressed = b ? { b, html: b.outerHTML, clicked: false } : null;
+  }, true);
+  $("tree").addEventListener("click", (ev) => {
+    if (pressed && ev.target.closest?.(".part-presets [data-preset]")) pressed.clicked = true;
+  }, true);
+  window.addEventListener("pointerup", (ev) => {
+    const p = pressed;
+    if (!p || ev.button !== 0) return;
+    setTimeout(() => {
+      if (pressed === p) pressed = null;
+      if (p.clicked || p.b.isConnected) return;
+      const now = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.(".part-presets [data-preset]");
+      if (now && $("tree").contains(now) && now.outerHTML === p.html && !now.disabled) now.click();
+    }, 0);
+  }, true);
   $("tree").addEventListener("click", async (ev) => {
     // empty space of the tree (no row, no form): the operation deselected, picking ended
     if (t.selected && ev.target.matches?.("#tree, .tree-list, .tree-setupbody, .tree-setup")) return deselect();
