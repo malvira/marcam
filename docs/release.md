@@ -34,8 +34,14 @@ stable promotion, not a breaking change.
 
 | The deploy brings | Version | Command |
 | --- | --- | --- |
-| a feature (with or without fixes) | minor: 0.4.2 to 0.5.0 | `node scripts/release.mjs feature "what it is, in a line"` |
-| only fixes (bugs, speed, docs, tests) | patch: 0.4.2 to 0.4.3 | `node scripts/release.mjs fix "what it fixes, in a line"` |
+| a feature | minor: 0.4.2 to 0.5.0 | `node scripts/release.mjs feature "what it is, in a line"` |
+| a fix (a bug, speed, docs, tests) | patch: 0.4.2 to 0.4.3 | `node scripts/release.mjs fix "what it fixes, in a line"` |
+
+**One fix, one commit, one patch (Mar, 2026-12-03).** A bug fix is never mixed with a feature, and every
+fix is a commit of its own with its own CHANGELOG entry and its own patch version. Several fixes shipped
+at once are pushed in order and each is tagged in turn, oldest first:
+`node scripts/release.mjs fix "what it fixes" --commit <its commit>` (each gets the next patch, and its
+notes are its own entry). The deploy and its check on `:8000` are of the last of them.
 
 Run it from your own clone, right after the check on `:8000` passes. The script fetches the tags, takes the
 commit `marcam-serve` is at, picks the number (never choose one by hand), makes an annotated tag and

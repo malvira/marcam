@@ -65,6 +65,9 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
   feature "..."` (minor) or `fix "..."` (patch). Each stable is the next major, `release.mjs stable`
   ([docs/release.md](docs/release.md#versions)). `:8000` is the bleeding edge; `:8001` is the latest
   build all green on the full suite, promoted and tagged stable by the full-suite thread only.
+- **One fix, one commit, one patch.** Never mix a bug fix with a feature. Each fix is its own commit
+  with its own CHANGELOG entry, tagged with its own patch version (several shipped together: pushed in
+  order, each tagged in turn with `release.mjs fix --commit`).
 - Progress notes say only what was read from logs. While fixing, rerun only what failed.
 - Pushes, merges and deploys need Mar's typed go-ahead wherever Mar has not already given it.
   Never force-push or rewrite published history.
