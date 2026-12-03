@@ -905,6 +905,9 @@ try {
     const p0 = await playhead();
     await click("#simPlay");
     await sleep(1500);
+    // (on CI's Windows software GL the first frames of a continuing setup's playback came after
+    // the 1.5 s: it moved, 4 to 6, only by the time Pause was clicked) moving, waited for
+    await waitFor(async () => (await playhead()) > p0, "the playhead moving", 30000 * Number(process.env.MARCAM_PERF_SLACK || 1)).catch(() => {});
     const p1 = await playhead();
     await click("#simPlay");
     await sleep(300);

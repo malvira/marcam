@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### User-eye's Play and Pause: judged once the playhead moves (2026-12-03)
+
+Full-14, Windows: a continuing setup's playback moved only after the 1.5 s the check gave it (4 to 6 by
+the time Pause was clicked). It waits for the playhead to move, then checks Play and Pause as before. Test
+only.
+
 ### e2e Replace model: checked once the replaced part and the Undo are in (2026-12-03)
 
 Full-14 on the PC under load: the project was read before the engine had answered (the page is not busy
