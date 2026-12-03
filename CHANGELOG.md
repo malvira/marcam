@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Typing on in the next field after an edit is applied keeps the focus (2026-12-03)
+
+Since the tree is drawn at once on its own edits (0.10.22), an edit applied as its field lost the focus (a click
+on the next field) drew the tree in the middle of that click: the next field never had the focus, and what was
+typed went nowhere. Full-16, Ubuntu, and the PC: a setup's start lines typed, then its end lines, lost the end
+lines. The tree is now drawn right after the click, not in it. Shown on the PC: before, the end lines empty and
+nothing focused; after, both kept.
+
 ### Paused, the playback's slider stays where it was left while the stock catches up (2026-12-03)
 
 Full-16 on the PC: Pause pressed while the stock was behind the playhead sent the slider back to where the

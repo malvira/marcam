@@ -92,7 +92,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (the edit in the tree at once, as it is in the project: drawn after the engine's check only,
     // an operation added or deleted while a plan held the engine was missing, or still there, for
     // as long as the check took; full-15's stress)
-    render();
+    // (after the event that made the edit is over: an edit applied as its field lost the focus, a
+    // click on the next field, drew the tree in the middle of that click, before the next field had
+    // the focus, and what was then typed went nowhere; full-16, the setup's start and end lines)
+    setTimeout(() => t.doc && render(), 0);
     await refresh();
     onChange?.();
   }
