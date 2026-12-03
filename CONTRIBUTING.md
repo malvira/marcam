@@ -134,8 +134,8 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
   vendored: profiles are written from the facts in them, with the sources cited.
 - **Port 8000 always runs** the deployed build, for Mar.
 - **Every deploy to port 8000 is a tagged release**: a minor bump for a feature, a patch bump for fixes,
-  major 0 ([docs/release.md](docs/release.md#versions)). **Port 8001** serves the stable one, all green
-  on the full suite.
+  and each stable release (port 8001) the next major ([docs/release.md](docs/release.md#versions)).
+  **Port 8001** serves the stable one, all green on the full suite.
 - **The engine stays embeddable**: a small, stable, versioned API, no host-specific assumptions.
 - **Docs are updated with every change** (top of this page).
 

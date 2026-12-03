@@ -26,9 +26,11 @@ explicit go-ahead ([packaging.md](packaging.md)).
 
 ## Versions
 
-Every deploy to `:8000` is a release with a [SemVer](https://semver.org) version, tagged on `main` as
-`v0.MINOR.PATCH` (Mar, 2026-11-30). Major stays 0 until Mar says otherwise. `v0.1.0` is 03d9c63, what
-`:8000` served when this began.
+Every deploy to `:8000` is a release with a version `vMAJOR.MINOR.PATCH`, tagged on `main` (Mar,
+2026-11-30). `v0.1.0` is 03d9c63, what `:8000` served when this began. Every stable release (`:8001`)
+is the next major (Mar, 2026-12-03): the first stable is `v1.0.0`, the next `v2.0.0`; features and fixes
+between them bump minor and patch on top of it. Not strict [SemVer](https://semver.org): a major is a
+stable promotion, not a breaking change.
 
 | The deploy brings | Version | Command |
 | --- | --- | --- |
@@ -52,9 +54,11 @@ to it. After each promotion it runs
 node scripts/release.mjs stable
 ```
 
-which tags the commit `marcam-serve-8001` is at `stable-v0.5.1`, or `stable-v0.5.1+3.g0123456` when the
-green commit is 3 commits past that release. `release.yml` makes it GitHub's latest release, no longer a
-pre-release. `git tag --list 'stable-v*' --sort=-creatordate` lists them, the newest first.
+which tags the commit `marcam-serve-8001` is at with the next major version, `v1.0.0` (0.10.7 to 1.0.0;
+the next stable 2.0.0), and `stable-v1.0.0` beside it; its notes are what CHANGELOG.md gained since the
+stable before. `release.yml` makes it GitHub's latest release, no pre-release. The deploys after it go on
+from there: a feature 1.0.0 to 1.1.0, a fix 1.1.0 to 1.1.1. `git tag --list 'stable-v*' --sort=-creatordate`
+lists the stables, the newest first (the older `stable-v0.x` tags were made before this rule).
 
 ### Rules
 

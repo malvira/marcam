@@ -62,7 +62,7 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
   never gates ([docs/testing.md](docs/testing.md)).
 - Call a feature "live" only after its user-eye check passes against `:8000` itself.
 - **Every deploy to `:8000` is tagged**, once its check there passes: `node scripts/release.mjs
-  feature "..."` (minor) or `fix "..."` (patch). Major stays 0
+  feature "..."` (minor) or `fix "..."` (patch). Each stable is the next major, `release.mjs stable`
   ([docs/release.md](docs/release.md#versions)). `:8000` is the bleeding edge; `:8001` is the latest
   build all green on the full suite, promoted and tagged stable by the full-suite thread only.
 - Progress notes say only what was read from logs. While fixing, rerun only what failed.

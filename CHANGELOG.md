@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Each stable release is the next major version (2026-12-03)
+
+Mar: the first stable release (port 8001) is v1.0.0, the next v2.0.0, and so on; features and fixes between
+them bump minor and patch as before. `node scripts/release.mjs stable` tags the stable commit with the next
+major and `stable-vN.0.0`.
+
 ### User-eye's Center on axis with picks: judged once the part has moved and been planned (2026-12-03)
 
 Full-14 on the PC: Center on axis on Mar's impeller first finds the picks again where the part goes (seconds
