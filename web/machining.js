@@ -1798,7 +1798,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (m.session.times?.length) {
       // machine time runs `speed` times faster than the clock; the tool goes part of the way
       // along the move under way (placeTool), so a long move is seen, not jumped
-      if (m.clock == null) m.clock = timeAt(m.pos);
+      // (from where the playhead was put: Play pressed while the stock was still on its way there,
+      // after a scrub, started from where the stock still was, the end of the job, and stopped
+      // at once; full-16, Windows)
+      if (m.clock == null) m.clock = timeAt(m.target ?? m.pos);
       m.clock += dt * speedFactor();
       const ts = m.session.times;
       // a move that goes nowhere (a tool change, a dwell) passes in a third of a second at

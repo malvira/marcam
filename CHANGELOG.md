@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Play starts from where the playhead was put, not from where the stock still was (2026-12-03)
+
+Full-16, Windows: the playhead put back (paused) and Play pressed before the stock had caught up there
+played from where the stock still was; at the end of the job, it stopped at once. Play now starts from the
+place the playhead was put. Shown with the playhead at the end, put back a tenth of the way, then Play: before,
+it stopped at the end; after, it plays from a tenth of the way.
+
 ### An operation added or deleted shows in the tree at once, not after the engine's check (2026-12-03)
 
 Full-15's stress (Ubuntu, Windows, the PC): an operation added or deleted while a plan held the engine was
