@@ -58,6 +58,10 @@ lines(child.stdout, (l) => {
     process.stdout.write(`\nrunning ${e.test_count} tests (${binary})\n`);
   } else if (e.type === "suite" && e.event !== "started") {
     process.stdout.write(`test result: ${e.event}. ${e.passed} passed; ${e.failed} failed; ${e.ignored} ignored; finished in ${(e.exec_time ?? 0).toFixed(2)}s\n`);
+  } else if (e.type === "test" && e.event === "timeout") {
+    // (libtest's note on a test running over 60 s: not its result, which comes later)
+    process.stdout.write(`test ${e.name} has been running for over 60 seconds
+`);
   } else if (e.type === "test" && e.event !== "started") {
     const ms = Math.round((e.exec_time ?? 0) * 1000);
     const pass = e.event === "ok";

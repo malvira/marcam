@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Rust tests' timings: a test running over a minute is not counted as failed (2026-12-03)
+
+libtest's note on a test running over 60 seconds was taken for its result, a failed check, in the timing
+report. It is skipped; the result that comes later is kept. Tests' timings only.
+
 ### Frame-budget test: the background simulation's hang guard scales with the runner (2026-12-03)
 
 The wait for the background simulation (a hang guard, not a measured check) scales with the runner up to
