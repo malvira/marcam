@@ -148,7 +148,25 @@ try {
   await app.settle();
   const back = await field("count_x");
   check("saved and opened again: the variables are there, as set", !!back && (await js(`document.querySelector('${back}').value`)) === "6" && same(await drawn(), before), `${back}, ${(await drawn()).join(" x ")}`);
-  await typeIn(await field("count_y"), "2");
+  // (full-16 and full-18, Windows: the 2 typed here went into count_x, the field above, 50 x 64 x
+  // 11) the Part pane as the click was aimed and as it came: count_y's place, the OpenSCAD line's
+  // and the size line's text and height, a render going on, what was under the press and focused
+  // after it, and the two fields' values after the typing: said, for the run that fails
+  const cy = await field("count_y");
+  const pane = `(() => { const e = document.querySelector(${JSON.stringify(cy)}), st = document.getElementById('scadStatus'), sz = document.getElementById('ptSize'); const r = e?.getBoundingClientRect(); const h = (x) => x ? +x.getBoundingClientRect().height.toFixed(1) : null;
+    return { rect: r ? [r.left, r.top, r.width, r.height].map((v) => +v.toFixed(1)) : null, status: st?.textContent.slice(0, 160) ?? null, statusH: h(st), size: sz?.textContent.slice(0, 80) ?? null, sizeH: h(sz), rendering: st?.textContent.trim() === 'Rendering...', state: document.body.dataset.state, idle: window.__marcam.planIdle() }; })()`;
+  await js(`(() => { window.__atPress = null; document.addEventListener('mousedown', (ev) => { window.__atPress = { ...${pane}, under: ev.target.id || ev.target.tagName, x: ev.clientX, y: ev.clientY }; }, { capture: true, once: true }); return 1; })()`);
+  const aim = await waitFor(() => where(cy), cy, 20000);
+  const atAim = await js(`JSON.stringify(${pane})`).then(JSON.parse);
+  await mouse("mousePressed", ...aim);
+  await mouse("mouseReleased", ...aim);
+  const focused = await js("document.activeElement?.id || document.activeElement?.tagName || null");
+  await key("a", "KeyA", 65, 2);
+  await S("Input.insertText", { text: "2" });
+  await sleep(200);
+  const after = await js(`JSON.stringify({ count_x: document.querySelector(${JSON.stringify(back)})?.value, count_y: document.querySelector(${JSON.stringify(cy)})?.value })`).then(JSON.parse);
+  const atPress = await js("JSON.stringify(window.__atPress)").then(JSON.parse);
+  console.log(`      (count_y typed after opening: ${JSON.stringify({ field: cy, aim, atAim, atPress, focused, after })})`);
   await waitFor(async () => same(await drawn(), [106, 50, before[2]]), "made again after opening", 60000).catch(() => {});
   check("and still live (count_y 2: 50 wide)", same(await drawn(), [106, 50, before[2]]), (await drawn()).join(" x "));
   const errs = app.pageErrors();

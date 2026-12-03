@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### OpenSCAD check: the Part pane as the last field was clicked, said (2026-12-03)
+
+Full-16 and full-18, Windows: after a .scad project was saved and opened again, the 2 typed into count_y went
+into count_x, the field above. Not seen on the PC in 20 runs (10 with the CPU slowed 5 times). The check now
+says, on every run, where count_y was when the click was aimed and at the press, the OpenSCAD line's and the
+size line's text and height, whether a render was going on, what was under the press, what had the focus, and
+both fields' values after the typing. The check itself is unchanged (diagnostic only).
+
 ### One edit, the stock shown: its stock simulated once in the background, not again and again (2026-12-03)
 
 Full-17, Windows: after one edit with the simulated stock shown, the same stock was simulated two and three
