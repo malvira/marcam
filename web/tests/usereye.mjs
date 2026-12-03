@@ -2587,7 +2587,7 @@ try {
   // planned again, only what is picked finished; undone, redone and cleared
   if (want("picking finer than faces")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -3670,7 +3670,7 @@ try {
   // that clears them; its sizes in its details; the library's form has the two fields too
   if (want("a tool's reach on the stock as cut")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -3735,7 +3735,7 @@ try {
   // there by type
   if (want("Makera's tools in the library")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -3802,7 +3802,7 @@ try {
     })()`);
     const reload = async () => {
       await S("Page.navigate", { url });
-      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy' && !!localStorage.getItem('marcam.builtinSeen')"), "the app", 120000);
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy' && !!localStorage.getItem('marcam.builtinSeen')"), "the app", 120000 * SLACK);
       await sleep(500);
       return read("(() => { const m = JSON.parse(localStorage.getItem('marcam.libraries')).find((l) => l.id === 'my-tools'); return JSON.stringify({ n: m.tools.length, option: [...document.getElementById('library').options].find((o) => o.value === 'my-tools')?.textContent, first: m.tools[0].name, stickout: m.tools[0].stickout, mats: m.tools[0].presets.length, ball: m.tools.some((t) => t.id === 'ball-metal-2x6'), out: m.tools.some((t) => t.id === 'ball-1x4') }); })()").then(JSON.parse);
     };
@@ -3902,7 +3902,7 @@ try {
   // where each is, nothing of flutes
   if (want("moved, the stock changed")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile");
@@ -4828,7 +4828,7 @@ try {
   // above was taken to have left went through what it did leave)
   if (want("3D roughing: no rapid through stock")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile > summary");
@@ -5291,7 +5291,7 @@ try {
     // (New clicked while the example was still loading: the example came back over it) held back
     // as a slow disk would: its file answered only after New is done
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await S("Fetch.enable", { patterns: [{ urlPattern: "*/examples/plate/*" }] });
     const held = () => events.filter((e) => e.method === "Fetch.requestPaused").map((e) => e.params.requestId);
@@ -5312,7 +5312,7 @@ try {
   }
   if (want("why an operation is not added")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await click("#menuFile > summary");
     await sleep(200);
@@ -6052,7 +6052,7 @@ try {
   }
   if (want("adaptive finishing")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile > summary");
@@ -6178,7 +6178,7 @@ try {
   // finishing added by its name; its slider dragged, its Y offset typed
   if (want("adaptive finish on the 4th axis")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuFile > summary");
@@ -6428,7 +6428,7 @@ try {
   // entry hovered with the mouse: its feature amber on the part, nothing else changed
   if (want("a picked entry hovered lights it on the part")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     {
@@ -7154,7 +7154,7 @@ try {
   // layout, its grades, the profile kept beside the block's and used by rotary adaptive finishing
   if (want("bar finish test and its grades")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     const planned = async () => {
@@ -7245,7 +7245,7 @@ try {
   if (want("finish test and its profile")) {
     const open = async () => {
       await S("Page.navigate", { url });
-      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
       await sleep(1000);
       await read("(() => { window.confirm = () => true; return true; })()");
     };
@@ -7549,7 +7549,7 @@ try {
   // box, nothing to face, each dome's and dish's operation a pick of its own cell, each cutting there
   if (want("finish test on the plate of its .scad")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await click("#menuTools > summary");
@@ -7682,7 +7682,7 @@ try {
   // picks that one only; × takes it away; Clear all clears them
   if (want("picks on cells alike")) {
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000);
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
     await read(`(async () => {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### User-eye: the app's load after a navigation waits as long as the runner needs (2026-12-03)
+
+Full-14, Windows: the finned hub's section timed out at 2 minutes while the app loaded again after its
+navigation, and the run stopped there (the sections after it were not run). Those waits scale with the
+runner (MARCAM_PERF_SLACK), as the later sections' already did. Test only.
+
 ### User-eye's Play and Pause: judged once the playhead moves (2026-12-03)
 
 Full-14, Windows: a continuing setup's playback moved only after the 1.5 s the check gave it (4 to 6 by
