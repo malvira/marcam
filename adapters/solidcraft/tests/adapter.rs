@@ -315,7 +315,21 @@ fn every_entry_matches_the_cli() {
             "{entry}: plan-project's G-code differs from plan's"
         );
         assert_eq!(out.result["programs"][0]["file"], nc[0].path.as_str());
-        assert!(text.lines().count() > 10, "{entry}: {text}");
+        // (rotary flowline and wall finishing: the knob has no channel between walls, no wall
+        // rising from the axis, as the registry's own test says (ops.rs); an operation with no
+        // cutting move is its marker only, so their programs say why and cut nothing)
+        if matches!(t.kind, "rotary_flowline" | "rotary_wall") {
+            assert!(text.contains("nothing to follow"), "{entry}: {text}");
+            assert!(
+                !text.lines().any(|l| matches!(
+                    l.split_whitespace().next(),
+                    Some("G1" | "G01" | "G2" | "G02" | "G3" | "G03")
+                )),
+                "{entry}: {text}"
+            );
+        } else {
+            assert!(text.lines().count() > 10, "{entry}: {text}");
+        }
         let programs = out.result["programs"].as_array().unwrap();
         assert_eq!(
             programs[0]["collisions"]["count"], 0,

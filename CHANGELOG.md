@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### SolidCraft adapter test: flowline and wall finishing on the knob cut nothing, and say why (2026-12-03)
+
+Full-14's engine part: the test asked every operation's program on the knob for more than 10 lines,
+which flowline and wall finishing (the knob has no channel and no wall for them) met only with the empty
+tool change an operation that cuts nothing no longer has. For those two it checks the reason said and no
+cutting move, as the registry's own test does. Test only.
+
 ### A project opened starts with nothing paused; an operation added shows in the tree at once (2026-12-02)
 
 Pauses are kept by setup and operation id, and opening another project (New, Open, an example) kept them:
