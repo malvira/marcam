@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Frame-budget test: the background simulation's hang guard scales with the runner (2026-12-03)
+
+The wait for the background simulation (a hang guard, not a measured check) scales with the runner up to
+20 minutes instead of 10 (Mar approved). Full-14's Windows runner was still simulating at 10 minutes; its
+snapshots took 7x Ubuntu's (noted in docs/testing.md). Every frame-budget check is as it was. Test only.
+
 ### User-eye: the app's load after a navigation waits as long as the runner needs (2026-12-03)
 
 Full-14, Windows: the finned hub's section timed out at 2 minutes while the app loaded again after its

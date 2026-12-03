@@ -213,8 +213,9 @@ try {
     await waitFor(() => js("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "the replan", 240000);
     await js("window.__marcam.statsInBackground?.(); true");
     await sleep(300);
-    // (a hang guard, not the measured check: scaled as user-eye's waits are, 10 minutes at most. A CI runner drawing in
-    // software took 227 s here)
+    // (a hang guard, not the measured check: scaled as user-eye's waits are, 20 minutes at most. A CI runner drawing in
+    // software took 227 s here; full-14's Windows runner, 7x slower than Ubuntu's at the snapshots, was still simulating
+    // at 10 minutes)
     // (its result, and no simulation running: the ring is on for this test's own scrubbing too, every frame, and
     // on a slow machine it never went off)
     const waited0 = Date.now();
@@ -225,14 +226,14 @@ try {
       const done = await js("!!window.__marcam.state.sim && !window.__marcam.inFlight().some((c) => c.cmd === 'simulate')");
       quiet = done ? quiet || Date.now() : 0;
       return quiet && Date.now() - quiet > 1000;
-    }, "the background simulation", Math.min(240000 * SLACK, 600000)).catch(async (e) => {
+    }, "the background simulation", Math.min(240000 * SLACK, 1200000)).catch(async (e) => {
       // (what there was instead)
       throw new Error(`${e.message}: ${await js("(() => { const st = window.__marcam.state, L = window.__marcam.simLock; return JSON.stringify({ sim: !!st.sim, lane: L.lane.busy, busy: L.busy, waiting: L.waiting, result: !!st.result, stale: !!st.stale, planning: !!st.planning, idle: window.__marcam.planIdle(), ring: window.__marcam.simRing.active, inFlight: window.__marcam.inFlight(), status: document.getElementById('status').textContent, error: document.getElementById('error').textContent.slice(0, 200), calls: window.__marcam.calls }); })()")}`);
     });
     const busyFor = (Date.now() - t0) / 1000;
     await js("window.__probe.stop = true; window.__probe.obs?.disconnect(); true");
     // (and the scrubbing over, the ring goes off: one left on is a fault)
-    await waitFor(() => js("!window.__marcam.simRing.active && !window.__marcam.simLock.busy && !!window.__marcam.state.sim"), "the simulation ring off once the scrubbing is over", Math.max(0, Math.min(240000 * SLACK, 600000) - (Date.now() - waited0)));
+    await waitFor(() => js("!window.__marcam.simRing.active && !window.__marcam.simLock.busy && !!window.__marcam.state.sim"), "the simulation ring off once the scrubbing is over", Math.max(0, Math.min(240000 * SLACK, 1200000) - (Date.now() - waited0)));
     const r = await js(`(() => { const P = window.__probe; const d = P.frames.slice(1).map((t, i) => t - P.frames[i]).sort((a, b) => a - b);
       const q = (p) => d[Math.min(d.length - 1, Math.floor(p * d.length))] || 0;
       return { frames: d.length, median: q(0.5), p95: q(0.95), worst: d[d.length - 1] || 0, long: P.long.length, longMax: Math.max(0, ...P.long), longs: P.long.slice().sort((a, b) => b - a).slice(0, 5).map(Math.round) }; })()`);

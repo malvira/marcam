@@ -69,7 +69,9 @@ headings), the Rust tests through `scripts/cargo-test-timed.mjs` (libtest's JSON
 artifact; `scripts/pc-full.mjs` under `pc-full-logs/<commit>/timings/<part>`.
 `node scripts/timing-report.mjs --pc <folder> --gh <folder>` (GitHub's artifacts downloaded and
 unpacked into one folder) prints the slowest checks with the PC's and GitHub's times and their ratio,
-then the steps' totals. A harness run by hand is timed the same way with
+then the steps' totals. Found in full-14 (2026-12-02), for the suite's speed-up: GitHub's Windows
+runner built the knob's playback snapshots in 385.6 s against Ubuntu's 56.7 s (7x), and its background
+simulation outlasted the frame-budget test's old 10-minute hang guard. A harness run by hand is timed the same way with
 `node --import ./web/tests/timings.mjs web/tests/<harness>.mjs`; user-eye's core path has no section
 (its checks' section is empty).
 
