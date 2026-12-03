@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A check that says FAIL fails its step of the test run, whatever its exit code (2026-12-03)
+
+The viewer monkey printed three failures and its process exited 0, so the run went on as passed (a release
+went out on it). `scripts/check.sh` now fails a step on any line starting with `FAIL ` in its output, as well
+as on a non-zero exit. Tests only.
+
 ### The playback and the view without it are not drawn together when it steps aside (2026-12-03)
 
 Full-14 and full-15's viewer monkey: a setup added (continuing) or the tool library opened while a playback

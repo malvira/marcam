@@ -34,13 +34,24 @@ step() {
   s0=$(date +%s)
   echo "--- $name"
   rc=0
+  # (its output kept as it goes, to be read after: a check that printed FAIL fails the step whatever
+  # the process's exit code was; full-14's viewer monkey said 3 failures and exited 0)
+  out=$(mktemp)
+  rcf=$(mktemp)
   # MARCAM_TEST_LOCK (the PC, scripts/pc-full.mjs): each step takes the machine's test lock for itself,
   # so other threads' tests get turns between; its own seconds, without the wait, said
   if [ -n "$MARCAM_TEST_LOCK" ]; then
-    bash "$MARCAM_TEST_LOCK" full-suite -- sh -c 's=$(date +%s); "$@"; r=$?; echo "--- ran $(( $(date +%s) - s )) s"; exit $r' sh "$@" || rc=$?
+    { bash "$MARCAM_TEST_LOCK" full-suite -- sh -c 's=$(date +%s); "$@"; r=$?; echo "--- ran $(( $(date +%s) - s )) s"; exit $r' sh "$@" 2>&1; echo $? > "$rcf"; } | tee "$out"
   else
-    "$@" || rc=$?
+    { "$@" 2>&1; echo $? > "$rcf"; } | tee "$out"
   fi
+  rc=$(cat "$rcf" 2>/dev/null || echo 1)
+  [ -n "$rc" ] || rc=1
+  if [ "$rc" -eq 0 ] && grep -q '^FAIL ' "$out"; then
+    echo "FAIL  $name: a check above said FAIL, but its process exited 0"
+    rc=1
+  fi
+  rm -f "$out" "$rcf"
   printf '{"name":"%s","part":"%s","fast":%s,"s":%s,"pass":%s}\n' "$(printf '%s' "$name" | sed 's/"/\\"/g')" "${MARCAM_PART:-all}" "$([ -n "$FAST" ] && echo true || echo false)" "$(( $(date +%s) - s0 ))" "$([ $rc -eq 0 ] && echo true || echo false)" >> "$MARCAM_TIMINGS_DIR/sections.jsonl"
   if [ $rc -eq 0 ]; then
     echo "--- $name: ok, $(( $(date +%s) - s0 )) s"
