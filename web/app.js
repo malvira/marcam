@@ -1290,15 +1290,27 @@ async function generate(opts = {}) {
   }
 }
 
+/** The results a background simulation is running or waiting for (see backgroundSimulate). */
+let bgSimOf = null;
 /** After a live update with the stock shown: simulated again, at Coarse at once, then at the
  *  chosen resolution when it is quick (no question asked in the background). */
 async function backgroundSimulate() {
-  // (the stock in 3D or overload check of the plan before still being made: dropped, it is
-  // of a project that is not this one any more)
-  if (statsBusy() && !statsLock.busy) dropStats("superseded");
-  // (the resolution passed along: the setting itself is the person's, never changed here)
-  if ($("simRes").value !== "coarse") await simLock.run("batch", () => simulateQuiet(Infinity, "coarse"), { quiet: true });
-  await simLock.run("batch", () => simulateQuiet(SIM_ASK_SECONDS), { quiet: true });
+  // (full-17, Windows: after one edit the same stock simulated two and three times over, back
+  // to back, for 20 minutes: the plan's own run, then the playback opening and asking for one,
+  // the results' stock not in yet) one run for the same results at a time
+  const of = state.result;
+  if (of && bgSimOf === of) return;
+  bgSimOf = of;
+  try {
+    // (the stock in 3D or overload check of the plan before still being made: dropped, it is
+    // of a project that is not this one any more)
+    if (statsBusy() && !statsLock.busy) dropStats("superseded");
+    // (the resolution passed along: the setting itself is the person's, never changed here)
+    if ($("simRes").value !== "coarse") await simLock.run("batch", () => simulateQuiet(Infinity, "coarse"), { quiet: true });
+    await simLock.run("batch", () => simulateQuiet(SIM_ASK_SECONDS), { quiet: true });
+  } finally {
+    if (bgSimOf === of) bgSimOf = null;
+  }
 }
 
 // ---------------------------------------------------------------- simulation resolution

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### One edit, the stock shown: its stock simulated once in the background, not again and again (2026-12-03)
+
+Full-17, Windows: after one edit with the simulated stock shown, the same stock was simulated two and three
+times over, back to back, 20 minutes on a slow machine: the plan's own background run, and another asked for
+by the playback opening again before the first had its stock. A background simulation of the same results is
+not asked for again while one runs or waits; a new plan's results still get their own.
+
 ### After Fit to part or Center on axis, the page is busy until the new toolpaths are in (2026-12-03)
 
 Full-17, Ubuntu: after Fit to part, the page said done and nothing waiting while the operations' picks were

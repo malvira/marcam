@@ -3280,6 +3280,34 @@ try {
     await read("(() => { const r = document.getElementById('simRes'); r.value = 'normal'; r.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await clean("the stock without a click");
   }
+  // (full-17, Windows: after one edit, the stock shown, the same stock was simulated two and
+  // three times over, back to back, 20 minutes: the plan's own background run, and another
+  // asked for by the playback opening again before the first had its stock) one edit, one
+  // background simulation of its results
+  if (want("one background simulation per edit")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const on = await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'");
+    if (!on) await click(".view-toggles button[title^='Simulated stock']");
+    const simDone = () => waitFor(() => read("!!window.__marcam.state.sim && !window.__marcam.simLock.busy && !window.__marcam.simLock.waiting && !window.__marcam.inFlight().some((c) => c.cmd === 'simulate' || c.cmd === 'simSurface') && window.__marcam.planIdle()"), "the stock simulated", 600000 * SLACK).then(() => true, () => false);
+    await simDone();
+    await settled();
+    const sims0 = await read("window.__marcam.calls.simulate || 0");
+    // the edit (every operation's feed, in the project's text, as the frame-budget test makes it)
+    const edited = await read(`(() => { const t = document.getElementById('job'); const j = JSON.parse(t.value); let n = 0; for (const x of [...(j.programs || []), ...(j.setups || [])]) for (const o of x.operations || []) if (o.feed) (o.feed = Math.round(o.feed * 0.9), n++); t.value = JSON.stringify(j, null, 2); t.dispatchEvent(new Event('input', { bubbles: true })); return n; })()`);
+    await sleep(800);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "the replan", 240000 * SLACK).catch(() => {});
+    const done = await simDone();
+    await sleep(1500);
+    const sims = (await read("window.__marcam.calls.simulate || 0")) - sims0;
+    const res = await read("document.getElementById('simRes').value");
+    check("one edit with the stock shown: its stock simulated once in the background (Coarse, then the grid chosen), not again and again", done && edited > 0 && sims >= 1 && sims <= (res === "coarse" ? 1 : 2), JSON.stringify({ done, edited, sims, res }));
+    await clean("one background simulation per edit");
+  }
   // ---------------------------------------------------------------- Alt+Up after a click
   // (an operation clicked by its name, then Alt+Up: the keys went to the page, not the tree,
   // and nothing moved) the plate's third operation clicked, Alt+Up: one place up; Ctrl+Z back
