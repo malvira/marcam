@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### User-eye's quick turns: what the page saw of the three clicks, said when one is lost (2026-12-03)
+
+Full-14 and full-15, Ubuntu: X, Y and Z -90° clicked at once turned the part by X and Z only, with the
+lost-click fix in. Not seen on the PC. When it happens again, the run says each press, release and click
+(on which button, still in the page or drawn again) and when the project's rotation changed. The check is
+unchanged. Test only.
+
 ### Stress: what the page was doing when an STL import's wait runs out, said (2026-12-03)
 
 Full-14 and full-15 on the PC: the stress test's wait for an imported STL ran out now and then, on a busy

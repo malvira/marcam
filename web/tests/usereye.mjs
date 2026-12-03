@@ -7375,10 +7375,17 @@ try {
       const slow = await read(rotNow);
       await click("[data-preset=unturn]");
       await waitFor(async () => (await read(rotNow)) === "null", "unturned", 60000 * SLACK).catch(() => {});
-      for (const a of ["X", "Y", "Z"]) await click(`#tree [data-preset=turn][data-axis=${a}][data-deg="-90"], [data-preset=turn][data-axis=${a}][data-deg="-90"]`);
+      // (full-14 and full-15, Ubuntu: Y's turn lost, not seen on the PC) what the page saw of the three
+      // clicks and when the project turned, said if they are lost: the presses, releases and clicks
+      // (on which button, still in the page or drawn again), and the rotation as it changed
+      await read(`(() => { const L = (window.__turnLog = []), t0 = performance.now(); const at = (ev) => { const b = ev.target?.closest?.('[data-preset]'); L.push([Math.round(performance.now() - t0), ev.type, b ? b.dataset.preset + (b.dataset.axis || '') + (b.dataset.deg || '') : (ev.target?.id || ev.target?.tagName || '?'), b ? b.isConnected : null]); }; for (const k of ['pointerdown', 'pointerup', 'click']) document.addEventListener(k, at, true); let last = ''; window.__turnLogTimer = setInterval(() => { let r = ''; try { r = JSON.stringify(JSON.parse(document.getElementById('job').value).models.find((m) => m.kind === 'mesh')?.rotate ?? null); } catch {} if (r !== last) { last = r; L.push([Math.round(performance.now() - t0), 'rotate', r]); } }, 50); return true; })()`);
+      const clicked = [];
+      for (const a of ["X", "Y", "Z"]) clicked.push(await click(`#tree [data-preset=turn][data-axis=${a}][data-deg="-90"], [data-preset=turn][data-axis=${a}][data-deg="-90"]`));
       await waitFor(async () => (await read(rotNow)) === slow, "the three turns", 90000 * SLACK).catch(() => {});
       await sleep(1500);
       const fast = await read(rotNow);
+      const turnLog = await read("(() => { clearInterval(window.__turnLogTimer); return JSON.stringify(window.__turnLog); })()");
+      if (fast !== slow) console.log(`      (the three clicks at ${JSON.stringify(clicked)}; what the page saw: ${turnLog.slice(0, 2500)})`);
       check("finish test: X, Y and Z -90° clicked at once: none lost, the same turn as one at a time", fast === slow && slow !== "null", JSON.stringify({ slow, fast }));
       // (back as it was: every turn undone, as a person does; 0° takes the turn away but leaves the
       // part where the turns about its middle moved it)
