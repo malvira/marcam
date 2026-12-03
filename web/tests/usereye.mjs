@@ -3160,7 +3160,16 @@ try {
     // (the playback opened first, at the place it was: on until it is at the entry's move, or
     // the time is up)
     const atNow = () => read("(() => { const m = window.__marcam.machining.state; if (!m.session || !m.session.moves || m.busy || !m.pos) return ''; const v = window.__marcam.state.three; const p = v.groups.toolModel.getWorldPosition(new v.THREE.Vector3()); return JSON.stringify({ pos: m.pos, move: m.session.moves[m.pos - 1], expanded: m.expanded, toTarget: p.distanceTo(v.controls.target) }); })()");
-    await waitFor(async () => { const a = await atNow(); return a && want && JSON.parse(a).move === want.move; }, "the playback at the entry", 120000 * SLACK).catch(() => null);
+    // (full-14, Ubuntu: never there, the playback being made again (swapping, at 0) with a seek on its
+    // way; slow or stuck, not told) what it is doing, every 5 s while it is waited for: said only
+    let lastSaid = Date.now();
+    const sayPlayback = async () => {
+      if (Date.now() - lastSaid < 5000) return;
+      lastSaid = Date.now();
+      const p = await read("JSON.stringify((() => { const m = window.__marcam.machining.state; return { target: m.target, wanted: m.wanted, pos: m.pos, busy: !!m.busy, swapping: !!m.swapping, open: !!m.open, expanded: !!m.expanded, state: document.body.dataset.state, inFlight: window.__marcam.inFlight().map((c) => `${c.cmd}@${c.worker} ${c.s}s ${c.phase || ''}`) }; })())").catch((e) => e.message);
+      console.log(`      (the playback, waited for at the entry: ${p})`);
+    };
+    await waitFor(async () => { await sayPlayback(); const a = await atNow(); return a && want && JSON.parse(a).move === want.move; }, "the playback at the entry", 120000 * SLACK).catch(() => null);
     await sleep(500);
     const at = await atNow().then((a) => (a ? JSON.parse(a) : null));
     // (not there: what the playback was doing, said)

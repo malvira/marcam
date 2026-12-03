@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### User-eye's overload warning: what the playback does while its entry is waited for, said (2026-12-03)
+
+Full-14, Ubuntu: the playback never reached the warning's move (made again, a seek on its way). Not
+reproduced on the PC. While it is waited for, its state is logged every 5 s, so the next run tells slow from
+stuck. The check is unchanged. Test only.
+
 ### Rust tests' timings: a test running over a minute is not counted as failed (2026-12-03)
 
 libtest's note on a test running over 60 seconds was taken for its result, a failed check, in the timing
