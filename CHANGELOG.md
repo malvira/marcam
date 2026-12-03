@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### User-eye's Center on axis with picks: judged once the part has moved and been planned (2026-12-03)
+
+Full-14 on the PC: Center on axis on Mar's impeller first finds the picks again where the part goes (seconds
+on it); meanwhile the page still said done from before, and the check read the badges of the plan that came
+after as planning. It waits for the move to be in the project, then for the plan, and checks as before. Test
+only.
+
 ### A part turn or place button clicked while the tree is drawn again is not lost (2026-12-03)
 
 Full-14, Ubuntu: X, Y and Z -90° clicked quickly turned the part by X and Z only: the first turn drew the

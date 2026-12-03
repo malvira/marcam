@@ -4202,7 +4202,12 @@ try {
         const before = await read("JSON.stringify(window.__marcam.tree.state.doc.setups[0].operations.map((o) => [o.id, o.enabled !== false, JSON.stringify(o.geometry || []).slice(0, 60), o.error || '']))");
         await click("#tree .tree-setup.active [data-act=part]");
         await settled();
+        const placedBefore = await read("JSON.stringify(JSON.parse(document.getElementById('job').value).models[0].translate || null)");
         await click("button[data-preset=axis]", "Center on axis");
+        // (full-14, the PC: the page still said done, every badge planned, while the picks were found
+        // again where the part goes (picksMoved, seconds on the impeller); the move and its plan came
+        // after, and the badges were read planning) the move in the project first, then planned
+        await waitFor(async () => (await read("JSON.stringify(JSON.parse(document.getElementById('job').value).models[0].translate || null)")) !== placedBefore, "the part moved", 120000 * SLACK).catch(() => {});
         await settled();
         await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned again", 600000 * SLACK).catch(() => {});
         const after = await read(`(async () => {
