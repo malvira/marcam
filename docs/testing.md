@@ -82,7 +82,10 @@ node scripts/pc-full.mjs <commit>            # every part (--parts e2e,gpu: some
 node scripts/pc-full.mjs --status <commit>   # what was recorded: each part, and whether all passed
 ```
 
-Each step takes the PC's test lock by itself (not the engine part's, which drives no browser), user-eye and stress in several runs
+The engine part runs beside the others in a tree of its own (`MARCAM_FULL_TREE`), at normal priority on every core (Mar,
+2026-12-03; held to the E-cores at below normal, full-14's build of the GPU tests took 19 minutes instead of 1.5); the parts
+that drive no browser or GPU of their own may run at the same time. Each step takes the PC's test lock by itself (not the
+engine part's, which drives no browser), user-eye and stress in several runs
 (`MARCAM_USEREYE_SHARD`, `MARCAM_STRESS_SHARD`), so other threads' tests get turns (no hold past the lock's 30 minutes: stress's "every example" is a
 scenario an example). Results are lines of
 `pc-full.jsonl` beside the main clone, the logs in `pc-full-logs`.

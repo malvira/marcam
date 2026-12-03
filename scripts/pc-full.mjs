@@ -9,8 +9,9 @@
 // MARCAM_FULL_TREE), clean, and runs the commit's own scripts and tests there. Each step takes the PC's
 // test lock by itself (MARCAM_TEST_LOCK, else pc-test-lock/pc-test-lock.sh beside the main clone), so
 // other threads get turns. Not the engine part's: it drives no browser (its GPU crate's tests take
-// gpu_guard.mjs's lock), so start it on its own, in a tree of its own, with what the others leave
-// (start /affinity, /belownormal). Results are lines of pc-full.jsonl beside the main clone, one a part: the
+// gpu_guard.mjs's lock), so start it on its own, in a tree of its own (MARCAM_FULL_TREE), at the same
+// time as the others, at normal priority on every core (Mar, 2026-12-03: on the E-cores at below normal
+// it took 19 minutes to build the GPU crate's tests that take 1.5 minutes so). Results are lines of pc-full.jsonl beside the main clone, one a part: the
 // commit, the engine's hash, the machine, the seconds (without the waits for the lock), what failed. A
 // commit has passed when the last result of each part on it passed, all on the same engine.
 import { spawn, spawnSync } from "node:child_process";
