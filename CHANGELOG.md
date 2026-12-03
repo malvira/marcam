@@ -45,9 +45,10 @@ lines; then it fails as before. Test only.
 
 ### A check that says FAIL fails its step of the test run, whatever its exit code (2026-12-03)
 
-The viewer monkey printed three failures and its process exited 0, so the run went on as passed (a release
-went out on it). `scripts/check.sh` now fails a step on any line starting with `FAIL ` in its output, as well
-as on a non-zero exit. Tests only.
+`scripts/check.sh` fails a step on any line starting with `FAIL ` in its output, as well as on a non-zero
+exit: a guard, whatever a harness's exit code. (Written first as a fix for a viewer monkey that "exited 0
+after failures"; that was a gate script reading `$?` after a `$(date)` in its own log line. The harnesses
+exit 1 on a failure, as they should.) Tests only.
 
 ### The playback and the view without it are not drawn together when it steps aside (2026-12-03)
 

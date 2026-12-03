@@ -62,8 +62,8 @@ merge. To run it on one commit whatever is pushed after it, push a tag `full-<an
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
 **A FAIL fails its step.** A step of `scripts/check.sh` fails when its process exits non-zero or when
-any line of its output starts with `FAIL ` (a harness's failed check), whatever its exit code: full-14's
-viewer monkey printed three failures and exited 0 (2026-12-03).
+any line of its output starts with `FAIL ` (a harness's failed check), whatever its exit code (a guard;
+the harnesses exit 1 on a failure, 2026-12-03).
 
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through
