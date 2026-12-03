@@ -301,7 +301,20 @@ const A = {
     await settle();
     await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob("${b64(path)}"), (c) => c.charCodeAt(0))], "${name}")); const i = document.getElementById('importStlFile'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     // (Mar: no setup dialogs) placed at once on the 4th axis; its type then in its Setup
-    await waitFor(() => js("(() => { try { return JSON.parse(document.getElementById('job').value).setups?.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the STL imported", 60000);
+    await waitFor(() => js("(() => { try { return JSON.parse(document.getElementById('job').value).setups?.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the STL imported", 60000).catch(async (e) => {
+      // (full-14 and full-15, the PC: this wait ran out now and then, on a busy machine and an idle one,
+      // and 20 runs since did not show it) what the page was doing, three times 5 s apart (moving on or
+      // stuck), its picture and its console: said, then failed as before
+      const from = events.length;
+      for (let q = 0; q < 3; q++) {
+        console.log(`      (the STL import waited for, ${q * 5} s after: ${await js("JSON.stringify((() => { let d; try { d = JSON.parse(document.getElementById('job').value); } catch (x) { d = { bad: x.message }; } return { setups: d.setups?.length, models: d.models?.length, bad: d.bad, state: document.body.dataset.state, status: document.getElementById('status').textContent.slice(0, 200), error: document.getElementById('error').textContent.slice(0, 300), dialogs: [...document.querySelectorAll('dialog[open]')].map((x) => x.id), file: document.getElementById('importStlFile')?.files?.length, mesh: window.__marcam.state.meshName, inFlight: window.__marcam.inFlight?.(), progress: window.__marcam.planProgress, calls: window.__marcam.calls }; })())").catch((x) => x.message)})`);
+        if (q < 2) await sleep(5000);
+      }
+      await shot(`stl_import_waited_${Date.now()}`).catch(() => {});
+      const said = events.filter((ev) => ev.method === "Runtime.consoleAPICalled" || ev.method === "Runtime.exceptionThrown").slice(-30).map((ev) => ev.method === "Runtime.exceptionThrown" ? `exception: ${ev.params.exceptionDetails.exception?.description || ev.params.exceptionDetails.text}` : `${ev.params.type}: ${ev.params.args.map((x) => x.value ?? x.description ?? "").join(" ")}`.slice(0, 300));
+      console.log(`      (its console, the last ${said.length} lines: ${JSON.stringify(said).slice(0, 3000)}; since: ${events.length - from} events)`);
+      throw e;
+    });
     await settle(600);
     if (kind !== "rotary") {
       await js("document.querySelector('#tree .tree-setup.active [data-act=setup]').click(); true");

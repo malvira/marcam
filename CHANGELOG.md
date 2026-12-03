@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Stress: what the page was doing when an STL import's wait runs out, said (2026-12-03)
+
+Full-14 and full-15 on the PC: the stress test's wait for an imported STL ran out now and then, on a busy
+machine and an idle one, and 20 runs since did not show it. When it runs out, the run says the project,
+status, dialogs and engine calls three times 5 s apart, saves a screenshot and prints the last console
+lines; then it fails as before. Test only.
+
 ### A check that says FAIL fails its step of the test run, whatever its exit code (2026-12-03)
 
 The viewer monkey printed three failures and its process exited 0, so the run went on as passed (a release
