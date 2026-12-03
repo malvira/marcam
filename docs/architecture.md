@@ -242,9 +242,10 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
-  simulating one. While a plan holds the planning worker, the editor's quick calls (`checkProject`,
-  `opDefaults`, `opTypes`) go to an "edit" worker, so a tool added or an operation's tool changed shows at
-  once, not when the plan ends. That worker and the ones that find the angles are ended once idle for 15 s:
+  simulating one. While the planning worker has other work (a plan, a draft's preview, the playback's
+  time estimate, the carried stock), the editor's quick calls (`checkProject`, `opDefaults`, `opTypes`) go
+  to an "edit" worker, so a tool added, an operation's tool changed or an operation added shows at once,
+  not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
   an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
@@ -257,7 +258,8 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   muted dot. An operation added with Add operation starts paused. An edit that changes nothing
   planned (one to a paused operation, its picks or settings) plans nothing (`planInputs`); a
   resume plans once. Their toolpaths leave the view meanwhile, the results shown as not current;
-  an NC export with a paused or held operation is not written. Kept for the page only. Tests of
+  an NC export with a paused or held operation is not written. Kept for the page only: a reload, New,
+  Open or an example starts with nothing paused. Tests of
   other things open the app with `?testNewOpsRun` (operations added planned at once).
 - **Toolpaths as they are planned.** `planAndPost` with `stream: true` tells the page a plan's
   moves as they come: the engine's moves hook (`set_moves_hook`, `MovesSoFar`) is told a program's

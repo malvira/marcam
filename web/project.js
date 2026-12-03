@@ -905,7 +905,9 @@ export function setupProject(ctx) {
     // opened, not planned: Generate when ready (it can take a while)
     clearResults(`Opened ${name}. Generate to plan its toolpaths.`, ["generate"]);
     await refreshAll();
-    setStatus(`Opened ${name}`, "ready");
+    // (its plan begun meanwhile, the tree slow to fill: the page said "Opened", ready, while it
+    // planned, and Generate stayed disabled under it)
+    if (!state.planning) setStatus(`Opened ${name}`, "ready");
   }
 
   async function openFile(file) {

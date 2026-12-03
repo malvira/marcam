@@ -220,12 +220,16 @@ function showSimRing() {
 const calls = {};
 const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "surfacePatches", "faceRegions", "finishInfo", "exactJob", "gapDepths", "opDefaults", "setMaterial", "simulate", "simSurface", "simHeavy", "meshTriangles", "workZero", "carriedMesh", "simGrid", "simOpen", "gpuOpen", "picksMoved"]);
 /** The editor's quick calls that need nothing the planner keeps (each is given all it reads).
- *  While a plan holds the planning worker they go to a worker of their own ("edit", ended
+ *  While the planning worker has other work they go to a worker of their own ("edit", ended
  *  once idle): a tool added during a long plan shows at once, not when the plan is done. */
 const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults"]);
-const planBusy = () => [...pending.values()].some((p) => p.worker === "main" && p.cmd === "planAndPost");
+// (any other work, not only a plan: the playback's time estimate after a plan plans the job
+// again, a draft's preview plans it, the carried stock plans the setups before. An operation
+// added meanwhile was in the project but not in the tree until that was done, its check
+// queued behind it)
+const mainBusy = () => [...pending.values()].some((p) => p.worker === "main" && !EDIT_CMDS.has(p.cmd));
 function engine(cmd, ...args) {
-  return engineOn(SIM_WORKER.has(cmd) ? "sim" : EDIT_CMDS.has(cmd) && planBusy() ? "edit" : "main", cmd, ...args);
+  return engineOn(SIM_WORKER.has(cmd) ? "sim" : EDIT_CMDS.has(cmd) && mainBusy() ? "edit" : "main", cmd, ...args);
 }
 
 /** The angles indexed 3D roughing finds for itself (index count, no indexes), by what they
@@ -421,7 +425,7 @@ function scheduleAuto() {
 // (planning them without it would show and post toolpaths for stock that is not there). Their
 // last toolpaths go from the view until it is resumed; the results show not current meanwhile.
 // An operation added with Add operation starts paused. Kept for the page only: a reload starts
-// with nothing paused.
+// with nothing paused, and so does a project opened (New, Open, an example: see resetProject).
 const pausedOps = new Set();
 const pauseKey = (setupId, opId) => `${setupId}/${opId}`;
 function isPaused(setupId, opId) {
@@ -799,7 +803,16 @@ async function resetProject(msg, actions) {
   else if (statsBusy()) dropStats("superseded");
   state.genRun = (state.genRun || 0) + 1;
   dropPlan();
+  // (a plan still finding indexed roughing's angles holds no planAndPost yet: dropPlan left it
+  // marked planning, and the run, superseded, never cleared it. The next project then never
+  // said it was opened, and never settled)
+  state.planning = null;
+  window.__marcam.planProgress = null;
   state.epoch = (state.epoch || 0) + 1;
+  // (the pauses are the page's, by setup and operation id: the next project's operations of
+  // the same ids came up paused, and every one after them held. It starts with none, as a
+  // reload does)
+  pausedOps.clear();
   clearTimeout(autoTimer);
   autoTimer = null;
   autoPending = false;

@@ -203,7 +203,7 @@ const INVARIANTS = `(async () => {
   if (s) {
     const rows = [...document.querySelectorAll('#tree .tree-op')].map((r) => r.dataset.op);
     const want = s.outputs.flatMap((o) => o.operations);
-    if (JSON.stringify(rows) !== JSON.stringify(want)) bad.push('tree rows ' + rows + ' vs outputs ' + want);
+    if (JSON.stringify(rows) !== JSON.stringify(want)) bad.push('tree rows ' + rows + ' vs outputs ' + want + ' (engine calls waiting: ' + JSON.stringify(m.inFlight?.() ?? []) + ')');
     const ids = s.operations.map((o) => o.id);
     if (new Set(want).size !== want.length) bad.push('an operation is in two files');
     for (const id of ids) if (!want.includes(id)) bad.push(id + ' is in no file');
@@ -248,7 +248,7 @@ const INVARIANTS = `(async () => {
   // Generate: enabled exactly when there is an enabled operation (not while busy)
   if (document.body.dataset.state !== 'busy' && st.registry) {
     const ops = doc.setups.some((x) => x.operations.some((o) => o.enabled !== false && !o.error && (doc.tools || []).some((t) => t.number === o.tool)));
-    if (document.getElementById('generate').disabled === ops) bad.push('Generate ' + (ops ? 'disabled with operations' : 'enabled with none'));
+    if (document.getElementById('generate').disabled === ops) bad.push('Generate ' + (ops ? 'disabled with operations' : 'enabled with none') + ' (status ' + document.getElementById('status').textContent + '; engine calls waiting: ' + JSON.stringify(m.inFlight?.() ?? []) + ')');
   }
   if (st.stale && !st.result) bad.push('out of date without results');
   // the part is drawn (a mesh part needs its mesh)
@@ -541,16 +541,25 @@ const A = {
     return { log: `generate${err ? ` (failed: ${err.slice(0, 150)})` : ""}`, extra: err ? [] : await js(`await ${RESULT_CHECK}`) };
   },
   async saveReopen() {
-    const before = await js("document.getElementById('job').value");
+    // (the project saved is the one compared: read once. Read apart, an operation being added
+    // landed between the two reads, on a slow runner, and the file had it but "before" not)
     const text = await js(`JSON.stringify((() => { const st = window.__marcam.state; const project = JSON.parse(document.getElementById('job').value);
       const meshes = {}; const mf = project.models?.find((m) => m.kind === 'mesh')?.file;
       if (mf && st.mesh) { let bin = ''; for (let i = 0; i < st.mesh.length; i += 8192) bin += String.fromCharCode(...st.mesh.subarray(i, i + 8192)); meshes[mf] = btoa(bin); }
       return { format: 'marcam-project', version: 1, project, meshes, view: { hidden: [...st.hidden] } }; })())`);
+    const before = JSON.stringify(JSON.parse(text).project);
     await js(`await window.__marcam.project.openText(${JSON.stringify(text)}, "reopened.marcam.json").then(() => true)`);
     await settle(400);
     const after = await js("document.getElementById('job').value");
     const same = JSON.stringify(JSON.parse(before)) === JSON.stringify(JSON.parse(after));
-    return { log: "save and reopen", extra: same ? [] : ["the reopened project differs from the saved one"] };
+    // (what differs: each setup's operations, and the top-level fields changed)
+    const diff = () => {
+      const a = JSON.parse(before), b = JSON.parse(after);
+      const ops = (d) => (d.setups || []).map((s) => `${s.id}:${s.operations.map((o) => o.id).join(",")}`).join(" ");
+      const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+      return `saved ${a.name} ${ops(a)}, reopened ${b.name} ${ops(b)}; fields changed: ${keys.join(",")}`;
+    };
+    return { log: "save and reopen", extra: same ? [] : [`the reopened project differs from the saved one (${diff()})`] };
   },
 };
 

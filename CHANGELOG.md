@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### A project opened starts with nothing paused; an operation added shows in the tree at once (2026-12-02)
+
+Pauses are kept by setup and operation id, and opening another project (New, Open, an example) kept them:
+its operations with the same ids came up paused, and every one after them held. A project opened now
+starts with nothing paused, as a reload does. An operation added while the engine was busy with
+something other than a plan (the playback's time estimate after a plan, a preview, the carried stock) was
+in the project but not in the tree until that was done; the tree's check no longer waits behind it.
+After Open, the page no longer says "Opened" (ready, Generate disabled) over the plan that started
+meanwhile, and a project opened while indexed roughing's angles were being found no longer stays
+"planning" for good.
+
 ### Operations follow the part when the stock changes too, and their typed coordinates follow it (2026-12-02)
 
 Mar: after resizing the stock and turning the part, every operation of the finish test had to be picked again.
