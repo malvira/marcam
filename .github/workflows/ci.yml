@@ -66,8 +66,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit)
-        part: [engine, e2e, usereye, stress]
+        # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit; stress
+        # in 4 shards, stress-<k>: MARCAM_STRESS_SHARD=k/4, balanced by how long each scenario takes)
+        part: [engine, e2e, usereye, stress-1, stress-2, stress-3, stress-4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
     steps:
@@ -111,7 +112,7 @@ jobs:
       - name: scripts/check.sh
         shell: bash
         env:
-          MARCAM_PART: ${{ matrix.part }}
+          MATRIX_PART: ${{ matrix.part }}
           MARCAM_PREBUILT: "1"
           # no GPU on the runners: the web test's 3D view uses Chrome's software WebGL
           MARCAM_E2E_SOFTWARE_GL: "1"
@@ -121,6 +122,12 @@ jobs:
           MARCAM_PERF_SLACK: "16"
         run: |
           set -o pipefail
+          # (a shard: <part>-<k>, of 4)
+          case "$MATRIX_PART" in
+            *-[0-9]) export MARCAM_PART="${MATRIX_PART%-*}" k="${MATRIX_PART##*-}" ;;
+            *) export MARCAM_PART="$MATRIX_PART" k= ;;
+          esac
+          [ -z "$k" ] || [ "$MARCAM_PART" != stress ] || export MARCAM_STRESS_SHARD="$k/4"
           sh scripts/check.sh 2>&1 | tee check.log
       # (diagnostic) how long the knob plans here, natively and as WebAssembly in Node: the
       # Windows runner has taken over two minutes for it in the browser, seconds elsewhere

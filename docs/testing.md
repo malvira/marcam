@@ -55,7 +55,8 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 first failure.
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
-(`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check), with STEP as its
+(`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; stress in 4 jobs a side,
+`stress-1`..`stress-4`, each `MARCAM_STRESS_SHARD=k/4`), with STEP as its
 own Ubuntu job: nightly on `main` (09:17 UTC), on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml`
 covers each push and PR). A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
 merge. A `build` job per OS makes the engine once a run (`web/pkg/marcam.wasm`, `marcam.js` and the release
@@ -308,6 +309,7 @@ no overloaded move.
 | `MARCAM_THREADS` | native simulation threads |
 | `MARCAM_BIN` | the command line `same_plan.mjs` runs |
 | `MARCAM_STRESS_TRACE` | a trace from `stress.mjs` |
+| `MARCAM_STRESS_SHARD=k/n` | the k-th of n runs of `stress.mjs`: its scenarios and seeds dealt by their cost (the longest first, each to the run with the least so far), so the heavy "every example" and imported-STL scenarios spread evenly |
 | `MARCAM_PREBUILT=1` | `check.sh` uses the engine and release command line already built (CI's build job), checking them |
 | `MARCAM_NO_RETRY=1` | no automatic retry (the fast suite sets it) |
 

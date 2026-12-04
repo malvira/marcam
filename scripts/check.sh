@@ -163,7 +163,7 @@ PART=stress
 if [ -n "$MARCAM_TEST_LOCK" ]; then
   for k in 1 2 3 4 5 6; do step "stateful UI (stress) $k/6" env MARCAM_STRESS_SHARD=$k/6 $RETRY web/tests/stress.mjs; done
 else
-  step "stateful UI (stress)" $RETRY web/tests/stress.mjs
+  step "stateful UI (stress)${MARCAM_STRESS_SHARD:+ $MARCAM_STRESS_SHARD}" $RETRY web/tests/stress.mjs
 fi
 PART=e2e
 step "viewer monkey" $RETRY web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50

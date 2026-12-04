@@ -54,10 +54,24 @@ const STEPS = Number(arg("--steps", 40));
 const ONLY = arg("--only", "");
 // --match <text>: only the scenarios whose name has it
 const MATCH = arg("--match", "");
-// MARCAM_STRESS_SHARD=k/n: the scenarios and the seeds in n runs, each in one of them
+// MARCAM_STRESS_SHARD=k/n: the scenarios and the seeds in n runs, each in one of them, balanced by how
+// long each takes (CI runs 4 shards a side, each a job): the longest first, each to the run with the least
+// so far. The heavy ones ("every example" per example, the imported STLs) are spread evenly that way.
 const SHARD = /^([0-9]+)\/([0-9]+)$/.exec(process.env.MARCAM_STRESS_SHARD || "")?.slice(1).map(Number) ?? null;
-let item = 0;
-const mine = () => !SHARD || item++ % SHARD[1] === SHARD[0] - 1;
+/** About how long an item takes, in PC seconds (full runs' timings, 2026-12-03/04, rounded). */
+const cost = (name) => (/^scenario: imported STLs/.test(name) ? 800 : /^scenario: every example/.test(name) ? 500 : /^monkey seed/.test(name) ? 100 : /enable\/disable|engine slow/.test(name) ? 90 : 30);
+let shardOf = null;
+/** The shard of each of `names` (all this run would do, unsharded): the longest first, to the least loaded. */
+function planShards(names) {
+  const load = Array(SHARD[1]).fill(0);
+  shardOf = new Map();
+  for (const n of [...names].sort((a, b) => cost(b) - cost(a) || names.indexOf(a) - names.indexOf(b))) {
+    const k = load.indexOf(Math.min(...load));
+    shardOf.set(n, k);
+    load[k] += cost(n);
+  }
+}
+const mine = (name) => !SHARD || shardOf.get(name) === SHARD[0] - 1;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function freePort() {
@@ -997,9 +1011,10 @@ try {
   // (written with an import's starter operations: asked for, as a caller may; Mar: the app
   // itself starts a new project with none)
   await js("localStorage.setItem('marcam.starters', '1'); window.__marcam.project.settings.starters = true; true");
+  if (SHARD) planShards([...(ONLY !== "monkey" ? Object.keys(SCENARIOS).filter((n) => n.includes(MATCH)).map((n) => `scenario: ${n}`) : []), ...(ONLY !== "scenarios" ? seeds.map((s) => `monkey seed ${s}`) : [])]);
   if (ONLY !== "monkey") {
     for (const [name, steps] of Object.entries(SCENARIOS).filter(([n]) => n.includes(MATCH))) {
-      if (!mine()) continue;
+      if (!mine(`scenario: ${name}`)) continue;
       try {
         const log = await run(name, steps(), true);
         report(`scenario: ${name}`, true, `${log.length} steps`);
@@ -1014,7 +1029,7 @@ try {
   if (ONLY !== "scenarios") {
     const table = WEIGHTS.flatMap(([n, w]) => Array(w).fill(n));
     for (const seed of seeds) {
-      if (!mine()) continue;
+      if (!mine(`monkey seed ${seed}`)) continue;
       const r = rng(seed);
       const steps = [() => A.loadExample(r)];
       for (let k = 0; k < STEPS; k++) steps.push(() => act(r.pick(table), r));

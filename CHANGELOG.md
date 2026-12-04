@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Full suite: stress in 4 jobs a side (2026-12-04)
+
+GitHub's full run splits the stateful UI tests (stress) into 4 jobs per OS, their scenarios dealt by how
+long each takes, so the six "every example" scenarios and the imported STLs spread evenly.
+
 ### Full suite: the engine built once a run (2026-12-04)
 
 GitHub's full run builds the WebAssembly engine and the release command line once per OS, in a build
