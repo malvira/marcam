@@ -154,7 +154,9 @@ jobs:
         shell: bash
         run: |
           [ -f check.log ] || exit 0
-          msg=$(grep -E '^FLAKY' check.log | head -n 40 | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+          # (no FLAKY line is the usual case: grep's exit 1 there must not fail the step, which runs under -e)
+          grep -E '^FLAKY' check.log > flaky.txt || true
+          msg=$(head -n 40 flaky.txt | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           [ -z "$msg" ] || echo "::warning title=flaky checks::${msg}"
       - name: keep the log and the web screenshots
         if: always()

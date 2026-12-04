@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Full suite: a job without a flaky check no longer fails (2026-12-04)
+
+Full-20: every job without a flaky check went red at its "report the flaky checks" step, though its
+checks had all passed: with no FLAKY line, `grep` exited 1 and the step ran under `-e`. That step now
+passes when there is nothing to report.
+
 ### Every program says where the tool is after each tool change: Y and A written before the first cut (2026-12-04)
 
 Mar's impeller on the Z1: the rotary flowline file (1 mm ball) never sent a Y word, so the machine cut at
