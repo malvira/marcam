@@ -122,7 +122,8 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
 
 1. Both of these on that commit (Mar, 2026-12-04):
    - **GitHub's full run**, every gating job: `node scripts/full-suite.mjs --run <id>` exits 0 and says
-     the commit it ran on (Windows' e2e, usereye and stress are monitors, [testing.md](testing.md));
+     the commit it ran on (Windows' e2e, usereye and stress are monitors, and a red that was red on the
+     current stable too is pre-existing: neither blocks, [testing.md](testing.md));
    - **the GPU part** on the PC: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet:
      run it, on that commit (`node scripts/gpu-part.mjs` in a clean checkout of it).
 
@@ -136,6 +137,6 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
 
-A run that is red in any gating job, or a GPU part that failed or was not run, promotes nothing; a monitor
+A run that is red in a gating job (not pre-existing), or a GPU part that failed or was not run, promotes nothing; a monitor
 job's red is queued and does not hold it back. After a reboot, start it as `:8000` is started, with
 `8001` and `marcam-serve-8001`.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Full suite: reds already red on the stable do not block the next one (2026-12-04)
+
+Mar's rule: a red that was also red on the current stable's full run (the latest `stable-v*` tag) is
+listed by `scripts/full-suite.mjs` as pre-existing: still queued for a fix, and not blocking the next
+stable.
+
 ### Full suite: nightly, on full-* tags and on demand (2026-12-04)
 
 GitHub's full run (ci.yml) no longer starts on every push to main, on pull requests or every three

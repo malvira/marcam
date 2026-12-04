@@ -67,6 +67,12 @@ usereye and stress run on as **monitors**: their reds go to the fix queue like a
 block a promotion. `scripts/full-suite.mjs` marks each job `[gating]` or `[monitor]`, lists the gating reds
 and the monitor reds apart, and exits 1 only on a gating red.
 
+**Pre-existing reds (Mar, 2026-12-04).** A red that is also red on the current stable does not block the next
+one. `scripts/full-suite.mjs` reads the latest `stable-v*` tag's commit and its last finished full run; a
+gating job whose failures (each check's name, without its details and numbers; a panic's place) were all
+red there too, on the same OS, is listed as **pre-existing**: still for the fix queue, and not making it exit
+1. A red job that names no failure (a timeout) is never pre-existing.
+
 **A FAIL fails its step.** A step of `scripts/check.sh` fails when its process exits non-zero or when
 any line of its output starts with `FAIL ` (a harness's failed check), whatever its exit code (a guard;
 the harnesses exit 1 on a failure, 2026-12-03).
