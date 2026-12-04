@@ -260,6 +260,10 @@ and the knob's V-bit, written by `scripts/makera-tools.py` from the facts in the
 libraries (the script says what they lack or have wrong, and where the rest comes from). The id
 stays from when it held 15 of them, so projects that use it still load. The stickouts are those
 of a Carvera tool holder; set your own for a Z1's collet. The lasers and the holders are left out.
+Beside Makera's, Mar's four HOZLY tapered ball nose mills (carbide, 2 flutes, 1/8 in shank, 38 mm long, 15
+mm of flute; tip R0.25 / 5.173°, R0.5 / 4.28°, R0.75 / 3.348°, R1.0 / 2.386° half-angle): their cutting
+data that of Makera's carbide ball nose with the same tip (the 0.5 mm tip: the 1 mm one's, its depths
+halved), the stepover a seventh of the tip.
 
 **What the Makera files say:**
 

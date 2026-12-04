@@ -172,6 +172,31 @@ for tip, angle in [(0.5, 10.3), (1, 9.5), (2, 7.7)]:
         }
     )
 
+# ---- (Mar) HOZLY tapered ball nose, carbide, 2 flutes, 1/8" shank, 38 mm long, 15 mm of flute: tip
+# radius and half-angle as HOZLY gives them; cutting data that of Makera's carbide ball nose with the
+# same tip (the 0.5 mm tip: the 1 mm one's, its depths halved), the stepover a seventh of the tip as theirs
+def hozly_presets(tip):
+    base = next(t for t in tools if t["id"] == f"ball-metal-{r(max(tip, 1))}x{r(3 * max(tip, 1))}")
+    k = 0.5 if tip < 1 else 1
+    return [{**p, "stepdown": r(p["stepdown"] * k), "stepover": r(tip / 7)} for p in base["presets"]]
+
+
+for rt, half in [(0.25, 5.173), (0.5, 4.28), (0.75, 3.348), (1.0, 2.386)]:
+    tools.append(
+        {
+            "id": f"hozly-tapered-ball-r{rt}",
+            "name": f"HOZLY tapered ball R{rt} x {half}° (2 flute)",
+            "vendor": "HOZLY",
+            "shape": {"kind": "tapered_ball", "tip_diameter": r(2 * rt), "taper_angle": half, "diameter": 3.175},
+            "flute_length": 15,
+            "overall_length": 38,
+            "shank_diameter": 3.175,
+            "flutes": 2,
+            "presets": hozly_presets(r(2 * rt)),
+            "note": "carbide, 1/8 in shank; cutting data: Makera's carbide ball nose with the same tip",
+        }
+    )
+
 # ---- drills and thread mills
 for t in sorted(load("Makera Drill Bits"), key=lambda t: t["geometry"]["DC"]):
     g = t["geometry"]

@@ -3929,7 +3929,7 @@ try {
     const kinds = {};
     const pickKind = (k) => read(`(() => { const s = document.getElementById('tpKind'); s.value = '${k}'; s.dispatchEvent(new Event('change', { bubbles: true })); return document.querySelectorAll('#tpList .tp-row').length; })()`);
     for (const k of ["drill", "thread_mill", ""]) kinds[k || "all"] = await pickKind(k);
-    check("the tool picker: all of Makera's tools, its drills and thread mills by type", kinds.all === 130 && kinds.drill === 30 && kinds.thread_mill === 8, JSON.stringify(kinds));
+    check("the tool picker: all of Makera's tools and the HOZLY tapered balls, its drills and thread mills by type", kinds.all === 134 && kinds.drill === 30 && kinds.thread_mill === 8, JSON.stringify(kinds));
     await click("#tpSearch");
     for (const ch of "ball metal 2x6") await type(ch);
     await sleep(300);
@@ -3974,7 +3974,7 @@ try {
     const grown = await reload();
     await read("(() => { const libs = JSON.parse(localStorage.getItem('marcam.libraries')); const m = libs.find((l) => l.id === 'my-tools'); m.tools = m.tools.filter((t) => t.id !== 'drill-0.5'); localStorage.setItem('marcam.libraries', JSON.stringify(libs)); return true; })()");
     const kept = await reload();
-    check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 118 && /[(]118[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 117, JSON.stringify({ mine, grown, kept }));
+    check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 122 && /[(]122[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 121, JSON.stringify({ mine, grown, kept }));
     await read(`(() => { for (const [k, v] of ${libs0}) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; })()`);
     await clean("Makera's tools in the library");
   }

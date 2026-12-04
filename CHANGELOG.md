@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The HOZLY tapered ball nose mills in the tool library (2026-12-04)
+
+Mar: four HOZLY tapered ball nose mills, carbide, 2 flutes, 1/8" (3.175 mm) shank, 38 mm long, 15 mm of
+flute: tip R0.25 mm (5.173° half-angle), R0.5 (4.28°), R0.75 (3.348°) and R1.0 (2.386°). They are in the
+built-in library and come into "My tools" by themselves; their starting feeds are those of Makera's carbide
+ball nose with the same tip.
+
 ### Rotary flowline: passes round the blades' leading and trailing edges (2026-12-04)
 
 Mar's #17: on blade sides, where a blade ends before the part and the X range do, passes roll round its end from one

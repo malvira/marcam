@@ -1844,7 +1844,8 @@ mod tests {
         let lib = &builtin_libraries()[0];
         let count =
             |f: &dyn Fn(&LibShape) -> bool| lib.tools.iter().filter(|t| f(&t.shape)).count();
-        assert_eq!(lib.tools.len(), 130);
+        // (Makera's 130, and Mar's HOZLY tapered balls)
+        assert_eq!(lib.tools.len(), 134);
         assert_eq!(count(&|s| matches!(s, LibShape::Drill { .. })), 30);
         assert_eq!(count(&|s| matches!(s, LibShape::ThreadMill { .. })), 8);
         for t in &lib.tools {
@@ -1856,6 +1857,25 @@ mod tests {
         // (Mar: 2 mm for a real 6 mm, then a 3.5 mm taper to 3.175)
         assert_eq!((b.cut_radius, b.flute_length, b.taper), (1.0, 6.0, 3.5));
         assert_eq!((b.shank_radius, b.stickout), (1.5875, 19.0));
+        // (Mar) the HOZLY tapered balls: tip radius and half-angle as given, 15 mm of flute to the
+        // 1/8 in shank
+        for (id, tip, half) in [
+            ("hozly-tapered-ball-r0.25", 0.5, 5.173),
+            ("hozly-tapered-ball-r0.5", 1.0, 4.28),
+            ("hozly-tapered-ball-r0.75", 1.5, 3.348),
+            ("hozly-tapered-ball-r1.0", 2.0, 2.386),
+        ] {
+            let t = lib.tool(id).unwrap();
+            assert!(
+                matches!(t.shape, LibShape::TaperedBall { tip_diameter, taper_angle, diameter } if tip_diameter == tip && taper_angle == half && diameter == 3.175),
+                "{id}"
+            );
+            assert_eq!(
+                (t.flute_length, t.overall_length, t.shank_diameter, t.flutes),
+                (Some(15.0), Some(38.0), Some(3.175), Some(2))
+            );
+            assert!(t.presets.iter().any(|p| p.material == "aluminium"));
+        }
         let m3 = lib.tool("thread-m3").unwrap().to_job_tool(2).unwrap();
         assert_eq!(m3.only.as_deref(), Some("thread_mill"));
         // (thread milling: "the library thread mill's pitch range is dropped") kept

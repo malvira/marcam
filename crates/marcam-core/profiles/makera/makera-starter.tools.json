@@ -693,6 +693,46 @@
       {"material": "polycarbonate", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.2},
       {"material": "pom", "rpm": 12000, "feed": 800, "plunge": 200, "stepdown": 1, "stepover": 0.2}
     ]},
+    {"id": "hozly-tapered-ball-r0.25", "name": "HOZLY tapered ball R0.25 x 5.173° (2 flute)", "vendor": "HOZLY", "shape": {"kind": "tapered_ball", "tip_diameter": 0.5, "taper_angle": 5.173, "diameter": 3.175}, "flute_length": 15, "overall_length": 38, "shank_diameter": 3.175, "flutes": 2, "note": "carbide, 1/8 in shank; cutting data: Makera's carbide ball nose with the same tip", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.05, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.05, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.5, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.5, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.5, "stepover": 0.071, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.5, "stepover": 0.071, "ramp_angle": 1.6}
+    ]},
+    {"id": "hozly-tapered-ball-r0.5", "name": "HOZLY tapered ball R0.5 x 4.28° (2 flute)", "vendor": "HOZLY", "shape": {"kind": "tapered_ball", "tip_diameter": 1, "taper_angle": 4.28, "diameter": 3.175}, "flute_length": 15, "overall_length": 38, "shank_diameter": 3.175, "flutes": 2, "note": "carbide, 1/8 in shank; cutting data: Makera's carbide ball nose with the same tip", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.143, "ramp_angle": 1.6}
+    ]},
+    {"id": "hozly-tapered-ball-r0.75", "name": "HOZLY tapered ball R0.75 x 3.348° (2 flute)", "vendor": "HOZLY", "shape": {"kind": "tapered_ball", "tip_diameter": 1.5, "taper_angle": 3.348, "diameter": 3.175}, "flute_length": 15, "overall_length": 38, "shank_diameter": 3.175, "flutes": 2, "note": "carbide, 1/8 in shank; cutting data: Makera's carbide ball nose with the same tip", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.214, "ramp_angle": 1.8}
+    ]},
+    {"id": "hozly-tapered-ball-r1.0", "name": "HOZLY tapered ball R1.0 x 2.386° (2 flute)", "vendor": "HOZLY", "shape": {"kind": "tapered_ball", "tip_diameter": 2, "taper_angle": 2.386, "diameter": 3.175}, "flute_length": 15, "overall_length": 38, "shank_diameter": 3.175, "flutes": 2, "note": "carbide, 1/8 in shank; cutting data: Makera's carbide ball nose with the same tip", "presets": [
+      {"material": "aluminium", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.2, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "brass", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "copper", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 0.1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "hardwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "softwood", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 2, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "acrylic", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "polycarbonate", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8},
+      {"material": "pom", "rpm": 12000, "feed": 500, "plunge": 200, "stepdown": 1, "stepover": 0.286, "ramp_angle": 1.8}
+    ]},
     {"id": "drill-0.2", "name": "Drill 0.2 x 3.5 mm", "vendor": "Makera", "shape": {"kind": "drill", "diameter": 0.2, "point_angle": 118}, "flute_length": 3.5, "overall_length": 38, "shank_diameter": 3.175, "shank_taper": 4, "stickout": 19, "flutes": 2, "product_url": "https://www.makera.com/products/tin-coating-drill-bit-1-8-shank", "presets": [
       {"material": "aluminium", "rpm": 10000, "feed": 0, "plunge": 100},
       {"material": "brass", "rpm": 10000, "feed": 0, "plunge": 100},
