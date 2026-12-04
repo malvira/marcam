@@ -130,6 +130,19 @@ function endWhenIdle(which, w) {
 }
 startWorker("main");
 startWorker("sim");
+// (Mar: "show the release version in the web app, e.g. lower-right corner") what the server's
+// checkout is, as git describes it (v1.1.3, or v1.1.3-2-gabc1234 two commits past it, or the commit
+// alone); nothing where the server does not say (a plain static server)
+fetch("./version.txt", { cache: "no-store" })
+  .then((r) => (r.ok ? r.text() : ""))
+  .then((v) => {
+    v = v.trim();
+    if (!/^[\w.+-]{4,80}$/.test(v)) return;
+    const el = $("appVersion");
+    el.textContent = `marcam ${v}`;
+    el.classList.remove("hidden");
+  })
+  .catch(() => {});
 /** Stop what the engine is simulating (a long simulation): its worker is ended and a new
  *  one started; every simulation call waiting on it fails with "cancelled". Its playback
  *  goes with it (made again when next needed); planning goes on in the other. */

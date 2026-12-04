@@ -447,3 +447,5 @@ details.menu[open] > summary { border-color: var(--accent); }
 #wcsPick.on { background: var(--accent); color: #fff; }
 body[data-wcspick] #view3d canvas { cursor: crosshair; }
 .stock-pane .sd-lines { flex-direction: column; align-items: stretch; gap: 2px; }
+/* (Mar) the release in the lower right corner: small, out of the way, never in front of a click */
+.app-version { position: fixed; right: 6px; bottom: 2px; font-size: 10px; opacity: 0.55; pointer-events: none; z-index: 50; font-variant-numeric: tabular-nums; }

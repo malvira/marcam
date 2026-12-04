@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The release shown in the app's lower right corner (2026-12-04)
+
+Mar: "Show the release version in the web app, e.g. lower-right corner." The page now says which release
+it is, small, in its lower right corner: the tag (`marcam v1.2.0`), or the tag before and the commits since
+(`marcam v1.2.0-2-gabc1234`), or the commit alone. The server (`scripts/serve.py`) tells it, from git, so
+`:8000` and `:8001` each show their own. A click there goes to what is under it.
+
 ### Tests: the overloaded operation's entry checked once the playback is at rest (2026-12-04)
 
 Full-19 (Ubuntu): "clicking the overload warning's entry ... jumps to that move" read the playback while

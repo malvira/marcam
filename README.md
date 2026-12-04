@@ -233,7 +233,9 @@ powershell -File web/serve.ps1
 ```
 
 Then open <http://localhost:8000/web/>. Nothing is uploaded: the engine runs in your
-browser.
+browser. Served by `scripts/serve.py`, the page says in its lower right corner which release it is
+(`git describe` of the checkout: a tag such as `v1.2.0`, `v1.2.0-2-gabc1234` two commits past it, or
+the commit alone).
 
 - **File:** New, Open (a `.marcam` project, a `.marcam.toml`, or an older `.marcam.json` /
   `.project.json` / `.job.json`; or drop the file on the page), Save / Save as (one

@@ -7,7 +7,9 @@ stale JavaScript after an update (Mar's Ctrl+F5 still saw an old app).
 
 import functools
 import http.server
+import subprocess
 import sys
+import time
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -28,6 +30,37 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        # (Mar: the release in the app's corner) what this checkout is, as git describes it: its
+        # tag, or the tag before and the commits since (v1.1.3-2-gabc1234), or the commit alone
+        if self.path.split("?")[0] == "/web/version.txt":
+            body = describe(self.directory).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
+
+_described = {}
+
+
+def describe(root):
+    """`git describe --tags --always` of `root`, asked again at most every 5 s (a deploy or a tag
+    shows within seconds); empty where it is not a git checkout."""
+    now = time.monotonic()
+    got = _described.get(root)
+    if got and now - got[0] < 5:
+        return got[1]
+    try:
+        out = subprocess.run(["git", "-C", root, "describe", "--tags", "--always"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        out = ""
+    _described[root] = (now, out)
+    return out
 
 
 NoCache.extensions_map = {**NoCache.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm"}

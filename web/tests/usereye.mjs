@@ -8462,6 +8462,17 @@ try {
       !!partOn && partOn.w > 50 && !partOff && !!(await partDrawn()) && dPart > n * 0.01, JSON.stringify({ partOn, partOff, dPart, n }));
     await clean("the playback's part and stock outline");
   }
+  // (Mar: "show the release version in the web app, e.g. lower-right corner") what the served checkout
+  // is, as git describes it, in the page's lower right corner, small, and never in the way of a click
+  if (want("the release in the corner")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    const served = arg("--url") ? null : spawnSync("git", ["-C", root, "describe", "--tags", "--always"], { encoding: "utf8" }).stdout.trim();
+    const v = await waitFor(() => read(`(() => { const e = document.getElementById('appVersion'); const vis = ${VISIBLE}; if (!e || e.classList.contains('hidden')) return null; const r = e.getBoundingClientRect(); return { text: e.textContent, right: innerWidth - r.right, bottom: innerHeight - r.bottom, h: r.height, w: r.width, under: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id || '' }; })()`), "the version shown", 20000).catch(() => null);
+    await shot("release_in_the_corner");
+    check("the release in the page's lower right corner, as git describes the served checkout (a tag, the tag and the commits since, or the commit), small, a click there going to what is under it",
+      !!v && (served ? v.text === `marcam ${served}` : /^marcam v?[\w.+-]+$/.test(v.text)) && v.right >= 0 && v.right < 20 && v.bottom >= 0 && v.bottom < 20 && v.h < 20 && v.under !== "appVersion", JSON.stringify({ v, served }));
+  }
   // (Mar: "why are the chuck parameters ghosted out ... like I can't edit them") the startup knob on the
   // 4th axis: its Fixture's Chuck Ø, length and grip typed digit by digit as a person types them: each
   // keeps every digit, in the field and in the project
