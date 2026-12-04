@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import { findBrowser, freePort, httpGet, newOpsRun, sleep, waitFor } from "./harness.mjs";
+import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
@@ -1470,7 +1470,7 @@ try {
     let tab = null;
     // (looked for up to the limit it is judged by: given up at 180 s, under CI's, it was judged
     // not there, and the play button's time counted from before the plan's end)
-    while (Date.now() - t0 < Math.max(longest, 60000 * SLACK)) {
+    while (Date.now() - t0 < capWait(Math.max(longest, 60000 * SLACK))) {
       const r = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); const e = document.querySelector('#tree .op-state.planning'); return { tab: t && /OK|issue/.test(t.textContent) && !document.querySelector('#tree .op-state.planning') ? t.textContent : null, ring: e && vis(e) ? (e.classList.contains('spin') ? 'spin' : +getComputedStyle(e).getPropertyValue('--p')) : null }; })()`);
       if (r.ring != null && fills[fills.length - 1] !== r.ring) fills.push(r.ring);
       if (r.tab) {
@@ -1484,7 +1484,7 @@ try {
     // not planned there again: the play button ready within about a second of the toolpath
     const l0 = Date.now();
     let playMs = null;
-    while (Date.now() - l0 < 60000 * SLACK) {
+    while (Date.now() - l0 < capWait(60000 * SLACK)) {
       if (await read("!document.getElementById('vtPlay').disabled")) {
         playMs = Date.now() - l0;
         break;
@@ -7034,7 +7034,7 @@ try {
     let edited = false;
     const t0 = Date.now();
     const part = () => read("document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || ''");
-    while (Date.now() - t0 < 240000 * SLACK) {
+    while (Date.now() - t0 < capWait(240000 * SLACK)) {
       const s = await read("document.getElementById('status').textContent");
       if (s !== seen[seen.length - 1]) seen.push(s);
       // edited while it is made: the bar 30 across
@@ -7912,7 +7912,7 @@ try {
       const seen = {};
       let busy = false;
       const t0 = Date.now();
-      while (Date.now() - t0 < ms) {
+      while (Date.now() - t0 < capWait(ms)) {
         for (const [k, v] of Object.entries(await states())) (seen[k] ||= new Set()).add(v);
         busy ||= await read("document.body.dataset.state === 'busy' || /Updating/.test(document.getElementById('status').textContent)");
         await sleep(100);
@@ -8089,7 +8089,7 @@ try {
     const seen = [];
     let caught = false;
     const t0 = Date.now();
-    while (Date.now() - t0 < 60000 * SLACK) {
+    while (Date.now() - t0 < capWait(60000 * SLACK)) {
       const s = await states();
       if (s.op5 === "planning" && (await read("window.__marcam.partialLines() > 0"))) {
         const n = draftPx(await shot("partial_during"));

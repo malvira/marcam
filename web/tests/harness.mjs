@@ -38,14 +38,23 @@ process.on("uncaughtException", (e) => {
   process.exit(1);
 });
 
+/** (Mar, 2026-12-04) No wait of a browser test goes on past 5 minutes, however it is scaled
+ *  (MARCAM_PERF_SLACK): a wait asked for longer gives up there, saying what it waited on. */
+export const WAIT_CAP_MS = 300000;
+export const capWait = (ms) => Math.min(ms, WAIT_CAP_MS);
+/** Says, when a wait asked for longer than the cap gave up at it, what it waited on. */
+export const sayCapped = (what, ms) => console.log(`      (gave up waiting for ${what} at the 5-minute cap; asked for ${Math.round(ms / 1000)} s)`);
+
 export async function waitFor(fn, what, timeoutMs = 30000) {
   const t0 = Date.now();
   let last;
-  while (Date.now() - t0 < timeoutMs) {
+  const cap = capWait(timeoutMs);
+  while (Date.now() - t0 < cap) {
     try { last = await fn(); if (last) return last; } catch (e) { last = e; }
     await sleep(150);
   }
-  throw new Error(`timed out waiting for ${what} (${last})`);
+  if (timeoutMs > cap) sayCapped(what, timeoutMs);
+  throw new Error(`timed out waiting for ${what} after ${Math.round(cap / 1000)} s${timeoutMs > cap ? " (the 5-minute cap)" : ""} (${last})`);
 }
 
 /** A free port for a test's own server: never 8000, which serves the deployed build to Mar at all

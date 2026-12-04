@@ -61,16 +61,20 @@ function freePort() {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// (Mar, 2026-12-04) no wait past 5 minutes, however scaled: given up there, saying what it waited on
+const WAIT_CAP_MS = 300000;
 async function waitFor(fn, what, timeoutMs = 30000) {
   const t0 = Date.now();
   let last;
-  while (Date.now() - t0 < timeoutMs) {
+  const cap = Math.min(timeoutMs, WAIT_CAP_MS);
+  while (Date.now() - t0 < cap) {
     try { last = await fn(); if (last) return last; } catch (e) { last = e; }
     await sleep(200);
   }
+  if (timeoutMs > cap) console.log(`      (gave up waiting for ${what} at the 5-minute cap; asked for ${Math.round(timeoutMs / 1000)} s)`);
   // (what the engine was doing then: its calls not answered yet, and how long they waited)
   const busy = await js("JSON.stringify({ inFlight: window.__marcam?.inFlight?.(), lock: window.__marcam?.simLock?.busy, status: document.getElementById('status')?.textContent })").catch(() => "");
-  throw new Error(`timed out waiting for ${what} (${last})${busy ? ` ${busy}` : ""}`);
+  throw new Error(`timed out waiting for ${what} after ${Math.round(cap / 1000)} s${timeoutMs > cap ? " (the 5-minute cap)" : ""} (${last})${busy ? ` ${busy}` : ""}`);
 }
 
 function findBrowser() {

@@ -91,6 +91,12 @@ Nothing is skipped or switched off. CI writes the FLAKY lines as a warning annot
 `scripts/full-suite.mjs` lists them so that a fix gets queued. The fast suite never retries
 (`MARCAM_NO_RETRY=1`). A retry's times are kept in a timings file of its own (`-retry<pid>`).
 
+**Waits capped at 5 minutes (2026-12-04).** No wait of a browser test goes on past 5 minutes, however it is
+scaled (`MARCAM_PERF_SLACK` on CI): `waitFor` (`web/tests/harness.mjs`, and its copies in `e2e.mjs` and
+`stress.mjs`) and user-eye's own polling loops (`capWait`) give up there; the error says what it waited on and
+after how long, and a wait asked for longer says that it gave up at the cap. A check whose result needs longer
+than that on a runner is a check to make faster, not a wait to raise.
+
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through
 `web/tests/timings.mjs` (loaded into every node run by `NODE_OPTIONS`; user-eye's sections by their

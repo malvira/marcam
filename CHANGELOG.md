@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Browser tests: no wait past 5 minutes (2026-12-04)
+
+Every wait of the browser tests gives up after at most 5 minutes, however it is scaled for slow runners,
+and says what it waited on (scaled for CI, a stuck wait could hold its job for an hour or more).
+
 ### Full suite: reds already red on the stable do not block the next one (2026-12-04)
 
 Mar's rule: a red that was also red on the current stable's full run (the latest `stable-v*` tag) is

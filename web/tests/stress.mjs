@@ -66,14 +66,18 @@ function freePort() {
     s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
   });
 }
+// (Mar, 2026-12-04) no wait past 5 minutes, however scaled: given up there, saying what it waited on
+const WAIT_CAP_MS = 300000;
 async function waitFor(fn, what, timeoutMs = 30000) {
   const t0 = Date.now();
   let last;
-  while (Date.now() - t0 < timeoutMs) {
+  const cap = Math.min(timeoutMs, WAIT_CAP_MS);
+  while (Date.now() - t0 < cap) {
     try { last = await fn(); if (last) return last; } catch (e) { last = e; }
     await sleep(150);
   }
-  throw new Error(`timed out waiting for ${what} (${last})`);
+  if (timeoutMs > cap) console.log(`      (gave up waiting for ${what} at the 5-minute cap; asked for ${Math.round(timeoutMs / 1000)} s)`);
+  throw new Error(`timed out waiting for ${what} after ${Math.round(cap / 1000)} s${timeoutMs > cap ? " (the 5-minute cap)" : ""} (${last})`);
 }
 function findBrowser() {
   const cands = process.platform === "win32"
