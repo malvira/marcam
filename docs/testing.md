@@ -188,6 +188,10 @@ any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Fl
 "pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
 `cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
 
+Rotary flowline on blade sides: `tests/flowline_sides.rs` (each plan's G-code verified for the Z1's 4th axis; both sides of leaning blades, picked sides, the
+typed offset; `the_passes_turn_to_face_the_walls`: Y along the passes, the tool's angle to the faces) and
+usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off).
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

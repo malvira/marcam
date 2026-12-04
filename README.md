@@ -114,6 +114,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   takes a tool offset in Y where that helps. A flowline over the axis can be a rest finish (`rest_tool`: the
   number of an earlier flowline's bigger ball): it cuts only where its own ball reaches deeper
   than that one could (the fillets at the blades' roots, narrow channel floors).
+  On blade sides, `rotary_flowline` varies Y along its
+  passes (`follow_walls`, on by default, with the offset worked out): the tool turned to face each
+  point of a wall but for 15 degrees, off its tip, as far as the part lets it.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or

@@ -18,6 +18,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
 | Rotary flowline / morph: floor, sector, blade sides (either or both), picked faces | done (2026-11-25 to 29) |
+| Rotary flowline on blade sides: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |

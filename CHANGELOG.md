@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Rotary flowline on blade sides: Y along the passes, the tool facing the walls (2026-12-04)
+
+Mar: "a huge improvement to flowline" (the fin walls, finished with one Y offset a side, came out
+weak). On blade sides, with the Y offset worked out (0), Y now varies along the passes, X, Y, Z and A
+together: at each point of a wall the tool is turned to face it but for 15 degrees (off the ball's
+tip, where it does not cut), as far as the part lets it, the ball's centre where it was. On the test
+blades the tool met the faces side-on (78 degrees off their normal on average); now 20. "Face the
+walls" in the form (on by default); off, one Y a side as before. Wall finishing and the rotary
+adaptive finish come next.
+
 ### Rotary adaptive finishing leans off the axis only as far as the shank and holder stay clear (2026-12-04)
 
 Mar: "Holder/shank clearance for simultaneous Y/A moves: check shank and holder against the blades and lean
