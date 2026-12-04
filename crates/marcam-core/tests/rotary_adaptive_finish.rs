@@ -32,6 +32,7 @@ pub fn job(ops: Vec<Value>) -> Job {
             {"number": 1, "description": "3.175 flat", "kind": "flat", "diameter": 3.175, "flute_length": 15},
             {"number": 2, "description": "3.175 ball", "kind": "ball", "diameter": 3.175, "flute_length": 15},
             {"number": 3, "description": "tapered ball", "kind": "tapered_ball", "tip_diameter": 2.0, "taper_angle": 4.0, "diameter": 3.175, "flute_length": 15},
+            {"number": 4, "description": "short 3.175 ball, 6 mm shank", "kind": "ball", "diameter": 3.175, "flute_length": 1.0, "shank_diameter": 6.0},
         ],
         "setups": [{
             "id": "rotary", "machine": "makera-z1-4axis",
@@ -532,4 +533,44 @@ fn the_test_bars_project_plans_clean() {
             );
         }
     }
+}
+
+/// (Mar: "holder/shank clearance for simultaneous Y/A moves: check shank and holder against the
+/// blades and lean off only as far as is safe") the dome bar finished with a ball whose 6 mm shank
+/// starts 1 mm above its tip: off the axis beside a dome the shank would meet it; it leans less
+/// there, or not at all, and the collision check finds the shank clear.
+#[test]
+fn off_the_axis_only_as_far_as_the_shank_stays_clear() {
+    let long = offsets(&plan(&job(vec![rough(), finish(0.6, json!({}))])));
+    let mut short = finish(0.6, json!({}));
+    short["tool"] = json!(4);
+    let j = job(vec![rough(), short]);
+    let tps = plan(&j);
+    let short = offsets(&tps);
+    // how far off it goes, all told: the leaning regions' offsets added up
+    let sum = |o: &[f64]| o.iter().map(|y| y.abs()).sum::<f64>();
+    eprintln!(
+        "leans: long flutes {} regions {:.2} mm; 6 mm shank {} regions {:.2} mm",
+        long.len(),
+        sum(&long),
+        short.len(),
+        sum(&short)
+    );
+    assert!(sum(&long) > 1.5);
+    assert!(sum(&short) < sum(&long), "{short:?}");
+    // (so short a tool, its shank 6 mm, meets the domes over the axis too: leaning adds no collision to those)
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let hits = |j: &Job, t: &[Toolpath]| {
+        marcam::collision_check(j, t, &profile.post)
+            .unwrap()
+            .iter()
+            .map(|h| h.count)
+            .sum::<usize>()
+    };
+    let mut upright = finish(0.6, json!({"y_offset": 0.0}));
+    upright["tool"] = json!(4);
+    let ju = job(vec![rough(), upright]);
+    let (leaning, over_axis) = (hits(&j, &tps), hits(&ju, &plan(&ju)));
+    eprintln!("shank collisions: leaning {leaning}, over the axis {over_axis}");
+    assert!(leaning <= over_axis, "{leaning} > {over_axis}");
 }

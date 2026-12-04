@@ -2473,11 +2473,28 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 // (the tool as it is, not wider by the axial stock to leave)
                 let y = o.y_offset.map_or(ball, f64::abs);
                 let offset = (y > 0.0).then(|| index_cache::rotary(mesh, own, y));
+                // (Mar: the shank and the holder checked against the blades when the tool leans
+                // off the axis) each as a flat cylinder of its radius, from where it starts
+                let tb = collision::ToolBody::of(tool);
+                let parts: Vec<(std::rc::Rc<DropCutter>, f64)> = if y > 0.0 {
+                    [
+                        (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+                        (tb.holder_radius, tb.stickout),
+                    ]
+                    .into_iter()
+                    .filter(|&(r, h)| r > 0.0 && h > 0.0)
+                    .map(|(r, h)| (index_cache::rotary(mesh, Cutter::Flat { radius: r }, y), h))
+                    .collect()
+                } else {
+                    Vec::new()
+                };
+                let body: Vec<(&DropCutter, f64)> = parts.iter().map(|(d, h)| (&**d, *h)).collect();
                 let sum = strategy::adaptive_finish::plan_bar(
                     &mut b,
                     &dc,
                     seld.as_deref(),
                     offset.as_deref(),
+                    &body,
                     ball,
                     Some(&left),
                     mesh.max_radius(),

@@ -506,6 +506,10 @@ struct Bar<'a> {
     dc: NearbyDrop<'a>,
     /// The tool off the axis (its shank's clearance): reaching that far.
     offset: Option<NearbyDrop<'a>>,
+    /// (Mar: "check shank and holder against the blades and lean off only as far as is safe") the
+    /// tool's shank and holder off the axis, each dropped as a flat cylinder of its radius, and how
+    /// far above the tip it starts.
+    body: Vec<(NearbyDrop<'a>, f64)>,
     /// The tool's own ball (the one planned with is wider by the axial stock to leave).
     ball: f64,
     /// Most the tool is put off the axis in Y (0: never).
@@ -2061,10 +2065,15 @@ fn best_offset(cx: &Ctx, cells: &[usize], all: &[usize]) -> f64 {
             let a = cx.angle(p[1]) - (y / rho).dasin().to_degrees();
             let z = (rho * rho - y * y).sqrt() - bar.ball;
             dc.tip(p[0], a, y, 0.0) <= z + LEAN_TOL
+                && bar
+                    .body
+                    .iter()
+                    .all(|(d, h)| d.tip(p[0], a, y, 0.0) <= z + h + LEAN_TOL)
         })
     };
     let mut best = (0.95 * now, 0.0);
-    for part in [1.0, 0.5] {
+    // (as far off as the shank and holder stay clear: the farthest that does)
+    for part in [1.0, 0.75, 0.5, 0.25] {
         for side in [1.0, -1.0] {
             let y = ((side * part * most) * 1e4).round() * 1e-4;
             let v = on_tip(cx, cells, y);
@@ -2676,6 +2685,7 @@ pub fn plan_bar(
     dc: &DropCutter,
     sel: Option<&DropCutter>,
     offset: Option<&DropCutter>,
+    body: &[(&DropCutter, f64)],
     ball: f64,
     stock: Option<&crate::sim::RadialMap>,
     part_r: f64,
@@ -2799,6 +2809,7 @@ pub fn plan_bar(
         part: Part::Bar(Bar {
             dc: near,
             offset: offset.map(NearbyDrop::new),
+            body: body.iter().map(|&(d, h)| (NearbyDrop::new(d), h)).collect(),
             ball,
             y_most: op.y_offset.map_or(ball, f64::abs).min(ball),
             a_rate,

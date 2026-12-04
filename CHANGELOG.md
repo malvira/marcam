@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing leans off the axis only as far as the shank and holder stay clear (2026-12-04)
+
+Mar: "Holder/shank clearance for simultaneous Y/A moves: check shank and holder against the blades and lean
+off only as far as is safe." Where rotary adaptive finishing stands the tool off the axis in Y (so the ball
+does not cut with its tip), it now checks the tool's shank and holder against the part there as well as the
+ball, and leans only as far as they stay clear: a quarter, half or three quarters of the way, or not at all.
+
 ### Rotary adaptive finishing picks a painted surface (2026-12-04)
 
 Mar: "Rotary adaptive finish gets painted surface picking (Brush/Patches/Grow) like rotary_finish /

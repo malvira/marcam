@@ -123,7 +123,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   faces, or a surface painted finer than its faces: Patches, Grow and Brush, as for `rotary_finish`) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
   round it (one helix), levels at constant radius on the walls, pencil passes in corners. Where the
   ball would cut with its tip, the tool stands off the axis in Y (`y_offset`: at most so far; empty:
-  the ball's radius; 0: never). A ball or a tapered ball; roughing before it.
+  the ball's radius; 0: never), and no farther than its shank and holder stay clear of the part. A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
