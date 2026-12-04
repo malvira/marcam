@@ -248,50 +248,62 @@ const AFTER = process.env.MARCAM_USEREYE_AFTER || null;
 const ALL = !process.env.MARCAM_USEREYE_FAST && !process.argv.includes("--fast") && !ONLY && !SECTIONS;
 const FAST = !ALL || !!AFTER || (!!SHARD && SHARD[0] !== 1);
 const wanted = [];
-// (MARCAM_USEREYE_SHARD) each section's time, about, in PC seconds (full runs 2026-12-03/04, rounded): the
-// sections dealt to the n runs by it, the longest first, each to the run with the least so far (the first
-// run also does what comes before the sections, about 460 s). A section not in the list goes by a hash of
-// its heading. Mar's impeller (fixtures-local) makes three of them long; without it they are short.
+// (MARCAM_USEREYE_SHARD) each section's time on GitHub's runners, [Ubuntu, Windows] seconds (full-20,
+// 2026-12-04, from the sections' starts in its logs). The sections are dealt to the n runs by them, the
+// longest first, each to the run where the larger of its Ubuntu and Windows loads (each against its own
+// average) stays smallest: Ubuntu's gate, and Windows' monitor not left far behind ("finish test and its
+// profile" takes 9 min on Ubuntu, 45 on Windows). The first run also does what comes before the sections
+// (about [400, 600] s). A section not in the list goes by a hash of its heading. Mar's impeller
+// (fixtures-local, the PC) makes three of them longer there; on GitHub they skip.
 const SECTION_S = {
-  "finish test and its profile": 2540, "finish slider": 1000, "adaptive finishing": 930,
-  "rotary adaptive finish across its slider": 905, "toolpaths drawn as they are planned": 315,
-  "every pick removed": 310, "bar finish test and its grades": 280, "a dense model, typed in": 250,
-  "moved, the stock changed": 230, "picks on cells alike": 230, "an odd count centred": 215,
-  "indexed roughing, timed": 195, "the view's paths and setups": 175,
-  "finish test on the plate of its .scad": 170, "adaptive finish on the 4th axis": 170,
-  "a setup's work zero (WCS)": 130, "the cut piece carried on": 110, "rest roughing on the 4th axis": 110,
-  "the pockets of a STEP part": 110, "3D roughing: no rapid through stock": 105,
-  "pockets on the 4th axis, indexed": 85, "playback: one clock": 85, "tree rows: the whole row": 80,
-  "rotary pocket roughing (4-axis simultaneous)": 80, "rotary flowline (4-axis simultaneous)": 75,
-  "facing to the stock's edge": 75, "flowline on picked faces": 70, "pockets of any floor": 70,
-  "picking finer than faces": 70, "pockets that go through": 70, "an overloaded operation": 60,
-  "a pocket with a rounded rim": 60, "a new 4th-axis setup and a slow .scad": 60,
-  "a rim pocket on a faced bar, indexed": 60, "pockets open at the side": 55,
-  "pockets open on drafted sides": 55, "picks on a 3D roughing and a waterline": 55,
-  "why an operation is not added": 50, "rotary parallel (4-axis simultaneous)": 50, "operations paused": 50,
-  "the playback in 3D": 45, "finishes beside steep walls": 45, "a wall on the simulation's cells": 45,
-  "a custom toolpath": 45, "rotary deburr (4-axis simultaneous)": 45, "a flat pocket on a bar, indexed": 45,
-  "a new vise setup's default zero": 45, "sharp with an operation selected": 45, "under an overhang": 40,
-  "the stock at rest, untouched": 40, "a setup's material and G-code output": 40,
-  "rotary wall finishing (4-axis simultaneous)": 40, "a tool's reach on the stock as cut": 40,
-  "Makera's tools in the library": 40, "a pocket over a step": 40,
-  "a picked entry hovered lights it on the part": 40, "one background simulation per edit": 35,
-  "the stock without a click": 30, "knurl: diamond or straight": 25, "the holder check's near miss": 25,
-  "Alt+Up after a click": 15, "a tapered ball on the 4th axis": 10, "New while an example loads": 10,
-  "sharp in the vise": 10, "the view dragged while it plays": 45,
+  "finish test and its profile": [546, 2672], "finish slider": [432, 945], "every pick removed": [304, 365],
+  "moved, the stock changed": [263, 321], "bar finish test and its grades": [218, 528],
+  "adaptive finishing": [203, 888], "finish test on the plate of its .scad": [183, 404],
+  "the view's paths and setups": [166, 179], "a setup's work zero (WCS)": [164, 198],
+  "picks on cells alike": [153, 343], "adaptive finish on the 4th axis": [125, 207],
+  "the cut piece carried on": [122, 144], "the playback's part and stock outline": [116, 572],
+  "indexed roughing, timed": [105, 222], "a dense model, typed in": [82, 242],
+  "pockets on the 4th axis, indexed": [79, 86], "rest roughing on the 4th axis": [77, 83],
+  "picking finer than faces": [76, 83], "facing to the stock's edge": [75, 116],
+  "pockets that go through": [75, 81], "rotary pocket roughing (4-axis simultaneous)": [72, 104],
+  "playback: one clock": [70, 102], "pockets of any floor": [65, 78],
+  "3D roughing: no rapid through stock": [63, 134], "a rim pocket on a faced bar, indexed": [63, 66],
+  "a pocket with a rounded rim": [62, 83], "rotary flowline (4-axis simultaneous)": [60, 65],
+  "pockets open on drafted sides": [59, 63], "flowline on picked faces": [59, 63],
+  "a new 4th-axis setup and a slow .scad": [58, 70], "pockets open at the side": [58, 63],
+  "picks on a 3D roughing and a waterline": [56, 57], "one background simulation per edit": [55, 79],
+  "an overloaded operation": [51, 56], "why an operation is not added": [49, 114],
+  "rotary parallel (4-axis simultaneous)": [49, 51], "operations paused": [48, 53],
+  "a new vise setup's default zero": [48, 53], "an odd count centred": [47, 49],
+  "a picked entry hovered lights it on the part": [45, 51], "finishes beside steep walls": [44, 45],
+  "a wall on the simulation's cells": [44, 45], "a setup's material and G-code output": [43, 52],
+  "the stock at rest, untouched": [41, 58], "a pocket over a step": [41, 45],
+  "a flat pocket on a bar, indexed": [41, 44], "a tool's reach on the stock as cut": [41, 0],
+  "sharp with an operation selected": [40, 83], "under an overhang": [40, 44],
+  "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
+  "a custom toolpath": [38, 46], "tree rows: the whole row": [38, 45],
+  "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
+  "the stock without a click": [30, 186], "toolpaths drawn as they are planned": [25, 34],
+  "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
+  "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
+  "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
+  "rotary adaptive finish across its slider": [0, 0], "the pockets of a STEP part": [0, 0],
 };
-if (!existsSync(join(process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local"), "impeller-adaptive-finish.marcam")))
-  Object.assign(SECTION_S, { "rotary adaptive finish across its slider": 20, "toolpaths drawn as they are planned": 60, "an odd count centred": 20 });
 let shardPlan = null;
 const shardOf = (heading) => {
   if (!shardPlan) {
-    const load = Array(SHARD[1]).fill(0);
-    load[0] = 460;
+    const n = SHARD[1];
+    const pre = [400, 600];
+    const all = Object.entries(SECTION_S);
+    const avg = [0, 1].map((o) => (pre[o] + all.reduce((t, [, c]) => t + c[o], 0)) / n);
+    const load = Array.from({ length: n }, (_, k) => (k === 0 ? [...pre] : [0, 0]));
+    const size = (c) => Math.max(c[0] / avg[0], c[1] / avg[1]);
     shardPlan = new Map();
-    for (const [h, sec] of Object.entries(SECTION_S).sort((x, y) => y[1] - x[1])) {
-      const k = load.indexOf(Math.min(...load));
+    for (const [h, c] of all.sort((x, y) => size(y[1]) - size(x[1]))) {
+      let k = 0;
+      for (let j = 1; j < n; j++) if (size([load[j][0] + c[0], load[j][1] + c[1]]) < size([load[k][0] + c[0], load[k][1] + c[1]]) - 1e-9) k = j;
       shardPlan.set(h, k);
-      load[k] += sec;
+      load[k] = [load[k][0] + c[0], load[k][1] + c[1]];
     }
   }
   if (shardPlan.has(heading)) return shardPlan.get(heading);

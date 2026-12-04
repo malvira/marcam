@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Full suite: usereye's 4 jobs balanced by full-20's times (2026-12-04)
+
+Full-20's Ubuntu usereye jobs took 41, 12, 32 and 21 minutes. The sections are now dealt by their measured
+times on both Ubuntu and Windows: by full-20's numbers, at most about 27 minutes of sections per Ubuntu job,
+and each Windows job under about an hour.
+
 ### Every NC file is checked as a machine runs it (tests) (2026-12-04)
 
 Mar's flowline file on the Z1 had no Y word while the simulation (which plays the toolpath, not the file)

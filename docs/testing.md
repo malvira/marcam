@@ -349,7 +349,7 @@ no overloaded move.
 | `MARCAM_THREADS` | native simulation threads |
 | `MARCAM_BIN` | the command line `same_plan.mjs` runs |
 | `MARCAM_STRESS_TRACE` | a trace from `stress.mjs` |
-| `MARCAM_USEREYE_SHARD=k/n` | the k-th of n runs of `usereye.mjs`: the core path in each, its sections dealt by their time (`SECTION_S` in it: the longest first, each to the run with the least so far; the first run also does what comes before the sections). "finish test and its profile" takes a run to itself |
+| `MARCAM_USEREYE_SHARD=k/n` | the k-th of n runs of `usereye.mjs`: the core path in each, its sections dealt by their times on GitHub, Ubuntu and Windows (`SECTION_S` in it, from full-20: the longest first, each to the run where the larger of its two loads, against their averages, stays smallest; the first run also does what comes before the sections). In full-20 terms: Ubuntu about 27 min of sections a run at most, Windows under about 63 min a job |
 | `MARCAM_STRESS_SHARD=k/n` | the k-th of n runs of `stress.mjs`: its scenarios and seeds dealt by their cost (the longest first, each to the run with the least so far), so the heavy "every example" and imported-STL scenarios spread evenly |
 | `MARCAM_PREBUILT=1` | `check.sh` uses the engine and release command line already built (CI's build job), checking them |
 | `MARCAM_NO_RETRY=1` | no automatic retry (the fast suite sets it) |
