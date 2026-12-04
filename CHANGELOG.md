@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Rotary flowline: passes round the blades' leading and trailing edges (2026-12-04)
+
+Mar's #17: on blade sides, where a blade ends before the part and the X range do, passes roll round its end from one
+side to the other, a stepover apart from its top down to the channel's floor (turned to face the edge,
+A and Y together, with "Face the walls"). The passes along the sides stopped short of the ends and
+left them stepped: 0.35 to 0.38 mm left on the test blades' edges, now 0.03. "Wrap the blade edges" in
+the form, on by default; off, as before.
+
 ### Rotary flowline: a pencil pass along each blade's fillet (2026-12-04)
 
 Mar's #16: on blade sides, once the passes across a side are done, one more along its foot (where it

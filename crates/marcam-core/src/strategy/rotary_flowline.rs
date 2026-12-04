@@ -784,6 +784,56 @@ impl Side<'_> {
         None
     }
 
+    /// (Mar's #17) Round a blade's end at the tip height `z`: from `o` (X, A: inside the blade) out
+    /// along rays a half turn apart, `dir` the way the end faces along X, the first point each
+    /// ray is clear of the part (the tip there). The rays a ball's radius apart at most: the part
+    /// is offset by the ball, no thinner than its diameter. None: `o` not in the blade, or a ray
+    /// clear of it nowhere within `reach`.
+    fn wrap_level(
+        &self,
+        o: [f64; 2],
+        dir: f64,
+        z: f64,
+        n: usize,
+        reach: f64,
+    ) -> Option<Vec<[f64; 3]>> {
+        if !self.above(o[0], o[1], z) {
+            return None;
+        }
+        let ball = self.dc.cutter().radius();
+        let rho = self.y.hypot(z + ball).max(0.5);
+        let step = (0.5 * ball).max(0.05);
+        let mut pts = Vec::with_capacity(n + 1);
+        for k in 0..=n {
+            let phi = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * k as f64 / n as f64;
+            let (dx, ds) = (dir * phi.cos(), phi.sin());
+            let at = |t: f64| (o[0] + dx * t, o[1] + (ds * t / rho).to_degrees());
+            let mut t = step;
+            while {
+                let (x, a) = at(t);
+                self.above(x, a, z)
+            } {
+                t += step;
+                if t > reach {
+                    return None;
+                }
+            }
+            let (mut lo, mut hi) = (t - step, t);
+            for _ in 0..10 {
+                let m = 0.5 * (lo + hi);
+                let (x, a) = at(m);
+                if self.above(x, a, z) {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            let (x, a) = at(hi);
+            pts.push([x, z, a]);
+        }
+        Some(pts)
+    }
+
     /// The point `v` (0 to 1) of the way along a profile, the tip on the part (down a wall it
     /// cannot get under: at its height, as near the wall as the part lets it).
     fn on(&self, x: f64, prof: &[(f64, f64, f64)], v: f64) -> [f64; 3] {
@@ -1076,6 +1126,84 @@ pub fn rotary_flowline_sides(
                     side.follow(fc, &mut out, p, (q, q4));
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
+                }
+            }
+            // (Mar's #17) round the ends of the blade on this side of the channel, its leading and
+            // trailing edges where they are in the X range: the tool over the axis (turned to face
+            // them, A and Y together, with `follow_walls`), a level a stepover apart down the blade
+            if op.edge_wrap && sign == signs[0] && !crate::budget::over() {
+                let w = Side { y: 0.0, ..side };
+                let reach = 4.0 * ball + 6.0;
+                let n = ((std::f64::consts::PI * (ball + 1.0) / op.sample_mm).ceil() as usize)
+                    .clamp(16, 90);
+                let last = c.xs.len() - 1;
+                for (end, dir) in [(0, -1.0), (last, 1.0)] {
+                    let x_e = c.xs[end];
+                    // (the channel ends with the X range: the blade's end is not in it)
+                    if (dir < 0.0 && x_e <= x0 + op.sample_mm)
+                        || (dir > 0.0 && x_e >= x1 - op.sample_mm)
+                    {
+                        continue;
+                    }
+                    // (inside the blade: a ball and a bit back from where its channel ends)
+                    let Some(j) = (0..=last).find(|&j| {
+                        let i = if dir > 0.0 { last - j } else { j };
+                        (c.xs[i] - x_e).abs() >= ball + 0.5
+                    }) else {
+                        continue;
+                    };
+                    let i = if dir > 0.0 { last - j } else { j };
+                    let o = [c.xs[i], if sign > 0.0 { c.hi[i] } else { c.lo[i] }];
+                    let top = w.cl(o[0], o[1]);
+                    let mid = 0.5 * (c.lo[i] + c.hi[i]);
+                    // (down to the channel's floor there)
+                    let bottom = w.cl(o[0], mid);
+                    let beyond = x_e + dir * (2.0 * ball + op.sample_mm);
+                    // (the blade goes on past it: not its end; or nothing past it, the part's own
+                    // end: the bar's stock is there, not air)
+                    if w.above(beyond, o[1], top - op.stepover_mm)
+                        || w.cl(beyond, mid) - op.leave_radial <= floor + w.tol
+                    {
+                        continue;
+                    }
+                    if top - bottom < op.stepover_mm {
+                        continue;
+                    }
+                    let mut zs: Vec<f64> = Vec::new();
+                    let mut z = top - 0.5 * op.stepover_mm;
+                    while z > bottom + w.tol {
+                        zs.push(z);
+                        z -= op.stepover_mm;
+                    }
+                    zs.push(bottom + w.tol);
+                    let mut down = false;
+                    for (k, &z) in zs.iter().enumerate() {
+                        if crate::budget::over() {
+                            break;
+                        }
+                        let Some(mut pts) = w.wrap_level(o, dir, z, n, reach) else {
+                            continue;
+                        };
+                        if k % 2 == 1 {
+                            pts.reverse();
+                        }
+                        for mut q in pts {
+                            q[2] += turn;
+                            let q4 = w.facing(fc, q);
+                            if !down {
+                                let r = p.1;
+                                out.push(upright(r[0], r[1], safe_r, r[3], None));
+                                out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                                out.push(upright(q4[0], q4[1], q4[2] + 0.5, q4[3], None));
+                                out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                                down = true;
+                            } else {
+                                w.follow(fc, &mut out, p, (q, q4));
+                            }
+                            lowest = lowest.min(q4[1].hypot(q4[2]));
+                            p = (q, q4);
+                        }
+                    }
                 }
             }
             let p = p.1;

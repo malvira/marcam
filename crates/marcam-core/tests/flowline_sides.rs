@@ -8,6 +8,11 @@ use serde_json::{json, Value};
 /// A hub (radius 4) with four blades to radius 10 that lean by `lean` degrees (over the channel
 /// on their A- side for a positive one).
 fn bladed(lean: f64) -> Mesh {
+    blades_over(lean, -18.0, -8.0)
+}
+
+/// [`bladed`] with its blades from `x0` to `x1`.
+fn blades_over(lean: f64, x0: f64, x1: f64) -> Mesh {
     let hub = marcam::job::Profile {
         points: vec![[-26.0, 4.0], [0.0, 4.0]],
         beyond_front: None,
@@ -26,7 +31,7 @@ fn bladed(lean: f64) -> Mesh {
                 p(x, -0.6 + off, 10.0),
             ]
         };
-        let (a, b) = (ring(-18.0), ring(-8.0));
+        let (a, b) = (ring(x0), ring(x1));
         for i in 0..4 {
             let j = (i + 1) % 4;
             t.push([a[i], a[j], b[j]]);
@@ -680,31 +685,7 @@ fn adaptive_finish_turns_to_face_the_walls() {
 /// How much each side's corner keeps (mm, the worst along it): from the corner where a blade's
 /// face meets the hub out to the nearest ball (a 2 mm ball in a square corner leaves 0.414).
 fn corner_left(tps: &[Toolpath], lean: f64) -> [f64; 2] {
-    let mut centres: Vec<[f64; 3]> = Vec::new();
-    let mut prev: Option<[f64; 3]> = None;
-    for m in &tps[0].moves {
-        let p = match m {
-            Move::Pose {
-                tip,
-                axis,
-                feed: Some(_),
-            } => [0, 1, 2].map(|i| tip[i] + axis[i]),
-            _ => {
-                prev = None;
-                continue;
-            }
-        };
-        if let Some(q) = prev {
-            let d = (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt();
-            let n = (d / 0.02).ceil().min(200.0) as usize;
-            for k in 1..n {
-                let t = k as f64 / n as f64;
-                centres.push([0, 1, 2].map(|i| q[i] + (p[i] - q[i]) * t));
-            }
-        }
-        centres.push(p);
-        prev = Some(p);
-    }
+    let centres = swept_centres(tps);
     [1.0, -1.0].map(|side: f64| {
         let mut worst = 0.0f64;
         for ix in 0..25 {
@@ -753,4 +734,114 @@ fn the_fillet_pencil_pass_cleans_the_corners() {
             }
         }
     }
+}
+
+/// [`plan`] round the blades' ends: what the ball goes into the part checked as it is, how far its
+/// centre comes nearer the faces than its radius (a ball beside an end's face, its drop is the
+/// blade's top: `plan`'s checks see the blade's height there for a graze).
+fn plan_ends(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
+    let j = job(extra, "ball");
+    let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    verified(&tps);
+    let mut worst = (0.0f64, [0.0; 3]);
+    for c in swept_centres(&tps) {
+        let d = mesh
+            .triangles
+            .iter()
+            .map(|t| distance(c, t))
+            .fold(f64::INFINITY, f64::min);
+        if 1.0 - d > worst.0 {
+            worst = (1.0 - d, c);
+        }
+    }
+    assert!(worst.0 < 0.01, "{worst:?}");
+    tps
+}
+
+/// The posed moves' ball centres (radius 1), every 0.02 mm along the feed moves.
+fn swept_centres(tps: &[Toolpath]) -> Vec<[f64; 3]> {
+    let mut centres: Vec<[f64; 3]> = Vec::new();
+    let mut prev: Option<[f64; 3]> = None;
+    for m in &tps[0].moves {
+        let p = match m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } => [0, 1, 2].map(|i| tip[i] + axis[i]),
+            _ => {
+                prev = None;
+                continue;
+            }
+        };
+        if let Some(q) = prev {
+            let d = (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt();
+            let n = (d / 0.02).ceil().min(200.0) as usize;
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                centres.push([0, 1, 2].map(|i| q[i] + (p[i] - q[i]) * t));
+            }
+        }
+        centres.push(p);
+        prev = Some(p);
+    }
+    centres
+}
+
+/// What the ball (radius 1) leaves on the blades' ends (`bladed`, square: at X -18 and -8): the
+/// furthest it stays from a point of their edges with the sides and of the end faces' middles,
+/// between radius 6 and 9.
+fn edge_left(tps: &[Toolpath], lean: f64) -> f64 {
+    let centres = swept_centres(tps);
+    let off = lean.to_radians().tan();
+    let mut worst = 0.0f64;
+    for x in [-18.0, -8.0] {
+        for iz in 0..13 {
+            let z = 6.0 + 0.25 * iz as f64;
+            for y in [-0.6, 0.0, 0.6] {
+                for k in 0..4 {
+                    let (s, co) = ((k as f64) * 90.0_f64).to_radians().sin_cos();
+                    let y = y + off * z;
+                    let q = [x, y * co - z * s, y * s + z * co];
+                    let near = centres
+                        .iter()
+                        .map(|c| (0..3).map(|i| (c[i] - q[i]).powi(2)).sum::<f64>().sqrt() - 1.0)
+                        .fold(f64::INFINITY, f64::min);
+                    worst = worst.max(near);
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// (Mar's #17) round the blades' ends, their leading and trailing edges in the X range: the ball
+/// left 0.35 to 0.38 mm off them, the passes along the sides stepping where the blades end; the
+/// wrap leaves 0.03 at most. Nothing cut into the part (`plan_ends`).
+#[test]
+fn the_blade_edges_are_wrapped() {
+    for lean in [0.0, 12.0] {
+        let mesh = bladed(lean);
+        let on = json!({"sides": "both", "x_range": [-19.9, -6.1], "stepover_mm": 0.5});
+        let mut off = on.clone();
+        off["edge_wrap"] = json!(false);
+        let (off, on) = (
+            edge_left(&plan_ends(off, &mesh), lean),
+            edge_left(&plan_ends(on, &mesh), lean),
+        );
+        eprintln!("{lean}: edge left without {off:.4}, with {on:.4}");
+        assert!(off > 0.3 && on < 0.05, "{lean}: {off} {on}");
+    }
+}
+
+/// (Mar's #17) where a blade ends with the part (the hub's end, X 0), past it is the bar's stock, not
+/// air: no wrap round it; nor where the X range cuts a blade off: the same moves on and off.
+#[test]
+fn no_wrap_past_the_part_or_the_x_range() {
+    let mesh = blades_over(0.0, -18.0, 0.0);
+    let on = json!({"sides": "both", "x_range": [-15.1, 2.3], "stepover_mm": 0.5});
+    let mut off = on.clone();
+    off["edge_wrap"] = json!(false);
+    let (on, off) = (plan(on, &mesh), plan(off, &mesh));
+    assert_eq!(on[0].moves.len(), off[0].moves.len());
 }

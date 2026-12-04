@@ -124,7 +124,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   passes (`follow_walls`, on by default, with the offset worked out): the tool turned to face each
   point of a wall but for 15 degrees, off its tip, as far as the part lets it; then one pass along
   each blade's foot, A and Y together, turned to face the corner it makes with the hub
-  (`fillet_pencil`, on by default). `rotary_wall` does the
+  (`fillet_pencil`, on by default); and round each blade's ends, its leading and trailing edges
+  where it ends before the part and the X range do, from one side to the other, a stepover apart
+  down the blade (`edge_wrap`, on by default). `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
   (0: from over the axis).
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,

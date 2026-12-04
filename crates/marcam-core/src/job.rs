@@ -2003,6 +2003,11 @@ pub struct RotaryFlowline {
     /// together), for what the passes across it leave in the corner.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub fillet_pencil: bool,
+    /// On blade sides (Mar's #17): passes that roll round each blade's ends, its leading and
+    /// trailing edges where it ends before the part and the X range do, from one side to the other
+    /// at levels down the blade, for edges that come out round, not stepped.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub edge_wrap: bool,
     /// Radial stock to leave (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
