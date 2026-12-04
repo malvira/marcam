@@ -388,7 +388,7 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     }
     const heads = test.dishes && !test.bar ? gs.map((dish) => `<div class="fg-head" style="grid-column:span ${nc}"><strong>${dish ? "Dishes (cut in)" : "Domes (standing)"}</strong></div>`).join("") : "";
     gr.innerHTML = `<form method="dialog"><h3>Finish test grades</h3>
-      <div class="small muted">${esc(toolName)}, ${esc(test.material)}. A number fills a whole dome${test.dishes ? " or dish" : ""}; change only the zones that differ. ${esc(told(test))}</div>
+      <div class="small muted">${esc(toolName)}, ${esc(test.material)}. A number fills a whole dome${test.dishes ? " or dish" : ""}; change only the zones that differ. ${esc(told(test))} <a href="#" id="fgChart">Show chart</a></div>
       <div class="small fg-scale">${SCALE.map(([g, t]) => `<span><b>${g}</b> ${esc(t)}</span>`).join("")}</div>
       <div class="fg-grid" style="grid-template-columns:repeat(${test.bar ? nc * nr : gs.length * nc}, minmax(0, 1fr))">${heads}${cards}</div>
       <div id="fgProfile" class="small" aria-live="polite"></div>
@@ -430,6 +430,10 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
       derive();
     };
     gr.onclick = async (ev) => {
+      if (ev.target.closest("#fgChart")) {
+        ev.preventDefault();
+        return openLayout(test, toolName);
+      }
       const b = ev.target.closest("button");
       if (!b) return;
       if (b.dataset.all) {
@@ -507,6 +511,14 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     );
   }
 
+  /** (Mar's #3) The project's finish test's chart: which dome and dish got which scallop and feed. */
+  function chartProject() {
+    showError("");
+    const doc = readJob();
+    if (!doc?.finish_test) return showError("This project is not a finish test: make one with Tools > Finish test (or open the finish test's project), and its chart shows here.");
+    openLayout(doc.finish_test, toolNameOf(doc));
+  }
+
   /** A library tool's finish profiles, for its form: a row each. */
   function profilesHtml(tool) {
     const list = tool?.finish || [];
@@ -526,5 +538,5 @@ export function setupFinishTest({ $, state, readJob, writeJob, engine, libraries
     });
   }
 
-  return { openWizard, gradeProject, openLayout, profilesHtml, gradeLibrary };
+  return { openWizard, gradeProject, chartProject, openLayout, profilesHtml, gradeLibrary };
 }

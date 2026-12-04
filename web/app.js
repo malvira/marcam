@@ -3765,6 +3765,7 @@ window.__marcam.finishTest = setupFinishTest({
 });
 $("menuFinishTest").addEventListener("click", () => window.__marcam.finishTest.openWizard());
 $("menuFinishGrades").addEventListener("click", () => window.__marcam.finishTest.gradeProject());
+$("menuFinishChart").addEventListener("click", () => window.__marcam.finishTest.chartProject());
 $("tfFinishList").addEventListener("click", (ev) => {
   const b = ev.target.closest("button");
   const lib = currentLibrary();

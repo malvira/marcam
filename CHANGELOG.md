@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The finish test's chart from the Tools menu and from its grades (2026-12-04)
+
+Mar's #3: which dome and dish got which scallop and feed, the chart the wizard shows after making the
+test (its layout sheet, to print or save), now also opens from Tools > Finish test chart (the open
+project's test) and from "Show chart" at the top of Finish test grades. The chart itself is unchanged.
+
 ### Finish test: its roughing an adaptive rough of the plate's pockets, each picked (2026-12-04)
 
 Mar: "the roughing op should default to an adaptive rough with each pocket picked as a geometry." On the

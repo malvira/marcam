@@ -354,6 +354,8 @@ hand) plans from scratch with and without `stream`.
 
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
+The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and
+from "Show chart" in its grades: usereye's "bar finish test and its grades".
 
 ## Ports
 

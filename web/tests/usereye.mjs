@@ -7894,6 +7894,21 @@ try {
     const kept = await read("(() => { const l = JSON.parse(localStorage.getItem('marcam.libraries') || '[]'); return l.flatMap((x) => x.tools || []).flatMap((t) => (t.finish || []).map((p) => [p.material, !!p.test.bar])); })()");
     check("finish test grades on a bar: the profile is the bar's own", kept.filter((x) => x[1]).length === 1, JSON.stringify(kept));
     await click("#finishGrades button", "^Close$");
+    // (Mar's #3) the chart, which dome and dish got which scallop and feed: from Tools > Finish test
+    // chart, and from "Show chart" at the top of the grades
+    const chart = () => read("(() => { const d = document.getElementById('finishLayout'); return { open: !!d?.open, cells: d ? d.querySelectorAll('.finish-layout svg text').length : 0, head: d?.querySelector('.small')?.textContent.slice(0, 80) || '' }; })()");
+    await menu("^Finish test chart");
+    const fromMenu = await chart();
+    await shot("finish_chart_menu");
+    if (fromMenu.open) await click("#finishLayout button", "^Close$");
+    await menu("^Finish test grades");
+    const link = await where("#finishGrades a#fgChart", "^Show chart$");
+    if (link) await click("#finishGrades a#fgChart");
+    await sleep(400);
+    const fromLink = await chart();
+    if (fromLink.open) await click("#finishLayout button", "^Close$");
+    await click("#finishGrades button", "^Close$");
+    check("the finish test's chart from Tools > Finish test chart and from Show chart in its grades", fromMenu.open && fromMenu.cells > 8 && /aluminium/.test(fromMenu.head) && !!link && fromLink.open && fromLink.cells === fromMenu.cells, JSON.stringify({ fromMenu, link: !!link, fromLink }));
     await planned();
     await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim() === 'Rotary adaptive finishing (surface finish)'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await click("#treeAdd");
