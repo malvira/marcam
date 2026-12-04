@@ -122,7 +122,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   than that one could (the fillets at the blades' roots, narrow channel floors).
   On blade sides, `rotary_flowline` varies Y along its
   passes (`follow_walls`, on by default, with the offset worked out): the tool turned to face each
-  point of a wall but for 15 degrees, off its tip, as far as the part lets it. `rotary_wall` does the
+  point of a wall but for 15 degrees, off its tip, as far as the part lets it; then one pass along
+  each blade's foot, A and Y together, turned to face the corner it makes with the hub
+  (`fillet_pencil`, on by default). `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
   (0: from over the axis).
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,

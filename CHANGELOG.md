@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rotary flowline: a pencil pass along each blade's fillet (2026-12-04)
+
+Mar's #16: on blade sides, once the passes across a side are done, one more along its foot (where it
+meets the hub), A and Y together, the tool turned to face the corner. Where the blades lean, the passes
+left 0.33 mm in those corners on the test hub; the pencil pass leaves 0.28. "Fillet pencil pass" in the
+form, on by default; off, as before.
+
 ### Rotary adaptive finishing: Y beyond the ball's radius on steep walls (2026-12-04)
 
 Mar's #15, as for flowline and wall finishing: on the steep walls, the levels' points are turned about

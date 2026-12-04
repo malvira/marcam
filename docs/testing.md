@@ -207,7 +207,9 @@ simulates them and saves them (`THREAD_TEST_OUT=<folder>` keeps the `.marcam` fi
 
 Rotary flowline on blade sides: `tests/flowline_sides.rs` (each plan's G-code verified for the Z1's 4th axis; both sides of leaning blades, picked sides, the
 typed offset; `the_passes_turn_to_face_the_walls`: Y along the passes, the tool's angle to the faces) and
-usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off); wall finishing: `wall_finishing_turns_to_face_the_walls`
+usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off); the pencil pass
+along the blades' feet: `the_fillet_pencil_pass_cleans_the_corners` (what is left in the corners, with and
+without) and usereye's "fillet pencil pass"; wall finishing: `wall_finishing_turns_to_face_the_walls`
 and usereye's "wall finishing facing the walls"; rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls".
 

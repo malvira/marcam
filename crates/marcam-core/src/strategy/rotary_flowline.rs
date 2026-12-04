@@ -767,6 +767,23 @@ impl Side<'_> {
         out
     }
 
+    /// Where a profile's wall meets its floor (its fillet, as the tip goes round it): the first
+    /// point, after the wall, where the profile is no steeper than 45 degrees. None: no wall.
+    fn foot(&self, x: f64, prof: &[(f64, f64, f64)]) -> Option<[f64; 3]> {
+        let r = self.dc.cutter().radius();
+        let mut wall = false;
+        for w in prof.windows(2) {
+            let (p, q) = (w[0], w[1]);
+            let rho = self.y.hypot(0.5 * (p.1 + q.1) + r);
+            if (q.1 - p.1).abs() >= rho * (q.0 - p.0).to_radians().abs() {
+                wall = true;
+            } else if wall {
+                return Some([x, p.1, p.0]);
+            }
+        }
+        None
+    }
+
     /// The point `v` (0 to 1) of the way along a profile, the tip on the part (down a wall it
     /// cannot get under: at its height, as near the wall as the part lets it).
     fn on(&self, x: f64, prof: &[(f64, f64, f64)], v: f64) -> [f64; 3] {
@@ -1035,6 +1052,25 @@ pub fn rotary_flowline_sides(
                 };
                 for &i in &idx {
                     let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
+                    q[2] += turn;
+                    let q4 = side.facing(fc, q);
+                    side.follow(fc, &mut out, p, (q, q4));
+                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                    p = (q, q4);
+                }
+            }
+            // (Mar's #16) back along the wall's foot, its fillet to the floor: the tool turned to
+            // face it, A and Y together, for what the passes across it leave in the corner
+            if op.fillet_pencil && !crate::budget::over() {
+                let idx: Vec<usize> = if n.is_multiple_of(2) {
+                    (0..c.xs.len()).rev().collect()
+                } else {
+                    (0..c.xs.len()).collect()
+                };
+                for &i in &idx {
+                    let Some(mut q) = side.foot(c.xs[i], &profs[i]) else {
+                        continue;
+                    };
                     q[2] += turn;
                     let q4 = side.facing(fc, q);
                     side.follow(fc, &mut out, p, (q, q4));

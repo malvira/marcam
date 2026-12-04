@@ -1998,6 +1998,11 @@ pub struct RotaryFlowline {
     /// the part lets it; false: one Y for each side.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// For `sides`: once the passes are done, a pencil pass along each wall's foot (its fillet to
+    /// the floor), the tool turned to face the fillet as `follow_walls` turns it (A and Y
+    /// together), for what the passes across it leave in the corner.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub fillet_pencil: bool,
     /// Radial stock to leave (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,

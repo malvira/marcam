@@ -676,3 +676,81 @@ fn adaptive_finish_turns_to_face_the_walls() {
         assert!(mean(&v) < mean(&f) - 15.0, "{} {}", mean(&v), mean(&f));
     }
 }
+
+/// How much each side's corner keeps (mm, the worst along it): from the corner where a blade's
+/// face meets the hub out to the nearest ball (a 2 mm ball in a square corner leaves 0.414).
+fn corner_left(tps: &[Toolpath], lean: f64) -> [f64; 2] {
+    let mut centres: Vec<[f64; 3]> = Vec::new();
+    let mut prev: Option<[f64; 3]> = None;
+    for m in &tps[0].moves {
+        let p = match m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } => [0, 1, 2].map(|i| tip[i] + axis[i]),
+            _ => {
+                prev = None;
+                continue;
+            }
+        };
+        if let Some(q) = prev {
+            let d = (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt();
+            let n = (d / 0.02).ceil().min(200.0) as usize;
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                centres.push([0, 1, 2].map(|i| q[i] + (p[i] - q[i]) * t));
+            }
+        }
+        centres.push(p);
+        prev = Some(p);
+    }
+    [1.0, -1.0].map(|side: f64| {
+        let mut worst = 0.0f64;
+        for ix in 0..25 {
+            let x = -15.5 + 0.25 * ix as f64;
+            for k in 0..4 {
+                // (the blade turned to the top, as in `left`: its root's corner with the hub)
+                let (s, co) = ((k as f64) * 90.0_f64).to_radians().sin_cos();
+                // (the face's line at the hub's radius: it leans by `lean` from the root)
+                let mut y0 = -side * 0.6;
+                let mut z0 = 4.0;
+                for _ in 0..4 {
+                    y0 = -side * 0.6 + z0 * lean.to_radians().tan();
+                    z0 = (16.0 - y0 * y0).sqrt();
+                }
+                let q = [x, y0 * co - z0 * s, y0 * s + z0 * co];
+                let near = centres
+                    .iter()
+                    .map(|c| (0..3).map(|i| (c[i] - q[i]).powi(2)).sum::<f64>().sqrt() - 1.0)
+                    .fold(f64::INFINITY, f64::min);
+                worst = worst.max(near);
+            }
+        }
+        worst
+    })
+}
+
+/// (Mar's #16) the fillet pencil pass: once the passes across a blade's side are done, one along
+/// its foot, turned to face the corner (A and Y together). Where a blade leans, the passes left
+/// 0.33 mm in its corners with the hub (a square one keeps 0.27 to 0.30 with the 2 mm ball on this
+/// hub at best); the pencil pass takes it to 0.28, and a square one is no worse. Nothing cut into the part (`plan`).
+#[test]
+fn the_fillet_pencil_pass_cleans_the_corners() {
+    for lean in [0.0, 12.0, -12.0] {
+        let mesh = bladed(lean);
+        let off = corner_left(
+            &plan(json!({"sides": "both", "fillet_pencil": false}), &mesh),
+            lean,
+        );
+        let on = corner_left(&plan(json!({"sides": "both"}), &mesh), lean);
+        eprintln!("{lean}: corner left without {off:?}, with {on:?}");
+        for k in 0..2 {
+            assert!(on[k] <= off[k] + 1e-4, "{lean}: {off:?} {on:?}");
+            if lean != 0.0 {
+                assert!(on[k] < 0.29, "{lean}: {on:?}");
+                assert!(on[k] < off[k] - 0.03, "{lean}: {off:?} {on:?}");
+            }
+        }
+    }
+}

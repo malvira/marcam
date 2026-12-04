@@ -9345,6 +9345,77 @@ try {
       follow.n > 20 && fixed.n <= 2 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(follow.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(fixed.verifier) && !follow.gouge && !fixed.gouge, JSON.stringify({ follow, fixed }));
     await clean("flowline facing the walls");
   }
+  // (Mar's #16) the finned hub on the 4th axis, a rotary flowline on both blade sides: "Fillet pencil
+  // pass" in its form, on; on, more feed moves (a pass along each blade's foot, A and Y together) than
+  // off; verified clean both ways
+  if (want("fillet pencil pass")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    // (added, it is selected, its form open: a click on it would close it)
+    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    const box = await read("(() => { const e = document.querySelector('#opForm [name=fillet_pencil]'); return e ? { label: e.closest('label')?.textContent.trim().slice(0, 40), on: e.checked } : null; })()");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // the G-code's feed lines, and the verifier's line
+    const feeds = async () => {
+      await planned();
+      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let n = 0, feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])/.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; if (feed && /[XYZA]-?[0-9.]/.test(l)) n++; } return { n, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const o = JSON.parse(r);
+      o.lines = await fileLines();
+      o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
+      o.gouge = o.lines.some((l) => /GOUGE:/.test(l));
+      return o;
+    };
+    const on = await feeds();
+    await shot("fillet_pencil_pass");
+    if (box) {
+      await click("#opForm [name=fillet_pencil]");
+      await waitFor(() => read(`${jobOps}[0].fillet_pencil === false`), "the pencil pass off", 20000).catch(() => {});
+    }
+    const off = await feeds();
+    check("rotary flowline on blade sides: \"Fillet pencil pass\" in its form, on", !!box && box.on, JSON.stringify(box));
+    check("with the pencil pass, more feed moves (along the blades' feet) than without; verified clean both ways",
+      on.n > off.n + 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(on.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(off.verifier) && !on.gouge && !off.gouge, JSON.stringify({ on, off }));
+    await clean("fillet pencil pass");
+  }
   // (Mar's #14: wall finishing as flowline, facing the walls) the finned hub on the 4th axis, a rotary
   // wall finishing: "Face the walls" in its form, on; Y varies along the passes (X, Y, Z and A together
   // in the G-code); off, the tool over the axis; clean both ways
