@@ -58,9 +58,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** Dispose an object tree's geometries and materials. */
   const disposeTree = (o) =>
     o.traverse((c) => {
-      // (the part's copies share the main view's geometry; the exact stock is its own: see
-      // dropExact)
-      if (c.userData.shared || c.userData.exactStock) return;
+      // (the part's and the outline's copies share the main view's geometry; the exact stock is
+      // its own: see dropExact)
+      if (c.userData.shared || c.userData.borrowed || c.userData.exactStock) return;
       c.geometry?.dispose();
       for (const mat of [].concat(c.material || [])) mat.dispose();
     });
@@ -785,14 +785,11 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       disposeTree(next);
       return;
     }
+    // the part and the stock's outline as the main view has them (they turn with A); shown as the
+    // toggles say (see applyLayers), whether the stock is simulated along or not
+    for (const k of viewCopies(v)) next.add(k);
     if (!m.stock) {
       // no stock: the part itself turns under the tool
-      for (const c of v.groups.part.children) {
-        const k = c.clone(true);
-        k.traverse((x) => (x.userData.shared = true));
-        k.userData.src = c;
-        next.add(k);
-      }
       m.stockMesh = null;
       m.ghost = null;
       swap();
@@ -969,7 +966,14 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // (and only while it is in the scene, shown)
     const inView = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; let p = o; while (p?.parent) p = p.parent; return p === v.scene; };
     const finalStock = !m.expanded && stockOn() && (!!v.groups.simFinal?.children.length || exact) && !m.editing && inView(v.groups.machining);
-    for (const c of v.groups.work.children) if (c.userData.shared) c.visible = view.part && !finalStock;
+    // (the stock simulated along drawn: it stands for the part and its outline; turned off, the part
+    // is back. Mar: the part gone for good once the playback had been played with the stock)
+    const ownStock = !!m.stock && stockOn();
+    for (const c of v.groups.work.children) {
+      if (c.userData.copy === "part") c.visible = view.part && !finalStock && !ownStock;
+      // (Mar: the stock's outline gone as soon as a plan was shown: drawn only with the playback aside)
+      else if (c.userData.copy === "outline") c.visible = view.outline && (view.part || view.stock) && !finalStock && !ownStock;
+    }
   }
 
   /** The selected operation's toolpath stands out: the others dimmed, or (Only) not drawn. */
@@ -1967,28 +1971,43 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     renderToggles();
   }
 
-  /** The playback's copies of the part (no stock: the part turns under the tool) where the
-   *  part is: (Mar's knob) dragged off the axis, the part stayed drawn on it, the copies made
-   *  when the playback was; its plan failing, for good. Placed as the part each frame, made
-   *  again when its meshes are new (cheap: a compare while nothing moved). */
+  /** The main view's objects the playback draws copies of, in its own frame (they turn with A):
+   *  the part, and the stock as the setup starts with it (its outline). */
+  const COPIED = { part: (v) => v.groups.part, outline: (v) => v.groups.stock };
+  /** Copies of the main view's `kind` (all of them without): their geometry the main view's
+   *  (never disposed here). The part's marked shared, as they always were (tests read them so). */
+  function viewCopies(v, kind) {
+    if (!kind) return Object.keys(COPIED).flatMap((k) => viewCopies(v, k));
+    return (COPIED[kind](v)?.children || []).map((c) => {
+      const k = c.clone(true);
+      k.traverse((x) => (x.userData[kind === "part" ? "shared" : "borrowed"] = true));
+      k.userData.src = c;
+      k.userData.copy = kind;
+      return k;
+    });
+  }
+
+  /** The playback's copies of the part and of the stock's outline where they are: (Mar's knob)
+   *  dragged off the axis, the part stayed drawn on it, the copies made when the playback was;
+   *  its plan failing, for good. Placed as the main view's each frame, made again when its meshes
+   *  are new (cheap: a compare while nothing moved). */
   function syncPartCopies(v) {
-    const work = v.groups.work, part = v.groups.part;
-    if (!part || m.swapping) return;
-    const copies = work.children.filter((c) => c.userData.src);
-    if (!copies.length) return;
-    const srcs = part.children;
+    const work = v.groups.work;
+    if (!v.groups.part || m.swapping) return;
+    let made = false;
+    for (const kind of Object.keys(COPIED)) if (syncCopies(v, work, kind)) made = true;
+    if (made) applyLayers();
+  }
+  /** One kind's copies (see syncPartCopies): true when made again. */
+  function syncCopies(v, work, kind) {
+    const copies = work.children.filter((c) => c.userData.copy === kind);
+    const srcs = COPIED[kind](v)?.children || [];
     if (copies.length !== srcs.length || copies.some((k, i) => k.userData.src !== srcs[i])) {
-      // (the part's meshes made anew: copies of them; the old ones' geometry is the old
+      // (the main view's meshes made anew: copies of them; the old ones' geometry is the old
       // part's, not disposed here)
       for (const k of copies) work.remove(k);
-      for (const c of srcs) {
-        const k = c.clone(true);
-        k.traverse((x) => (x.userData.shared = true));
-        k.userData.src = c;
-        work.add(k);
-      }
-      applyLayers();
-      return;
+      for (const k of viewCopies(v, kind)) work.add(k);
+      return true;
     }
     for (const k of copies) {
       const c = k.userData.src;

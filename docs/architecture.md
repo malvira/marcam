@@ -259,7 +259,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `app.js` | state, workers, live planning, results, the 3D scene |
 | `tree.js` | the project tree, operation forms (from the registry), picking |
 | `project.js`, `setupdialog.js`, `stockpane.js` | open, save, import, setups, stock and part |
-| `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback, the sharp stock, the GPU simulation |
+| `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say), the sharp stock, the GPU simulation |
 | `worker.js` | the engine in a worker, results as transferred arrays |
 | `handles.js`, `protractor.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |

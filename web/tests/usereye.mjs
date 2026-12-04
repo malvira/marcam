@@ -8161,6 +8161,108 @@ try {
         JSON.stringify({ on1, on2, off }));
     }
   }
+  // (Mar: "the stock outline disappears when you start changing the stock size"; "the part disappears
+  // from the view while adjusting stock") the playback's view, shown once a plan has landed, draws the
+  // stock's outline as its toggle says, and the part again once the stock simulated along is turned off
+  if (want("the playback's part and stock outline")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    // (the finish test's own plate, made as its wizard makes it: a vise block)
+    await read(`(async () => {
+      const libs = JSON.parse(localStorage.getItem('marcam.libraries') || '[]');
+      const params = { ball: { library: 'my-tools', tool: 'ball-metal-2x6' }, flat: { library: 'my-tools', tool: 'spiral-o-metal-2x8' }, material: 'aluminium', rpm: 12000, feed: 500, scallops: [0.004, 0.01], feeds: [1, 1.3], over: 0 };
+      const { result } = await window.__marcam.engine('wizardFinishTest', { params, machine: null, libraries: libs }, null);
+      const stl = typeof result.stl === 'string' ? Uint8Array.from(atob(result.stl), (c) => c.charCodeAt(0)) : result.stl;
+      await window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null }, null);
+      document.getElementById('generate')?.click();
+      return true;
+    })()`);
+    const planned = () => waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !!window.__marcam.state.result && !!window.__marcam.machining.state.open"), "planned", 600000 * SLACK).catch(() => {});
+    await planned();
+    await settled();
+    const toggleOn = (k) => read(`document.querySelector('#viewToggles button[data-v=${k}]')?.getAttribute('aria-pressed') === 'true'`);
+    const setToggle = async (k, on) => {
+      if ((await toggleOn(k)) !== on) await click(`#viewToggles button[data-v=${k}]`);
+      await sleep(800);
+    };
+    for (const [k, on] of [["part", true], ["outline", true], ["stock", false], ["left", false], ["paths", true]]) await setToggle(k, on);
+    // the stock made wider than the part, typed digit by digit in the Stock line's pane
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await sleep(800);
+    // (a few mm past the part each side: its outline seen beside it; 30 mm more made a 15 minute plan, the
+    // playback still being built when it was looked at)
+    const wide = String(Math.round(+(await read("document.getElementById('stX').value")) + 8));
+    await click("#stX");
+    await key("a", 2);
+    for (const ch of wide) {
+      await type(ch);
+      await sleep(250);
+    }
+    await sleep(1500);
+    await planned();
+    await settled();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    const vr = await viewRect();
+    const differ = (a, b) => {
+      let d = 0;
+      for (let y = vr[1]; y < vr[1] + vr[3]; y += 3)
+        for (let x = vr[0]; x < vr[0] + vr[2]; x += 3) {
+          const p = a.at(x, y), q = b.at(x, y);
+          if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 40) d++;
+        }
+      return d;
+    };
+    const n = Math.floor(vr[2] / 3) * Math.floor(vr[3] / 3);
+    // (looked at once the view is still: the plan in, nothing planned or simulated, the playback built,
+    // and two screenshots a second apart alike; full run on main: the first shot was taken while the
+    // playback was still being made, its toolpath half drawn)
+    const still = async (name) => {
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !window.__marcam.inFlight().length && !!window.__marcam.machining.state.open && !window.__marcam.machining.state.swapping && !window.__marcam.machining.state.busy"), "the view at rest", 600000 * SLACK).catch(() => {});
+      let a = await shot(name);
+      for (let k = 0; k < 8; k++) {
+        await sleep(1000);
+        const b = await shot(name);
+        if (differ(a, b) < n * 0.0005) return b;
+        a = b;
+      }
+      return a;
+    };
+    const onShot = await still("playback_outline_on");
+    await setToggle("outline", false);
+    const offShot = await still("playback_outline_off");
+    await setToggle("outline", true);
+    const backShot = await still("playback_outline_back");
+    const dOff = differ(onShot, offShot), dBack = differ(onShot, backShot);
+    const shownView = await read("({ open: window.__marcam.machining.state.open, playbackShown: !!window.__marcam.state.three.groups.machining?.visible, stock: document.querySelector('#tree .tree-setup.active [data-act=stock]')?.textContent.trim() })");
+    check("the playback's view (a plan landed, the Stock line selected, its X typed wider than the part): the stock's outline drawn as its toggle says (off, the view changes; on, back)",
+      shownView.open && shownView.playbackShown && dOff > n * 0.005 && dBack < n * 0.002, JSON.stringify({ dOff, dBack, n, shownView }));
+    // the stock simulated along: Simulated stock on, the job played and paused, the controls closed,
+    // Simulated stock off: the part is drawn again, and the Part toggle takes it away and brings it back
+    await setToggle("stock", true);
+    await settled();
+    await click("#vtPlay");
+    await waitFor(() => read("window.__marcam.machining.state.expanded && !!window.__marcam.machining.state.stock && !window.__marcam.machining.state.swapping && !!window.__marcam.machining.state.session"), "the playback with the stock", 300000 * SLACK).catch(() => {});
+    await sleep(2500);
+    if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+    await sleep(800);
+    await click("#simClose");
+    await sleep(1200);
+    await setToggle("stock", false);
+    await sleep(1500);
+    const partOn = await partDrawn();
+    const withPart = await shot("playback_part_after_stock");
+    await setToggle("part", false);
+    const withoutPart = await shot("playback_part_off");
+    const partOff = await partDrawn();
+    await setToggle("part", true);
+    const dPart = differ(withPart, withoutPart);
+    check("played with the stock simulated along, the controls closed and the stock turned off: the part is drawn, and the Part toggle takes it away and back",
+      !!partOn && partOn.w > 50 && !partOff && !!(await partDrawn()) && dPart > n * 0.01, JSON.stringify({ partOn, partOff, dPart, n }));
+    await clean("the playback's part and stock outline");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The stock's outline and the part stay in the view once toolpaths are shown (2026-12-04)
+
+Mar: the stock's outline disappeared when he started changing the stock's size, and the part disappeared
+while adjusting the stock (the Part toggle brought back the vise's jaws but not the part). Both had one
+cause: once a plan has landed the view shows the playback's scene, which drew neither the stock's outline
+(only while an operation was selected for picking did the outline show) nor, after the job had been played
+with the simulated stock on, the part (that playback was built without a copy of it, so turning the stock
+off left nothing to show until the next plan). The playback now always carries the part and the outline,
+shown as the Part and outline toggles say.
+
 ### Planning and its checks faster, the same toolpaths (2026-12-03)
 
 The drop-cutter indexes a plan needs are made once: an indexed roughing made each angle's twice and
