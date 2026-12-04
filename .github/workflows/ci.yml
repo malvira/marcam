@@ -91,6 +91,15 @@ jobs:
           # what failed (every FAIL and error line), then how it ended; long lines cut
           msg=$( { grep -E '^(CHECK FAILED|FAIL|error|[A-Za-z]*Error)|panicked|^thread|Node\.js v' check.log | head -n 40; echo "--- the end:"; tail -n 25 check.log; } | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
           echo "::error title=check.sh failed::${msg}"
+      # the checks that failed once and passed when run again by themselves (scripts/retry.mjs): a warning
+      # annotation, which scripts/full-suite.mjs lists for the fix queue
+      - name: report the flaky checks
+        if: always()
+        shell: bash
+        run: |
+          [ -f check.log ] || exit 0
+          msg=$(grep -E '^FLAKY' check.log | head -n 40 | tr -d '\r' | cut -c1-300 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+          [ -z "$msg" ] || echo "::warning title=flaky checks::${msg}"
       - name: keep the log and the web screenshots
         if: always()
         uses: actions/upload-artifact@v4

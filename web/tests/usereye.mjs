@@ -240,15 +240,32 @@ const ONLY = arg("--only")?.toLowerCase();
 // MARCAM_USEREYE_SHARD=k/n: the whole run in n runs. Each section (by its heading) in one of them, the
 // core path in each, what comes before the sections in the first.
 const SHARD = /^([0-9]+)\/([0-9]+)$/.exec(process.env.MARCAM_USEREYE_SHARD || "")?.slice(1).map(Number) ?? null;
-const FAST = !!process.env.MARCAM_USEREYE_FAST || process.argv.includes("--fast") || !!ONLY || (!!SHARD && SHARD[0] !== 1);
+// (scripts/retry.mjs, a failed section run again by itself) MARCAM_USEREYE_SECTIONS: a JSON list of
+// headings, exactly: the core path and those sections. MARCAM_USEREYE_AFTER=<heading>: the sections the
+// run would do after that one (the rest of a run that stopped in it), without what comes before them.
+const SECTIONS = process.env.MARCAM_USEREYE_SECTIONS ? JSON.parse(process.env.MARCAM_USEREYE_SECTIONS) : null;
+const AFTER = process.env.MARCAM_USEREYE_AFTER || null;
+const ALL = !process.env.MARCAM_USEREYE_FAST && !process.argv.includes("--fast") && !ONLY && !SECTIONS;
+const FAST = !ALL || !!AFTER || (!!SHARD && SHARD[0] !== 1);
 const wanted = [];
 const headings = [];
+// (AFTER: false until that heading has been passed; "at" while its own blocks come)
+let passed = AFTER ? false : true;
 const want = (heading) => {
   if (SHARD && !headings.includes(heading)) headings.push(heading);
-  const on = SHARD ? headings.indexOf(heading) % SHARD[1] === SHARD[0] - 1 : !FAST || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  if (passed !== true) {
+    if (heading === AFTER) {
+      passed = "at";
+      return false;
+    }
+    if (passed === false) return false;
+    passed = true;
+  }
+  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? headings.indexOf(heading) % SHARD[1] === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY));
   if (on) wanted.push(heading);
-  // (its checks' times by section: web/tests/timings.mjs)
+  // (its checks' times by section: web/tests/timings.mjs; the section said, for scripts/retry.mjs)
   if (on) globalThis.__timingSection?.(heading);
+  if (on) console.log(`--- section: ${heading}`);
   return on;
 };
 const SLACK = Number(process.env.MARCAM_PERF_SLACK || 1);
@@ -8268,5 +8285,6 @@ try {
   await shot("failure").catch(() => {});
 }
 if (ONLY && !wanted.length) check(`--only "${ONLY}" names a section`, false);
+if (SECTIONS && SECTIONS.some((h) => !wanted.includes(h))) check(`MARCAM_USEREYE_SECTIONS names sections (${SECTIONS.filter((h) => !wanted.includes(h)).join("; ")} not found)`, false);
 console.log(`\n${fails.length ? `${fails.length} FAILED` : "all passed"} (${url}); screenshots in ${shots}`);
 process.exit(fails.length ? 1 : 0);

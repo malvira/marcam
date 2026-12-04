@@ -41,8 +41,10 @@ process.on("exit", () => {
     const script = basename(process.argv[1] || "node", ".mjs");
     const shard = (process.env.MARCAM_USEREYE_SHARD || process.env.MARCAM_STRESS_SHARD || "").replace("/", "of");
     const only = (process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : "") || "";
-    const tag = [script, shard, only.replace(/\W+/g, "_").slice(0, 40), process.argv.includes("--fast") ? "fast" : ""].filter(Boolean).join("-");
-    writeFileSync(join(dir, `${tag}.json`), JSON.stringify({ script, shard: shard || null, only: only || null, started, ms: Math.round(performance.now() - t0), checks }, null, 1));
+    // (scripts/retry.mjs's runs again, by itself, and the rest of a run that stopped: files of their own)
+    const again = process.env.MARCAM_RETRY ? `retry${process.pid}` : process.env.MARCAM_USEREYE_AFTER ? `after${process.pid}` : "";
+    const tag = [script, shard, only.replace(/\W+/g, "_").slice(0, 40), process.argv.includes("--fast") ? "fast" : "", again].filter(Boolean).join("-");
+    writeFileSync(join(dir, `${tag}.json`), JSON.stringify({ script, shard: shard || null, only: only || null, retry: !!process.env.MARCAM_RETRY, started, ms: Math.round(performance.now() - t0), checks }, null, 1));
   } catch (e) {
     log(`(timings not written: ${e.message})`);
   }

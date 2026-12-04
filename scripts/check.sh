@@ -69,6 +69,8 @@ step() {
 }
 if [ "$1" = "--fast" ]; then
   FAST=1
+  # (no retry in the gate: scripts/cargo-test-timed.mjs runs a failed test once more only in the full suite)
+  export MARCAM_NO_RETRY=1
   t0=$(date +%s)
   step "format" cargo fmt --all -- --check
   step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
@@ -90,6 +92,9 @@ if [ "$1" = "--fast" ]; then
   exit 0
 fi
 # a full run on purpose continues past a failure; "check.sh --stop" ends at the first one
+# (Mar, 2026-12-04) one automatic retry: a check that fails is run again once, by itself; passed then, it
+# is said as FLAKY (scripts/retry.mjs for the node harnesses, scripts/cargo-test-timed.mjs for Rust tests)
+RETRY="node scripts/retry.mjs"
 [ "$1" = "--stop" ] && FAST=1
 step "format" cargo fmt --all -- --check
 # STEP import builds SolidCraft's kernel: MARCAM_SKIP_STEP leaves it to scripts/check-step.sh
@@ -121,43 +126,43 @@ step "FreeCAD adapter" sh scripts/test-freecad.sh
 PART=all
 step "WebAssembly build" sh scripts/build-wasm.sh
 PART=engine
-step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
+step "engine in WebAssembly" $RETRY crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
-step "meshes" node web/tests/meshes.test.mjs
-step "projects" node web/tests/project.test.mjs
-step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
-step "surface picking" node web/tests/surfacepick.test.mjs
-step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
-step "OpenSCAD parts: variables, values, files" node web/tests/scad.test.mjs
+step "meshes" $RETRY web/tests/meshes.test.mjs
+step "projects" $RETRY web/tests/project.test.mjs
+step "the person's tool libraries, to every command that reads the project's tools" $RETRY web/tests/libraries.test.mjs
+step "surface picking" $RETRY web/tests/surfacepick.test.mjs
+step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.test.mjs
+step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 PART=e2e
-step "web app (e2e)" node web/tests/e2e.mjs
+step "web app (e2e)" $RETRY web/tests/e2e.mjs
 step "command line build (release)" cargo build --release -p marcam-cli
-step "the same plan, command line and browser" node web/tests/same_plan.mjs
+step "the same plan, command line and browser" $RETRY web/tests/same_plan.mjs
 PART=usereye
 # (under the machine's test lock, held 30 minutes at most: in several runs)
 if [ -n "$MARCAM_TEST_LOCK" ]; then
-  for k in 1 2 3 4 5; do step "web app as a person drives it (usereye) $k/5" env MARCAM_USEREYE_SHARD=$k/5 node web/tests/usereye.mjs; done
+  for k in 1 2 3 4 5; do step "web app as a person drives it (usereye) $k/5" env MARCAM_USEREYE_SHARD=$k/5 $RETRY web/tests/usereye.mjs; done
 else
-  step "web app as a person drives it (usereye)" node web/tests/usereye.mjs
+  step "web app as a person drives it (usereye)" $RETRY web/tests/usereye.mjs
 fi
 PART=e2e
 # the exact stock the same however it came to be drawn
-step "the exact stock, the same however drawn" node web/tests/exact_same.mjs --project knob_indexed
-step "OpenSCAD parts as a person sees them" node web/tests/scad_eye.mjs
+step "the exact stock, the same however drawn" $RETRY web/tests/exact_same.mjs --project knob_indexed
+step "OpenSCAD parts as a person sees them" $RETRY web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 PART=stress
 if [ -n "$MARCAM_TEST_LOCK" ]; then
-  for k in 1 2 3 4 5 6; do step "stateful UI (stress) $k/6" env MARCAM_STRESS_SHARD=$k/6 node web/tests/stress.mjs; done
+  for k in 1 2 3 4 5 6; do step "stateful UI (stress) $k/6" env MARCAM_STRESS_SHARD=$k/6 $RETRY web/tests/stress.mjs; done
 else
-  step "stateful UI (stress)" node web/tests/stress.mjs
+  step "stateful UI (stress)" $RETRY web/tests/stress.mjs
 fi
 PART=e2e
-step "viewer monkey" node web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50
+step "viewer monkey" $RETRY web/tests/viewmonkey.mjs --seeds 1,2,3,4 --actions 50
 # the simulation fuzz in the browser (fixed seeds; the engine-level one runs with cargo test)
-step "simulation fuzz" node web/tests/simfuzz.mjs
+step "simulation fuzz" $RETRY web/tests/simfuzz.mjs
 # playback smoothness and a responsive page during background work (MARCAM_PERF_SLACK
 # loosens the frame budget on slow machines)
-step "frame budget (perf)" node web/tests/perf.mjs --gate
+step "frame budget (perf)" $RETRY web/tests/perf.mjs --gate
 PART=engine
 if [ -z "$MARCAM_SKIP_STEP" ]; then step "STEP import" sh scripts/check-step.sh; else echo "STEP checks skipped (MARCAM_SKIP_STEP)"; fi
 if [ -n "$FAILED" ]; then

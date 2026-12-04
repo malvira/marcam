@@ -71,6 +71,20 @@ and the monitor reds apart, and exits 1 only on a gating red.
 any line of its output starts with `FAIL ` (a harness's failed check), whatever its exit code (a guard;
 the harnesses exit 1 on a failure, 2026-12-03).
 
+**One automatic retry (Mar, 2026-12-04).** In the full suite a check that fails is run again once, by
+itself, in a fresh process: a user-eye section (`MARCAM_USEREYE_SECTIONS`, a JSON list of headings: the core
+path and those sections), a stress scenario (`--only scenarios --match`) or monkey seed, a viewer-monkey or
+simulation-fuzz seed, a Rust test by name (its test target alone, `--exact`); a harness with no smaller
+part (e2e, same_plan, perf, the JS unit tests) whole. If it passes then, it is said as `FLAKY  <name>`, not
+`FAIL`, and the step passes; if it fails again it is red as before. A user-eye run that stopped in a
+section (an exception) also runs the sections after it (`MARCAM_USEREYE_AFTER`), as a first run with its
+own retry. A crash with no FAIL line runs the harness again whole; a build error, a test binary that ended
+without its results and exit 86 are never retried. The node harnesses go through `scripts/retry.mjs`, the
+Rust tests through `scripts/cargo-test-timed.mjs`; the first run's FAIL lines are said as `failed once`.
+Nothing is skipped or switched off. CI writes the FLAKY lines as a warning annotation ("flaky checks"), and
+`scripts/full-suite.mjs` lists them so that a fix gets queued. The fast suite never retries
+(`MARCAM_NO_RETRY=1`). A retry's times are kept in a timings file of its own (`-retry<pid>`).
+
 **Timings.** Every run of `scripts/check.sh` keeps each check's and each test's time under
 `timings/` (`MARCAM_TIMINGS_DIR`): the node harnesses' PASS/FAIL lines through
 `web/tests/timings.mjs` (loaded into every node run by `NODE_OPTIONS`; user-eye's sections by their
@@ -119,7 +133,8 @@ node scripts/full-suite.mjs
 ```
 
 It lists the last finished run's failures on `main`, gating reds and monitor reds apart, with each job's
-minutes (exit 1 on a gating red, 3 while jobs still run; `--run <id>` for another run).
+minutes, and the flaky checks (exit 1 on a gating red, 3 while jobs still run; `--run <id>` for another
+run).
 They go to the fix queue and are fixed in a batch. The checks that need a hardware GPU, or the
 `fixtures-local` folder, only run on the PC: run the whole suite there when it is idle.
 

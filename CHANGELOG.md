@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Full suite: one automatic retry, flaky checks listed (2026-12-04)
+
+Mar's rule: in the full suite a check that fails is run again once, by itself (a user-eye section, a
+stress scenario or seed, a monkey or fuzz seed, a Rust test by name). Passed then, it says `FLAKY` and its
+step passes; failed again, it is red as before. Nothing is skipped. `scripts/full-suite.mjs` lists the
+flaky checks for the fix queue. The fast suite does not retry.
+
 ### Full suite: gating and monitor jobs (2026-12-04)
 
 Mar's rule: a stable (`:8001`) is gated by the Ubuntu jobs, STEP import, the Windows engine and the GPU
