@@ -30,6 +30,8 @@ step() {
   name=$1
   shift
   if [ -n "$MARCAM_PART" ] && [ "$PART" != all ] && [ "$PART" != "$MARCAM_PART" ]; then return 0; fi
+  # (MARCAM_RUST_SHARD k/n, k > 1: of the engine part, only its Rust tests' shard; shard 1 runs the rest)
+  if [ "$PART" = engine ] && [ "${MARCAM_RUST_SHARD%%/*}" != "" ] && [ "${MARCAM_RUST_SHARD%%/*}" != 1 ] && [ "$RUST" != 1 ]; then return 0; fi
   s0=$(date +%s)
   echo "--- $name"
   rc=0
@@ -104,7 +106,14 @@ else
   step "lints" cargo clippy --workspace --all-targets -- -D warnings
 fi
 step "lints (gpu)" cargo clippy -p marcam-cli --features gpu --all-targets -- -D warnings
-step "Rust tests" node scripts/cargo-test-timed.mjs all --no-fail-fast
+# (MARCAM_RUST_SHARD=k/n, CI's engine-<k> jobs: shard k of them, scripts/rust-shard.mjs)
+if [ -n "$MARCAM_RUST_SHARD" ]; then
+  RUST=1
+  step "Rust tests $MARCAM_RUST_SHARD" node scripts/rust-shard.mjs "$MARCAM_RUST_SHARD"
+  RUST=
+else
+  step "Rust tests" node scripts/cargo-test-timed.mjs all --no-fail-fast
+fi
 # the GPU prototype against the CPU (skips, saying so, without a hardware GPU)
 # one test at a time: several GPU devices opened at once have hung (a test burned 15 min of
 # CPU in parallel, 5 s alone)

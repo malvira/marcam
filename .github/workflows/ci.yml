@@ -68,8 +68,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit; usereye
         # and stress in 4 shards each, <part>-<k>: MARCAM_USEREYE_SHARD / MARCAM_STRESS_SHARD=k/4, balanced
-        # by how long each section or scenario takes)
-        part: [engine, e2e, usereye-1, usereye-2, usereye-3, usereye-4, stress-1, stress-2, stress-3, stress-4]
+        # by how long each section or scenario takes; the engine in 3, MARCAM_RUST_SHARD=k/3: engine-1 its
+        # other steps and the small crates' tests, engine-2 and -3 marcam-core's and marcam-wasm's
+        # integration tests, scripts/rust-shard.mjs)
+        part: [engine-1, engine-2, engine-3, e2e, usereye-1, usereye-2, usereye-3, usereye-4, stress-1, stress-2, stress-3, stress-4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
     steps:
@@ -86,15 +88,16 @@ jobs:
       # the toolchain the project is checked with locally, so new lints arrive on purpose (the engine
       # part only: the browser parts run the build job's engine)
       - uses: dtolnay/rust-toolchain@master
-        if: matrix.part == 'engine'
+        if: startsWith(matrix.part, 'engine')
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-        if: matrix.part == 'engine'
+        if: startsWith(matrix.part, 'engine')
         with:
-          key: ${{ matrix.part }}
+          # (one cache for the engine-<k> jobs: the dependencies are the same)
+          key: engine
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -102,7 +105,7 @@ jobs:
         with:
           python-version: "3.12"
       - uses: actions/setup-dotnet@v4
-        if: matrix.part == 'engine'
+        if: startsWith(matrix.part, 'engine')
         with:
           dotnet-version: 8.0.x
       # (OpenSCAD's own build, pinned and its SHA-256 checked: the checks of .scad parts need it)
@@ -130,6 +133,7 @@ jobs:
           esac
           [ -z "$k" ] || [ "$MARCAM_PART" != stress ] || export MARCAM_STRESS_SHARD="$k/4"
           [ -z "$k" ] || [ "$MARCAM_PART" != usereye ] || export MARCAM_USEREYE_SHARD="$k/4"
+          [ -z "$k" ] || [ "$MARCAM_PART" != engine ] || export MARCAM_RUST_SHARD="$k/3"
           sh scripts/check.sh 2>&1 | tee check.log
       # (diagnostic) how long the knob plans here, natively and as WebAssembly in Node: the
       # Windows runner has taken over two minutes for it in the browser, seconds elsewhere

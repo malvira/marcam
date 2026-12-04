@@ -58,7 +58,7 @@ first failure.
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or
-`MARCAM_STRESS_SHARD=k/4`), with STEP as its
+`MARCAM_STRESS_SHARD=k/4`; the engine in 3, `engine-1`..`engine-3` with `MARCAM_RUST_SHARD=k/3`), with STEP as its
 own Ubuntu job: nightly on `main` (09:17 UTC), on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml`
 covers each push and PR). A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
 merge. A `build` job per OS makes the engine once a run (`web/pkg/marcam.wasm`, `marcam.js` and the release
@@ -350,6 +350,7 @@ no overloaded move.
 | `MARCAM_BIN` | the command line `same_plan.mjs` runs |
 | `MARCAM_STRESS_TRACE` | a trace from `stress.mjs` |
 | `MARCAM_USEREYE_SHARD=k/n` | the k-th of n runs of `usereye.mjs`: the core path in each, its sections dealt by their times on GitHub, Ubuntu and Windows (`SECTION_S` in it, from full-20: the longest first, each to the run where the larger of its two loads, against their averages, stays smallest; the first run also does what comes before the sections). In full-20 terms: Ubuntu about 27 min of sections a run at most, Windows under about 63 min a job |
+| `MARCAM_RUST_SHARD=k/n` | the engine part's Rust tests in n jobs (`scripts/rust-shard.mjs`; `--list` says what shard k runs): shard 1 runs the engine part's other steps (format, lints, GPU, SolidCraft, C ABI, ...) and the tests of `marcam-cli`, `marcam-fixtures`, `marcam-capi` and `marcam-core`'s unit and doc tests; shards 2..n only `marcam-core`'s integration tests and `marcam-wasm`, dealt by the seconds in the script (the PC's, per test file; the longest first, each to the shard with the least so far; a file not listed counts 30 s). Every test target runs in exactly one shard, with its times and its one retry as in `cargo-test-timed.mjs` |
 | `MARCAM_STRESS_SHARD=k/n` | the k-th of n runs of `stress.mjs`: its scenarios and seeds dealt by their cost (the longest first, each to the run with the least so far), so the heavy "every example" and imported-STL scenarios spread evenly |
 | `MARCAM_PREBUILT=1` | `check.sh` uses the engine and release command line already built (CI's build job), checking them |
 | `MARCAM_NO_RETRY=1` | no automatic retry (the fast suite sets it) |

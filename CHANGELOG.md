@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Full suite: the engine's Rust tests in 3 jobs per OS (2026-12-04)
+
+The engine job (64 minutes on Ubuntu in full-20) was the slowest job that gates a stable. It is now three
+jobs per OS, `engine-1` to `engine-3`. The first runs the engine part's other steps and the small crates'
+tests. The other two split marcam-core's integration tests and marcam-wasm by how long each test file
+takes (`scripts/rust-shard.mjs`). Every test still runs, once per run, with its one automatic retry.
+
 ### Full suite: usereye's 4 jobs balanced by full-20's times (2026-12-04)
 
 Full-20's Ubuntu usereye jobs took 41, 12, 32 and 21 minutes. The sections are now dealt by their measured
