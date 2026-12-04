@@ -1180,6 +1180,8 @@ fn contour_with_tabs(
 
 /// Vertical drop-cutter over a mesh, with a simple XY bin index.
 pub struct DropCutter3 {
+    /// Its answers' key ([`crate::prefetch`]).
+    id: u64,
     cutter: Cutter,
     tris: Vec<[[f64; 3]; 3]>,
     /// XY box of each triangle: [x_min, y_min, x_max, y_max].
@@ -1290,6 +1292,7 @@ impl DropCutter3 {
                 .then(p.cmp(&q))
         });
         DropCutter3 {
+            id: crate::prefetch::new_id(),
             cutter,
             x0: lo[0] - r,
             y0: lo[1] - r,
@@ -1427,6 +1430,7 @@ impl DropCutter3 {
         }
         let planes = planes_of(&mesh.triangles, cutter);
         DropCutter3 {
+            id: crate::prefetch::new_id(),
             cutter,
             tris: mesh.triangles.clone(),
             boxes,
@@ -1497,6 +1501,13 @@ impl DropCutter3 {
     }
 
     pub fn z_at(&self, x: f64, y: f64, floor: f64) -> f64 {
+        crate::prefetch::query(
+            || crate::prefetch::key(self.id, x, y, floor, 0.0),
+            || self.z_at_now(x, y, floor),
+        )
+    }
+
+    fn z_at_now(&self, x: f64, y: f64, floor: f64) -> f64 {
         let (i, j) = ((x - self.x0) / self.cell, (y - self.y0) / self.cell);
         // (past the planning budget: the operation is failing, see crate::budget)
         if crate::budget::over() || i < 0.0 || j < 0.0 || i >= self.nx as f64 || j >= self.ny as f64

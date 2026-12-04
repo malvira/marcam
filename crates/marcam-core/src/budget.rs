@@ -89,6 +89,47 @@ pub fn over() -> bool {
         || MOVES.with(|u| u.get()) > MOVES_LIMIT.with(|l| l.get())
 }
 
+/// The counts of this thread, set aside while it plans ahead for another
+/// ([`crate::prefetch`]): see [`set_aside`] and [`put_back`].
+pub(crate) struct Aside(u64, u64, u64, u64);
+
+/// Set this thread's counts aside and count afresh with no limit (the work planned ahead for
+/// another thread is not this thread's; it is counted where it is used).
+pub(crate) fn set_aside() -> Aside {
+    let out = Aside(
+        USED.with(|u| u.replace(0)),
+        LIMIT.with(|l| l.replace(u64::MAX)),
+        MOVES.with(|u| u.replace(0)),
+        MOVES_LIMIT.with(|l| l.replace(u64::MAX)),
+    );
+    out
+}
+
+/// The counts set aside put back.
+pub(crate) fn put_back(a: Aside) {
+    USED.with(|u| u.set(a.0));
+    LIMIT.with(|l| l.set(a.1));
+    MOVES.with(|u| u.set(a.2));
+    MOVES_LIMIT.with(|l| l.set(a.3));
+}
+
+/// The query work counted so far on this thread.
+#[inline]
+pub(crate) fn used() -> u64 {
+    USED.with(|u| u.get())
+}
+
+/// The query work this thread may still do before its limit.
+pub(crate) fn left() -> u64 {
+    LIMIT.with(|l| l.get()).saturating_sub(used())
+}
+
+/// Past the limit from now on (work planned ahead that would not be used: stopped).
+pub(crate) fn halt() {
+    LIMIT.with(|l| l.set(0));
+    USED.with(|u| u.set(u.get().max(1)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

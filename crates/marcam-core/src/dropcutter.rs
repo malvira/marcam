@@ -160,6 +160,8 @@ struct Tri {
 
 #[derive(Debug, Clone)]
 pub struct DropCutter {
+    /// Its answers' key ([`crate::prefetch`]).
+    id: u64,
     cutter: Cutter,
     tris: Vec<Tri>,
     x0: f64,
@@ -310,6 +312,7 @@ impl DropCutter {
             }
         }
         DropCutter {
+            id: crate::prefetch::new_id(),
             cutter,
             tris,
             x0: lo,
@@ -335,6 +338,13 @@ impl DropCutter {
     /// along its line, as [`DropCutter::radius_at`] along the radius). The cutter must have
     /// been made [`DropCutter::reaching`] that far.
     pub fn radius_at_offset(&self, x: f64, a_deg: f64, y: f64, floor: f64) -> f64 {
+        crate::prefetch::query(
+            || crate::prefetch::key(self.id, x, a_deg, y, floor),
+            || self.radius_at_offset_now(x, a_deg, y, floor),
+        )
+    }
+
+    fn radius_at_offset_now(&self, x: f64, a_deg: f64, y: f64, floor: f64) -> f64 {
         let a = a_deg.to_radians();
         // the part direction under the tool: rotated angle φ + a == 90°
         let phi = (PI / 2.0 - a).rem_euclid(TAU);
@@ -381,14 +391,14 @@ impl DropCutter {
 /// same.
 pub struct NearbyDrop<'a> {
     dc: &'a DropCutter,
-    last: std::cell::Cell<u32>,
+    last: std::sync::atomic::AtomicU32,
 }
 
 impl<'a> NearbyDrop<'a> {
     pub fn new(dc: &'a DropCutter) -> NearbyDrop<'a> {
         NearbyDrop {
             dc,
-            last: std::cell::Cell::new(u32::MAX),
+            last: std::sync::atomic::AtomicU32::new(u32::MAX),
         }
     }
 
@@ -405,7 +415,7 @@ impl<'a> NearbyDrop<'a> {
         let r = dc.cutter.radius();
         let mut best = floor;
         let (mut looked, mut passed) = (crate::budget::PER_QUERY, 0u64);
-        let last = self.last.get();
+        let last = self.last.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(tri) = dc.tris.get(last as usize) {
             looked += 1;
             best = drop_turned(&dc.cutter, &tri.t, [x, y], [s, c], best);
@@ -431,7 +441,7 @@ impl<'a> NearbyDrop<'a> {
             let higher = drop_turned(&dc.cutter, &tri.t, [x, y], [s, c], best);
             if higher > best {
                 best = higher;
-                self.last.set(k);
+                self.last.store(k, std::sync::atomic::Ordering::Relaxed);
             }
         }
         // (one passed over at a glance is an eighth of the work, or less)
@@ -475,6 +485,8 @@ fn drop_turned(cutter: &Cutter, t: &Triangle, at: [f64; 2], turn: [f64; 2], best
 /// triangles in a tree of boxes, those passed over whole where nothing in them can be as high as
 /// what is already found. Answers as [`DropCutter::radius_at_offset`].
 pub struct OffsetDrop {
+    /// Its answers' key ([`crate::prefetch`]).
+    id: u64,
     cutter: Cutter,
     tris: Vec<Triangle>,
     nodes: Vec<Node>,
@@ -531,6 +543,7 @@ impl OffsetDrop {
             }
         }
         OffsetDrop {
+            id: crate::prefetch::new_id(),
             cutter,
             tris: of
                 .iter()
@@ -566,6 +579,13 @@ impl OffsetDrop {
     /// the part at A `a_deg`, dropped onto it from above; never below `floor` (which must be
     /// >= 0: the far side of the part is ignored).
     pub fn tip(&self, x: f64, a_deg: f64, y: f64, floor: f64) -> f64 {
+        crate::prefetch::query(
+            || crate::prefetch::key(self.id, x, a_deg, y, floor),
+            || self.tip_now(x, a_deg, y, floor),
+        )
+    }
+
+    fn tip_now(&self, x: f64, a_deg: f64, y: f64, floor: f64) -> f64 {
         if crate::budget::over() || self.nodes.is_empty() {
             return floor;
         }
