@@ -225,7 +225,9 @@ const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "sur
 /** The editor's quick calls that need nothing the planner keeps (each is given all it reads).
  *  While the planning worker has other work they go to a worker of their own ("edit", ended
  *  once idle): a tool added during a long plan shows at once, not when the plan is done. */
-const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults"]);
+// (Mar: "Save and Save As sometimes get stuck": the project's file was written by the planning
+// worker, after a long plan; one that never ended never saved) the file written there too
+const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults", "bundleWrite"]);
 // (any other work, not only a plan: the playback's time estimate after a plan plans the job
 // again, a draft's preview plans it, the carried stock plans the setups before. An operation
 // added meanwhile was in the project but not in the tree until that was done, its check

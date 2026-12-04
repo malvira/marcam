@@ -117,9 +117,9 @@ async function start() {
       msg.error ? w.reject(new Error(msg.error.message)) : w.resolve(msg.result);
     } else if (msg.method) {
       events.push(msg);
-      // (a page's own question: leaving with unsaved changes, a confirm) answered OK, as a
-      // person clicks it; left open, the page waits on it and every later step hangs
-      if (msg.method === "Page.javascriptDialogOpening") ws.send(JSON.stringify({ id: ++n, method: "Page.handleJavaScriptDialog", params: { accept: true }, ...(msg.sessionId ? { sessionId: msg.sessionId } : {}) }));
+      // (a page's own question: leaving with unsaved changes, a confirm, Save's file name) answered
+      // OK, as a person clicks it (a prompt's text as it offers it); left open, the page waits on it and every later step hangs
+      if (msg.method === "Page.javascriptDialogOpening") ws.send(JSON.stringify({ id: ++n, method: "Page.handleJavaScriptDialog", params: { accept: true, promptText: msg.params.defaultPrompt ?? "" }, ...(msg.sessionId ? { sessionId: msg.sessionId } : {}) }));
     }
   });
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
@@ -1457,6 +1457,23 @@ try {
     const b = await within(n2, 3000);
     const busyB = await planning();
     check("while it plans: a tool added with + from library is in the tree at once and can be picked for an operation", n2 > n1 && treeMs < 8000 && b.tree && b.option && busyB, JSON.stringify({ n2, treeMs, ...b, planning: busyB }));
+    // (Mar: "Save and Save As sometimes get stuck and don't work": saving waited for the plan)
+    // File > Save while it plans: the .marcam file is downloaded within seconds, the plan still running
+    {
+      const dl = mkdtempSync(join(tmpdir(), "marcam-eye-save-"));
+      await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectSave");
+      const t1 = Date.now();
+      let files = [];
+      while (Date.now() - t1 < 10000 && !(files = readdirSync(dl).filter((f) => /\.marcam$/.test(f))).length) await sleep(200);
+      const saveMs = Date.now() - t1;
+      const busyS = await planning();
+      const said = await read("document.getElementById('status').textContent");
+      check("while it plans: File > Save writes the .marcam file at once (not when the plan is done)", files.length === 1 && saveMs < 10000 && busyS, JSON.stringify({ files, saveMs, planning: busyS, said }));
+      await B("Browser.setDownloadBehavior", { behavior: "default" });
+    }
     // (left at once: the page's plan holds its worker a while yet)
     await S("Page.navigate", { url });
     await appUp();

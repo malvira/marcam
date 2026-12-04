@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Save and Save As work while toolpaths are being planned (2026-12-04)
+
+Mar: Save and Save As sometimes got stuck. The project's file was written by the worker that plans, so it
+waited until the plan running then was done (minutes on a big part, and never if planning did not end).
+It is now written at once by the editor's own worker while a plan runs.
+
 ### Full suite: usereye in 4 jobs a side (2026-12-04)
 
 GitHub's full run splits the user-eye checks into 4 jobs per OS, their sections dealt by how long each

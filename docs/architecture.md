@@ -268,9 +268,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
   simulating one. While the planning worker has other work (a plan, a draft's preview, the playback's
-  time estimate, the carried stock), the editor's quick calls (`checkProject`, `opDefaults`, `opTypes`) go
-  to an "edit" worker, so a tool added, an operation's tool changed or an operation added shows at once,
-  not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
+  time estimate, the carried stock), the editor's quick calls (`checkProject`, `opDefaults`, `opTypes`) and Save's file
+  (`bundleWrite`) go to an "edit" worker, so a tool added, an operation's tool changed or an operation
+  added shows at once, and Save saves at once, not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
   an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
