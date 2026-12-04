@@ -1100,14 +1100,14 @@ const POOL_MIN_BYTES = 84 + 50 * 20000;
 const STEP_PARAMS = new URLSearchParams(location.search);
 const STEP_HELPERS = globalThis.crossOriginIsolated && typeof Atomics.waitAsync === "function" && !STEP_PARAMS.has("testNoStep") ? Math.min(POOL, Math.max(0, Math.floor(+(STEP_PARAMS.get("planHelpers") ?? 3)) || 0)) : 0;
 /** planAndPost on the planner ("main") with STEP_HELPERS of the pool helping in step; their calls
- *  end after the gouge check (nothing after it is asked ahead). As engine("planAndPost") when
- *  there is no one to help. */
+ *  end after the gouge check (nothing after it is asked ahead). A plain plan on the planner when
+ *  there is no one to help. (`opts` with the person's libraries, as every plan.) */
 function planInStep(job, machine, mesh, opts) {
   // (helpers busy, e.g. still on a plan before that they were out of step with: left out, the
   // planner would wait for them)
   const busy = (w) => [...pending.values()].some((p) => p.worker === w);
   const helpers = mesh && mesh.length >= POOL_MIN_BYTES ? Array.from({ length: STEP_HELPERS }, (_, i) => `pool${i}`).filter((w) => !busy(w)) : [];
-  if (!helpers.length) return engine("planAndPost", job, machine, mesh, opts);
+  if (!helpers.length) return engine("planAndPost", job, machine, mesh, { ...opts, libraries: opts.libraries ?? libraries() });
   const names = ["main", ...helpers];
   const n = helpers.length;
   // (each worker its own mailbox: one started again, a new one)
@@ -1117,7 +1117,7 @@ function planInStep(job, machine, mesh, opts) {
   const calls = names.map((w, i) => {
     stepCall = { plan, share: i, box: workers[w].box };
     const o = i ? { ...opts, export_toolpaths: false, stream: false } : opts;
-    const c = engineOn(w, "planAndPost", job, machine, mesh, { ...o, pool: { share: i, of: n + 1 } });
+    const c = engineOn(w, "planAndPost", job, machine, mesh, { ...o, libraries: o.libraries ?? libraries(), pool: { share: i, of: n + 1 } });
     c.catch(() => {}).finally(() => plan.done(i));
     return c;
   });
