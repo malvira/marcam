@@ -237,8 +237,8 @@ function bladesStl() {
 //   --only "<words>"    the core path and the sections whose heading has those words (a new
 //                       feature's own section, before it is merged)
 const ONLY = arg("--only")?.toLowerCase();
-// MARCAM_USEREYE_SHARD=k/n: the whole run in n runs. Each section (by its heading) in one of them, the
-// core path in each, what comes before the sections in the first.
+// MARCAM_USEREYE_SHARD=k/n: the whole run in n runs. Each section (by its heading) in one of them, balanced
+// by its time (SECTION_S below), the core path in each, what comes before the sections in the first.
 const SHARD = /^([0-9]+)\/([0-9]+)$/.exec(process.env.MARCAM_USEREYE_SHARD || "")?.slice(1).map(Number) ?? null;
 // (scripts/retry.mjs, a failed section run again by itself) MARCAM_USEREYE_SECTIONS: a JSON list of
 // headings, exactly: the core path and those sections. MARCAM_USEREYE_AFTER=<heading>: the sections the
@@ -248,11 +248,60 @@ const AFTER = process.env.MARCAM_USEREYE_AFTER || null;
 const ALL = !process.env.MARCAM_USEREYE_FAST && !process.argv.includes("--fast") && !ONLY && !SECTIONS;
 const FAST = !ALL || !!AFTER || (!!SHARD && SHARD[0] !== 1);
 const wanted = [];
-const headings = [];
+// (MARCAM_USEREYE_SHARD) each section's time, about, in PC seconds (full runs 2026-12-03/04, rounded): the
+// sections dealt to the n runs by it, the longest first, each to the run with the least so far (the first
+// run also does what comes before the sections, about 460 s). A section not in the list goes by a hash of
+// its heading. Mar's impeller (fixtures-local) makes three of them long; without it they are short.
+const SECTION_S = {
+  "finish test and its profile": 2540, "finish slider": 1000, "adaptive finishing": 930,
+  "rotary adaptive finish across its slider": 905, "toolpaths drawn as they are planned": 315,
+  "every pick removed": 310, "bar finish test and its grades": 280, "a dense model, typed in": 250,
+  "moved, the stock changed": 230, "picks on cells alike": 230, "an odd count centred": 215,
+  "indexed roughing, timed": 195, "the view's paths and setups": 175,
+  "finish test on the plate of its .scad": 170, "adaptive finish on the 4th axis": 170,
+  "a setup's work zero (WCS)": 130, "the cut piece carried on": 110, "rest roughing on the 4th axis": 110,
+  "the pockets of a STEP part": 110, "3D roughing: no rapid through stock": 105,
+  "pockets on the 4th axis, indexed": 85, "playback: one clock": 85, "tree rows: the whole row": 80,
+  "rotary pocket roughing (4-axis simultaneous)": 80, "rotary flowline (4-axis simultaneous)": 75,
+  "facing to the stock's edge": 75, "flowline on picked faces": 70, "pockets of any floor": 70,
+  "picking finer than faces": 70, "pockets that go through": 70, "an overloaded operation": 60,
+  "a pocket with a rounded rim": 60, "a new 4th-axis setup and a slow .scad": 60,
+  "a rim pocket on a faced bar, indexed": 60, "pockets open at the side": 55,
+  "pockets open on drafted sides": 55, "picks on a 3D roughing and a waterline": 55,
+  "why an operation is not added": 50, "rotary parallel (4-axis simultaneous)": 50, "operations paused": 50,
+  "the playback in 3D": 45, "finishes beside steep walls": 45, "a wall on the simulation's cells": 45,
+  "a custom toolpath": 45, "rotary deburr (4-axis simultaneous)": 45, "a flat pocket on a bar, indexed": 45,
+  "a new vise setup's default zero": 45, "sharp with an operation selected": 45, "under an overhang": 40,
+  "the stock at rest, untouched": 40, "a setup's material and G-code output": 40,
+  "rotary wall finishing (4-axis simultaneous)": 40, "a tool's reach on the stock as cut": 40,
+  "Makera's tools in the library": 40, "a pocket over a step": 40,
+  "a picked entry hovered lights it on the part": 40, "one background simulation per edit": 35,
+  "the stock without a click": 30, "knurl: diamond or straight": 25, "the holder check's near miss": 25,
+  "Alt+Up after a click": 15, "a tapered ball on the 4th axis": 10, "New while an example loads": 10,
+  "sharp in the vise": 10, "the view dragged while it plays": 45,
+};
+if (!existsSync(join(process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local"), "impeller-adaptive-finish.marcam")))
+  Object.assign(SECTION_S, { "rotary adaptive finish across its slider": 20, "toolpaths drawn as they are planned": 60, "an odd count centred": 20 });
+let shardPlan = null;
+const shardOf = (heading) => {
+  if (!shardPlan) {
+    const load = Array(SHARD[1]).fill(0);
+    load[0] = 460;
+    shardPlan = new Map();
+    for (const [h, sec] of Object.entries(SECTION_S).sort((x, y) => y[1] - x[1])) {
+      const k = load.indexOf(Math.min(...load));
+      shardPlan.set(h, k);
+      load[k] += sec;
+    }
+  }
+  if (shardPlan.has(heading)) return shardPlan.get(heading);
+  let h = 0;
+  for (const c of heading) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % SHARD[1];
+};
 // (AFTER: false until that heading has been passed; "at" while its own blocks come)
 let passed = AFTER ? false : true;
 const want = (heading) => {
-  if (SHARD && !headings.includes(heading)) headings.push(heading);
   if (passed !== true) {
     if (heading === AFTER) {
       passed = "at";
@@ -261,7 +310,7 @@ const want = (heading) => {
     if (passed === false) return false;
     passed = true;
   }
-  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? headings.indexOf(heading) % SHARD[1] === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? shardOf(heading) === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY));
   if (on) wanted.push(heading);
   // (its checks' times by section: web/tests/timings.mjs; the section said, for scripts/retry.mjs)
   if (on) globalThis.__timingSection?.(heading);

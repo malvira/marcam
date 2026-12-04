@@ -66,9 +66,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit; stress
-        # in 4 shards, stress-<k>: MARCAM_STRESS_SHARD=k/4, balanced by how long each scenario takes)
-        part: [engine, e2e, usereye, stress-1, stress-2, stress-3, stress-4]
+        # (scripts/check.sh's parts, together all of it: one job for all ran into its time limit; usereye
+        # and stress in 4 shards each, <part>-<k>: MARCAM_USEREYE_SHARD / MARCAM_STRESS_SHARD=k/4, balanced
+        # by how long each section or scenario takes)
+        part: [engine, e2e, usereye-1, usereye-2, usereye-3, usereye-4, stress-1, stress-2, stress-3, stress-4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
     steps:
@@ -106,7 +107,7 @@ jobs:
           dotnet-version: 8.0.x
       # (OpenSCAD's own build, pinned and its SHA-256 checked: the checks of .scad parts need it)
       - name: OpenSCAD
-        if: matrix.part == 'e2e' || matrix.part == 'usereye'
+        if: matrix.part == 'e2e' || startsWith(matrix.part, 'usereye')
         shell: bash
         run: sh scripts/get-openscad.sh || { sleep 30; sh scripts/get-openscad.sh; }
       - name: scripts/check.sh
@@ -128,6 +129,7 @@ jobs:
             *) export MARCAM_PART="$MATRIX_PART" k= ;;
           esac
           [ -z "$k" ] || [ "$MARCAM_PART" != stress ] || export MARCAM_STRESS_SHARD="$k/4"
+          [ -z "$k" ] || [ "$MARCAM_PART" != usereye ] || export MARCAM_USEREYE_SHARD="$k/4"
           sh scripts/check.sh 2>&1 | tee check.log
       # (diagnostic) how long the knob plans here, natively and as WebAssembly in Node: the
       # Windows runner has taken over two minutes for it in the browser, seconds elsewhere

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Full suite: usereye in 4 jobs a side (2026-12-04)
+
+GitHub's full run splits the user-eye checks into 4 jobs per OS, their sections dealt by how long each
+takes ("finish test and its profile", the longest, gets a job of its own).
+
 ### Full suite: stress in 4 jobs a side (2026-12-04)
 
 GitHub's full run splits the stateful UI tests (stress) into 4 jobs per OS, their scenarios dealt by how

@@ -152,7 +152,7 @@ PART=usereye
 if [ -n "$MARCAM_TEST_LOCK" ]; then
   for k in 1 2 3 4 5; do step "web app as a person drives it (usereye) $k/5" env MARCAM_USEREYE_SHARD=$k/5 $RETRY web/tests/usereye.mjs; done
 else
-  step "web app as a person drives it (usereye)" $RETRY web/tests/usereye.mjs
+  step "web app as a person drives it (usereye)${MARCAM_USEREYE_SHARD:+ $MARCAM_USEREYE_SHARD}" $RETRY web/tests/usereye.mjs
 fi
 PART=e2e
 # the exact stock the same however it came to be drawn
