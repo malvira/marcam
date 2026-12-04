@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The simulation's "deepest gouge" agrees with the gouge check on parts with overhangs (2026-12-04)
+
+Mar's impeller: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm once the chosen
+grid came in, while the gouge check said 0.0045 mm. The gouge check was right. The simulation's map keeps
+one radius per ray from the axis, and under blades leaning over the hub a ray crosses the part five times
+or more: stock in the gap between hub and blade read as cut into the part (2.3 mm deep at Fine). A cell
+read below a part that is a mesh is now checked in 3D: no gouge where the stock there is outside the part,
+and where it is inside, as deep as it is from the part's surface (as the gouge check measures), not along
+the ray. On the impeller at Fine: 0.0006 mm.
+
 ### Rotary rest finishing after a flowline (2026-12-04)
 
 Mar: "Rotary rest finishing: after flowline, finish only what a bigger ball couldn't reach, with a smaller

@@ -206,11 +206,25 @@ impl<'a> Near<'a> {
     /// on (one triangle's, whichever was looked at first, said a point outside a sharp edge was
     /// inside: no material left there).
     pub(crate) fn nearest(&self, p: [f64; 3]) -> Option<(f64, [f64; 3], [f64; 3])> {
+        self.nearest_cells(p, self.reach)
+    }
+
+    /// [`Near::nearest`], looked for only as far as `reach_mm` (at most the reach it was made
+    /// with): a nearer surface is found all the same; one further may be.
+    pub(crate) fn nearest_within(
+        &self,
+        p: [f64; 3],
+        reach_mm: f64,
+    ) -> Option<(f64, [f64; 3], [f64; 3])> {
+        let r = ((reach_mm / self.cell).ceil() as i64).clamp(0, self.reach);
+        self.nearest_cells(p, r)
+    }
+
+    fn nearest_cells(&self, p: [f64; 3], r: i64) -> Option<(f64, [f64; 3], [f64; 3])> {
         let k = self.key(p);
         // (the nearest point, the normals' sum there)
         let mut best: Option<(f64, [f64; 3], [f64; 3])> = None;
         let mut seen: Vec<u32> = Vec::new();
-        let r = self.reach;
         for x in -r..=r {
             for y in -r..=r {
                 for z in -r..=r {

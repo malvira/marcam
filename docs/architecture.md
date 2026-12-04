@@ -219,6 +219,14 @@ The post converts the toolpath's surface feed to that.
 Radial maps hold only the outer surface along each ray, so undercuts need the tri-dexel. Tool shapes
 used are the true ones (ball, cone, tapered ball).
 
+A radial map's gouges (`sim::deviation_with`, the reports' "deepest gouge") are confirmed in 3D where the
+part is a mesh (`sim::Part::mesh`): a cell read more than 1 µm below the part is a gouge only where its
+stock point is inside the part, and as deep as its distance to the part's surface (`left3d::Near`, the
+side by the nearest point's angle-weighted normal), never more than along the ray. A ray under an
+overhang can cross the part five times or more, and one beside a wall running out from the axis meets it
+at a glancing angle; read along the ray, both made gouges of millimetres that were none or microns (Mar's
+impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure as the gouge check.
+
 ## Verification
 
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.

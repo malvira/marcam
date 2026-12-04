@@ -288,6 +288,7 @@ const SECTION_S = {
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
   "rotary adaptive finish across its slider": [0, 0], "the pockets of a STEP part": [0, 0],
+  "the impeller's material left": [0, 0],
 };
 let shardPlan = null;
 const shardOf = (heading) => {
@@ -4446,6 +4447,61 @@ try {
       check("Mar's impeller, its rotary adaptive finish at every place on its slider: the gouge check within 0.02 mm (no link from row to row into the hub)",
         seen.length === 4 && seen.every((r) => r.gouge !== null && r.gouge < 0.02 && r.cuts === 0), JSON.stringify(seen.map((r) => [r.at, r.gouge, r.cuts, r.lines, r.s])));
       await clean("rotary adaptive finish across its slider");
+    }
+  }
+  // ---------------------------------------------------------------- the impeller's material left
+  // (Mar's impeller, #10: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm
+  // at the chosen grid, the gouge check 0.0045 mm) Mar's impeller project (a copy, where it is beside the
+  // checkout), as saved (its operations ticked as Mar has them), Material left turned on with its key: the
+  // simulation's deepest gouge at the chosen grid within 0.02 mm, as the gouge check's
+  if (want("the impeller's material left")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-adaptive-finish.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      }
+      await waitFor(() => read("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+      const planned = async () => {
+        await settled();
+        await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        await settled();
+      };
+      await planned();
+      console.log("      (planned:", await read("document.getElementById('status').textContent.slice(0, 90)"), ")");
+      // Material left with its key, the pointer over the view
+      const [vx, vy, vw, vh] = await viewRect();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: vx + vw / 2, y: vy + vh / 2 });
+      await sleep(300);
+      await S("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", text: "m" });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "m", code: "KeyM" });
+      // the lines as they read once the simulation at the chosen grid is in (its progress gone)
+      const lines = () => read("JSON.stringify([...document.querySelectorAll('#summary .small')].map((e) => e.textContent).filter((t) => /Simulated stock|Gouge check/.test(t)))").then(JSON.parse);
+      const grid = () => read("window.__marcam.state.sim?.grid?.dx || 0");
+      const t0 = Date.now();
+      let seen = [];
+      for (;;) {
+        seen = await lines();
+        const g = await grid();
+        if ((g && g <= 0.1 && seen.some((t) => /deepest gouge/.test(t)) && !/simulating|%/i.test(seen.join(" "))) || Date.now() - t0 > 300000 * SLACK) break;
+        await sleep(1000);
+      }
+      console.log("      (the simulation in after", Math.round((Date.now() - t0) / 1000), "s)");
+      await sleep(3000);
+      seen = await lines();
+      await shot("impeller_material_left");
+      const num = (re) => { const m = seen.join(" ").match(re); return m ? +m[1] : null; };
+      const sim = num(/deepest gouge ([0-9.]+) mm/), chk = num(/deepest ([0-9.]+) mm into the part/);
+      check("Mar's impeller, Material left on: the simulated stock's deepest gouge at the chosen grid (Normal) within 0.02 mm, as the gouge check's (no gouge read under the blades leaning over the hub)",
+        sim !== null && chk !== null && sim <= 0.02 && chk <= 0.02, JSON.stringify({ grid: await grid(), seen, s: Math.round((Date.now() - t0) / 1000) }));
+      await clean("the impeller's material left");
     }
   }
   // ---------------------------------------------------------------- tree rows: the whole row

@@ -333,6 +333,13 @@ pub struct Part {
     /// across the cell; elsewhere as `lo`. A radial map cannot hold the gap, so a stock cut
     /// down into it (the tool reached under the overhang) is not a gouge: only below this is.
     pub under: Option<RadialMap>,
+    /// (Mar's impeller: the simulation said "deepest gouge 0.673 mm" where the gouge check said
+    /// 0.0045) the part's mesh, where it is one: a cell read below the part is confirmed in 3D
+    /// ([`deviation_with`]). A ray under blades that lean over the hub can cross the part more
+    /// than three times, and one beside a wall that runs out from the axis meets it at a glancing
+    /// angle; the radial map reads both as cut deep into the part when the stock there is outside
+    /// it, or only microns into it.
+    pub mesh: Option<std::sync::Arc<Mesh>>,
 }
 
 impl Part {
@@ -350,6 +357,7 @@ impl Part {
             lo,
             hi,
             under: None,
+            mesh: None,
         }
     }
 
@@ -396,6 +404,9 @@ impl Part {
         // (no gap anywhere: as `lo`)
         if under.r.iter().zip(&part.lo.r).any(|(u, l)| u < l) {
             part.under = Some(under);
+        }
+        if !mesh.triangles.is_empty() {
+            part.mesh = Some(std::sync::Arc::new(mesh.clone()));
         }
         part
     }
@@ -1247,8 +1258,60 @@ pub fn deviation(stock: &RadialMap, part: &Part, x_lo: f64, x_hi: f64, tol: f64)
     deviation_with(stock, part, x_lo, x_hi, tol, &|_| false)
 }
 
+/// A cell read deeper than this below the part (mm) is confirmed in 3D, where the part is a mesh.
+const GOUGE_CONFIRM: f64 = 1e-3;
+
+/// How a stock point read below the part is checked against the part's mesh: its nearest point
+/// and which side of the part it is on, as [`crate::left3d`] measures material left.
+struct Confirm<'a> {
+    near: crate::left3d::Near<'a>,
+    /// 1, or -1 for a mesh wound inside out (its faces' normals point in).
+    out: f64,
+}
+
+impl<'a> Confirm<'a> {
+    /// The furthest a gouge is looked for in 3D (mm); deeper, the radial depth stands.
+    const REACH: f64 = 3.0;
+
+    fn new(mesh: &'a Mesh) -> Confirm<'a> {
+        let mut volume = 0.0;
+        for t in &mesh.triangles {
+            let (a, b, c) = (t[0], t[1], t[2]);
+            volume += a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]);
+        }
+        Confirm {
+            near: crate::left3d::Near::new(mesh, 1.0, Self::REACH),
+            out: if volume < 0.0 { -1.0 } else { 1.0 },
+        }
+    }
+
+    /// How deep the stock point `p` is in the part (0: outside it), at most `radial` (its depth
+    /// along the ray from the axis).
+    fn depth(&self, p: [f64; 3], radial: f64) -> f64 {
+        let reach = radial.min(Self::REACH);
+        match self.near.nearest_within(p, reach) {
+            Some((d, q, n)) if d <= reach => {
+                let side = (0..3).map(|k| (p[k] - q[k]) * n[k] * self.out).sum::<f64>();
+                if side < 0.0 {
+                    radial.min(d)
+                } else {
+                    0.0
+                }
+            }
+            // (no surface within its radial depth: deeper than the reach, as read)
+            _ => radial,
+        }
+    }
+}
+
 /// [`deviation`], leaving out cells below the part whose last cut came from an operation
 /// tag for which `intended` is true (counted in `feature_cells` instead).
+///
+/// A part that is a mesh: a cell cut below it ([`GOUGE_CONFIRM`]) is a gouge only where its stock
+/// point is inside the part in 3D, and as deep as its distance to the part's surface (not along
+/// the ray): the same measure as the toolpaths' gouge check.
 pub fn deviation_with(
     stock: &RadialMap,
     part: &Part,
@@ -1269,6 +1332,7 @@ pub fn deviation_with(
         feature_cells: 0,
     };
     let mut sum = 0.0;
+    let mut confirm: Option<Confirm> = None;
     for i in 0..g.nx {
         let x = g.x(i);
         if x < x_lo || x > x_hi {
@@ -1295,7 +1359,17 @@ pub fn deviation_with(
             // (a piece carried in, at the previous setup's resolution), not a gouge of these
             // programs: theirs only
             let cut = stock.op[i * g.na + j] != 0;
-            let gouge = if cut { lo - s } else { (lo - s).min(0.0) };
+            let mut gouge = if cut { lo - s } else { (lo - s).min(0.0) };
+            if gouge > GOUGE_CONFIRM {
+                if let Some(m) = &part.mesh {
+                    let c = confirm.get_or_insert_with(|| Confirm::new(m));
+                    let (sn, cs) = g.phi(j).dsin_cos();
+                    // (the radial depth, from the part's lowest across the cell to the stock: a
+                    // surface lies within it plus the cell's half length)
+                    gouge = c.depth([x, s * cs, s * sn], gouge + 0.5 * g.dx);
+                    gouge = gouge.min(lo - s);
+                }
+            }
             if gouge > d.max_gouge {
                 d.max_gouge = gouge;
                 d.gouge_at = Some((x, g.phi(j).to_degrees()));
@@ -1701,5 +1775,79 @@ mod overhang_tests {
         let d = deviation(&stock, &part, -10.0, 0.0, 0.02);
         assert_eq!(d.gouge_cells, 1, "{d:?}");
         assert!((d.max_gouge - 1.0).abs() < 1e-3, "{d:?}");
+    }
+
+    /// (Mar's impeller: the simulation's "deepest gouge 0.673 mm", the gouge check's 0.0045) a ray
+    /// that crosses the part five times (a hub, and two ledges out past gaps): a stock cut into the
+    /// inner gap is outside the part, no gouge; cut into the hub or into a ledge, it is, as deep as
+    /// it is from the part's surface.
+    #[test]
+    fn a_gouge_is_confirmed_in_3d_where_the_ray_crosses_the_part_five_times() {
+        let mut tris = cuboid([-10.0, -5.0, -5.0], [0.0, 5.0, 5.0]);
+        tris.extend(cuboid([-10.0, 8.0, -1.0], [0.0, 10.0, 1.0]));
+        tris.extend(cuboid([-10.0, 13.0, -1.0], [0.0, 15.0, 1.0]));
+        let mesh = Mesh {
+            triangles: tris,
+            faces: vec![],
+        };
+        let g = Grid::new(-10.0, 0.0, 0.1, 360);
+        let part = Part::from_mesh(g, &mesh);
+        assert!(part.mesh.is_some());
+        let (i, j) = (50, 0);
+        let mut stock = part.hi.clone();
+        stock.op[i * g.na + j] = 1;
+        let at = |stock: &mut RadialMap, r: f64| {
+            stock.r[i * g.na + j] = r as f32;
+            deviation(stock, &part, -10.0, 0.0, 0.02)
+        };
+        // in the gap between the hub and the first ledge: outside the part
+        let d = at(&mut stock, 6.0);
+        assert_eq!((d.gouge_cells, d.max_gouge), (0, 0.0), "{d:?}");
+        // into the first ledge by 1 mm (its faces along the ray 1 mm away; the ray half a degree
+        // off its middle, its side a little nearer)
+        let d = at(&mut stock, 9.0);
+        assert_eq!(d.gouge_cells, 1, "{d:?}");
+        let side = 1.0 - 9.0 * g.phi(j).sin();
+        assert!((d.max_gouge - side.min(1.0)).abs() < 1e-3, "{d:?}");
+        // into the hub by 1 mm
+        let d = at(&mut stock, 4.0);
+        assert_eq!(d.gouge_cells, 1, "{d:?}");
+        assert!((d.max_gouge - 1.0).abs() < 1e-3, "{d:?}");
+    }
+
+    /// A fin running out from the axis, met by a ray at a glancing angle: a stock 0.17 mm below
+    /// the fin's edge along the ray is 0.012 mm inside its side; that is how deep the gouge is.
+    #[test]
+    fn a_gouge_beside_a_wall_out_from_the_axis_is_as_deep_as_it_is_into_the_wall() {
+        let tris = cuboid([-10.0, 0.0, -0.5], [0.0, 10.0, 0.5]);
+        let mesh = Mesh {
+            triangles: tris,
+            faces: vec![],
+        };
+        let g = Grid::new(-10.0, 0.0, 0.1, 360);
+        let part = Part::from_mesh(g, &mesh);
+        // the ray nearest 4 degrees off the fin's middle
+        let j = (0..g.na)
+            .min_by(|&a, &b| {
+                (g.phi(a) - 4f64.to_radians())
+                    .abs()
+                    .total_cmp(&(g.phi(b) - 4f64.to_radians()).abs())
+            })
+            .unwrap();
+        let (i, phi) = (50, g.phi(j));
+        let edge = 0.5 / phi.sin();
+        assert!(
+            (part.hi.at(i, j) - edge).abs() < 1e-3,
+            "{} {edge}",
+            part.hi.at(i, j)
+        );
+        let mut stock = part.hi.clone();
+        stock.op[i * g.na + j] = 1;
+        let s = edge - 0.17;
+        stock.r[i * g.na + j] = s as f32;
+        let d = deviation(&stock, &part, -10.0, 0.0, 0.0);
+        let into = 0.5 - s * phi.sin();
+        assert!((d.max_gouge - into).abs() < 1e-4, "{d:?} {into}");
+        assert!(d.max_gouge < 0.02, "{d:?}");
     }
 }
