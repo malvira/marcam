@@ -56,8 +56,8 @@ first failure.
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check), with STEP as its
-own Ubuntu job: on each push to `main`, on PRs, every three hours and on demand. A run in progress is not
-cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
+own Ubuntu job: nightly on `main` (09:17 UTC), on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml`
+covers each push and PR). A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
 merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
@@ -134,7 +134,7 @@ Sweep it at every merge and every couple of hours:
 node scripts/full-suite.mjs
 ```
 
-It lists the last finished run's failures on `main`, gating reds and monitor reds apart, with each job's
+It lists the last finished run's failures (the nightly's or a `full-*` tag's), gating reds and monitor reds apart, with each job's
 minutes, and the flaky checks (exit 1 on a gating red, 3 while jobs still run; `--run <id>` for another
 run).
 They go to the fix queue and are fixed in a batch. The checks that need a hardware GPU, or the

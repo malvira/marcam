@@ -412,8 +412,8 @@ The merge checklist:
 3. Merged and deployed.
 4. usereye green against the deployed app.
 
-The full suite (`scripts/check.sh`) runs in the background, in CI on every push to main and every
-three hours; it runs every check whatever fails. `node scripts/full-suite.mjs` lists what its
+The full suite (`scripts/check.sh`) runs in the background, in CI nightly and on a
+`full-*` tag; it runs every check whatever fails. `node scripts/full-suite.mjs` lists what its
 last run found; those go to the fix queue and are fixed in a later batch, they don't block a
 merge.
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Full suite: nightly, on full-* tags and on demand (2026-12-04)
+
+GitHub's full run (ci.yml) no longer starts on every push to main, on pull requests or every three
+hours: it runs nightly (09:17 UTC), on a `full-*` tag and on demand. The fast suite (fast.yml) still runs
+on every push and pull request.
+
 ### Promotion to :8001: GitHub's full run and the GPU part, no full run on the PC (2026-12-04)
 
 Mar's rule: a stable is promoted on GitHub's full run (its gating jobs) and the GPU part on the PC

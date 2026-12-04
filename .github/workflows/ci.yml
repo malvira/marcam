@@ -5,17 +5,14 @@
 # skips unless SOLIDCRAFT_CLI is set).
 name: CI
 
-# On main (each push), pull requests, every three hours and on demand. A run under way is
-# never cancelled: a newer push waits behind it (GitHub keeps only the newest waiting), so the
-# full suite always finishes on a recent main. The fast suite (fast.yml) gates the merges.
-# A tag full-<anything> runs it on that commit, beside main's, whatever is pushed after it.
+# Nightly on main, on a tag full-<anything> (that commit, whatever is pushed after it) and on demand
+# (Mar, 2026-12-04; fast.yml covers each push and pull request, and gates the merges). A run under
+# way is never cancelled: a newer one waits behind it (GitHub keeps only the newest waiting).
 on:
   push:
-    branches: [main]
     tags: ["full-*"]
-  pull_request:
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 9 * * *"
   workflow_dispatch:
 
 permissions:

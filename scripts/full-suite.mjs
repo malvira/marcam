@@ -1,5 +1,5 @@
-// What the full suite (CI, scripts/check.sh without --fast) found on main, from GitHub's public
-// API: its last finished run, each job, the checks that failed.
+// What the full suite (CI, scripts/check.sh without --fast) found, from GitHub's public API: its last
+// finished run (the nightly on main, or a tag full-*), each job, the checks that failed.
 //
 //   node scripts/full-suite.mjs            (exit 1 when a gating job is red)
 //   node scripts/full-suite.mjs --run <id>
@@ -28,12 +28,12 @@ const gating = (job) => !/windows/i.test(job) || !/\b(e2e|usereye|stress)\b/.tes
 const at = process.argv.indexOf("--run");
 const run = at > 0
   ? await api(`actions/runs/${process.argv[at + 1]}`)
-  : (await api("actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10")).workflow_runs.find((r) => r.conclusion !== "cancelled" && r.conclusion !== "skipped");
+  : (await api("actions/workflows/ci.yml/runs?status=completed&per_page=10")).workflow_runs.find((r) => r.conclusion !== "cancelled" && r.conclusion !== "skipped");
 if (!run) {
-  console.log("no finished full run on main");
+  console.log("no finished full run");
   process.exit(2);
 }
-console.log(`full suite, run ${run.id} of ${run.head_sha.slice(0, 7)} (${run.created_at}): ${run.conclusion ?? run.status}`);
+console.log(`full suite, run ${run.id} of ${run.head_sha.slice(0, 7)} (${run.head_branch}, ${run.event}, ${run.created_at}): ${run.conclusion ?? run.status}`);
 
 // (each job's annotations, only those that have some by the check suite's counts; a finished job's kept
 // in the temp folder, so that sweeps stay within the API's 60 calls an hour without a token)

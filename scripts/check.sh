@@ -7,8 +7,7 @@
 # builds, the engine's own tests and every golden G-code, gouges and collisions caught, the
 # command line, the engine in WebAssembly, the app loads, plans, simulates, plays and saves
 # G-code, and the core path as a person drives it. It stops at the first failure. Without it, the
-# full suite: every check, run in the background (CI, on every push to main and every three
-# hours). It runs all of them whatever fails, and lists the failures at the end
+# full suite: every check, run in the background (CI: nightly, and on a tag full-*). It runs all of them whatever fails, and lists the failures at the end
 # (scripts/full-suite.mjs lists the last CI run's).
 cd "$(dirname "$0")/.."
 FAILED=""
