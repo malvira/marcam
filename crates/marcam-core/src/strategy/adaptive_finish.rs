@@ -34,7 +34,6 @@ use crate::det::Det;
 use crate::dropcutter::{Cutter, DropCutter, NearbyDrop};
 use crate::job::{AdaptiveFinish, RotaryAdaptiveFinish};
 use crate::toolpath::{gentle_descent, true_length, Builder, Move};
-use std::cell::Cell;
 
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
@@ -514,16 +513,32 @@ struct Bar<'a> {
     /// Most A turns (deg/min).
     a_rate: f64,
     /// By how much the pass being cut is turned from where it was planned (whole turns, as y).
-    turned: Cell<f64>,
+    turned: SyncCell,
     /// How far off the axis in Y the tool is.
-    y: Cell<f64>,
+    y: SyncCell,
+}
+
+/// A number set and read as a `Cell<f64>` is, that a context shared with the threads asking
+/// ahead may hold (they never use it: only the vise's planning is asked ahead).
+struct SyncCell(std::sync::atomic::AtomicU64);
+
+impl SyncCell {
+    fn new(v: f64) -> SyncCell {
+        SyncCell(std::sync::atomic::AtomicU64::new(v.to_bits()))
+    }
+    fn get(&self) -> f64 {
+        f64::from_bits(self.0.load(std::sync::atomic::Ordering::Relaxed))
+    }
+    fn set(&self, v: f64) {
+        self.0.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// The material left over the surface: how high a rapid must be over a place, read every
 /// `cell` along the way.
 #[derive(Clone, Copy)]
 struct Rest<'a> {
-    over: &'a dyn Fn(f64, f64) -> f64,
+    over: &'a (dyn Fn(f64, f64) -> f64 + Sync),
     cell: f64,
 }
 
@@ -1275,7 +1290,63 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     }
     let mut length = 0.0;
     let mut chains: Vec<Vec<Pass>> = Vec::new();
-    for (g, cells) in cells_of.iter().enumerate() {
+    // (on every core: each region's levels asked ahead, see crate::prefetch)
+    let flat = matches!(cx.part, Part::Flat(_));
+    let regions: Vec<usize> = if flat { (0..cells_of.len()).collect() } else { Vec::new() };
+    let (_, ahead) = crate::prefetch::ahead(&regions, |&g| {
+        levels(cx, g, &cells_of[g], &own, &dist);
+    });
+    let stopped = crate::prefetch::using(ahead, || {
+        for (g, cells) in cells_of.iter().enumerate() {
+            let (open, len, stopped) = levels(cx, g, cells, &own, &dist);
+            length += len;
+            if stopped {
+                return true;
+            }
+            chains.extend(open);
+        }
+        false
+    });
+    if stopped {
+        return length;
+    }
+    // nearest chain next, each from its top (on every core: the chains' answers asked ahead,
+    // each entered from above its start)
+    let pieces: Vec<usize> = if flat { (0..chains.len()).collect() } else { Vec::new() };
+    let (_, ahead) = crate::prefetch::ahead(&pieces, |&k| {
+        let mut b = Builder::new();
+        let p = chains[k][0].pts[0];
+        b.p3 = Some([p[0], p[1], cx.safe]);
+        emit_chain(&mut b, cx, &chains[k], &mut false);
+    });
+    crate::prefetch::using(ahead, || {
+    while !chains.is_empty() && !crate::budget::over() {
+        let from = cx.here(b).map_or([f.x0, f.y0], xy);
+        let k = (0..chains.len())
+            .min_by(|&p, &q| {
+                let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
+                d(p).total_cmp(&d(q))
+            })
+            .expect("not empty");
+        let chain = chains.remove(k);
+        emit_chain(b, cx, &chain, first);
+    }
+    });
+    length
+}
+
+/// A steep region's level contours from its top down, chained ring under ring: the chains,
+/// their length, and whether the budget stopped it (see [`steep`]).
+fn levels(
+    cx: &Ctx,
+    g: usize,
+    cells: &[usize],
+    own: &[u32],
+    dist: &[f32],
+) -> (Vec<Vec<Pass>>, f64, bool) {
+    let f = &cx.f;
+    let mut length = 0.0;
+    {
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for &c in cells {
             lo = lo.min(f.z[c]);
@@ -1289,7 +1360,7 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
         let mut walls = std::collections::HashMap::new();
         while z > lo + 1e-4 {
             if crate::budget::over() {
-                return length;
+                return (open, length, true);
             }
             let reach = cx.band * stagger(level) + f.h;
             level += 1;
@@ -1329,21 +1400,8 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
             }
             z -= dz;
         }
-        chains.extend(open);
+        (open, length, false)
     }
-    // nearest chain next, each from its top
-    while !chains.is_empty() && !crate::budget::over() {
-        let from = cx.here(b).map_or([f.x0, f.y0], xy);
-        let k = (0..chains.len())
-            .min_by(|&p, &q| {
-                let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
-                d(p).total_cmp(&d(q))
-            })
-            .expect("not empty");
-        let chain = chains.remove(k);
-        emit_chain(b, cx, &chain, first);
-    }
-    length
 }
 
 fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
@@ -2020,7 +2078,7 @@ fn shallow(
     cx: &Ctx,
     mask: &[bool],
     near_corner: &[bool],
-    step: &dyn Fn(usize, [f64; 2]) -> f64,
+    step: &(dyn Fn(usize, [f64; 2]) -> f64 + Sync),
     first: &mut bool,
 ) -> f64 {
     let f = &cx.f;
@@ -2038,6 +2096,18 @@ fn shallow(
     }
     let mut length = 0.0;
     let mut left: Vec<usize> = (0..all.len()).collect();
+    // (on every core: each region's rows asked ahead, see crate::prefetch)
+    let pieces: Vec<usize> = if matches!(cx.part, Part::Flat(_)) {
+        (0..all.len()).collect()
+    } else {
+        Vec::new()
+    };
+    let (_, ahead) = crate::prefetch::ahead(&pieces, |&g| {
+        let mut b = Builder::new();
+        let mut len = 0.0;
+        shallow_region(&mut b, cx, g, &all, &own, &dist, &over, near_corner, step, &mut false, &mut len);
+    });
+    crate::prefetch::using(ahead, || {
     while !left.is_empty() {
         let from = cx.here(b).map_or([f.x0, f.y0], xy);
         let k = (0..left.len())
@@ -2047,138 +2117,162 @@ fn shallow(
             })
             .expect("not empty");
         let g = left.remove(k);
-        let cells = &all[g];
-        let (pos, round) = placed(f, cells);
-        cx.offset(b, best_offset(cx, cells, &over[g]));
-        let within = |p: [f64; 2], reach: f64| {
-            let c = f.at(p);
-            f.inside(p) && own[c] as usize == g + 1 && (dist[c] as f64) <= reach + 1e-6
-        };
-        let long = (!round).then(|| long_axis(f, &pos));
-        let region = Region {
-            cells,
-            pos,
-            round,
-            within: &within,
-            near_corner,
-        };
-        // the ways the rows can run: on a vise along it; round the bar the quickest
-        let mut ways: Vec<[f64; 2]> = long.into_iter().collect();
-        if f.round.is_some() {
-            for u in [[1.0, 0.0], [0.0, 1.0]] {
-                if !ways.contains(&u) {
-                    ways.push(u);
-                }
-            }
-        }
-        let mut best: Option<(f64, Vec<f64>, Vec<Run>)> = None;
-        for &u in &ways {
-            let Some((rows, runs)) = lay(cx, &region, u, step) else {
-                return length;
-            };
-            let t = if ways.len() > 1 {
-                let used: std::collections::HashSet<usize> =
-                    runs.iter().map(|r| r.rows[0]).collect();
-                minutes(cx, used.len(), &runs)
-            } else {
-                0.0
-            };
-            // (hardly quicker is no reason to turn instead of going along)
-            if best.as_ref().is_none_or(|b| t < 0.97 * b.0) {
-                best = Some((t, rows, runs));
-            }
-        }
-        let Some((_, rows, runs)) = best else {
-            continue;
-        };
-        // joined back and forth while the way between stays in the region
-        let stays = |a: [f64; 2], c: [f64; 2]| {
-            let n = ((d2(a, c) / (0.5 * f.h)).ceil() as usize).max(1);
-            (0..=n).all(|k| {
-                let t = k as f64 / n as f64;
-                within(
-                    [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t],
-                    cx.band,
-                )
-            })
-        };
-        let mut done = vec![false; runs.len()];
-        let mut at: Option<(usize, [f64; 2])> = None;
-        let mut last: Option<Pass> = None;
-        for _ in 0..runs.len() {
-            if crate::budget::over() {
-                return length;
-            }
-            // a run of the next row or two beside this one's end, else the nearest
-            let mut link: Option<(f64, usize, bool)> = None;
-            let mut any: Option<(f64, usize, bool)> = None;
-            for (q, run) in runs.iter().enumerate() {
-                if done[q] {
-                    continue;
-                }
-                let r = &run.pts;
-                for rev in [false, true] {
-                    let s = if rev { r[r.len() - 1] } else { r[0] };
-                    let k = run.rows[usize::from(rev)];
-                    let from = at.map(|t| t.1).or(cx.here(b).map(xy)).unwrap_or(s);
-                    let s = f.near(s, from);
-                    let d = d2(from, s);
-                    if any.is_none_or(|t| d < t.0) {
-                        any = Some((d, q, rev));
-                    }
-                    if let Some((k0, p)) = at {
-                        let gap = (rows[k] - rows[k0]).abs();
-                        if (1..=2).contains(&k.abs_diff(k0))
-                            && d < (4.0 * gap).max(1.5 * cx.band)
-                            && link.is_none_or(|t| d < t.0)
-                            && stays(p, s)
-                        {
-                            link = Some((d, q, rev));
-                        }
-                    }
-                }
-            }
-            let Some((_, q, rev)) = link.or(any) else {
-                break;
-            };
-            done[q] = true;
-            let mut r = runs[q].pts.clone();
-            if rev {
-                r.reverse();
-            }
-            if let (true, Some((_, p))) = (link.is_some(), at) {
-                // (round the axis, on from where the last one ended)
-                let by = f.near(r[0], p)[1] - r[0][1];
-                if by != 0.0 {
-                    r.iter_mut().for_each(|p| p[1] += by);
-                }
-            }
-            let pass = Pass {
-                pts: r.iter().map(|p| [p[0], p[1], cx.z(p[0], p[1])]).collect(),
-                closed: false,
-            };
-            if link.is_some() {
-                cx.surface_to(b, pass.pts[0], 0);
-            } else {
-                if let Some(l) = &last {
-                    cx.leave(b, l);
-                }
-                let lead = cx.pass_lead(&pass, false);
-                cx.enter(b, &lead, pass.pts[0], first);
-            }
-            for &p in &pass.pts[1..] {
-                length += cx.here(b).map_or(0.0, |a| d3(a, p));
-                cx.surface_to(b, p, 0);
-            }
-            at = Some((runs[q].rows[usize::from(!rev)], r[r.len() - 1]));
-            last = Some(pass);
-        }
-        if let Some(l) = &last {
-            cx.leave(b, l);
+        if !shallow_region(b, cx, g, &all, &own, &dist, &over, near_corner, step, first, &mut length) {
+            return;
         }
     }
     cx.offset(b, 0.0);
+    });
     length
+}
+
+/// One shallow region's rows, cut (see [`shallow`]); false: stopped (the budget, or no rows
+/// could be laid), nothing more to cut.
+#[allow(clippy::too_many_arguments)]
+fn shallow_region(
+    b: &mut Builder,
+    cx: &Ctx,
+    g: usize,
+    all: &[Vec<usize>],
+    own: &[u32],
+    dist: &[f32],
+    over: &[Vec<usize>],
+    near_corner: &[bool],
+    step: &(dyn Fn(usize, [f64; 2]) -> f64 + Sync),
+    first: &mut bool,
+    length: &mut f64,
+) -> bool {
+    let f = &cx.f;
+    let cells = &all[g];
+    let (pos, round) = placed(f, cells);
+    cx.offset(b, best_offset(cx, cells, &over[g]));
+    let within = |p: [f64; 2], reach: f64| {
+        let c = f.at(p);
+        f.inside(p) && own[c] as usize == g + 1 && (dist[c] as f64) <= reach + 1e-6
+    };
+    let long = (!round).then(|| long_axis(f, &pos));
+    let region = Region {
+        cells,
+        pos,
+        round,
+        within: &within,
+        near_corner,
+    };
+    // the ways the rows can run: on a vise along it; round the bar the quickest
+    let mut ways: Vec<[f64; 2]> = long.into_iter().collect();
+    if f.round.is_some() {
+        for u in [[1.0, 0.0], [0.0, 1.0]] {
+            if !ways.contains(&u) {
+                ways.push(u);
+            }
+        }
+    }
+    let mut best: Option<(f64, Vec<f64>, Vec<Run>)> = None;
+    for &u in &ways {
+        let Some((rows, runs)) = lay(cx, &region, u, step) else {
+            return false;
+        };
+        let t = if ways.len() > 1 {
+            let used: std::collections::HashSet<usize> =
+                runs.iter().map(|r| r.rows[0]).collect();
+            minutes(cx, used.len(), &runs)
+        } else {
+            0.0
+        };
+        // (hardly quicker is no reason to turn instead of going along)
+        if best.as_ref().is_none_or(|b| t < 0.97 * b.0) {
+            best = Some((t, rows, runs));
+        }
+    }
+    let Some((_, rows, runs)) = best else {
+        return true;
+    };
+    // joined back and forth while the way between stays in the region
+    let stays = |a: [f64; 2], c: [f64; 2]| {
+        let n = ((d2(a, c) / (0.5 * f.h)).ceil() as usize).max(1);
+        (0..=n).all(|k| {
+            let t = k as f64 / n as f64;
+            within(
+                [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t],
+                cx.band,
+            )
+        })
+    };
+    let mut done = vec![false; runs.len()];
+    let mut at: Option<(usize, [f64; 2])> = None;
+    let mut last: Option<Pass> = None;
+    for _ in 0..runs.len() {
+        if crate::budget::over() {
+            return false;
+        }
+        // a run of the next row or two beside this one's end, else the nearest
+        let mut link: Option<(f64, usize, bool)> = None;
+        let mut any: Option<(f64, usize, bool)> = None;
+        for (q, run) in runs.iter().enumerate() {
+            if done[q] {
+                continue;
+            }
+            let r = &run.pts;
+            for rev in [false, true] {
+                let s = if rev { r[r.len() - 1] } else { r[0] };
+                let k = run.rows[usize::from(rev)];
+                let from = at.map(|t| t.1).or(cx.here(b).map(xy)).unwrap_or(s);
+                let s = f.near(s, from);
+                let d = d2(from, s);
+                if any.is_none_or(|t| d < t.0) {
+                    any = Some((d, q, rev));
+                }
+                if let Some((k0, p)) = at {
+                    let gap = (rows[k] - rows[k0]).abs();
+                    if (1..=2).contains(&k.abs_diff(k0))
+                        && d < (4.0 * gap).max(1.5 * cx.band)
+                        && link.is_none_or(|t| d < t.0)
+                        && stays(p, s)
+                    {
+                        link = Some((d, q, rev));
+                    }
+                }
+            }
+        }
+        let Some((_, q, rev)) = link.or(any) else {
+            break;
+        };
+        done[q] = true;
+        let mut r = runs[q].pts.clone();
+        if rev {
+            r.reverse();
+        }
+        if let (true, Some((_, p))) = (link.is_some(), at) {
+            // (round the axis, on from where the last one ended)
+            let by = f.near(r[0], p)[1] - r[0][1];
+            if by != 0.0 {
+                r.iter_mut().for_each(|p| p[1] += by);
+            }
+        }
+        let pass = Pass {
+            pts: r.iter().map(|p| [p[0], p[1], cx.z(p[0], p[1])]).collect(),
+            closed: false,
+        };
+        if link.is_some() {
+            cx.surface_to(b, pass.pts[0], 0);
+        } else {
+            if let Some(l) = &last {
+                cx.leave(b, l);
+            }
+            let lead = cx.pass_lead(&pass, false);
+            cx.enter(b, &lead, pass.pts[0], first);
+        }
+        for &p in &pass.pts[1..] {
+            *length += cx.here(b).map_or(0.0, |a| d3(a, p));
+            cx.surface_to(b, p, 0);
+        }
+        at = Some((runs[q].rows[usize::from(!rev)], r[r.len() - 1]));
+        last = Some(pass);
+    }
+    if let Some(l) = &last {
+        cx.leave(b, l);
+    }
+    true
 }
 
 /// The direction rows run in a region: along its long axis (X when it has none).
@@ -2401,9 +2495,21 @@ pub fn plan(
         d: Vec::new(),
         round: None,
     };
+    // (on every core: the surface's rows asked ahead, see crate::prefetch)
+    let rows: Vec<usize> = (0..ny).collect();
+    let (_, ahead) = crate::prefetch::ahead(&rows, |&j| {
+        for c in j * nx..(j + 1) * nx {
+            let [x, y] = f.pos(c);
+            let z = dc.z_at(x, y, f64::NEG_INFINITY);
+            if let (Some(s), true) = (sel, z.is_finite() && z >= op.floor - 1e-6) {
+                s.z_at(x, y, f64::NEG_INFINITY);
+            }
+        }
+    });
+    let sampled = crate::prefetch::using(ahead, || {
     for c in 0..f.len() {
         if c % nx == 0 && crate::budget::over() {
-            return Ok(Summary::default());
+            return false;
         }
         let [x, y] = f.pos(c);
         let z = dc.z_at(x, y, f64::NEG_INFINITY);
@@ -2417,6 +2523,11 @@ pub fn plan(
                 )
             });
         }
+    }
+    true
+    });
+    if !sampled {
+        return Ok(Summary::default());
     }
     let m = ((0.3 * r / h).ceil() as usize).clamp(2, 3);
     f.d = fit(&f.z, nx, ny, h, m);
@@ -2659,8 +2770,8 @@ pub fn plan_bar(
             ball,
             y_most: op.y_offset.map_or(ball, f64::abs).min(ball),
             a_rate,
-            turned: Cell::new(0.0),
-            y: Cell::new(0.0),
+            turned: SyncCell::new(0.0),
+            y: SyncCell::new(0.0),
         }),
         op: &flat_op,
         r,
