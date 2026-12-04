@@ -2594,10 +2594,29 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
                     )
                 };
+                // (Mar: rest finishing after a flowline with a bigger ball) where that ball rests
+                let big = if o.rest_tool > 0 {
+                    let t = job.tool(o.rest_tool).ok_or_else(|| {
+                        Error::Invalid(format!(
+                            "program {}: rest_tool {}: the project has no such tool",
+                            prog.name, o.rest_tool
+                        ))
+                    })?;
+                    Some(cutter_for(o.rest_tool, t.shape)?)
+                } else {
+                    None
+                };
+                if big.is_some() && o.sides != job::FlowSides::OverAxis {
+                    b.warnings.push(
+                        "rotary flowline: rest finishing works over the axis only; the blade sides are finished all over"
+                            .into(),
+                    );
+                }
                 if o.sides == job::FlowSides::OverAxis {
                     let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let dc = index_cache::rotary(mesh, c, 0.0);
-                    strategy::rotary_flowline(&mut b, &dc, on.as_deref(), safe_r, o)
+                    let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
+                    strategy::rotary_flowline(&mut b, &dc, on.as_deref(), big.as_deref(), safe_r, o)
                 } else {
                     strategy::rotary_flowline_sides(&mut b, mesh, sel.as_ref(), c, safe_r, o)
                 }

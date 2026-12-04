@@ -193,6 +193,7 @@ pub fn rotary_flowline(
     b: &mut Builder,
     dc: &DropCutter,
     sel: Option<&DropCutter>,
+    rest: Option<&DropCutter>,
     safe_r: f64,
     op: &RotaryFlowline,
 ) -> Result<f64, String> {
@@ -250,6 +251,8 @@ pub fn rotary_flowline(
     // the picked faces: cut only where the tool rests on them, up at their edge and down at it
     // again (as rotary finishing: see rotary_finish_on)
     type P = (f64, f64);
+    // (rest finishing: and only where this tool's tip goes lower than the bigger ball's could, by
+    // more than what a rest finish leaves)
     let on = |p: P| {
         sel.is_none_or(|s| {
             on_faces(
@@ -257,6 +260,9 @@ pub fn rotary_flowline(
                 s.radius_at(p.0, p.1, -1.0),
                 -1.0,
             )
+        }) && rest.is_none_or(|g| {
+            dc.radius_at(p.0, p.1, -1.0)
+                < g.radius_at(p.0, p.1, -1.0) - super::three_axis::REST_FINISH_MIN
         })
     };
     let lerp = |p: P, q: P, t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
@@ -268,7 +274,7 @@ pub fn rotary_flowline(
     let up = std::cell::Cell::new(true);
     let was = std::cell::Cell::new(None::<P>);
     let go = |b: &mut Builder, x: f64, a: f64| {
-        if sel.is_none() {
+        if sel.is_none() && rest.is_none() {
             cut(b, x, a);
             return;
         }
@@ -312,7 +318,7 @@ pub fn rotary_flowline(
             .fold(0.0, f64::max)
     };
     // (on every core: the passes asked ahead, each from where the one before should end)
-    let ahead = if sel.is_none() {
+    let ahead = if sel.is_none() && rest.is_none() {
         passes_ahead(
             &chans,
             b.a,
@@ -337,14 +343,14 @@ pub fn rotary_flowline(
             let vs: Vec<f64> = (0..=last.max(1)).map(|k| k as f64 / n as f64).collect();
             let at = |i: usize, v: f64| c.lo[i] + v * (c.hi[i] - c.lo[i]);
             // down onto the first pass's start, from the safe radius
-            if sel.is_none() {
+            if sel.is_none() && rest.is_none() {
                 b.rapid_r(safe_r);
             }
             let a0 = at(0, vs[0]);
             // (A as near the last as the turn allows)
             let a0 = a0 + ((b.a - a0) / 360.0).round() * 360.0;
             let turn = a0 - at(0, vs[0]);
-            if sel.is_none() {
+            if sel.is_none() && rest.is_none() {
                 b.rapid(Some(c.xs[0]), None, Some(a0));
                 b.plunge(cl(c.xs[0], a0), op.plunge_feed);
             } else {
@@ -374,13 +380,17 @@ pub fn rotary_flowline(
                     go(b, x, a);
                 }
             }
-            if sel.is_none() || !up.get() {
+            if (sel.is_none() && rest.is_none()) || !up.get() {
                 b.rapid_r(safe_r);
             }
         }
     });
-    if sel.is_some() && b.moves.len() == first && !crate::budget::over() {
-        b.warnings.push(NOT_ON_PICKS.into());
+    if (sel.is_some() || rest.is_some()) && b.moves.len() == first && !crate::budget::over() {
+        b.warnings.push(if sel.is_some() {
+            NOT_ON_PICKS.into()
+        } else {
+            "rotary flowline: the bigger ball reaches all this one does, nothing left for a rest finish".into()
+        });
     }
     Ok(b.moves[first..]
         .iter()

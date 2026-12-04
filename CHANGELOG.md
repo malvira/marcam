@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rotary rest finishing after a flowline (2026-12-04)
+
+Mar: "Rotary rest finishing: after flowline, finish only what a bigger ball couldn't reach, with a smaller
+ball." A rotary flowline over the axis has "Rest after tool": the number of the bigger ball an earlier
+flowline finished with. It then cuts only where its own, smaller ball reaches deeper than that one could
+(the fillets at the blades' roots, the floors of channels too narrow for it), and goes over the rest.
+
 ### The Stock's Margin beside Fit to part (2026-12-04)
 
 Mar: "Stock margin field must NOT be hidden under More; put it right alongside the Fit to part button."

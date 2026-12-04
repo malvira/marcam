@@ -8504,6 +8504,91 @@ try {
       JSON.stringify({ typed, held, shownAfter }));
     await clean("the fixture's chuck fields");
   }
+  // (Mar: "rotary rest finishing: after flowline, finish only what a bigger ball couldn't reach, with a
+  // smaller ball") the finned hub on the 4th axis, a rotary flowline with a 6 mm ball, then one with the
+  // 3.175 mm ball: its form's "Rest after tool" set to the 6 mm ball's number (typed): planned again,
+  // fewer lines (only the corners)
+  if (want("rotary rest finishing")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    // two flowlines, as Mar finishes: the bigger ball's, then the 3.175 mm ball's
+    // (a new project has a 3.175 mm ball: the bigger one picked from the library in the first's tool list)
+    const addFlow = async (search) => {
+      const n = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.length");
+      await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const libP = await waitFor(() => where("dialog[open] #tpList .tp-row"), "the library", 8000).catch(() => null);
+      if (libP) await click("dialog[open] #tpList .tp-row", "3\.175");
+      await waitFor(() => read(`JSON.parse(document.getElementById('job').value).setups[0].operations.length > ${n}`), "rotary flowline added", 60000);
+      const id = await read("(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations; return o[o.length - 1].id; })()");
+      if (search) {
+        await waitFor(() => where("#opForm select[name=tool]"), "the operation's tool list", 15000);
+        await read("(() => { const e = document.querySelector('#opForm select[name=tool]'); e.value = '__add'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+        await waitFor(() => where("dialog[open] #tpList .tp-row"), "the tool dialog", 15000);
+        await click("#tpSearch");
+        for (const ch of search) await type(ch);
+        await sleep(300);
+        await click("#tpList .tp-row");
+        await settled();
+      }
+      if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+      await settled();
+      return id;
+    };
+    const bigId = await addFlow("metal 6 x 18");
+    const opId = await addFlow(null);
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const lines = () => read("(window.__marcam.state.result?.programs || []).reduce((n, p) => n + (p.lines || 0), 0)");
+    const whole = await lines();
+    // the bigger ball: the first flowline's tool, by its number
+    const big = await read(`JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === '${bigId}').tool`);
+    // (its form is open when it is selected: a click on its label then would close it)
+    if (!(await where("#opForm [name=rest_tool]"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
+    await waitFor(() => where("#opForm [name=rest_tool]"), "Rest after tool in its form", 20000).catch(() => {});
+    const field = await read("(() => { const e = document.querySelector('#opForm [name=rest_tool]'); return e ? e.closest('label')?.textContent.trim().slice(0, 40) : null; })()");
+    if (field) {
+      await click("#opForm [name=rest_tool]");
+      await key("a", 2);
+      for (const ch of String(big)) await type(ch);
+      await sleep(800);
+    }
+    await planned();
+    const rest = await lines();
+    const saved = await read(`JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === '${opId}').rest_tool ?? null`);
+    await shot("rotary_rest_finishing");
+    check("rotary flowline: \"Rest after tool\" in its form; the bigger tool's number typed there, it plans again finishing less (only where it reaches deeper)",
+      !!field && saved === big && whole > 0 && rest > 0 && rest < whole, JSON.stringify({ field, big, saved, whole, rest }));
+    await clean("rotary rest finishing");
+  }
   // (Mar: "the plan generation circles all progress at the same time and finish all at once. That
   // doesn't make sense. they are planning sequential ops and should be finishing one at a time in
   // turn") a plan of nine operations, its badges looked at every 50 ms as it goes: each finished in

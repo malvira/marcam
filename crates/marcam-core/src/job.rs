@@ -1927,6 +1927,11 @@ pub struct RotaryFlowline {
     /// The tip never goes below this radius (mm, >= 0).
     #[serde(default)]
     pub min_radius: f64,
+    /// Rest finishing (Mar): the number of an earlier finish's bigger ball; the passes cut only
+    /// where this tool reaches deeper than it could (fillets, narrow channel floors), up over the
+    /// rest. 0: everywhere. Over the axis only.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub rest_tool: u32,
     pub feed: f64,
     pub plunge_feed: f64,
     #[serde(default = "default_ramp_angle")]

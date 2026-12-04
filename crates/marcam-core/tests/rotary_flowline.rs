@@ -228,3 +228,61 @@ fn both_blade_sides_with_a_1_mm_ball_plan() {
             > 1000
     );
 }
+
+/// (Mar: "rotary rest finishing: after flowline, finish only what a bigger ball couldn't reach,
+/// with a smaller ball") the fins' channels finished by a 6 mm ball, then rest finished by the
+/// 3.175 mm one: it cuts only where it reaches deeper (along the fins' roots, where the 6 mm ball
+/// stood off), a fraction of a full flowline, clean of the part.
+#[test]
+fn a_rest_flowline_cuts_only_what_the_bigger_ball_could_not_reach() {
+    let mesh = finned();
+    let with_big = |extra: Value| {
+        let mut j = job(extra);
+        let mut t = j.tool(3).unwrap().clone();
+        t.number = 4;
+        t.shape = marcam::job::ToolShape::Ball { diameter: 6.0 };
+        j.tools.push(t);
+        j
+    };
+    let cuts = |j: &Job| {
+        let tps = marcam::plan_with_mesh(j, Some(&mesh)).unwrap();
+        let g = marcam::gouge_check(j, &tps, Some(&mesh)).unwrap();
+        let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+        assert!(deepest < 0.01, "{deepest} mm into the part");
+        let c: Vec<[f64; 3]> = tps[0]
+            .moves
+            .iter()
+            .filter_map(|m| match *m {
+                Move::Cut { x, r, a, .. } => Some([x, r, a]),
+                _ => None,
+            })
+            .collect();
+        (c, tps[0].notes.clone())
+    };
+    let (full, _) = cuts(&with_big(json!({})));
+    let (rest, notes) = cuts(&with_big(json!({"rest_tool": 4})));
+    eprintln!("full {} cuts, rest {} cuts", full.len(), rest.len());
+    assert!(!rest.is_empty(), "{notes:?}");
+    assert!(
+        rest.len() * 2 < full.len(),
+        "{} of {}",
+        rest.len(),
+        full.len()
+    );
+    // the rest is in the corners: within the 6 mm ball's radius of a fin's side (its angle at that
+    // X off the nearest fin by less than what 3 mm round the hub turns)
+    let near_fin = |c: &[f64; 3]| {
+        let fin = (TWIST * (c[0] + 30.0)).rem_euclid(90.0);
+        // (the tool's A is 90 - the part's angle: see the test above)
+        let part = (90.0 - c[2]).rem_euclid(90.0);
+        let off = (part - fin).rem_euclid(90.0);
+        // (4 mm round the hub at radius 6: the fin's half thickness and the big ball's radius)
+        off.min(90.0 - off) < (4.0 / 6.0_f64).to_degrees()
+    };
+    let far = rest.iter().filter(|c| !near_fin(c)).count();
+    assert!(
+        far * 10 < rest.len(),
+        "{far} of {} rest cuts away from the fins",
+        rest.len()
+    );
+}
