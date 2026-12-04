@@ -30,6 +30,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// A query: the index's id and its arguments' bits.
 pub type Key = [u64; 5];
 
+/// Answers got asking a piece ahead: each query with its answer and its cost.
+type Got = Vec<(Key, f64, u64)>;
+
 /// A new index's id (no two the same in a process).
 pub fn new_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -119,7 +122,10 @@ pub fn query(key: impl FnOnce() -> Key, f: impl FnOnce() -> f64) -> f64 {
     GOT.with(|g| g.borrow_mut().push((k, v, cost)));
     let past = SHARED.with(|s| {
         s.borrow().as_ref().is_some_and(|s| {
-            s.used.fetch_add(cost, Ordering::Relaxed).saturating_add(cost) > s.limit
+            s.used
+                .fetch_add(cost, Ordering::Relaxed)
+                .saturating_add(cost)
+                > s.limit
         })
     });
     if past {
@@ -147,9 +153,12 @@ pub fn can() -> bool {
 }
 
 /// Plan `pieces` ahead, each with `each` on any thread (its moves thrown away: only the
-/// answers it got are kept), and return what each returned and the answers. Nothing is asked
-/// unless [`can`].
-pub fn ahead<T: Sync, R: Send>(pieces: &[T], each: impl Fn(&T) -> R + Sync) -> (Vec<R>, Answers) {
+/// answers it got are kept), and return what each returned (None: not asked, past the budget)
+/// and the answers. Nothing is asked unless [`can`].
+pub fn ahead<T: Sync, R: Send>(
+    pieces: &[T],
+    each: impl Fn(&T) -> R + Sync,
+) -> (Vec<Option<R>>, Answers) {
     let mut answers = Answers::default();
     if !can() || pieces.is_empty() {
         return (Vec::new(), answers);
@@ -159,6 +168,10 @@ pub fn ahead<T: Sync, R: Send>(pieces: &[T], each: impl Fn(&T) -> R + Sync) -> (
         limit: crate::budget::left(),
     });
     let one = |t: &T| {
+        // (past the budget shared: the pieces left are not asked)
+        if shared.used.load(Ordering::Relaxed) > shared.limit {
+            return (None, Vec::new());
+        }
         let aside = crate::budget::set_aside();
         let mode = MODE.with(|m| m.replace(AHEAD));
         let had = GOT.with(|g| std::mem::take(&mut *g.borrow_mut()));
@@ -168,15 +181,15 @@ pub fn ahead<T: Sync, R: Send>(pieces: &[T], each: impl Fn(&T) -> R + Sync) -> (
         SHARED.with(|s| *s.borrow_mut() = was);
         MODE.with(|m| m.set(mode));
         crate::budget::put_back(aside);
-        (r, got)
+        (Some(r), got)
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let all: Vec<(R, Vec<(Key, f64, u64)>)> = {
+    let all: Vec<(Option<R>, Got)> = {
         use rayon::prelude::*;
         pieces.par_iter().map(one).collect()
     };
     #[cfg(target_arch = "wasm32")]
-    let all: Vec<(R, Vec<(Key, f64, u64)>)> = pieces.iter().map(one).collect();
+    let all: Vec<(Option<R>, Got)> = pieces.iter().map(one).collect();
     let n: usize = all.iter().map(|p| p.1.len()).sum();
     answers.reserve(n);
     let mut out = Vec::with_capacity(all.len());
@@ -246,7 +259,9 @@ mod tests {
             assert_eq!(r.len(), 100);
             assert_eq!(answers.len(), 100);
             let _g = crate::budget::Guard::start(1_000_000);
-            let got: Vec<f64> = using(answers, || xs.iter().chain(&[1000.0]).map(|&x| sq(x)).collect());
+            let got: Vec<f64> = using(answers, || {
+                xs.iter().chain(&[1000.0]).map(|&x| sq(x)).collect()
+            });
             assert_eq!(got[5], 25.0);
             assert_eq!(got[100], 1e6);
             assert_eq!(counts(), (100, 1));

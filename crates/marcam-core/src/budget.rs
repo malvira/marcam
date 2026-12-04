@@ -96,13 +96,12 @@ pub(crate) struct Aside(u64, u64, u64, u64);
 /// Set this thread's counts aside and count afresh with no limit (the work planned ahead for
 /// another thread is not this thread's; it is counted where it is used).
 pub(crate) fn set_aside() -> Aside {
-    let out = Aside(
+    Aside(
         USED.with(|u| u.replace(0)),
         LIMIT.with(|l| l.replace(u64::MAX)),
         MOVES.with(|u| u.replace(0)),
         MOVES_LIMIT.with(|l| l.replace(u64::MAX)),
-    );
-    out
+    )
 }
 
 /// The counts set aside put back.

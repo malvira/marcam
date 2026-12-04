@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Planning on every core in the native engine, the same toolpaths (2026-12-04)
+
+The CLI, MCP server, C and Python hosts plan finishing operations (flowline, rotary parallel, adaptive
+finish) and the gouge check on every core: the drop-cutter's questions are asked ahead in parallel,
+then the operation plans as before with the answers at hand, so the moves, warnings, refusals and
+checks are the same bit for bit. The impeller 39.8 → 26.8 s, the finish-test plate 38.3 → 20.7 s. The
+web app is unchanged (one thread to its engine).
+
 ### Full suite: usereye in 4 jobs a side (2026-12-04)
 
 GitHub's full run splits the user-eye checks into 4 jobs per OS, their sections dealt by how long each
