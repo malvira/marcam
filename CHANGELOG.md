@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Every NC file is checked as a machine runs it (tests) (2026-12-04)
+
+Mar's flowline file on the Z1 had no Y word while the simulation (which plays the toolpath, not the file)
+was right. The test suite now runs every posted file through a simple G-code interpreter of its own, from
+an unknown machine position and again after every tool change, and checks that the tool goes where the
+plan has it and that the file keeps the rules a machine needs (every axis written before a cut, spindle on
+and a feed before cutting, A turned only at the clearance, the A wrap, M5 and M30 at the end, no bad
+numbers). Every example program, each operation exported by itself, on all four machines; Mar's projects
+in the full suite. It found the two fixes above. Nothing in the app changes.
+
 ### Rotary flowline on both blade sides with a small ball no longer crashes planning (2026-12-04)
 
 Rotary flowline with Blade sides "both" and a 1 mm ball on the finned hub never finished: a move turning

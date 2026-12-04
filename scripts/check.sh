@@ -75,7 +75,7 @@ if [ "$1" = "--fast" ]; then
   step "lints" cargo clippy --workspace --exclude marcam-step --all-targets -- -D warnings
   # (golden.rs and the CLI's knob run: every golden G-code, byte for byte)
   step "engine: unit tests, golden G-code, export, gouges, collisions, simulation" \
-    node scripts/cargo-test-timed.mjs engine-fast --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim --test rough_rapids
+    node scripts/cargo-test-timed.mjs engine-fast --release -p marcam-core --lib --test golden --test export --test gouge25d --test collision --test sim --test rough_rapids --test nc_sanity --test post_full_position
   step "command line" node scripts/cargo-test-timed.mjs cli-fast --release -p marcam-cli --test cli
   step "WebAssembly build" sh scripts/build-wasm.sh
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs

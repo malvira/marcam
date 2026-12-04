@@ -205,6 +205,34 @@ Planning on several cores likewise: `tests/threads.rs` plans every example, the 
 patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads and compares toolpaths, gouge
 and collision reports bit for bit.
 
+**NC files checked as a machine runs them** (Mar, 2026-12-04: the flowline file had no Y word while the
+simulation, which plays the toolpath and not the file, was right). `crates/marcam-core/tests/nc_check/`
+is a deliberately simple G-code interpreter of its own (not the post's or the verifier's code). It runs a
+posted file from an unknown machine position, unknown again after every `M6`, and checks:
+
+- the **replay**: after each move's line (as `post_lines` maps them) the tool is where the planned
+  toolpath has it, within the printed digits (rotary moves X, Z, A and Y 0; poses as the tip and tool
+  direction in the part's frame; drilling cycles and custom toolpaths as given are not replayed);
+- every axis (X Y Z, and A in a program that turns A) written before the first cut after the start and
+  each tool change;
+- no G1/G2/G3 without the spindle on (M3/M4 with S > 0 since the last M6 or M5) and a positive F; arcs
+  with I or J;
+- every word a letter and a finite number; only the G and M codes marcam writes (metric, absolute);
+- A turned by a rapid only at the clearance height (the distance from the axis); G92 only for A, at a
+  whole turn, at the clearance (or at the start, A not known yet);
+- a rotary Makera program ends with A in [0, 360) (the wrap), and every program with M5 then M30;
+- X, Y, Z inside the planned toolpath's extents.
+
+`tests/nc_sanity.rs` (in the fast gate, about 12 s) runs it on every example program, each operation
+exported by itself (`export::splice`, as the app's NC exports) and the first two together, on all four
+built-in machines, numbered and without comments too; it also proves the interpreter and the replay
+catch a missing Y, a cut with the spindle off, no feed, a bad number, a low A rapid, a missing M30, G91,
+an unwound A and a changed number. `tests/nc_sanity_full.rs` (full suite) adds the dome bar, the finned
+hub (rotary flowline with a 1 mm ball on both blade sides, adaptive finishing round the bar) and every
+`.marcam` bundle in `fixtures-local` (Mar's projects, impeller-13 among them; skipped without them).
+It found, on its first run, LinuxCNC's two-line tool change throwing the G-code view one line off and a
+rotary flowline that never finished planning.
+
 Every program the examples, the dome test bar and a finned hub (rotary flowline, adaptive finishing round
 the bar) post, for the Z1, the Carvera and LinuxCNC, writes X, Y, Z (and A, if it turns A) before its first
 cut after the start and after each tool change, from at least the cut's height:
