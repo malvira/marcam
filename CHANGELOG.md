@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing picks a painted surface (2026-12-04)
+
+Mar: "Rotary adaptive finish gets painted surface picking (Brush/Patches/Grow) like rotary_finish /
+rotary_parallel / rotary_flowline." Selected, a rotary adaptive finishing now offers the same surface
+tools: Patches (split where the part turns), Grow (from a click until an edge) and Brush, and finishes only
+what is picked.
+
 ### The simulation's "deepest gouge" agrees with the gouge check on parts with overhangs (2026-12-04)
 
 Mar's impeller: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm once the chosen

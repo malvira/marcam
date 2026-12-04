@@ -120,7 +120,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   with the tool's finish profile in the material the stepover and the feed that gives. Without
   it the spacing given is used.
 - `rotary_adaptive_finish`: 4-axis simultaneous finishing of the whole surface round the bar (or picked
-  faces) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
+  faces, or a surface painted finer than its faces: Patches, Grow and Brush, as for `rotary_finish`) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
   round it (one helix), levels at constant radius on the walls, pencil passes in corners. Where the
   ball would cut with its tip, the tool stands off the axis in Y (`y_offset`: at most so far; empty:
   the ball's radius; 0: never). A ball or a tapered ball; roughing before it.

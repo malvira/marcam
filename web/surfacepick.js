@@ -6,7 +6,8 @@
 // surface.rs reads it).
 
 /** The operations that finish only the triangles picked. */
-export const PAINTABLE = ["raster3d", "waterline", "rotary_finish", "rotary_parallel", "rotary_flowline"];
+// (Mar: rotary adaptive finishing picked the same way as the other 4th-axis finishes)
+export const PAINTABLE = ["raster3d", "waterline", "rotary_finish", "rotary_parallel", "rotary_flowline", "rotary_adaptive_finish"];
 
 export function encodePainted(on) {
   const runs = [];

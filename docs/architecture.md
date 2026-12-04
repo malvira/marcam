@@ -78,7 +78,7 @@ rises above them, only the tolerance, and to the scallop at most (finer, the imp
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, pockets, faces, edge loops, bands) and fills an operation's fields
-from them; `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
+from them; `surface.rs` picks finer than faces (patches, grow, brush; offered on the operations `PAINTABLE` in `web/surfacepick.js` lists: the raster, waterline and the rotary finishes, rotary adaptive finishing among them). `replace.rs` finds picks
 again on a new version of the part (`resolve`), and where the part is after it moved or turned (`moved`:
 each pick's feature as it was, then the one of the same faces where it is). Coordinates typed by hand are an Advanced option.
 An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed
