@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Full suite: a job's verdict from its checks, not from a report step (2026-12-04)
+
+`scripts/full-suite.mjs` judges a job red by the steps that run its checks (or a cancel or timeout), not by
+a step that only reports or keeps the log: full-20's jobs were red on such a step with every check passed.
+
 ### Full suite: a job without a flaky check no longer fails (2026-12-04)
 
 Full-20: every job without a flaky check went red at its "report the flaky checks" step, though its

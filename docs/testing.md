@@ -71,7 +71,9 @@ commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `
 e2e, usereye, stress), STEP import, the Windows engine, and the GPU part on the PC (below). Windows' e2e,
 usereye and stress run on as **monitors**: their reds go to the fix queue like any other, but they do not
 block a promotion. `scripts/full-suite.mjs` marks each job `[gating]` or `[monitor]`, lists the gating reds
-and the monitor reds apart, and exits 1 only on a gating red.
+and the monitor reds apart, and exits 1 only on a gating red. A job is red by its checks' own steps (`scripts/check.sh`,
+the build, STEP), or cancelled or timed out; a step that only reports (`report ...`, `keep ...`, the knob timing)
+does not make it red.
 
 **Pre-existing reds (Mar, 2026-12-04).** A red that is also red on the current stable does not block the next
 one. `scripts/full-suite.mjs` reads the latest `stable-v*` tag's commit and its last finished full run; a

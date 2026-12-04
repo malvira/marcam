@@ -65,7 +65,11 @@ async function jobsOf(run) {
   };
   const out = [];
   for (const job of (await api(`actions/runs/${run.id}/jobs?per_page=100`)).jobs) {
-    const red = job.conclusion != null && job.conclusion !== "success" && job.conclusion !== "skipped";
+    // (red by the checks' own steps, not by a step that only reports: full-20's jobs went red on the
+    // flaky report's exit code with every check passed; a job cancelled or timed out is red)
+    const report = (s) => /^(report |keep |knob timing)/.test(s.name);
+    const red = job.conclusion != null && job.conclusion !== "success" && job.conclusion !== "skipped" &&
+      (job.conclusion !== "failure" || (job.steps || []).some((s) => s.conclusion === "failure" && !report(s)));
     out.push({
       job,
       red,
@@ -116,7 +120,8 @@ const red = { gating: [], "pre-existing": [], monitor: [] };
 const flaky = [];
 for (const { job, red: isRed, flaky: fl, lines } of jobs) {
   const kind = gating(job.name) ? "gating" : "monitor";
-  console.log(`  ${job.name} [${kind}]: ${job.conclusion ?? job.status}${mins(job)}`);
+  const state = job.conclusion === "failure" && !isRed ? "checks passed (a report step failed)" : job.conclusion ?? job.status;
+  console.log(`  ${job.name} [${kind}]: ${state}${mins(job)}`);
   for (const l of fl) flaky.push(`${job.name}: ${l.replace(/^FLAKY\s+/, "")}`);
   if (!isRed) continue;
   // (pre-existing: it names its failures, and every one was red on the stable too, on the same OS)
