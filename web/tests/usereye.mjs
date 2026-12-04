@@ -8405,6 +8405,35 @@ try {
       !!partOn && partOn.w > 50 && !partOff && !!(await partDrawn()) && dPart > n * 0.01, JSON.stringify({ partOn, partOff, dPart, n }));
     await clean("the playback's part and stock outline");
   }
+  // (Mar: "why are the chuck parameters ghosted out ... like I can't edit them") the startup knob on the
+  // 4th axis: its Fixture's Chuck Ø, length and grip typed digit by digit as a person types them: each
+  // keeps every digit, in the field and in the project
+  if (want("the fixture's chuck fields take what is typed")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await click("#tree .tree-setup.active [data-act=fixture]");
+    await sleep(800);
+    const typed = {};
+    for (const [id, val] of [["fxChuckD", "70"], ["fxChuckL", "35"], ["fxGripLen", "12"]]) {
+      await click(`#${id}`);
+      await key("a", 2);
+      for (const ch of val) {
+        await type(ch);
+        await sleep(220);
+      }
+      await sleep(1200);
+      typed[id] = await read(`document.getElementById('${id}')?.value ?? null`);
+    }
+    await settled();
+    const held = await read("JSON.stringify((() => { const d = JSON.parse(document.getElementById('job').value); return d.setups?.find((s) => s.id === window.__marcam.state.tree.setup)?.holding ?? null; })())").then(JSON.parse);
+    const shownAfter = await read("['fxChuckD', 'fxChuckL', 'fxGripLen'].map((id) => document.getElementById(id)?.value ?? null)");
+    await shot("fixture_chuck_typed");
+    check("the fixture's chuck fields: 70, 35 and 12 typed digit by digit are kept, in the fields and in the project",
+      typed.fxChuckD === "70" && typed.fxChuckL === "35" && typed.fxGripLen === "12" && held?.chuck_diameter === 70 && held?.chuck_length === 35 && held?.chuck === 12 && shownAfter.join() === "70,35,12",
+      JSON.stringify({ typed, held, shownAfter }));
+    await clean("the fixture's chuck fields");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

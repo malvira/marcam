@@ -267,8 +267,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     // (the Stock and Part panes: the field being typed in kept as typed, focus and caret; Mar
     // typed a stock length and the pane drawn again after the first digit kept only it)
+    // (and the Fixture's: Mar, "why are the chuck parameters ghosted out ... I can't edit them":
+    // 70 typed in Chuck Ø kept the 7, the pane drawn again after it and the 0 typed into nothing)
     let paneFocus = null;
-    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
+    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#fixturePane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
       paneFocus = { id: fa.id, v: fa.value, s: fa.selectionStart, e: fa.selectionEnd };
     }
     const scrolls = [];

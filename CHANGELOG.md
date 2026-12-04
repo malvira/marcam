@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The Fixture's chuck fields keep every digit typed (2026-12-04)
+
+Mar: "why are the chuck parameters ghosted out ... like I can't edit them." Empty, they show their
+defaults (65, 30, 0) in grey; typed into, the pane was drawn again after the first digit and the rest
+went nowhere: 70 typed in Chuck Ø kept 7. The Fixture pane now keeps the field being typed in, as the
+Stock and Part panes do.
+
 ### Finish test: a roughing flat bigger than the ball is taken, and what it leaves is roughed with the ball (2026-12-04)
 
 Mar: the Finish test wizard refused "the 3.175 mm flat is too big for the plate's cells: rough with a flat
