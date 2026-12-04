@@ -219,6 +219,7 @@ posted file from an unknown machine position, unknown again after every `M6`, an
 - no G1/G2/G3 without the spindle on (M3/M4 with S > 0 since the last M6 or M5) and a positive F; arcs
   with I or J;
 - every word a letter and a finite number; only the G and M codes marcam writes (metric, absolute);
+- comments never nested and closed on their line (LinuxCNC stops on a comment in a comment);
 - A turned by a rapid only at the clearance height (the distance from the axis); G92 only for A, at a
   whole turn, at the clearance (or at the start, A not known yet);
 - a rotary Makera program ends with A in [0, 360) (the wrap), and every program with M5 then M30;
@@ -228,7 +229,7 @@ posted file from an unknown machine position, unknown again after every `M6`, an
 exported by itself (`export::splice`, as the app's NC exports) and the first two together, on all four
 built-in machines, numbered and without comments too; it also proves the interpreter and the replay
 catch a missing Y, a cut with the spindle off, no feed, a bad number, a low A rapid, a missing M30, G91,
-an unwound A and a changed number. `tests/nc_sanity_full.rs` (full suite) adds the dome bar, the finned
+an unwound A, a changed number and a comment in a comment. `tests/nc_sanity_full.rs` (full suite) adds the dome bar, the finned
 hub (rotary flowline with a 1 mm ball on both blade sides, adaptive finishing round the bar) and every
 `.marcam` bundle in `fixtures-local` (Mar's projects, impeller-13 among them; skipped without them).
 It found, on its first run, LinuxCNC's two-line tool change throwing the G-code view one line off and a

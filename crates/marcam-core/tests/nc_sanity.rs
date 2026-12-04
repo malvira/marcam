@@ -28,6 +28,11 @@ fn the_interpreter_finds_what_a_machine_would_do_wrong() {
     assert!(has(&ok.replace("M30", ""), "M30"));
     assert!(has(&ok.replace("G21 G90", "G21 G91"), "G91"));
     assert!(has(&ok.replace("A10.000", "A400.000"), "not wound back"));
+    // (Mar's impeller-13 header: "((Warning: ...))", which LinuxCNC refuses)
+    assert!(has(&format!("((Warning: x))\n{ok}"), "inside a comment"));
+    assert!(has(&format!("(a (b) c)\n{ok}"), "inside a comment"));
+    assert!(has(&format!("(a\n{ok}"), "not closed"));
+    assert!(has(&format!("a)\n{ok}"), "no comment open"));
     // and again after a second tool change
     let two = ok.replace(
         "M5\nM30",

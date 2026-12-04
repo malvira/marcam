@@ -296,6 +296,11 @@ of a Carvera tool holder; set your own for a Z1's collet. The lasers and the hol
   program) at the clearance height before any cut; an axis a move would leave unwritten is written
   that way first. (2026-12-04: Mar's rotary flowline never sent Y and cut beside the part.)
   `crates/marcam-core/tests/post_full_position.rs` checks it on every example program.
+- **Comments are never nested** (all posts). Every comment marcam writes (the title, the tool, the
+  zero, notes, warnings, operation labels) is one `( ... )` on its line; parentheses inside the text
+  become brackets: `(T2 90 deg V-bit, tip on the axis centreline [Y0])`. LinuxCNC stops on a comment
+  in a comment. (2026-12-04: every warning was written `((Warning: ...))`.) Machine templates and a
+  custom toolpath's own lines are written as given.
 - **Where `Carvera.cps` differs from the marcam Z1 templates** (none of these change feeds or
   motion):
   - the program starts `G90 G94 G17` + `G21`, where ours is `G21 G90 G94` + `G17`;

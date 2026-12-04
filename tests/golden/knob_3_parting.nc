@@ -1,5 +1,5 @@
 (Knob cut off the bar)
-(T3 3 mm flat endmill, 16 mm flute (parting))
+(T3 3 mm flat endmill, 16 mm flute [parting])
 (Zero: X0 front face, Y0/Z0 rotation axis, A rotates about X)
 G21 G90 G94
 G17

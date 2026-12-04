@@ -246,7 +246,7 @@ fn run_checks_machine_limits_and_uses_library_tools() {
     );
     let nc = std::fs::read_to_string(dir.join("knob_1_profile.nc")).unwrap();
     assert!(
-        nc.contains("(T1 Spiral O Metal 3.175 x 12 mm (single flute))"),
+        nc.contains("(T1 Spiral O Metal 3.175 x 12 mm [single flute])"),
         "{}",
         &nc[..300]
     );

@@ -62,8 +62,11 @@ fn words(line: &str) -> Result<Vec<(char, f64)>, String> {
     let mut depth = 0;
     for c in line.chars() {
         match c {
+            // (LinuxCNC stops on a comment in a comment)
+            '(' if depth > 0 => return Err("a comment inside a comment".into()),
             '(' => depth += 1,
             ')' if depth > 0 => depth -= 1,
+            ')' => return Err("a ) with no comment open".into()),
             ';' if depth == 0 => break,
             _ if depth == 0 => code.push(c),
             _ => {}

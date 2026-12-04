@@ -1,5 +1,5 @@
 (Knob diamond knurl)
-(T2 90 deg V-bit, tip must be on the axis centreline (Y0))
+(T2 90 deg V-bit, tip must be on the axis centreline [Y0])
 (Zero: X0 front face, Y0/Z0 rotation axis, A rotates about X)
 G21 G90 G94
 G17

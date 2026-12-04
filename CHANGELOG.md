@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### NC comments are no longer nested (2026-12-04)
+
+Every warning in an NC file's header was written in two pairs of parentheses, `((Warning: ...))`, and a
+tool or note with parentheses in its text (`(T2 90 deg V-bit, ... centreline (Y0))`) nested one comment in
+another. The Makera runs them, but LinuxCNC stops on a nested comment. Comments are now one pair of
+parentheses with brackets inside. The NC checks in the test suite now refuse a comment in a comment.
+The knob goldens change on their tool comment line only.
+
 ### An NC export no longer lists the other operations' warnings (2026-12-04)
 
 Mar's impeller-13: the flowline file (one operation, T3) began with eight warnings about T1's adaptive

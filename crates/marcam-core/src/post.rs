@@ -513,16 +513,16 @@ pub fn post_lines(
     let safe = num(tp.safe_r);
     let mut out: Vec<String> = Vec::new();
 
-    out.push(format!("({})", tp.title));
+    out.push(comment(&tp.title));
     if let Some((n, desc)) = &tp.tool {
-        out.push(format!("(T{n} {desc})"));
+        out.push(comment(&format!("T{n} {desc}")));
     }
     if let Some(c) = tp
         .origin_comment
         .as_ref()
         .or(machine.origin_comment.as_ref())
     {
-        out.push(format!("({c})"));
+        out.push(comment(c));
     }
     out.extend(machine.preamble.iter().cloned());
     // the setup's own: its work offset, its header lines
@@ -535,7 +535,7 @@ pub fn post_lines(
         out.push(fill(line, tool0, 0, &safe));
     }
     for note in &tp.notes {
-        out.push(format!("({note})"));
+        out.push(comment(note));
     }
     if tp.reset_a {
         if let Some(r) = &machine.reset_rotary {
@@ -610,7 +610,7 @@ pub fn post_lines(
         match mv {
             // (written as the moves it turned into, see [`offset_poses`])
             Move::YOffset { .. } => {}
-            Move::Comment { text } => out.push(format!("({text})")),
+            Move::Comment { text } => out.push(comment(text)),
             Move::Operation {
                 id,
                 kind,
@@ -686,7 +686,7 @@ pub fn post_lines(
                     Ok(a) => a,
                     Err(e) => {
                         // planning checks this; a hand-made toolpath gets a visible stop
-                        out.push(format!("(marcam: {e})"));
+                        out.push(comment(&format!("marcam: {e}")));
                         out.push("M0".into());
                         continue;
                     }
@@ -1103,6 +1103,38 @@ pub fn post_lines(
 }
 
 /// A G-code line without its comments (`(...)` and from `;` on); lines of their own go.
+/// A comment line: `(text)`, never nested (LinuxCNC stops on a nested comment): a text that is
+/// already one comment loses its own parentheses, and those inside it become brackets.
+fn comment(text: &str) -> String {
+    let t = text.trim();
+    let inner = t
+        .strip_prefix('(')
+        .and_then(|r| r.strip_suffix(')'))
+        .filter(|r| {
+            // (one comment, not "(a) and (b)")
+            let mut depth = 0i32;
+            r.chars().all(|c| {
+                depth += match c {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                };
+                depth >= 0
+            }) && depth == 0
+        })
+        .unwrap_or(t);
+    let inner: String = inner
+        .chars()
+        .map(|c| match c {
+            '(' => '[',
+            ')' => ']',
+            '\n' | '\r' => ' ',
+            c => c,
+        })
+        .collect();
+    format!("({inner})")
+}
+
 fn strip_comments(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut depth = 0;
