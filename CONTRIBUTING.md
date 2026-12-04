@@ -132,7 +132,7 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
 - **Part generators are test fixtures**, outside the engine.
 - **Mar's model and project files stay out of this public repo.** Makera's vendor files are not
   vendored: profiles are written from the facts in them, with the sources cited.
-- **Port 8000 always runs** the deployed build, for Mar.
+- **Ports 8000 and 8001 always run** (the deployed build and the stable one), for Mar; `start-marcam-servers.cmd` starts whichever is down ([release.md](docs/release.md#ports-8000-and-8001-always-run)).
 - **Every deploy to port 8000 is a tagged release**: a minor bump for a feature, a patch bump for fixes,
   and each stable release (port 8001) the next major ([docs/release.md](docs/release.md#versions)).
   **One fix, one commit, one patch**: a bug fix is never mixed with a feature; each fix is a commit of

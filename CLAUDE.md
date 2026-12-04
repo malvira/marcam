@@ -56,8 +56,10 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 
 - All dev work runs on Mar's PC (FRACTAL-WIN, Windows), not in the cloud.
 - Several threads work at once: use your own clone or worktree, never someone else's checkout.
-- **Never stop or replace the server on port 8000**, and never touch its checkout
-  (`marcam-serve`) except to deploy ([docs/release.md](docs/release.md)). Tests use other ports.
+- **Never stop or replace the servers on ports 8000 and 8001**, and never touch their checkouts
+  (`marcam-serve`, `marcam-serve-8001`) except to deploy or promote ([docs/release.md](docs/release.md)).
+  Tests use other ports. Never leave either down; any you start, start detached
+  (`start-marcam-servers.cmd`).
 - Merge gate: `sh scripts/check.sh --fast` plus the feature's own user-eye check. The full suite
   never gates ([docs/testing.md](docs/testing.md)).
 - Call a feature "live" only after its user-eye check passes against `:8000` itself.

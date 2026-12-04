@@ -105,15 +105,24 @@ deploy swaps files, and the server keeps running.
 
 To roll back: check out the previous commit there and put its `web/pkg` copy back.
 
-### Port 8000 always runs
+### Ports 8000 and 8001 always run
 
-Mar uses it directly. Never stop it, never run tests or probes on its port, never edit its checkout
-except to deploy. If `scripts/serve.py` itself changed, restart it straight away, so the gap is
-seconds. After a reboot (or if it died), start it detached:
+Mar uses both directly. Never stop either, never run tests or probes on their ports, never edit their
+checkouts except to deploy or promote. If `scripts/serve.py` itself changed, restart it straight away, so
+the gap is seconds. A thread never ends its work, or its session, with either down (Mar, 2026-12-04: they
+were left down when the usage ran out, and he could not start them).
+
+After a reboot, or if one died, `C:\Users\malvira\ClaudeCode\start-marcam-servers.cmd` (on Mar's
+Desktop: "Start marcam servers") starts whichever of the two is not answering, and says what each serves
+(`git describe` of its checkout). It starts each detached and hidden, so it keeps running when its window,
+or the Claude session that ran it, ends. By hand, one of them:
 
 ```powershell
 Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
 ```
+
+(`8001` in `marcam-serve-8001` for the stable one.) Never start them as children of your own shell: they
+end with it.
 
 ## Promoting to port 8001
 
