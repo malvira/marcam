@@ -4951,7 +4951,22 @@ try {
     await settled();
     const r3 = await row();
     check("NC exports: Write saves knob_turn_chamfer.nc, the turning (T1) then the chamfer (T2) in it", file === "knob_turn_chamfer.nc" && text.startsWith("(knob_turn_chamfer)") && /T1 M6/.test(text) && /T2 M6/.test(text) && text.indexOf("T1 M6") < text.indexOf("T2 M6") && !/knurl/i.test(text), JSON.stringify({ file, lines: text.split("\n").length }));
-    check("NC exports: once written its line says in sync", /in sync/.test(r3) && !/out of sync/.test(r3), r3);
+    // (Mar's impeller on the Z1: no Y word in the file, cut beside the part) after each tool
+    // change the file writes X, Y, Z and A before its first cut
+    const placed = (() => {
+      const out = [];
+      let seen = null;
+      for (const l of text.split("\n")) {
+        const c = l.split("(")[0].trim();
+        if (/^T[0-9]+ M6\b/.test(c)) { seen = new Set(); continue; }
+        if (!seen) continue;
+        if (/^G[123]\b/.test(c)) { out.push([...seen].sort().join("")); seen = null; continue; }
+        for (const m of c.matchAll(/([XYZA])-?[0-9.]/g)) seen.add(m[1]);
+      }
+      return out;
+    })();
+    check("NC exports: the written file says X, Y, Z and A after each tool change, before it cuts", placed.length === 2 && placed.every((s) => s === "AXYZ"), JSON.stringify(placed));
+    check("NC exports: once written its line says in sync",/in sync/.test(r3) && !/out of sync/.test(r3), r3);
     // the chamfer's feed changed: planned again by itself, the export's file is now out of date
     await click("#tree .tree-op .tree-label", "V-bit flank chamfer");
     await sleep(500);

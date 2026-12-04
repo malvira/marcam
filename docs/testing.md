@@ -203,6 +203,11 @@ Planning on several cores likewise: `tests/threads.rs` plans every example, the 
 patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads and compares toolpaths, gouge
 and collision reports bit for bit.
 
+Every program the examples, the dome test bar and a finned hub (rotary flowline, adaptive finishing round
+the bar) post, for the Z1, the Carvera and LinuxCNC, writes X, Y, Z (and A, if it turns A) before its first
+cut after the start and after each tool change, from at least the cut's height:
+`crates/marcam-core/tests/post_full_position.rs`.
+
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
 the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30). The generated C header is the same idea: `MARCAM_BLESS=1` on

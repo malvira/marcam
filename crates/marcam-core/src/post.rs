@@ -9,6 +9,60 @@ struct State {
     z: Option<f64>,
     a: f64,
     y: Option<f64>,
+    /// (Mar's impeller-13 on the Z1: a rotary flowline never wrote Y, and the machine cut at
+    /// the Y the tool length probe left it at) which of X, Y, Z, A this program has written
+    /// since it began or since the last tool change. Until then the machine's place is
+    /// unknown: the first moves write every axis, whatever the values above assume.
+    known: [bool; 4],
+}
+
+/// Before a feed move that does not write every axis itself (`writes`): the axes still
+/// unknown (see [`State::known`]) written as rapids. X, Y and A only at the clearance height
+/// `safe` (up to it first, back down to where the move starts after): never fed sideways or
+/// turned from wherever the machine was. Y is the rotation axis (0) in a rotary program,
+/// unless a move put the tool elsewhere; A only in a program that turns it (`rotary`).
+fn settle(
+    out: &mut Vec<String>,
+    s: &mut State,
+    word: &dyn Fn(usize, f64) -> String,
+    rotary: bool,
+    safe: f64,
+    writes: [bool; 4],
+) {
+    let x = s.x.filter(|_| !writes[0] && !s.known[0]);
+    let y = (!writes[1] && !s.known[1] && (rotary || s.y.is_some())).then(|| s.y.unwrap_or(0.0));
+    let a = (!writes[3] && !s.known[3] && rotary).then_some(s.a);
+    if x.is_none() && y.is_none() && a.is_none() {
+        if !writes[2] && !s.known[2] {
+            if let Some(z) = s.z {
+                out.push(format!("G0 {}", word(2, z)));
+                s.known[2] = true;
+            }
+        }
+        return;
+    }
+    let here = s.z;
+    let raise = !s.known[2] || here.is_none_or(|z| z < safe - 1e-9);
+    if raise {
+        out.push(format!("G0 {}", word(2, safe)));
+    }
+    let mut w = String::from("G0");
+    for (k, v) in [(0, x), (1, y), (3, a)] {
+        if let Some(v) = v {
+            w += &format!(" {}", word(k, v));
+            s.known[k] = true;
+        }
+    }
+    out.push(w);
+    if let Some(y) = y {
+        s.y = Some(y);
+    }
+    match here {
+        Some(z) if raise && (z - safe).abs() > 1e-9 => out.push(format!("G0 {}", word(2, z))),
+        None => s.z = Some(safe),
+        _ => {}
+    }
+    s.known[2] = true;
 }
 
 fn fill(template: &str, tool: u32, rpm: u32, safe: &str) -> String {
@@ -494,7 +548,17 @@ pub fn post_lines(
         z: None,
         a: 0.0,
         y: None,
+        known: [false; 4],
     };
+    // a program that turns A (rotary moves, or a pose tilted off the vertical): its first
+    // moves write A too
+    let rotary = tp.reset_a
+        || tp.moves.iter().any(|m| match m {
+            Move::Rapid { .. } | Move::Cut { .. } | Move::Plunge { .. } => true,
+            Move::Pose { axis, .. } => (axis[2] - 1.0).abs() > 1e-9,
+            _ => false,
+        });
+    let word_fn = |k: usize, v: f64| word(k, v);
     // inside an operation that asks for arcs: its tolerance; moves folded into an arc
     let mut arc_tol: Option<f64> = None;
     let mut skip = 0usize;
@@ -538,6 +602,7 @@ pub fn post_lines(
                 s.x = None;
                 s.y = None;
                 s.z = None;
+                s.known = [false; 4];
                 skip = rest.saturating_sub(1);
                 continue;
             }
@@ -560,9 +625,19 @@ pub fn post_lines(
                     if machine.canned_cycles && machine.axes.is_identity() {
                         // the holes as one drilling cycle, from the safe height and back to
                         // it (G98); the planned moves are what it does
-                        if s.z.is_none_or(|z| (z - c.safe).abs() > 1e-9) {
+                        if !s.known[2] || s.z.is_none_or(|z| (z - c.safe).abs() > 1e-9) {
                             out.push(format!("G0 {}", word(2, c.safe)));
+                            s.z = Some(c.safe);
+                            s.known[2] = true;
                         }
+                        settle(
+                            &mut out,
+                            &mut s,
+                            &word_fn,
+                            rotary,
+                            tp.safe_r,
+                            [true, true, true, false],
+                        );
                         let inverse = machine.feed_mode == FeedMode::InverseTime;
                         if inverse {
                             // (canned cycles take units per minute)
@@ -587,6 +662,8 @@ pub fn post_lines(
                         if let Some(p) = c.points.last() {
                             s.x = Some(p[0]);
                             s.y = Some(p[1]);
+                            s.known[0] = true;
+                            s.known[1] = true;
                         }
                         s.z = Some(c.safe);
                         // its moves: written by the cycle
@@ -619,14 +696,18 @@ pub fn post_lines(
                 // leaves ~1e-12 noise that must not flip a printed digit into a sideways rapid
                 let changed =
                     |old: Option<f64>, new: f64| old.is_none_or(|o| (o - new).abs() > 1e-6);
+                // (an axis not yet written: unknown, so written)
+                let kn = s.known;
+                let old = |k: usize, v: Option<f64>| v.filter(|_| kn[k]);
+                let a_old = if rotary { old(3, Some(s.a)) } else { Some(s.a) };
                 match feed {
                     None => {
                         let mut w = String::from("G0");
                         for (k, v, old) in [
-                            (0, m[0], s.x),
-                            (1, m[1], s.y),
-                            (2, m[2], s.z),
-                            (3, a, Some(s.a)),
+                            (0, m[0], old(0, s.x)),
+                            (1, m[1], old(1, s.y)),
+                            (2, m[2], old(2, s.z)),
+                            (3, a, a_old),
                         ] {
                             if changed(old, v) {
                                 w += &format!(" {}", word(k, v));
@@ -674,7 +755,7 @@ pub fn post_lines(
                                 format!("{:.0}", len / time)
                             }
                         };
-                        let aw = if changed(Some(s.a), a) {
+                        let aw = if changed(a_old, a) {
                             format!(" {}", word(3, a))
                         } else {
                             String::new()
@@ -691,6 +772,7 @@ pub fn post_lines(
                 s.y = Some(m[1]);
                 s.z = Some(m[2]);
                 s.a = a;
+                s.known = [true; 4];
             }
             Move::Rapid3 { x, y, z } => {
                 let mut w = String::from("G0");
@@ -698,6 +780,20 @@ pub fn post_lines(
                     if let Some(v) = v {
                         w += &format!(" {}", word(k, *v));
                         *st = Some(*v);
+                        s.known[k] = true;
+                    }
+                }
+                // a move across: the other unknown axes with it
+                if x.is_some() || y.is_some() {
+                    for (k, v) in [(0, s.x), (1, s.y)] {
+                        if let (false, Some(v)) = (s.known[k], v) {
+                            w += &format!(" {}", word(k, v));
+                            s.known[k] = true;
+                        }
+                    }
+                    if rotary && !s.known[3] {
+                        w += &format!(" {}", word(3, s.a));
+                        s.known[3] = true;
                     }
                 }
                 out.push(w);
@@ -708,6 +804,14 @@ pub fn post_lines(
                 if len < 1e-6 {
                     continue;
                 }
+                settle(
+                    &mut out,
+                    &mut s,
+                    &word_fn,
+                    rotary,
+                    tp.safe_r,
+                    [true, true, true, false],
+                );
                 // a run of moves on one circle (a helix): one G2/G3
                 if let Some(tol) = arc_tol.filter(|_| machine.axes.is_identity()) {
                     if let (true, Some(arc)) = (
@@ -731,6 +835,7 @@ pub fn post_lines(
                         s.x = Some(arc.end[0]);
                         s.y = Some(arc.end[1]);
                         s.z = Some(arc.end[2]);
+                        s.known[..3].fill(true);
                         skip = arc.moves - 1;
                         continue;
                     }
@@ -749,6 +854,7 @@ pub fn post_lines(
                 s.x = Some(*x);
                 s.y = Some(*y);
                 s.z = Some(*z);
+                s.known[..3].fill(true);
             }
             Move::ToolChange { tool, rpm } => {
                 out.push(fill(&machine.tool_change, *tool, *rpm, &safe));
@@ -756,24 +862,53 @@ pub fn post_lines(
                 if let Some(dw) = &machine.dwell {
                     out.push(dw.clone());
                 }
+                // (a tool change, and its length probe, leave the machine anywhere)
+                s.known = [false; 4];
             }
             Move::Rapid { x, r, a } => {
-                let mut w = String::from("G0");
+                // a move across X (not only up, down or round) also writes the axes still
+                // unknown, Y on the rotation axis
+                let across = x.is_some();
                 if let Some(z) = r {
-                    w += &format!(" {}", word(2, *z));
                     s.z = Some(*z);
                 }
-                if let Some(x) = x {
-                    w += &format!(" {}", word(0, *x));
-                    s.x = Some(*x);
+                let xw = x.or(s.x.filter(|_| across && !s.known[0]));
+                let yw = (across && !s.known[1]).then(|| s.y.unwrap_or(0.0));
+                let aw = a.or((across && !s.known[3]).then_some(s.a));
+                // (not across from an unknown height: down or up to it first)
+                if across && r.is_none() && !s.known[2] {
+                    let z = s.z.unwrap_or(tp.safe_r);
+                    out.push(format!("G0 {}", word(2, z)));
+                    s.z = Some(z);
+                    s.known[2] = true;
                 }
-                if let Some(a) = a {
-                    w += &format!(" {}", word(3, *a));
-                    s.a = *a;
+                let mut w = String::from("G0");
+                for (k, v) in [(2, *r), (0, xw), (1, yw), (3, aw)] {
+                    if let Some(v) = v {
+                        w += &format!(" {}", word(k, v));
+                        s.known[k] = true;
+                    }
+                }
+                if let Some(x) = xw {
+                    s.x = Some(x);
+                }
+                if let Some(y) = yw {
+                    s.y = Some(y);
+                }
+                if let Some(a) = aw {
+                    s.a = a;
                 }
                 out.push(w);
             }
             Move::Plunge { r, feed } => {
+                settle(
+                    &mut out,
+                    &mut s,
+                    &word_fn,
+                    rotary,
+                    tp.safe_r,
+                    [false, false, false, false],
+                );
                 if machine.feed_mode == FeedMode::InverseTime {
                     // G93: F = 1 / minutes for this move
                     let dz = s.z.map_or(0.0, |z| (r - z).abs()).max(1e-6);
@@ -782,6 +917,7 @@ pub fn post_lines(
                     out.push(format!("G1 {} F{feed:.0}", word(2, *r)));
                 }
                 s.z = Some(*r);
+                s.known[2] = true;
             }
             Move::Cut {
                 x,
@@ -790,6 +926,14 @@ pub fn post_lines(
                 feed,
                 plunge_cap,
             } => {
+                settle(
+                    &mut out,
+                    &mut s,
+                    &word_fn,
+                    rotary,
+                    tp.safe_r,
+                    [true, false, true, true],
+                );
                 let (x0, z0) = (s.x.unwrap_or(*x), s.z.unwrap_or(*r));
                 // G93 feeds are per move: time the move the controller will actually run,
                 // i.e. between the printed (rounded) coordinates
@@ -873,6 +1017,9 @@ pub fn post_lines(
                 s.x = Some(*x);
                 s.z = Some(*r);
                 s.a = *a;
+                s.known[0] = true;
+                s.known[2] = true;
+                s.known[3] = true;
             }
         }
     }

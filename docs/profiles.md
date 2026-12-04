@@ -290,6 +290,12 @@ of a Carvera tool holder; set your own for a Z1's collet. The lasers and the hol
   work area (its green rectangle); tested in Studio 2026-11-30 with one change at a time: the word
   order alone brings it back, and the line ends, G54, comments, G94, the dwell and the order of S
   and M3 do not matter to it.
+- **Every axis is written again after a tool change** (all posts). The post takes the machine's
+  place as unknown at the start of a program and after each `M6` (the Z1's tool length probe leaves
+  it anywhere): the first move across writes X, Y and A (Y 0, the rotation axis, on a rotary
+  program) at the clearance height before any cut; an axis a move would leave unwritten is written
+  that way first. (2026-12-04: Mar's rotary flowline never sent Y and cut beside the part.)
+  `crates/marcam-core/tests/post_full_position.rs` checks it on every example program.
 - **Where `Carvera.cps` differs from the marcam Z1 templates** (none of these change feeds or
   motion):
   - the program starts `G90 G94 G17` + `G21`, where ours is `G21 G90 G94` + `G17`;

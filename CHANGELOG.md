@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Every program says where the tool is after each tool change: Y and A written before the first cut (2026-12-04)
+
+Mar's impeller on the Z1: the rotary flowline file (1 mm ball) never sent a Y word, so the machine cut at
+whatever Y the tool length probe left it at, beside the part instead of over its axis, while the
+simulation showed it right. The adaptive finishing file had no Y for its first 12,900 lines. The post took
+Y (and A) as known from the start. Now the machine's place is unknown when a program starts and after
+every tool change: the first move across writes X, Y (0, the rotation axis) and A, at the clearance height,
+before anything is cut. In Mar's five exports only that one line changed (`G0 X-10.000 A287.471` became
+`G0 X-10.000 Y0.000 A287.471`); the knob's goldens change the same way.
+
 ### Planning on every core in the native engine, the same toolpaths (2026-12-04)
 
 The CLI, MCP server, C and Python hosts plan finishing operations (flowline, rotary parallel, adaptive

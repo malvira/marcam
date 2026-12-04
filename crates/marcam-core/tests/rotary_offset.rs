@@ -96,7 +96,11 @@ fn the_g_code_has_the_tool_off_the_axis_and_the_same_cut() {
                 .filter(|l| l.contains(" Y"))
                 .collect()
         };
-        assert!(words(&g0).is_empty(), "{style}: Y over the axis");
+        // (over the axis: Y0, written once the program starts, see post_full_position.rs)
+        assert!(
+            words(&g0).iter().all(|l| l.contains(" Y0.000")),
+            "{style}: Y off the axis"
+        );
         assert!(g1.contains(" Y0.800"), "{style}: no Y0.8");
         // back over the axis at the end
         let last_y = g1
