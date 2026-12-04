@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Tests: the overloaded operation's entry checked once the playback is at rest (2026-12-04)
+
+Full-19 (Ubuntu): "clicking the overload warning's entry ... jumps to that move" read the playback while
+a rebuild that began after the jump was being swapped in. The app goes there (probed on the PC: a click
+during a rebuild, and the jump then a forced rebuild, end at the entry, move 1126); the check now reads it
+once nothing has been seeking, swapping or opened for a second. Nothing in the app changed.
+
 ### NC comments are no longer nested (2026-12-04)
 
 Every warning in an NC file's header was written in two pairs of parentheses, `((Warning: ...))`, and a

@@ -3284,7 +3284,18 @@ try {
       console.log(`      (the playback, waited for at the entry: ${p})`);
     };
     await waitFor(async () => { await sayPlayback(); const a = await atNow(); return a && want && JSON.parse(a).move === want.move; }, "the playback at the entry", 120000 * SLACK).catch(() => null);
-    await sleep(500);
+    // (full-19, Ubuntu: read 0.5 s later, in a rebuild of the playback that began after the jump had
+    // landed, the stock at the grid asked for just in: at 0 and swapping then, though the old one stayed
+    // on the screen and the new one went back to the entry) read at rest: nothing seeking, swapping or
+    // being opened, for a second
+    const atRest = "(() => { const m = window.__marcam.machining.state; return !m.busy && !m.swapping && !window.__marcam.simLock.lane.busy; })()";
+    let still = 0;
+    await waitFor(async () => {
+      await sayPlayback();
+      if (!(await read(atRest))) return (still = 0), false;
+      still = still || Date.now();
+      return Date.now() - still > 1000;
+    }, "the playback at rest", 120000 * SLACK).catch(() => null);
     const at = await atNow().then((a) => (a ? JSON.parse(a) : null));
     // (not there: what the playback was doing, said)
     const playback = at ? null : await read("JSON.stringify((() => { const m = window.__marcam.machining.state; return { session: !!m.session, moves: !!m.session?.moves, segments: m.session?.segments, busy: !!m.busy, pos: m.pos, open: !!m.open, expanded: !!m.expanded, swapping: !!m.swapping, planning: !!window.__marcam.state.planning, state: document.body.dataset.state, status: document.getElementById('status').textContent, inFlight: window.__marcam.inFlight() }; })())").then(JSON.parse).catch((e) => e.message);
