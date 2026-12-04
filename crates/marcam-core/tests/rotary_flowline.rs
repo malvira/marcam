@@ -336,3 +336,92 @@ fn wall_finishing_facing_the_walls_in_channels_narrower_than_the_ball() {
     // 675,000 degrees there before)
     assert!(faced.1 <= 2.0 * upright.1, "{faced:?} {upright:?}");
 }
+
+/// (Mar: "tapered ball support in rotary flowline and rotary wall, to reach deep narrow channels
+/// without long flexy tools") the fins' channels with a tapered ball (1 mm tip, 4° a side, up to
+/// 3.175 mm): followed as with a ball, every way of finishing them, clean of the part.
+#[test]
+fn a_tapered_ball_finishes_the_channels_and_the_walls() {
+    let mesh = finned();
+    let tapered = |extra: Value| {
+        let mut j = job(extra);
+        let t = j.tools.iter_mut().find(|t| t.number == 3).unwrap();
+        t.shape = marcam::job::ToolShape::TaperedBall {
+            tip_diameter: 1.0,
+            taper_angle: 4.0,
+            diameter: 3.175,
+        };
+        j
+    };
+    for extra in [
+        json!({}),
+        json!({"span": "sector"}),
+        json!({"sides": "both"}),
+        json!({"type": "rotary_wall", "step_down": 0.5}),
+        json!({"type": "rotary_wall", "step_down": 0.5, "y_offset": 1.0}),
+    ] {
+        let j = tapered(extra.clone());
+        let tps =
+            marcam::plan_with_mesh(&j, Some(&mesh)).unwrap_or_else(|e| panic!("{extra}: {e}"));
+        let cuts = tps[0]
+            .moves
+            .iter()
+            .filter(|m| matches!(m, Move::Cut { .. } | Move::Pose { feed: Some(_), .. }))
+            .count();
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+        eprintln!(
+            "{extra}: {cuts} cuts, deepest {deepest:.4}, notes {:?}",
+            tps[0].notes.iter().take(2).collect::<Vec<_>>()
+        );
+        assert!(cuts > 100, "{extra}: {cuts} cuts");
+        assert!(deepest < 0.01, "{extra}: {deepest} mm into the part");
+    }
+}
+
+/// (Mar: "tapered ball support in rotary flowline and rotary wall, to reach deep narrow channels
+/// without long flexy tools") ten fins, their channels 1.8 mm wide at the hub: a 3.175 mm ball stays
+/// a mm above the hub; a tapered ball of the same shank (1 mm tip, 4 degrees a side) finishes down to
+/// it, its cone clear of the fins, with flowline and wall finishing both.
+#[test]
+fn a_tapered_ball_reaches_down_narrow_channels() {
+    let mesh = fins(10);
+    let lowest = |extra: Value, tapered: bool| {
+        let mut j = job(extra.clone());
+        if tapered {
+            let t = j.tools.iter_mut().find(|t| t.number == 3).unwrap();
+            t.shape = marcam::job::ToolShape::TaperedBall {
+                tip_diameter: 1.0,
+                taper_angle: 4.0,
+                diameter: 3.175,
+            };
+        }
+        let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+        assert!(deepest < 0.01, "{extra}: {deepest} mm into the part");
+        let rs: Vec<f64> = tps[0]
+            .moves
+            .iter()
+            .filter_map(|m| match *m {
+                Move::Cut { r, .. } => Some(r),
+                // (wall finishing facing the walls writes poses: the tip's distance from the axis)
+                Move::Pose {
+                    tip, feed: Some(_), ..
+                } => Some(tip[1].hypot(tip[2])),
+                _ => None,
+            })
+            .collect();
+        assert!(rs.len() > 1000, "{extra}: {} cuts", rs.len());
+        rs.into_iter().fold(f64::INFINITY, f64::min)
+    };
+    let flow = json!({});
+    let wall = json!({"type": "rotary_wall", "step_down": 0.5});
+    let (ball, tapered) = (lowest(flow.clone(), false), lowest(flow, true));
+    eprintln!("flowline: the ball down to radius {ball:.3}, the tapered ball {tapered:.3}");
+    assert!(ball > 6.9 && tapered < 6.05, "{ball} {tapered}");
+    let (ball, tapered) = (lowest(wall.clone(), false), lowest(wall, true));
+    eprintln!("wall: the ball down to radius {ball:.3}, the tapered ball {tapered:.3}");
+    // (facing the walls, as wall finishing does by default, its floors reach as low as flowline's)
+    assert!(ball > 6.9 && tapered < 6.05, "{ball} {tapered}");
+}

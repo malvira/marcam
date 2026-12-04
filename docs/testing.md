@@ -217,6 +217,11 @@ wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm s
 and usereye's "wall finishing facing the walls"; rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls".
 
+Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
+every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
+channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
+short enough to simulate to its end).
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

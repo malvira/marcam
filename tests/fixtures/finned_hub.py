@@ -1,5 +1,6 @@
 """A hub round the axis (X) with four fins twisting round it along X, 2 degrees a mm (an
-impeller's blades, simplified): the channels between them for rotary flowline."""
+impeller's blades, simplified): the channels between them for rotary flowline. A second argument:
+how many fins (finned_hub10.stl: ten, their channels 1.8 mm wide at the hub)."""
 import math, struct, sys
 tris = []
 def quad(a, b, c, d):
@@ -12,12 +13,13 @@ for k in range(n):
     quad(p(0, a0), p(0, a1), p(L, a1), p(L, a0))
     tris.append(((0, 0, 0), p(0, a1), p(0, a0)))
     tris.append(((L, 0, 0), p(L, a0), p(L, a1)))
-# four fins, out to r 12, 2 mm thick, twisting 2 degrees a mm, in 0.5 mm slices
-for k in range(4):
+fins = int(sys.argv[2]) if len(sys.argv) > 2 else 4
+# the fins, out to r 12, 2 mm thick, twisting 2 degrees a mm, in 0.5 mm slices
+for k in range(fins):
     for j in range(60):
         x0, x1 = j * 0.5, (j + 1) * 0.5
         def c(x, rr, v):
-            a = math.radians(90 * k + 2.0 * x)
+            a = math.radians(360 / fins * k + 2.0 * x)
             return (x, rr * math.cos(a) - v * math.sin(a), rr * math.sin(a) + v * math.cos(a))
         # (each face wound to face out: the +v side the other way round)
         for r0, r1, v0, v1 in [(6, 12, -1, -1), (12, 12, -1, 1)]:

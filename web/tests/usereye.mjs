@@ -9150,6 +9150,120 @@ try {
       !!field && saved === big && whole > 0 && rest > 0 && rest < whole, JSON.stringify({ field, big, saved, whole, rest }));
     await clean("rotary rest finishing");
   }
+  // (Mar's #19: "tapered ball support in rotary flowline and rotary wall, to reach deep narrow channels
+  // without long flexy tools") a hub with ten fins, its channels 1.8 mm wide at the hub: a rotary flowline
+  // with the 3.175 mm ball, then one and a rotary wall with the HOZLY R0.5 tapered ball (same shank), each
+  // picked in the operation's tool picker: planned clean, the tapered ball's paths down near the hub where
+  // the ball stays a mm above it, and the simulated stock shows it
+  if (want("tapered ball in narrow channels")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub10.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    // an operation added (its tool: the project's ball, or the library's, picked if it asks); with
+    // `row`, its tool then changed in its form: "Add from library..." in its Tool list, the tool
+    // picked there (whether the picker showed it), or the one in the list once it is in the project
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    const add = async (type, row) => {
+      const n = await read(`${jobOps}.length`);
+      await read(`(() => { const s = document.getElementById('treeAddType'); s.value = '${type}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+      await waitFor(() => read(`${jobOps}.length > ${n}`), `${type} added (${await read("JSON.stringify({ ops: document.getElementById('tree')?.innerText.slice(0, 300), status: document.getElementById('status')?.textContent, dialog: document.querySelector('dialog[open]')?.innerText.slice(0, 200) ?? null })")})`, 60000);
+      await settled();
+      const id = await read(`(() => { const o = ${jobOps}; return o[o.length - 1]?.id; })()`);
+      let shown = null;
+      if (row) {
+        // (added, it is selected, its form open: a click on it would close it)
+        if (!(await where("#opForm [name=tool]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+        await waitFor(() => where("#opForm [name=tool]"), `its Tool field (${id})`, 20000);
+        const listed = await read(`(() => { const s = document.querySelector('#opForm [name=tool]'); const o = s && [...s.options].find((o) => /${row}/.test(o.textContent)); return o ? o.value : null; })()`);
+        if (listed) {
+          await read(`(() => { const s = document.querySelector('#opForm [name=tool]'); s.value = '${listed}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+          shown = "in the list";
+        } else {
+          await read("(() => { const s = document.querySelector('#opForm [name=tool]'); s.value = '__add'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+          const lib2 = await waitFor(() => where("dialog[open] .tp-row", row), "the tapered ball in the picker", 8000).catch(() => null);
+          if (lib2) {
+            await click("dialog[open] .tp-row", row);
+            shown = "in the picker";
+          } else await key("Escape").catch(() => {});
+        }
+        await waitFor(() => read(`(() => { const o = ${jobOps}.find((o) => o.id === '${id}'); const t = JSON.parse(document.getElementById('job').value).tools.find((t) => t.number === o?.tool); return /tapered[_ -]ball/i.test(JSON.stringify(t || {})); })()`), "the tapered ball its tool", 20000).catch(() => {});
+      }
+      // (a coarse step: a short program, the playback to its end in time; the depth reached the same)
+      {
+        const f = type === "rotary_wall" ? "step_down" : "stepover_mm";
+        if (!(await where(`#opForm [name=${f}]`))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+        await waitFor(() => where(`#opForm [name=${f}]`), `its ${f} field (${id})`, 20000);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${f}]'); e.value = '1'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        await waitFor(() => read(`${jobOps}.find((o) => o.id === '${id}')?.${f} === 1`), `its ${f} 1 (${id})`, 20000);
+      }
+      // (the wall: Face the walls off, one Y each side; facing on writes a program too long to play
+      // to its end here)
+      if (type === "rotary_wall") {
+        if (!(await where("#opForm [name=follow_walls]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+        await waitFor(() => where("#opForm [name=follow_walls]"), `Face the walls in its form (${id})`, 20000);
+        if (await read("document.querySelector('#opForm [name=follow_walls]').checked")) await click("#opForm [name=follow_walls]");
+        await waitFor(() => read(`${jobOps}.find((o) => o.id === '${id}')?.follow_walls === false`), `Face the walls off (${id})`, 20000);
+      }
+      if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+      await settled();
+      return shown;
+    };
+    await add("rotary_flowline", null);
+    const flowRow = await add("rotary_flowline", "HOZLY tapered ball R0\.5");
+    const wallRow = await add("rotary_wall", "HOZLY tapered ball R0\.5");
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 900000 * SLACK).catch(() => {});
+    await settled();
+    // each operation's tool and the lowest its cuts go (from the axis): its points from its start
+    // in its program to the next operation's
+    const got = await read(`JSON.stringify((() => { const d = JSON.parse(document.getElementById('job').value); const ops = d.setups[0].operations; const out = []; for (const p of window.__marcam.state.result?.programs || []) { const q = p.toolpath.points, m = q.length / 4; const st = (p.toolpath.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); st.forEach((s, k) => { const end = k + 1 < st.length ? st[k + 1].start : m; let low = Infinity, n = 0; for (let i = s.start; i < end; i++) { if (q[4 * i + 3] !== 1) continue; n++; low = Math.min(low, q[4 * i + 1]); } const o = ops.find((o) => o.id === s.id); const t = (d.tools || []).find((x) => x.number === o?.tool); out.push({ op: o?.type, tool: o?.tool, kind: /tapered[_ -]ball/i.test(JSON.stringify(t || {})) ? 'tapered_ball' : t?.shape?.kind ?? t?.kind, cuts: n, low: +low.toFixed(3) }); }); } return out; })())`).then(JSON.parse);
+    const ball = got.find((p) => p.kind === "ball"), tapered = got.filter((p) => p.kind === "tapered_ball");
+    const ops = await read("JSON.stringify(JSON.parse(document.getElementById('job').value).setups[0].operations.map((o) => [o.type, o.tool]))");
+    check("rotary flowline and rotary wall: the HOZLY tapered ball their tool (from the library in the flowline's Tool list, then in the wall's)", flowRow === "in the picker" && !!wallRow && tapered.length === 2, JSON.stringify({ flowRow, wallRow, ops, tools: await read("JSON.stringify(JSON.parse(document.getElementById('job').value).tools)") }));
+    check("the tapered ball's flowline and wall planned, down near the hub (radius 6), under 6.6; its flowline half a mm or more below the 3.175 mm ball's (which stays near 7)",
+      !!ball && tapered.length === 2 && ball.cuts > 100 && tapered.every((t) => t.cuts > 100 && t.low < 6.6) && ball.low > tapered.find((t) => t.op === "rotary_flowline").low + 0.5, JSON.stringify(got));
+    const lines = await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision/i.test(l))");
+    check("verified and gouge checked clean", lines.some((x) => /^Verifier: 0 issues/.test(x)) && !lines.some((x) => /GOUGE/.test(x)), lines.join(" | "));
+    // the stock, to the end
+    if (!(await read("[...document.querySelectorAll('.view-toggles button')].find((b) => /Simulated stock/.test(b.title))?.getAttribute('aria-pressed') === 'true'"))) await click(".view-toggles button[title^='Simulated stock']");
+    await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 60000 * SLACK).catch(() => {});
+    await click(".view-toggles button[title^='Play']");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !!m.session && m.expanded && !m.busy; })()"), "the playback", 240000 * SLACK).catch(() => {});
+    await waitFor(() => where("#simEnd"), "the playback's controls", 60000 * SLACK).catch(() => {});
+    if (await read("window.__marcam.machining.state.playing")) await click("#simPlay");
+    await click("#simEnd");
+    await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.busy && m.pos >= m.session.segments; })()"), "the end", 600000 * SLACK).catch(() => {});
+    await sleep(2500);
+    await shot("tapered_narrow_channels_stock");
+    const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
+    check("simulated to the end: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
+    await clean("tapered ball in narrow channels");
+  }
   // (Mar: "the plan generation circles all progress at the same time and finish all at once. That
   // doesn't make sense. they are planning sequential ops and should be finishing one at a time in
   // turn") a plan of nine operations, its badges looked at every 50 ms as it goes: each finished in
