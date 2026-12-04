@@ -3603,6 +3603,22 @@ fn now_ms() -> f64 {
 }
 
 fn phase_to_js(what: &str) {
+    // (Mar: "the plan generation circles all progress at the same time and finish all at once")
+    // which operation "[op i/n]" is, by its project id, so the page fills that one's circle only
+    let with_id = what.find("[op ").and_then(|at| {
+        let rest = &what[at + 4..];
+        let i: usize = rest[..rest.find('/')?].parse().ok()?;
+        let id = STREAM.with(|s| {
+            s.borrow()
+                .as_ref()?
+                .ids
+                .as_ref()?
+                .get(i.checked_sub(1)?)
+                .cloned()
+        })?;
+        Some(format!("{what} [id {id}]"))
+    });
+    let what = with_id.as_deref().unwrap_or(what);
     #[cfg(target_arch = "wasm32")]
     // SAFETY: the pointer and length are of a live &str for the call
     unsafe {

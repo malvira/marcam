@@ -8453,6 +8453,48 @@ try {
       JSON.stringify({ typed, held, shownAfter }));
     await clean("the fixture's chuck fields");
   }
+  // (Mar: "the plan generation circles all progress at the same time and finish all at once. That
+  // doesn't make sense. they are planning sequential ops and should be finishing one at a time in
+  // turn") a plan of nine operations, its badges looked at every 50 ms as it goes: each finished in
+  // turn, in planning order, and while one fills those after it wait empty
+  if (want("each operation's progress in turn")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await read(`(async () => {
+      const libs = JSON.parse(localStorage.getItem('marcam.libraries') || '[]');
+      const params = { ball: { library: 'my-tools', tool: 'ball-metal-2x6' }, flat: { library: 'my-tools', tool: 'spiral-o-metal-2x8' }, material: 'aluminium', rpm: 12000, feed: 500, scallops: [0.004, 0.01], feeds: [1, 1.3], over: 0 };
+      const { result } = await window.__marcam.engine('wizardFinishTest', { params, machine: null, libraries: libs }, null);
+      const stl = typeof result.stl === 'string' ? Uint8Array.from(atob(result.stl), (c) => c.charCodeAt(0)) : result.stl;
+      await window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null }, null);
+      return true;
+    })()`);
+    await sleep(1500);
+    // what the badges show, every 50 ms, from the click on Generate until the plan is in
+    await read(`(() => { const L = (window.__badges = []), t0 = performance.now(); window.__badgeTimer = setInterval(() => L.push([Math.round(performance.now() - t0), [...document.querySelectorAll('#tree .tree-op:not(.off)')].map((e) => { const b = e.querySelector('.op-state'); return [e.dataset.op, b?.dataset.state || '', b?.classList.contains('spin') ? -1 : +(getComputedStyle(b).getPropertyValue('--p') || 0)]; })]), 50); return true; })()`);
+    // (opened, planned once asked: as the wizard asks for it)
+    await read("document.getElementById('generate').click(), true");
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+    await sleep(500);
+    const log = await read("(() => { clearInterval(window.__badgeTimer); return JSON.stringify(window.__badges); })()").then(JSON.parse);
+    const order = await read("(() => { const s = window.__marcam.state.tree.doc.setups[0]; return s.outputs.flatMap((o) => o.operations); })()");
+    // when each was first seen planned, while the others were being planned
+    const firstDone = {};
+    let mixed = 0, apart = 0;
+    for (const [t, row] of log) {
+      const busy = row.filter(([, st]) => st === "planning");
+      if (!busy.length) continue;
+      for (const [id, st] of row) if (st === "planned" && firstDone[id] == null) firstDone[id] = t;
+      if (row.some(([, st]) => st === "planned")) mixed++;
+      if (new Set(busy.map(([, , p]) => p.toFixed(2))).size > 1) apart++;
+    }
+    const doneOrder = order.filter((id) => firstDone[id] != null);
+    const inTurn = doneOrder.every((id, k) => k === 0 || firstDone[doneOrder[k - 1]] <= firstDone[id]);
+    check("a plan of nine operations: each badge finishes in turn, in planning order, while those after it are still being planned, and their circles do not fill together",
+      doneOrder.length >= order.length - 2 && inTurn && mixed > 3 && apart > 3, JSON.stringify({ firstDone, order, mixed, apart, samples: log.length }));
+    await clean("each operation's progress in turn");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

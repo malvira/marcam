@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Each operation's progress circle shows its own progress and finishes in turn (2026-12-04)
+
+Mar: "the plan generation circles all progress at the same time and finish all at once ... they are
+planning sequential ops and should be finishing one at a time in turn." Every operation being planned
+drew the same share of the whole plan, and all stayed "being planned" until the whole plan came in. The
+engine now names the operation it is at: its circle fills as far as it has got, the ones after it wait
+empty, and each one before it shows planned as soon as the plan has gone past it.
+
 ### Picking an operation's geometry works while toolpaths are being planned (2026-12-04)
 
 Mar: the geometry picker was sometimes unavailable on an operation. Its faces and features were asked of

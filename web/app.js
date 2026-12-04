@@ -66,14 +66,34 @@ function startWorker(which = "main") {
       // of m in indexed roughing; within either, how far a long step has got into it, j of l
       // (the part binned at an angle and its stock seen from there, a surface sampled: seconds
       // with no new line); one operation with nothing within it: not known
-      const m = p.cmd === "planAndPost" && /\[op (\d+)\/(\d+)\](?: \[angle (\d+)\/(\d+)\])?(?: \[[a-z ]+ (\d+)\/(\d+)\])?/.exec(ev.data.phase);
+      // (Mar: "the plan generation circles all progress at the same time and finish all at once ...
+      // they are planning sequential ops and should be finishing one at a time in turn") each
+      // operation's own: the engine names the one it is at ([id ...]); those it has gone past are
+      // planned, the one it is at filled as far as it has got, the ones after it not begun. (A plan
+      // superseded but still running on the worker: not this run's progress.)
+      if (p.cmd !== "planAndPost" || (p.run != null && p.run !== state.genRun)) return;
+      const m = /\[op (\d+)\/(\d+)\](?: \[angle (\d+)\/(\d+)\])?(?: \[[a-z ]+ (\d+)\/(\d+)\])?/.exec(ev.data.phase);
+      const was = window.__marcam.planProgress;
+      const pp = was && was.run === p.run ? was : { run: p.run, done: new Set(), op: null };
       if (m) {
         const [i, n, k, a, j, l] = [+m[1], +m[2], +m[3] || 0, +m[4] || 0, +m[5] || 0, +m[6] || 0];
         const within = l ? j / l : 0;
-        const f = n > 1 || a || l ? (i - 1 + (a ? (k - 1 + within) / a : within)) / n : null;
-        window.__marcam.planProgress = { f, phase: ev.data.phase };
-        window.__marcam.tree?.renderStates?.();
-      }
+        pp.f = n > 1 || a || l ? (i - 1 + (a ? (k - 1 + within) / a : within)) / n : null;
+        // (its own share: of its angles, and within one; nothing within it: not known)
+        pp.opF = a || l ? (a ? (k - 1 + within) / a : within) : null;
+        const id = /\[id ([^\]]+)\]/.exec(ev.data.phase)?.[1] ?? null;
+        if (pp.op != null && pp.op !== id) pp.done.add(pp.op);
+        pp.op = id;
+        if (id != null) pp.named = true;
+      } else if (pp.op != null) {
+        // (past the last operation: the checks after them) the last one planned too
+        pp.done.add(pp.op);
+        pp.op = null;
+        pp.opF = null;
+      } else return;
+      pp.phase = ev.data.phase;
+      window.__marcam.planProgress = pp;
+      window.__marcam.tree?.renderStates?.();
       return;
     }
     // (a test's knob, ?testSimDelayMs=N: a simulation answered N ms late, its ring up
@@ -685,7 +705,11 @@ function opState(setupId, opId) {
   // (Mar: "changing a parameter in a later operation seems to force a regeneration of all the
   // toolpaths") while planning, an operation before the first one changed in its setup is
   // kept as planned (the engine reuses it): only that one and the ones after are planned
-  if (state.planning && same(state.planning)) return state.result && same(state.job) && before(firstChanged(state.planning, state.job, setupId), s, opId) ? "planned" : "planning";
+  if (state.planning && same(state.planning)) {
+    if (state.result && same(state.job) && before(firstChanged(state.planning, state.job, setupId), s, opId)) return "planned";
+    // (Mar: "they ... should be finishing one at a time in turn") this plan has gone past it
+    return window.__marcam.planProgress?.done?.has(opId) ? "planned" : "planning";
+  }
   // (Mar: dome cells that cut nothing, shown planned in 0 s) planned, and not a move of it: said
   if (state.result && same(state.job)) return cutsNothing(s, opId) ? "empty" : "planned";
   return autoOn() ? "pending" : "none";

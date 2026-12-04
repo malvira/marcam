@@ -3509,11 +3509,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const el of document.querySelectorAll("#tree .op-state")) {
       const st = of(s.id, el.dataset.stateFor);
       const [mark, title] = STATE_BADGES[st] || ["", ""];
+      // (Mar: "the plan generation circles all progress at the same time": each its own) the engine
+      // names the operation it is at: that one filled as far as it has got, those after it empty;
+      // without the name (a plan not streamed), the whole plan's share, as before
+      const mine = st === "planning" && !!pr?.named;
+      const f = !pr ? null : !mine ? pr.f : pr.op === el.dataset.stateFor ? pr.opF : 0;
+      const pending = mine && pr.op !== el.dataset.stateFor;
       if (st === "planning") {
-        const known = pr && pr.f != null;
+        const known = f != null;
         el.classList.toggle("spin", !known);
-        el.style.setProperty("--p", known ? pr.f.toFixed(3) : "0.25");
-        const label = `${known ? `${title}: ${Math.round(pr.f * 100)}%` : title} (click to pause it)`;
+        el.style.setProperty("--p", known ? f.toFixed(3) : "0.25");
+        const label = `${pending ? "Waiting to be planned" : known ? `${title}: ${Math.round(f * 100)}%` : title} (click to pause it)`;
         if (el.title !== label) {
           el.title = label;
           el.setAttribute("aria-label", label);
@@ -3521,7 +3527,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       }
       if (el.dataset.state === st) continue;
       el.dataset.state = st;
-      el.className = `op-state ${st}${st === "planning" && !(pr && pr.f != null) ? " spin" : ""}`;
+      el.className = `op-state ${st}${st === "planning" && f == null ? " spin" : ""}`;
       el.textContent = mark;
       if (st !== "planning") {
         el.title = title;
