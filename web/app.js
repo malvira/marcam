@@ -227,7 +227,9 @@ const WITH_LIBRARIES = new Set(["setupFrame", "applyPicks", "replaceModel", "sur
  *  once idle): a tool added during a long plan shows at once, not when the plan is done. */
 // (Mar: "Save and Save As sometimes get stuck": the project's file was written by the planning
 // worker, after a long plan; one that never ended never saved) the file written there too
-const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults", "bundleWrite"]);
+// (Mar: "the geometry picker is sometimes unavailable": picking an operation's faces waited for the
+// plan running, its faces and features asked of the planning worker) the picker's calls there too
+const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults", "bundleWrite", "faceRegions", "pickables", "applyPicks", "resolvePicks", "surfacePatches"]);
 // (any other work, not only a plan: the playback's time estimate after a plan plans the job
 // again, a draft's preview plans it, the carried stock plans the setups before. An operation
 // added meanwhile was in the project but not in the tree until that was done, its check

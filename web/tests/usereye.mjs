@@ -1474,6 +1474,25 @@ try {
       check("while it plans: File > Save writes the .marcam file at once (not when the plan is done)", files.length === 1 && saveMs < 10000 && busyS, JSON.stringify({ files, saveMs, planning: busyS, said }));
       await B("Browser.setDownloadBehavior", { behavior: "default" });
     }
+    // (Mar: "the geometry picker is sometimes unavailable"; picking waited for the plan) an operation
+    // that takes picks selected while it plans: picking is on within seconds (its line says what to
+    // click on the part), the plan still running
+    {
+      const labels = await read("[...document.querySelectorAll('#tree .tree-op .tree-label')].map((e) => e.textContent.trim())");
+      let pickOn = null;
+      for (const l of labels) {
+        await click("#tree .tree-op .tree-label", `^${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+        await sleep(300);
+        if (!(await where("#pickRow"))) continue;
+        const t1 = Date.now();
+        let info = "";
+        while (Date.now() - t1 < 10000 && !/^click /.test((info = await read("document.getElementById('pickInfo')?.textContent || ''")))) await sleep(150);
+        pickOn = { op: l, info, ms: Date.now() - t1, planning: await planning() };
+        break;
+      }
+      await shot("picking_while_planning");
+      check("while it plans: an operation that takes picks, selected, is ready to pick on the part within seconds", !!pickOn && /^click /.test(pickOn.info) && pickOn.ms < 10000 && pickOn.planning, JSON.stringify({ pickOn, labels }));
+    }
     // (left at once: the page's plan holds its worker a while yet)
     await S("Page.navigate", { url });
     await appUp();

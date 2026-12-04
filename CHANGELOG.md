@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Picking an operation's geometry works while toolpaths are being planned (2026-12-04)
+
+Mar: the geometry picker was sometimes unavailable on an operation. Its faces and features were asked of
+the worker that plans, so with a plan running the picker came only once that plan was done, and each pick
+waited the same way. They are now asked of the editor's own worker while a plan runs: an operation can be
+selected and picked whether it is planning, paused or idle.
+
 ### The Fixture's chuck fields keep every digit typed (2026-12-04)
 
 Mar: "why are the chuck parameters ghosted out ... like I can't edit them." Empty, they show their
