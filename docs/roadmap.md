@@ -27,6 +27,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |
 | Adaptive finishing on the bar (below) | done (2026-11-30) |
+| Adaptive finishing on the bar: Y along the steep levels, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 
 ## Adaptive surface finishing
 

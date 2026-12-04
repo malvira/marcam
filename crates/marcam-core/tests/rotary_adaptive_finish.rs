@@ -75,6 +75,8 @@ pub fn plan(job: &Job) -> Vec<Toolpath> {
 fn centres(tps: &[Toolpath], op: u32, ball: f64) -> Vec<[f64; 3]> {
     let mut on = false;
     let mut at = [0.0f64; 3]; // x, r, a
+                              // (the ball's middle)
+    let mut cen: Option<[f64; 3]> = None;
     let mut out = Vec::new();
     for m in tps.iter().flat_map(|t| &t.moves) {
         match *m {
@@ -99,8 +101,33 @@ fn centres(tps: &[Toolpath], op: u32, ball: f64) -> Vec<[f64; 3]> {
                 }
                 at = q;
             }
+            // (turned to face a wall: the ball's middle straight from the last, A with it)
+            Move::Pose { tip, axis, feed } => {
+                let a = marcam::kinematics::solve_a(axis, at[2]).unwrap_or(at[2]);
+                let m = marcam::kinematics::to_machine(tip, a);
+                // (the part's frame here is the kinematics' own)
+                let to = [0, 1, 2].map(|k| tip[k] + axis[k] * ball);
+                let from = cen.unwrap_or(to);
+                if on && feed.is_some() {
+                    let l = (0..3)
+                        .map(|k| (to[k] - from[k]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
+                    let n = (l / 0.05).ceil().max(1.0) as usize;
+                    for k in 1..=n {
+                        let t = k as f64 / n as f64;
+                        out.push([0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * t));
+                    }
+                }
+                // (a cut after it starts here: back over the axis)
+                at = [m[0], m[2], a];
+                cen = Some(to);
+                continue;
+            }
             _ => {}
         }
+        let (sa, ca) = at[2].to_radians().sin_cos();
+        cen = Some([at[0], (at[1] + ball) * sa, (at[1] + ball) * ca]);
     }
     out
 }
@@ -267,7 +294,10 @@ fn offsets(tps: &[Toolpath]) -> Vec<f64> {
 fn every_side_of_every_dome_and_dish_has_the_scallop_asked_for() {
     for f in [0.3, 0.7] {
         let target = target_scallop(f);
-        let j = job(vec![rough(), finish(f, json!({}))]);
+        let j = job(vec![
+            rough(),
+            finish(f, json!({"follow_walls": std::env::var("FW").is_ok()})),
+        ]);
         let t0 = std::time::Instant::now();
         let tps = plan(&j);
         eprintln!(
@@ -294,7 +324,10 @@ fn every_side_of_every_dome_and_dish_has_the_scallop_asked_for() {
 fn nothing_is_gouged_nothing_more_is_left_and_the_gcode_is_clean() {
     let f = 0.6;
     let target = target_scallop(f);
-    let j = job(vec![rough(), finish(f, json!({}))]);
+    let j = job(vec![
+        rough(),
+        finish(f, json!({"follow_walls": std::env::var("FW").is_ok()})),
+    ]);
     let mesh = load_mesh(&j, &dir()).unwrap().unwrap();
     let tps = plan(&j);
     let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();

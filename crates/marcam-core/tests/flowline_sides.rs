@@ -603,3 +603,76 @@ fn wall_finishing_turns_to_face_the_walls() {
         }
     }
 }
+
+/// The first program's moves as poses: the tool off the axis as the post writes it, the upright
+/// cuts over the axis as poses too.
+fn posed(tps: &[Toolpath]) -> Vec<Toolpath> {
+    let mut t = tps[0].clone();
+    t.moves = marcam::post::offset_poses(&t.moves, None)
+        .into_iter()
+        .map(|m| match m {
+            Move::Cut { x, r, a, feed, .. } => Move::Pose {
+                tip: marcam::kinematics::to_part([x, 0.0, r], a),
+                axis: marcam::kinematics::to_part([0.0, 0.0, 1.0], a),
+                feed: Some(feed),
+            },
+            m => m,
+        })
+        .collect();
+    vec![t]
+}
+
+/// (Mar: rotary adaptive finishing, Y beyond the ball's radius on steep walls) its steep levels
+/// turn to face the walls as the flowline's and the wall finish's passes do: no more left, the
+/// tool much nearer square to the faces, nothing gouged.
+#[test]
+fn adaptive_finish_turns_to_face_the_walls() {
+    for lean in [12.0, -12.0] {
+        let mesh = bladed(lean);
+        let fin = |extra: Value| {
+            let mut op = json!({"type": "rotary_adaptive_finish", "tool": 1, "x_range": [-17.0, -9.0],
+                "finish": 0.3, "feed": 375.0, "plunge_feed": 60.0});
+            op.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let j = Job::from_json(
+                &json!({"schema_version": "0.1", "name": "t", "stock": {"radius": 11.0, "length": 40.0},
+                    "clearance": 3.0, "spindle_rpm": 12000, "part": {"mesh": {"file": "p.stl"}},
+                    "tools": [{"number": 1, "description": "2 mm", "kind": "ball", "diameter": 2.0, "flute_length": 30.0}],
+                    "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+                .to_string(),
+            )
+            .unwrap();
+            let t0 = std::time::Instant::now();
+            let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+            let ms = t0.elapsed().as_millis();
+            let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+            for r in &g {
+                assert!(r.max_depth < 0.01 && r.ops.is_empty(), "{extra}: {r:?}");
+            }
+            let s = marcam::simulate_job(&j, &tps, Some(&mesh), 0.1, 720, 0.02).unwrap();
+            let d = &s.programs[0].2;
+            assert!(d.max_gouge < 0.02 && d.gouge_cells == 0, "{extra}: {d:?}");
+            (posed(&tps), ms)
+        };
+        let mean = |a: &[f64]| a.iter().sum::<f64>() / a.len().max(1) as f64;
+        let (fixed, t0) = fin(json!({"follow_walls": false}));
+        let (follow, t1) = fin(json!({}));
+        let (f, v) = (face_angles(&fixed, lean), face_angles(&follow, lean));
+        let (lf, lv) = (left(&fixed, lean), left(&follow, lean));
+        eprintln!(
+            "{lean}: fixed {} poses, mean {:.1} deg, left {lf:?} ({t0} ms); following {} poses, mean {:.1} deg, {} under 5, left {lv:?} ({t1} ms)",
+            f.len(),
+            mean(&f),
+            v.len(),
+            mean(&v),
+            v.iter().filter(|&&a| a < 5.0).count()
+        );
+        assert!(
+            lv[0] <= lf[0] + 1e-3 && lv[1] <= lf[1] + 1e-3,
+            "{lf:?} {lv:?}"
+        );
+        assert!(v.len() > 100, "{}", v.len());
+        assert!(mean(&v) < mean(&f) - 15.0, "{} {}", mean(&v), mean(&f));
+    }
+}

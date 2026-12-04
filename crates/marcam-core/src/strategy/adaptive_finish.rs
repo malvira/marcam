@@ -28,6 +28,8 @@
 //! the passes' ends staggered; passes are entered and left along themselves, never straight
 //! down on the surface.
 
+use super::facing::{Facing, Pt};
+use super::rotary_wall::upright;
 use super::three_axis::{descent_feed, DropCutter3, RestMap, REST_CLEAR};
 #[allow(unused_imports)]
 use crate::det::Det;
@@ -520,6 +522,8 @@ struct Bar<'a> {
     turned: SyncCell,
     /// How far off the axis in Y the tool is.
     y: SyncCell,
+    /// With `follow_walls`: the steep levels' points turned to face the walls.
+    facing: Option<&'a Facing<'a>>,
 }
 
 /// A number set and read as a `Cell<f64>` is, that a context shared with the threads asking
@@ -1332,6 +1336,7 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
         b.p3 = Some([p[0], p[1], cx.safe]);
         emit_chain(&mut b, cx, &chains[k], &mut false);
     });
+    let faced_stop = &mut false;
     crate::prefetch::using(ahead, || {
         while !chains.is_empty() && !crate::budget::over() {
             let from = cx.here(b).map_or([f.x0, f.y0], xy);
@@ -1342,7 +1347,23 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
                 })
                 .expect("not empty");
             let chain = chains.remove(k);
+            let (s, from) = (b.moves.len(), (b.x, b.r, b.a));
             emit_chain(b, cx, &chain, first);
+            if let Part::Bar(Bar {
+                facing: Some(fc), ..
+            }) = &cx.part
+            {
+                // (turning costs drops of the tool off the axis: up to half the operation's
+                // planning work, the rest of the walls cut upright past that, and said)
+                if crate::budget::share() < FACE_SHARE {
+                    face_chain(b, cx, fc, s, from);
+                } else if !*faced_stop {
+                    *faced_stop = true;
+                    b.warnings.push(
+                        "rotary adaptive finishing: the walls faced only part way (the plan at its limit); the rest cut with the tool upright. A coarser finish faces them all".into(),
+                    );
+                }
+            }
         }
     });
     length
@@ -1416,6 +1437,181 @@ fn levels(
         (open, length, false)
     }
 }
+
+/// The cuts of a chain of levels just written (its moves from `s` on, the tool at `from` before
+/// them: X, radius, A) turned to face the walls (Mar: Y beyond the ball's radius on the steep
+/// walls): each point the tool turned about its ball's centre ([`super::facing`]), the levels
+/// where they were. Each move no faster than it was; turned, up and back over the axis at the
+/// safe height before anything else.
+fn face_chain(
+    b: &mut Builder,
+    cx: &Ctx,
+    fc: &Facing,
+    s: usize,
+    from: (Option<f64>, Option<f64>, f64),
+) {
+    let moves = b.moves.split_off(s);
+    // (turned, a gentle descent may be steep: the plunge feed, not the cut's own cap)
+    let plunge = cx.op.plunge_feed;
+    let (mut x, mut r, mut a) = from;
+    // the last point cut and its pose (a pose off the planned place: turned)
+    let mut cur: Option<Pt> = None;
+    let between = |p: [f64; 3], q: [f64; 3], t: f64| [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+    let back = |out: &mut Vec<Move>, c: Option<Pt>, x: Option<f64>, a: f64| {
+        if let (Some((q, p4)), Some(x)) = (c, x) {
+            if p4 != [q[0], 0.0, q[1], q[2]] {
+                out.push(upright(p4[0], p4[1], cx.safe, p4[3], None));
+                out.push(upright(x, 0.0, cx.safe, a, None));
+                return true;
+            }
+        }
+        false
+    };
+    for m in moves {
+        match m {
+            Move::Cut {
+                x: nx,
+                r: nr,
+                a: na,
+                feed,
+                plunge_cap,
+            } if x.is_some() && r.is_some() => {
+                let p = [x.unwrap_or(nx), r.unwrap_or(nr), a];
+                let q = [nx, nr, na];
+                let p4 = match cur {
+                    Some((c, c4)) if c == p => c4,
+                    _ => [p[0], 0.0, p[1], p[2]],
+                };
+                let mut q4 = fc.pose(0.0, q);
+                let n0 = b.moves.len();
+                fc.follow(
+                    &mut b.moves,
+                    (p, p4),
+                    (q, q4),
+                    0.0,
+                    &between,
+                    &|o, _, q| {
+                        o.push(Move::Cut {
+                            x: q[0],
+                            r: q[1],
+                            a: q[2],
+                            feed,
+                            plunge_cap,
+                        })
+                    },
+                    0,
+                );
+                // (lifted off the way between: the turned tool met something there, its shank
+                // or the part beside the wall. The cut as it was, turned back first, rather than a
+                // hole in the finish)
+                if !between_kept(&b.moves[n0..], p4, q4, fc.ball) {
+                    b.moves.truncate(n0);
+                    let (pb, qb) = ([p[0], 0.0, p[1], p[2]], [q[0], 0.0, q[1], q[2]]);
+                    // (about the ball's centre, in steps: one straight move swinging A that far
+                    // takes the ball off it, into the wall)
+                    if p4 != pb {
+                        fc.feed(&mut b.moves, p4, pb, 0);
+                    }
+                    b.moves.push(Move::Cut {
+                        x: q[0],
+                        r: q[1],
+                        a: q[2],
+                        feed,
+                        plunge_cap,
+                    });
+                    q4 = qb;
+                }
+                // (no faster than the cut was, nor down faster than it might come down: the
+                // machine's Z as the verifier reads it)
+                let mut last = (
+                    crate::kinematics::to_part([p4[0], p4[1], p4[2]], p4[3]),
+                    p4[2],
+                    p4[3],
+                );
+                for mv in &mut b.moves[n0..] {
+                    if let Move::Pose {
+                        tip,
+                        axis,
+                        feed: Some(f),
+                    } = mv
+                    {
+                        *f = f.min(feed);
+                        let a1 = crate::kinematics::solve_a(*axis, last.2).unwrap_or(last.2);
+                        let z = crate::kinematics::to_machine(*tip, a1)[2];
+                        let dz = z - last.1;
+                        if dz < 0.0 {
+                            let len = (0..3)
+                                .map(|k| (tip[k] - last.0[k]).powi(2))
+                                .sum::<f64>()
+                                .sqrt();
+                            *f = f.min(0.9 * plunge * (len - 0.002).max(1e-4) / (0.001 - dz));
+                        }
+                        last = (*tip, z, a1);
+                    }
+                }
+                cur = Some((q, q4));
+                (x, r, a) = (Some(nx), Some(nr), na);
+            }
+            m => {
+                back(&mut b.moves, cur.take(), x, a);
+                match &m {
+                    Move::Rapid {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                    } => {
+                        x = nx.or(x);
+                        r = nr.or(r);
+                        a = na.unwrap_or(a);
+                    }
+                    Move::Plunge { r: nr, .. } => r = Some(*nr),
+                    Move::Cut {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                        ..
+                    } => (x, r, a) = (Some(*nx), Some(*nr), *na),
+                    _ => {}
+                }
+                b.moves.push(m);
+            }
+        }
+    }
+    if back(&mut b.moves, cur, x, a) {
+        b.rapid_r(cx.safe);
+    }
+}
+
+/// Whether the ball's centre in these poses stays on the straight way between those of `p0` and
+/// `p1` (X, Y, tip Z, A), as [`Facing`] moves it, but where it was lifted.
+fn between_kept(moves: &[Move], p0: [f64; 4], p1: [f64; 4], ball: f64) -> bool {
+    let centre = |p: [f64; 4]| {
+        let tip = crate::kinematics::to_part([p[0], p[1], p[2]], p[3]);
+        let ax = crate::kinematics::to_part([0.0, 0.0, 1.0], p[3]);
+        [0, 1, 2].map(|k| tip[k] + ax[k] * ball)
+    };
+    let (c0, c1) = (centre(p0), centre(p1));
+    let d = [0, 1, 2].map(|k| c1[k] - c0[k]);
+    let dd = d.iter().map(|v| v * v).sum::<f64>().max(1e-12);
+    moves.iter().all(|m| match m {
+        Move::Pose { tip, axis, .. } => {
+            let c = [0, 1, 2].map(|k| tip[k] + axis[k] * ball);
+            let t = ((0..3).map(|k| (c[k] - c0[k]) * d[k]).sum::<f64>() / dd).clamp(0.0, 1.0);
+            (0..3)
+                .map(|k| (c[k] - c0[k] - d[k] * t).powi(2))
+                .sum::<f64>()
+                .sqrt()
+                < LIFT_KEPT
+        }
+        _ => true,
+    })
+}
+
+/// The share of an operation's planning work past which its walls are no longer faced.
+const FACE_SHARE: f64 = 0.5;
+
+/// How far a turned pass's ball may be lifted off its way (mm) before the cut is kept upright.
+const LIFT_KEPT: f64 = 0.005;
 
 fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
     // the pass just cut (a ring as it was turned to where the link came onto it)
@@ -2686,6 +2882,8 @@ pub fn plan_bar(
     sel: Option<&DropCutter>,
     offset: Option<&DropCutter>,
     body: &[(&DropCutter, f64)],
+    far: Option<(&crate::mesh::Mesh, &crate::dropcutter::OffsetDrop)>,
+    far_body: &[(&crate::dropcutter::OffsetDrop, f64)],
     ball: f64,
     stock: Option<&crate::sim::RadialMap>,
     part_r: f64,
@@ -2805,6 +3003,39 @@ pub fn plan_bar(
             0.5,
         )
     });
+    // (the walls faced: the part, a drop that reaches as far as Y may go)
+    let tipf = |x: f64, a: f64, y: f64, fl: f64| match far {
+        Some((_, d)) => d.tip(x, a, y, fl),
+        None => fl,
+    };
+    // (the shank and the holder, each from where it starts above the tip, clear of the part
+    // with the tip at `z`: a wall faced only as far as they are)
+    let clearf = |x: f64, a: f64, y: f64, z: f64| {
+        far_body
+            .iter()
+            .all(|&(b, h)| b.tip(x, a, y, (z + h).max(0.0)) <= z + h + LEAN_TOL)
+    };
+    let facing = far.map(|(mesh, _)| Facing {
+        near: crate::left3d::Near::new(
+            mesh,
+            (0.5 * ball).max(0.2),
+            ball + op.leave_radial.max(0.0) + 0.5,
+        ),
+        ball,
+        most: 0.8 * mesh.max_radius(),
+        tip: &tipf,
+        leave: op.leave_radial,
+        floor,
+        tol: (0.1 * target).clamp(0.0002, 0.001),
+        sample: (1.6 * r * target).sqrt().clamp(0.05, 0.5),
+        feeds: (
+            op.feed,
+            op.plunge_feed,
+            op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+        ),
+        clear: (!far_body.is_empty())
+            .then_some(&clearf as &(dyn Fn(f64, f64, f64, f64) -> bool + Sync)),
+    });
     let mut cx = Ctx {
         part: Part::Bar(Bar {
             dc: near,
@@ -2815,6 +3046,7 @@ pub fn plan_bar(
             a_rate,
             turned: SyncCell::new(0.0),
             y: SyncCell::new(0.0),
+            facing: facing.as_ref(),
         }),
         op: &flat_op,
         r,

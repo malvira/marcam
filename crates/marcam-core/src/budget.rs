@@ -84,6 +84,11 @@ pub fn spend(n: u64) -> bool {
 
 /// Whether a limit has been passed (loops stop early).
 #[inline]
+/// How much of the work it may use has been used (0 when not counting).
+pub fn share() -> f64 {
+    USED.with(|u| u.get()) as f64 / LIMIT.with(|l| l.get()) as f64
+}
+
 pub fn over() -> bool {
     USED.with(|u| u.get()) > LIMIT.with(|l| l.get())
         || MOVES.with(|u| u.get()) > MOVES_LIMIT.with(|l| l.get())

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing: Y beyond the ball's radius on steep walls (2026-12-04)
+
+Mar's #15, as for flowline and wall finishing: on the steep walls, the levels' points are turned about
+the ball's centre to face the wall but for 15 degrees (off its tip), Y and A together, as far as the
+part lets it and the shank and the holder stay clear of it, Y up to 0.8 of the part's radius (no longer at most the ball's radius). On the test blades
+the tool's angle to the faces goes from 77 to 19 degrees and it leaves less (0.003 mm, was 0.008).
+"Face the walls" in the form, on by default; off, as before. Planning takes longer (about 3.5 times on
+the test blades).
+
 ### Rotary wall finishing: Y along the passes, the tool facing the walls (2026-12-04)
 
 Mar's #14, as for flowline: with a ball, Y now varies along the waterlines, the tool turned about its

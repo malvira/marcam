@@ -517,6 +517,7 @@ fn types() -> Vec<OperationType> {
                 plunge(),
                 ramp(),
                 p("y_offset", "number", "mm", "Most the tool stands off the axis in Y (at most the ball's radius) where the ball would cut with its tip. Empty: the ball's radius; 0: never.").auto().label("Y offset").adv(),
+                p("follow_walls", "boolean", "", "The levels on steep walls: Y varies along them (past the ball's radius), the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: over the axis.").opt(json!(true)).label("Face the walls"),
                 p("slope_shallow", "number", "deg", "Surfaces shallower than this (from square to the radius) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
                 p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels at constant radius; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),
                 p("overlap", "number", "x tool radius", "How far the regions reach over each other.").opt(json!(0.3)).min(0.0).max(2.0).adv(),

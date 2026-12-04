@@ -2085,6 +2085,11 @@ pub struct RotaryAdaptiveFinish {
     /// cut with its tip; None: the ball's radius; 0: never.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y_offset: Option<f64>,
+    /// The levels on steep walls with Y varying along them, beyond the ball's radius: the tool
+    /// turned to face each point of a wall but for a lean of 15 degrees (off its tip), as far as the
+    /// part lets it; false: over the axis.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub follow_walls: bool,
     /// Slopes (degrees from square to the radius): see [`AdaptiveFinish::slope_shallow`].
     #[serde(default = "default_slope_shallow")]
     pub slope_shallow: f64,

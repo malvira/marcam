@@ -840,7 +840,9 @@ pub fn rotary_flowline_sides(
     }
     let dc = crate::index_cache::offset(mesh, cutter);
     let picked = sel.map(|f| Picked::new(mesh, f, ball));
-    let tipf = |x: f64, a: f64, y: f64, fl: f64| dc.tip(x, a, y, fl);
+    // (the drop itself, not its Rc: shared with the threads asking ahead)
+    let od: &crate::dropcutter::OffsetDrop = &dc;
+    let tipf = move |x: f64, a: f64, y: f64, fl: f64| od.tip(x, a, y, fl);
     let facing = (op.follow_walls && op.y_offset == 0.0).then(|| Facing {
         near: Near::new(
             mesh,
@@ -859,6 +861,7 @@ pub fn rotary_flowline_sides(
             op.plunge_feed,
             op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
         ),
+        clear: None,
     });
     let fc = facing.as_ref();
     let ys: Vec<f64> = if op.y_offset > 0.0 {

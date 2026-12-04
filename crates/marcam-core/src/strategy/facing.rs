@@ -29,7 +29,7 @@ pub(super) struct Facing<'a> {
     pub most: f64,
     /// The tip's height (machine Z) of the tool upright `y` off the axis at (`x`, `a`), dropped
     /// onto the part from above, never below `floor`: `(x, a, y, floor)`.
-    pub tip: &'a dyn Fn(f64, f64, f64, f64) -> f64,
+    pub tip: &'a (dyn Fn(f64, f64, f64, f64) -> f64 + Sync),
     /// Radial stock to leave (mm), the lowest the tip goes, the tolerance, the point spacing.
     pub leave: f64,
     pub floor: f64,
@@ -37,6 +37,9 @@ pub(super) struct Facing<'a> {
     pub sample: f64,
     /// Feed, plunge feed, the ramp angle's tangent.
     pub feeds: (f64, f64, f64),
+    /// Whether the shank and the holder stay clear of the part with the tip at a pose `(x, a, y,
+    /// tip z)`: a pose turned only as far as they do. None: not checked.
+    pub clear: Option<&'a (dyn Fn(f64, f64, f64, f64) -> bool + Sync)>,
 }
 
 /// `v` (radians) brought to -pi..pi.
@@ -92,7 +95,12 @@ impl Facing<'_> {
             }
             // (the tip dropped there: no higher than the ball where it was, nothing above it)
             let on = (self.tip)(x, a1, m[1], self.floor) + self.leave;
-            if on <= z + self.tol {
+            // (and the shank and the holder clear of it there)
+            let clear = || {
+                self.clear
+                    .is_none_or(|c| c(x, a1, m[1], on.max(z) - self.leave))
+            };
+            if on <= z + self.tol && clear() {
                 // (the ball's centre where it was: up onto the part by the tolerance at most)
                 return [x, m[1], on.max(z), a1];
             }

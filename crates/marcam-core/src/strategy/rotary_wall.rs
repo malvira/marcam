@@ -259,6 +259,7 @@ pub fn rotary_wall_offset(
         tol,
         sample: op.sample_mm,
         feeds,
+        clear: None,
     });
     // (each face with its own side's offset: + for the face at the stretch's higher A)
     for &(y, sign) in &[(op.y_offset.abs(), 1.0), (-op.y_offset.abs(), -1.0)] {
