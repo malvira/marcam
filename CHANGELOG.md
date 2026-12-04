@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Planning on several cores, the same toolpaths (2026-12-04, branch perf/planning-phase2)
+
+Finishing operations (flowline, rotary parallel, adaptive finish) and the gouge check ask the
+drop-cutter their questions ahead on every core, then plan as before with the answers at hand: the
+moves, warnings, refusals and checks are the same bit for bit. In the browser, when the page is served
+cross-origin isolated (`scripts/serve.py --isolated`), the planner and three of the pool's workers plan
+in step, each asking its share. Mar's impeller in the app: its last operation edited 16.3 → 12.6 s, its
+first 43.2 → 33.6 s; natively the plate's finishing 38.3 → 20.7 s. Each helping worker holds as much
+memory as the planner.
+
 ### Planning and its checks faster, the same toolpaths (2026-12-03)
 
 The drop-cutter indexes a plan needs are made once: an indexed roughing made each angle's twice and

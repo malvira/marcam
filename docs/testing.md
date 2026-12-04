@@ -157,6 +157,9 @@ gouge and holder checks taken up after first, last and no-op edits, holders, too
 changed, the same as from the start), `tests/carry_cache.rs` (the setup before a carried stock planned
 with the plan cache), and the unit tests beside them (`index_cache`, `check_cache`, `collision`: the
 indexes' bins as before; a bar, a block and the 3D bar taken up the same, state for state).
+Planning on several cores likewise: `tests/threads.rs` plans every example, the rotary finishing
+patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads, and with 3 engines in step
+(as the browser's workers), and compares toolpaths, gouge and collision reports bit for bit.
 
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are

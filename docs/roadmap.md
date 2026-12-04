@@ -75,6 +75,11 @@ Steps 3, 5 and 6 wait for Mar.
   where the last run left off, the setup before a carried stock planned with the plan cache; the same
   toolpaths and G-code. Next (measured, not started): the query loops on several threads, a finer rotary
   index, the too-fine budget estimated before planning.
+- **Planning speed, phase 2: more cores** (2026-12-04, Mar asked; branch `perf/planning-phase2`, on
+  :8010 only): drop-cutter answers asked ahead on every core natively, and the browser's workers
+  planning in step (needs the page cross-origin isolated). The same G-code. Not split yet: indexed
+  roughing, the holder check in 3D. Not started: a finer rotary index, the too-fine budget estimated
+  before planning.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 

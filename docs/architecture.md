@@ -272,6 +272,19 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   to an "edit" worker, so a tool added, an operation's tool changed or an operation added shows at once,
   not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
   an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
+- **Planning on several cores** (`marcam::prefetch`). Natively, the pieces of a finishing operation
+  (flowline rows and passes, rotary parallel's points, adaptive finish's rows, regions and chains, the
+  gouge check's moves) are planned ahead on rayon's threads; every drop-cutter answer they get is kept
+  with the budget it cost, then the unchanged serial code plans with those answers at hand. In the
+  browser (one thread to an engine) the planner and up to three of the pool's workers plan the same
+  project **in step** (`prefetch::Pool`, `web/aheadpool.js`, `planInStep` in `app.js`): at each set of
+  pieces each asks its share and posts its answers; the page hands every engine all of them through a
+  SharedArrayBuffer mailbox (the waiting worker reads no message) and each plans on. Helpers return after
+  the gouge check and are kept 10 min idle, their plan caches in step with the planner's. Indexes in a
+  pool are keyed by what they are made of (`index_id`), so an engine out of step only misses answers.
+  Exact either way: an answer is the drop-cutter's own and its cost is counted as if asked. Needs the
+  page cross-origin isolated (`scripts/serve.py --isolated`); otherwise one worker plans, as before.
+  Each helper holds as much memory as the planner (the impeller: ~785 MB).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is

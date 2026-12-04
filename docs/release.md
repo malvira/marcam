@@ -87,7 +87,9 @@ checks that passed before, and this run finds them. Its reds go into the normal 
 There is no deploy script. `:8000` serves `C:\Users\malvira\ClaudeCode\marcam-serve`, a git worktree
 of the main clone, detached at the deployed commit and kept clean, with `scripts/serve.py`
 (`Cache-Control: no-cache`, so a browser never runs stale JavaScript). It serves the files on disk: a
-deploy swaps files, and the server keeps running.
+deploy swaps files, and the server keeps running. With `--isolated` it also sends COOP/COEP headers
+(the page cross-origin isolated: SharedArrayBuffer, so plans are shared by the workers in step); without
+it the app plans on one worker.
 
 1. Build the engine at the merged commit, in your own clone: `sh scripts/build-wasm.sh` (and
    `sh scripts/build-step-wasm.sh` if STEP import changed). Then
