@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Promotion to :8001: GitHub's full run and the GPU part, no full run on the PC (2026-12-04)
+
+Mar's rule: a stable is promoted on GitHub's full run (its gating jobs) and the GPU part on the PC
+(`scripts/gpu-part.mjs`). The PC runs no full suite for a promotion; `scripts/pc-full.mjs` stays for a run
+by hand ([release.md](docs/release.md#promoting-to-port-8001)).
+
 ### Full suite: one automatic retry, flaky checks listed (2026-12-04)
 
 Mar's rule: in the full suite a check that fails is run again once, by itself (a user-eye section, a

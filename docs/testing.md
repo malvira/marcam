@@ -99,7 +99,9 @@ simulation outlasted the frame-budget test's old 10-minute hang guard. A harness
 `node --import ./web/tests/timings.mjs web/tests/<harness>.mjs`; user-eye's core path has no section
 (its checks' section is empty).
 
-**On the PC.** The same parts, and the GPU part, on one commit, in a worktree of its own (`marcam-full`):
+**On the PC, by hand.** No full suite runs on the PC for a promotion (Mar, 2026-12-04): for a candidate the PC
+runs only the GPU part (below), and the rest is GitHub's. `scripts/pc-full.mjs` stays for a run by hand: the
+same parts, and the GPU part, on one commit, in a worktree of its own (`marcam-full`):
 
 ```bash
 node scripts/pc-full.mjs <commit>            # every part (--parts e2e,gpu: some); exit 0 passed

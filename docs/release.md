@@ -66,10 +66,10 @@ stable before. `release.yml` makes it GitHub's latest release, no pre-release. T
 from there: a feature 1.0.0 to 1.1.0, a fix 1.1.0 to 1.1.1. `git tag --list 'stable-v*' --sort=-creatordate`
 lists the stables, the newest first (the older `stable-v0.x` tags were made before this rule).
 
-Right after each stable release (Mar, 2026-12-03), the whole full suite runs again on the released commit,
-on both sides: `node scripts/pc-full.mjs <commit>` on the PC and the next `full-*` tag on GitHub. While a
-stable is being wrapped up, only the parts that failed are run again; the fixes made for it can break
-checks that passed before, and this run finds them. Its reds go into the normal fix queue.
+Right after each stable release (Mar, 2026-12-03), the full suite runs again on the released commit, on
+GitHub: the next `full-*` tag (no full run on the PC, Mar 2026-12-04). While a stable is being wrapped up,
+only the parts that failed are run again; the fixes made for it can break checks that passed before, and
+this run finds them. Its reds go into the normal fix queue.
 
 ### Rules
 
@@ -117,18 +117,18 @@ Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirecto
 
 ## Promoting to port 8001
 
-What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When a full run (the PC's, or GitHub's
-on `main` or a tag `full-*`, [testing.md](testing.md)) ends all green on a commit that is on `main`:
+What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitHub's full run (the nightly on
+`main`, or a tag `full-*`, [testing.md](testing.md)) has every gating job green on a commit that is on `main`:
 
-1. Either of these on that commit (Mar, 2026-12-01):
-   - **the PC's full run**, every part and the GPU part: `node scripts/pc-full.mjs --status <commit>`
-     exits 0 ([testing.md](testing.md));
-   - **GitHub's full run**, every gating job (`node scripts/full-suite.mjs --run <id>` exits 0 and says
-     the commit it ran on; Windows' e2e, usereye and stress are monitors, [testing.md](testing.md)), and the GPU part: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet: run
-     it, on that commit.
+1. Both of these on that commit (Mar, 2026-12-04):
+   - **GitHub's full run**, every gating job: `node scripts/full-suite.mjs --run <id>` exits 0 and says
+     the commit it ran on (Windows' e2e, usereye and stress are monitors, [testing.md](testing.md));
+   - **the GPU part** on the PC: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet:
+     run it, on that commit (`node scripts/gpu-part.mjs` in a clean checkout of it).
 
-   Promote exactly that commit, not a later `main`. GitHub's full runs go on in either case, for what
-   fails only there: those failures are queued and fixed like any other.
+   The PC runs no full suite for a promotion, only the GPU part (Mar, 2026-12-04); `scripts/pc-full.mjs`
+   stays for a full run by hand. Promote exactly that commit, not a later `main`. The monitor jobs' reds
+   are queued and fixed like any other.
 2. Build the engine at that commit in your own clone.
 3. Keep a copy of `marcam-serve-8001`'s `web/pkg` (the rollback), then check out the commit there and
    copy the new engine in, as for `:8000` above (`web/pkg/openscad` and `marcam_step.wasm` kept).
