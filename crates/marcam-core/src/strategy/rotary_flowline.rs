@@ -224,7 +224,15 @@ pub fn rotary_flowline(
     };
     // (about a third of the operation on the small impeller)
     crate::step_span(Some((0, 350)));
-    let chans = channels(&cl_told, &xs, op.wall_height.max(0.0), sector);
+    // (on every core: the rows asked ahead, see crate::prefetch)
+    let (_, rows) = crate::prefetch::ahead(&xs, |&x| {
+        (0..per_row).for_each(|k| {
+            cl(x, k as f64 * SEARCH_DEG);
+        })
+    });
+    let chans = crate::prefetch::using(rows, || {
+        channels(&cl_told, &xs, op.wall_height.max(0.0), sector)
+    });
     crate::step_span(None);
     if chans.is_empty() {
         b.warnings.push(
@@ -287,25 +295,33 @@ pub fn rotary_flowline(
             }
         }
     };
-    for c in &chans {
+    // passes across a channel: a stepover apart at its widest floor (over the walls' tops, a
+    // sector: at its highest)
+    let widest_of = |c: &Channel| {
+        c.xs.iter()
+            .zip(c.lo.iter().zip(&c.hi))
+            .map(|(&x, (&lo, &hi))| {
+                let r = if sector {
+                    cl(x, lo).max(cl(x, hi)).max(cl(x, 0.5 * (lo + hi)))
+                } else {
+                    cl(x, 0.5 * (lo + hi))
+                }
+                .max(0.5);
+                (hi - lo).to_radians() * r
+            })
+            .fold(0.0, f64::max)
+    };
+    // (on every core: the passes asked ahead, each from where the one before should end)
+    let ahead = if sel.is_none() {
+        passes_ahead(&chans, b.a, sector, op, &widest_of, &|b, x, a| cut(b, x, a), &cl)
+    } else {
+        Default::default()
+    };
+    crate::prefetch::using(ahead, || for c in &chans {
         if crate::budget::over() {
             break;
         }
-        // passes across the channel: a stepover apart at its widest floor (over the walls'
-        // tops, a sector: at its highest)
-        let widest =
-            c.xs.iter()
-                .zip(c.lo.iter().zip(&c.hi))
-                .map(|(&x, (&lo, &hi))| {
-                    let r = if sector {
-                        cl(x, lo).max(cl(x, hi)).max(cl(x, 0.5 * (lo + hi)))
-                    } else {
-                        cl(x, 0.5 * (lo + hi))
-                    }
-                    .max(0.5);
-                    (hi - lo).to_radians() * r
-                })
-                .fold(0.0, f64::max);
+        let widest = widest_of(c);
         let n = ((widest / op.stepover_mm).ceil() as usize).max(1);
         // (a sector's last pass is the next one's first: on the wall's top between them)
         let last = if sector { n - 1 } else { n };
@@ -352,7 +368,7 @@ pub fn rotary_flowline(
         if sel.is_none() || !up.get() {
             b.rapid_r(safe_r);
         }
-    }
+    });
     if sel.is_some() && b.moves.len() == first && !crate::budget::over() {
         b.warnings.push(NOT_ON_PICKS.into());
     }
@@ -363,6 +379,70 @@ pub fn rotary_flowline(
             _ => None,
         })
         .fold(f64::INFINITY, f64::min))
+}
+
+/// The answers the passes over the axis (no faces picked) will ask, asked ahead on every core
+/// ([`crate::prefetch`]): each pass from where the one before it should end, as
+/// [`rotary_flowline`] plans them (`a` where A is before the first; `cut` its feed move).
+fn passes_ahead(
+    chans: &[Channel],
+    mut a: f64,
+    sector: bool,
+    op: &RotaryFlowline,
+    widest_of: &(dyn Fn(&Channel) -> f64 + Sync),
+    cut: &(dyn Fn(&mut Builder, f64, f64) + Sync),
+    cl: &(dyn Fn(f64, f64) -> f64 + Sync),
+) -> crate::prefetch::Answers {
+    if !crate::prefetch::can() {
+        return Default::default();
+    }
+    let (widest, mut answers) = crate::prefetch::ahead(chans, widest_of);
+    // a pass: where it starts (X, A), and the points it goes to
+    type Piece = ((f64, f64), Vec<(f64, f64)>);
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (c, widest) in chans.iter().zip(widest) {
+        let n = ((widest / op.stepover_mm).ceil() as usize).max(1);
+        let last = if sector { n - 1 } else { n };
+        let vs: Vec<f64> = (0..=last.max(1)).map(|k| k as f64 / n as f64).collect();
+        let at = |i: usize, v: f64| c.lo[i] + v * (c.hi[i] - c.lo[i]);
+        let a0 = at(0, vs[0]);
+        let a0 = a0 + ((a - a0) / 360.0).round() * 360.0;
+        let turn = a0 - at(0, vs[0]);
+        let mut from = (c.xs[0], a0);
+        for (k, &v) in vs.iter().enumerate() {
+            let idx: Vec<usize> = if k % 2 == 0 {
+                (0..c.xs.len()).collect()
+            } else {
+                (0..c.xs.len()).rev().collect()
+            };
+            let mut pts = Vec::with_capacity(idx.len());
+            for (j, &i) in idx.iter().enumerate() {
+                let (x, a) = (c.xs[i], at(i, v) + turn);
+                if j == 0 && k > 0 {
+                    let pa = from.1;
+                    let steps = (((a - pa).abs() / 1.0).ceil() as usize).max(1);
+                    for s in 1..=steps {
+                        pts.push((x, pa + (a - pa) * s as f64 / steps as f64));
+                    }
+                    continue;
+                }
+                pts.push((x, a));
+            }
+            let end = *pts.last().unwrap_or(&from);
+            pieces.push((from, pts));
+            from = end;
+        }
+        a = from.1;
+    }
+    let (_, more) = crate::prefetch::ahead(&pieces, |((x, a), pts)| {
+        let mut b = Builder::new();
+        (b.x, b.r, b.a) = (Some(*x), Some(cl(*x, *a)), *a);
+        for &(x, a) in pts {
+            cut(&mut b, x, a);
+        }
+    });
+    answers.extend(more);
+    answers
 }
 
 /// The offsets tried for [`RotaryFlowline::sides`] (mm, this far apart, up to this share of the

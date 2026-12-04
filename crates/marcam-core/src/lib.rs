@@ -38,6 +38,7 @@ pub mod numeric;
 pub mod offset;
 pub mod ops;
 pub mod pickables;
+pub mod prefetch;
 pub mod post;
 pub mod profiles;
 pub mod project;
@@ -4317,8 +4318,17 @@ fn gouge_check_with(
                 None => c.gouge.fresh += 1,
             }
         }
+        // (on every core: the cuts' answers asked ahead, see crate::prefetch)
+        let ahead = gouge_ahead(
+            job,
+            &tp.moves[k0.min(tp.moves.len())..],
+            surface,
+            &all,
+            (x, r, a),
+            (loaded, cur.map(|c| c.1), on_purpose),
+        );
         let mut bi = 0;
-        for (k, m) in tp.moves.iter().enumerate().skip(k0) {
+        prefetch::using(ahead, || for (k, m) in tp.moves.iter().enumerate().skip(k0) {
             if bi < bounds.len() && bounds[bi].0 == k {
                 if let Some(c) = cache.as_deref_mut() {
                     c.gouge.keep(
@@ -4470,7 +4480,7 @@ fn gouge_check_with(
                 | Move::YOffset { .. }
                 | Move::Pose { .. } => {}
             }
-        }
+        });
         close(&mut rep, cur, deepest);
         if let Some(c) = cache.as_deref_mut() {
             c.gouge.keep(
@@ -4493,6 +4503,134 @@ fn gouge_check_with(
         out.push(rep);
     }
     Ok(out)
+}
+
+/// The answers the gouge check of the rotary cuts in `moves` will ask (each cut's quarter
+/// points, and the search sideways where one is below the part), asked ahead on every core in
+/// pieces ([`prefetch`]): the cuts found as [`gouge_check_with`] walks the moves, from where
+/// it is (`at`: X, radius, A; `state`: the tool loaded, the operation, a parting's chamfer).
+fn gouge_ahead(
+    job: &Job,
+    moves: &[Move],
+    surface: &Mesh,
+    all: &[&Operation],
+    at: (Option<f64>, Option<f64>, f64),
+    state: (Option<u32>, Option<&Operation>, bool),
+) -> prefetch::Answers {
+    if !prefetch::can() {
+        return Default::default();
+    }
+    let checked = |o: &Operation| {
+        matches!(
+            o,
+            Operation::RotaryTurning(_)
+                | Operation::RotaryFinish(_)
+                | Operation::RotaryParallel(_)
+                | Operation::RotaryFlowline(_)
+                | Operation::RotaryWall(_)
+                | Operation::RotaryAdaptiveFinish(_)
+                | Operation::RotaryRough(_)
+                | Operation::RotaryPocket(_)
+                | Operation::Parting(_)
+        )
+    };
+    let ((mut x, mut r, mut a), (mut loaded, mut cur, mut on_purpose)) = (at, state);
+    let mut dcs: Vec<(u32, std::rc::Rc<DropCutter>)> = Vec::new();
+    let mut cuts: Vec<(usize, [f64; 6])> = Vec::new();
+    let mut pick = |loaded: Option<u32>, cur: Option<&Operation>| -> Option<usize> {
+        let (t, o) = (loaded?, cur?);
+        if !checked(o) {
+            return None;
+        }
+        let c = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok())?;
+        if let Some(k) = dcs.iter().position(|d| d.0 == t) {
+            return Some(k);
+        }
+        dcs.push((t, index_cache::rotary(surface, c, 0.0)));
+        Some(dcs.len() - 1)
+    };
+    let mut dc = pick(loaded, cur);
+    for m in moves {
+        match *m {
+            Move::ToolChange { tool, .. } => {
+                loaded = Some(tool);
+                dc = pick(loaded, cur);
+            }
+            Move::Operation { id, .. } => {
+                cur = all.get(id as usize).copied();
+                on_purpose = false;
+                dc = pick(loaded, cur);
+            }
+            Move::Comment { ref text } => {
+                if matches!(cur, Some(Operation::Parting(_))) {
+                    on_purpose = text.contains("chamfer");
+                }
+            }
+            Move::Rapid {
+                x: nx,
+                r: nr,
+                a: na,
+            } => {
+                x = nx.or(x);
+                r = nr.or(r);
+                a = na.unwrap_or(a);
+            }
+            Move::Plunge { r: nr, .. } => r = Some(nr),
+            Move::Cut {
+                x: nx,
+                r: nr,
+                a: na,
+                ..
+            } => {
+                if let (Some(k), Some(x0), Some(r0), false) = (dc, x, r, on_purpose) {
+                    cuts.push((k, [x0, r0, a, nx, nr, na]));
+                }
+                (x, r, a) = (Some(nx), Some(nr), na);
+            }
+            Move::Pose { axis, .. } => {
+                if let Ok(na) = kinematics::solve_a(axis, a) {
+                    a = na;
+                }
+            }
+            _ => {}
+        }
+    }
+    const PIECE: usize = 256;
+    let starts: Vec<usize> = (0..cuts.len()).step_by(PIECE).collect();
+    let dcs: Vec<&DropCutter> = dcs.iter().map(|d| &*d.1).collect();
+    prefetch::ahead(&starts, |&s| {
+        let mut deepest = 0.0f64;
+        for &(k, [x0, r0, a0, nx, nr, na]) in &cuts[s..(s + PIECE).min(cuts.len())] {
+            let dc = dcs[k];
+            for k in 1..=4 {
+                let t = k as f64 / 4.0;
+                let (xi, ri, ai) = (x0 + (nx - x0) * t, r0 + (nr - r0) * t, a0 + (na - a0) * t);
+                let deficit = dc.radius_at(xi, ai, 0.0) - ri;
+                if deficit <= deepest {
+                    continue;
+                }
+                let mut depth = deficit;
+                let clear = |d: f64| {
+                    let da = (d / ri.max(0.5)).to_degrees();
+                    dc.radius_at(xi - d, ai, 0.0) <= ri
+                        || dc.radius_at(xi + d, ai, 0.0) <= ri
+                        || dc.radius_at(xi, ai - da, 0.0) <= ri
+                        || dc.radius_at(xi, ai + da, 0.0) <= ri
+                };
+                if clear(0.1) {
+                    for s in 1..=200 {
+                        let d = s as f64 * 0.0005;
+                        if clear(d) {
+                            depth = depth.min(d);
+                            break;
+                        }
+                    }
+                }
+                deepest = deepest.max(depth);
+            }
+        }
+    })
+    .1
 }
 
 /// The part turned to the angles of an indexed roughing, to drop on: tens of megabytes each of a
