@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Full suite: gating and monitor jobs (2026-12-04)
+
+Mar's rule: a stable (`:8001`) is gated by the Ubuntu jobs, STEP import, the Windows engine and the GPU
+part. Windows' e2e, usereye and stress keep running as monitors; their reds go to the fix queue without
+holding a stable back. `scripts/full-suite.mjs` lists gating and monitor reds apart, with each job's
+minutes, and exits 1 only on a gating red.
+
 ### The stock's outline and the part stay in the view once toolpaths are shown (2026-12-04)
 
 Mar: the stock's outline disappeared when he started changing the stock's size, and the part disappeared

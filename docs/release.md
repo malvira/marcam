@@ -123,8 +123,8 @@ on `main` or a tag `full-*`, [testing.md](testing.md)) ends all green on a commi
 1. Either of these on that commit (Mar, 2026-12-01):
    - **the PC's full run**, every part and the GPU part: `node scripts/pc-full.mjs --status <commit>`
      exits 0 ([testing.md](testing.md));
-   - **GitHub's full run**, every job (`node scripts/full-suite.mjs --run <id>` says the commit it ran
-     on), and the GPU part: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet: run
+   - **GitHub's full run**, every gating job (`node scripts/full-suite.mjs --run <id>` exits 0 and says
+     the commit it ran on; Windows' e2e, usereye and stress are monitors, [testing.md](testing.md)), and the GPU part: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet: run
      it, on that commit.
 
    Promote exactly that commit, not a later `main`. GitHub's full runs go on in either case, for what
@@ -136,5 +136,6 @@ on `main` or a tag `full-*`, [testing.md](testing.md)) ends all green on a commi
    (`node web/tests/usereye.mjs --fast --url http://127.0.0.1:8001/web/`).
 5. `node scripts/release.mjs stable`, then report the commit, the tag and the run's link.
 
-A run that is red in any part or job, or a GPU part that failed or was not run, promotes nothing. After a reboot, start it as `:8000` is started, with
+A run that is red in any gating job, or a GPU part that failed or was not run, promotes nothing; a monitor
+job's red is queued and does not hold it back. After a reboot, start it as `:8000` is started, with
 `8001` and `marcam-serve-8001`.

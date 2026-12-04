@@ -61,6 +61,12 @@ cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.
 merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
+**Gating and monitor jobs (Mar, 2026-12-04).** What gates a stable (`:8001`): every Ubuntu job (engine,
+e2e, usereye, stress), STEP import, the Windows engine, and the GPU part on the PC (below). Windows' e2e,
+usereye and stress run on as **monitors**: their reds go to the fix queue like any other, but they do not
+block a promotion. `scripts/full-suite.mjs` marks each job `[gating]` or `[monitor]`, lists the gating reds
+and the monitor reds apart, and exits 1 only on a gating red.
+
 **A FAIL fails its step.** A step of `scripts/check.sh` fails when its process exits non-zero or when
 any line of its output starts with `FAIL ` (a harness's failed check), whatever its exit code (a guard;
 the harnesses exit 1 on a failure, 2026-12-03).
@@ -112,7 +118,8 @@ Sweep it at every merge and every couple of hours:
 node scripts/full-suite.mjs
 ```
 
-It lists the last finished run's failures on `main` (exit 1 if red; `--run <id>` for another run).
+It lists the last finished run's failures on `main`, gating reds and monitor reds apart, with each job's
+minutes (exit 1 on a gating red, 3 while jobs still run; `--run <id>` for another run).
 They go to the fix queue and are fixed in a batch. The checks that need a hardware GPU, or the
 `fixtures-local` folder, only run on the PC: run the whole suite there when it is idle.
 
