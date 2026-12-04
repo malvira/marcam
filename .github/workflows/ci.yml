@@ -23,8 +23,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # the engine built once a run, per OS: the WebAssembly package (web/pkg) and the release command line,
+  # handed to the check jobs as an artifact (the browser parts then need no Rust toolchain)
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: build
+      - name: the engine (WebAssembly) and the release command line
+        shell: bash
+        run: |
+          sh scripts/build-wasm.sh
+          cargo build --release -p marcam-cli
+          node scripts/pkg-check.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.os }}
+          path: |
+            web/pkg/marcam.wasm
+            web/pkg/marcam.js
+            target/release/marcam
+            target/release/marcam.exe
+          if-no-files-found: error
+          retention-days: 3
+
   check:
     name: check (${{ matrix.os }}, ${{ matrix.part }})
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -35,13 +72,25 @@ jobs:
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      # the toolchain the project is checked with locally, so new lints arrive on purpose
+      # the build job's engine and command line (MARCAM_PREBUILT: check.sh checks them, builds neither)
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.os }}
+          path: .
+      - name: the command line runnable
+        if: runner.os != 'Windows'
+        shell: bash
+        run: chmod +x target/release/marcam
+      # the toolchain the project is checked with locally, so new lints arrive on purpose (the engine
+      # part only: the browser parts run the build job's engine)
       - uses: dtolnay/rust-toolchain@master
+        if: matrix.part == 'engine'
         with:
           toolchain: 1.99.1
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        if: matrix.part == 'engine'
         with:
           key: ${{ matrix.part }}
       - uses: actions/setup-node@v4
@@ -51,6 +100,7 @@ jobs:
         with:
           python-version: "3.12"
       - uses: actions/setup-dotnet@v4
+        if: matrix.part == 'engine'
         with:
           dotnet-version: 8.0.x
       # (OpenSCAD's own build, pinned and its SHA-256 checked: the checks of .scad parts need it)
@@ -62,6 +112,7 @@ jobs:
         shell: bash
         env:
           MARCAM_PART: ${{ matrix.part }}
+          MARCAM_PREBUILT: "1"
           # no GPU on the runners: the web test's 3D view uses Chrome's software WebGL
           MARCAM_E2E_SOFTWARE_GL: "1"
           # STEP import (SolidCraft's kernel) is checked by the step job
@@ -77,7 +128,6 @@ jobs:
         if: always() && matrix.part == 'e2e'
         shell: bash
         run: |
-          cargo build -q --release -p marcam-cli --bin marcam || true
           node scripts/knob-timing.mjs --notice --browser || true
       # the log's end as an annotation: readable on the run's page (and through the API)
       # without downloading the logs

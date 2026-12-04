@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Full suite: the engine built once a run (2026-12-04)
+
+GitHub's full run builds the WebAssembly engine and the release command line once per OS, in a build
+job, and hands them to the other jobs; the browser jobs no longer build Rust at all.
+
 ### Browser tests: no wait past 5 minutes (2026-12-04)
 
 Every wait of the browser tests gives up after at most 5 minutes, however it is scaled for slow runners,

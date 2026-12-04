@@ -123,7 +123,13 @@ step "embedding examples" sh scripts/test-embed.sh
 # the FreeCAD adapter, with the wheel, against a mocked FreeCAD API
 step "FreeCAD adapter" sh scripts/test-freecad.sh
 PART=all
-step "WebAssembly build" sh scripts/build-wasm.sh
+# MARCAM_PREBUILT (CI: the build job's engine and release command line, downloaded): checked to be this
+# checkout's (scripts/pkg-check.mjs), not built again
+if [ -n "$MARCAM_PREBUILT" ]; then
+  step "WebAssembly build (prebuilt): this checkout's engine" node scripts/pkg-check.mjs
+else
+  step "WebAssembly build" sh scripts/build-wasm.sh
+fi
 PART=engine
 step "engine in WebAssembly" $RETRY crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
@@ -135,7 +141,11 @@ step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 PART=e2e
 step "web app (e2e)" $RETRY web/tests/e2e.mjs
-step "command line build (release)" cargo build --release -p marcam-cli
+if [ -n "$MARCAM_PREBUILT" ]; then
+  step "command line build (release, prebuilt)" sh -c '[ -x target/release/marcam ] || [ -f target/release/marcam.exe ] || { echo "no prebuilt command line in target/release"; exit 1; }'
+else
+  step "command line build (release)" cargo build --release -p marcam-cli
+fi
 step "the same plan, command line and browser" $RETRY web/tests/same_plan.mjs
 PART=usereye
 # (under the machine's test lock, held 30 minutes at most: in several runs)

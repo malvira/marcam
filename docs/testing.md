@@ -58,7 +58,10 @@ first failure.
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check), with STEP as its
 own Ubuntu job: nightly on `main` (09:17 UTC), on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml`
 covers each push and PR). A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
-merge. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
+merge. A `build` job per OS makes the engine once a run (`web/pkg/marcam.wasm`, `marcam.js` and the release
+command line) and hands it to the part jobs as an artifact (`engine-<os>`); they run with `MARCAM_PREBUILT=1`,
+where `check.sh` checks the downloaded engine is the checkout's (`scripts/pkg-check.mjs`) and that the command
+line is there, and builds neither. Only the engine part installs the Rust toolchain. To run it on one commit whatever is pushed after it, push a tag `full-<anything>` on that
 commit (`git tag full-1 <commit> && git push origin full-1`), and read it with `--run <id>`.
 
 **Gating and monitor jobs (Mar, 2026-12-04).** What gates a stable (`:8001`): every Ubuntu job (engine,
@@ -305,6 +308,8 @@ no overloaded move.
 | `MARCAM_THREADS` | native simulation threads |
 | `MARCAM_BIN` | the command line `same_plan.mjs` runs |
 | `MARCAM_STRESS_TRACE` | a trace from `stress.mjs` |
+| `MARCAM_PREBUILT=1` | `check.sh` uses the engine and release command line already built (CI's build job), checking them |
+| `MARCAM_NO_RETRY=1` | no automatic retry (the fast suite sets it) |
 
 ## Reporting
 
