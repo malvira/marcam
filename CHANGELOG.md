@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rotary flowline on both blade sides with a small ball no longer crashes planning (2026-12-04)
+
+Rotary flowline with Blade sides "both" and a 1 mm ball on the finned hub never finished: a move turning
+more than a degree is split in two, and where the tool backs off the wall its middle could land at or
+past an end, so the move split into itself until the engine ran out of stack (in the app, planning
+stops with an error). Past the depth a rise is split to, the middle now backs off only to an angle
+between the ends, else it climbs. Toolpaths that planned before are the same (Mar's impeller-13 files
+byte for byte). Found by the NC export checks.
+
 ### LinuxCNC programs: the G-code view follows the playback after a tool change (2026-12-04)
 
 LinuxCNC's tool change is two lines (`T1 M6`, then `G43 H1`), but it was counted as one: after the first

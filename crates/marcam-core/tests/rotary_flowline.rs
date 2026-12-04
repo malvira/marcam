@@ -192,3 +192,39 @@ fn sector_wide_passes_climb_the_fins_along_their_twist() {
         / along.len() as f64;
     assert!((mean + TWIST).abs() < 0.2, "A turns {mean:.2} a mm along X");
 }
+
+/// (found by tests/nc_sanity_full.rs) Blade sides both with a 1 mm ball: a feed move turning more
+/// than a degree was split where the tool backs off the wall, and the back-off put the middle at
+/// or past an end: the move split into itself until the stack ran out. It plans, clean.
+#[test]
+fn both_blade_sides_with_a_1_mm_ball_plan() {
+    let mesh = finned();
+    let mut j = job(json!({"sides": "both", "stepover_mm": 1.5, "plunge_feed": 60.0}));
+    for t in &mut j.tools {
+        if t.number == 3 {
+            t.shape = marcam::job::ToolShape::Ball { diameter: 1.0 };
+            t.flute_length = Some(6.0);
+        }
+    }
+    // (on a thread of its own: the old failure took the process down)
+    let tps = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(move || {
+            let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+            let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+            let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+            assert!(deepest < 0.01, "{deepest} mm into the part");
+            tps
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(
+        tps[0]
+            .moves
+            .iter()
+            .filter(|m| matches!(m, Move::Pose { feed: Some(_), .. }))
+            .count()
+            > 1000
+    );
+}

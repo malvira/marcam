@@ -680,8 +680,13 @@ impl Side<'_> {
             let z = self.cl(m[0], m[2]);
             if z > m[1] {
                 let most = (BACK_OFF / self.y.hypot(m[1]).max(0.5)).to_degrees();
+                // (past the depth a rise is split to, back from the wall only to an A between
+                // the ends: one at or past an end split the move into itself, a turn still too
+                // long, again and again until the stack ran out; a 1 mm ball down a blade side
+                // of the finned hub)
+                let inside = |a: f64| depth < 12 || (a - p0[2]) * (p1[2] - a) > 0.0;
                 match self.clear(m[0], m[2], m[1], most) {
-                    Some(a) if z - m[1] > 2.0 * self.tol => m[2] = a,
+                    Some(a) if z - m[1] > 2.0 * self.tol && inside(a) => m[2] = a,
                     _ => m[1] = z,
                 }
             }
