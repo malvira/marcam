@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Tests: rest roughing's cut length leaves out the hops over what is left (2026-12-04)
+
+The rest roughing test (`rest.rs`) failed after v1.1.12: its "how far the operation cuts" summed every
+feed move, and the hops across over what is left, now at the air feed instead of rapids, were 3336 mm of
+the 12288. They cut nothing; counted out, the rest pass cuts 8551 mm, exactly as before v1.1.12, under
+the 1.5 times the full pass (6446 mm) the test has allowed since 2026-11-22. Nothing changes in the
+toolpaths. `rest.rs` (2 s) is now in the fast gate.
+
 ### Full suite: the engine's Rust tests in 3 jobs per OS (2026-12-04)
 
 The engine job (64 minutes on Ubuntu in full-20) was the slowest job that gates a stable. It is now three

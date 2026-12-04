@@ -23,8 +23,9 @@ sh scripts/check.sh --fast
 [fast.yml](../.github/workflows/fast.yml) runs the same on every push to a branch and PR (Ubuntu). It covers:
 
 - format and clippy;
-- the engine's unit tests, goldens, export, gouge, collision and simulation tests, and 3D
-  roughing's rapids;
+- the engine's unit tests, goldens, export, gouge, collision and simulation tests, 3D
+  roughing's rapids, and rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
+  the gate without it);
 - the command line, and the WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);

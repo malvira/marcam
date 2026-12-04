@@ -52,7 +52,8 @@ fn plan(doc: &Value) -> Result<Vec<Toolpath>, String> {
     plan_with_mesh(&job, mesh.as_ref()).map_err(|e| e.to_string())
 }
 
-/// How far operation `op` cuts (mm along its feed moves).
+/// How far operation `op` cuts (mm along its feed moves; not the hops across over what is left,
+/// at the air feed, faster than any cut: [`rough`]'s feed is 600).
 fn cuts(tp: &Toolpath, op: u32) -> f64 {
     let mut on = false;
     let mut at: Option<[f64; 3]> = None;
@@ -68,7 +69,11 @@ fn cuts(tp: &Toolpath, op: u32) -> f64 {
             }
             _ => None,
         };
-        if let (true, Some(a), Some(b), Move::Line3 { .. }) = (on, at, to, m) {
+        if let (true, Some(a), Some(b), Move::Line3 { feed, .. }) = (on, at, to, m) {
+            if *feed > 600.0 {
+                at = to;
+                continue;
+            }
             len += ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
         }
         if to.is_some() {
