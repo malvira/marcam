@@ -2630,6 +2630,11 @@ fn on_sel(dc: &DropCutter3, sel: &DropCutter3, x: f64, y: f64) -> bool {
 /// About how fast the machine rapids (mm/min), for choosing between a link at depth and a
 /// lift: a guess on the slow side.
 const RAPID_GUESS: f64 = 3000.0;
+/// The feed a hop over what is left goes across at (mm/min): below the safe height it is not a
+/// rapid, but faster than cutting (five times the feed, at most 2000).
+fn air_feed(feed: f64) -> f64 {
+    feed.max((5.0 * feed).min(2000.0))
+}
 /// And what each rapid costs besides its length (minutes: about 0.15 s of speeding up and
 /// slowing down).
 const RAPID_OVERHEAD: f64 = 0.0025;
@@ -2724,14 +2729,18 @@ fn masked_row(
                             .fold(f[2].max(s), f64::max)
                             + REST_CLEAR;
                         let hop = hop.min(safe);
-                        let lift = ((hop - f[2]) + dist(a, e) + (hop - s)) / RAPID_GUESS
+                        let lift = ((hop - f[2]) + (hop - s)) / RAPID_GUESS
+                            + dist(a, e) / air_feed(op.feed)
                             + 3.0 * RAPID_OVERHEAD
                             + (s - z) / op.plunge_feed.max(1e-6);
                         if dist(a, e) / op.feed.max(1e-6) <= lift {
                             line_refined(b, z_of, f, at(e), op.tolerance, rough, 0, feeds);
                         } else {
+                            // (up and down rapid; across at the air feed: a rapid across, below
+                            // the safe height, was a low rapid to the G-code's check, a red
+                            // issue for every one, Mar's finish test plate 8641 of them)
                             b.rapid3(None, None, Some(hop));
-                            b.rapid3(Some(e[0]), Some(e[1]), None);
+                            b.line3(e[0], e[1], hop, UP, air_feed(op.feed));
                             b.rapid3(None, None, Some(s));
                             b.line3(e[0], e[1], z, UP, op.plunge_feed);
                         }
@@ -2748,14 +2757,18 @@ fn masked_row(
                             .fold(f[2].max(s), f64::max)
                             + REST_CLEAR;
                         let hop = hop.min(safe);
-                        let lift = ((hop - f[2]) + dist(a, e) + (hop - s)) / RAPID_GUESS
+                        let lift = ((hop - f[2]) + (hop - s)) / RAPID_GUESS
+                            + dist(a, e) / air_feed(op.feed)
                             + 3.0 * RAPID_OVERHEAD
                             + (s - z) / op.plunge_feed.max(1e-6);
                         if dist(a, e) / op.feed.max(1e-6) <= lift {
                             line_refined(b, z_of, f, at(e), op.tolerance, rough, 0, feeds);
                         } else {
+                            // (up and down rapid; across at the air feed: a rapid across, below
+                            // the safe height, was a low rapid to the G-code's check, a red
+                            // issue for every one, Mar's finish test plate 8641 of them)
                             b.rapid3(None, None, Some(hop));
-                            b.rapid3(Some(e[0]), Some(e[1]), None);
+                            b.line3(e[0], e[1], hop, UP, air_feed(op.feed));
                             b.rapid3(None, None, Some(s));
                             b.line3(e[0], e[1], z, UP, op.plunge_feed);
                         }

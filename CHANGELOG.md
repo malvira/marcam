@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rest roughing crosses over what is left at the air feed, not as rapids below the safe height (2026-12-04)
+
+A rest roughing in a vise (a smaller tool after a bigger one) hopped from one stretch of material to the
+next as rapids 0.3 mm over what was left. Its G-code check then counted every hop as a rapid below the safe
+height: a red issue each (8641 on Mar's finish test plate). Across a hop the tool now goes at the air feed
+(five times its feed, at most 2000 mm/min), up and down as before; no rapid goes across below the safe height.
+
 ### Save and Save As work while toolpaths are being planned (2026-12-04)
 
 Mar: Save and Save As sometimes got stuck. The project's file was written by the worker that plans, so it

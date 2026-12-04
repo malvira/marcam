@@ -132,3 +132,44 @@ fn roughing_sweep() {
         )
     );
 }
+
+/// (Mar's finish test plate: 8641 "rapid X/A move ... below safe radius" in its file) a rest
+/// roughing after a roughing with a bigger tool crosses over what is left below the safe height
+/// at the air feed, not as rapids: its G-code checks clean, and still no rapid goes through stock.
+#[test]
+fn rest_roughing_crosses_what_is_left_without_low_rapids() {
+    let mut j = job(json!({}));
+    let mut rest = j.programs[0].operations[0].clone();
+    if let marcam::job::Operation::Rough3d(r) = &mut rest {
+        r.tool = 2;
+        r.rest = true;
+        r.stepover = 0.8;
+    }
+    j.programs[0].operations.push(rest);
+    let mesh = load_mesh(&j, &dir()).unwrap();
+    let tps = plan_with_mesh(&j, mesh.as_ref()).unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-carvera-4axis").unwrap();
+    let low: Vec<String> = tps
+        .iter()
+        .flat_map(|tp| {
+            marcam::verify_gcode(
+                &marcam::post(tp, &profile.post),
+                &marcam::limits_for(tp, &profile.post),
+            )
+        })
+        .filter(|i| matches!(i.kind, marcam::verify::IssueKind::LowRapid { .. }))
+        .map(|i| i.to_string())
+        .collect();
+    assert!(
+        low.is_empty(),
+        "{} low rapids: {:?}",
+        low.len(),
+        &low[..low.len().min(3)]
+    );
+    let (hits, _) = rapid_hits(&j, 0.15, 0.1);
+    assert!(
+        hits.is_empty(),
+        "rapids through stock: {:?}",
+        &hits[..hits.len().min(3)]
+    );
+}
