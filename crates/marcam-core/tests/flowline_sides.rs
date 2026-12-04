@@ -537,3 +537,69 @@ fn the_passes_turn_to_face_the_walls() {
         assert!(lv[0] < 0.02 && lv[1] < 0.02, "{lv:?}");
     }
 }
+
+/// (Mar's #14: the same for wall finishing) the leaning blades' faces finished with waterlines:
+/// with "Face the walls" the tool turns to face them along the passes (from over the axis, and from
+/// a Y offset typed), where it met them side-on; clean of the part, its stock to the end; no more
+/// left on either face (over the axis, the face the blade leans over now reached too).
+#[test]
+fn wall_finishing_turns_to_face_the_walls() {
+    for lean in [12.0, -12.0] {
+        let mesh = bladed(lean);
+        let wall = |extra: Value| {
+            let mut op = json!({"type": "rotary_wall", "tool": 1, "x_range": [-17.0, -9.0],
+                "step_down": 0.5, "sample_mm": 0.25, "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0});
+            op.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let j = Job::from_json(
+                &json!({"schema_version": "0.1", "name": "t", "stock": {"radius": 11.0, "length": 40.0},
+                    "clearance": 3.0, "spindle_rpm": 12000, "part": {"mesh": {"file": "p.stl"}},
+                    "tools": [{"number": 1, "description": "2 mm", "kind": "ball", "diameter": 2.0, "flute_length": 30.0}],
+                    "programs": [{"name": "p", "title": "p", "operations": [op]}]})
+                .to_string(),
+            )
+            .unwrap();
+            let t0 = std::time::Instant::now();
+            let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+            let ms = t0.elapsed().as_millis();
+            verified(&tps);
+            let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+            for r in &g {
+                assert!(r.max_depth < 0.01 && r.ops.is_empty(), "{extra}: {r:?}");
+            }
+            let s = marcam::simulate_job(&j, &tps, Some(&mesh), 0.1, 720, 0.02).unwrap();
+            let d = &s.programs[0].2;
+            assert!(d.max_gouge < 0.02 && d.gouge_cells == 0, "{extra}: {d:?}");
+            (tps, ms)
+        };
+        let mean = |a: &[f64]| a.iter().sum::<f64>() / a.len().max(1) as f64;
+        for y in [0.0, 1.5] {
+            let (fixed, t0) = wall(json!({"y_offset": y, "follow_walls": false}));
+            let (follow, t1) = wall(json!({"y_offset": y}));
+            let (f, v) = (face_angles(&fixed, lean), face_angles(&follow, lean));
+            eprintln!(
+                "{lean} y {y}: fixed {} poses, mean {:.1} deg ({t0} ms); following {} poses, mean {:.1} deg, {} under 5 ({t1} ms)",
+                f.len(),
+                mean(&f),
+                v.len(),
+                mean(&v),
+                v.iter().filter(|&&a| a < 5.0).count()
+            );
+            let (lf, lv) = (left(&fixed, lean), left(&follow, lean));
+            eprintln!("  left: fixed {lf:?}, following {lv:?}");
+            assert!(
+                lv[0] <= lf[0] + 1e-3 && lv[1] <= lf[1] + 1e-3,
+                "{lf:?} {lv:?}"
+            );
+            assert!(v.len() > 300, "{}", v.len());
+            assert!(
+                mean(&v) < mean(&f) - 15.0 || f.is_empty(),
+                "{} {}",
+                mean(&v),
+                mean(&f)
+            );
+            assert!(v.iter().all(|&a| a > 5.0));
+        }
+    }
+}

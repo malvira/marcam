@@ -122,7 +122,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   than that one could (the fillets at the blades' roots, narrow channel floors).
   On blade sides, `rotary_flowline` varies Y along its
   passes (`follow_walls`, on by default, with the offset worked out): the tool turned to face each
-  point of a wall but for 15 degrees, off its tip, as far as the part lets it.
+  point of a wall but for 15 degrees, off its tip, as far as the part lets it. `rotary_wall` does the
+  same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
+  (0: from over the axis).
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or

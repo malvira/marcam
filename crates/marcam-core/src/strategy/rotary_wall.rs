@@ -6,10 +6,12 @@
 //! the edges of the stretches round the axis that are clear at that radius
 //! ([`super::rotary_flowline::channels_at`]), both faces of every blade, top down.
 
+use super::facing::{Facing, Pt};
 use super::rotary_finish::refine;
 use super::rotary_flowline::{channels_at, SEARCH_DEG};
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryWall;
+use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
 /// Plan the wall waterlines. Returns the lowest tip radius used.
@@ -197,12 +199,17 @@ pub(super) fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move
 /// [`rotary_wall`] with the tool upright `op.y_offset` off the axis (the faces either side
 /// of each wall, the offset to one side, then the other): its shank leans off the radius,
 /// clear of a wall leaning over the face it cuts (Mar's impeller: the faces near the hub,
-/// which a tool over the axis cannot reach for the blade above). `dc` must reach that far.
+/// which a tool over the axis cannot reach for the blade above). `dc` must reach that far. With
+/// `far` (`follow_walls`, a ball: the part, and a drop that reaches `most`), Y varies along the
+/// passes: the tool turned about its ball's centre to face the wall ([`super::facing`]), Y up to
+/// `most`; with the offset 0, from over the axis.
 pub fn rotary_wall_offset(
     b: &mut Builder,
     dc: &DropCutter,
     safe_r: f64,
     op: &RotaryWall,
+    far: Option<(&crate::mesh::Mesh, &DropCutter)>,
+    most: f64,
 ) -> Result<f64, String> {
     if op.step_down <= 0.0 || op.sample_mm <= 0.0 {
         return Err("step_down and sample_mm must be > 0".into());
@@ -229,7 +236,32 @@ pub fn rotary_wall_offset(
     let mut any = false;
     // where the machine is: (x, z, a), y
     let mut at: Option<([f64; 3], f64)> = None;
-    for &y in &[op.y_offset.abs(), -op.y_offset.abs()] {
+    let ball = match dc.cutter() {
+        crate::dropcutter::Cutter::Ball { radius } => Some(radius),
+        crate::dropcutter::Cutter::TaperedBall { tip_radius, .. } => Some(tip_radius),
+        _ => None,
+    };
+    let tipf = |x: f64, a: f64, y: f64, fl: f64| match far {
+        Some((_, d)) => d.radius_at_offset(x, a, y, fl),
+        None => dc.radius_at_offset(x, a, y, fl),
+    };
+    let facing = far.zip(ball).map(|((mesh, _), ball)| Facing {
+        near: Near::new(
+            mesh,
+            (0.5 * ball).max(0.2),
+            ball + op.leave_radial.max(0.0) + 0.5,
+        ),
+        ball,
+        most,
+        tip: &tipf,
+        leave: op.leave_radial,
+        floor,
+        tol,
+        sample: op.sample_mm,
+        feeds,
+    });
+    // (each face with its own side's offset: + for the face at the stretch's higher A)
+    for &(y, sign) in &[(op.y_offset.abs(), 1.0), (-op.y_offset.abs(), -1.0)] {
         // the tip's lowest height at each X and A, the tool this far off
         // (on a grid FINE_DEG apart round the axis at each X sample, once: dropping the
         // offset tool afresh at every point of every pass was past the planning budget on
@@ -326,7 +358,7 @@ pub fn rotary_wall_offset(
                 let n = c.xs.len();
                 // (the face this offset leans off: its own side of the stretch; the other
                 // side's face is the other offset's)
-                let edge = |i: usize| if y > 0.0 { c.hi[i] } else { c.lo[i] };
+                let edge = |i: usize| if sign > 0.0 { c.hi[i] } else { c.lo[i] };
                 let start = edge(0);
                 // up, round at the safe height, down beside the wall
                 let a0 = match at {
@@ -337,13 +369,32 @@ pub fn rotary_wall_offset(
                     None => start + ((b.a - start) / 360.0).round() * 360.0,
                 };
                 let turn = a0 - start;
-                out.push(upright(c.xs[0], y, safe_r, a0, None));
+                // (turned from where the tool touches, dropped exactly: the grid's height is the
+                // highest round it, a little off the wall; not turned, as it was)
+                let face = |q: [f64; 3]| {
+                    let base = [q[0], y, q[1], q[2]];
+                    let Some(f) = &facing else { return base };
+                    let on = dc.radius_at_offset(q[0], q[2], y, floor) + op.leave_radial;
+                    let z = match level {
+                        Some(l) => on.max(l),
+                        None => on,
+                    };
+                    let p = f.pose(y, [q[0], z, q[2]]);
+                    if p == [q[0], y, z, q[2]] {
+                        base
+                    } else {
+                        p
+                    }
+                };
                 let z0 = zf(c.xs[0], a0);
-                out.push(upright(c.xs[0], y, z0 + 0.5, a0, None));
-                out.push(upright(c.xs[0], y, z0, a0, Some(op.plunge_feed)));
-                let mut p = [c.xs[0], z0, a0];
+                let p0 = [c.xs[0], z0, a0];
+                let s4 = face(p0);
+                out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
+                out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
+                out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
+                let mut p: Pt = (p0, s4);
                 // inward across the floor: from the higher edge down, from the lower up
-                let inward = if y > 0.0 { -1.0 } else { 1.0 };
+                let inward = if sign > 0.0 { -1.0 } else { 1.0 };
                 for k in 0..=floor_passes {
                     let pass_a = |i: usize| {
                         let half = 0.5 * (c.hi[i] - c.lo[i]);
@@ -361,14 +412,28 @@ pub fn rotary_wall_offset(
                         }
                         let a = pass_a(i);
                         let q = [c.xs[i], zf(c.xs[i], a), a];
-                        offset_refine(&mut out, &zf, p, q, y, tol, 0, feeds);
+                        let q4 = face(q);
+                        let same = |o: &mut Vec<Move>, p: [f64; 3], q: [f64; 3]| {
+                            offset_refine(o, &zf, p, q, y, tol, 0, feeds)
+                        };
+                        match &facing {
+                            Some(f) => {
+                                let between = |p: [f64; 3], q: [f64; 3], t: f64| {
+                                    let m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+                                    [m[0], zf(m[0], m[2]), m[2]]
+                                };
+                                f.follow(&mut out, p, (q, q4), y, &between, &same, 0)
+                            }
+                            None => same(&mut out, p.0, q),
+                        }
                         // (its tip's distance from the axis, for the flutes' reach)
-                        lowest = lowest.min(y.hypot(q[1]));
-                        p = q;
+                        lowest = lowest.min(q4[1].hypot(q4[2]));
+                        p = (q, q4);
                     }
                 }
-                out.push(upright(p[0], y, safe_r, p[2], None));
-                at = Some((p, y));
+                let p = p.1;
+                out.push(upright(p[0], p[1], safe_r, p[3], None));
+                at = Some(([p[0], p[2], p[3]], p[1]));
             }
         }
     }

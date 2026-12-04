@@ -2043,6 +2043,11 @@ pub struct RotaryWall {
     /// a wall leaning over the face it cuts. 0: over the axis.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub y_offset: f64,
+    /// With a ball: Y varies along the passes, from `y_offset` (0: over the axis), the tool turned
+    /// to face each point of a wall but for a lean of 15 degrees (off its tip), as far as the part
+    /// lets it; false: Y stays at `y_offset`.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub follow_walls: bool,
     /// Point spacing along X (mm).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,

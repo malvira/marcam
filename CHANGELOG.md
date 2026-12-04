@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rotary wall finishing: Y along the passes, the tool facing the walls (2026-12-04)
+
+Mar's #14, as for flowline: with a ball, Y now varies along the waterlines, the tool turned about its
+ball's centre to face each point of a blade's face but for 15 degrees (off its tip), as far as the part
+lets it. From over the axis (Y offset 0) it reaches the face a blade leans over, which the tool over the
+axis left (1 mm on the test blades; now 0.014 mm), and leaves a little less on the other (0.013 mm, was
+0.017); from a Y offset typed, about half as much (0.03 mm, was 0.06). "Face the walls" in the form, on
+by default; off, as before. Planning takes longer (about 5 times on the finned hub).
+
 ### A copied operation starts paused (2026-12-05)
 
 Mar: "copying an op (like the last op) triggers a regen of the op that was copied. it shouldn't". The

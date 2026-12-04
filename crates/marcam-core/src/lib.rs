@@ -2451,10 +2451,22 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                if o.y_offset != 0.0 {
-                    // (the tool upright off the axis: the drop along its own line)
+                if o.y_offset != 0.0 || o.follow_walls {
+                    // (the tool upright off the axis: the drop along its own line; facing the
+                    // walls, as far as Y may go)
+                    let most = if o.follow_walls {
+                        o.y_offset.abs().max(0.8 * mesh.max_radius())
+                    } else {
+                        o.y_offset.abs()
+                    };
+                    // (the passes found with the drop at the offset; the poses that turn, with one
+                    // that reaches as far as they go)
                     let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
-                    strategy::rotary_wall_offset(&mut b, &dc, safe_r, o)
+                    let far = o
+                        .follow_walls
+                        .then(|| (mesh, index_cache::rotary(mesh, c, most)));
+                    let f = far.as_ref().map(|(m, d)| (*m, &**d));
+                    strategy::rotary_wall_offset(&mut b, &dc, safe_r, o, f, most)
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     strategy::rotary_wall(&mut b, &dc, safe_r, o)
@@ -4398,7 +4410,7 @@ fn gouge_check_with(
         // (rotary wall finishing with the tool upright off the axis: its poses dropped on
         // along the tool's own line)
         let off_axis = prog.operations.iter().any(|o| match o {
-            Operation::RotaryWall(w) => w.y_offset != 0.0,
+            Operation::RotaryWall(w) => w.y_offset != 0.0 || w.follow_walls,
             Operation::RotaryFlowline(f) => f.sides != job::FlowSides::OverAxis,
             _ => false,
         });
