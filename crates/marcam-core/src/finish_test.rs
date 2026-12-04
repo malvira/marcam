@@ -382,6 +382,37 @@ pub struct FinishTestWizard {
 /// A cell's faces and its pick's signature.
 type Cell = (Vec<String>, Value);
 
+/// The plate's pockets as the page picks them (each pocket of the part seen from above, and the mark): the face
+/// ids that bound them, and their picks' signatures.
+fn pockets_of(mesh: &Mesh) -> (Vec<String>, Vec<Value>) {
+    let list = crate::pickables::pickables(
+        mesh,
+        crate::pickables::Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+        },
+    );
+    let mut faces: Vec<String> = Vec::new();
+    let mut sigs = Vec::new();
+    // (and the mark: a round one, a blind hole or pocket; the wizard's own plate's, a corner cut
+    // down, a flat face below the top)
+    let top = mesh.bounds().map_or(0.0, |(_, hi)| hi[2]);
+    let below =
+        |x: &crate::pickables::Pickable| x.data["z"].as_f64().is_some_and(|z| z < top - 1e-6);
+    for x in list
+        .iter()
+        .filter(|x| x.kind == "pocket" || x.kind == "hole" || (x.kind == "flat_face" && below(x)))
+    {
+        for f in x.bounds() {
+            if !faces.contains(&f) {
+                faces.push(f);
+            }
+        }
+        sigs.push(x.signature.clone());
+    }
+    (faces, sigs)
+}
+
 /// A plate made elsewhere (Mar: the .scad, its cells in walls of their own): each dome's and each
 /// dish's cell, found among the part's pockets, picked by its operation.
 struct Cells {
@@ -674,15 +705,32 @@ impl FinishTestWizard {
         if self.over > 0.0 {
             rough.push(add("face", 1, "Face the top", json!({"depth": self.over}))?);
         }
-        // (rows a quarter of the flat apart: further, they leave 2 mm on the fronts and backs of the
-        // domes and dishes, for the ball to take in one pass)
-        rough.push(add(
+        // (Mar: "the roughing op should default to an adaptive rough with each pocket picked as a
+        // geometry") adaptive, a steady load, on the plate's pockets as picked in the page: their
+        // faces, and their picks' signatures (found again if the plate changes). (The wizard's own
+        // plate "as before": its mark a corner cut down, not a pocket; roughed in rows as before.)
+        let (faces, sigs) = if cells.is_some() {
+            pockets_of(&mesh)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let mut set = if cells.is_some() {
+            json!({"x_range": [x0, x1], "y_range": [y0, y1], "floor": lowest,
+                   "pattern": "adaptive", "leave_z": 0.15, "leave_xy": 0.15})
+        } else {
+            // (rows a quarter of the flat apart: further, they leave 2 mm on the fronts and backs of
+            // the domes and dishes, for the ball to take in one pass)
+            json!({"x_range": [x0, x1], "y_range": [y0, y1], "floor": lowest,
+                   "stepover": (25.0 * flat).round() / 100.0, "leave_z": 0.15, "leave_xy": 0.15})
+        };
+        // (set on it once the operations are made, as the cells' picks are)
+        let rough_id = add(
             "rough3d",
             1,
             "Rough the pockets, the dishes and the mark",
-            json!({"x_range": [x0, x1], "y_range": [y0, y1], "floor": lowest,
-                   "stepover": (25.0 * flat).round() / 100.0, "leave_z": 0.15, "leave_xy": 0.15}),
-        )?);
+            set.take(),
+        )?;
+        rough.push(rough_id.clone());
         let mut finish = Vec::new();
         if rest {
             // (with the ball, first in its own file: no tool change more)
@@ -742,6 +790,13 @@ impl FinishTestWizard {
                 ops.iter_mut().find(|o| o["id"] == finish[0].as_str()),
             ) {
                 o["plunge_feed"] = p;
+            }
+        }
+        // (the roughing's pockets, picked as the page picks them)
+        if !faces.is_empty() {
+            if let Some(o) = ops.iter_mut().find(|o| o["id"] == rough_id.as_str()) {
+                o["geometry"] = json!([{"kind": "faces", "model": "part", "ids": faces}]);
+                o["picks"] = json!(sigs);
             }
         }
         // (each picked cell: its faces, and the pick's signature, as a pick in the page sets them)

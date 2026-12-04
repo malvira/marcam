@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Finish test: its roughing an adaptive rough of the plate's pockets, each picked (2026-12-04)
+
+Mar: "the roughing op should default to an adaptive rough with each pocket picked as a geometry." On the
+plate of finish_test_plate.scad the wizard's roughing is now adaptive (a steady load) and its geometry is
+the plate's pockets and mark, each picked as a person picks them (listed in its form, found again if the
+plate changes). The wizard's own plate "as before" is roughed in rows as before (its mark is a corner cut
+down, not a pocket).
+
 ### Numbers in a project are read as written (2026-12-05)
 
 The engine read some numbers one bit off (a pick's depth 1.9992602616548538 as 1.9992602616548536), so

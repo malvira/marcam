@@ -8280,6 +8280,13 @@ try {
       !err0 && /2 x 6/.test(ball) && /2 x/.test(flat) && st.max[2] === 0 && Math.abs(st.min[2] + 3.2) < 1e-6 && !made.ops.some((o) => /Face/.test(o.name)) && cells.length === 8 &&
       cells.every((o) => o.picks === 1 && o.faces > 0 && o.s > 0 && o.state === "planned") && apart,
       JSON.stringify({ err0, ball, flat, ...made }));
+    // (Mar: "the roughing op should default to an adaptive rough with each pocket picked as a
+    // geometry") its roughing: adaptive, its geometry the plate's pockets, each picked, listed in its form
+    await click("#tree .tree-op .tree-label", "^Rough the pockets");
+    await waitFor(() => where("#geometryList .geom-row"), "the roughing's geometry list", 30000).catch(() => {});
+    const rough = await read("(() => { const s = window.__marcam.state.tree.doc.setups[0]; const o = s.operations.find((x) => /^Rough the pockets/.test(x.name || '')); return { pattern: o?.pattern, picks: o?.picks?.length ?? 0, faces: (o?.geometry || []).find((g) => g.kind === 'faces')?.ids?.length ?? 0, rows: [...document.querySelectorAll('#geometryList .geom-row')].map((e) => e.textContent.trim().slice(0, 40)), state: document.querySelector('#tree .tree-op.sel .op-state, #tree .tree-op .op-state')?.dataset.state }; })()");
+    check("finish test on the plate of its .scad: its roughing an adaptive rough, each pocket picked as its geometry (listed in its form)",
+      rough.pattern === "adaptive" && rough.picks >= 8 && rough.faces >= 8 && rough.rows.filter((r) => /^Pocket/.test(r)).length >= 8, JSON.stringify(rough));
     console.log(`      (the plate rendered in the page: ${JSON.stringify(await read("JSON.stringify(window.__marcam.finishPlate || null)"))})`);
     // (Mar: "a way to figure out the overall bounding box for a part") its Part pane says its size
     await click("#tree .tree-setup.active [data-act=part]");
