@@ -565,7 +565,30 @@ pub mod api {
     }
 
     /// Plan, post, verify and gouge-check a job. `opts`: `{"max_points": n}` (default 200000).
+    /// (Planning in step with the pool's workers, see marcam::prefetch::Pool) `pool`:
+    /// `{"share": i, "of": n}`: this engine asks its share of each set of pieces ahead and
+    /// hands its answers over through the page's `marcam_ahead` (which returns every
+    /// engine's); share 0 is the planner, the others (`helper`) stop after the gouge check
+    /// and return `{"helped": true}`.
     pub fn plan_and_post(job_json: &str, machine_text: &str, mesh: &[u8], opts: &str) -> Value {
+        let o: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        if !o["pool"].is_object() {
+            return plan_and_post_now(job_json, machine_text, mesh, opts);
+        }
+        let share = o["pool"]["share"].as_u64().unwrap_or(0) as usize;
+        let of = o["pool"]["of"].as_u64().unwrap_or(1) as usize;
+        let pool = marcam::prefetch::Pool::new(share, of, Box::new(crate::ahead_sync));
+        let out = marcam::prefetch::with_pool(pool, || {
+            plan_and_post_now(job_json, machine_text, mesh, opts)
+        });
+        if share > 0 && !out["error"].is_string() {
+            return json!({"helped": true});
+        }
+        out
+    }
+
+    fn plan_and_post_now(job_json: &str, machine_text: &str, mesh: &[u8], opts: &str) -> Value {
         // (the drop-cutter indexes planning made, kept for the gouge check after it, then let
         // go: see marcam::index_cache)
         let indexes = marcam::index_cache::scope();
@@ -647,6 +670,10 @@ pub mod api {
         }
         .unwrap_or_default();
         drop(indexes);
+        // (a helper of the pool: nothing after the gouge check is asked ahead)
+        if opts_v["pool"]["share"].as_u64().unwrap_or(0) > 0 {
+            return json!({"helped": true});
+        }
         // (a check that could not run says so: not shown, it read as nothing found)
         let checked = if cached {
             CHECK_CACHE
@@ -3458,6 +3485,30 @@ pub mod api {
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn marcam_phase(ptr: *const u8, len: usize);
+    /// (planning in step with the pool's workers) this engine's answers of set `stage` handed
+    /// over; waits for every engine's and returns their length in bytes, read with
+    /// `marcam_ahead_read`
+    fn marcam_ahead(stage: f64, ptr: *const u8, len: usize) -> usize;
+    fn marcam_ahead_read(ptr: *mut u8, len: usize);
+}
+
+/// See marcam::prefetch::Pool's sync: through the page (marcam.js's `opts.onAhead`).
+fn ahead_sync(stage: u64, mine: &[u8]) -> Vec<u8> {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: `mine` is live for the call, `all` has the room said
+    unsafe {
+        let n = marcam_ahead(stage as f64, mine.as_ptr(), mine.len());
+        let mut all = vec![0u8; n];
+        if n > 0 {
+            marcam_ahead_read(all.as_mut_ptr(), n);
+        }
+        all
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = stage;
+        mine.to_vec()
+    }
 }
 
 /// A plan's moves told to the page as they come (`planAndPost` with `stream: true`).

@@ -6,10 +6,14 @@
 // typed arrays here and handed over without a copy (transferred): decoding or cloning them
 // on the main thread took over a second at a time, and the view stalled meanwhile.
 import { load } from "./pkg/marcam.js";
+import { waitForAll } from "./aheadpool.js";
 
 // (where a long call is: told to the page as it goes, for its diagnostics)
 let current = null;
+// (a plan shared with the pool in step: this worker's mailbox, see aheadpool.js)
+let box = null;
 const ready = load(new URL("./pkg/marcam.wasm", import.meta.url), {
+  onAhead: (stage, mine) => waitForAll(box, stage, mine, (m) => self.postMessage({ id: current, ahead: m }, [m.bytes.buffer])),
   onPhase: (phase) => current != null && self.postMessage({ id: current, phase }),
   // (a plan's toolpaths as they are made: handed over, not copied)
   onMoves: (meta, points) => current != null && self.postMessage({ id: current, moves: { meta, points } }, [points.buffer]),
@@ -139,6 +143,7 @@ self.onmessage = async (ev) => {
   const { id, cmd, args, busyMs } = ev.data;
   try {
     const cam = await ready;
+    box = ev.data.box || null;
     // (a test's knob: this worker held as a long plan holds it, see testPlanBusyMs in app.js)
     if (busyMs) for (const end = performance.now() + busyMs; performance.now() < end; );
     if (typeof cam[cmd] !== "function") throw new Error(`unknown command ${cmd}`);

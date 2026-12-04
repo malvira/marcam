@@ -245,168 +245,168 @@ pub fn rotary_finish_on(
         Default::default()
     };
     crate::prefetch::using(ahead, || -> Result<(), String> {
-    match op.pattern {
-        FinishPattern::Circular => {}
-        FinishPattern::Along | FinishPattern::Line => {
-            let step = match (op.stepover_deg, op.stepover_mm) {
-                (Some(d), _) => d,
-                (None, Some(mm)) => (mm / r_max.max(1e-9)).to_degrees(),
-                (None, None) => return Err("along needs stepover_deg or stepover_mm".into()),
-            };
-            if step <= 0.0 {
-                return Err("stepover must be > 0".into());
-            }
-            let [a0, a1] = op.a_range;
-            let span = a1 - a0;
-            let angles: Vec<f64> = if span.abs() >= 360.0 - 1e-9 {
-                let n = (360.0 / step).ceil().max(1.0) as usize;
-                (0..n)
-                    .map(|i| a0 + span.signum() * 360.0 * i as f64 / n as f64)
-                    .collect()
-            } else {
-                let n = (span.abs() / step).ceil() as usize + 1;
-                (0..n)
-                    .map(|i| a0 + span * i as f64 / (n - 1).max(1) as f64)
-                    .collect()
-            };
-            let m = ((x1 - x0).abs() / op.sample_mm).ceil().max(1.0) as usize;
-            let xs: Vec<f64> = (0..=m)
-                .map(|i| x0 + (x1 - x0) * i as f64 / m as f64)
-                .collect();
-            start(b, xs[0], angles[0]);
-            for (i, &a) in angles.iter().enumerate() {
-                if crate::budget::over() {
-                    break;
-                }
-                let forward = i % 2 == 0;
-                let pass: Vec<f64> = if forward {
-                    xs.clone()
-                } else {
-                    xs.iter().rev().copied().collect()
+        match op.pattern {
+            FinishPattern::Circular => {}
+            FinishPattern::Along | FinishPattern::Line => {
+                let step = match (op.stepover_deg, op.stepover_mm) {
+                    (Some(d), _) => d,
+                    (None, Some(mm)) => (mm / r_max.max(1e-9)).to_degrees(),
+                    (None, None) => return Err("along needs stepover_deg or stepover_mm".into()),
                 };
-                for &x in &pass {
+                if step <= 0.0 {
+                    return Err("stepover must be > 0".into());
+                }
+                let [a0, a1] = op.a_range;
+                let span = a1 - a0;
+                let angles: Vec<f64> = if span.abs() >= 360.0 - 1e-9 {
+                    let n = (360.0 / step).ceil().max(1.0) as usize;
+                    (0..n)
+                        .map(|i| a0 + span.signum() * 360.0 * i as f64 / n as f64)
+                        .collect()
+                } else {
+                    let n = (span.abs() / step).ceil() as usize + 1;
+                    (0..n)
+                        .map(|i| a0 + span * i as f64 / (n - 1).max(1) as f64)
+                        .collect()
+                };
+                let m = ((x1 - x0).abs() / op.sample_mm).ceil().max(1.0) as usize;
+                let xs: Vec<f64> = (0..=m)
+                    .map(|i| x0 + (x1 - x0) * i as f64 / m as f64)
+                    .collect();
+                start(b, xs[0], angles[0]);
+                for (i, &a) in angles.iter().enumerate() {
                     if crate::budget::over() {
                         break;
                     }
-                    go(b, x, a);
+                    let forward = i % 2 == 0;
+                    let pass: Vec<f64> = if forward {
+                        xs.clone()
+                    } else {
+                        xs.iter().rev().copied().collect()
+                    };
+                    for &x in &pass {
+                        if crate::budget::over() {
+                            break;
+                        }
+                        go(b, x, a);
+                    }
+                    if let Some(&next) = angles.get(i + 1) {
+                        let x_end = *pass.last().unwrap();
+                        let k = ((next - a).abs() / op.sample_deg).ceil().max(1.0) as usize;
+                        for j in 1..=k {
+                            go(b, x_end, a + (next - a) * j as f64 / k as f64);
+                        }
+                    }
                 }
-                if let Some(&next) = angles.get(i + 1) {
-                    let x_end = *pass.last().unwrap();
-                    let k = ((next - a).abs() / op.sample_deg).ceil().max(1.0) as usize;
-                    for j in 1..=k {
-                        go(b, x_end, a + (next - a) * j as f64 / k as f64);
+                b.rapid_r(safe_r);
+            }
+            FinishPattern::Around | FinishPattern::Spiral => {
+                let step = op
+                    .stepover_mm
+                    .ok_or("around needs stepover_mm (X advance per turn)")?;
+                if step <= 0.0 {
+                    return Err("stepover_mm must be > 0".into());
+                }
+                let a0 = op.a_range[0];
+                let n_rev = (360.0 / op.sample_deg).ceil() as usize;
+                let seg = 360.0 / n_rev as f64;
+                // the helix's angle (the tool's while it cuts; kept going while it is lifted)
+                let mut at = a0;
+                start(b, x0, a0);
+                for _ in 0..n_rev {
+                    at += seg;
+                    go(b, x0, at);
+                }
+                let len = (x1 - x0).abs();
+                if len > 1e-9 {
+                    let n = ((len / step * 360.0 / seg).ceil() as usize).max(1);
+                    let da = 360.0 * len / step / n as f64;
+                    for i in 1..=n {
+                        let x = x0 + (x1 - x0) * i as f64 / n as f64;
+                        at += da;
+                        go(b, x, at);
+                    }
+                }
+                for _ in 0..n_rev {
+                    at += seg;
+                    go(b, x1, at);
+                }
+                b.rapid_r(safe_r);
+                if op.clean_walls {
+                    // A helix reaches the foot of a wall at only one angle per turn, leaving a
+                    // strip as wide as the stepover; finish each wall foot with a full turn.
+                    for xw in wall_feet(&cl, x0.min(x1), x0.max(x1)) {
+                        if sel.is_none() {
+                            let a = b.a;
+                            b.rapid_r(safe_r);
+                            b.rapid_x(xw);
+                            if op.lead_in > 0.0 {
+                                onto(b, xw, a, 1.0);
+                            } else {
+                                b.plunge(cl(xw, a), op.plunge_feed);
+                            }
+                            for k in 1..=n_rev {
+                                cut(b, xw, a + seg * k as f64);
+                            }
+                        } else {
+                            start(b, xw, at);
+                            for k in 1..=n_rev {
+                                go(b, xw, at + seg * k as f64);
+                            }
+                            at += seg * n_rev as f64;
+                        }
+                        b.rapid_r(safe_r);
                     }
                 }
             }
-            b.rapid_r(safe_r);
         }
-        FinishPattern::Around | FinishPattern::Spiral => {
+        // (Rotary parallel's "circular") rings round the axis at fixed X, `stepover_mm` apart in
+        // X: a full turn each, the A axis going on round; or across `a_range`, back and forth.
+        // From ring to ring along X at the angle it ended at.
+        if op.pattern == FinishPattern::Circular {
             let step = op
                 .stepover_mm
-                .ok_or("around needs stepover_mm (X advance per turn)")?;
+                .ok_or("circular needs stepover_mm (X between the rings)")?;
             if step <= 0.0 {
                 return Err("stepover_mm must be > 0".into());
             }
-            let a0 = op.a_range[0];
-            let n_rev = (360.0 / op.sample_deg).ceil() as usize;
-            let seg = 360.0 / n_rev as f64;
-            // the helix's angle (the tool's while it cuts; kept going while it is lifted)
+            let n = ((x1 - x0).abs() / step).ceil().max(1.0) as usize;
+            let xs: Vec<f64> = (0..=n)
+                .map(|i| x0 + (x1 - x0) * i as f64 / n as f64)
+                .collect();
+            let [a0, a1] = op.a_range;
+            let full = (a1 - a0).abs() >= 360.0 - 1e-9;
+            let sweep = if full { 360.0 } else { (a1 - a0).abs() };
+            let k = (sweep / op.sample_deg).ceil().max(1.0) as usize;
             let mut at = a0;
-            start(b, x0, a0);
-            for _ in 0..n_rev {
-                at += seg;
-                go(b, x0, at);
-            }
-            let len = (x1 - x0).abs();
-            if len > 1e-9 {
-                let n = ((len / step * 360.0 / seg).ceil() as usize).max(1);
-                let da = 360.0 * len / step / n as f64;
-                for i in 1..=n {
-                    let x = x0 + (x1 - x0) * i as f64 / n as f64;
-                    at += da;
-                    go(b, x, at);
+            start(b, xs[0], a0);
+            for (i, &x) in xs.iter().enumerate() {
+                if crate::budget::over() {
+                    break;
                 }
-            }
-            for _ in 0..n_rev {
-                at += seg;
-                go(b, x1, at);
+                if i > 0 {
+                    let from = xs[i - 1];
+                    let m = ((x - from).abs() / op.sample_mm).ceil().max(1.0) as usize;
+                    for j in 1..=m {
+                        go(b, from + (x - from) * j as f64 / m as f64, at);
+                    }
+                }
+                let to = if full {
+                    at + 360.0 * (a1 - a0).signum()
+                } else if i % 2 == 0 {
+                    a1
+                } else {
+                    a0
+                };
+                let from = at;
+                for j in 1..=k {
+                    go(b, x, from + (to - from) * j as f64 / k as f64);
+                }
+                at = to;
             }
             b.rapid_r(safe_r);
-            if op.clean_walls {
-                // A helix reaches the foot of a wall at only one angle per turn, leaving a
-                // strip as wide as the stepover; finish each wall foot with a full turn.
-                for xw in wall_feet(&cl, x0.min(x1), x0.max(x1)) {
-                    if sel.is_none() {
-                        let a = b.a;
-                        b.rapid_r(safe_r);
-                        b.rapid_x(xw);
-                        if op.lead_in > 0.0 {
-                            onto(b, xw, a, 1.0);
-                        } else {
-                            b.plunge(cl(xw, a), op.plunge_feed);
-                        }
-                        for k in 1..=n_rev {
-                            cut(b, xw, a + seg * k as f64);
-                        }
-                    } else {
-                        start(b, xw, at);
-                        for k in 1..=n_rev {
-                            go(b, xw, at + seg * k as f64);
-                        }
-                        at += seg * n_rev as f64;
-                    }
-                    b.rapid_r(safe_r);
-                }
-            }
         }
-    }
-    // (Rotary parallel's "circular") rings round the axis at fixed X, `stepover_mm` apart in
-    // X: a full turn each, the A axis going on round; or across `a_range`, back and forth.
-    // From ring to ring along X at the angle it ended at.
-    if op.pattern == FinishPattern::Circular {
-        let step = op
-            .stepover_mm
-            .ok_or("circular needs stepover_mm (X between the rings)")?;
-        if step <= 0.0 {
-            return Err("stepover_mm must be > 0".into());
-        }
-        let n = ((x1 - x0).abs() / step).ceil().max(1.0) as usize;
-        let xs: Vec<f64> = (0..=n)
-            .map(|i| x0 + (x1 - x0) * i as f64 / n as f64)
-            .collect();
-        let [a0, a1] = op.a_range;
-        let full = (a1 - a0).abs() >= 360.0 - 1e-9;
-        let sweep = if full { 360.0 } else { (a1 - a0).abs() };
-        let k = (sweep / op.sample_deg).ceil().max(1.0) as usize;
-        let mut at = a0;
-        start(b, xs[0], a0);
-        for (i, &x) in xs.iter().enumerate() {
-            if crate::budget::over() {
-                break;
-            }
-            if i > 0 {
-                let from = xs[i - 1];
-                let m = ((x - from).abs() / op.sample_mm).ceil().max(1.0) as usize;
-                for j in 1..=m {
-                    go(b, from + (x - from) * j as f64 / m as f64, at);
-                }
-            }
-            let to = if full {
-                at + 360.0 * (a1 - a0).signum()
-            } else if i % 2 == 0 {
-                a1
-            } else {
-                a0
-            };
-            let from = at;
-            for j in 1..=k {
-                go(b, x, from + (to - from) * j as f64 / k as f64);
-            }
-            at = to;
-        }
-        b.rapid_r(safe_r);
-    }
-    Ok(())
+        Ok(())
     })?;
     let r_min = b.moves[first..]
         .iter()
@@ -552,5 +552,4 @@ pub(crate) fn refine_ahead(
             refine(&mut b, cl, p0, [x, cl(x, a), a], tol, 0, feeds);
         }
     })
-    .1
 }

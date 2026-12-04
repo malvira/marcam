@@ -10,6 +10,7 @@ import { splitter } from "./splitters.js";
 import { cleared, setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
 import { CHUCK_D } from "./stockpane.js";
+import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
 import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
@@ -50,6 +51,12 @@ function startWorker(which = "main") {
     const { id, ok, result, error, ms } = ev.data;
     const p = pending.get(id);
     if (!p) return;
+    // (a plan shared with the pool in step: this engine's answers of a set of pieces, see
+    // planInStep)
+    if (ev.data.ahead) {
+      p.step?.plan.arrived(p.step.share, ev.data.ahead.stage, ev.data.ahead.bytes);
+      return;
+    }
     // (Mar: "draw the toolpaths as they are being generated") a plan's toolpaths as they come
     if (ev.data.moves) {
       if (p.cmd === "planAndPost") partialMoves(p.run, ev.data.moves);
@@ -99,6 +106,9 @@ function startWorker(which = "main") {
  *  memory never shrinks (80 MB each after the impeller's angles, kept for good). Started again
  *  when next asked. */
 const IDLE_MS = 15000;
+/** (a helper that planned in step, see planInStep) kept longer: its plans kept are the planner's,
+ *  in step for the next edit's plan. */
+const STEP_IDLE_MS = 10 * 60000;
 function endWhenIdle(which, w) {
   if (!/^pool\d+$|^edit$/.test(which)) return;
   clearTimeout(w.idleTimer);
@@ -106,7 +116,7 @@ function endWhenIdle(which, w) {
     if (workers[which] !== w || [...pending.values()].some((p) => p.worker === which)) return;
     w.terminate();
     delete workers[which];
-  }, IDLE_MS);
+  }, w.stepped ? STEP_IDLE_MS : IDLE_MS);
 }
 startWorker("main");
 startWorker("sim");
@@ -126,6 +136,7 @@ function dropStats(why = "superseded") {
  *  else waits on it asked again, in order. (The new project's own first calls waited behind it,
  *  nothing of it on the screen until the old plan was done.) */
 function dropPlan(why = "superseded") {
+  dropHelpers(why);
   const waiting = [...pending.entries()].filter(([, p]) => p.worker === "main");
   if (!waiting.some(([, p]) => p.cmd === "planAndPost")) return;
   workers.main.terminate();
@@ -135,6 +146,16 @@ function dropPlan(why = "superseded") {
     else workers.main.postMessage({ id, cmd: p.cmd, args: p.args });
   state.planning = null;
   window.__marcam.planProgress = null;
+}
+/** The pool's workers helping a plan in step (see planInStep) ended: a plan stopped leaves them
+ *  planning it on their own. Started again when next asked. */
+function dropHelpers(why) {
+  for (const [id, p] of [...pending.entries()]) {
+    if (!p.step || p.step.share === 0 || !workers[p.worker]) continue;
+    workers[p.worker].terminate();
+    delete workers[p.worker];
+    for (const [k, q] of [...pending.entries()]) if (q.worker === p.worker) (pending.delete(k), q.reject(new Error(why)));
+  }
 }
 const statsBusy = () => [...pending.values()].some((p) => p.worker === "stats");
 
@@ -247,6 +268,9 @@ const planKey = (job, setup, libs) => JSON.stringify([state.meshesGen, setup ?? 
 /** The simulating workers, handed the toolpaths the planner made (they plan nothing again). */
 const SIMULATING = new Set(["sim", "stats"]);
 
+/** (see planInStep) the next engineOn call's place in a plan in step. */
+let stepCall = null;
+
 /** The engine calls that plan the project they are given. */
 const PLANS = new Set(["exactJob", "simulate", "simSurface", "simHeavy", "simOpen", "simGrid", "gpuOpen", "carriedMesh", "planAndPost"]);
 /** An engine call on worker `which` ("main", "sim", or one of the pool's, see [`pool`]). */
@@ -269,9 +293,13 @@ function engineOn(which, cmd, ...args) {
   const id = nextId++;
   simCallStart(cmd);
   if (!workers[which]) startWorker(which);
+  // (a plan in step: its place in it, and the worker's mailbox)
+  const step = stepCall;
+  stepCall = null;
+  if (step) workers[which].stepped = true;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now() });
-    workers[which].postMessage({ id, cmd, args, ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : {}) });
+    pending.set(id, { resolve, reject, cmd, args, worker: which, t0: performance.now(), step });
+    workers[which].postMessage({ id, cmd, args, ...(step ? { box: step.box } : {}), ...(TEST_PLAN_BUSY && cmd === "planAndPost" ? { busyMs: TEST_PLAN_BUSY } : {}) });
   });
 }
 
@@ -1063,6 +1091,39 @@ const POOL = Math.max(0, Math.min(6, (navigator.hardwareConcurrency || 1) - 1));
 /** Part files smaller than this (about 20,000 triangles as binary STL): no pool. */
 const POOL_MIN_BYTES = 84 + 50 * 20000;
 
+// ---- (Mar: "more cores") a plan shared with the pool in step (marcam::prefetch::Pool,
+// aheadpool.js): the planner and its helpers, each its own engine, plan the same project; at
+// each set of pieces asked ahead each asks its share and all get every answer. The same
+// toolpaths. Needs SharedArrayBuffer (the page cross-origin isolated); none on one core, for a
+// small part, or with ?testNoStep. Each helper holds as much memory as the planner (the
+// impeller: 650 MB): three at most (?planHelpers=N).
+const STEP_PARAMS = new URLSearchParams(location.search);
+const STEP_HELPERS = globalThis.crossOriginIsolated && typeof Atomics.waitAsync === "function" && !STEP_PARAMS.has("testNoStep") ? Math.min(POOL, Math.max(0, Math.floor(+(STEP_PARAMS.get("planHelpers") ?? 3)) || 0)) : 0;
+/** planAndPost on the planner ("main") with STEP_HELPERS of the pool helping in step; their calls
+ *  end after the gouge check (nothing after it is asked ahead). As engine("planAndPost") when
+ *  there is no one to help. */
+function planInStep(job, machine, mesh, opts) {
+  // (helpers busy, e.g. still on a plan before that they were out of step with: left out, the
+  // planner would wait for them)
+  const busy = (w) => [...pending.values()].some((p) => p.worker === w);
+  const helpers = mesh && mesh.length >= POOL_MIN_BYTES ? Array.from({ length: STEP_HELPERS }, (_, i) => `pool${i}`).filter((w) => !busy(w)) : [];
+  if (!helpers.length) return engine("planAndPost", job, machine, mesh, opts);
+  const names = ["main", ...helpers];
+  const n = helpers.length;
+  // (each worker its own mailbox: one started again, a new one)
+  for (const w of names) if (!workers[w]) startWorker(w);
+  const plan = new StepPlan(names.map((w) => (workers[w].box ||= mailbox())));
+  window.__marcam.lastStep = plan.stats;
+  const calls = names.map((w, i) => {
+    stepCall = { plan, share: i, box: workers[w].box };
+    const o = i ? { ...opts, export_toolpaths: false, stream: false } : opts;
+    const c = engineOn(w, "planAndPost", job, machine, mesh, { ...o, pool: { share: i, of: n + 1 } });
+    c.catch(() => {}).finally(() => plan.done(i));
+    return c;
+  });
+  return calls[0];
+}
+
 /** `job` (0.2) with the angles of its indexed 3D roughing (an index count, no indexes) found
  *  across the pool and written in as its indexes: the planner then takes them as given, the
  *  same angles it would find (the same toolpaths), without searching for them on its one
@@ -1212,7 +1273,7 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
-    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM });
+    const call = planInStep(planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM });
     // (its toolpaths drawn as they come, as this run's)
     for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
     const { result } = await call;

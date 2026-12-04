@@ -225,7 +225,7 @@ pub fn rotary_flowline(
     // (about a third of the operation on the small impeller)
     crate::step_span(Some((0, 350)));
     // (on every core: the rows asked ahead, see crate::prefetch)
-    let (_, rows) = crate::prefetch::ahead(&xs, |&x| {
+    let rows = crate::prefetch::ahead(&xs, |&x| {
         (0..per_row).for_each(|k| {
             cl(x, k as f64 * SEARCH_DEG);
         })
@@ -313,60 +313,70 @@ pub fn rotary_flowline(
     };
     // (on every core: the passes asked ahead, each from where the one before should end)
     let ahead = if sel.is_none() {
-        passes_ahead(&chans, b.a, sector, op, &widest_of, &|b, x, a| cut(b, x, a), &cl)
+        passes_ahead(
+            &chans,
+            b.a,
+            sector,
+            op,
+            &widest_of,
+            &|b, x, a| cut(b, x, a),
+            &cl,
+        )
     } else {
         Default::default()
     };
-    crate::prefetch::using(ahead, || for c in &chans {
-        if crate::budget::over() {
-            break;
-        }
-        let widest = widest_of(c);
-        let n = ((widest / op.stepover_mm).ceil() as usize).max(1);
-        // (a sector's last pass is the next one's first: on the wall's top between them)
-        let last = if sector { n - 1 } else { n };
-        let vs: Vec<f64> = (0..=last.max(1)).map(|k| k as f64 / n as f64).collect();
-        let at = |i: usize, v: f64| c.lo[i] + v * (c.hi[i] - c.lo[i]);
-        // down onto the first pass's start, from the safe radius
-        if sel.is_none() {
-            b.rapid_r(safe_r);
-        }
-        let a0 = at(0, vs[0]);
-        // (A as near the last as the turn allows)
-        let a0 = a0 + ((b.a - a0) / 360.0).round() * 360.0;
-        let turn = a0 - at(0, vs[0]);
-        if sel.is_none() {
-            b.rapid(Some(c.xs[0]), None, Some(a0));
-            b.plunge(cl(c.xs[0], a0), op.plunge_feed);
-        } else {
-            up.set(true);
-            was.set(None);
-        }
-        for (k, &v) in vs.iter().enumerate() {
+    crate::prefetch::using(ahead, || {
+        for c in &chans {
             if crate::budget::over() {
                 break;
             }
-            let idx: Vec<usize> = if k % 2 == 0 {
-                (0..c.xs.len()).collect()
-            } else {
-                (0..c.xs.len()).rev().collect()
-            };
-            for (j, &i) in idx.iter().enumerate() {
-                let (x, a) = (c.xs[i], at(i, v) + turn);
-                if j == 0 && k > 0 {
-                    // across to this pass at the channel's end, on the floor
-                    let pa = was.get().map_or(b.a, |p| p.1);
-                    let steps = (((a - pa).abs() / 1.0).ceil() as usize).max(1);
-                    for s in 1..=steps {
-                        go(b, x, pa + (a - pa) * s as f64 / steps as f64);
-                    }
-                    continue;
-                }
-                go(b, x, a);
+            let widest = widest_of(c);
+            let n = ((widest / op.stepover_mm).ceil() as usize).max(1);
+            // (a sector's last pass is the next one's first: on the wall's top between them)
+            let last = if sector { n - 1 } else { n };
+            let vs: Vec<f64> = (0..=last.max(1)).map(|k| k as f64 / n as f64).collect();
+            let at = |i: usize, v: f64| c.lo[i] + v * (c.hi[i] - c.lo[i]);
+            // down onto the first pass's start, from the safe radius
+            if sel.is_none() {
+                b.rapid_r(safe_r);
             }
-        }
-        if sel.is_none() || !up.get() {
-            b.rapid_r(safe_r);
+            let a0 = at(0, vs[0]);
+            // (A as near the last as the turn allows)
+            let a0 = a0 + ((b.a - a0) / 360.0).round() * 360.0;
+            let turn = a0 - at(0, vs[0]);
+            if sel.is_none() {
+                b.rapid(Some(c.xs[0]), None, Some(a0));
+                b.plunge(cl(c.xs[0], a0), op.plunge_feed);
+            } else {
+                up.set(true);
+                was.set(None);
+            }
+            for (k, &v) in vs.iter().enumerate() {
+                if crate::budget::over() {
+                    break;
+                }
+                let idx: Vec<usize> = if k % 2 == 0 {
+                    (0..c.xs.len()).collect()
+                } else {
+                    (0..c.xs.len()).rev().collect()
+                };
+                for (j, &i) in idx.iter().enumerate() {
+                    let (x, a) = (c.xs[i], at(i, v) + turn);
+                    if j == 0 && k > 0 {
+                        // across to this pass at the channel's end, on the floor
+                        let pa = was.get().map_or(b.a, |p| p.1);
+                        let steps = (((a - pa).abs() / 1.0).ceil() as usize).max(1);
+                        for s in 1..=steps {
+                            go(b, x, pa + (a - pa) * s as f64 / steps as f64);
+                        }
+                        continue;
+                    }
+                    go(b, x, a);
+                }
+            }
+            if sel.is_none() || !up.get() {
+                b.rapid_r(safe_r);
+            }
         }
     });
     if sel.is_some() && b.moves.len() == first && !crate::budget::over() {
@@ -396,7 +406,12 @@ fn passes_ahead(
     if !crate::prefetch::can() {
         return Default::default();
     }
-    let (widest, mut answers) = crate::prefetch::ahead(chans, widest_of);
+    let answers = crate::prefetch::ahead(chans, |c| {
+        widest_of(c);
+    });
+    let (widest, mut answers) = crate::prefetch::using_then(answers, || {
+        chans.iter().map(widest_of).collect::<Vec<f64>>()
+    });
     // a pass: where it starts (X, A), and the points it goes to
     type Piece = ((f64, f64), Vec<(f64, f64)>);
     let mut pieces: Vec<Piece> = Vec::new();
@@ -434,7 +449,7 @@ fn passes_ahead(
         }
         a = from.1;
     }
-    let (_, more) = crate::prefetch::ahead(&pieces, |((x, a), pts)| {
+    let more = crate::prefetch::ahead(&pieces, |((x, a), pts)| {
         let mut b = Builder::new();
         (b.x, b.r, b.a) = (Some(*x), Some(cl(*x, *a)), *a);
         for &(x, a) in pts {
