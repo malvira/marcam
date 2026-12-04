@@ -530,7 +530,8 @@ impl SyncCell {
         f64::from_bits(self.0.load(std::sync::atomic::Ordering::Relaxed))
     }
     fn set(&self, v: f64) {
-        self.0.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed)
+        self.0
+            .store(v.to_bits(), std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -1292,7 +1293,11 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     let mut chains: Vec<Vec<Pass>> = Vec::new();
     // (on every core: each region's levels asked ahead, see crate::prefetch)
     let flat = matches!(cx.part, Part::Flat(_));
-    let regions: Vec<usize> = if flat { (0..cells_of.len()).collect() } else { Vec::new() };
+    let regions: Vec<usize> = if flat {
+        (0..cells_of.len()).collect()
+    } else {
+        Vec::new()
+    };
     let (_, ahead) = crate::prefetch::ahead(&regions, |&g| {
         levels(cx, g, &cells_of[g], &own, &dist);
     });
@@ -1312,7 +1317,11 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     }
     // nearest chain next, each from its top (on every core: the chains' answers asked ahead,
     // each entered from above its start)
-    let pieces: Vec<usize> = if flat { (0..chains.len()).collect() } else { Vec::new() };
+    let pieces: Vec<usize> = if flat {
+        (0..chains.len()).collect()
+    } else {
+        Vec::new()
+    };
     let (_, ahead) = crate::prefetch::ahead(&pieces, |&k| {
         let mut b = Builder::new();
         let p = chains[k][0].pts[0];
@@ -1320,17 +1329,17 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
         emit_chain(&mut b, cx, &chains[k], &mut false);
     });
     crate::prefetch::using(ahead, || {
-    while !chains.is_empty() && !crate::budget::over() {
-        let from = cx.here(b).map_or([f.x0, f.y0], xy);
-        let k = (0..chains.len())
-            .min_by(|&p, &q| {
-                let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
-                d(p).total_cmp(&d(q))
-            })
-            .expect("not empty");
-        let chain = chains.remove(k);
-        emit_chain(b, cx, &chain, first);
-    }
+        while !chains.is_empty() && !crate::budget::over() {
+            let from = cx.here(b).map_or([f.x0, f.y0], xy);
+            let k = (0..chains.len())
+                .min_by(|&p, &q| {
+                    let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
+                    d(p).total_cmp(&d(q))
+                })
+                .expect("not empty");
+            let chain = chains.remove(k);
+            emit_chain(b, cx, &chain, first);
+        }
     });
     length
 }
@@ -2105,23 +2114,47 @@ fn shallow(
     let (_, ahead) = crate::prefetch::ahead(&pieces, |&g| {
         let mut b = Builder::new();
         let mut len = 0.0;
-        shallow_region(&mut b, cx, g, &all, &own, &dist, &over, near_corner, step, &mut false, &mut len);
+        shallow_region(
+            &mut b,
+            cx,
+            g,
+            &all,
+            &own,
+            &dist,
+            &over,
+            near_corner,
+            step,
+            &mut false,
+            &mut len,
+        );
     });
     crate::prefetch::using(ahead, || {
-    while !left.is_empty() {
-        let from = cx.here(b).map_or([f.x0, f.y0], xy);
-        let k = (0..left.len())
-            .min_by(|&p, &q| {
-                let d = |k: usize| f.gap(f.pos(all[left[k]][0]), from);
-                d(p).total_cmp(&d(q))
-            })
-            .expect("not empty");
-        let g = left.remove(k);
-        if !shallow_region(b, cx, g, &all, &own, &dist, &over, near_corner, step, first, &mut length) {
-            return;
+        while !left.is_empty() {
+            let from = cx.here(b).map_or([f.x0, f.y0], xy);
+            let k = (0..left.len())
+                .min_by(|&p, &q| {
+                    let d = |k: usize| f.gap(f.pos(all[left[k]][0]), from);
+                    d(p).total_cmp(&d(q))
+                })
+                .expect("not empty");
+            let g = left.remove(k);
+            if !shallow_region(
+                b,
+                cx,
+                g,
+                &all,
+                &own,
+                &dist,
+                &over,
+                near_corner,
+                step,
+                first,
+                &mut length,
+            ) {
+                return;
+            }
         }
-    }
-    cx.offset(b, 0.0);
+        cx.offset(b, 0.0);
     });
     length
 }
@@ -2173,8 +2206,7 @@ fn shallow_region(
             return false;
         };
         let t = if ways.len() > 1 {
-            let used: std::collections::HashSet<usize> =
-                runs.iter().map(|r| r.rows[0]).collect();
+            let used: std::collections::HashSet<usize> = runs.iter().map(|r| r.rows[0]).collect();
             minutes(cx, used.len(), &runs)
         } else {
             0.0
@@ -2507,24 +2539,24 @@ pub fn plan(
         }
     });
     let sampled = crate::prefetch::using(ahead, || {
-    for c in 0..f.len() {
-        if c % nx == 0 && crate::budget::over() {
-            return false;
+        for c in 0..f.len() {
+            if c % nx == 0 && crate::budget::over() {
+                return false;
+            }
+            let [x, y] = f.pos(c);
+            let z = dc.z_at(x, y, f64::NEG_INFINITY);
+            if z.is_finite() && z >= op.floor - 1e-6 {
+                f.z[c] = z + op.leave_z;
+                f.on[c] = sel.is_none_or(|s| {
+                    super::rotary_finish::on_faces(
+                        z,
+                        s.z_at(x, y, f64::NEG_INFINITY),
+                        f64::NEG_INFINITY,
+                    )
+                });
+            }
         }
-        let [x, y] = f.pos(c);
-        let z = dc.z_at(x, y, f64::NEG_INFINITY);
-        if z.is_finite() && z >= op.floor - 1e-6 {
-            f.z[c] = z + op.leave_z;
-            f.on[c] = sel.is_none_or(|s| {
-                super::rotary_finish::on_faces(
-                    z,
-                    s.z_at(x, y, f64::NEG_INFINITY),
-                    f64::NEG_INFINITY,
-                )
-            });
-        }
-    }
-    true
+        true
     });
     if !sampled {
         return Ok(Summary::default());

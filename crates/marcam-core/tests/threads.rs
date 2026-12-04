@@ -59,7 +59,10 @@ fn same_on_1_3_7(name: &str, job: &Job, mesh: Option<&Mesh>) -> String {
 #[test]
 fn every_example_plans_the_same_on_1_3_and_7_threads() {
     let mut n = 0;
-    for dir in std::fs::read_dir(root().join("examples")).unwrap().flatten() {
+    for dir in std::fs::read_dir(root().join("examples"))
+        .unwrap()
+        .flatten()
+    {
         let d = dir.path();
         for f in std::fs::read_dir(&d).unwrap().flatten() {
             let p = f.path();
@@ -91,7 +94,15 @@ fn finned() -> Mesh {
             i as f64 * std::f64::consts::TAU / n as f64,
             (i + 1) as f64 * std::f64::consts::TAU / n as f64,
         );
-        quad(&mut t, [at(-30.0, 6.0, a0), at(-30.0, 6.0, a1), at(0.0, 6.0, a1), at(0.0, 6.0, a0)]);
+        quad(
+            &mut t,
+            [
+                at(-30.0, 6.0, a0),
+                at(-30.0, 6.0, a1),
+                at(0.0, 6.0, a1),
+                at(0.0, 6.0, a0),
+            ],
+        );
     }
     for k in 0..4 {
         for j in 0..60 {
@@ -102,9 +113,20 @@ fn finned() -> Mesh {
                 [x, r * a.cos() - v * a.sin(), r * a.sin() + v * a.cos()]
             };
             for (r0, r1, v0, v1) in [(6.0, 12.0, -1.0, -1.0), (12.0, 12.0, -1.0, 1.0)] {
-                quad(&mut t, [c(x0, r0, v0), c(x0, r1, v1), c(x1, r1, v1), c(x1, r0, v0)]);
+                quad(
+                    &mut t,
+                    [c(x0, r0, v0), c(x0, r1, v1), c(x1, r1, v1), c(x1, r0, v0)],
+                );
             }
-            quad(&mut t, [c(x1, 6.0, 1.0), c(x1, 12.0, 1.0), c(x0, 12.0, 1.0), c(x0, 6.0, 1.0)]);
+            quad(
+                &mut t,
+                [
+                    c(x1, 6.0, 1.0),
+                    c(x1, 12.0, 1.0),
+                    c(x0, 12.0, 1.0),
+                    c(x0, 6.0, 1.0),
+                ],
+            );
         }
     }
     Mesh {
@@ -149,14 +171,35 @@ fn rotary_finishing_plans_the_same_on_1_3_and_7_threads() {
     let mesh = finned();
     let cases = [
         ("flowline", vec![flowline(json!({}))]),
-        ("flowline, sector", vec![flowline(json!({"span": "sector"}))]),
-        ("flowline, both sides", vec![flowline(json!({"sides": "both"}))]),
+        (
+            "flowline, sector",
+            vec![flowline(json!({"span": "sector"}))],
+        ),
+        (
+            "flowline, both sides",
+            vec![flowline(json!({"sides": "both"}))],
+        ),
         ("parallel along", vec![parallel("along", json!({}))]),
-        ("parallel along, lead in", vec![parallel("along", json!({"lead_in": 0.5}))]),
-        ("parallel around, clean walls", vec![parallel("around", json!({"clean_walls": true}))]),
+        (
+            "parallel along, lead in",
+            vec![parallel("along", json!({"lead_in": 0.5}))],
+        ),
+        (
+            "parallel around, clean walls",
+            vec![parallel("around", json!({"clean_walls": true}))],
+        ),
         ("parallel circular", vec![parallel("circular", json!({}))]),
-        ("parallel circular, part way round", vec![parallel("circular", json!({"a_range": [20.0, 200.0]}))]),
-        ("along then flowline", vec![parallel("along", json!({"stepover_deg": 12.0})), flowline(json!({}))]),
+        (
+            "parallel circular, part way round",
+            vec![parallel("circular", json!({"a_range": [20.0, 200.0]}))],
+        ),
+        (
+            "along then flowline",
+            vec![
+                parallel("along", json!({"stepover_deg": 12.0})),
+                flowline(json!({})),
+            ],
+        ),
     ];
     for (name, ops) in cases {
         let job = rotary_job(ops);
@@ -169,9 +212,14 @@ fn rotary_finishing_plans_the_same_on_1_3_and_7_threads() {
 fn a_refusal_as_too_fine_is_the_same_on_1_3_and_7_threads() {
     let mesh = finned();
     // (just past the budget: the work counted the same, however it is shared out)
-    let job = rotary_job(vec![flowline(json!({"stepover_mm": 0.0004, "sample_mm": 0.02}))]);
+    let job = rotary_job(vec![flowline(
+        json!({"stepover_mm": 0.0004, "sample_mm": 0.02}),
+    )]);
     let out = same_on_1_3_7("flowline far too fine", &job, Some(&mesh));
-    assert!(out.starts_with("refused") && out.contains("too fine"), "{out}");
+    assert!(
+        out.starts_with("refused") && out.contains("too fine"),
+        "{out}"
+    );
 }
 
 /// The dome grid of tests/adaptive_finish.rs: roughed, then finished adaptively at `finish`.

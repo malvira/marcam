@@ -274,6 +274,14 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   `surfacePatches`) go to an "edit" worker, so a tool added, an operation's tool changed, an operation
   added or a pick shows at once, and Save saves at once, not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
   an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
+- **Planning on several cores** (`marcam::prefetch`, native hosts: CLI, MCP, C, Python). The pieces of
+  a finishing operation (flowline rows and passes, rotary parallel's points, adaptive finish's rows,
+  regions and chains, the gouge check's moves) are planned ahead on rayon's threads, their moves thrown
+  away; every drop-cutter answer they get is kept with the budget it cost. Then the unchanged serial
+  code plans with those answers at hand: a question asked ahead is answered from them, its cost counted
+  as if asked. The moves, warnings, a too-fine refusal and the checks are the same on any number of
+  threads; a wrong guess only costs asking again. In the browser (one thread to an engine) nothing is
+  asked ahead.
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is

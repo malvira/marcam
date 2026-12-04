@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Planning on every core in the native engine, the same toolpaths (2026-12-04)
+
+The CLI, MCP server, C and Python hosts plan finishing operations (flowline, rotary parallel, adaptive
+finish) and the gouge check on every core: the drop-cutter's questions are asked ahead in parallel,
+then the operation plans as before with the answers at hand, so the moves, warnings, refusals and
+checks are the same bit for bit. The impeller 39.8 → 26.8 s, the finish-test plate 38.3 → 20.7 s. The
+web app is unchanged (one thread to its engine).
+
 ### Each operation's progress circle shows its own progress and finishes in turn (2026-12-04)
 
 Mar: "the plan generation circles all progress at the same time and finish all at once ... they are

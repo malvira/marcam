@@ -38,8 +38,8 @@ pub mod numeric;
 pub mod offset;
 pub mod ops;
 pub mod pickables;
-pub mod prefetch;
 pub mod post;
+pub mod prefetch;
 pub mod profiles;
 pub mod project;
 pub mod project_file;
@@ -4328,157 +4328,162 @@ fn gouge_check_with(
             (loaded, cur.map(|c| c.1), on_purpose),
         );
         let mut bi = 0;
-        prefetch::using(ahead, || for (k, m) in tp.moves.iter().enumerate().skip(k0) {
-            if bi < bounds.len() && bounds[bi].0 == k {
-                if let Some(c) = cache.as_deref_mut() {
-                    c.gouge.keep(
-                        bounds[bi].1,
-                        check_cache::GougeMark {
-                            at: k,
-                            rep: rep.clone(),
-                            cur: cur.map(|c| c.0),
-                            deepest,
-                            loaded,
-                            on_purpose,
-                            tool,
-                            itool,
-                            x,
-                            r,
-                            a,
-                        },
-                    );
+        prefetch::using(ahead, || {
+            for (k, m) in tp.moves.iter().enumerate().skip(k0) {
+                if bi < bounds.len() && bounds[bi].0 == k {
+                    if let Some(c) = cache.as_deref_mut() {
+                        c.gouge.keep(
+                            bounds[bi].1,
+                            check_cache::GougeMark {
+                                at: k,
+                                rep: rep.clone(),
+                                cur: cur.map(|c| c.0),
+                                deepest,
+                                loaded,
+                                on_purpose,
+                                tool,
+                                itool,
+                                x,
+                                r,
+                                a,
+                            },
+                        );
+                    }
+                    bi += 1;
                 }
-                bi += 1;
-            }
-            if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
-                if off_axis {
-                    if let Ok(na) = kinematics::solve_a(*axis, a) {
-                        a = na;
-                        let q = kinematics::to_machine(*tip, na);
-                        if let std::collections::hash_map::Entry::Vacant(e) = offset_dc.entry(t) {
-                            if let Some(c) = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok()) {
-                                e.insert(index_cache::offset(surface, c));
+                if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
+                    if off_axis {
+                        if let Ok(na) = kinematics::solve_a(*axis, a) {
+                            a = na;
+                            let q = kinematics::to_machine(*tip, na);
+                            if let std::collections::hash_map::Entry::Vacant(e) = offset_dc.entry(t)
+                            {
+                                if let Some(c) =
+                                    job.tool(t).and_then(|d| cutter_for(t, d.shape).ok())
+                                {
+                                    e.insert(index_cache::offset(surface, c));
+                                }
+                            }
+                            if let Some(dc) = offset_dc.get(&t) {
+                                rep.moves_checked += 1;
+                                let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
+                                if deficit > deepest.0 {
+                                    deepest = (deficit, (q[0], na));
+                                }
+                                if deficit > rep.max_depth {
+                                    rep.max_depth = deficit;
+                                    rep.at = Some((q[0], na));
+                                }
                             }
                         }
-                        if let Some(dc) = offset_dc.get(&t) {
-                            rep.moves_checked += 1;
-                            let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
-                            if deficit > deepest.0 {
-                                deepest = (deficit, (q[0], na));
-                            }
-                            if deficit > rep.max_depth {
-                                rep.max_depth = deficit;
-                                rep.at = Some((q[0], na));
-                            }
+                        continue;
+                    }
+                }
+                if let Move::Pose { tip, axis, .. } = *m {
+                    if let (Some((n, c)), Ok(na)) = (itool, kinematics::solve_a(axis, a)) {
+                        a = na;
+                        let dc = turned.at(n, (na * 1000.0).round() / 1000.0, surface, c);
+                        let q = kinematics::to_machine(tip, na);
+                        rep.moves_checked += 1;
+                        let deficit = dc.z_at(q[0], q[1], f64::NEG_INFINITY) - q[2];
+                        if deficit > deepest.0 {
+                            deepest = (deficit, (q[0], na));
+                        }
+                        if deficit > rep.max_depth {
+                            rep.max_depth = deficit;
+                            rep.at = Some((q[0], na));
                         }
                     }
                     continue;
                 }
-            }
-            if let Move::Pose { tip, axis, .. } = *m {
-                if let (Some((n, c)), Ok(na)) = (itool, kinematics::solve_a(axis, a)) {
-                    a = na;
-                    let dc = turned.at(n, (na * 1000.0).round() / 1000.0, surface, c);
-                    let q = kinematics::to_machine(tip, na);
-                    rep.moves_checked += 1;
-                    let deficit = dc.z_at(q[0], q[1], f64::NEG_INFINITY) - q[2];
-                    if deficit > deepest.0 {
-                        deepest = (deficit, (q[0], na));
+                match *m {
+                    Move::ToolChange { tool: t, .. } => {
+                        loaded = Some(t);
+                        (tool, itool) = set(loaded, cur, &mut cutters);
                     }
-                    if deficit > rep.max_depth {
-                        rep.max_depth = deficit;
-                        rep.at = Some((q[0], na));
-                    }
-                }
-                continue;
-            }
-            match *m {
-                Move::ToolChange { tool: t, .. } => {
-                    loaded = Some(t);
-                    (tool, itool) = set(loaded, cur, &mut cutters);
-                }
-                Move::Operation { id, .. } => {
-                    close(&mut rep, cur, deepest);
-                    cur = all.get(id as usize).map(|o| (id, *o));
-                    deepest = (0.0, (0.0, 0.0));
-                    on_purpose = false;
-                    (tool, itool) = set(loaded, cur, &mut cutters);
-                    if itool.is_none() {
-                        turned.let_go();
-                    }
-                }
-                Move::Comment { ref text } => {
-                    if matches!(cur, Some((_, Operation::Parting(_)))) {
-                        on_purpose = text.contains("chamfer");
-                    }
-                }
-                Move::Rapid {
-                    x: nx,
-                    r: nr,
-                    a: na,
-                } => {
-                    x = nx.or(x);
-                    r = nr.or(r);
-                    a = na.unwrap_or(a);
-                }
-                Move::Plunge { r: nr, .. } => r = Some(nr),
-                Move::Cut {
-                    x: nx,
-                    r: nr,
-                    a: na,
-                    ..
-                } => {
-                    if let (Some(dc), Some(x0), Some(r0)) = (
-                        tool.filter(|_| !on_purpose).and_then(|t| cutters.get(&t)),
-                        x,
-                        r,
-                    ) {
-                        rep.moves_checked += 1;
-                        for k in 1..=4 {
-                            let t = k as f64 / 4.0;
-                            let (xi, ri, ai) =
-                                (x0 + (nx - x0) * t, r0 + (nr - r0) * t, a + (na - a) * t);
-                            let deficit = dc.radius_at(xi, ai, 0.0) - ri;
-                            if deficit <= deepest.0 {
-                                continue;
-                            }
-                            // sideways (along the bar, or round it) to where the tool clears
-                            // the part (walls: a hair into a steep one is deep straight down)
-                            let mut depth = deficit;
-                            let clear = |d: f64| {
-                                let da = (d / ri.max(0.5)).to_degrees();
-                                dc.radius_at(xi - d, ai, 0.0) <= ri
-                                    || dc.radius_at(xi + d, ai, 0.0) <= ri
-                                    || dc.radius_at(xi, ai - da, 0.0) <= ri
-                                    || dc.radius_at(xi, ai + da, 0.0) <= ri
-                            };
-                            // (well inside, not a wall's hair: not searched step by step)
-                            if clear(0.1) {
-                                for s in 1..=200 {
-                                    let d = s as f64 * 0.0005;
-                                    if clear(d) {
-                                        depth = depth.min(d);
-                                        break;
-                                    }
-                                }
-                            }
-                            if depth > deepest.0 {
-                                deepest = (depth, (xi, ai));
-                            }
-                            if depth > rep.max_depth {
-                                rep.max_depth = depth;
-                                rep.at = Some((xi, ai));
-                            }
+                    Move::Operation { id, .. } => {
+                        close(&mut rep, cur, deepest);
+                        cur = all.get(id as usize).map(|o| (id, *o));
+                        deepest = (0.0, (0.0, 0.0));
+                        on_purpose = false;
+                        (tool, itool) = set(loaded, cur, &mut cutters);
+                        if itool.is_none() {
+                            turned.let_go();
                         }
                     }
-                    x = Some(nx);
-                    r = Some(nr);
-                    a = na;
+                    Move::Comment { ref text } => {
+                        if matches!(cur, Some((_, Operation::Parting(_)))) {
+                            on_purpose = text.contains("chamfer");
+                        }
+                    }
+                    Move::Rapid {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                    } => {
+                        x = nx.or(x);
+                        r = nr.or(r);
+                        a = na.unwrap_or(a);
+                    }
+                    Move::Plunge { r: nr, .. } => r = Some(nr),
+                    Move::Cut {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                        ..
+                    } => {
+                        if let (Some(dc), Some(x0), Some(r0)) = (
+                            tool.filter(|_| !on_purpose).and_then(|t| cutters.get(&t)),
+                            x,
+                            r,
+                        ) {
+                            rep.moves_checked += 1;
+                            for k in 1..=4 {
+                                let t = k as f64 / 4.0;
+                                let (xi, ri, ai) =
+                                    (x0 + (nx - x0) * t, r0 + (nr - r0) * t, a + (na - a) * t);
+                                let deficit = dc.radius_at(xi, ai, 0.0) - ri;
+                                if deficit <= deepest.0 {
+                                    continue;
+                                }
+                                // sideways (along the bar, or round it) to where the tool clears
+                                // the part (walls: a hair into a steep one is deep straight down)
+                                let mut depth = deficit;
+                                let clear = |d: f64| {
+                                    let da = (d / ri.max(0.5)).to_degrees();
+                                    dc.radius_at(xi - d, ai, 0.0) <= ri
+                                        || dc.radius_at(xi + d, ai, 0.0) <= ri
+                                        || dc.radius_at(xi, ai - da, 0.0) <= ri
+                                        || dc.radius_at(xi, ai + da, 0.0) <= ri
+                                };
+                                // (well inside, not a wall's hair: not searched step by step)
+                                if clear(0.1) {
+                                    for s in 1..=200 {
+                                        let d = s as f64 * 0.0005;
+                                        if clear(d) {
+                                            depth = depth.min(d);
+                                            break;
+                                        }
+                                    }
+                                }
+                                if depth > deepest.0 {
+                                    deepest = (depth, (xi, ai));
+                                }
+                                if depth > rep.max_depth {
+                                    rep.max_depth = depth;
+                                    rep.at = Some((xi, ai));
+                                }
+                            }
+                        }
+                        x = Some(nx);
+                        r = Some(nr);
+                        a = na;
+                    }
+                    Move::Rapid3 { .. }
+                    | Move::Line3 { .. }
+                    | Move::YOffset { .. }
+                    | Move::Pose { .. } => {}
                 }
-                Move::Rapid3 { .. }
-                | Move::Line3 { .. }
-                | Move::YOffset { .. }
-                | Move::Pose { .. } => {}
             }
         });
         close(&mut rep, cur, deepest);
