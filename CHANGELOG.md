@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The Stock's Margin beside Fit to part (2026-12-04)
+
+Mar: "Stock margin field must NOT be hidden under More; put it right alongside the Fit to part button."
+The Margin Fit to part leaves round the part is now on its row in the Stock's pane; the More it was folded
+under is gone (it held nothing else).
+
 ### The release in the lower right corner is this release, not the one before (2026-12-05)
 
 v1.3.0 showed `v1.2.14-1-gc742bf9` in the app's lower right corner on `:8000` until the next deploy: the

@@ -128,11 +128,10 @@ export function stockPane(doc, s, esc, opts = {}) {
         html += `<label title="Which way the bar lies in the vise (Z: standing up)">Axis <select id="stAlong">${["x", "y", "z"].map((a) => `<option value="${a}" ${a === al ? "selected" : ""}>${a.toUpperCase()}${a === "z" ? " (standing)" : ""}</option>`).join("")}</select></label>`;
       }
     }
-    if (opts.canFit) html += `<div class="row small"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin (More)">Fit to part</button></div>`;
+    // (Mar: "Stock margin field must NOT be hidden under More; put it right alongside the Fit to part
+    // button") the margin it leaves beside it
+    if (opts.canFit) html += `<div class="row small fit-row"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin beside it">Fit to part</button> <label title="Fit to part leaves this much round the part">Margin <input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}"> <span class="u">mm</span></label></div>`;
   }
-  // the rest, folded
-  const more = [];
-  if (!from) more.push(`<label title="Fit to part leaves this much round the part">Margin <input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}"> <span class="u">mm</span></label>`);
 
   const typed = [];
   if (from) {
@@ -142,7 +141,6 @@ export function stockPane(doc, s, esc, opts = {}) {
     if (vise) typed.push(`<label>Turned over <select id="stTurn">${[["none", "no"], ["y180", "left to right (Y)"], ["x180", "front to back (X)"], ["z180", "end for end (Z)"]].map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`);
     typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"> <span class="u">mm</span></label>`).join(""));
   }
-  if (more.length) html += `<details class="op-more" id="stMore" ${opts.moreOpen ? "open" : ""}><summary>More</summary>${more.join("")}</details>`;
   if (typed.length) html += `<details class="op-more" id="stTyped"><summary>Advanced: coordinates typed by hand</summary>${typed.join("")}</details>`;
   return html + `</div>`;
 }

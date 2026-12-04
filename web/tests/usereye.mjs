@@ -7817,7 +7817,7 @@ try {
     await click("#tree .tree-setup.active [data-act=stock]");
     await settled();
     // (Margin is under the pane's More: opened as a person opens it)
-    if (!(await read("!!document.getElementById('stMargin')?.closest('details')?.open"))) {
+    if (await read("(() => { const d = document.getElementById('stMargin')?.closest('details'); return !!d && !d.open; })()")) {
       await read("document.getElementById('stMargin')?.closest('details')?.scrollIntoView({ block: 'center' }), true");
       await click("#stMore > summary, #stockPane details > summary");
       await sleep(400);
@@ -7893,7 +7893,7 @@ try {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "turned", 120000).catch(() => {});
     await click("#tree .tree-setup.active [data-act=stock]");
     await settled();
-    if (!(await read("!!document.getElementById('stMargin')?.closest('details')?.open"))) {
+    if (await read("(() => { const d = document.getElementById('stMargin')?.closest('details'); return !!d && !d.open; })()")) {
       await click("#stMore > summary, #stockPane details > summary");
       await sleep(400);
     }
@@ -8601,6 +8601,44 @@ try {
     // (the panel back as it was: the sections after this one see it at its usual width)
     await read("(() => { localStorage.removeItem('marcam.split'); return true; })()");
     await clean("the part pane's buttons stay put");
+  }
+  // (Mar: "Stock margin field must NOT be hidden under More; put it right alongside the Fit to part
+  // button") the plate in a vise: the Stock's pane shows Margin on Fit to part's own row, nothing to
+  // unfold; 0 typed there and Fit to part clicked: the block the part's own size
+  if (want("margin beside fit to part")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    // (the plate: a part's mesh in a 3-axis vise; the knob example is a revolved profile on the 4th axis now)
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    if (!(await read("/vise/i.test(document.querySelector('#tree .tree-setup.active')?.textContent || '')"))) {
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await sleep(600);
+      await click(".sd-kind", "3-axis vise");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await sleep(800);
+    const row = await read(`(() => { const vis = ${VISIBLE}; const m = document.getElementById('stMargin'), f = document.getElementById('stFit'); if (!m || !f) return null; const a = m.getBoundingClientRect(), b = f.getBoundingClientRect(); return { margin: vis(m), fit: vis(f), sameRow: a.top < b.bottom && b.top < a.bottom, inDetails: !!m.closest('details.op-more'), more: !!document.querySelector('#stockPane #stMore') }; })()`);
+    await click("#stMargin");
+    await key("a", 2);
+    await type("0");
+    await sleep(500);
+    await click("#stFit");
+    await settled();
+    const sizes = await read("(() => { const d = JSON.parse(document.getElementById('job').value); const s = d.setups.find((x) => x.id === window.__marcam.state.tree.setup); return { stock: s.stock, part: document.getElementById('ptSize')?.textContent || null }; })()");
+    await shot("margin_beside_fit");
+    const st = sizes.stock;
+    const size = st?.shape === "box" ? [0, 1].map((k) => +(st.max[k] - st.min[k]).toFixed(3)) : null;
+    // (the knob's own size across, from its Part pane)
+    await click("#tree .tree-setup.active [data-act=part]");
+    const ps = await waitFor(async () => /^Size [0-9]/.test(await read("document.getElementById('ptSize')?.textContent || ''")) && read("document.getElementById('ptSize').textContent"), "the part's size", 60000).catch(() => "");
+    const part = /^Size ([0-9.]+) x ([0-9.]+)/.exec(ps)?.slice(1).map(Number);
+    check("the Stock's Margin on Fit to part's row, nothing to unfold; 0 there and Fit to part: the block the part's own size across",
+      !!row && row.margin && row.fit && row.sameRow && !row.inDetails && !row.more && !!size && !!part && Math.abs(size[0] - part[0]) < 0.01 && Math.abs(size[1] - part[1]) < 0.01, JSON.stringify({ row, size, part, ps }));
+    await clean("margin beside fit to part");
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
