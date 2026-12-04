@@ -8522,6 +8522,62 @@ try {
       doneOrder.length >= order.length - 2 && inTurn && mixed > 3 && apart > 3, JSON.stringify({ firstDone, order, mixed, apart, samples: log.length }));
     await clean("each operation's progress in turn");
   }
+  // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
+  // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
+  // it down a line while the person was clicking. The settings panel made as narrow as the new size
+  // wraps in and the old does not (the splitter dragged, as a person does): a turn clicked, the Z
+  // buttons watched every 25 ms until the new size is in: they never move
+  if (want("the part pane's buttons stay put")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await read(`(async () => {
+      const libs = JSON.parse(localStorage.getItem('marcam.libraries') || '[]');
+      const params = { ball: { library: 'my-tools', tool: 'ball-metal-2x6' }, flat: { library: 'my-tools', tool: 'spiral-o-metal-2x8' }, material: 'aluminium', rpm: 12000, feed: 500, scallops: [0.004, 0.01], feeds: [1, 1.3], over: 0 };
+      const { result } = await window.__marcam.engine('wizardFinishTest', { params, machine: null, libraries: libs }, null);
+      const stl = typeof result.stl === 'string' ? Uint8Array.from(atob(result.stl), (c) => c.charCodeAt(0)) : result.stl;
+      await window.__marcam.project.openParsed({ project: result.project, mesh: stl, meshName: result.file, view: null }, null);
+      return true;
+    })()`);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=part]");
+    const size = () => read("document.getElementById('ptSize')?.textContent || ''");
+    const sizeIn = async (not) => waitFor(async () => { const t = await size(); return /^Size [0-9]/.test(t) && t !== not ? t : null; }, "the part's size", 60000).catch(() => "");
+    const t1 = await sizeIn("");
+    const turn = (deg) => click(`[data-preset=turn][data-axis=X][data-deg="${deg}"]`);
+    // the size after the turn, then back
+    await turn(-90);
+    const t2 = await sizeIn(t1);
+    await turn(90);
+    await sizeIn(t2);
+    await settled();
+    // how wide each is in the size line's own font (the page's canvas measures it)
+    const wOf = (t) => read(`(() => { const e = document.getElementById('ptSize'); const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(e).font; return c.measureText(${JSON.stringify(t)}).width; })()`);
+    const [w1, w2] = [await wOf(t1), await wOf(t2)];
+    // the panel dragged narrower until the size line is between the two
+    const want_ = (w1 + w2) / 2;
+    const lineW = () => read("document.getElementById('ptSize').clientWidth");
+    const bar = await read("(() => { const r = document.getElementById('splitLeft').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+    await drag(bar, [bar[0] - ((await lineW()) - want_), bar[1]], 10);
+    await sleep(600);
+    const narrowed = await lineW();
+    await click("#tree .tree-setup.active [data-act=part]");
+    await sleep(600);
+    // a turn clicked; Z's buttons watched until the new size is in
+    await read(`(() => { const L = (window.__zRects = []); const t0 = performance.now(); const tick = () => { const b = document.querySelector('[data-preset=turn][data-axis=Z][data-deg="-90"]'); if (b) L.push(Math.round(b.getBoundingClientRect().top)); if (performance.now() - t0 < 8000) requestAnimationFrame(tick); }; tick(); return true; })()`);
+    await turn(-90);
+    await sizeIn(t1);
+    await sleep(1500);
+    const tops = await read("window.__zRects");
+    const moved = Math.max(...tops) - Math.min(...tops);
+    await shot("part_pane_size_line");
+    check("the part's size longer after a turn, the panel as narrow as it wraps in: the buttons under it do not move as it comes in (none lost to a click)",
+      w2 > w1 + 8 && Math.abs(narrowed - want_) < 12 && tops.length > 20 && moved === 0, JSON.stringify({ t1, t2, w1: Math.round(w1), w2: Math.round(w2), narrowed, moved, samples: tops.length }));
+    // (the panel back as it was: the sections after this one see it at its usual width)
+    await read("(() => { localStorage.removeItem('marcam.split'); return true; })()");
+    await clean("the part pane's buttons stay put");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

@@ -119,6 +119,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const el = $("ptSize");
       if (el && el.dataset.setup === s.id) {
         el.textContent = `Size ${text}`;
+        el.title = `Size ${text}`;
         el.style.minHeight = "";
       }
     }).catch(() => t.partSizes.delete(key));

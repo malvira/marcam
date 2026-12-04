@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The part's size line stays on one line: the buttons under it no longer move as it comes in (2026-12-04)
+
+Full-19 (Ubuntu): with the X, Y and Z quarter turns clicked one after the other, the Z click landed
+beside its button. After a turn the part's size is longer; on a narrower panel (or Linux's wider fonts)
+it wrapped to a second line as it came in, and every button under it moved down a line while the
+person was clicking. The size stays on one line now; what does not fit ends in an ellipsis, the whole
+size in its tooltip.
+
 ### Tests: rest roughing's cut length leaves out the hops over what is left (2026-12-04)
 
 The rest roughing test (`rest.rs`) failed after v1.1.12: its "how far the operation cuts" summed every
