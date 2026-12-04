@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### LinuxCNC programs: the G-code view follows the playback after a tool change (2026-12-04)
+
+LinuxCNC's tool change is two lines (`T1 M6`, then `G43 H1`), but it was counted as one: after the first
+tool change every move's line was one off, so the G-code view showed the line before the one playing, and
+numbered programs left the `G43` without its number (with no comments it was run into the `M6` line).
+Each line of a template is now its own. Found by the NC export checks (`tests/nc_sanity.rs`). The Makera
+posts were not affected.
+
 ### Full suite: a job's verdict from its checks, not from a report step (2026-12-04)
 
 `scripts/full-suite.mjs` judges a job red by the steps that run its checks (or a cancel or timeout), not by

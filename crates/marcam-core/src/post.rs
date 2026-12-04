@@ -1048,6 +1048,24 @@ pub fn post_lines(
     for line in &machine.postamble {
         out.push(fill(line, tool, 0, &safe));
     }
+    // (a template of several lines, LinuxCNC's tool change and its G43: each its own line, so the
+    // lines each move wrote, and where each operation starts, are counted as the file has them)
+    if out.iter().any(|l| l.contains('\n')) {
+        let mut to_new = Vec::with_capacity(out.len() + 1);
+        let mut flat = Vec::with_capacity(out.len() + 8);
+        for l in out {
+            to_new.push(flat.len());
+            flat.extend(l.split('\n').map(str::to_string));
+        }
+        to_new.push(flat.len());
+        for m in &mut marks {
+            m.2 = to_new[m.2.min(to_new.len() - 1)];
+        }
+        for b in &mut before {
+            *b = to_new[(*b).min(to_new.len() - 1)];
+        }
+        out = flat;
+    }
     // without comments, numbered: the lines kept, and where each old line went
     if opts.no_comments || opts.line_numbers {
         let mut kept = Vec::with_capacity(out.len());

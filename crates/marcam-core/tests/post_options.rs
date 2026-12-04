@@ -190,3 +190,49 @@ fn a_makera_tool_change_has_its_t_word_first() {
         assert!(verify_gcode(&post(tp, &m), &limits_for(tp, &m)).is_empty());
     }
 }
+
+/// (found by tests/nc_sanity.rs) LinuxCNC's tool change is two lines (`T1 M6` and `G43 H1`): each
+/// move's line, and where each operation starts, are still the file's own lines, so the G-code view
+/// follows the playback; numbered, the G43 has its number too.
+#[test]
+fn a_tool_change_of_two_lines_keeps_each_moves_line() {
+    let text = std::fs::read_to_string(root().join("examples/knob/knob.job.json")).unwrap();
+    let job = Job::from_json(&text).unwrap();
+    let tps = marcam::plan(&job).unwrap();
+    let m = Machine::linuxcnc();
+    assert!(m.tool_change.contains('\n'));
+    for numbered in [false, true] {
+        let mut tp = tps[0].clone();
+        if numbered {
+            tp.post = Some(PostOptions {
+                line_numbers: true,
+                ..tp.post.clone().unwrap_or_default()
+            });
+        }
+        let (g, marks, lines) = post_lines(&tp, &m);
+        let file: Vec<&str> = g.lines().collect();
+        let mut n = 0;
+        for (mv, &l) in tp.moves.iter().zip(&lines) {
+            if let marcam::Move::Cut { a, .. } = mv {
+                let w = format!("A{a:.3}");
+                assert!(
+                    file[l - 1].contains(&w),
+                    "{numbered}: line {l} {:?} for {w}",
+                    file[l - 1]
+                );
+                n += 1;
+            }
+        }
+        assert!(n > 100);
+        for (_, _, at) in &marks {
+            assert!(file.get(*at).is_some());
+        }
+        if numbered {
+            assert!(
+                file.iter()
+                    .any(|l| l.starts_with('N') && l.contains("G43 H")),
+                "G43 numbered"
+            );
+        }
+    }
+}
