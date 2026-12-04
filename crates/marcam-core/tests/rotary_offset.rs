@@ -222,6 +222,7 @@ fn the_holder_check_sees_the_offset_tool_upright_beside_the_axis() {
             title: "p".into(),
             tool: Some((1, "ball".into())),
             notes: Vec::new(),
+            note_ops: Vec::new(),
             reset_a: true,
             safe_r: 40.0,
             moves: b.moves,

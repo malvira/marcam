@@ -715,6 +715,7 @@ fn bar_toolpath(job: &Job, moves: &[Move]) -> Toolpath {
         title: String::new(),
         tool: None,
         notes: Vec::new(),
+        note_ops: Vec::new(),
         reset_a: false,
         safe_r: job.safe_r(),
         moves: moves.to_vec(),
@@ -1990,7 +1991,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
     }
     let mut current: Option<u32> = None;
     let mut first_tool = None;
+    // (each operation's warnings: its number, the first and past the last of them, so that an NC
+    // export of some of the operations says only theirs)
+    let mut warn_ops: Vec<(u32, usize, usize)> = Vec::new();
     for op in &prog.operations {
+        let (op_id, op_warn_start) = (*next_op, b.warnings.len());
         // the work it may take (see budget): counted until the end of this iteration
         // (Mar: "a real progress wheel") with where it is: operation i of n
         let op_at = *next_op + 1;
@@ -2186,6 +2191,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 b.tell(None, false);
                 (b.x, b.r, b.a, b.p3) = hit.exit;
                 b.warnings.extend(hit.warnings.iter().cloned());
+                warn_ops.push((op_id, op_warn_start, b.warnings.len()));
                 *next_op += 1;
                 if current != Some(number) {
                     current = Some(number);
@@ -3722,7 +3728,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         }
         b.hold = false;
         b.tell(Some(op_number), true);
+        warn_ops.push((op_number, op_warn_start, b.warnings.len()));
     }
+    let warn_op = |i: usize| {
+        warn_ops
+            .iter()
+            .find(|(_, from, to)| (*from..*to).contains(&i))
+            .map(|w| w.0)
+    };
     Ok(Toolpath {
         name: prog.name.clone(),
         title: prog.title.clone(),
@@ -3733,6 +3746,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .iter()
             .cloned()
             .chain(b.warnings.iter().map(|w| format!("(Warning: {w})")))
+            .collect(),
+        note_ops: prog
+            .notes
+            .iter()
+            .map(|_| None)
+            .chain((0..b.warnings.len()).map(warn_op))
             .collect(),
         reset_a: prog.reset_a,
         safe_r,

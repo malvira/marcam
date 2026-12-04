@@ -634,6 +634,7 @@ fn slot(depths: &[f64], plunge: bool) -> marcam::collision::CollisionReport {
         title: "p".into(),
         tool: None,
         notes: vec![],
+        note_ops: Vec::new(),
         reset_a: false,
         safe_r: 13.0,
         moves,

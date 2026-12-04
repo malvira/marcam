@@ -239,6 +239,12 @@ the bar) post, for the Z1, the Carvera and LinuxCNC, writes X, Y, Z (and A, if i
 cut after the start and after each tool change, from at least the cut's height:
 `crates/marcam-core/tests/post_full_position.rs`.
 
+An NC export of some of a program's operations writes in its header only their warnings and the
+program's own notes; the whole program, all of them (Mar's impeller-13: the flowline file repeated the
+roughing's warnings). `an_export_writes_only_its_operations_warnings` in
+`crates/marcam-core/tests/export.rs` (fast gate) exports each operation of every example program that
+warns by itself.
+
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
 the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30). The generated C header is the same idea: `MARCAM_BLESS=1` on

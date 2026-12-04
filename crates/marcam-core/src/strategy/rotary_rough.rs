@@ -880,6 +880,7 @@ mod tests {
             title: "rest".into(),
             tool: Some((1, "ball".into())),
             notes: Vec::new(),
+            note_ops: Vec::new(),
             reset_a: true,
             safe_r: 25.0,
             moves: b.moves,

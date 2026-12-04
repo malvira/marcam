@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### An NC export no longer lists the other operations' warnings (2026-12-04)
+
+Mar's impeller-13: the flowline file (one operation, T3) began with eight warnings about T1's adaptive
+and indexed roughing, which it does not cut. Each warning now remembers its operation, and an NC export
+of some operations writes only theirs, with the program's own notes; the whole program still writes all
+of them. The toolpaths do not change; a saved export that carried other operations' warnings shows as
+out of sync until it is written again.
+
 ### The part's size line stays on one line: the buttons under it no longer move as it comes in (2026-12-04)
 
 Full-19 (Ubuntu): with the X, Y and Z quarter turns clicked one after the other, the Z click landed

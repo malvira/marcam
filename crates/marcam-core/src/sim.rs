@@ -1502,6 +1502,7 @@ mod tests {
             title: "t".into(),
             tool: None,
             notes: vec![],
+            note_ops: Vec::new(),
             reset_a: false,
             safe_r: 12.0,
             moves: b.moves,
@@ -1557,6 +1558,7 @@ mod tests {
             title: "t".into(),
             tool: None,
             notes: vec![],
+            note_ops: Vec::new(),
             reset_a: false,
             safe_r: 12.0,
             moves: vec![
@@ -1602,6 +1604,7 @@ mod tests {
                 title: "t".into(),
                 tool: None,
                 notes: vec![],
+                note_ops: Vec::new(),
                 reset_a: false,
                 safe_r: 12.0,
                 moves: vec![

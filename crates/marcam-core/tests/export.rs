@@ -150,3 +150,71 @@ fn three_axis_exports() {
         .position(|m| matches!(m, Move::Rapid3 { x: Some(_), .. } | Move::Line3 { .. }));
     assert!(up.is_some() && up < over, "{:?}", &ex.moves[k..k + 6]);
 }
+
+/// (Mar's impeller-13: the flowline's file, op6 alone, repeated the indexed and adaptive roughing's
+/// warnings of op1) An operation exported by itself writes only its own warnings and the
+/// program's notes; the whole program, all of them.
+#[test]
+fn an_export_writes_only_its_operations_warnings() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let libs = marcam::profiles::builtin_libraries();
+    let mut checked = 0;
+    for f in [
+        "examples/knob/knob_two_setups.marcam.toml",
+        "examples/knob/knob_parting.marcam.toml",
+        "examples/knob/knob_indexed.marcam.toml",
+        "examples/plate/plate.marcam.toml",
+        "examples/plaque/plaque.marcam.toml",
+        "examples/ring/ring.marcam.toml",
+        "tests/fixtures/dome_bar/dome_bar.marcam.toml",
+    ] {
+        let path = root.join(f);
+        let dir = path.parent().unwrap().to_path_buf();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (_, job) in
+            marcam::project::jobs_from_any_with(&text, &libs, &|s| s.load(&dir).ok()).unwrap()
+        {
+            let mesh = marcam::load_mesh(&job, &dir).unwrap();
+            let tps = marcam::plan_with_mesh(&job, mesh.as_ref()).unwrap();
+            for tp in &tps {
+                assert!(tp.note_ops.len() <= tp.notes.len());
+                let ops = ops_of(tp);
+                let warned: Vec<(u32, &String)> = tp
+                    .note_ops
+                    .iter()
+                    .zip(&tp.notes)
+                    .filter_map(|(o, n)| o.map(|o| (o, n)))
+                    .collect();
+                if ops.len() < 2 || warned.is_empty() {
+                    continue;
+                }
+                for &k in &ops {
+                    let one = splice(&tps, &|o| o == k, "one").unwrap();
+                    for (_, n) in &warned {
+                        // (the same words may come from two operations)
+                        let its = warned.iter().any(|(o, m)| *o == k && m == n);
+                        assert_eq!(one.notes.contains(n), its, "{f} op {k}: {n}");
+                    }
+                    let own: Vec<&String> = tp
+                        .notes
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| tp.note_ops.get(*i).copied().flatten().is_none())
+                        .map(|(_, n)| n)
+                        .collect();
+                    assert!(
+                        own.iter().all(|n| one.notes.contains(n)),
+                        "{f}: the program's notes"
+                    );
+                    checked += 1;
+                }
+                let all = splice(&tps, &|o| ops.contains(&o), "all").unwrap();
+                assert!(tp.notes.iter().all(|n| all.notes.contains(n)));
+            }
+        }
+    }
+    assert!(
+        checked >= 2,
+        "no program with a warning of an operation among {checked}"
+    );
+}

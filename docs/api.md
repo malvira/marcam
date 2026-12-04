@@ -149,6 +149,8 @@ posted_at = "2026-11-28T05:10:00Z"
 
 `plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, lines,
 fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint}`.
+An export's header carries the program's notes and the warnings of the operations in it only
+(`Toolpath::note_ops` says which operation each warning came from).
 
 Every function below that takes a document takes it as TOML text, JSON text or a parsed
 object. Rust: `marcam::project_file` (`to_json_text`, `project_to_toml`, `write_bundle`,

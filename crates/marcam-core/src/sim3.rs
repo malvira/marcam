@@ -517,6 +517,7 @@ mod tests {
             title: "t".into(),
             tool: None,
             notes: vec![],
+            note_ops: Vec::new(),
             reset_a: false,
             safe_r: 5.0,
             moves: b.moves,

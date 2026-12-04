@@ -428,6 +428,7 @@ mod tests {
             title: "p".into(),
             tool: Some((1, "flat".into())),
             notes: Vec::new(),
+            note_ops: Vec::new(),
             reset_a: true,
             safe_r: 15.0,
             moves: b.moves,

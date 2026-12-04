@@ -144,11 +144,16 @@ pub fn splice(tps: &[Toolpath], picked: &dyn Fn(u32) -> bool, name: &str) -> Opt
     let first = from.first()?;
     // (each file its own: A from its zero, the short way, whatever the operations left out wound)
     crate::toolpath::short_turns(&mut moves);
+    // (Mar's impeller-13: the flowline's file repeated the roughing's warnings) the programs' own
+    // notes, and the warnings of the operations taken
     let mut notes: Vec<String> = Vec::new();
+    let mut note_ops: Vec<Option<u32>> = Vec::new();
     for tp in &from {
-        for n in &tp.notes {
-            if !notes.contains(n) {
+        for (i, n) in tp.notes.iter().enumerate() {
+            let op = tp.note_ops.get(i).copied().flatten();
+            if op.is_none_or(picked) && !notes.contains(n) {
                 notes.push(n.clone());
+                note_ops.push(op);
             }
         }
     }
@@ -178,6 +183,7 @@ pub fn splice(tps: &[Toolpath], picked: &dyn Fn(u32) -> bool, name: &str) -> Opt
         title: name.to_string(),
         tool,
         notes,
+        note_ops,
         reset_a: first.reset_a,
         safe_r: from.iter().map(|t| t.safe_r).fold(first.safe_r, f64::max),
         moves,

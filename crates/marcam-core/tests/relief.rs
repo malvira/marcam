@@ -61,6 +61,7 @@ fn toolpath(b: Builder) -> Toolpath {
         title: "t".into(),
         tool: None,
         notes: vec![],
+        note_ops: Vec::new(),
         reset_a: false,
         safe_r: 3.0,
         moves: b.moves,

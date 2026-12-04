@@ -46,6 +46,7 @@ fn program(y_offset: f64) -> Toolpath {
         title: "feeds".into(),
         tool: Some((1, "ball".into())),
         notes: Vec::new(),
+        note_ops: Vec::new(),
         reset_a: true,
         safe_r: 25.0,
         moves: b.moves,

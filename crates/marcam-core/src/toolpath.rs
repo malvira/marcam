@@ -136,6 +136,11 @@ pub struct Toolpath {
     /// Tool loaded first: (number, description).
     pub tool: Option<(u32, String)>,
     pub notes: Vec<String>,
+    /// The operation each of `notes` came from (its number), where one did: an NC export of some
+    /// of the operations writes only their warnings. Shorter than `notes`: the rest are the
+    /// program's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_ops: Vec<Option<u32>>,
     pub reset_a: bool,
     /// Safe radius (rotary) or safe Z (3-axis) for rapids.
     pub safe_r: f64,
