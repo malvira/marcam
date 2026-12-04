@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Finish test: a roughing flat bigger than the ball is taken, and what it leaves is roughed with the ball (2026-12-04)
+
+Mar: the Finish test wizard refused "the 3.175 mm flat is too big for the plate's cells: rough with a flat
+no bigger than the ball (2.000 mm)" (a 2 mm ball tested, roughed with a 3.175 mm Spiral O, the plate of
+finish_test_plate.scad). A flat bigger than the ball now roughs what it can reach, and a rest roughing with
+the ball ("Rough what the flat left", first in the domes' file, from the stock the flat left) takes what it
+could not, so each dome and dish is finished from the same thin layer as after a flat that fits. The same on
+the wizard's own plate, where a flat that left too much between the domes was refused. (A bar on the 4th
+axis still takes a flat no bigger than the ball.)
+
+
 ### Rest roughing crosses over what is left at the air feed, not as rapids below the safe height (2026-12-04)
 
 A rest roughing in a vise (a smaller tool after a bigger one) hopped from one stretch of material to the
@@ -14,6 +25,7 @@ height: a red issue each (8641 on Mar's finish test plate). Across a hop the too
 Mar: Save and Save As sometimes got stuck. The project's file was written by the worker that plans, so it
 waited until the plan running then was done (minutes on a big part, and never if planning did not end).
 It is now written at once by the editor's own worker while a plan runs.
+
 
 ### Full suite: usereye in 4 jobs a side (2026-12-04)
 

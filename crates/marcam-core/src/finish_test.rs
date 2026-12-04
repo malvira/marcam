@@ -343,7 +343,8 @@ fn ring(t: &mut Vec<Triangle>, outer: &[P2], zo: f64, inner: &[P2], zi: f64, abo
     }
 }
 
-/// The most the flat may leave for the ball, of the ball's diameter.
+/// The most the flat may leave for the ball to finish in one pass, of the ball's diameter: more, and
+/// the ball roughs what it left first.
 const MOST_LEFT: f64 = 0.35;
 
 /// What the wizard asks: the tool tested, the material, a flat tool for the roughing, and the
@@ -604,23 +605,15 @@ impl FinishTestWizard {
         };
         test.validate()?;
         let notes = Vec::new();
-        // (a plate made elsewhere: a flat no bigger than the ball)
-        if cells.is_some() && flat > 2.0 * radius + 1e-9 {
-            return Err(format!(
-                "finish test: the {flat} mm flat is too big for the plate's cells: rough with a flat no bigger than the ball ({:.3} mm)",
-                2.0 * radius
-            ));
-        }
-        // (Mar's 6 mm flat, the first of the list: it left 3 mm standing between the domes for the
-        // ball to cut in one pass) what the flat leaves at the domes' feet, where two are nearest
+        // (Mar: "the 3.175 mm flat is too big for the plate's cells", refused) a flat bigger than the
+        // ball roughs what it can reach; what it leaves, where it cannot get in (between the domes
+        // and the walls, in the cells' corners: Mar's 6 mm flat left 3 mm standing between the
+        // domes), is roughed again with the ball from the stock the flat left, so each dome's and
+        // dish's finish cuts the same thin layer as after a flat that fits
         let left = g.left_between(flat);
-        if cells.is_none() && (left > MOST_LEFT * 2.0 * radius || flat > 2.0 * (g.corner_r - 0.15))
-        {
-            return Err(format!(
-                "finish test: the {flat} mm flat is too big: it leaves {left:.1} mm between the domes for the ball to cut in one pass. Rough with a flat no bigger than the ball ({:.3} mm)",
-                2.0 * radius
-            ));
-        }
+        let rest = flat > 2.0 * radius + 1e-9
+            || (cells.is_none()
+                && (left > MOST_LEFT * 2.0 * radius || flat > 2.0 * (g.corner_r - 0.15)));
         let (mesh, [x0, y0, z0], [x1, y1, _]) = match given {
             Some(m) => {
                 let (lo, hi) = m.bounds().ok_or("finish test: the plate is empty")?;
@@ -691,6 +684,16 @@ impl FinishTestWizard {
                    "stepover": (25.0 * flat).round() / 100.0, "leave_z": 0.15, "leave_xy": 0.15}),
         )?);
         let mut finish = Vec::new();
+        if rest {
+            // (with the ball, first in its own file: no tool change more)
+            finish.push(add(
+                "rough3d",
+                2,
+                "Rough what the flat left",
+                json!({"x_range": [x0, x1], "y_range": [y0, y1], "floor": lowest, "rest": true,
+                       "leave_z": 0.15, "leave_xy": 0.15}),
+            )?);
+        }
         let mut picked: Vec<(String, Cell)> = Vec::new();
         let h = 0.5 * g.pitch;
         for dish in [false, true] {
@@ -725,6 +728,20 @@ impl FinishTestWizard {
                     }
                     finish.push(id);
                 }
+            }
+        }
+        // (the ball's rest roughing in the domes' file: its plunge as the finishes', or the file's
+        // check took its slower one for theirs, and flagged every finish's descent)
+        if rest {
+            let plunge = ops
+                .iter()
+                .find(|o| finish.get(1).is_some_and(|f| o["id"] == f.as_str()))
+                .map(|o| o["plunge_feed"].clone());
+            if let (Some(p), Some(o)) = (
+                plunge,
+                ops.iter_mut().find(|o| o["id"] == finish[0].as_str()),
+            ) {
+                o["plunge_feed"] = p;
             }
         }
         // (each picked cell: its faces, and the pick's signature, as a pick in the page sets them)

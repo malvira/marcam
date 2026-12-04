@@ -179,14 +179,6 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
     let mut w = wizard();
     w.ball = json!({"description": "6 ball", "kind": "ball", "diameter": 6.0, "flute_length": 20});
     let t = w.run(&libraries(vec![]), None).unwrap();
-    // (its flat no bigger than the ball)
-    let mut f = wizard();
-    f.flat = json!({"description": "6 flat", "kind": "flat", "diameter": 6.0, "flute_length": 20});
-    let e = f.run(&libraries(vec![]), None).unwrap_err();
-    assert!(
-        e.contains("too big") && e.contains("between the domes"),
-        "{e}"
-    );
     let mut big = wizard();
     big.ball =
         json!({"description": "9 ball", "kind": "ball", "diameter": 9.0, "flute_length": 20});
@@ -228,6 +220,104 @@ fn a_bigger_ball_gets_domes_far_enough_apart_and_bad_input_is_refused() {
         plan_with_mesh(&j, Some(&p.mesh)).unwrap()[1].moves.clone()
     };
     assert_eq!(plan(&with, vec![profile()]), plan(&without, vec![]));
+}
+
+/// What is left over the plate's domes and dishes, and the floor round them, once `tps` are all
+/// cut (mm): the most, where the surface is no steeper than 45 degrees.
+fn left_over_cells(j: &Job, tps: &[Toolpath], mesh: &marcam::Mesh) -> f64 {
+    let cutters = |n: u32| j.tool(n).and_then(|d| marcam::cutter_for(n, d.shape).ok());
+    let mut hm = marcam::sim3::Heightmap3::new(&j.stock_box.unwrap(), 0.15);
+    for tp in tps {
+        hm.cut(tp, &cutters, 0.1);
+    }
+    let part = marcam::sim3::part_top(&hm, mesh);
+    let g = Plate::default();
+    let mut most = 0.0f64;
+    for k in 0..hm.nx * hm.ny {
+        let (i, q) = (k % hm.nx, k / hm.nx);
+        let (x, y) = hm.centre(i, q);
+        let cell = (0..8).any(|c| {
+            let m = g.dome(c >= 4, c % 2, c % 4 / 2);
+            (x - m[0]).abs() < 6.5 && (y - m[1]).abs() < 6.5
+        });
+        let flat = i > 1
+            && q > 1
+            && i + 2 < hm.nx
+            && q + 2 < hm.ny
+            && [(1i64, 0i64), (0, 1)].iter().all(|&(a, b)| {
+                let n = (a + b * hm.nx as i64) * 2;
+                let at = |k: i64| part[k as usize].unwrap_or(f64::NAN);
+                let (p, m, z) = (at(k as i64 + n), at(k as i64 - n), at(k as i64));
+                (p - m).abs() < 4.0 * hm.cell && (p - z).abs() < 2.0 * hm.cell
+            });
+        if let (true, true, Some(p)) = (cell, flat, part[k]) {
+            most = most.max(hm.z[k] - p);
+        }
+    }
+    most
+}
+
+/// (Mar: "the 3.175 mm flat is too big for the plate's cells", refused) a flat bigger than the
+/// ball roughs what it reaches, the ball roughs again what it left (from the stock it left), and
+/// the domes and dishes are finished as clean as after a flat that fits.
+#[test]
+fn a_flat_bigger_than_the_ball_roughs_what_it_can_and_the_finish_cleans_up_the_rest() {
+    let mut w = wizard();
+    w.flat = json!({"description": "6 flat", "kind": "flat", "diameter": 6.0, "flute_length": 20});
+    let big = w.run(&libraries(vec![]), None).unwrap();
+    assert!(big.notes.is_empty(), "{:?}", big.notes);
+    let s = &big.project.setups[0];
+    let kinds: Vec<_> = s
+        .operations
+        .iter()
+        .map(|o| marcam::ops::kind_of(&o.op))
+        .collect();
+    assert_eq!(kinds[..3], ["face", "rough3d", "rough3d"]);
+    assert!(
+        kinds[3..].iter().all(|k| *k == "adaptive_finish"),
+        "{kinds:?}"
+    );
+    // (the ball's, from what the flat left, first in the ball's own file)
+    let Operation::Rough3d(r) = &s.operations[2].op else {
+        panic!()
+    };
+    assert!(r.rest);
+    assert_eq!(r.tool, 2);
+    assert_eq!(s.outputs[1].operations[0], s.operations[2].id);
+    // (a flat that fits: no rest roughing, as before)
+    let fits = made();
+    let n = fits.project.setups[0].operations.len();
+    assert_eq!(n, kinds.len() - 1);
+    let libs = libraries(vec![]);
+    let jb = job(&json!(big.project), &libs, &big.mesh);
+    let tb = plan_with_mesh(&jb, Some(&big.mesh)).unwrap();
+    let gouge = marcam::gouge_check(&jb, &tb, Some(&big.mesh)).unwrap();
+    assert!(gouge.iter().all(|r| r.max_depth < 0.01), "{gouge:?}");
+    // (its G-code checks clean: Mar's plate in the page said 1132 issues, the rest roughing's
+    // crossings and its slower plunge setting the file's limit for the finishes' descents)
+    let profile = builtin_machine(MACHINE).unwrap();
+    for tp in &tb {
+        let issues = verify_gcode(&post(tp, &profile.post), &limits_for(tp, &profile.post));
+        assert!(
+            issues.is_empty(),
+            "{}: {} issues, {:?}",
+            tp.name,
+            issues.len(),
+            issues.first().map(|i| i.to_string())
+        );
+    }
+    // what the flat alone leaves, and what is left when all is cut, against the flat that fits
+    let after_flat = left_over_cells(&jb, &tb[..1], &big.mesh);
+    let jf = job(&json!(fits.project), &libs, &fits.mesh);
+    let tf = plan_with_mesh(&jf, Some(&fits.mesh)).unwrap();
+    let (left_big, left_fits) = (
+        left_over_cells(&jb, &tb, &big.mesh),
+        left_over_cells(&jf, &tf, &fits.mesh),
+    );
+    eprintln!("the 6 mm flat leaves {after_flat:.2} mm; finished: {left_big:.3} mm (a 3.175 mm flat: {left_fits:.3} mm)");
+    assert!(after_flat > 1.0, "{after_flat}");
+    assert!(left_big < left_fits + 0.02, "{left_big} vs {left_fits}");
+    assert!(left_big < 0.1, "{left_big}");
 }
 
 /// The test graded: 5, 5, 4, 3 along the scallops, one worse at the fastest feed, the tip and

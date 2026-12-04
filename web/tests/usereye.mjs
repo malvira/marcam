@@ -7849,6 +7849,65 @@ try {
   // (Mar: on the finish test's plate one dome picked four at once, and × and Clear all did not
   // take them away) cells alike (the plate of the .scad, no spread: mirror twins): a click on one
   // picks that one only; × takes it away; Clear all clears them
+  // (Mar: "finish test: the 3.175 mm flat is too big for the plate's cells: rough with a flat no bigger
+  // than the ball (2.000 mm)") the plate of its .scad, the 2 mm ball tested, roughed with the 3.175 mm
+  // Spiral O: made, the ball roughing what the flat left before the domes and dishes, and the stock
+  // simulated as clean as after a flat that fits (Spiral O 2 x 8)
+  if (want("finish test with a flat bigger than the ball")) {
+    const makeTest = async (flatRe) => {
+      await S("Page.navigate", { url });
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuTools > summary");
+      await sleep(250);
+      await click("#menuTools button", "^Finish test\.\.\.$");
+      await sleep(500);
+      const pick = (name, re) => read(`(() => { const s = document.querySelector('#finishWizard [name=${name}]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); if (!o) return ''; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+      const ball = await pick("ball", "/metal 2 x 6/i");
+      await click("#finishWizard [name=material]");
+      for (const ch of "aluminium") await type(ch);
+      await key("Tab");
+      await sleep(1500);
+      const flat = await pick("flat", flatRe);
+      await click("#finishWizard [name=block_h]");
+      await key("a", 2);
+      for (const ch of "3.2") await type(ch);
+      await key("Tab");
+      await click("#ftCreate");
+      // (the wizard's line says "Making the plate..." while OpenSCAD renders it: not a refusal)
+      const refused = "(() => { const e = document.getElementById('ftError'); return e && !e.classList.contains('hidden') && !/^Making the plate/.test(e.textContent) ? e.textContent : ''; })()";
+      await waitFor(() => where("#finishLayout h3", "layout").then((x) => x || read(refused)), "the layout", 300000 * SLACK).catch(() => {});
+      await sleep(600);
+      const err = await read(refused);
+      if (err) return { ball, flat, err };
+      if (await where("#finishLayout button", "^Close$")) await click("#finishLayout button", "^Close$");
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && !!window.__marcam.state.result && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => ['planned', 'empty', 'error'].includes(e.dataset.state))"), "planned", 900000 * SLACK).catch(() => {});
+      await settled();
+      const ops = await read("[...document.querySelectorAll('#tree .tree-op')].map((e) => [e.querySelector('.tree-label')?.textContent.trim().replace(/\s+/g, ' ').slice(0, 60), e.querySelector('.op-state')?.dataset.state])");
+      // the stock simulated (its toggle), the summary's material left read off the screen, on the
+      // domes' file: the stock as the whole job leaves it (the first file's is the roughing's)
+      await click("#tabs button", "finish_test_2");
+      await sleep(800);
+      const verified = await read("document.querySelector('#summary .issues')?.textContent.trim() || ''");
+      if ((await read("document.querySelector('#viewToggles button[data-v=stock]')?.getAttribute('aria-pressed')")) !== "true") await click("#viewToggles button[data-v=stock]");
+      let said = "";
+      const t0 = Date.now();
+      while (Date.now() - t0 < 900000 * SLACK && !/material left max [0-9.]+ mm, mean [0-9.]+ mm/.test((said = await read("[...document.querySelectorAll('#summary *')].map((e) => e.textContent).find((t) => /^Simulated stock/.test(t)) || ''")))) await sleep(2000);
+      await shot(`finish_big_flat_${/3\.175/.test(flat) ? "3175" : "2"}`);
+      await click("#viewToggles button[data-v=stock]");
+      const m = /material left max ([0-9.]+) mm, mean ([0-9.]+) mm/.exec(said);
+      return { ball, flat, err, ops, verified, said, max: m ? +m[1] : null, mean: m ? +m[2] : null };
+    };
+    const big = await makeTest("/Spiral O Metal 3\.175 x 12/i");
+    const fits = await makeTest("/Spiral O Metal 2 x 8/i");
+    const rest = (big.ops || []).find(([l]) => /Rough what the flat left/.test(l || ""));
+    check("finish test on the .scad plate, the 2 mm ball roughed with the 3.175 mm Spiral O: made (no refusal), the ball roughing what the flat left, every operation planned, the domes' file with no verifier issue",
+      !big.err && /3\.175/.test(big.flat) && /2 x 6/.test(big.ball) && !!rest && /T2/.test(rest[0]) && big.ops.every(([, s]) => s === "planned") && /^Verifier: 0 issues/.test(big.verified), JSON.stringify(big).slice(0, 1500));
+    check("finish test with the 3.175 mm flat: the stock simulated as clean as with a flat that fits (material left within 0.05 mm of the 2 mm flat's)",
+      big.max != null && fits.max != null && big.max <= fits.max + 0.05 && big.mean <= fits.mean + 0.02, JSON.stringify({ big: [big.said, big.max, big.mean], fits: [fits.err, fits.said, fits.max, fits.mean] }));
+    await clean("finish test with a flat bigger than the ball");
+  }
   if (want("picks on cells alike")) {
     await S("Page.navigate", { url });
     await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
