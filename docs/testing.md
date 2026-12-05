@@ -303,7 +303,8 @@ across its slider").
 Centred, its adaptive finish selected, seen from the front right, Material left turned on from its
 button: the page's timers, its frames and the GPU (a pixel read back) never held up over 2 s until the
 sharp picture is made (usereye's "the impeller's material left turned on": in a new browser of its
-own, as a browser keeps the driver's compile; with the GPU only).
+own, as a browser keeps the driver's compile; with the GPU only); as it loads, the GPU held by the
+driver's compile of the sharp picture's programs under 6 s at a time.
 Material left turned on in it as saved, with its key: the simulated stock's deepest gouge at the chosen grid
 within 0.02 mm, as the gouge check's (usereye's "the impeller's material left"; the radial map's gouges
 confirmed in 3D: `sim.rs`'s `overhang_tests`); centred, its adaptive finish selected: with Material left on

@@ -4477,6 +4477,9 @@ try {
         };
         const planned2 = () => waitFor(() => r2("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
         await r2("(() => { window.confirm = () => true; return true; })()");
+        // (the GPU from the app up: the sharp picture's programs compiled by its driver as the project loads,
+        // the 3D view not drawn meanwhile; the longest it was held)
+        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
         {
           const doc = await S2("DOM.getDocument");
           const { nodeId } = await S2("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
@@ -4505,6 +4508,9 @@ try {
         // (the camera where Mar's frames were taken: the impeller from the front right, 45 mm off)
         await r2("(() => { const v = window.__marcam.state.three, T = v.THREE; const c = v.groups.work.localToWorld(new T.Vector3(-5, 0, 0)); v.camera.position.copy(c).add(new T.Vector3(1, 0.3, 0.4).normalize().multiplyScalar(45)); v.controls.target.copy(c); v.controls.update(); v.controls.dispatchEvent({ type: 'change' }); return true; })()");
         await sleep(1500);
+        const loadGpu = await r2("(clearInterval(window.__loadGpuTimer), window.__loadGpu.gpu)");
+        check("Mar's impeller opened (a new browser): the GPU held up by the sharp picture's programs as it loads for under 6 s at a time (its driver's compile; it was 7.5 s, twice)",
+          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu) }));
         await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
         await at(".view-toggles button[title^='Material left']");
         await sleep(3000);

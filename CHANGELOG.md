@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The sharp stock view compiles faster on Windows (2026-12-05)
+
+The first time a project with a simulated stock is opened after the app's shader changed, the 3D
+view paused while the GPU's driver compiled the sharp picture: about 7.5 s, twice. The shader is
+rewritten so the driver compiles it in about 4.5 s, the same picture.
+
 ### Tests: the pocket checks fail on a holder or shank collision (2026-12-05)
 
 The user-eye pocket sections' shared checks (the results' lines, and the simulation's at the end) let

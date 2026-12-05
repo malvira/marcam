@@ -344,7 +344,13 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   waited for by a fence polled from a timer (`warmDraw`): asked about a program while the GPU still
   compiled the one before (three's checks at a program's first use), the page stopped until it was
   done. The quad that shows the picture is built there too. The browser keeps that compile as well:
-  on a later visit none of it takes time.
+  on a later visit none of it takes time. That compile holds the GPU (the 3D view not drawn) for as
+  long as FXC takes, so the rule holds still: the swept-volume test (`exHolds`), the tool's profile
+  (`exSdTool`, one polygon or box measured), its straight piece's parts (`exHoldsStraight`, a loop over
+  them), the part's normal and outline (`exLeftAt`, `exLeftHere`) each called in one place, and a loop
+  with a call in it bounded by `exLoop` (a uniform, 1) so that FXC does not unroll it: the cast's
+  program from 7.7 s to about 4.5 s (timed off the page: ANGLE's HLSL, from WEBGL_debug_shaders, put
+  through d3dcompiler_47).
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
