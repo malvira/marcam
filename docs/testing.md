@@ -188,6 +188,11 @@ any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Fl
 "pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
 `cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
 
+Thread milling: `crates/marcam-core/tests/edges.rs` (an M6 thread in a hole; M8 and M6 threads round the bosses of
+`tests/fixtures/threads/boss_and_hole.scad`, its STL and project beside it: outside them, a pitch a turn, clean, no gouge),
+`tests/pickables.rs` (bosses found with their shoulders and the room beside them; a boss picked threads outside; sizes
+told apart from M1 to M12, the tool too big for a hole said) and usereye's "thread milling on a boss".
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

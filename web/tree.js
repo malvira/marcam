@@ -1707,7 +1707,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** An operation with nothing picked, in one line: what to pick on the part, and what it
    *  uses meanwhile (the coordinates typed under Advanced, the part's own defaults). */
   function nothingPicked(op, ty, mode) {
-    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", outline: "an outline", edge_loop: "an edge loop", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
+    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
     const list = [...new Set(mode.kinds.map((k) => names[k] || k.replace(/_/g, " ")))];
     const what = list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}` : list[0];
     const typed = ty.params.some((p) => TYPED_GEOMETRY.has(p.name) && (Array.isArray(op[p.name]) ? op[p.name].length : op[p.name] != null));

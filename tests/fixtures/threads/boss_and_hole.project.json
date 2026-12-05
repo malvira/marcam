@@ -1,0 +1,51 @@
+{
+  "schema_version": "0.2",
+  "name": "boss_and_hole",
+  "models": [
+    {
+      "id": "boss_and_hole",
+      "name": "boss_and_hole",
+      "kind": "mesh",
+      "file": "boss_and_hole.stl"
+    }
+  ],
+  "tools": [
+    {
+      "number": 1,
+      "description": "3.175 mm flat",
+      "kind": "flat",
+      "diameter": 3.175,
+      "flute_length": 12
+    },
+    {
+      "number": 5,
+      "description": "thread mill 60 deg",
+      "kind": "vbit",
+      "angle": 60.0,
+      "diameter": 3.0,
+      "flute_length": 12
+    }
+  ],
+  "setups": [
+    {
+      "id": "vise",
+      "name": "Vise, top",
+      "machine": "makera-carvera-4axis",
+      "kind": "vise",
+      "stock": {
+        "shape": "box",
+        "min": [0.0, 0.0, 0.0],
+        "max": [50.0, 30.0, 18.0]
+      },
+      "clearance": 3.0,
+      "holding": {
+        "kind": "vise",
+        "tailstock": false
+      },
+      "part": ["boss_and_hole"],
+      "spindle_rpm": 12000,
+      "operations": [],
+      "outputs": []
+    }
+  ]
+}

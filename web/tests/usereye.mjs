@@ -6230,6 +6230,33 @@ try {
     check("Detected lists the pockets with a floor, as before", listed.some((t) => /24\.00 x 20\.00/.test(t)) && !listed.some((t) => /through,/.test(t)), listed.join(" | "));
     await clean("pockets that go through");
   }
+  // ---------------------------------------------------------------- thread milling on a boss
+  // (Mar: "lets add external thread picking") the thread plate (tests/fixtures/threads/boss_and_hole.stl:
+  // an 8 mm boss 10 high, a 6 mm one, a tap-drilled hole) imported; Thread milling added with Makera's M8
+  // thread mill, the 8 mm boss clicked on the part: picked and lit, the form says outside, 8 mm, M8's
+  // pitch, down to a pitch above its shoulder; planned clean, the helix round the boss outside it, the
+  // stock simulated to the end with no gouge
+  if (want("thread milling on a boss")) {
+    const part = readFileSync(join(root, "tests", "fixtures", "threads", "boss_and_hole.stl"));
+    const { addOp, pickAt, summary, cleanLines, tilt, finish, frame } = await pocketEye(part, { file: "boss_and_hole.stl" });
+    await addOp("Thread milling (3-axis)", "Thread mill M8", "boss");
+    // (the part's middle is X25 Y15, its top Z18: the 8 mm boss at X10, its top the part's)
+    const a = await pickAt("thread_boss", [[-15, -4, -5], [-15, -4, -3], [-15, -2, 0], [-15, 0, 0], [-19, 0, -5]]);
+    check("the 8 mm boss, clicked on the part: picked, lit", /Boss 8\.00 mm, 10\.00 high/.test(a.label) && a.more > 300, JSON.stringify({ label: a.label, more: a.more, said: a.said }));
+    const form = await read("(() => { const f = document.getElementById('opForm').elements; return { internal: f.internal ? f.internal.checked ?? f.internal.value : null, diameter: f.diameter?.value, pitch: f.pitch?.value, depth: f.depth?.value, top: f.top?.value }; })()");
+    check("its form: outside, 8 mm, M8's 1.25 pitch, from its top 8.75 deep (a pitch above its shoulder)", (form.internal === false || form.internal === "false") && +form.diameter === 8 && +form.pitch === 1.25 && Math.abs(+form.depth - 8.75) < 1e-6 && Math.abs(+form.top - 18) < 1e-6, JSON.stringify(form));
+    check("the note says which pitch it took", /M8's pitch, 1\.25 mm/.test(a.text) && !/in the way/.test(a.text), a.text.slice(-400));
+    const l = await summary();
+    check("planned, clean (verifier, gouge check)", cleanLines(l), l.join(" | "));
+    const c0 = await frame();
+    const r = await read(`(() => { const out = []; for (const p of window.__marcam.state.result?.programs || []) { const q = p.toolpath.points; for (let i = 0; i < q.length / 4; i++) if (q[4 * i + 2] < ${c0[2]} + 0.7) out.push([Math.hypot(q[4 * i] - ${c0[0] - 15}, q[4 * i + 1] - ${c0[1]}), q[4 * i + 2] - ${c0[2]}]); } return out.length ? [Math.min(...out.map((x) => x[0])), Math.min(...out.map((x) => x[1])), out.length] : null; })()`);
+    // the 6 mm tool's centre at 4 - 0.6134 x 1.25 + 3 from the axis at the last pass, down to the thread's end
+    check("the helix goes round the boss outside it: the tool's centre a tool's radius out from the thread's root", r && Math.abs(r[0] - (4 - 0.6134 * 1.25 + 3)) < 0.01 && Math.abs(r[1] - (-8.75 - 0.625)) < 0.01 && r[2] > 500, JSON.stringify(r));
+    await tilt();
+    await shot("thread_boss_paths");
+    await finish("thread_boss", null);
+    await clean("thread milling on a boss");
+  }
   // ---------------------------------------------------------------- a pocket with a rounded rim
   // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one
   // smooth face: hovered and picked, the pocket lights and the top does not; a click on the top picks nothing

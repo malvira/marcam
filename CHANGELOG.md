@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Thread milling on picked bosses (2026-12-05)
+
+Mar: "lets add external thread picking". Thread milling now takes round bosses and pins as well as holes:
+a click on a boss's wall or its round top threads it outside, at its own diameter, with the pitch of the
+metric coarse thread of that size, from its top down to its foot (a pitch short of it where it stands on a
+shoulder). A note says when something beside the boss is closer than the tool needs to go round it and come
+in from the side.
+
 ### The simulation's "deepest gouge" agrees with the gouge check on parts with overhangs (2026-12-04)
 
 Mar's impeller: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm once the chosen

@@ -753,7 +753,7 @@ fn types() -> Vec<OperationType> {
         OperationType {
             kind: "thread_mill",
             title: "Thread milling (3-axis)",
-            description: "Mill threads in holes or on bosses with a thread mill (a 60° single-form one as a V-bit with its diameter, or a flat tool) on a helix, a pitch a turn, in radial passes: right or left hand, climb or conventional.",
+            description: "Mill threads in holes or on round bosses with a thread mill (a 60° single-form one as a V-bit with its diameter, or a flat tool) on a helix, a pitch a turn, in radial passes: right or left hand, climb or conventional. Pick holes (inside, the size from the tap drill) or bosses (outside, at their own size).",
             group: "feature",
             params: vec![
                 tool(),

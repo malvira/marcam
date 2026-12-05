@@ -40,7 +40,7 @@ pub enum Frame {
 pub struct Pickable {
     /// Stable within a part: the kind and the face region(s) it comes from.
     pub id: String,
-    /// "hole", "pocket", "flat_face", "edge_loop", "surface", "cylindrical_band",
+    /// "hole", "boss", "pocket", "flat_face", "edge_loop", "surface", "cylindrical_band",
     /// "revolved_band".
     pub kind: String,
     /// What a person reads: "Hole 5.00 mm through, 12.00 deep".
@@ -493,6 +493,7 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
 
     // holes: concave vertical cylinders
     let mut hole_regions: Vec<(usize, [f64; 2], f64)> = Vec::new();
+    let mut boss_regions: Vec<(usize, [f64; 2], f64)> = Vec::new();
     for (k, r) in regions.iter().enumerate() {
         if !is_wall(r) || r.area < 1e-6 {
             continue;
@@ -525,6 +526,11 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             })
             .sum::<f64>()
             / r.area;
+        if inward < -0.9 {
+            // convex: a round boss or pin standing up
+            boss_regions.push((k, c, rad));
+            continue;
+        }
         if inward < 0.9 {
             continue;
         }
@@ -584,6 +590,7 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
         });
     }
     let hole_set: std::collections::HashSet<usize> = hole_regions.iter().map(|h| h.0).collect();
+    out.extend(bosses(tris, &regions, &boss_regions, zmin));
 
     // the part's bottom (the largest down face at the lowest Z): its outline is the part's
     // outline to cut it out along, whatever its top is like
@@ -922,9 +929,130 @@ fn drop_collinear(l: &[[f64; 2]]) -> Vec<[f64; 2]> {
         .collect()
 }
 
+/// Round bosses and pins (convex vertical cylinders, `found` as region, centre, radius): their
+/// size, height, what is under them (a shoulder: a flat face round their foot) and the room beside
+/// them (the nearest other material over their height, from their wall, for a tool to pass).
+fn bosses(
+    tris: &[Triangle],
+    regions: &[Region],
+    found: &[(usize, [f64; 2], f64)],
+    zmin: f64,
+) -> Vec<Pickable> {
+    let near = |p: &[f64; 3], c: [f64; 2], rad: f64| {
+        ((p[0] - c[0]).dhypot(p[1] - c[1]) - rad).abs() <= (0.01 * rad).max(0.02)
+    };
+    let mut out = Vec::new();
+    for &(k, c, rad) in found {
+        let r = &regions[k];
+        let (top, bottom) = (r.z[1], r.z[0]);
+        if top - bottom < 1e-3 {
+            continue;
+        }
+        let is_flat = |f: &Region, up: bool| {
+            if up {
+                f.nz[0] > FLAT
+            } else {
+                f.nz[1] < -FLAT
+            }
+        };
+        // its top: a flat face at the top whose points are all on or inside the circle
+        let cap = regions.iter().position(|f| {
+            is_flat(f, true)
+                && (f.z[1] - top).abs() < 1e-3
+                && f.tris.iter().all(|&i| {
+                    tris[i]
+                        .iter()
+                        .all(|p| (p[0] - c[0]).dhypot(p[1] - c[1]) <= rad * 1.01 + 1e-3)
+                })
+        });
+        // a shoulder: a flat face round its foot (it touches the circle there)
+        let shoulder = bottom > zmin + 1e-3
+            && regions.iter().any(|f| {
+                is_flat(f, true)
+                    && (f.z[0] - bottom).abs() < 1e-3
+                    && f.tris
+                        .iter()
+                        .any(|&i| tris[i].iter().any(|p| near(p, c, rad)))
+            });
+        // the room beside it: other material over its height, nearest the axis
+        let mine: std::collections::HashSet<usize> = r
+            .tris
+            .iter()
+            .chain(cap.iter().flat_map(|&q| regions[q].tris.iter()))
+            .copied()
+            .collect();
+        let mut room = f64::INFINITY;
+        for (i, t) in tris.iter().enumerate() {
+            if mine.contains(&i) {
+                continue;
+            }
+            let (lo, hi) = t
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p[2]), hi.max(p[2]))
+                });
+            if hi <= bottom + 1e-3 || lo >= top + 1e-3 {
+                continue;
+            }
+            room = room.min(dist_to_tri_xy(c, t) - rad);
+        }
+        let height = top - bottom;
+        let d = 2.0 * rad;
+        let mut faces = vec![r.info.id.clone()];
+        if let Some(q) = cap {
+            faces.push(regions[q].info.id.clone());
+        }
+        let mut data = json!({
+            "center": [round_um(c[0]), round_um(c[1])], "diameter": round_um(d), "top": top,
+            "bottom": bottom, "height": height, "shoulder": shoulder
+        });
+        if room.is_finite() {
+            data["room"] = json!(round_um(room.max(0.0)));
+        }
+        out.push(Pickable {
+            id: format!("boss:{}", r.info.id),
+            kind: "boss".into(),
+            label: format!("Boss {d:.2} mm, {height:.2} high"),
+            faces,
+            similar: format!("boss:{}:{}", r2(d), r2(height)),
+            data,
+            signature: Value::Null,
+        });
+    }
+    out
+}
+
+/// The distance in XY from `c` to triangle `t` seen from above (0 inside it).
+fn dist_to_tri_xy(c: [f64; 2], t: &Triangle) -> f64 {
+    let p: Vec<[f64; 2]> = t.iter().map(|q| [q[0], q[1]]).collect();
+    let cross =
+        |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let s: Vec<f64> = (0..3).map(|k| cross(p[k], p[(k + 1) % 3])).collect();
+    if s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0) {
+        // (inside, or a wall seen edge-on: its edges below give the distance)
+        if s.iter().any(|v| v.abs() > 1e-12) {
+            return 0.0;
+        }
+    }
+    (0..3)
+        .map(|k| {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            let ab = [b[0] - a[0], b[1] - a[1]];
+            let l2 = ab[0] * ab[0] + ab[1] * ab[1];
+            let u = if l2 > 0.0 {
+                (((c[0] - a[0]) * ab[0] + (c[1] - a[1]) * ab[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (c[0] - a[0] - u * ab[0]).dhypot(c[1] - a[1] - u * ab[1])
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 fn kind_order(k: &str) -> usize {
     [
         "hole",
+        "boss",
         "pocket",
         "flat_face",
         "edge_loop",
@@ -1051,7 +1179,8 @@ pub fn stock_top(p: &crate::project::Project, setup: &str) -> Option<f64> {
 /// The kinds an operation type takes, in order of preference (empty: picking does not apply).
 pub fn accepts(op_type: &str) -> &'static [&'static str] {
     match op_type {
-        "drill" | "bore" | "thread_mill" => &["hole"],
+        "drill" | "bore" => &["hole"],
+        "thread_mill" => &["hole", "boss"],
         "chamfer" => &["hole", "pocket", "outline", "edge_loop"],
         "pocket" => &["pocket", "flat_face"],
         "contour" => &["edge_loop", "outline"],
@@ -1457,8 +1586,14 @@ pub fn apply(
             v.insert("top".into(), json!(round_um(top)));
         }
         "thread_mill" => {
-            // a metric thread whose tap drill is the hole (its size less the pitch)
-            const METRIC: [(f64, f64); 10] = [
+            // ISO metric coarse: (major diameter, pitch)
+            const METRIC: [(f64, f64); 16] = [
+                (1.0, 0.25),
+                (1.2, 0.25),
+                (1.4, 0.3),
+                (1.6, 0.35),
+                (2.0, 0.4),
+                (2.5, 0.45),
                 (3.0, 0.5),
                 (4.0, 0.7),
                 (5.0, 0.8),
@@ -1470,39 +1605,90 @@ pub fn apply(
                 (20.0, 2.5),
                 (24.0, 3.0),
             ];
+            // holes and bosses each by their own operation: those of the first one's kind
+            let internal = picks[0].kind == "hole";
+            let same: Vec<&Pickable> = picks
+                .iter()
+                .copied()
+                .filter(|p| p.kind == picks[0].kind)
+                .collect();
+            if same.len() < picks.len() {
+                notes.push(format!(
+                    "threads in holes and on bosses are milled by an operation each: only the {} are threaded here",
+                    if internal { "holes" } else { "bosses" }
+                ));
+            }
+            let picks = same;
             let d = f(picks[0], "diameter");
+            // a hole is the thread's tap drill (its size less the pitch); a boss is its size
             let (m, pitch) = METRIC
                 .iter()
                 .copied()
-                .min_by(|a, b| ((a.0 - a.1) - d).abs().total_cmp(&((b.0 - b.1) - d).abs()))
+                .min_by(|a, b| {
+                    let of = |t: (f64, f64)| if internal { t.0 - t.1 } else { t.0 };
+                    (of(*a) - d).abs().total_cmp(&(of(*b) - d).abs())
+                })
                 .expect("a list");
             let points: Vec<Value> = picks.iter().map(|p| p.data["center"].clone()).collect();
             let top = picks
                 .iter()
                 .map(|p| f(p, "top"))
                 .fold(f64::NEG_INFINITY, f64::max);
-            // the whole hole if through, else a pitch short of its bottom
+            // a hole: the whole of it if through, else a pitch short of its bottom; a boss: down
+            // to its foot, a pitch short of a shoulder
             let depth = picks
                 .iter()
                 .map(|p| {
-                    top - f(p, "bottom")
-                        - if p.data["through"] == true {
-                            0.0
-                        } else {
-                            pitch
-                        }
+                    let short = if internal {
+                        p.data["through"] != true
+                    } else {
+                        p.data["shoulder"] == true
+                    };
+                    top - f(p, "bottom") - if short { pitch } else { 0.0 }
                 })
                 .fold(f64::INFINITY, f64::min)
                 .max(pitch);
             v.insert("points".into(), Value::Array(points));
-            v.insert("diameter".into(), json!(m));
-            v.insert("pitch".into(), json!(pitch));
-            v.insert("internal".into(), json!(true));
+            v.insert("internal".into(), json!(internal));
             v.insert("top".into(), json!(round_um(top)));
             v.insert("depth".into(), json!(round_um(depth)));
-            notes.push(format!(
-                "M{m} x {pitch} taken for the {d:.2} mm hole (its tap drill): change the size and pitch if it is another thread"
-            ));
+            if internal {
+                v.insert("diameter".into(), json!(m));
+                v.insert("pitch".into(), json!(pitch));
+                notes.push(format!(
+                    "M{m} x {pitch} taken for the {d:.2} mm hole (its tap drill): change the size and pitch if it is another thread"
+                ));
+                // the tool goes down the middle of the hole: it must fit in it
+                if let Some(td) = cx.tool_diameter.filter(|td| *td >= d) {
+                    notes.push(format!(
+                        "the {td:.2} mm tool does not go into the {d:.2} mm hole: M{m} needs a thread mill smaller than its tap drill"
+                    ));
+                }
+            } else {
+                // the boss's own size is the thread's major diameter
+                v.insert("diameter".into(), json!(round_um(d)));
+                v.insert("pitch".into(), json!(pitch));
+                // ISO's depth outside, for the pitch (17/24 H; a hole's default is a nut's)
+                v.insert("thread_depth".into(), Value::Null);
+                notes.push(format!(
+                    "a {d:.2} mm boss threaded outside: M{m}'s pitch, {pitch} mm, taken; change it if it is another thread"
+                ));
+                // the tool goes round beside the boss, and comes in from a tool's width and a
+                // millimetre further out (see strategy::edges::thread_mill): room for it there
+                if let Some(td) = cx.tool_diameter {
+                    let need = 2.0 * td + 1.0;
+                    if let Some(room) = picks
+                        .iter()
+                        .filter_map(|p| p.data["room"].as_f64())
+                        .filter(|room| *room < need)
+                        .reduce(f64::min)
+                    {
+                        notes.push(format!(
+                            "material {room:.2} mm from the boss is in the way of the {td:.2} mm tool going round it and in from beside it ({need:.2} mm wanted): use a smaller thread mill, or thread it before what is beside it"
+                        ));
+                    }
+                }
+            }
         }
         "rotary_turning" => {
             let lo = picks

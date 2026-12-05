@@ -80,6 +80,9 @@ Steps 3, 5 and 6 wait for Mar.
   workers planning in step (edits ~20% faster, ~785 MB a helper, needs the page cross-origin isolated).
   Not split yet: indexed roughing, the holder check in 3D. Not started: a finer rotary index, the
   too-fine budget estimated before planning.
+- **Thread milling on bosses** (2026-12-05, Mar asked; on the branch `feature/thread-milling`, not merged):
+  round bosses picked for thread milling, threaded outside at their size; the size guess from M1 up.
+  Next on that branch: rotary thread milling round the A axis.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 

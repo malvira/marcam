@@ -167,3 +167,92 @@ fn an_m6_thread_in_a_hole() {
     let i = on.iter().position(|p| p[2] < on[0][2] - 1e-9).unwrap();
     assert!(on[i][2] < on[i - 1][2]);
 }
+
+/// The thread plate (tests/fixtures/threads: an 8 mm boss at (10, 15) Z8..18, a 6 mm one at
+/// (36, 15) Z8..16, a 3 mm 60° thread mill as T5) with only `op`.
+fn bosses_with(op: Value) -> (Job, PathBuf) {
+    let dir = root().join("tests/fixtures/threads");
+    let text = std::fs::read_to_string(dir.join("boss_and_hole.project.json")).unwrap();
+    let mut v: Value = serde_json::from_str(&text).unwrap();
+    v["setups"][0]["operations"] = json!([op]);
+    v["setups"][0]["outputs"] =
+        json!([{"name": "threads", "title": "threads", "operations": ["e1"]}]);
+    let libs = marcam::profiles::builtin_libraries();
+    let job =
+        marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|src| src.load(&dir).ok())
+            .unwrap()
+            .remove(0)
+            .1;
+    (job, dir)
+}
+
+#[test]
+fn m8_and_m6_threads_on_bosses_go_round_outside_them() {
+    for (c, d, pitch, depth, top) in [(10.0, 8.0, 1.25, 8.75, 18.0), (36.0, 6.0, 1.0, 7.0, 16.0)] {
+        let (job, dir) = bosses_with(
+            json!({"id": "e1", "type": "thread_mill", "tool": 5, "points": [[c, 15.0]], "diameter": d, "pitch": pitch,
+            "depth": depth, "top": top, "internal": false, "hand": "right", "passes": 2, "feed": 200.0, "plunge_feed": 60.0}),
+        );
+        let mesh = load_mesh(&job, &dir).unwrap();
+        let tps = plan_with_mesh(&job, mesh.as_ref()).unwrap();
+        let pts: Vec<[f64; 3]> = tps
+            .iter()
+            .flat_map(|t| &t.moves)
+            .filter_map(|m| match m {
+                Move::Line3 { x, y, z, .. } => Some([*x, *y, *z]),
+                _ => None,
+            })
+            .collect();
+        let rad = |p: &[f64; 3]| (p[0] - c).hypot(p[1] - 15.0);
+        // ISO outside: 17/24 H deep; the 1.5 mm tool's centre at the minor radius and its own
+        let h = 0.6134 * pitch;
+        let r_final = d / 2.0 - h + 1.5;
+        let rmin = pts.iter().map(rad).fold(f64::INFINITY, f64::min);
+        assert!((rmin - r_final).abs() < 1e-6, "M{d}: {rmin} vs {r_final}");
+        // the first pass half the depth further out
+        assert!(pts
+            .iter()
+            .any(|p| (rad(p) - (r_final + h / 2.0)).abs() < 1e-6));
+        // the helix from half a pitch above the top to half a pitch below the thread's end
+        let on: Vec<&[f64; 3]> = pts
+            .iter()
+            .filter(|p| (rad(p) - r_final).abs() < 1e-6)
+            .collect();
+        let (lo, hi) = (
+            on.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min),
+            on.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max),
+        );
+        assert!(
+            (hi - (top + pitch / 2.0)).abs() < 1e-6
+                && (lo - (top - depth - pitch / 2.0)).abs() < 1e-6,
+            "{lo} {hi}"
+        );
+        // climb round a boss: clockwise, and a right-hand thread so going down; a pitch a turn
+        let i = on.iter().position(|p| p[2] < hi - 1e-9).unwrap();
+        let (a, b) = (on[i - 1], on[i]);
+        let turn = (a[0] - c) * (b[1] - 15.0) - (a[1] - 15.0) * (b[0] - c);
+        assert!(turn < 0.0 && b[2] < a[2]);
+        let ang = |p: &[f64; 3]| (p[1] - 15.0).atan2(p[0] - c);
+        let mut da = ang(a) - ang(b);
+        if da < 0.0 {
+            da += std::f64::consts::TAU;
+        }
+        assert!(
+            ((a[2] - b[2]) / da - pitch / std::f64::consts::TAU).abs() < 1e-6,
+            "{a:?} {b:?}"
+        );
+        // posted clean, and no gouge in either boss
+        let m = marcam::profiles::builtin_machine("makera-carvera-4axis").unwrap();
+        for tp in &tps {
+            let g = post(tp, &m.post);
+            let issues = verify_gcode(&g, &limits_for(tp, &m.post));
+            assert!(
+                issues.is_empty(),
+                "{:?}",
+                issues.iter().map(|i| i.to_string()).collect::<Vec<_>>()
+            );
+        }
+        let g = marcam::gouge_check(&job, &tps, mesh.as_ref()).unwrap();
+        assert!(g.iter().all(|r| r.max_depth < 0.02), "M{d}: {g:?}");
+    }
+}

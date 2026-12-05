@@ -480,3 +480,231 @@ fn surfaces_alike_are_told_apart_by_where_they_are() {
         surfaces.len()
     );
 }
+
+/// The thread plate (tests/fixtures/threads/boss_and_hole.scad): 50 x 30 x 8 on Z0, an 8 mm
+/// boss 10 high at (10, 15), a 6 mm one 8 high at (36, 15), a 5 mm hole through at (24, 15).
+fn thread_plate() -> Mesh {
+    Mesh::load(&root().join("tests/fixtures/threads/boss_and_hole.stl")).unwrap()
+}
+
+#[test]
+fn round_bosses_are_found_with_their_shoulders_and_room() {
+    let p = pickables(
+        &thread_plate(),
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+        },
+    );
+    let mut bosses = of(&p, "boss");
+    bosses.sort_by(|a, b| f(a, "diameter").total_cmp(&f(b, "diameter")).reverse());
+    assert_eq!(
+        bosses.len(),
+        2,
+        "{:#?}",
+        bosses.iter().map(|h| &h.label).collect::<Vec<_>>()
+    );
+    let (m8, m6) = (bosses[0], bosses[1]);
+    assert!((f(m8, "diameter") - 8.0).abs() < 0.01, "{}", m8.label);
+    assert_eq!(m8.data["center"], serde_json::json!([10.0, 15.0]));
+    assert!((f(m8, "top") - 18.0).abs() < 1e-6 && (f(m8, "bottom") - 8.0).abs() < 1e-6);
+    assert!((f(m8, "height") - 10.0).abs() < 1e-6);
+    assert_eq!(m8.data["shoulder"], true);
+    // the 6 mm boss beside it: its wall 26 - 4 - 3 = 19 mm from the 8 mm one's
+    assert!((f(m8, "room") - 19.0).abs() < 0.05, "{}", f(m8, "room"));
+    assert!((f(m6, "room") - 19.0).abs() < 0.05, "{}", f(m6, "room"));
+    assert!((f(m6, "diameter") - 6.0).abs() < 0.01 && (f(m6, "height") - 8.0).abs() < 1e-6);
+    // its wall and its top: either one picks it
+    assert_eq!(m8.faces.len(), 2);
+    // the hole is still a hole, not a boss
+    assert_eq!(of(&p, "hole").len(), 1);
+    assert_eq!(accepts("thread_mill"), &["hole", "boss"]);
+}
+
+#[test]
+fn a_boss_picked_for_thread_milling_is_threaded_outside() {
+    let p = pickables(
+        &thread_plate(),
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+        },
+    );
+    let m8 = of(&p, "boss")
+        .into_iter()
+        .find(|b| (f(b, "diameter") - 8.0).abs() < 0.01)
+        .unwrap();
+    // Makera's M8 thread mill (6 mm): room enough beside it (19 mm, 13 wanted)
+    let (v, notes) = apply("thread_mill", &[m8], &cx(6.0)).unwrap();
+    assert_eq!(v["internal"], false);
+    assert_eq!(v["points"], serde_json::json!([[10.0, 15.0]]));
+    // its own size, M8's pitch; down to its foot less a pitch (it stands on a shoulder)
+    assert_eq!(
+        (v["diameter"].as_f64(), v["pitch"].as_f64()),
+        (Some(8.0), Some(1.25))
+    );
+    assert_eq!(v["top"], 18.0);
+    assert_eq!(v["depth"], 8.75);
+    assert!(v["thread_depth"].is_null());
+    assert!(notes.iter().any(|n| n.contains("M8")), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.contains("in the way")), "{notes:?}");
+    // the 6 mm boss: M6 x 1
+    let m6 = of(&p, "boss")
+        .into_iter()
+        .find(|b| (f(b, "diameter") - 6.0).abs() < 0.01)
+        .unwrap();
+    let (v, _) = apply("thread_mill", &[m6], &cx(3.0)).unwrap();
+    assert_eq!(
+        (v["diameter"].as_f64(), v["pitch"].as_f64()),
+        (Some(6.0), Some(1.0))
+    );
+    assert_eq!(v["depth"], 7.0);
+    // a boss and a hole together: the first one's kind only
+    let hole = of(&p, "hole")[0];
+    let (v, notes) = apply("thread_mill", &[m6, hole], &cx(3.0)).unwrap();
+    assert_eq!(v["internal"], false);
+    assert_eq!(v["points"].as_array().unwrap().len(), 1);
+    assert!(
+        notes.iter().any(|n| n.contains("an operation each")),
+        "{notes:?}"
+    );
+    let (v, _) = apply("thread_mill", &[hole], &cx(3.0)).unwrap();
+    assert_eq!(v["internal"], true);
+    assert_eq!(
+        (v["diameter"].as_f64(), v["pitch"].as_f64()),
+        (Some(6.0), Some(1.0))
+    );
+}
+
+#[test]
+fn the_brackets_island_is_a_boss_in_a_pocket() {
+    let p = pickables(
+        &bracket(),
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+        },
+    );
+    let b = of(&p, "boss");
+    assert_eq!(
+        b.len(),
+        1,
+        "{:#?}",
+        b.iter().map(|h| &h.label).collect::<Vec<_>>()
+    );
+    assert!((f(b[0], "diameter") - 6.0).abs() < 0.01);
+    assert_eq!(b[0].data["shoulder"], true);
+    // the pocket's walls 10 mm from its axis
+    assert!((f(b[0], "room") - 7.0).abs() < 0.05, "{}", f(b[0], "room"));
+    // threaded outside (M6 x 1) with a 4 mm thread mill: 9 mm wanted beside it, 7 there
+    let (v, notes) = apply("thread_mill", &[b[0]], &cx(4.0)).unwrap();
+    assert_eq!(
+        (
+            v["internal"].as_bool(),
+            v["diameter"].as_f64(),
+            v["pitch"].as_f64()
+        ),
+        (Some(false), Some(6.0), Some(1.0))
+    );
+    assert!(notes.iter().any(|n| n.contains("in the way")), "{notes:?}");
+    let (_, notes) = apply("thread_mill", &[b[0]], &cx(3.0)).unwrap();
+    assert!(!notes.iter().any(|n| n.contains("in the way")), "{notes:?}");
+}
+
+/// A round wall of `d` across from Z `z0` to `z1` at the origin, facing in (a hole) or out (a boss),
+/// with a flat face round its foot (a boss's shoulder) or a floor in it (a blind hole).
+fn round(d: f64, z0: f64, z1: f64, hole: bool) -> Mesh {
+    let n = 64;
+    let r = d / 2.0;
+    let mut t = Vec::new();
+    let at = |k: usize, rr: f64, z: f64| {
+        let a = std::f64::consts::TAU * k as f64 / n as f64;
+        [rr * a.cos(), rr * a.sin(), z]
+    };
+    for k in 0..n {
+        let (a0, a1, b0, b1) = (
+            at(k, r, z0),
+            at(k + 1, r, z0),
+            at(k, r, z1),
+            at(k + 1, r, z1),
+        );
+        if hole {
+            t.push([a0, b1, a1]);
+            t.push([a0, b0, b1]);
+            // its floor, up
+            t.push([[0.0, 0.0, z0], a0, a1]);
+        } else {
+            t.push([a0, a1, b1]);
+            t.push([a0, b1, b0]);
+            // its top, up, and a shoulder round its foot
+            t.push([[0.0, 0.0, z1], b0, b1]);
+            let (o0, o1) = (at(k, 3.0 * r, z0), at(k + 1, 3.0 * r, z0));
+            t.push([a0, o0, o1]);
+            t.push([a0, o1, a1]);
+        }
+    }
+    Mesh {
+        triangles: t,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn small_metric_threads_down_to_m1_are_told_from_their_size() {
+    let xyz = Frame::Xyz {
+        index_a: 0.0,
+        sides: false,
+    };
+    // holes at their tap drill (major less the pitch), bosses at their major diameter
+    for (m, pitch) in [
+        (1.0, 0.25),
+        (1.2, 0.25),
+        (1.4, 0.3),
+        (1.6, 0.35),
+        (2.0, 0.4),
+        (2.5, 0.45),
+        (3.0, 0.5),
+        (12.0, 1.75),
+    ] {
+        let holes = pickables(&round(m - pitch, -4.0, 0.0, true), xyz);
+        let h = of(&holes, "hole");
+        assert_eq!(
+            h.len(),
+            1,
+            "M{m}: {:?}",
+            holes.iter().map(|p| &p.label).collect::<Vec<_>>()
+        );
+        let (v, _) = apply("thread_mill", &h, &cx(0.5)).unwrap();
+        assert_eq!(
+            (v["diameter"].as_f64(), v["pitch"].as_f64()),
+            (Some(m), Some(pitch)),
+            "M{m} hole"
+        );
+        let bosses = pickables(&round(m, 0.0, 4.0, false), xyz);
+        let b = of(&bosses, "boss");
+        assert_eq!(
+            b.len(),
+            1,
+            "M{m}: {:?}",
+            bosses.iter().map(|p| &p.label).collect::<Vec<_>>()
+        );
+        let (v, _) = apply("thread_mill", &b, &cx(0.5)).unwrap();
+        assert_eq!(
+            (v["diameter"].as_f64(), v["pitch"].as_f64()),
+            (Some(m), Some(pitch)),
+            "M{m} boss"
+        );
+    }
+    // M1.6's tap drill (1.25 mm) and Makera's M2 thread mill (1.54): said, not cut into the wall
+    let holes = pickables(&round(1.25, -4.0, 0.0, true), xyz);
+    let (_, notes) = apply("thread_mill", &of(&holes, "hole"), &cx(1.54)).unwrap();
+    assert!(
+        notes.iter().any(|n| n.contains("does not go into")),
+        "{notes:?}"
+    );
+    let (_, notes) = apply("thread_mill", &of(&holes, "hole"), &cx(0.73)).unwrap();
+    assert!(
+        !notes.iter().any(|n| n.contains("does not go into")),
+        "{notes:?}"
+    );
+}

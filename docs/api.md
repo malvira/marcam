@@ -202,7 +202,8 @@ All calls take and return JSON. No wasm-bindgen is needed.
 - **Geometry and wizards:**
   - `faceRegions(doc, model, mesh)` returns the model's faces with stable ids;
   - `pickables(doc, {setup, model, index_a}, mesh)` returns the features of a setup's part
-    an operation can be pointed at (`hole`, `pocket`, `flat_face`, `edge_loop`, `surface`
+    an operation can be pointed at (`hole`, `boss` (a round boss or pin: its centre, diameter, top, bottom,
+    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `surface`
     on a vise or an indexed setup turned to `index_a`; `cylindrical_band`,
     `revolved_band`, `surface` on a rotary one), each with an `id`, a `label`, the face ids
     it covers, a `similar` key ("select all similar") and its numbers (`data`), plus
