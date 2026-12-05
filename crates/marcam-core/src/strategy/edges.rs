@@ -132,6 +132,19 @@ pub fn thread_mill(
         .unwrap_or(if op.internal { 0.5413 } else { 0.6134 } * op.pitch)
         .max(0.0);
     let half = op.diameter / 2.0;
+    // (thread milling: "internal thread_mill doesn't check the tool fits the tap drill") inside
+    // a hole the tool goes down the tap drill's hole, the thread's minor diameter, and its first
+    // pass is there: a tool that wide or wider does not go in
+    let minor = op.diameter - 2.0 * h;
+    if op.internal && 2.0 * tool_r >= minor - 1e-9 {
+        return Err(format!(
+            "thread mill: the tool (Ø{:.2}) does not fit the tap drill's hole (Ø{:.2}, the {} x {} thread's minor diameter)",
+            2.0 * tool_r,
+            minor,
+            op.diameter,
+            op.pitch
+        ));
+    }
     // the tool centre's radius at the final pass
     let r_final = if op.internal {
         half - tool_r
@@ -222,4 +235,55 @@ pub fn thread_mill(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread(diameter: f64, pitch: f64, internal: bool) -> ThreadMill {
+        ThreadMill {
+            tool: 1,
+            leave_xy: 0.0,
+            index_a: 0.0,
+            points: vec![[0.0, 0.0]],
+            diameter,
+            pitch,
+            depth: 4.0,
+            top: None,
+            internal,
+            hand: "right".into(),
+            direction: "climb".into(),
+            thread_depth: None,
+            passes: 2,
+            spring_passes: 0,
+            feed: 200.0,
+            plunge_feed: 60.0,
+        }
+    }
+
+    fn stock() -> StockBox {
+        StockBox {
+            min: [-20.0, -20.0, -10.0],
+            max: [20.0, 20.0, 0.0],
+        }
+    }
+
+    /// (thread milling: "internal thread_mill doesn't check the tool fits the tap drill") an M5
+    /// x 1 hole (its tap drill 3.92) with a Ø4 thread mill: refused, said why; an M6 x 1 (4.92)
+    /// takes it
+    #[test]
+    fn a_thread_mill_wider_than_the_tap_drill_is_refused() {
+        let mut b = Builder::new();
+        let e = thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(5.0, 1.0, true)).unwrap_err();
+        assert!(
+            e.contains("does not fit the tap drill's hole (Ø3.92"),
+            "{e}"
+        );
+        let mut b = Builder::new();
+        thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(6.0, 1.0, true)).unwrap();
+        // round a boss the hole does not matter
+        let mut b = Builder::new();
+        thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(5.0, 1.0, false)).unwrap();
+    }
 }

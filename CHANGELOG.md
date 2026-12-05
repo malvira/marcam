@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A thread mill too wide for the thread's tap drill is refused (2026-12-05)
+
+Inside a hole the thread mill goes down the tap drill's hole, the thread's minor diameter, and its
+first pass is there. A tool as wide or wider was planned anyway, its first pass inside out; it is now
+refused, with the tap drill's size in the reason.
+
 ### A new thread mill's depth follows its pitch (2026-12-05)
 
 A new thread milling operation came with a thread depth of 0.54 mm whatever its pitch (the depth
