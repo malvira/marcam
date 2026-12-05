@@ -7465,16 +7465,18 @@ try {
     check("finish test: 100% is Makera's feed for the tool in the material, at Makera's speed", feed0 === "500 @ 12000" && /^Makera's for this tool in aluminium: 500 mm\/min at 12000 rpm/.test(feedNote), `${ballOpt}; ${feed0}; ${feedNote}`);
     const flat0 = await read("document.querySelector('#finishWizard [name=flat]').selectedOptions[0].textContent");
     check("finish test: roughed with a flat no bigger than the ball", /3\.175/.test(flat0), flat0);
-    // a flat too big to rough between the domes: refused, with why; then back
-    const pickFlat = (re) => read(`(() => { const s = document.querySelector('#finishWizard [name=flat]'); const o = [...s.options].find((o) => ${re}.test(o.textContent)); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent; })()`);
+    // (a flat bigger than the ball is taken since #2, v1.1.13: "finish test with a flat bigger than the
+    // ball" makes one) what the wizard still refuses: a scallop of 0, said why, the wizard left open to
+    // put it right; then back
     // (the checks below on the plate as before; the .scad's plate has a section of its own)
     await oldPlate();
-    const bigFlat = await pickFlat("/Spiral O Metal 6 x/");
+    const scallops0 = await read("document.querySelector('#finishWizard [name=scallops]').value");
+    await read("(() => { const e = document.querySelector('#finishWizard [name=scallops]'); e.value = '0, 0.01'; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
     await click("#ftCreate");
-    await sleep(2500);
+    await sleep(1500);
     const refused = await read("document.getElementById('ftError').classList.contains('hidden') ? '' : document.getElementById('ftError').textContent");
-    check("finish test: a flat too big to rough between the domes is refused, with why", /too big: it leaves [0-9.]+ mm between the domes/.test(refused) && (await read("document.getElementById('finishWizard').open")), `${bigFlat}; ${refused}`);
-    await pickFlat(JSON.stringify(flat0).replace(/^"(.*)"$/, (_, x) => `/^${x.replace(/[^A-Za-z0-9]/g, ".")}$/`));
+    check("finish test: a scallop of 0 is refused, with why, the wizard left open", /^Scallops and feeds: numbers over 0/.test(refused) && (await read("document.getElementById('finishWizard').open")) && !(await where("#finishLayout h3", "layout")), refused);
+    await read(`(() => { const e = document.querySelector('#finishWizard [name=scallops]'); e.value = ${JSON.stringify(scallops0)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     // a material Makera has nothing for: calculated, and said so; then back
     const material = async (m) => {
       await click("#finishWizard [name=material]");

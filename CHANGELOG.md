@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Tests: the finish test's wizard checked on a refusal it still makes (2026-12-05)
+
+Full-21 (Ubuntu and Windows): "finish test: a flat too big to rough between the domes is refused" still
+expected the refusal that v1.1.13 removed (a flat bigger than the ball is now taken, the ball roughing
+what it left; "finish test with a flat bigger than the ball" checks that). The wizard went on to make the
+project and closed, so the next check, "a material Makera has no feed for is said", typed into a closed
+wizard and failed too. The check now gives the wizard a scallop of 0: refused, with why, the wizard left
+open, the scallops put back. Nothing in the app changed.
+
 ### The release shown in the app's lower right corner (2026-12-04)
 
 Mar: "Show the release version in the web app, e.g. lower-right corner." The page now says which release
