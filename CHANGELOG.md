@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Parting right through (2026-12-05)
+
+Mar: "parting operations should be allowed to go all the way through". A parting has a Right through
+box: ticked, it cuts the part off the bar, the tool's tip 0.2 mm past the axis so no pip is left (Past
+the axis, under More, at most 1 mm), no neck to saw. The depth handle and the neck ring go from the
+view, the simulation shows the part off the bar, and operations after it are warned about. Left
+unticked (the default, and every project as it was) it stops at a neck as before.
+
 ### The finish test's chart from the Tools menu and from its grades (2026-12-04)
 
 Mar's #3: which dome and dish got which scallop and feed, the chart the wizard shows after making the

@@ -170,7 +170,10 @@ confirmation's, whose bar is megabytes). The reports are the same as a check fro
 holders, tools and the part changed). The web app keeps one beside its `PlanCache`; `cache:
 false` checks from scratch.
 
-**Parting** stops at a neck (`strategy/parting.rs`: 0.5 mm radius for a new one, never under 0.2).
+**Parting** stops at a neck (`strategy/parting.rs`: 0.5 mm radius for a new one, never under 0.2),
+unless it is set to go right through (`through`, Mar 2026-12-05): then the tip goes `past_axis` beyond
+the axis (0.2 mm by default, at most `PAST_AXIS_MAX` 1 mm, a negative radius), so no pip is left; the
+operations after it are warned about as cutting after the part is off the bar (`cut_off_warnings`).
 It starts from what the moves before left over its groove (`left_over` in `lib.rs`): cut in 3D, or, past
 `LEFT_OVER_SAMPLES` (500,000) places along those moves, read from the radial stock map, in seconds. The
 map never says less than stands there (it keeps what indexed cuts took from the side), so the parting

@@ -1811,6 +1811,15 @@ pub struct Parting {
     /// Radius to stop at; 0: a full cut-off.
     #[serde(default)]
     pub stop_radius: f64,
+    /// Right through (Mar, 2026-12-05: "parting operations should be allowed to go all the way
+    /// through"): the tool's tip down to the axis, the part cut off the bar, no neck left;
+    /// `stop_radius` and `sliver` are then not used. Off (the default): a neck to saw.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub through: bool,
+    /// Right through: how far the tip goes past the axis (mm), so the part comes off whatever
+    /// pip a rounded corner or a tool a hair off the axis would leave there (at most 1 mm).
+    #[serde(default = "default_parting_past_axis")]
+    pub past_axis: f64,
     /// Full cut-off: leave a core of this radius (mm) holding the part, to break off by hand;
     /// 0: right through.
     #[serde(default)]
@@ -1862,6 +1871,10 @@ impl PartingSide {
 }
 fn default_parting_taper() -> f64 {
     0.4
+}
+
+fn default_parting_past_axis() -> f64 {
+    0.2
 }
 
 /// Raster direction for [`RotaryFinish`].

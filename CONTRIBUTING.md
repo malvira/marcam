@@ -127,7 +127,8 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
 - **Every operation field is pre-filled** with a sensible default from the engine's registry.
 - **Operations are driven by picking** model features. Path coordinates typed by hand are a
   hidden Advanced option.
-- **Parting never cuts fully through**: it leaves a neck for a hand saw.
+- **Parting leaves a neck for a hand saw by default**; it cuts right through only when set to
+  (Right through, Mar 2026-12-05).
 - **Dev work runs on Mar's PC** (FRACTAL-WIN), not in the cloud.
 - **Part generators are test fixtures**, outside the engine.
 - **Mar's model and project files stay out of this public repo.** Makera's vendor files are not

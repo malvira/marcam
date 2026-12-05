@@ -9823,6 +9823,61 @@ try {
       JSON.stringify({ spot, why, under, before, afterStock, canPlay: !!canPlay, afterPlay }));
     await clean("toolbar clicks pick nothing");
   }
+  if (want("parting right through")) {
+    // (Mar: "parting operations should be allowed to go all the way through") the knob, a
+    // parting added: its Right through box unticked (a neck, as before); ticked: no neck ring nor
+    // depth handle in the view, the G-code's cut "right through", its tip 0.2 mm past the axis,
+    // a depth typed under the neck not set back to it; Undo unticks it
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    await read(`(() => { const s = document.getElementById('treeAddType'); s.value = 'parting'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 6000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=through]')"), "its form", 60000);
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, g = window.__marcam.partingHandles.state;
+      const f = document.getElementById('opForm');
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.type === 'parting');
+      let cut = '', low = Infinity;
+      for (const p of st.result?.programs || []) { let on = false; for (const l of String(p.gcode || '').split('\\n')) { if (/^\\(---/.test(l)) { on = /parting at X/.test(l); if (on) cut = l; } if (!on) continue; const Z = /Z(-?[0-9.]+)/.exec(l); if (Z) low = Math.min(low, +Z[1]); } }
+      const e = document.getElementById('error');
+      return { stop: op?.stop_radius, box: !!f?.elements.through && vis(f.elements.through), ticked: !!f?.elements.through?.checked, through: !!op?.through, neck: !!g.neck?.visible, depth: !!g.ar?.visible, cut, low: Number.isFinite(low) ? +low.toFixed(3) : null, note: !!document.getElementById('neckNote'), error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title) };
+    })()`);
+    const a = await look();
+    check("parting right through: a new parting's Right through box in its form, unticked; it stops at a neck (neck ring and depth handle in the view)",
+      a.box && !a.ticked && !a.through && a.neck && a.depth && /down to a radius/.test(a.cut) && !a.error, JSON.stringify(a));
+    await read("(() => { const e = document.querySelector('#opForm [name=through]'); e.scrollIntoView({ block: 'center' }); return true; })()");
+    await click("#opForm [name=through]");
+    await planned();
+    const b = await look();
+    await shot("parting_right_through");
+    // (the G-code's Z from the work zero: the axis is where the neck's cut was, less the neck)
+    check("parting right through: ticked, the cut goes right through (said in the G-code), its tip 0.2 mm below the axis; no neck ring nor depth handle; nothing in red",
+      b.ticked && b.through && !b.neck && !b.depth && /right through/.test(b.cut) && b.low != null && a.low != null && Math.abs(b.low - (a.low - Math.max(a.stop, 0.2) - 0.2)) < 0.01 && !b.error && !b.red.length, JSON.stringify({ a, b }));
+    await typeInto("#opForm [name=stop_radius]", "0");
+    await planned();
+    const c = await look();
+    check("parting right through: a depth of 0 typed is left as typed (no \"kept at 0.2 mm\" note)", !c.note && c.ticked, JSON.stringify(c));
+    await read("document.activeElement?.blur?.(); true");
+    await key("z", 2);
+    await planned();
+    await key("z", 2);
+    await planned();
+    const d = await look();
+    check("parting right through: Undo takes it back to a neck", !d.through && d.neck && /down to a radius/.test(d.cut), JSON.stringify(d));
+  }
   if (want("a copy plans nothing")) {
     // (Mar: "copying an op (like the last op) triggers a regen of the op that was copied. it
     // shouldn't") the plate planned; its last operation copied with its ⧉: the original never

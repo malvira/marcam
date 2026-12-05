@@ -4162,9 +4162,9 @@ fn at_xy(moves: &[Move]) -> (Option<f64>, Option<f64>) {
     (x, y)
 }
 
-/// A full cut-off ([`job::Parting`] through to the axis) leaves nothing on the bar: operations
-/// after it (in its program or a later one) would cut air, or the remainder. Its program says
-/// so in a warning.
+/// A full cut-off ([`job::Parting`] down to its neck, or right through) leaves nothing on the
+/// bar: operations after it (in its program or a later one) would cut air, or the remainder. Its
+/// program says so in a warning.
 fn cut_off_warnings(job: &Job, tps: &mut [Toolpath]) {
     let ops: Vec<(usize, &Operation)> = job
         .programs
@@ -4173,7 +4173,7 @@ fn cut_off_warnings(job: &Job, tps: &mut [Toolpath]) {
         .flat_map(|(p, prog)| prog.operations.iter().map(move |o| (p, o)))
         .collect();
     let Some(k) = ops.iter().position(
-        |(_, o)| matches!(o, Operation::Parting(c) if c.stop_radius <= strategy::PARTING_NECK_MIN),
+        |(_, o)| matches!(o, Operation::Parting(c) if c.through || c.stop_radius <= strategy::PARTING_NECK_MIN),
     ) else {
         return;
     };
@@ -4185,10 +4185,17 @@ fn cut_off_warnings(job: &Job, tps: &mut [Toolpath]) {
         return;
     };
     if let Some(tp) = tps.get_mut(p) {
-        tp.notes.push(format!(
-            "(Warning: {after} operation(s) come after the cut-off at X{:.3}: the part hangs by its neck by then. Put the cut-off last.)",
-            c.x
-        ));
+        tp.notes.push(if c.through {
+            format!(
+                "(Warning: {after} operation(s) come after the cut-off at X{:.3}: the part is off the bar by then. Put the cut-off last.)",
+                c.x
+            )
+        } else {
+            format!(
+                "(Warning: {after} operation(s) come after the cut-off at X{:.3}: the part hangs by its neck by then. Put the cut-off last.)",
+                c.x
+            )
+        });
     }
 }
 

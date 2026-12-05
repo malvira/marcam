@@ -26,9 +26,11 @@ export function partingHandles({ state, opInfo, $ }) {
     const top = Math.min(num("top", info.op.top ?? info.radius), info.radius);
     const width = Math.max(num("width", info.op.width || 0), info.diameter || 1);
     const side = f?.elements.side?.value || info.op.side || "left";
-    const stop = Math.max(0, num("stop_radius", info.op.stop_radius ?? 0));
+    // (right through: down to the axis)
+    const through = f?.elements.through ? f.elements.through.checked : !!info.op.through;
+    const stop = through ? 0 : Math.max(0, num("stop_radius", info.op.stop_radius ?? 0));
     const lo = side === "left" ? x - width : side === "right" ? x : x - width / 2;
-    return { x, top, width, side, stop, lo, hi: lo + width, radius: info.radius };
+    return { x, top, width, side, stop, through, lo, hi: lo + width, radius: info.radius };
   }
 
   /** The part's ends along X, as it is drawn. */
@@ -139,6 +141,9 @@ export function partingHandles({ state, opInfo, $ }) {
     });
     g.ax.position.set(c.x, 0, R * 1.3);
     g.ar.position.set((c.lo + c.hi) / 2, 0, Math.max(stop, 0.01));
+    // (right through: no depth to drag, the neck ring gone)
+    g.ar.visible = !c.through;
+    g.neck.visible = !c.through;
     g.now = c;
     scale();
     window.__marcam.kickView?.();
@@ -178,7 +183,7 @@ export function partingHandles({ state, opInfo, $ }) {
   function down(ev) {
     if (!g.root?.visible || ev.button !== 0) return;
     rayAt(ev);
-    const hit = g.ray.intersectObjects([g.ax.userData.pick, g.ar.userData.pick], false)[0];
+    const hit = g.ray.intersectObjects(g.ar.visible ? [g.ax.userData.pick, g.ar.userData.pick] : [g.ax.userData.pick], false)[0];
     if (!hit) return;
     const v = state.three, T = v.THREE;
     const k = hit.object === g.ax.userData.pick ? "x" : "stop_radius";

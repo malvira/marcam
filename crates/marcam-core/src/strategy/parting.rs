@@ -1,6 +1,7 @@
 //! Parting (rotary): see [`crate::job::Parting`]. The tool stands radially over the turning
 //! bar and feeds in as A turns (a helix in radius), each turn a little less deep and a little
-//! slower than the last as the core shrinks, so the cut ends gently at the axis.
+//! slower than the last as the core shrinks, so the cut ends gently at the axis. It stops at a
+//! neck to saw by hand, or (`through`) goes right through: the tip down to the axis, no further.
 
 use crate::det::Det;
 use crate::job::{Parting, PartingSide};
@@ -17,21 +18,35 @@ pub enum PartingTool {
     Vbit { half_angle: f64 },
 }
 
-/// A new parting's neck (mm radius): never right through (Mar), the part sawn off there by hand.
+/// A new parting's neck (mm radius): the part sawn off there by hand (Mar), unless it is set to
+/// go right through.
 pub const NECK: f64 = 0.5;
 
-/// The thinnest neck: less (or none) would be through.
+/// The thinnest neck: less (or none) would be through, which is asked for with `through`.
 pub const NECK_MIN: f64 = 0.2;
 
-/// The X the groove takes, from its back to its front.
-pub fn groove(tool: PartingTool, stock_r: f64, op: &Parting) -> [f64; 2] {
-    let top = op.top.unwrap_or(stock_r).min(stock_r);
-    let end = if op.stop_radius > 0.0 {
+/// The most a cut right through goes past the axis (mm).
+pub const PAST_AXIS_MAX: f64 = 1.0;
+
+/// The radius a parting's tip stops at: right through, `past_axis` beyond the axis (a negative
+/// radius: the tip's end face sweeps the axis, no pip left on it); else its stop or sliver, never
+/// thinner than the thinnest neck.
+pub fn bottom(op: &Parting) -> f64 {
+    if op.through {
+        return -op.past_axis.clamp(0.0, PAST_AXIS_MAX);
+    }
+    if op.stop_radius > 0.0 {
         op.stop_radius
     } else {
         op.sliver
     }
-    .max(NECK_MIN);
+    .max(NECK_MIN)
+}
+
+/// The X the groove takes, from its back to its front.
+pub fn groove(tool: PartingTool, stock_r: f64, op: &Parting) -> [f64; 2] {
+    let top = op.top.unwrap_or(stock_r).min(stock_r);
+    let end = bottom(op);
     let half = match tool {
         PartingTool::Flat { radius } => radius,
         PartingTool::Vbit { half_angle } => ((top - end) * rad(half_angle).dtan()).max(0.0),
@@ -67,13 +82,18 @@ pub fn parting(
     if op.stop_radius < 0.0 || op.sliver < 0.0 || op.chamfer < 0.0 || op.width < 0.0 {
         return Err("width, stop_radius, sliver and chamfer must not be negative".into());
     }
+    if op.through && !(0.0..=PAST_AXIS_MAX).contains(&op.past_axis) {
+        return Err(format!(
+            "past_axis: how far past the axis it goes, 0 to {PAST_AXIS_MAX} mm"
+        ));
+    }
     let top = op.top.unwrap_or(stock_r).min(stock_r);
     let asked = if op.stop_radius > 0.0 {
         op.stop_radius
     } else {
         op.sliver
     };
-    let end = asked.max(NECK_MIN);
+    let end = bottom(op);
     if top.partial_cmp(&end) != Some(std::cmp::Ordering::Greater) {
         return Err(format!(
             "it would stop at a radius of {end} mm, not below the material's {top:.3} mm"
@@ -151,7 +171,7 @@ pub fn parting(
         b.rapid_r(safe_r);
     }
 
-    if asked < NECK_MIN {
+    if asked < NECK_MIN && !op.through {
         b.warnings.push(format!(
             "parting: it stops at a radius of {NECK_MIN} mm, not {asked}: a neck is left to saw through"
         ));
@@ -159,7 +179,9 @@ pub fn parting(
     b.comment(format!(
         "--- parting at X{:.3}: {} ---",
         op.x,
-        if op.stop_radius <= 0.0 && op.sliver > 0.0 {
+        if op.through {
+            "right through, the part cut off".to_string()
+        } else if op.stop_radius <= 0.0 && op.sliver > 0.0 {
             format!("cut off, leaving a {end:.3} mm core")
         } else {
             format!("down to a radius of {end:.3}")
@@ -224,6 +246,55 @@ mod tests {
         b.r = Some(20.0);
         parting(&mut b, tool, 10.0, 15.0, o, None).unwrap();
         b
+    }
+
+    /// (Mar: "parting operations should be allowed to go all the way through") right through:
+    /// down past the axis by `past_axis` (0.2 mm unless set), no neck, nothing said of one; the
+    /// neck still the default
+    #[test]
+    fn right_through_goes_just_past_the_axis() {
+        let mut o = op();
+        o.through = true;
+        for tool in [
+            PartingTool::Flat { radius: 1.5 },
+            PartingTool::Vbit { half_angle: 30.0 },
+        ] {
+            let b = run(tool, &o);
+            let c = cuts(&b);
+            let low = c.iter().map(|m| m.1).fold(f64::INFINITY, f64::min);
+            assert!((low + 0.2).abs() < 1e-12, "{tool:?}: {low}");
+            assert!(c.windows(2).all(|w| w[1].1 <= w[0].1 + 1e-12));
+            assert!(
+                !b.warnings.iter().any(|w| w.contains("neck")),
+                "{:?}",
+                b.warnings
+            );
+            // (only as far as it is set, and never more than 1 mm)
+            assert_eq!(bottom(&o), -0.2);
+        }
+        o.past_axis = 0.0;
+        assert_eq!(bottom(&o), 0.0);
+        o.past_axis = 1.5;
+        let mut b = Builder::new();
+        let e = parting(
+            &mut b,
+            PartingTool::Flat { radius: 1.5 },
+            10.0,
+            15.0,
+            &o,
+            None,
+        )
+        .unwrap_err();
+        assert!(e.contains("past_axis"), "{e}");
+        // the default: a neck, whatever past_axis says
+        let mut n = op();
+        n.past_axis = 0.5;
+        assert_eq!(bottom(&n), NECK_MIN);
+        // saved as it was: through only when set
+        let v = serde_json::to_value(op()).unwrap();
+        assert!(v.get("through").is_none());
+        let back: Parting = serde_json::from_value(serde_json::to_value(&o).unwrap()).unwrap();
+        assert!(back.through && back.past_axis == 1.5);
     }
 
     #[test]

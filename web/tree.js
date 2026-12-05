@@ -3159,12 +3159,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
-  // (Mar: a parting never goes right through) a depth less than its neck set to the neck, said
+  // (Mar) a depth less than its neck set to the neck, said (unless it is to go right through)
   $("tree").addEventListener("change", (ev) => {
     const el = ev.target;
     if (el.name !== "stop_radius" || !el.closest?.("#opForm") || opById(t.selected)?.type !== "parting") return;
     $("neckNote")?.remove();
     t.neckNote = null;
+    // (Mar: "parting operations should be allowed to go all the way through": Right through ticked,
+    // the radius is not used, nothing set to the neck)
+    if (el.form?.elements.through?.checked) return;
     if (el.value.trim() === "" || !(+el.value < 0.2)) return;
     t.neckNote = { id: t.selected, was: el.value };
     el.value = "0.2";

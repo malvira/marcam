@@ -90,7 +90,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   bar is turned to the major diameter first (said when it stands above it).
 - `parting`: cuts the part off the bar (or grooves it down to a radius) with a flat end mill
   or a V-bit. The tool feeds in helically as the part turns, its depth per turn and its feed
-  falling towards the axis (`taper`). It can leave a `sliver` core to break by hand, cut a
+  falling towards the axis (`taper`). It stops at a neck to saw by hand (`stop_radius`, 0.5 mm
+  for a new one, never under 0.2), or, with `through` (Right through), cuts the part off: the
+  tip `past_axis` beyond the axis (0.2 mm, at most 1). It can leave a `sliver` core to break by hand, cut a
   groove wider than the tool in steps along X, and chamfer the part's edge first. Its `x` is
   the groove's part-side edge, picked by clicking the part (snapped to a band's end within
   1 mm), typed, or the part's back by default. Operations after a full cut-off are warned

@@ -48,7 +48,8 @@ updates the matching doc in the same commit or PR. Without the doc update it is 
 - Save screen space: the 3D viewer gets it.
 - Every operation field comes pre-filled with a sensible default from the engine's registry
   (`ops.rs`), never from the page.
-- Parting never cuts fully through: it leaves a neck to saw by hand (`strategy/parting.rs`).
+- Parting leaves a neck to saw by hand by default; it cuts right through only when it is set to
+  (Right through, Mar 2026-12-05: `strategy/parting.rs`).
 - Toolpaths and G-code are computed on the CPU and are the same on every host
   ([docs/gpu.md](docs/gpu.md), `det.rs`).
 

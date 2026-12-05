@@ -223,3 +223,85 @@ fn it_starts_from_what_the_operations_before_left() {
     let r = start(vec![turned, front]);
     assert!((6.0..=7.0).contains(&r), "at the front, turned: {r}");
 }
+
+/// (Mar: "parting operations should be allowed to go all the way through") the knob's cut-off
+/// set to go right through: the simulated stock behind the knob down to nothing (the part off
+/// the bar), the part not cut into, the tip 0.2 mm past the axis and no further, the G-code
+/// passing the verifier; operations after it warned about as the part being off the bar
+#[test]
+fn right_through_the_part_comes_off_the_bar() {
+    let p = project();
+    let mut v: Value = serde_json::to_value(&p).unwrap();
+    let Operation::Parting(_) = &p.setups[0].operations[3].op else {
+        panic!("op4 is the parting")
+    };
+    v["setups"][0]["operations"][3]["through"] = json!(true);
+    let p: Project = serde_json::from_value(v).unwrap();
+    let j = job(&p);
+    let tps = marcam::plan(&j).unwrap();
+    let parting = &tps[2];
+    assert!(
+        parting.notes.iter().all(|n| !n.starts_with("(Warning")),
+        "{:?}",
+        parting.notes
+    );
+    // the tip: 0.2 mm past the axis, never more
+    let low = parting
+        .moves
+        .iter()
+        .filter_map(|m| match m {
+            marcam::toolpath::Move::Cut { r, .. } => Some(*r),
+            _ => None,
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!((low + 0.2).abs() < 1e-9, "{low}");
+    let sim = marcam::simulate_job(&j, &tps, None, 0.1, 240, 0.02).unwrap();
+    let g = sim.stock.grid;
+    let row = |x: f64| ((x - g.x0) / g.dx).floor() as usize;
+    let max_r = |i: usize| (0..g.na).map(|k| sim.stock.at(i, k)).fold(0.0, f64::max);
+    let groove = max_r(row(-23.2));
+    assert!(groove <= 0.02, "nothing left in the groove: {groove}");
+    let (_, st, dev) = &sim.programs[2];
+    assert_eq!(dev.gouge_cells, 0, "the part is not cut into");
+    assert!(st.rapid_hits.is_empty(), "no rapid through the stock");
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let gc = marcam::post(parting, &m.post);
+    assert!(gc.contains("right through"), "the G-code says so");
+    assert!(marcam::verify_gcode(&gc, &marcam::limits_for(parting, &m.post)).is_empty());
+    // the cut-off first: what comes after is said to be off the bar
+    let mut p = p;
+    let outs = &mut p.setups[0].outputs;
+    let last = outs.pop().unwrap();
+    outs.insert(0, last);
+    let tps = marcam::plan(&job(&p)).unwrap();
+    assert!(
+        tps[0]
+            .notes
+            .iter()
+            .any(|n| n.contains("the part is off the bar")),
+        "{:?}",
+        tps[0].notes
+    );
+}
+
+/// Right through with a tool whose flutes are shorter than the bar's radius (the knob's 12 mm T1
+/// on its 12.5 mm bar): planned all the same (Mar: the checks on tool length are not to refuse);
+/// its shank, as wide as its flutes, goes down the groove they cut, and the holder check says
+/// so as a near miss (no collision)
+#[test]
+fn right_through_with_short_flutes_the_holder_check_says_so() {
+    let p = project();
+    let mut v: Value = serde_json::to_value(&p).unwrap();
+    v["setups"][0]["operations"][3]["through"] = json!(true);
+    v["setups"][0]["operations"][3]["tool"] = json!(1);
+    let p: Project = serde_json::from_value(v).unwrap();
+    let j = job(&p);
+    let tps = marcam::plan(&j).unwrap();
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let reps = marcam::collision_check(&j, &tps, &m.post).unwrap();
+    let parting = reps
+        .iter()
+        .find(|r| r.program == tps[2].name)
+        .expect("the parting's program checked");
+    assert!(parting.count == 0 && parting.near > 0, "{reps:?}");
+}
