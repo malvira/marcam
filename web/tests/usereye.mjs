@@ -6530,13 +6530,8 @@ try {
       check("the work zero on the top centre", /top, centre$/.test(at || ""), String(at));
     };
     const tool = () => read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
-    // (the setup selected before the view's buttons are pressed: picking off. While an operation is
-    // selected a click on the view's toolbar also picks what is under the button, the view's click
-    // handler taking clicks on its buttons too: reported, not fixed here)
-    const pickingOff = async () => {
-      await click("#tree .tree-setup.active [data-act=setup]");
-      await settled();
-    };
+    // (the thread still selected, picking on, while the view's buttons are pressed: a click on them picks
+    // nothing under them, and the operation keeps its one pick)
     const noShank = async (what) => {
       const t = await read("document.getElementById('summary').innerText");
       check(`${what}: no holder or shank collision`, !/Holder\/shank collision/.test(t), (t.match(/Holder\/shank.*/) || [""])[0]);
@@ -6566,7 +6561,6 @@ try {
       check("inside: one pick, the hole", (await picks()) === 1, String(await picks()));
       await tilt();
       await shot("threadtest_m6_paths");
-      await pickingOff();
       await finish("threadtest_m6", null);
       await noShank("inside");
       const g = await gouge();
@@ -6591,14 +6585,13 @@ try {
       check("outside: one pick, the boss", (await picks()) === 1, String(await picks()));
       await tilt();
       await shot("threadtest_m8_paths");
-      await pickingOff();
       await finish("threadtest_m8", null);
       await noShank("outside");
       const g = await gouge();
       check("outside: simulated to the end, no gouge", g.ok, JSON.stringify(g.g));
       await save("thread_test_M8_external.marcam");
-      // M8 x 1: the thread selected again, the pitch typed in (and the depth: a pitch above the shoulder)
-      await click("#tree .tree-op[data-op=\"op2\"] [data-act=select]");
+      // M8 x 1: the thread (selected again if it is not), the pitch typed in (and the depth: a pitch above the shoulder)
+      if (!(await where("#opForm [name=pitch]"))) await click("#tree .tree-op[data-op=\"op2\"] [data-act=select]");
       await waitFor(() => where("#opForm [name=pitch]"), "the thread's form", 30000);
       await settled();
       await typeInto("#opForm [name=pitch]", "1");
