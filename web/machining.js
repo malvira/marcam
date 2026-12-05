@@ -2057,7 +2057,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const was = m.editing;
     m.editing = editing;
     showMachining(!editing);
-    t?.showPicks?.({ over: !editing, hide: !editing && !!m.playing, angle: !editing && m.expanded ? m.angle || 0 : 0 });
+    // (Mar's impeller, op3 selected, Material left on: its picked faces, drawn over the stock for the
+    // camera as it is, hid the 0 to 0.3 mm colours, and while the view turned stood over a sharp
+    // picture still of the view a few frames back, the stock looking see-through. Mar, 2026-12-05:
+    // with Material left on the picks are never painted over the stock; they are back with it off)
+    const left = !editing && !m.expanded && view.left;
+    t?.showPicks?.({ over: !editing, hide: (!editing && !!m.playing) || left, angle: !editing && m.expanded ? m.angle || 0 : 0 });
     // (the part stands in for the simulated stock while that steps aside: as the toggles say)
     if (was !== editing) applyLayers();
     // (a new playback being built: the old one shown as it is meanwhile)

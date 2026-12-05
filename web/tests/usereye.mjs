@@ -4501,6 +4501,107 @@ try {
       const sim = num(/deepest gouge ([0-9.]+) mm/), chk = num(/deepest ([0-9.]+) mm into the part/);
       check("Mar's impeller, Material left on: the simulated stock's deepest gouge at the chosen grid (Normal) within 0.02 mm, as the gouge check's (no gouge read under the blades leaning over the hub)",
         sim !== null && chk !== null && sim <= 0.02 && chk <= 0.02, JSON.stringify({ grid: await grid(), seen, s: Math.round((Date.now() - t0) / 1000) }));
+      // (Mar: "a lot of visual glitching ... while turning that view on and moving it"; 2026-12-05: "Never
+      // paint picks in Material left") centred, its adaptive finish ticked (its picked face is the blades
+      // and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with Material left
+      // on, the view the same with the operation selected (its picks shown) as with nothing selected
+      // (Escape); with it off, the picks change the view
+      await click("#tree .tree-setup.active [data-act=part]");
+      await settled();
+      await click("button[data-preset=axis]", "Center on axis");
+      await planned();
+      if (!(await read("document.querySelector('#tree .tree-op[data-op=op3] [data-act=enable]').checked"))) {
+        await click("#tree .tree-op[data-op=op3] [data-act=enable]");
+        await planned();
+      }
+      const select = async () => {
+        for (let i = 0; i < 3 && !(await read("!!document.querySelector('#tree .tree-op.sel[data-op=op3]')")); i++) {
+          await click("#tree .tree-op[data-op=op3] .tree-label");
+          await settled();
+        }
+        await read("(document.activeElement?.blur?.(), true)");
+      };
+      await select();
+      const vr2 = await viewRect();
+      const mid = () => S("Input.dispatchMouseEvent", { type: "mouseMoved", x: vr2[0] + vr2[2] / 2, y: vr2[1] + vr2[3] / 2 });
+      const away = () => S("Input.dispatchMouseEvent", { type: "mouseMoved", x: vr2[0] + 5, y: vr2[1] + vr2[3] - 5 });
+      const key = async (k, code = `Key${k.toUpperCase()}`) => {
+        await S("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, text: k.length === 1 ? k : undefined });
+        await S("Input.dispatchKeyEvent", { type: "keyUp", key: k, code });
+        await sleep(300);
+      };
+      const pointClick = async ([x, y]) => {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+        await sleep(800);
+      };
+      // the toolpaths off (T: all, up to the playhead, off); the cube's front-right edge; the wheel in
+      await mid();
+      await key("t");
+      await key("t");
+      await pointClick(JSON.parse(await read("JSON.stringify(window.__marcam.viewCube.screenOf('right'))")));
+      const [ix, iy] = JSON.parse(await read(`(() => { const v = window.__marcam.state.three, T = v.THREE; const p = v.groups.work.localToWorld(new T.Vector3(-5, 0, 0)).project(v.camera); const c = v.renderer.domElement.getBoundingClientRect(); return JSON.stringify([c.left + (p.x + 1) / 2 * c.width, c.top + (1 - p.y) / 2 * c.height]); })()`));
+      for (let i = 0; i < 3; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: ix, y: iy, deltaX: 0, deltaY: -120 });
+        await sleep(200);
+      }
+      await away();
+      // (still: two pictures 1.5 s apart the same)
+      const grab = async () => png(Buffer.from((await S("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      const whole = async () => {
+        let a = await grab();
+        for (let i = 0; i < 30; i++) {
+          await sleep(1500);
+          const b = await grab();
+          const d = diff(a, b);
+          a = b;
+          if (d < 0.2) break;
+        }
+      };
+      const diff = (p, q) => {
+        let d = 0, n = 0;
+        for (let y = vr2[1] + 40; y < vr2[1] + vr2[3] - 10; y += 2)
+          for (let x = vr2[0] + 10; x < vr2[0] + vr2[2] - 110; x += 2) {
+            const a = p.at(x, y), b = q.at(x, y);
+            d += Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+            n += 3;
+          }
+        return d / n;
+      };
+      // (the stock simulated to the end of the selected operation, then the picture still)
+      const simmed = () => waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const picks = () => read("(() => { let s = null; window.__marcam.state.three.scene.traverse((o) => { if (o.userData?.pick) s = o.visible; }); return s; })()");
+      // (a click in the view, the cube's too, lets the operation go: selected again)
+      await select();
+      await away();
+      await simmed();
+      await whole();
+      const rest = await picks();
+      await shot("impeller_left_op3_rest");
+      // held mid-drag
+      const [hx, hy] = [vr2[0] + vr2[2] / 2, vr2[1] + vr2[3] / 2 + 100];
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx, y: hy });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: hx, y: hy, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 5; i++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: hx + 4 * i, y: hy, button: "left", buttons: 1 });
+        await sleep(16);
+      }
+      await sleep(80);
+      const held = await picks();
+      await shot("impeller_left_op3_held");
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: hx + 20, y: hy, button: "left", clickCount: 1 });
+      // Material left off: the picks shown
+      await mid();
+      await read("(document.activeElement?.blur?.(), true)");
+      await key("m");
+      await select();
+      await away();
+      await whole();
+      const off = await picks();
+      await shot("impeller_off_op3");
+      check("Mar's impeller, its adaptive finish selected: with Material left on its picked faces are not painted over the stock (at rest and held mid-drag), with it off they are shown",
+        rest === false && held === false && off === true, JSON.stringify({ rest, held, off, selected: await read("document.querySelector('#tree .tree-op.sel')?.dataset.op || null") }));
       await clean("the impeller's material left");
     }
   }

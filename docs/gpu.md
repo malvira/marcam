@@ -315,6 +315,10 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   zooms with the mesh where 99% of it is within 1.5 pixels of the exact surface (closer in: rays
   as before), and comes to rest on the exact picture. Coloured by material left: rays.
   `window.__marcam.noExactMesh = true` turns it off.
+- **A selected operation's picks** are drawn over the stock for the camera as it is. With Material left
+  on they are not drawn at all (Mar, 2026-12-05; `syncFrame` in `web/machining.js`): they hid the 0
+  to 0.3 mm colours, and while the view moved they stood over a picture still of where the view had
+  been, the stock looking see-through.
 - **The mesh, while it plays.** For a playback two such meshes are kept, of 0.1 and 0.2 mm grids
   (`crates/marcam-core/src/exact_patch.rs`), a share of their chunks in each worker: each chunk's
   grid points that are stock and its crossings. As the playhead moves on, the chunks the new moves'

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Material left: the stock no longer looks see-through while the view turns; picks not painted over it (2026-12-05)
+
+Mar's impeller, its adaptive finish selected, Material left on: as the view was orbited, zoomed or
+panned, the blades looked see-through and broken up, the hub's end ring and the axes showing through
+them, until the view had rested a few seconds. The selected operation's picked faces (there the blades
+and hub) are drawn over the stock for the camera as it is, while the sharp picture shown was still of
+where the view had been: the two did not line up. At rest they washed out the 0 to 0.3 mm colours.
+With Material left on, a selected operation's picks are no longer painted over the stock (Mar's
+choice); with it off they show as before.
+
 ### Rotary flowline on blade sides: Y along the passes, the tool facing the walls (2026-12-04)
 
 Mar: "a huge improvement to flowline" (the fin walls, finished with one Y offset a side, came out
