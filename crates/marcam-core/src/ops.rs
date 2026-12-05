@@ -640,7 +640,7 @@ fn types() -> Vec<OperationType> {
                 p("starts", "integer", "", "Threads side by side (multi-start): the lead is the pitch times this.").opt(json!(1)).min(1.0).max(12.0),
                 p("hand", "choice", "", "Right- or left-hand thread.").choices(&["right", "left"]).opt(json!("right")),
                 p("direction", "choice", "", "Climb: A turning up (the work's top running towards -Y); conventional: down.").choices(&["climb", "conventional"]).opt(json!("climb")),
-                p("thread_depth", "number", "mm", "The V's depth below the major diameter (default: where the V's flanks are the ISO profile's, 7/8 H for 60°).").opt(Value::Null).min(0.0),
+                p("thread_depth", "number", "mm", "The V's depth below the major diameter (default: where the V's flanks are the ISO profile's, 7/8 H for 60°).").auto().min(0.0),
                 p("passes", "integer", "", "Radial passes to the depth, the same area of the V each (the first deepest).").opt(json!(4)).min(1.0),
                 p("spring_passes", "integer", "", "Passes again at the full depth.").opt(json!(0)).min(0.0),
                 p("runout", "number", "mm", "How far the V runs on past a free end, beyond where it is clear of the bar.").opt(json!(1.0)).min(0.0),
