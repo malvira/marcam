@@ -9050,6 +9050,53 @@ try {
       vise.length === 0 && rotary.includes("chuck") && rotary.includes("tailstock") === tail, JSON.stringify({ vise, rotary, tail }));
     await clean("chuck toggles only on the 4th axis");
   }
+  // (thread milling: "clicking a view-toolbar button also picks the hovered geometry under it") the
+  // curved pockets part's new pocket picking, the view slid so a face it can pick is under the Simulated
+  // stock button (the control: a ray there hits it); Simulated stock and Play clicked: no pick added
+  // or removed, no "not a ..." said
+  if (want("toolbar clicks pick nothing")) {
+    // (a new pocket on the curved pockets part: picking, its pockets offered to pick)
+    const { addPocket } = await pocketEye(curvedPocketsStl());
+    await addPocket();
+    await read("window.__marcam.setView('top', {})");
+    await sleep(1500);
+    const picks = () => read("(() => { const p = window.__marcam.state.tree.pick; return { sel: [...(p?.sel || [])].sort().join(','), notes: (p?.notes || []).join(' '), picking: !!window.__marcam.state.tree.picking }; })()");
+    const at = await where('#viewToggles button[data-v="stock"]');
+    // (a pickable face of the pocket moved under the Simulated stock button: the camera slid
+    // sideways, so that face is what a click there would pick)
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "the pocket's pickables", 60000).catch(() => {});
+    await settled();
+    await sleep(1500);
+    // (a point of the view over a face the pocket can pick: a grid of rays across the view)
+    const spot = await read("(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; if (!t.pickMesh) return null; const ok = new Set((t.pick?.list || []).flatMap((x) => x.faces || [])); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let i = 2; i < 19; i++) for (let j = 2; j < 19; j++) { const sx = rc.left + rc.width * i / 20, sy = rc.top + rc.height * j / 20; ray.setFromCamera(new v.THREE.Vector2(((sx - rc.left) / rc.width) * 2 - 1, -((sy - rc.top) / rc.height) * 2 + 1), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; const id = h ? t.regions.list[t.regions.of[h.faceIndex]]?.id : null; if (id != null && ok.has(id)) return [sx, sy]; } return null; })()");
+    const why = spot ? null : await read("(() => { const t = window.__marcam.state.tree; const l = t.pick?.list || []; return { mesh: !!t.pickMesh, n: l.length, first: l[0] ? Object.keys(l[0]).join(' ') : '', kinds: [...new Set(l.map((x) => x.kind))].join(' '), regions: t.regions?.list?.length || 0 }; })()");
+    const under = await read(`(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const cast = (sx, sy) => { ray.setFromCamera(new v.THREE.Vector2(((sx - rc.left) / rc.width) * 2 - 1, -((sy - rc.top) / rc.height) * 2 + 1), v.camera); return ray; }; if (!${JSON.stringify(spot)}) return { moved: false }; const [px, py] = ${JSON.stringify(spot || [0, 0])}; const hit = cast(px, py).intersectObject(t.pickMesh)[0]; if (!hit) return { moved: false }; const P = hit.point.clone(); const r = cast(${at[0]}, ${at[1]}).ray; const Q = r.origin.clone().add(r.direction.clone().multiplyScalar(P.clone().sub(r.origin).dot(r.direction))); const d = P.clone().sub(Q); v.camera.position.add(d); v.controls.target.add(d); v.camera.updateMatrixWorld(); v.controls.update(); const h2 = cast(${at[0]}, ${at[1]}).intersectObject(t.pickMesh)[0]; const id = h2 ? t.regions.list[t.regions.of[h2.faceIndex]]?.id : null; return { moved: true, id, pickable: !!id && (t.pick?.list || []).some((x) => (x.faces || []).includes(id)) }; })()`);
+    await sleep(1000);
+    const reached = !!under?.pickable;
+    const hit = async (p) => {
+      for (const ty of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: ty, x: p[0], y: p[1], button: ty === "mouseMoved" ? "none" : "left", clickCount: ty === "mouseMoved" ? 0 : 1 });
+      await sleep(800);
+    };
+    const before = await picks();
+    await hit(at);
+    await hit(at);
+    const afterStock = await picks();
+    const play = await where("#vtPlay");
+    const canPlay = play && !(await read("document.getElementById('vtPlay').disabled"));
+    if (canPlay) {
+      await hit(play);
+      await sleep(1000);
+      // (stopped as it was started: Play's own button, the picks still what they were)
+      if (await read("!!window.__marcam.state.machining?.playing")) await hit(play);
+      await sleep(800);
+    }
+    const afterPlay = await picks();
+    await shot("toolbar_no_pick");
+    check("With an operation picking and a face it can pick under the Simulated stock button: clicks on the view's toolbar (Simulated stock, Play) pick nothing, the operation still picking",
+      reached && before.picking && afterStock.picking && afterStock.sel === before.sel && afterStock.notes === "" && afterPlay.sel === before.sel && afterPlay.notes === "",
+      JSON.stringify({ spot, why, under, before, afterStock, canPlay: !!canPlay, afterPlay }));
+    await clean("toolbar clicks pick nothing");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

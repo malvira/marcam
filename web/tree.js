@@ -3406,6 +3406,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   });
   host.addEventListener("click", (ev) => {
     if (!t.picking && !t.tabMode) return;
+    // (a click on the view's own buttons, its toolbar or playback controls over the 3D view, is
+    // not a pick of what is under them: only a click on the view itself picks)
+    if (ev.target !== state.three?.renderer?.domElement) return;
     // (playing: the picks are out of the way, a click in the view changes none)
     if (state.machining?.playing && !t.tabMode) return;
     if (down && Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;

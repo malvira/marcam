@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### A click on the 3D view's toolbar picks nothing under it (2026-12-05)
+
+With an operation picking its geometry, a click on one of the view's toolbar buttons (Simulated stock,
+Play and the others) also picked the face under the button. Only a click on the view itself picks now.
+
 ### The chuck and tailstock view toggles only on a 4th-axis setup (2026-12-05)
 
 The 3D view's chuck (K) and tailstock (L) toggles were meant to show only on a 4th-axis setup, and the
