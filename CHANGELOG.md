@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Tests: the 4th-axis rest roughing check reads the G-code as written now (2026-12-05)
+
+Its section said rest roughing planned nothing along X, while it did: since NC comments are never nested
+(v1.2.12) the pass is written "(--- rest roughing [along X] ---)", and the check still looked for
+"(along X)". It now reads either. Nothing changed in the app.
+
 ### A library thread mill is planned only for the pitches it cuts (2026-12-05)
 
 A thread mill from the tool library lost its pitch range when it was added to a project, so an
