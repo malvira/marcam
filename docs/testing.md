@@ -300,10 +300,16 @@ part centred with a picked and a painted operation (usereye's "an odd count cent
 follow a part moved: `tests/picks_moved.rs`), and its rotary adaptive finish dragged from Best finish to
 Fastest, planned at each place with the gouge check within 0.02 mm (usereye's "rotary adaptive finish
 across its slider").
+Centred, its adaptive finish selected, seen from the front right, Material left turned on from its
+button: the page's timers, its frames and the GPU (a pixel read back) never held up over 2 s until the
+sharp picture is made (usereye's "the impeller's material left turned on": in a new browser of its
+own, as a browser keeps the driver's compile; with the GPU only).
 Material left turned on in it as saved, with its key: the simulated stock's deepest gouge at the chosen grid
 within 0.02 mm, as the gouge check's (usereye's "the impeller's material left"; the radial map's gouges
 confirmed in 3D: `sim.rs`'s `overhang_tests`); centred, its adaptive finish selected: with Material left on
-its picked faces never painted over the stock (at rest and held mid-drag), with it off shown.
+its picked faces never painted over the stock (at rest and held mid-drag), with it off shown. Every Material left check and
+screenshot is run with the GPU (`MARCAM_E2E_GPU=1`): in software GL (usereye's default) the sharp
+picture is never built and the stock shown is the simulation's own surface.
 
 Operations paused (an operation added: paused, its pause mark read in the pixels, its setting typed
 with no plan made, resumed with one plan of it alone; a planned one paused from its tick, the ones

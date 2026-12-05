@@ -337,7 +337,14 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   call. The shader is therefore written with one call site for each costly function (loops
   over the work instead of calls in many places), which took the first build from 87 s to about
   3 s. It is built off the page (KHR_parallel_shader_compile, ahead of the first playback), and
-  the browser keeps it after that (about 10 ms).
+  the browser keeps it after that (about 10 ms). Built is not ready: the cast writes three targets,
+  and ANGLE builds a program ahead for one, so its first draw has FXC compile it again, on the GPU's
+  own thread (seconds; Mar's impeller: the page stopped 7.5 s, twice, as Material left was turned on).
+  So `ExactStock.compile` also draws each of the three programs once, one pixel, one at a time, each
+  waited for by a fence polled from a timer (`warmDraw`): asked about a program while the GPU still
+  compiled the one before (three's checks at a program's first use), the page stopped until it was
+  done. The quad that shows the picture is built there too. The browser keeps that compile as well:
+  on a later visit none of it takes time.
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis

@@ -1299,17 +1299,61 @@ void main() {
     const THREE = this.THREE;
     this.lights(scene);
     this.mesh.visible = true;
+    // (the quad that shows it in the main scene, for the screen, built here too: built at its
+    // first draw, the page waited there for the GPU)
+    const shown = this.quad.visible;
+    this.quad.visible = true;
+    const q = renderer.compileAsync(this.quad, camera, scene);
+    this.quad.visible = shown;
     // (built for where it is drawn, its own target: the program for the screen is another)
     const rt = castTarget(THREE, 1, 1);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
-    const p = Promise.all([this.scene, this.reuseScene, this.holeScene].map((sc) => renderer.compileAsync(sc, camera)));
+    const p = Promise.all([q, ...[this.scene, this.reuseScene, this.holeScene].map((sc) => renderer.compileAsync(sc, camera))]);
     renderer.setRenderTarget(prev);
-    return p.then((x) => {
+    return p.then(async (x) => {
+      await this.warmDraw(renderer, camera, rt);
       rt.dispose();
       return x;
     });
   }
+
+  /** Each of its programs drawn once, one pixel, waited for without holding the page. A program
+   *  built is not yet ready on Windows: its first draw has the GPU's driver compile it (seconds for
+   *  the cast's), and the page stopped there, at its first frame, as Material left was turned on
+   *  (Mar's impeller: 7.3 s) and again at the first moving frame. */
+  async warmDraw(renderer, camera, rt) {
+    const gl = renderer.getContext();
+    // (one at a time, each waited for: a program's first draw asks the GPU about it, and asked
+    // while the GPU compiled the one before, the page stopped until it was done)
+    for (const [sc, o] of [[this.scene, this.mesh], [this.reuseScene, this.reuseMesh], [this.holeScene, this.holePts]]) {
+      const prev = renderer.getRenderTarget(), auto = renderer.autoClear, culled = o.frustumCulled;
+      o.frustumCulled = false;
+      renderer.autoClear = false;
+      try {
+        renderer.setRenderTarget(rt);
+        renderer.render(sc, camera);
+      } finally {
+        o.frustumCulled = culled;
+        renderer.autoClear = auto;
+        renderer.setRenderTarget(prev);
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) return;
+      gl.flush();
+      await new Promise((done) => {
+        const t0 = performance.now();
+        const poll = () => {
+          if (gl.isContextLost() || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED || performance.now() - t0 > 60000) {
+            gl.deleteSync(sync);
+            done();
+          } else setTimeout(poll, 50);
+        };
+        poll();
+      });
+    }
+  }
+
 
   /** Its own scene (drawn into its own target, a share at a time: see step), lit as `main`. */
   lights(main) {

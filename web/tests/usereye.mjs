@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, waitFor } from "./harness.mjs";
+import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
@@ -288,6 +288,7 @@ const SECTION_S = {
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
   "rotary adaptive finish across its slider": [0, 0], "the pockets of a STEP part": [0, 0],
+  "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
 };
 let shardPlan = null;
@@ -4449,6 +4450,78 @@ try {
       await clean("rotary adaptive finish across its slider");
     }
   }
+  // ---------------------------------------------------------------- the impeller's material left turned on
+  // (Mar: the page stopped for seconds as Material left was turned on: the GPU's driver compiled the sharp
+  // picture's programs at their first draw) in a browser of its own, new (a browser keeps the driver's
+  // compile, and the sections before have drawn the sharp picture), with the GPU only (MARCAM_E2E_GPU=1):
+  // Mar's impeller centred, its adaptive finish ticked and selected, the toolpaths off, seen from the
+  // front right, then Material left from its button: the page's timers, its frames and the GPU (a pixel
+  // read back waits for all it has to do, as the screen does) never held up over 2 s
+  if (want("the impeller's material left turned on")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-adaptive-finish.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else if (await softDrawn()) console.log("      (skipped: software GL; MARCAM_E2E_GPU=1 for it)");
+    else {
+      const b2 = await startApp({ url });
+      try {
+        const r2 = (e) => b2.js(e);
+        const S2 = b2.S;
+        const at = async (css, text) => {
+          const p = await r2(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (${text ? `!new RegExp(${JSON.stringify(text)}, 'i').test(e.textContent || e.title || '')` : "false"}) continue; const r = e.getBoundingClientRect(); if (r.width < 2) continue; e.scrollIntoView({ block: 'nearest' }); const q = e.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; } return null; })()`);
+          if (!p) throw new Error(`nothing to click: ${css}`);
+          await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+          await S2("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+          await S2("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+          await sleep(800);
+        };
+        const planned2 = () => waitFor(() => r2("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        await r2("(() => { window.confirm = () => true; return true; })()");
+        {
+          const doc = await S2("DOM.getDocument");
+          const { nodeId } = await S2("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await S2("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => r2("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await planned2();
+        await at("#tree .tree-setup.active [data-act=part]");
+        await at("button[data-preset=axis]", "Center on axis");
+        await sleep(3000);
+        await planned2();
+        if (!(await r2("document.querySelector('#tree .tree-op[data-op=op3] [data-act=enable]').checked"))) {
+          await at("#tree .tree-op[data-op=op3] [data-act=enable]");
+          await sleep(3000);
+          await planned2();
+        }
+        await at("#tree .tree-op[data-op=op3] .tree-label");
+        await r2("(document.activeElement?.blur?.(), true)");
+        const box = await r2("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()");
+        await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: box[0] + box[2] / 2, y: box[1] + box[3] / 2 });
+        for (let i = 0; i < 2; i++) {
+          await S2("Input.dispatchKeyEvent", { type: "keyDown", key: "t", code: "KeyT", text: "t" });
+          await S2("Input.dispatchKeyEvent", { type: "keyUp", key: "t", code: "KeyT" });
+          await sleep(300);
+        }
+        // (the camera where Mar's frames were taken: the impeller from the front right, 45 mm off)
+        await r2("(() => { const v = window.__marcam.state.three, T = v.THREE; const c = v.groups.work.localToWorld(new T.Vector3(-5, 0, 0)); v.camera.position.copy(c).add(new T.Vector3(1, 0.3, 0.4).normalize().multiplyScalar(45)); v.controls.target.copy(c); v.controls.update(); v.controls.dispatchEvent({ type: 'change' }); return true; })()");
+        await sleep(1500);
+        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        await at(".view-toggles button[title^='Material left']");
+        await sleep(3000);
+        await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
+        await sleep(5000);
+        const { data } = await S2("Page.captureScreenshot", { format: "png" });
+        writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_impeller_material_left_turned_on.png`), Buffer.from(data, "base64"));
+        const gaps = JSON.parse(await r2("JSON.stringify(window.__eyeGaps)"));
+        check("Mar's impeller, Material left turned on (a new browser): the page never stopped (its timers, its frames and the GPU none held up over 2 s) until its sharp picture was made",
+          gaps.js < 2000 && gaps.raf < 2000 && gaps.gpu < 2000, JSON.stringify({ jsMs: Math.round(gaps.js), frameMs: Math.round(gaps.raf), gpuMs: Math.round(gaps.gpu), whole: await r2("!!window.__marcam.machining.state.exact?.complete") }));
+      } catch (e) {
+        check("Mar's impeller, Material left turned on (a new browser): driven to the end", false, e.message);
+      } finally {
+        await b2.close();
+      }
+    }
+  }
   // ---------------------------------------------------------------- the impeller's material left
   // (Mar's impeller, #10: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm
   // at the chosen grid, the gouge check 0.0045 mm) Mar's impeller project (a copy, where it is beside the
@@ -4502,10 +4575,9 @@ try {
       check("Mar's impeller, Material left on: the simulated stock's deepest gouge at the chosen grid (Normal) within 0.02 mm, as the gouge check's (no gouge read under the blades leaning over the hub)",
         sim !== null && chk !== null && sim <= 0.02 && chk <= 0.02, JSON.stringify({ grid: await grid(), seen, s: Math.round((Date.now() - t0) / 1000) }));
       // (Mar: "a lot of visual glitching ... while turning that view on and moving it"; 2026-12-05: "Never
-      // paint picks in Material left") centred, its adaptive finish ticked (its picked face is the blades
-      // and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with Material left
-      // on, the view the same with the operation selected (its picks shown) as with nothing selected
-      // (Escape); with it off, the picks change the view
+      // paint picks in Material left") centred, its adaptive finish ticked and selected (its picked face
+      // is the blades and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with
+      // Material left on its picks not drawn, at rest and held mid-drag; with it off, drawn
       await click("#tree .tree-setup.active [data-act=part]");
       await settled();
       await click("button[data-preset=axis]", "Center on axis");

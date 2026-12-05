@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Material left: no freeze as it is turned on (2026-12-05)
+
+Mar's impeller: the first time Material left was turned on, the page stopped for about 7.5 s, then
+again for as long once the view moved. The GPU's driver compiled the sharp picture's programs at their
+first draw, and the page waited on it. They are now drawn once ahead, as soon as a project needs them,
+without the page waiting: turning Material left on no longer stops it (its slowest frame about half a
+second). The first time after the app's shader changes, the 3D view may still pause for a few seconds
+while it loads (the rest of the page keeps working); after that, never.
+
 ### A click on the 3D view's toolbar picks nothing under it (2026-12-05)
 
 With an operation picking its geometry, a click on one of the view's toolbar buttons (Simulated stock,
