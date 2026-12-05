@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Wall finishing facing the walls plans in channels narrower than the ball (2026-12-05)
+
+Rotary wall finishing with "Face the walls" (on by default, since v1.12.0) was refused as too fine to plan
+on a hub whose channels are narrower than the ball (ten fins 1.8 mm apart at the hub, a 3.175 mm ball).
+There the ball spans the channel, touching both walls, and the tool was turned to one wall at one point and
+to the other at the next: the A axis swung some 30 degrees back and forth every 0.06 mm. Where the ball spans
+the channel it now stays upright (turning it faces neither wall better), and the turned poses are found with
+the quicker drop rotary flowline uses. Elsewhere nothing changes.
+
 ### The HOZLY tapered ball nose mills in the tool library (2026-12-04)
 
 Mar: four HOZLY tapered ball nose mills, carbide, 2 flutes, 1/8" (3.175 mm) shank, 38 mm long, 15 mm of

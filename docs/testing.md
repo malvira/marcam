@@ -213,7 +213,7 @@ without) and usereye's "fillet pencil pass"; round the blades' ends: `the_blade_
 is left on the edges, with and without; how far the ball's centre comes nearer the faces than its
 radius, the drop checks seeing a blade's height beside its end face), `no_wrap_past_the_part_or_the_x_range`
 (a blade that ends with the hub, a range that cuts one off: the same moves) and usereye's "blade edges
-wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm short); wall finishing: `wall_finishing_turns_to_face_the_walls`
+wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm short); wall finishing: `wall_finishing_turns_to_face_the_walls`, `tests/rotary_flowline.rs`'s `wall_finishing_facing_the_walls_in_channels_narrower_than_the_ball` (ten fins, a ball wider than their channels: planned, clean, A not swinging back and forth)
 and usereye's "wall finishing facing the walls"; rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls".
 

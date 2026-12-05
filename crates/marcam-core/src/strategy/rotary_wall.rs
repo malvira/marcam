@@ -208,7 +208,7 @@ pub fn rotary_wall_offset(
     dc: &DropCutter,
     safe_r: f64,
     op: &RotaryWall,
-    far: Option<(&crate::mesh::Mesh, &DropCutter)>,
+    far: Option<(&crate::mesh::Mesh, &crate::dropcutter::OffsetDrop)>,
     most: f64,
 ) -> Result<f64, String> {
     if op.step_down <= 0.0 || op.sample_mm <= 0.0 {
@@ -242,7 +242,7 @@ pub fn rotary_wall_offset(
         _ => None,
     };
     let tipf = |x: f64, a: f64, y: f64, fl: f64| match far {
-        Some((_, d)) => d.radius_at_offset(x, a, y, fl),
+        Some((_, d)) => d.tip(x, a, y, fl),
         None => dc.radius_at_offset(x, a, y, fl),
     };
     let facing = far.zip(ball).map(|((mesh, _), ball)| Facing {
@@ -372,9 +372,24 @@ pub fn rotary_wall_offset(
                 let turn = a0 - start;
                 // (turned from where the tool touches, dropped exactly: the grid's height is the
                 // highest round it, a little off the wall; not turned, as it was)
-                let face = |q: [f64; 3]| {
+                // (the room the ball's centre has across the stretch at a point, mm round the
+                // axis at the radius it is at: less than the ball's width, the ball spans the
+                // channel, touching both walls at once, and turning it faces neither better; it
+                // turned to one wall at one point and the other at the next, the A axis swinging
+                // some 30 degrees back and forth every 0.06 mm, past the planning budget)
+                let spans = |i: usize| {
+                    let r = match level {
+                        Some(l) => l,
+                        None => cached(c.xs[i], 0.5 * (c.hi[i] + c.lo[i])),
+                    };
+                    (c.hi[i] - c.lo[i]).to_radians() * (r + br) < 2.0 * br
+                };
+                let face = |q: [f64; 3], i: usize| {
                     let base = [q[0], y, q[1], q[2]];
                     let Some(f) = &facing else { return base };
+                    if spans(i) {
+                        return base;
+                    }
                     let on = dc.radius_at_offset(q[0], q[2], y, floor) + op.leave_radial;
                     let z = match level {
                         Some(l) => on.max(l),
@@ -389,7 +404,7 @@ pub fn rotary_wall_offset(
                 };
                 let z0 = zf(c.xs[0], a0);
                 let p0 = [c.xs[0], z0, a0];
-                let s4 = face(p0);
+                let s4 = face(p0, 0);
                 out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
                 out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
                 out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
@@ -413,7 +428,7 @@ pub fn rotary_wall_offset(
                         }
                         let a = pass_a(i);
                         let q = [c.xs[i], zf(c.xs[i], a), a];
-                        let q4 = face(q);
+                        let q4 = face(q, i);
                         let same = |o: &mut Vec<Move>, p: [f64; 3], q: [f64; 3]| {
                             offset_refine(o, &zf, p, q, y, tol, 0, feeds)
                         };

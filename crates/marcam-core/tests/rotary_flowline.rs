@@ -17,6 +17,11 @@ fn quad(t: &mut Vec<[[f64; 3]; 3]>, p: [[f64; 3]; 4]) {
 
 /// A hub of radius 6 from X -30 to 0, and four fins out to radius 12, 2 mm thick, twisting.
 fn finned() -> Mesh {
+    fins(4)
+}
+
+/// The hub with `n` fins, evenly round.
+fn fins(n_fins: usize) -> Mesh {
     let mut t = Vec::new();
     let n = 72;
     let at = |x: f64, r: f64, th: f64| [x, r * th.cos(), r * th.sin()];
@@ -35,10 +40,10 @@ fn finned() -> Mesh {
             ],
         );
     }
-    for k in 0..4 {
+    for k in 0..n_fins {
         for j in 0..60 {
             let (x0, x1) = (-30.0 + j as f64 * 0.5, -30.0 + (j + 1) as f64 * 0.5);
-            let th = |x: f64| (90.0 * k as f64 + TWIST * (x + 30.0)).to_radians();
+            let th = |x: f64| (360.0 / n_fins as f64 * k as f64 + TWIST * (x + 30.0)).to_radians();
             // a fin's corner: radius r, v across its thickness, at X x
             let c = |x: f64, r: f64, v: f64| {
                 let a = th(x);
@@ -285,4 +290,49 @@ fn a_rest_flowline_cuts_only_what_the_bigger_ball_could_not_reach() {
         "{far} of {} rest cuts away from the fins",
         rest.len()
     );
+}
+
+/// Wall finishing facing the walls (on by default) in channels narrower than the ball: ten fins,
+/// 1.8 mm apart at the hub, a 3.175 mm ball. It turned to one wall at one point and the other at
+/// the next, the A axis swinging some 30 degrees back and forth every 0.06 mm, and was refused as
+/// past its planning budget. Planned, clean, and turning about as much as with the walls not faced.
+#[test]
+fn wall_finishing_facing_the_walls_in_channels_narrower_than_the_ball() {
+    let mesh = fins(10);
+    let plan = |extra: Value| {
+        let j = job(extra.clone());
+        let tps =
+            marcam::plan_with_mesh(&j, Some(&mesh)).unwrap_or_else(|e| panic!("{extra}: {e}"));
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+        assert!(deepest < 0.01, "{extra}: {deepest} mm into the part");
+        // (how far A turns, all told, along the feed moves: posed or cut)
+        let pose_a = |axis: [f64; 3]| axis[2].atan2(axis[1]).to_degrees();
+        let mut last: Option<f64> = None;
+        let mut turned = 0.0;
+        let mut feeds = 0;
+        for m in &tps[0].moves {
+            let (a, fed) = match *m {
+                Move::Pose { axis, feed, .. } => (pose_a(axis), feed.is_some()),
+                Move::Cut { a, .. } => (a, true),
+                _ => {
+                    last = None;
+                    continue;
+                }
+            };
+            if let (Some(l), true) = (last, fed) {
+                turned += ((a - l + 180.0).rem_euclid(360.0) - 180.0).abs();
+                feeds += 1;
+            }
+            last = Some(a);
+        }
+        (feeds, turned)
+    };
+    let faced = plan(json!({"type": "rotary_wall", "step_down": 0.5}));
+    let upright = plan(json!({"type": "rotary_wall", "step_down": 0.5, "follow_walls": false}));
+    eprintln!("facing the walls: {faced:?}; upright: {upright:?}");
+    assert!(faced.0 > 1000, "{faced:?}");
+    // (the floors faced as before, beside the walls; no swinging back and forth in the channels:
+    // 675,000 degrees there before)
+    assert!(faced.1 <= 2.0 * upright.1, "{faced:?} {upright:?}");
 }

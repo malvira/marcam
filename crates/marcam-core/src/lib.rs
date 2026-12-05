@@ -2462,9 +2462,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     // (the passes found with the drop at the offset; the poses that turn, with one
                     // that reaches as far as they go)
                     let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
-                    let far = o
-                        .follow_walls
-                        .then(|| (mesh, index_cache::rotary(mesh, c, most)));
+                    let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
                     let f = far.as_ref().map(|(m, d)| (*m, &**d));
                     strategy::rotary_wall_offset(&mut b, &dc, safe_r, o, f, most)
                 } else {
