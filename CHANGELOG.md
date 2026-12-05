@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Rotary roughing takes each place down to the part, not to the level above it (2026-12-05)
+
+Where the part's lowest point at some X was between two of the roughing's levels, rotary roughing
+skipped that X at the lower level and left up to a step-down of stock above the part there. That
+level now takes it down to the part.
+
 ### The nightly full run has a backup slot (2026-12-05)
 
 Mar: "just add the backup slot". GitHub started no full run on the night of 12-05 (its scheduled runs are

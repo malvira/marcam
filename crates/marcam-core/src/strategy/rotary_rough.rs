@@ -503,10 +503,13 @@ pub fn rotary_rough(
                     })
                 })
                 .collect(),
+            // (thread milling: up to a step-down left on the part) where the part's lowest is
+            // between the level above and this one, this level takes it down to the part (the
+            // pass follows the part there), not only where it is below the level
             None => need
                 .iter()
                 .zip(&top)
-                .map(|(&z, &t)| z < level - 1e-6 && t > level + 1e-6)
+                .map(|(&z, &t)| z < prev - 1e-6 && t > level.max(z) + 1e-6)
                 .collect(),
         };
         for (mut xa, mut xb) in intervals(&mask, &xs) {
@@ -589,6 +592,70 @@ pub fn rotary_rough(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (thread milling: "rotary_rough can leave up to one step-down above the part") a stepped
+    /// part, 7.5 round on one end and 8.7 on the other, in a bar 10 round, 1 mm a level: the
+    /// 8.7 end is between the levels at 9 and 8; roughing takes it down to the part, not 9.
+    #[test]
+    fn every_x_is_roughed_down_to_the_part_not_to_the_level_above_it() {
+        use crate::dropcutter::Cutter;
+        use crate::job::Profile;
+        use crate::mesh::Mesh;
+        let part = Mesh::revolve(
+            &Profile {
+                points: vec![[-20.0, 7.5], [-10.0, 7.5], [-10.0, 8.7], [0.0, 8.7]],
+                beyond_front: None,
+            },
+            720,
+        );
+        let dc = DropCutter::new(&part, Cutter::Flat { radius: 1.5 });
+        let op = RotaryRough {
+            tool: 1,
+            leave_axial: 0.0,
+            x_range: [-20.0, 0.0],
+            step_down: 1.0,
+            step_x: 1.0,
+            leave_radial: 0.0,
+            sample_deg: 6.0,
+            tolerance: 0.01,
+            min_radius: 0.0,
+            feed: 500.0,
+            plunge_feed: 150.0,
+            ramp_angle: 30.0,
+            smoothing: None,
+            rest: false,
+            max_bite: None,
+        };
+        let mut b = Builder::new();
+        b.tool_change(1, 12000);
+        rotary_rough(&mut b, &dc, 10.0, 15.0, &op, None, None, None).unwrap();
+        // on the 8.7 end, clear of the step by the tool's radius and more
+        let low = b
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Cut { x, r, .. } if (-7.0..=-2.0).contains(x) => Some(*r),
+                _ => None,
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (low - 8.7).abs() < 0.02,
+            "the 8.7 end roughed down to {low}, not to the part"
+        );
+        // and the 7.5 end too
+        let low75 = b
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Cut { x, r, .. } if (-18.0..=-13.0).contains(x) => Some(*r),
+                _ => None,
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (low75 - 7.5).abs() < 0.02,
+            "the 7.5 end roughed down to {low75}"
+        );
+    }
 
     /// (Mar's impeller) a pass's ramp in from above that crosses a blade's wall: the ball's
     /// path rises 10 mm in its radius, over the wall's edge, between two of the ramp's
