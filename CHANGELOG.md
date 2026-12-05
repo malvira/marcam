@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The chuck and tailstock view toggles only on a 4th-axis setup (2026-12-05)
+
+The 3D view's chuck (K) and tailstock (L) toggles were meant to show only on a 4th-axis setup, and the
+tailstock's only when it has one, but the bar's button style kept them on the screen on a vise setup
+too. They are now gone where there is nothing for them to show.
+
 ### Material left: the stock no longer looks see-through while the view turns; picks not painted over it (2026-12-05)
 
 Mar's impeller, its adaptive finish selected, Material left on: as the view was orbited, zoomed or
