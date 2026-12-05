@@ -128,6 +128,17 @@ Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirecto
 (`8001` in `marcam-serve-8001` for the stable one.) Never start them as children of your own shell: they
 end with it.
 
+**They start at log on, and come back if one stops** (Mar, 2026-12-05). A Task Scheduler task, "marcam
+servers" (user malvira, normal rights, trigger At log on), runs
+`C:\Users\malvira\ClaudeCode\marcam-servers-watchdog.ps1` with no window (through
+`marcam-servers-watchdog.vbs` beside it). Every 15 s it asks each port for `/web/`; one that has not
+answered twice, 10 s apart, with nothing listening on its port, is started again as above, each in its own
+checkout (`:8001` keeps serving its stable one). Its log is `marcam-servers-watchdog.log`, and each
+server it starts writes to `marcam-server-<port>.log` (all beside it). It never fights a deploy: while
+`C:\Users\malvira\ClaudeCode\marcam-servers.deploying` exists (younger than 10 minutes) it starts
+nothing, so **a deploy that stops a server writes that file first and deletes it once the server is
+back**. Tested: `:8000` stopped by hand was answering again 28 s later, `:8001` untouched.
+
 ## Promoting to port 8001
 
 What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitHub's full run (the nightly on
