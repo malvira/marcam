@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A new thread mill's depth follows its pitch (2026-12-05)
+
+A new thread milling operation came with a thread depth of 0.54 mm whatever its pitch (the depth
+for a 1 mm pitch). It now comes empty, so ISO metric's depth for the pitch is used (0.541 x the
+pitch inside a hole, 0.613 x on a boss) and follows the pitch when it is changed.
+
 ### Rotary roughing takes each place down to the part, not to the level above it (2026-12-05)
 
 Where the part's lowest point at some X was between two of the roughing's levels, rotary roughing

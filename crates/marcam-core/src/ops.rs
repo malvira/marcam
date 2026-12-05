@@ -796,7 +796,7 @@ fn types() -> Vec<OperationType> {
                 p("internal", "boolean", "", "A thread in a hole (else on a boss).").opt(json!(true)),
                 p("hand", "choice", "", "Right- or left-hand thread.").choices(&["right", "left"]).opt(json!("right")),
                 p("direction", "choice", "", "Climb or conventional milling, spindle clockwise.").choices(&["climb", "conventional"]).opt(json!("climb")),
-                p("thread_depth", "number", "mm", "The thread's radial depth (default: ISO metric's for the pitch).").opt(Value::Null).min(0.0),
+                p("thread_depth", "number", "mm", "The thread's radial depth. Empty: ISO metric's for the pitch (0.541 P inside a hole, 0.613 P on a boss).").auto().min(0.0),
                 p("passes", "integer", "", "Radial passes to the depth.").opt(json!(1)).min(1.0),
                 p("spring_passes", "integer", "", "Passes again at the final size.").opt(json!(0)).min(0.0),
                 feed(),
@@ -1854,8 +1854,8 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                     v.insert("internal".into(), json!(true));
                     v.insert("hand".into(), json!("right"));
                     v.insert("direction".into(), json!("climb"));
-                    // ISO metric inside a nut: 5/8 of the thread's height
-                    v.insert("thread_depth".into(), json!(0.54));
+                    // (thread milling: "default thread_depth is 0.54 for every pitch") none given:
+                    // ISO metric's for the pitch when planned, following the pitch as it changes
                     v.insert("passes".into(), json!(2));
                     v.insert("spring_passes".into(), json!(0));
                 }
@@ -2369,6 +2369,31 @@ G0 Z16
             }
         )
         .is_err());
+    }
+
+    /// (thread milling: "default thread_depth is 0.54 for every pitch") a new thread mill's
+    /// depth follows its pitch: none given, so ISO metric's is worked out when planned
+    #[test]
+    fn a_new_thread_mill_leaves_its_depth_to_the_pitch() {
+        let job = Job::from_json(include_str!("../../../examples/knob/knob.job.json")).unwrap();
+        let mut boxed = job.clone();
+        boxed.stock_box = Some(crate::job::StockBox {
+            min: [0.0, 0.0, -10.0],
+            max: [60.0, 40.0, 0.0],
+        });
+        let cx = DefaultsContext {
+            job: &boxed,
+            regions: None,
+            machine: None,
+            tool: None,
+            boundary: None,
+            part_xy: None,
+            part_z: None,
+        };
+        let v = defaults("thread_mill", &cx).unwrap();
+        assert!(v.get("thread_depth").is_none_or(|x| x.is_null()), "{v}");
+        let t = find("thread_mill").unwrap();
+        assert!(t.params.iter().any(|p| p.name == "thread_depth" && p.auto));
     }
 
     #[test]
