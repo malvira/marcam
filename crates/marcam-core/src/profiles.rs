@@ -628,6 +628,12 @@ impl LibTool {
             LibShape::ThreadMill { .. } => Some("thread_mill".to_string()),
             _ => None,
         };
+        // (thread milling: "the library thread mill's pitch range is dropped") kept on the tool,
+        // so a thread mill planned for a pitch it does not cut is refused
+        let pitch = match self.shape {
+            LibShape::ThreadMill { pitch, .. } => pitch,
+            _ => None,
+        };
         Ok(Tool {
             number,
             description: self.name.clone(),
@@ -638,6 +644,7 @@ impl LibTool {
             neck_diameter: self.neck_diameter,
             neck_length: self.neck_length,
             only,
+            pitch,
             stickout: self.stickout,
             holder_diameter: None,
             holder_length: None,
@@ -1851,6 +1858,8 @@ mod tests {
         assert_eq!((b.shank_radius, b.stickout), (1.5875, 19.0));
         let m3 = lib.tool("thread-m3").unwrap().to_job_tool(2).unwrap();
         assert_eq!(m3.only.as_deref(), Some("thread_mill"));
+        // (thread milling: "the library thread mill's pitch range is dropped") kept
+        assert_eq!(m3.pitch, Some([0.5, 0.5]));
         // flutes to 2, a 1.554 mm neck to 9, a 4 mm cone to the 3.175 mm shank
         let parts = crate::collision::ToolBody::of(&m3).shank_parts();
         assert_eq!(parts[0], (2.0, 9.0, 0.777));

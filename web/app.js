@@ -3262,7 +3262,8 @@ function toJobTool(t, number) {
     return { ...base, kind: "tapered_ball", tip_diameter: s.tip_diameter, taper_angle: s.taper_angle, diameter: s.diameter };
   // (a drill only drills, a thread mill only mills threads)
   if (s.kind === "drill") return { ...base, kind: "flat", diameter: s.diameter, only: "drill" };
-  if (s.kind === "thread_mill") return { ...base, kind: "vbit", angle: s.angle ?? 60, diameter: s.diameter, only: "thread_mill" };
+  // (its pitches kept: one planned for another pitch is refused)
+  if (s.kind === "thread_mill") return { ...base, kind: "vbit", angle: s.angle ?? 60, diameter: s.diameter, only: "thread_mill", ...(s.pitch ? { pitch: s.pitch } : {}) };
   throw new Error(`${t.name}: ${s.kind} tools are not used by the strategies yet`);
 }
 

@@ -146,7 +146,7 @@ These are the shapes a tool can have, and how the strategies use each:
 | `vbit` | `angle` (included), `diameter`, optional `tip_diameter` | a sharp cone (the tip flat is ignored) |
 | `tapered_ball` | `tip_diameter`, `taper_angle` (each side from the axis, deg), `diameter` | a ball of the tip's size blending (tangent) into a cone up to the diameter; drop-cutter, scallop stepover and simulation use the true shape (a taper of 0 is a plain ball). The GPU simulation has no such shape, so these programs run on the CPU |
 | `drill` | `diameter`, `point_angle` | a flat tool only drilling takes (its point at the hole's depth) |
-| `thread_mill` | `diameter`, `angle`, optional `pitch` ([smallest, largest]) | a V-bit only thread milling takes |
+| `thread_mill` | `diameter`, `angle`, optional `pitch` ([smallest, largest]) | a V-bit only thread milling takes, its `pitch` kept on the job's tool: a thread mill planned for another pitch is refused |
 
 ### What is above the flutes: shank, stickout, holder
 

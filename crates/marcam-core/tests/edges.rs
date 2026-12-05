@@ -256,3 +256,21 @@ fn m8_and_m6_threads_on_bosses_go_round_outside_them() {
         assert!(g.iter().all(|r| r.max_depth < 0.02), "M{d}: {g:?}");
     }
 }
+
+/// (thread milling: "the library thread mill's pitch range is dropped") a thread mill for 0.5
+/// mm pitches planned for an M6 x 1: refused, said why; for 0.5: planned
+#[test]
+fn a_thread_mill_is_planned_only_for_its_pitches() {
+    let op = |pitch: f64| {
+        json!({"id": "e1", "type": "thread_mill", "tool": 5, "points": [[30.0, 20.0]], "diameter": 6.0, "pitch": pitch,
+        "depth": 4.0, "top": -0.5, "feed": 200.0, "plunge_feed": 60.0})
+    };
+    let mut job = plate_with(op(1.0));
+    job.tools.iter_mut().find(|t| t.number == 5).unwrap().pitch = Some([0.5, 0.5]);
+    let mesh = load_mesh(&job, &root().join("examples/plate")).unwrap();
+    let e = plan_with_mesh(&job, mesh.as_ref()).unwrap_err().to_string();
+    assert!(e.contains("T5 cuts pitches 0.5 to 0.5 mm, not 1"), "{e}");
+    let mut job = plate_with(op(0.5));
+    job.tools.iter_mut().find(|t| t.number == 5).unwrap().pitch = Some([0.5, 0.5]);
+    cuts(&job);
+}

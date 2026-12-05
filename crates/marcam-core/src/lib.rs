@@ -3355,6 +3355,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                         .to_string(),
                                 ));
                             }
+                            // (its library's pitches: another pitch's profile is not its teeth's)
+                            if let Some([lo, hi]) = tool.pitch {
+                                if !(o.pitch >= lo - 1e-9 && o.pitch <= hi + 1e-9) {
+                                    return Err(err(format!(
+                                        "thread mill: T{} cuts pitches {lo} to {hi} mm, not {}",
+                                        tool.number, o.pitch
+                                    )));
+                                }
+                            }
                             // its helices written as G2/G3 arcs on a vise
                             if let Some(Move::Operation { arcs, .. }) = b
                                 .moves

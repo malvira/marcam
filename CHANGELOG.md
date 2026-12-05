@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A library thread mill is planned only for the pitches it cuts (2026-12-05)
+
+A thread mill from the tool library lost its pitch range when it was added to a project, so an
+operation could mill a 1 mm pitch with a 0.5 mm pitch's teeth and nothing said so. The range is
+kept on the project's tool, and a thread mill planned for another pitch is refused with the reason.
+
 ### Material left: the view settles sooner after it is turned (2026-12-05)
 
 Mar's impeller with Material left on: once the view stopped turning, its sharp picture took 5 to 8 s

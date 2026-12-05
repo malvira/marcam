@@ -630,6 +630,10 @@ pub struct Tool {
     /// suits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<String>,
+    /// A thread mill's pitches, mm (smallest, largest), from its library: a thread mill
+    /// planned for another pitch is refused (default: any).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<[f64; 2]>,
     /// Length from the tip to the holder (default: flute length + 5 mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stickout: Option<f64>,
@@ -658,6 +662,7 @@ impl Tool {
             neck_diameter: None,
             neck_length: None,
             only: None,
+            pitch: None,
             stickout: None,
             holder_diameter: None,
             holder_length: None,
