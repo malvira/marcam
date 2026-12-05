@@ -299,7 +299,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   planned or changed mark) pauses that operation; another click resumes it. A paused operation is
   planned as if disabled, and so are the operations after it in its setup and those of later
   setups that start from its stock: they are held (they may cut the stock it leaves), shown with a
-  muted dot. An operation added with Add operation starts paused. An edit that changes nothing
+  muted dot. An operation added with Add operation, or copied (its ⧉, Ctrl+D, Ctrl+drag to another setup), starts paused. An edit that changes nothing
   planned (one to a paused operation, its picks or settings) plans nothing (`planInputs`); a
   resume plans once. Their toolpaths leave the view meanwhile, the results shown as not current;
   an NC export with a paused or held operation is not written. Kept for the page only: a reload, New,

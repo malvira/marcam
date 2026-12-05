@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A copied operation starts paused (2026-12-05)
+
+Mar: "copying an op (like the last op) triggers a regen of the op that was copied. it shouldn't". The
+original was not planned again, but its copy was planned at once, and its toolpath, the same as the
+original's, was drawn over it as it came, so the original looked planned again. A copy (its ⧉, Ctrl+D,
+or Ctrl+drag onto another setup) now starts paused, as an operation added with Add operation does:
+nothing is planned until its pause mark is clicked.
+
 ### Tests: the 4th-axis rest roughing check reads the G-code as written now (2026-12-05)
 
 Its section said rest roughing planned nothing along X, while it did: since NC comments are never nested

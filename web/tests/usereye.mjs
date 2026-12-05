@@ -9413,6 +9413,48 @@ try {
       JSON.stringify({ spot, why, under, before, afterStock, canPlay: !!canPlay, afterPlay }));
     await clean("toolbar clicks pick nothing");
   }
+  if (want("a copy plans nothing")) {
+    // (Mar: "copying an op (like the last op) triggers a regen of the op that was copied. it
+    // shouldn't") the plate planned; its last operation copied with its ⧉: the original never
+    // shown planned again, nor planned again by the engine; the copy (a new operation) paused,
+    // as Add operation's are (planned at once, its path, the same as the original's, was drawn
+    // over the original's as it came: the original seemed planned again)
+    const asIs = url.replace(/[?&]testNewOpsRun=1/, "").replace(/\?$/, "");
+    await S("Page.navigate", { url: asIs });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    await waitFor(async () => { const s = await states(); return Object.keys(s).length > 0 && Object.values(s).every((v) => v === "planned") && (await read("document.body.dataset.state !== 'busy'")); }, "the plate example planned", 180000 * SLACK);
+    await settled();
+    // the last operation planned (its files' order)
+    const last = await read("(() => { const s = window.__marcam.state.tree.doc.setups.find((x) => x.id === window.__marcam.state.tree.setup); return s.outputs.flatMap((o) => o.operations).pop(); })()");
+    const ids0 = await read("window.__marcam.state.tree.doc.setups[0].operations.map((o) => o.id)");
+    // what its badge shows from here on (every change), and the engine's counts
+    await read(`(() => { const R = window.__copyRec = { seen: [], pc: JSON.stringify(window.__marcam.state.result?.plan_cache), result: window.__marcam.state.result };
+      const look = () => { const e = document.querySelector('#tree .op-state[data-state-for="${last}"]'); const v = e?.dataset.state || 'gone'; if (R.seen[R.seen.length - 1] !== v) R.seen.push(v); };
+      look(); window.__copyObs?.disconnect(); window.__copyObs = new MutationObserver(look); window.__copyObs.observe(document.body, { subtree: true, childList: true, attributes: true }); return true; })()`);
+    await click(`#tree .tree-op[data-op="${last}"] [data-act="dup"]`);
+    await waitFor(() => read(`window.__marcam.state.tree.doc.setups[0].operations.length === ${ids0.length + 1}`), "the copy added", 30000).catch(() => {});
+    await sleep(2500);
+    await settled();
+    const rec = await read("(() => { window.__copyObs?.disconnect(); const R = window.__copyRec; return { seen: R.seen, pc: R.pc, pcNow: JSON.stringify(window.__marcam.state.result?.plan_cache), sameResult: R.result === window.__marcam.state.result }; })()");
+    const copy = await read(`window.__marcam.state.tree.doc.setups[0].operations.map((o) => o.id).find((id) => !${JSON.stringify(ids0)}.includes(id))`);
+    const after = await states();
+    await shot("copy_plans_nothing");
+    check("A copy plans nothing: the last operation copied with its ⧉, its badge stays planned throughout (never changed or being planned), the copy added after it paused, as a new operation is; the results as they were",
+      !!copy && rec.seen.every((v) => v === "planned") && after[last] === "planned" && after[copy] === "paused" && (rec.sameResult || JSON.parse(rec.pcNow || "{}").planned === 0),
+      JSON.stringify({ last, copy, rec, after }));
+    // resumed: only the copy planned, the original replayed
+    await click(`#tree .op-state[data-state-for="${copy}"]`);
+    await waitFor(async () => (await states())[copy] === "planned", "the copy planned", 120000 * SLACK).catch(() => {});
+    await settled();
+    const pc = await read("window.__marcam.state.result?.plan_cache");
+    const after2 = await states();
+    check("A copy plans nothing: resumed (its badge clicked), it alone is planned, every operation before it reused",
+      after2[copy] === "planned" && after2[last] === "planned" && pc?.planned === 1 && pc?.reused === ids0.length, JSON.stringify({ pc, after2 }));
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

@@ -2665,7 +2665,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** (Mar) Operation `id` of the setup worked on duplicated: right after it in its file (or,
    *  `into` another setup, last there; its picks looked for on that setup's part, flagged
    *  when not found), a new id, "<name> copy", everything else the same; selected, its form
-   *  open; one edit. */
+   *  open, paused as a new operation is; one edit. */
   async function duplicateOp(id, into) {
     const s = setup();
     const op = s?.operations.find((o) => o.id === id);
@@ -2703,6 +2703,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     t.retype = null;
     t.focus = null;
     t.selected = copy.id;
+    // (Mar: "copying an op (like the last op) triggers a regen of the op that was copied"; "new ops
+    // should start paused") the copy, a new operation, starts paused as Add operation's do: planned
+    // at once, its toolpath (the same as its original's) was drawn over the original's as it came,
+    // which looked like the original planned again
+    if (window.__marcam.newOpsPaused !== false) window.__marcam.pauseOp?.(dest.id, copy.id, true);
     await commit({ label: `Duplicated ${id} as ${copy.id}${dest === s ? "" : ` in ${dest.name || dest.id}`}.` });
   }
 
