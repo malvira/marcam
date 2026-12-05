@@ -6,6 +6,7 @@ pub mod bore;
 pub mod custom;
 pub mod edges;
 pub mod engrave;
+mod facing;
 mod flank_chamfer;
 mod helical_knurl;
 pub mod parting;

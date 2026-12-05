@@ -8730,6 +8730,72 @@ try {
       !!partOn && partOn.w > 50 && !partOff && !!(await partDrawn()) && dPart > n * 0.01, JSON.stringify({ partOn, partOff, dPart, n }));
     await clean("the playback's part and stock outline");
   }
+  // (Mar: "Rotary adaptive finish gets painted surface picking (Brush/Patches/Grow) like rotary_finish")
+  // the finned hub on the 4th axis, rotary adaptive finishing added: its surface tools are there; Patches,
+  // a click on the part picks a patch, planned again finishing only it (fewer lines than the whole)
+  if (want("rotary adaptive finish painted")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_adaptive_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const libP = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (libP) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_adaptive_finish')"), "rotary adaptive finishing added", 60000);
+    // (new operations start paused: its badge clicked, it plans)
+    const opId = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish').id");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const lines = () => read("(() => { const p = window.__marcam.state.result?.programs || []; return p.reduce((n, x) => n + (x.lines || 0), 0); })()");
+    const whole = await lines();
+    // (its form is open when it is selected: a click on its label then would close it)
+    if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
+    const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 30000).catch(() => null);
+    if (toolsSeen) {
+      await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+      await click("#surfTools [data-surf=patches]");
+      await sleep(1500);
+    }
+    const [vx, vy, vw, vh] = await viewRect();
+    const at = [vx + vw * 0.5, vy + vh * 0.5];
+    for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: at[0], y: at[1], button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+    await sleep(1500);
+    await planned();
+    // (the picks as the project keeps them: its geometry's ids)
+    const faces = await read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === '${opId}'); return [...(o.faces || []), ...(o.geometry || []).flatMap((g) => g.ids || [])]; })()`);
+    const picked = await lines();
+    await shot("rotary_adaptive_painted");
+    check("rotary adaptive finishing: Brush, Patches and Grow offered; a patch clicked on the part is picked (painted) and only it is finished, fewer lines than the whole",
+      !!toolsSeen && faces.some((f) => /^tri:/.test(f)) && whole > 0 && picked > 0 && picked < whole, JSON.stringify({ toolsSeen: !!toolsSeen, faces: faces.map((f) => f.slice(0, 40)), whole, picked }));
+    await clean("rotary adaptive finish painted");
+  }
   // (Mar: "show the release version in the web app, e.g. lower-right corner") what the served checkout
   // is, as git describes it, in the page's lower right corner, small, and never in the way of a click
   if (want("the release in the corner")) {
@@ -8990,6 +9056,87 @@ try {
     check("the Stock's Margin on Fit to part's row, nothing to unfold; 0 there and Fit to part: the block the part's own size across",
       !!row && row.margin && row.fit && row.sameRow && !row.inDetails && !row.more && !!size && !!part && Math.abs(size[0] - part[0]) < 0.01 && Math.abs(size[1] - part[1]) < 0.01, JSON.stringify({ row, size, part, ps }));
     await clean("margin beside fit to part");
+  }
+  // (Mar: "a huge improvement to flowline") the finned hub on the 4th axis, a rotary flowline on both
+  // blade sides: "Face the walls" in its form, on; Y varies along the passes (X, Y, Z and A together in
+  // the G-code); off, one Y a side; clean both ways
+  // (every file's tab picked in turn: the verifier's and the gouge check's lines)
+  const fileLines = async () => {
+    const lines = [];
+    for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+      await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+      await sleep(800);
+      lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+    }
+    return lines;
+  };
+  if (want("flowline facing the walls")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    // (added, it is selected, its form open: a click on it would close it)
+    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    const box = await read("(() => { const e = document.querySelector('#opForm [name=follow_walls]'); return e ? { label: e.closest('label')?.textContent.trim().slice(0, 40), on: e.checked } : null; })()");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // the G-code's Y words on feed moves: how many different, and the verifier's line
+    const ys = async () => {
+      await planned();
+      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const o = JSON.parse(r);
+      o.lines = await fileLines();
+      o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
+      o.gouge = o.lines.some((l) => /GOUGE:/.test(l));
+      return o;
+    };
+    const follow = await ys();
+    await shot("flowline_facing_walls");
+    if (box) {
+      await click("#opForm [name=follow_walls]");
+      await waitFor(() => read(`${jobOps}[0].follow_walls === false`), "Face the walls off", 20000).catch(() => {});
+    }
+    const fixed = await ys();
+    check("rotary flowline on blade sides: \"Face the walls\" in its form, on", !!box && box.on, JSON.stringify(box));
+    check("facing the walls, Y varies along the passes; off, one Y a side; verified clean both ways",
+      follow.n > 20 && fixed.n <= 2 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(follow.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(fixed.verifier) && !follow.gouge && !fixed.gouge, JSON.stringify({ follow, fixed }));
+    await clean("flowline facing the walls");
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

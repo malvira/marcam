@@ -21,6 +21,30 @@ metric coarse thread of that size, from its top down to its foot (a pitch short 
 shoulder). A note says when something beside the boss is closer than the tool needs to go round it and come
 in from the side.
 
+### Rotary flowline on blade sides: Y along the passes, the tool facing the walls (2026-12-04)
+
+Mar: "a huge improvement to flowline" (the fin walls, finished with one Y offset a side, came out
+weak). On blade sides, with the Y offset worked out (0), Y now varies along the passes, X, Y, Z and A
+together: at each point of a wall the tool is turned to face it but for 15 degrees (off the ball's
+tip, where it does not cut), as far as the part lets it, the ball's centre where it was. On the test
+blades the tool met the faces side-on (78 degrees off their normal on average); now 20. "Face the
+walls" in the form (on by default); off, one Y a side as before. Wall finishing and the rotary
+adaptive finish come next.
+
+### Rotary adaptive finishing leans off the axis only as far as the shank and holder stay clear (2026-12-04)
+
+Mar: "Holder/shank clearance for simultaneous Y/A moves: check shank and holder against the blades and lean
+off only as far as is safe." Where rotary adaptive finishing stands the tool off the axis in Y (so the ball
+does not cut with its tip), it now checks the tool's shank and holder against the part there as well as the
+ball, and leans only as far as they stay clear: a quarter, half or three quarters of the way, or not at all.
+
+### Rotary adaptive finishing picks a painted surface (2026-12-04)
+
+Mar: "Rotary adaptive finish gets painted surface picking (Brush/Patches/Grow) like rotary_finish /
+rotary_parallel / rotary_flowline." Selected, a rotary adaptive finishing now offers the same surface
+tools: Patches (split where the part turns), Grow (from a click until an edge) and Brush, and finishes only
+what is picked.
+
 ### The simulation's "deepest gouge" agrees with the gouge check on parts with overhangs (2026-12-04)
 
 Mar's impeller: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm once the chosen

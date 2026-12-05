@@ -120,16 +120,19 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   takes a tool offset in Y where that helps. A flowline over the axis can be a rest finish (`rest_tool`: the
   number of an earlier flowline's bigger ball): it cuts only where its own ball reaches deeper
   than that one could (the fillets at the blades' roots, narrow channel floors).
+  On blade sides, `rotary_flowline` varies Y along its
+  passes (`follow_walls`, on by default, with the offset worked out): the tool turned to face each
+  point of a wall but for 15 degrees, off its tip, as far as the part lets it.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or
   with the tool's finish profile in the material the stepover and the feed that gives. Without
   it the spacing given is used.
 - `rotary_adaptive_finish`: 4-axis simultaneous finishing of the whole surface round the bar (or picked
-  faces) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
+  faces, or a surface painted finer than its faces: Patches, Grow and Brush, as for `rotary_finish`) to one scallop height, with the same finish slider as `adaptive_finish`: rows along the bar or
   round it (one helix), levels at constant radius on the walls, pencil passes in corners. Where the
   ball would cut with its tip, the tool stands off the axis in Y (`y_offset`: at most so far; empty:
-  the ball's radius; 0: never). A ball or a tapered ball; roughing before it.
+  the ball's radius; 0: never), and no farther than its shank and holder stay clear of the part. A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,

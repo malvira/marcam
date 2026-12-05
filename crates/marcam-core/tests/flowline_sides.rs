@@ -60,9 +60,31 @@ fn job(extra: Value, kind: &str) -> Job {
     .unwrap()
 }
 
+/// The posted program's verifier issues (the Z1's 4th axis): none.
+fn verified(tps: &[Toolpath]) {
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    for tp in tps {
+        let issues = marcam::verify_gcode(
+            &marcam::post(tp, &profile.post),
+            &marcam::limits_for(tp, &profile.post),
+        );
+        assert!(
+            issues.is_empty(),
+            "{} issues: {:?}",
+            issues.len(),
+            issues
+                .iter()
+                .take(8)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
 fn plan(extra: Value, mesh: &Mesh) -> Vec<Toolpath> {
     let j = job(extra, "ball");
     let tps = marcam::plan_with_mesh(&j, Some(mesh)).unwrap();
+    verified(&tps);
     // nothing cut into the part
     let g = marcam::gouge_check(&j, &tps, Some(mesh)).unwrap();
     for r in &g {
@@ -411,4 +433,107 @@ fn every_face_picked_is_every_face() {
     // a painting of another part: refused
     let j = job(json!({"sides": "both", "faces": picks(&[true; 7])}), "ball");
     assert!(marcam::plan_with_mesh(&j, Some(&mesh)).is_err());
+}
+
+/// The angle (degrees) between the tool and each blade face it cuts (its normal), at every feed
+/// pose of the passes whose ball (radius 1) touches a face of `bladed(lean)`.
+fn face_angles(tps: &[Toolpath], lean: f64) -> Vec<f64> {
+    let l = lean.to_radians();
+    let mut out = Vec::new();
+    for m in &tps[0].moves {
+        let Move::Pose {
+            tip,
+            axis,
+            feed: Some(_),
+        } = m
+        else {
+            continue;
+        };
+        let c = [0, 1, 2].map(|i| tip[i] + axis[i]);
+        for k in 0..4 {
+            // (the blade turned back to the top: its faces as in `left`)
+            let (s, co) = (-(k as f64) * 90.0_f64).to_radians().sin_cos();
+            let q = [c[0], c[1] * co - c[2] * s, c[1] * s + c[2] * co];
+            let ax = [
+                axis[0],
+                axis[1] * co - axis[2] * s,
+                axis[1] * s + axis[2] * co,
+            ];
+            if q[0] < -18.0 || q[0] > -8.0 || q[2] < 4.5 || q[2] > 10.0 {
+                continue;
+            }
+            for side in [1.0, -1.0] {
+                let n = [0.0, -side * l.cos(), side * l.sin()];
+                // (a point of the face, and the centre's distance off it along its normal)
+                let p0 = [q[0], -side * 0.6, 0.0];
+                let d: f64 = (0..3).map(|i| (q[i] - p0[i]) * n[i]).sum();
+                if (d - 1.0).abs() < 0.02 {
+                    let cos: f64 = (0..3).map(|i| ax[i] * n[i]).sum();
+                    out.push(cos.clamp(-1.0, 1.0).acos().to_degrees());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// (Mar: "a huge improvement to flowline": the fin walls, finished with one Y a side, were weak) Y
+/// varies along the passes: the tool turned to face each point of a blade's face but for 15
+/// degrees, where it stood side-on to it with one Y (the ball cutting with its side, the passes'
+/// scallops across the face): clean of the part, as much left as before or less.
+#[test]
+fn the_passes_turn_to_face_the_walls() {
+    for lean in [12.0, -12.0] {
+        let mesh = bladed(lean);
+        let fixed = plan(json!({"sides": "both", "follow_walls": false}), &mesh);
+        let follow = plan(json!({"sides": "both"}), &mesh);
+        let stats = |a: &[f64]| {
+            let side_on = a.iter().filter(|&&x| x > 60.0).count() as f64 / a.len().max(1) as f64;
+            let mean = a.iter().sum::<f64>() / a.len().max(1) as f64;
+            let tip = a.iter().filter(|&&x| x < 5.0).count();
+            (a.len(), side_on, mean, tip)
+        };
+        let (f, v) = (face_angles(&fixed, lean), face_angles(&follow, lean));
+        let (lf, lv) = (left(&fixed, lean), left(&follow, lean));
+        let ys = |tps: &[Toolpath]| {
+            let mut prev = 0.0;
+            let mut ys: Vec<f64> = Vec::new();
+            for m in &tps[0].moves {
+                if let Move::Pose {
+                    tip,
+                    axis,
+                    feed: Some(_),
+                } = m
+                {
+                    prev = marcam::kinematics::solve_a(*axis, prev).unwrap();
+                    ys.push(marcam::kinematics::to_machine(*tip, prev)[1].abs());
+                }
+            }
+            ys.sort_by(f64::total_cmp);
+            (ys[0], ys[ys.len() / 2], ys[ys.len() - 1])
+        };
+        eprintln!(
+            "{lean}: one Y {:?} {:?} left {lf:?}; following {:?} {:?} left {lv:?}",
+            stats(&f),
+            ys(&fixed),
+            stats(&v),
+            ys(&follow)
+        );
+        let (sf, sv) = (stats(&f), stats(&v));
+        assert!(sv.0 > 500, "{sv:?}");
+        assert!(
+            sv.2 < sf.2 - 15.0,
+            "mean angle {:.1} following, {:.1} with one Y",
+            sv.2,
+            sf.2
+        );
+        assert!(
+            sv.1 < 0.5 * sf.1,
+            "side-on {:.2} following, {:.2} with one Y",
+            sv.1,
+            sf.1
+        );
+        assert_eq!(sv.3, 0, "on its tip");
+        assert!(lv[0] < 0.02 && lv[1] < 0.02, "{lv:?}");
+    }
 }

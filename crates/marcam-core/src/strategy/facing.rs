@@ -1,0 +1,199 @@
+//! Poses that face the walls (Mar: "a huge improvement to flowline"; the fin walls finished with
+//! one Y offset a side were weak). The upright tool off the axis in Y meets a wall that radiates
+//! from the axis side-on; turned about its ball's centre (Y and A together) it can face it. At each
+//! point of a pass the tool is turned to face the wall (the part's nearest face's normal there) but
+//! for [`WALL_LEAN`] degrees, off the ball's tip, as far as the part lets it, the ball's centre
+//! where it was: the passes stay where they were, the tool leaning with the walls along them.
+//! Used by rotary flowline on blade sides and rotary wall finishing.
+
+use super::rotary_wall::{upright, MAX_DA};
+use crate::left3d::Near;
+use crate::toolpath::Move;
+
+/// The tool's lean off a wall's normal (degrees): off the ball's tip, where it does not cut.
+pub const WALL_LEAN: f64 = 15.0;
+
+/// A pose of the upright tool: X, Y, tip Z (machine), A.
+pub(super) type Pose4 = [f64; 4];
+/// A point of a pass at its own Y (X, tip Z, A), and the pose that faces the wall there.
+pub(super) type Pt = ([f64; 3], Pose4);
+/// A pass's own feed move between two of its points (X, tip Z, A).
+pub(super) type Same<'a> = dyn Fn(&mut Vec<Move>, [f64; 3], [f64; 3]) + 'a;
+
+/// The part, for the walls' normals, and what a pose must keep to.
+pub(super) struct Facing<'a> {
+    pub near: Near<'a>,
+    /// The ball's radius (a tapered ball's tip's).
+    pub ball: f64,
+    /// The most Y may be (mm, either way).
+    pub most: f64,
+    /// The tip's height (machine Z) of the tool upright `y` off the axis at (`x`, `a`), dropped
+    /// onto the part from above, never below `floor`: `(x, a, y, floor)`.
+    pub tip: &'a dyn Fn(f64, f64, f64, f64) -> f64,
+    /// Radial stock to leave (mm), the lowest the tip goes, the tolerance, the point spacing.
+    pub leave: f64,
+    pub floor: f64,
+    pub tol: f64,
+    pub sample: f64,
+    /// Feed, plunge feed, the ramp angle's tangent.
+    pub feeds: (f64, f64, f64),
+}
+
+/// `v` (radians) brought to -pi..pi.
+fn wrap(v: f64) -> f64 {
+    let t = std::f64::consts::TAU;
+    v - (v / t).round() * t
+}
+
+impl Facing<'_> {
+    /// The ball's centre in the part's frame (where it would be with no stock left).
+    fn centre(&self, p: Pose4) -> [f64; 3] {
+        crate::kinematics::to_part([p[0], p[1], p[2] - self.leave + self.ball], p[3])
+    }
+
+    /// Whether the part is above a tip at `z` (quicker than how high it is).
+    fn above(&self, x: f64, a: f64, y: f64, z: f64) -> bool {
+        let z = (z - self.leave).max(self.floor);
+        (self.tip)(x, a, y, z) > z
+    }
+
+    /// The point `q` (X, tip Z, A) of a pass at `y` with the tool turned to face the wall there
+    /// but for [`WALL_LEAN`], its ball's centre where it was: Y and A going with it. As far toward
+    /// that as the part lets the tool (its tip not under the part) and Y stays within `most`;
+    /// where nothing does, or the wall already faces it as much, `q` as it was.
+    pub fn pose(&self, y: f64, q: [f64; 3]) -> Pose4 {
+        let base = [q[0], y, q[1], q[2]];
+        let (x, a) = (q[0], q[2]);
+        let c = self.centre(base);
+        let Some((_, _, n)) = self.near.nearest(c) else {
+            return base;
+        };
+        // (the wall's normal round the axis; along X it is not a wall to turn to)
+        if n[1].hypot(n[2]) < 0.3 {
+            return base;
+        }
+        let u0 = crate::kinematics::to_part([0.0, 0.0, 1.0], a);
+        let (fn_, f0) = (n[2].atan2(n[1]), u0[2].atan2(u0[1]));
+        let off = wrap(f0 - fn_);
+        let lean = WALL_LEAN.to_radians();
+        if off.abs() <= lean {
+            return base;
+        }
+        let want = wrap(fn_ + off.signum() * lean - f0);
+        for t in [1.0, 0.75, 0.5, 0.25] {
+            let u = f0 + want * t;
+            let Ok(a1) = crate::kinematics::solve_a([0.0, u.cos(), u.sin()], a) else {
+                continue;
+            };
+            let m = crate::kinematics::to_machine(c, a1);
+            let z = m[2] - self.ball + self.leave;
+            if m[1].abs() > self.most || z - self.leave < self.floor {
+                continue;
+            }
+            // (the tip dropped there: no higher than the ball where it was, nothing above it)
+            let on = (self.tip)(x, a1, m[1], self.floor) + self.leave;
+            if on <= z + self.tol {
+                // (the ball's centre where it was: up onto the part by the tolerance at most)
+                return [x, m[1], on.max(z), a1];
+            }
+        }
+        base
+    }
+
+    /// A feed move from `a` to `b` of a pass at `y`: split where a straight move between their
+    /// poses strays off the poses between (the ball's centre further than the tolerance from
+    /// theirs: `between` the pass's point that far between two), then [`Facing::feed`]; two
+    /// points as they were (neither turned) by `same`, the pass's own move.
+    #[allow(clippy::too_many_arguments)]
+    pub fn follow(
+        &self,
+        out: &mut Vec<Move>,
+        a: Pt,
+        b: Pt,
+        y: f64,
+        between: &dyn Fn([f64; 3], [f64; 3], f64) -> [f64; 3],
+        same: &Same,
+        depth: u32,
+    ) {
+        let unturned = |p: &Pt| p.1 == [p.0[0], y, p.0[1], p.0[2]];
+        if unturned(&a) && unturned(&b) {
+            same(out, a.0, b.0);
+            return;
+        }
+        // (no finer than a quarter of the passes' own points: they are no truer than that, a pass
+        // on the part stepping where the drops it was found with do)
+        if depth < 2 {
+            let bm = between(a.0, b.0, 0.5);
+            let pm = self.pose(y, bm);
+            // (between two poses the ball's centre goes straight: see `feed`)
+            let (ca, cb) = (self.centre(a.1), self.centre(b.1));
+            let (u, v) = (self.centre(pm), [0, 1, 2].map(|k| 0.5 * (ca[k] + cb[k])));
+            let off = (0..3).map(|k| (u[k] - v[k]).powi(2)).sum::<f64>().sqrt();
+            if off > self.tol {
+                self.follow(out, a, (bm, pm), y, between, same, depth + 1);
+                self.follow(out, (bm, pm), b, y, between, same, depth + 1);
+                return;
+            }
+        }
+        self.feed(out, a.1, b.1, 0);
+    }
+
+    /// A feed move between two poses: the ball's centre straight, the tool turning about it (round
+    /// a corner it stays in, the tool turns where it is); split where the part rises above it
+    /// (there up onto it) or it turns too far at once.
+    pub fn feed(&self, out: &mut Vec<Move>, p0: Pose4, p1: Pose4, depth: u32) {
+        let (c0, c1) = (self.centre(p0), self.centre(p1));
+        let at = |t: f64| {
+            let a = p0[3] + (p1[3] - p0[3]) * t;
+            let m =
+                crate::kinematics::to_machine([0, 1, 2].map(|k| c0[k] + (c1[k] - c0[k]) * t), a);
+            [m[0], m[1], m[2] - self.ball + self.leave, a]
+        };
+        let long = (p1[0] - p0[0]).hypot(p1[2] - p0[2]) > 2.0 * self.sample
+            || (p1[1] - p0[1]).abs() > self.sample;
+        let checks: &[f64] = if long { &[0.25, 0.5, 0.75] } else { &[0.5] };
+        let rises = checks.iter().any(|&t| {
+            let p = at(t);
+            self.above(p[0], p[3], p[1], p[2] + self.tol)
+        });
+        if (rises && depth < 12) || ((p1[3] - p0[3]).abs() > MAX_DA && depth < 16) {
+            let mut m = at(0.5);
+            let z = (self.tip)(m[0], m[3], m[1], self.floor) + self.leave;
+            m[2] = m[2].max(z);
+            self.feed(out, p0, m, depth + 1);
+            self.feed(out, m, p1, depth + 1);
+            return;
+        }
+        out.push(upright(
+            p1[0],
+            p1[1],
+            p1[2],
+            p1[3],
+            Some(pose_feed(p0, p1, self.feeds)),
+        ));
+    }
+}
+
+/// The feed of a move between two poses: down steeper than the ramp angle (Y's travel counted, as
+/// the verifier reads the machine's move), no faster than the plunge feed, a tenth under and as the
+/// written digits may make it, along what the tip travels on the part (the post's feed is along
+/// that). As [`super::rotary_wall::descent_feed`], with Y at each end its own: a turn about the
+/// ball's centre moves Z and Y a lot for little on the part, and the same Y at both ends took it
+/// for twice that, Z down at 7 times the plunge feed.
+pub(super) fn pose_feed(p0: Pose4, p1: Pose4, feeds: (f64, f64, f64)) -> f64 {
+    let (feed, plunge, ramp_tan) = feeds;
+    let dz = p1[2] - p0[2];
+    if dz >= 0.0 {
+        return feed;
+    }
+    let radius = 0.5 * (p0[1].hypot(p0[2]) + p1[1].hypot(p1[2]));
+    let arc = radius.max(0.5) * (p1[3] - p0[3]).to_radians();
+    let across = (p1[0] - p0[0]).hypot(p1[1] - p0[1]).hypot(arc);
+    if crate::toolpath::gentle_descent(-dz, across, ramp_tan) {
+        return feed;
+    }
+    let t0 = crate::kinematics::to_part([p0[0], p0[1], p0[2]], p0[3]);
+    let t1 = crate::kinematics::to_part([p1[0], p1[1], p1[2]], p1[3]);
+    let len = (0..3).map(|k| (t1[k] - t0[k]).powi(2)).sum::<f64>().sqrt();
+    feed.min(0.9 * plunge * (len - 0.002).max(1e-4) / (0.001 - dz))
+}

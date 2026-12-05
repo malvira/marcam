@@ -65,7 +65,7 @@ Which types an app offers depends on the setup; a `rotary_a` type needs a rotary
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
 through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
 the drop-cutter's surface: on a vise over X and Y, round the bar over X and the arc, unrolled, the last row
-of cells beside the first (its module comment has the geometry). The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
+of cells beside the first (its module comment has the geometry). `facing.rs` turns the upright tool off the axis about its ball's centre to face a wall (Y and A together), for rotary flowline on blade sides and rotary wall finishing (`follow_walls`). The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
 the ball, or one that leaves too much between the domes, followed by a rest roughing with the ball) and
 `finish_bar.rs` (the bar), its grades turned into a profile by `finish_profile.rs`; `pick` takes the one tested
 on the setup's own axis first. Rest operations work on the stock the operations before
@@ -79,7 +79,7 @@ rises above them, only the tolerance, and to the scallop at most (finer, the imp
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, bands) and fills an operation's fields
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
-leaves the tool no `room`); `surface.rs` picks finer than faces (patches, grow, brush). `replace.rs` finds picks
+leaves the tool no `room`); `surface.rs` picks finer than faces (patches, grow, brush; offered on the operations `PAINTABLE` in `web/surfacepick.js` lists: the raster, waterline and the rotary finishes, rotary adaptive finishing among them). `replace.rs` finds picks
 again on a new version of the part (`resolve`), and where the part is after it moved or turned (`moved`:
 each pick's feature as it was, then the one of the same faces where it is). Coordinates typed by hand are an Advanced option.
 An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed

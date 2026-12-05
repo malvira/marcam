@@ -1988,6 +1988,11 @@ pub struct RotaryFlowline {
     /// reaches all that can be.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub y_offset: f64,
+    /// For `sides` with the offset worked out (`y_offset` 0): Y varies along the passes, the tool
+    /// turned to face each point of a wall but for a lean of 15 degrees (off its tip), as far as
+    /// the part lets it; false: one Y for each side.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub follow_walls: bool,
     /// Radial stock to leave (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,

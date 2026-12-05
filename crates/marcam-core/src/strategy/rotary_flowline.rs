@@ -7,6 +7,7 @@
 //! the channel (Mar's impeller: the blade channels finished with far fewer retracts than
 //! rasters along X).
 
+use super::facing::{Facing, Pose4, Pt};
 use super::rotary_finish::{boundary, on_faces, refine};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
@@ -708,6 +709,31 @@ impl Side<'_> {
         out.push(upright(p1[0], self.y, p1[1], p1[2], Some(f)));
     }
 
+    /// A feed move from `a` to `b` (each a point at this side's Y and the pose that faces the wall
+    /// there, with `follow_walls`): [`Facing::follow`], else [`Side::feed`].
+    fn follow(&self, f: Option<&Facing>, out: &mut Vec<Move>, a: Pt, b: Pt) {
+        match f {
+            Some(f) => f.follow(
+                out,
+                a,
+                b,
+                self.y,
+                &|p, q, t| self.between(p, q, t),
+                &|o, p, q| self.feed(o, p, q, 0),
+                0,
+            ),
+            None => self.feed(out, a.0, b.0, 0),
+        }
+    }
+
+    /// The point `q` of a pass as it faces the wall (with `follow_walls`), else as it is.
+    fn facing(&self, f: Option<&Facing>, q: [f64; 3]) -> Pose4 {
+        match f {
+            Some(f) => f.pose(self.y, q),
+            None => [q[0], self.y, q[1], q[2]],
+        }
+    }
+
     /// At `x`, from the wall's top at `top` to the middle `mid` (degrees): the tip's points a
     /// small turn apart, each with the length of the line to it.
     fn profile(&self, x: f64, top: f64, mid: f64) -> Vec<(f64, f64, f64)> {
@@ -814,6 +840,27 @@ pub fn rotary_flowline_sides(
     }
     let dc = crate::index_cache::offset(mesh, cutter);
     let picked = sel.map(|f| Picked::new(mesh, f, ball));
+    let tipf = |x: f64, a: f64, y: f64, fl: f64| dc.tip(x, a, y, fl);
+    let facing = (op.follow_walls && op.y_offset == 0.0).then(|| Facing {
+        near: Near::new(
+            mesh,
+            (0.5 * ball).max(0.2),
+            ball + op.leave_radial.max(0.0) + 0.5,
+        ),
+        ball,
+        most,
+        tip: &tipf,
+        leave: op.leave_radial,
+        floor,
+        tol: op.tolerance.max(1e-4),
+        sample: op.sample_mm,
+        feeds: (
+            op.feed,
+            op.plunge_feed,
+            op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+        ),
+    });
+    let fc = facing.as_ref();
     let ys: Vec<f64> = if op.y_offset > 0.0 {
         signs.iter().map(|s| s * op.y_offset).collect()
     } else {
@@ -916,7 +963,8 @@ pub fn rotary_flowline_sides(
                     boundary(p, q, p_on, &lerp, &on, len)
                 };
                 let mut last: Option<[f64; 3]> = None;
-                let mut down: Option<[f64; 3]> = None;
+                // (where it is down: the point at the side's Y, and as it faces the wall)
+                let mut down: Option<([f64; 3], Pose4)> = None;
                 for k in 0..=n {
                     if crate::budget::over() {
                         break;
@@ -931,45 +979,48 @@ pub fn rotary_flowline_sides(
                         let prev = last.replace(q);
                         match (down, on(q)) {
                             (Some(p), true) => {
-                                side.feed(&mut out, p, q, 0);
-                                down = Some(q);
+                                let q4 = side.facing(fc, q);
+                                side.follow(fc, &mut out, p, (q, q4));
+                                lowest = lowest.min(q4[1].hypot(q4[2]));
+                                down = Some((q, q4));
                             }
                             (None, false) => {}
                             (Some(p), false) => {
-                                let e = edge(p, q, true);
-                                side.feed(&mut out, p, e, 0);
-                                out.push(upright(e[0], y, safe_r, e[2], None));
-                                at = Some((e, y));
+                                let e = edge(p.0, q, true);
+                                let e4 = side.facing(fc, e);
+                                side.follow(fc, &mut out, p, (e, e4));
+                                out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
+                                at = Some(([e4[0], e4[2], e4[3]], e4[1]));
                                 down = None;
                             }
                             (None, true) => {
                                 let e = prev.map_or(q, |p| edge(p, q, false));
+                                let (e4, q4) = (side.facing(fc, e), side.facing(fc, q));
                                 if let Some((p, py)) = at {
                                     out.push(upright(p[0], py, safe_r, p[2], None));
                                 }
-                                out.push(upright(e[0], y, safe_r, e[2], None));
-                                out.push(upright(e[0], y, e[1] + 0.5, e[2], None));
-                                out.push(upright(e[0], y, e[1], e[2], Some(op.plunge_feed)));
-                                side.feed(&mut out, e, q, 0);
-                                lowest = lowest.min(y.hypot(e[1]));
-                                down = Some(q);
+                                out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
+                                out.push(upright(e4[0], e4[1], e4[2] + 0.5, e4[3], None));
+                                out.push(upright(e4[0], e4[1], e4[2], e4[3], Some(op.plunge_feed)));
+                                side.follow(fc, &mut out, (e, e4), (q, q4));
+                                lowest = lowest.min(e4[1].hypot(e4[2])).min(q4[1].hypot(q4[2]));
+                                down = Some((q, q4));
                             }
-                        }
-                        if down.is_some() {
-                            lowest = lowest.min(y.hypot(q[1]));
                         }
                     }
                 }
-                if let Some(p) = down {
-                    out.push(upright(p[0], y, safe_r, p[2], None));
-                    at = Some((p, y));
+                if let Some((_, p)) = down {
+                    out.push(upright(p[0], p[1], safe_r, p[3], None));
+                    at = Some(([p[0], p[2], p[3]], p[1]));
                 }
                 continue;
             }
-            out.push(upright(start[0], y, safe_r, a0, None));
-            out.push(upright(start[0], y, start[1] + 0.5, a0, None));
-            out.push(upright(start[0], y, start[1], a0, Some(op.plunge_feed)));
-            let mut p = [start[0], start[1], a0];
+            let s3 = [start[0], start[1], a0];
+            let s4 = side.facing(fc, s3);
+            out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
+            out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
+            out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
+            let mut p: Pt = (s3, s4);
             for k in 0..=n {
                 if crate::budget::over() {
                     break;
@@ -982,13 +1033,15 @@ pub fn rotary_flowline_sides(
                 for &i in &idx {
                     let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
                     q[2] += turn;
-                    side.feed(&mut out, p, q, 0);
-                    lowest = lowest.min(y.hypot(q[1]));
-                    p = q;
+                    let q4 = side.facing(fc, q);
+                    side.follow(fc, &mut out, p, (q, q4));
+                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                    p = (q, q4);
                 }
             }
-            out.push(upright(p[0], y, safe_r, p[2], None));
-            at = Some((p, y));
+            let p = p.1;
+            out.push(upright(p[0], p[1], safe_r, p[3], None));
+            at = Some(([p[0], p[2], p[3]], p[1]));
         }
     }
     let Some((p, _)) = at else {
