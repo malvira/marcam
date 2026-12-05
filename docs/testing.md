@@ -315,7 +315,8 @@ Fastest, planned at each place with the gouge check within 0.02 mm (usereye's "r
 across its slider").
 Material left turned on in it as saved, with its key: the simulated stock's deepest gouge at the chosen grid
 within 0.02 mm, as the gouge check's (usereye's "the impeller's material left"; the radial map's gouges
-confirmed in 3D: `sim.rs`'s `overhang_tests`).
+confirmed in 3D: `sim.rs`'s `overhang_tests`); centred, its adaptive finish selected: with Material left on
+its picked faces never painted over the stock (at rest and held mid-drag), with it off shown.
 
 Operations paused (an operation added: paused, its pause mark read in the pixels, its setting typed
 with no plan made, resumed with one plan of it alone; a planned one paused from its tick, the ones
