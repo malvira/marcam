@@ -8,6 +8,7 @@ pub mod edges;
 pub mod engrave;
 mod flank_chamfer;
 mod helical_knurl;
+pub mod rotary_thread;
 pub mod parting;
 pub mod pocket_floor;
 mod rotary_deburr;
@@ -21,6 +22,7 @@ pub mod three_axis;
 
 pub use flank_chamfer::flank_chamfer;
 pub use helical_knurl::helical_knurl;
+pub use rotary_thread::{rotary_thread, ThreadEnds};
 pub use parting::{
     groove as parting_groove, parting, PartingTool, NECK as PARTING_NECK,
     NECK_MIN as PARTING_NECK_MIN,

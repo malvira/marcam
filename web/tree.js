@@ -1639,7 +1639,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // operations record the picked faces (a faces selection); the others take the fields the
   // engine fills from the picks (drill points and depth, a pocket's outline, ...).
   const FACE_TYPES = ["raster3d", "rough3d", "waterline", "adaptive_finish", "rotary_adaptive_finish", "rotary_finish", "rotary_parallel", "rotary_flowline"];
-  const SINGLE = ["helical_knurl", "flank_chamfer", "engrave", "vcarve"];
+  const SINGLE = ["helical_knurl", "flank_chamfer", "rotary_thread", "engrave", "vcarve"];
   /** The parameters that are geometry typed as numbers (paths, points, corners, ranges, the
    *  body's ends, an edge, a cut's place, tabs' places): under Advanced, not in the form. */
   const TYPED_GEOMETRY = new Set(["paths", "points", "holes", "rect", "path", "x_range", "y_range", "a_range", "body_back", "body_front", "edge", "x", "tab_at"]);

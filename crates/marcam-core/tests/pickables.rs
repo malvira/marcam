@@ -708,3 +708,19 @@ fn small_metric_threads_down_to_m1_are_told_from_their_size() {
         "{notes:?}"
     );
 }
+
+#[test]
+fn a_turned_diameter_picked_for_a_rotary_thread() {
+    let bar = Mesh::load(&root().join("tests/fixtures/threads/thread_bar.stl")).unwrap();
+    let p = pickables(&bar, Frame::Rotary);
+    assert_eq!(accepts("rotary_thread"), &["cylindrical_band"]);
+    let m10 = of(&p, "cylindrical_band")
+        .into_iter()
+        .find(|b| (b.data["r"][1].as_f64().unwrap() - 5.0).abs() < 0.01)
+        .expect("the 10 mm stretch");
+    let (v, notes) = apply("rotary_thread", &[m10], &cx(6.0)).unwrap();
+    // its size, M10's pitch, from the front (X0) back to the shoulder (X-12)
+    assert_eq!((v["diameter"].as_f64(), v["pitch"].as_f64()), (Some(10.0), Some(1.5)));
+    assert_eq!((v["x_start"].as_f64(), v["x_end"].as_f64()), (Some(0.0), Some(-12.0)));
+    assert!(notes.iter().any(|n| n.contains("M10")), "{notes:?}");
+}

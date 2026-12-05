@@ -1296,6 +1296,7 @@ fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
                 o,
                 marcam::job::Operation::HelicalKnurl(_)
                     | marcam::job::Operation::FlankChamfer(_)
+                    | marcam::job::Operation::RotaryThread(_)
                     | marcam::job::Operation::Parting(_)
             )
         });

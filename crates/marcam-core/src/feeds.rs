@@ -112,7 +112,7 @@ impl Engagement {
         match op {
             "drill" => Engagement::Drill,
             "contour" | "engrave" | "vcarve" | "parting" | "bore" | "flank_chamfer"
-            | "helical_knurl" | "rotary_deburr" => Engagement::Slot,
+            | "helical_knurl" | "rotary_deburr" | "rotary_thread" => Engagement::Slot,
             "raster3d"
             | "waterline"
             | "adaptive_finish"

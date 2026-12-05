@@ -2970,6 +2970,34 @@ pub mod api {
                         }
                     }
                 }
+                // a thread on a diameter that runs into the chuck: kept 2 mm clear of its jaws
+                if kind == "rotary_thread" {
+                    let job = p
+                        .setups
+                        .iter()
+                        .find(|s| s.id == setup)
+                        .and_then(|s| p.setup_job(s, &libs).ok());
+                    if let (Some(job), Some(a), Some(b)) = (
+                        job,
+                        params["x_start"].as_f64(),
+                        params["x_end"].as_f64(),
+                    ) {
+                        let clear = marcam::ops::chuck_clear(&job);
+                        let um = |v: f64| (v * 1000.0).round() / 1000.0;
+                        let key = if a < b { "x_start" } else { "x_end" };
+                        if a.min(b) < clear && a.max(b) - clear >= 1.0 {
+                            params[key] = json!(um(clear));
+                            notes.push(format!(
+                                "the thread ends at X{clear:.2}, 2 mm clear of the chuck's jaws"
+                            ));
+                        } else if a.max(b) - clear < 1.0 {
+                            notes.push(
+                                "the diameter picked is in the chuck's jaws: nothing of it to thread"
+                                    .into(),
+                            );
+                        }
+                    }
+                }
                 json!({"params": params, "notes": notes})
             }
             Err(e) => err(e),

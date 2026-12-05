@@ -6240,11 +6240,22 @@ try {
     const part = readFileSync(join(root, "tests", "fixtures", "threads", "boss_and_hole.stl"));
     const { addOp, pickAt, summary, cleanLines, tilt, finish, frame } = await pocketEye(part, { file: "boss_and_hole.stl" });
     await addOp("Thread milling (3-axis)", "Thread mill M8", "boss");
-    // (the part's middle is X25 Y15, its top Z18: the 8 mm boss at X10, its top the part's)
+    // (the part's 3.175 mm end mill suits a thread mill operation too, so no library opened: the M8
+    // thread mill taken from its tool list, "Add tool from library...", as a person does)
+    if (!/Thread mill M8/.test(await read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''"))) {
+      await read("(() => { const s = document.querySelector('#opForm [name=tool]'); s.value = '__add'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await waitFor(() => where("dialog[open] .tp-row", "Thread mill M8"), "the library", 15000).catch(() => null);
+      await click("dialog[open] .tp-row", "Thread mill M8");
+      await settled();
+    }
+    const toolName = await read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
+    check("the op's tool: Makera's M8 thread mill", /Thread mill M8/.test(toolName), toolName);
+    // (the part's middle is X25 Y15, its top the bosses' (Z18 in the STL; the app puts it at the stock's
+    // top less the margin): the 8 mm boss at X10)
     const a = await pickAt("thread_boss", [[-15, -4, -5], [-15, -4, -3], [-15, -2, 0], [-15, 0, 0], [-19, 0, -5]]);
     check("the 8 mm boss, clicked on the part: picked, lit", /Boss 8\.00 mm, 10\.00 high/.test(a.label) && a.more > 300, JSON.stringify({ label: a.label, more: a.more, said: a.said }));
     const form = await read("(() => { const f = document.getElementById('opForm').elements; return { internal: f.internal ? f.internal.checked ?? f.internal.value : null, diameter: f.diameter?.value, pitch: f.pitch?.value, depth: f.depth?.value, top: f.top?.value }; })()");
-    check("its form: outside, 8 mm, M8's 1.25 pitch, from its top 8.75 deep (a pitch above its shoulder)", (form.internal === false || form.internal === "false") && +form.diameter === 8 && +form.pitch === 1.25 && Math.abs(+form.depth - 8.75) < 1e-6 && Math.abs(+form.top - 18) < 1e-6, JSON.stringify(form));
+    check("its form: outside, 8 mm, M8's 1.25 pitch, from its top 8.75 deep (a pitch above its shoulder)", (form.internal === false || form.internal === "false") && +form.diameter === 8 && +form.pitch === 1.25 && Math.abs(+form.depth - 8.75) < 1e-6 && Math.abs(+form.top - (await frame())[2]) < 1e-6, JSON.stringify(form));
     check("the note says which pitch it took", /M8's pitch, 1\.25 mm/.test(a.text) && !/in the way/.test(a.text), a.text.slice(-400));
     const l = await summary();
     check("planned, clean (verifier, gouge check)", cleanLines(l), l.join(" | "));
@@ -6256,6 +6267,156 @@ try {
     await shot("thread_boss_paths");
     await finish("thread_boss", null);
     await clean("thread milling on a boss");
+  }
+  // ---------------------------------------------------------------- rotary thread round the A axis
+  // (Mar: "cutting threads with the rotary around the A axis") the thread bar
+  // (tests/fixtures/threads/thread_bar.stl: a 10 mm stretch X -12..0 in front of a 16 mm shoulder) on the
+  // 4th axis, roughed to it (nothing left on it), then Rotary thread added with a 60° V-bit from the library
+  // and the 10 mm stretch clicked on the part: picked and lit, its form M10 x 1.5 over the stretch; planned
+  // clean with nothing said against it, the stock simulated to the end with no gouge
+  if (want("rotary thread round the A axis")) {
+    const part = readFileSync(join(root, "tests", "fixtures", "threads", "thread_bar.stl"));
+    const { addOp, pickAt, summary, cleanLines, tilt, finish, planned } = await pocketEye(part, { kind: "rotary", file: "thread_bar.stl" });
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_rough'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const libR = await waitFor(() => where("dialog[open] .tp-row", "3\.175 x 12"), "the library", 8000).catch(() => null);
+    if (libR) await click("dialog[open] .tp-row", "3\.175 x 12");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_rough')"), "rotary roughing added", 60000);
+    await settled();
+    // (down to the part: nothing left on it, half a millimetre a level)
+    if (!(await where("#opForm [name=leave_radial]"))) await click("#treeDetails details.op-more > summary").catch(() => {});
+    await typeInto("#opForm [name=leave_radial]", "0");
+    await settled();
+    await typeInto("#opForm [name=step_down]", "0.5");
+    await planned();
+    await addOp("Rotary thread (4-axis)", "Engraving metal 60", "cylindrical_band");
+    check("Rotary thread is offered on the 4th axis, added with a 60° V-bit", await read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_thread')"));
+    // (the part's middle and top: X -15, radius 8; the 10 mm stretch 9 mm in front of the middle)
+    const a = await pickAt("rotary_thread", [[9, -3.536, -4.464], [9, 0, -3], [6, -3.536, -4.464], [9, -2, -3.417], [10, -4.5, -5.82]]);
+    check("the 10 mm stretch, clicked on the part: picked, lit", /Cylinder 10\.00 mm/.test(a.label) && a.more > 300, JSON.stringify({ label: a.label, more: a.more, said: a.said }));
+    const form = await read("(() => { const f = document.getElementById('opForm').elements; return { d: f.diameter?.value, p: f.pitch?.value, x0: f.x_start?.value, x1: f.x_end?.value, starts: f.starts?.value, hand: f.hand?.value }; })()");
+    check("its form: M10 x 1.5, from the front of the stretch 12 mm back, one start, right hand", +form.d === 10 && +form.p === 1.5 && Math.abs(+form.x0 - +form.x1 - 12) < 1e-6 && +form.starts === 1 && form.hand === "right", JSON.stringify(form));
+    check("the note says which pitch it took", /M10's pitch, 1\.5 mm/.test(a.text), a.text.slice(-400));
+    const l = await summary();
+    check("planned, clean (verifier, gouge check)", cleanLines(l), l.join(" | "));
+    const text = await read("document.getElementById('treeDetails').innerText");
+    check("nothing said against it (the bar roughed to 10 mm; a 60° V)", !/turn it to|an ISO metric thread's are 60/.test(text), text.slice(-400));
+    // the thread's cuts: a pitch along X each turn of A, from the G-code (its G1 moves with X and A both; a run of
+    // them a pass: four passes)
+    const lead = await read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let on = false, x = null, a = null, run = null; const r = []; const end = () => { if (run && Math.abs(run[3] - run[1]) > 100) r.push(-(run[2] - run[0]) / (run[3] - run[1]) * 360); run = null; }; for (const l of g.split(String.fromCharCode(10))) { if (/^[(;]/.test(l)) { end(); if (/rotary thread/i.test(l)) on = true; else if (/^[(;] *op[0-9]|^[(;] *---/i.test(l)) on = false; continue; } const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a; if (on && /^G1/.test(l) && mx && ma && x != null && a != null) { if (!run) run = [x, a, nx, na]; else { run[2] = nx; run[3] = na; } } else end(); x = nx; a = na; } end(); return r.length ? [Math.min(...r), Math.max(...r), r.length] : null; })()");
+    check("the thread's cuts advance a pitch (1.5 mm) of X a turn of A, X falling as A rises (right hand)", lead && Math.abs(lead[0] - 1.5) < 0.02 && Math.abs(lead[1] - 1.5) < 0.02 && lead[2] >= 4, JSON.stringify(lead));
+    await tilt();
+    await shot("rotary_thread_paths");
+    await finish("rotary_thread", null);
+    await clean("rotary thread round the A axis");
+  }
+  // ---------------------------------------------------------------- thread test parts
+  // (Mar: a thread test part, M6 inside and M8 outside, its projects made in the app as a person does)
+  // tests/fixtures/threads/thread_test.scad's two defaults imported in the vise, the stock fitted, the
+  // work zero on the part's top centre; inside: the 5 mm tap-drilled hole bored (no 5 mm drill in the
+  // library), then threaded with Makera's M6 thread mill; outside: the recess round the boss cleared
+  // as a pocket, then the boss threaded with the M8 thread mill, and again as M8 x 1 (fine), the pitch
+  // typed in; each planned clean and simulated to the end with no gouge, the project saved
+  // (THREAD_TEST_OUT: a folder to put the .marcam files in)
+  if (want("thread test parts")) {
+    const out = process.env.THREAD_TEST_OUT || mkdtempSync(join(tmpdir(), "marcam-threadtest-"));
+    mkdirSync(out, { recursive: true });
+    const dl = mkdtempSync(join(tmpdir(), "marcam-threadtest-dl-"));
+    const fx = join(root, "tests", "fixtures", "threads");
+    const save = async (name) => {
+      await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+      for (const f of readdirSync(dl)) rmSync(join(dl, f), { force: true });
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectSave");
+      const f = await waitFor(() => readdirSync(dl).find((x) => /\.marcam$/.test(x)), "the .marcam file", 30000).catch(() => null);
+      await sleep(500);
+      await B("Browser.setDownloadBehavior", { behavior: "default" });
+      if (f) writeFileSync(join(out, name), readFileSync(join(dl, f)));
+      check(`saved ${name}`, !!f, String(f));
+    };
+    const useTool = async (name) => {
+      const re = new RegExp(name);
+      if (re.test(await read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''"))) return;
+      await read("(() => { const s = document.querySelector('#opForm [name=tool]'); s.value = '__add'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await waitFor(() => where("dialog[open] .tp-row", name), "the library", 15000).catch(() => null);
+      await click("dialog[open] .tp-row", name);
+      await settled();
+    };
+    const zeroOnTop = async () => {
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await waitFor(() => read("document.getElementById('wcsZero')?.options.length > 3"), "the work zero's points", 60000).catch(() => {});
+      const at = await read("(() => { const s = document.getElementById('wcsZero'); if (!s) return null; const o = [...s.options].find((o) => /^Part top, centre$/.test(o.textContent.trim())) || [...s.options].find((o) => /^Stock top, centre$/.test(o.textContent.trim())); if (!o) return [...s.options].map((o) => o.textContent.trim()).join(' | '); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent.trim(); })()");
+      await settled();
+      check("the work zero on the top centre", /top, centre$/.test(at || ""), String(at));
+    };
+    const tool = () => read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
+    const form = () => read("(() => { const f = document.getElementById('opForm').elements; return { internal: f.internal ? f.internal.checked : null, diameter: f.diameter?.value, pitch: f.pitch?.value, depth: f.depth?.value }; })()");
+    const gouge = async () => {
+      const g = await read("(window.__marcam.state.sim?.stocks || []).map((s) => s?.max_gouge ?? null)");
+      return { g, ok: g?.length >= 1 && g.every((x) => x != null && x < 0.05) };
+    };
+    // inside: M6
+    {
+      const { addOp, pickAt, summary, cleanLines, tilt, finish, planned } = await pocketEye(readFileSync(join(fx, "thread_test_M6_internal.stl")), { file: "thread_test_M6_internal.stl" });
+      await zeroOnTop();
+      await addOp("Boring (3-axis)", "Spiral O Metal 3\\.175 x 12", "hole");
+      const holeAt = [[0, 2.5, -1.5], [-1.77, 1.77, -1.5], [1.77, 1.77, -1.5], [0, 2.5, -4], [0, 0, -8]];
+      const a = await pickAt("threadtest_m6_bore", holeAt);
+      check("inside: the 5 mm hole picked to bore", /5\.00/.test(a.label), JSON.stringify({ label: a.label, said: a.said }));
+      await planned();
+      await addOp("Thread milling (3-axis)", "Thread mill M6", "hole");
+      await useTool("Thread mill M6");
+      const b = await pickAt("threadtest_m6_thread", holeAt);
+      const f = await form();
+      check("inside: the hole picked to thread: M6 x 1 inside, 7 deep (a pitch short of its bottom), Makera's M6 thread mill", /Thread mill M6/.test(await tool()) && f.internal === true && +f.diameter === 6 && +f.pitch === 1 && Math.abs(+f.depth - 7) < 1e-6, JSON.stringify({ f, label: b.label, tool: await tool() }));
+      const l = await summary();
+      check("inside: both planned, clean", cleanLines(l), l.join(" | "));
+      await tilt();
+      await shot("threadtest_m6_paths");
+      await finish("threadtest_m6", null);
+      const g = await gouge();
+      check("inside: simulated to the end, no gouge", g.ok, JSON.stringify(g.g));
+      await save("thread_test_M6_internal.marcam");
+      await clean("thread test M6 inside");
+    }
+    // outside: M8, then M8 x 1
+    {
+      const { addOp, pickAt, summary, cleanLines, tilt, finish } = await pocketEye(readFileSync(join(fx, "thread_test_M8_external.stl")), { file: "thread_test_M8_external.stl" });
+      await zeroOnTop();
+      await addOp("Pocket (3-axis)", "Spiral O Metal 3\\.175 x 12", "pocket");
+      const a = await pickAt("threadtest_m8_recess", [[10, 0, -8], [0, -10, -8], [-10, 0, -8], [7, -7, -8], [0, 10, -8]]);
+      check("outside: the recess round the boss picked as a pocket", /Pocket/.test(a.label), JSON.stringify({ label: a.label, said: a.said }));
+      await addOp("Thread milling (3-axis)", "Thread mill M8", "boss");
+      await useTool("Thread mill M8");
+      const b = await pickAt("threadtest_m8_thread", [[0, 0, 0], [1, 1, 0], [0, -4, -4], [2.83, -2.83, -4], [-4, 0, -4]]);
+      const f = await form();
+      check("outside: the boss picked to thread: M8 x 1.25 outside, 6.75 deep (a pitch above its shoulder), Makera's M8 thread mill", /Boss 8\.00 mm, 8\.00 high/.test(b.label) && /Thread mill M8/.test(await tool()) && f.internal === false && +f.diameter === 8 && +f.pitch === 1.25 && Math.abs(+f.depth - 6.75) < 1e-6 && !/in the way/.test(b.text), JSON.stringify({ f, label: b.label, tool: await tool() }));
+      const l = await summary();
+      check("outside: both planned, clean", cleanLines(l), l.join(" | "));
+      await tilt();
+      await shot("threadtest_m8_paths");
+      await finish("threadtest_m8", null);
+      const g = await gouge();
+      check("outside: simulated to the end, no gouge", g.ok, JSON.stringify(g.g));
+      await save("thread_test_M8_external.marcam");
+      // M8 x 1: the pitch typed in (and the depth: a pitch above the shoulder)
+      await typeInto("#opForm [name=pitch]", "1");
+      await settled();
+      await typeInto("#opForm [name=depth]", "7");
+      const l2 = await summary();
+      const f2 = await form();
+      check("outside, fine: M8 x 1 typed in, planned clean", +f2.pitch === 1 && +f2.depth === 7 && cleanLines(l2), JSON.stringify({ f2, l2 }));
+      // (the stock simulated again by itself, the playback still open: seen at its end)
+      await waitFor(() => read("/Simulated stock: material left max [0-9]/.test(document.body.innerText) && document.body.dataset.state !== 'busy'"), "simulated", 300000 * SLACK).catch(() => {});
+      await sleep(2500);
+      await shot("threadtest_m8x1_stock");
+      const g2 = await gouge();
+      check("outside, fine: simulated to the end, no gouge", g2.ok, JSON.stringify(g2.g));
+      await save("thread_test_M8x1_external.marcam");
+      await clean("thread test M8 outside");
+    }
+    console.log(`thread test projects in ${out}`);
   }
   // ---------------------------------------------------------------- a pocket with a rounded rim
   // (Mar: the list of pockets not handled yet) an STL whose rim is rounded over, the top and the pocket one

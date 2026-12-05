@@ -191,7 +191,15 @@ any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Fl
 Thread milling: `crates/marcam-core/tests/edges.rs` (an M6 thread in a hole; M8 and M6 threads round the bosses of
 `tests/fixtures/threads/boss_and_hole.scad`, its STL and project beside it: outside them, a pitch a turn, clean, no gouge),
 `tests/pickables.rs` (bosses found with their shoulders and the room beside them; a boss picked threads outside; sizes
-told apart from M1 to M12, the tool too big for a hole said) and usereye's "thread milling on a boss".
+told apart from M1 to M12, the tool too big for a hole said) and usereye's "thread milling on a boss". Rotary threads:
+`strategy/rotary_thread.rs`'s unit tests (a lead a turn, the hand's sense, equal-area passes to 7/8 H, run-outs and
+shoulders, several starts), `crates/marcam-core/tests/rotary_thread.rs` (the M10 stretch of
+`tests/fixtures/threads/thread_bar.scad` roughed then threaded: the cuts, the G-code's X and A together and no Y off the
+axis, verified, no gouge; left hand, two starts, an untouched bar said), `tests/pickables.rs` (the diameter picked) and
+usereye's "rotary thread round the A axis". The thread test part, `tests/fixtures/threads/thread_test.scad` (sizes
+M1 to M12, coarse or fine, inside or outside; its M6-inside and M8-outside STLs beside it): usereye's "thread test
+parts" makes their projects in the app (bored and threaded; the recess cleared and the boss threaded, then M8 x 1),
+simulates them and saves them (`THREAD_TEST_OUT=<folder>` keeps the `.marcam` files).
 
 ## Goldens
 

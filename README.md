@@ -82,6 +82,12 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   conical body) or straight (grooves along X). It comes in from the stock as the operations
   before left it, and says so when the stock stands above the knurl's body.
 - `flank_chamfer`: chamfers an edge with the flank of a V-bit while the part turns.
+- `rotary_thread`: an outside screw thread round the bar, cut as a lathe cuts one: a 60° V-bit
+  stands over the axis while A turns and X advances a lead (`pitch` x `starts`) a turn, X and A
+  together, in radial `passes` of equal area to the depth where the V's flanks are ISO's (7/8 H),
+  right or left `hand`. It runs out in the air past a free end and stops short of a shoulder,
+  lifting out. Picking the turned diameter sets the diameter, the span and the metric pitch; the
+  bar is turned to the major diameter first (said when it stands above it).
 - `parting`: cuts the part off the bar (or grooves it down to a radius) with a flat end mill
   or a V-bit. The tool feeds in helically as the part turns, its depth per turn and its feed
   falling towards the axis (`taper`). It can leave a `sliver` core to break by hand, cut a

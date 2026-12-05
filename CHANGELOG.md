@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Rotary threads round the A axis (2026-12-05)
+
+Mar: "cutting threads with the rotary around the A axis". A new operation, Rotary thread (4-axis), cuts an
+outside screw thread on the bar the way a lathe does: a 60° V-bit stands over the axis while A turns and X
+advances one lead a turn, X and A moving together, the V taken down in radial passes that each take the
+same area of it. Pick the turned diameter: its size, its span and the metric pitch for it are filled in.
+Right or left hand, several starts, climb or conventional, spring passes. Past a free end the V runs out in
+the air; at a shoulder it stops short and lifts straight out. Its default depth puts the V's flanks on the
+ISO profile's (7/8 H for a sharp 60° V, half a pitch wide at the pitch diameter). It says so when the bar
+stands above the thread's major diameter (turn it first) or the V-bit is not 60°.
+
 ### Thread milling on picked bosses (2026-12-05)
 
 Mar: "lets add external thread picking". Thread milling now takes round bosses and pins as well as holes:

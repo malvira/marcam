@@ -721,6 +721,9 @@ pub enum Operation {
     RotaryTurning(RotaryTurning),
     HelicalKnurl(HelicalKnurl),
     FlankChamfer(FlankChamfer),
+    /// Rotary thread milling: an outside screw thread round the bar, a V-bit standing over
+    /// the axis while A turns and X advances a lead a turn (single-point threading).
+    RotaryThread(RotaryThread),
     RotaryFinish(RotaryFinish),
     /// Rotary parallel (simultaneous 4-axis finishing): lines along X, rings round the axis,
     /// or a spiral, the A axis moving with X and the radius.
@@ -1520,6 +1523,7 @@ impl Operation {
             Operation::RotaryTurning(o) => Some(o.ramp_angle),
             Operation::HelicalKnurl(o) => Some(o.ramp_angle),
             Operation::FlankChamfer(o) => Some(o.ramp_angle),
+            Operation::RotaryThread(o) => Some(o.ramp_angle),
             Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => Some(o.ramp_angle),
             Operation::RotaryFlowline(o) => Some(o.ramp_angle),
             Operation::RotaryWall(o) => Some(o.ramp_angle),
@@ -1540,6 +1544,7 @@ impl Operation {
             Operation::RotaryTurning(o) => (o.smoothing, false),
             Operation::HelicalKnurl(o) => (o.smoothing, true),
             Operation::FlankChamfer(o) => (o.smoothing, true),
+            Operation::RotaryThread(o) => (o.smoothing, true),
             Operation::RotaryFinish(o) | Operation::RotaryParallel(o) => (o.smoothing, true),
             Operation::RotaryFlowline(o) => (o.smoothing, true),
             Operation::RotaryWall(o) => (o.smoothing, true),
@@ -1590,6 +1595,7 @@ impl Operation {
             Operation::RotaryTurning(o) => o.tool,
             Operation::HelicalKnurl(o) => o.tool,
             Operation::FlankChamfer(o) => o.tool,
+            Operation::RotaryThread(o) => o.tool,
             Operation::Parting(o) => o.tool,
             Operation::Chamfer(o) => o.tool,
             Operation::ThreadMill(o) => o.tool,
@@ -1704,6 +1710,70 @@ pub struct FlankChamfer {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+/// Rotary thread milling: an outside screw thread of `diameter` (its major) and `pitch` cut round
+/// the bar from `x_start` to `x_end` with a V-bit standing radially over the axis (Y 0): A turns
+/// continuously while X advances one lead (`pitch` x `starts`) a turn, X and A together, the V
+/// taken down to the thread's depth in radial `passes` (see [`crate::strategy::rotary_thread`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RotaryThread {
+    pub tool: u32,
+    /// Stock to leave on the thread's flanks, radially (mm): a shallower thread.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_radial: f64,
+    /// Where the thread starts and ends along X (either way round).
+    pub x_start: f64,
+    pub x_end: f64,
+    /// The thread's major (nominal) diameter: the bar turned to it before.
+    pub diameter: f64,
+    pub pitch: f64,
+    /// Threads side by side (multi-start): the lead is `pitch` x `starts`.
+    #[serde(default = "default_one")]
+    pub starts: u32,
+    /// "right" or "left".
+    #[serde(default = "default_right")]
+    pub hand: String,
+    /// "climb": A turning up (the work's top running towards -Y); "conventional": down.
+    #[serde(default = "default_direction")]
+    pub direction: String,
+    /// The V's depth below the major diameter; None: where a V of the tool's angle has its
+    /// flanks on the ISO profile's (7/8 H for 60°: half a pitch wide at the pitch diameter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_depth: Option<f64>,
+    /// Radial passes to the depth, each taking the same area of the V (deep first, then less).
+    #[serde(default = "default_thread_passes")]
+    pub passes: u32,
+    /// Passes again at the full depth.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub spring_passes: u32,
+    /// How far past a free end (no shoulder) the V runs out in the air, beyond where it is
+    /// clear of the bar (mm); at a shoulder it stops short and lifts out.
+    #[serde(default = "default_thread_runout")]
+    pub runout: f64,
+    /// Angular length of each move (degrees).
+    #[serde(default = "default_thread_segment")]
+    pub segment_deg: f64,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    /// See [`FlankChamfer::ramp_angle`].
+    #[serde(default = "default_ramp_angle")]
+    pub ramp_angle: f64,
+    /// Smoothing tolerance (mm); None: the type's default; 0: off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<f64>,
+}
+
+fn default_thread_passes() -> u32 {
+    4
+}
+
+fn default_thread_runout() -> f64 {
+    1.0
+}
+
+fn default_thread_segment() -> f64 {
+    3.0
 }
 
 /// Parting (rotary): a groove cut radially into the turning bar at `x` with a flat end mill or

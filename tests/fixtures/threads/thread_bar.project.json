@@ -1,0 +1,50 @@
+{
+  "schema_version": "0.2",
+  "name": "thread_bar",
+  "models": [
+    {
+      "id": "thread_bar",
+      "name": "thread_bar",
+      "kind": "mesh",
+      "file": "thread_bar.stl"
+    }
+  ],
+  "tools": [
+    {
+      "number": 1,
+      "description": "3.175 mm flat",
+      "kind": "flat",
+      "diameter": 3.175,
+      "flute_length": 12
+    },
+    {
+      "number": 2,
+      "description": "60 deg V-bit, 6 mm",
+      "kind": "vbit",
+      "angle": 60.0,
+      "diameter": 6.0,
+      "flute_length": 8
+    }
+  ],
+  "setups": [
+    {
+      "id": "bar",
+      "name": "Rotary setup",
+      "machine": "makera-carvera-4axis",
+      "clearance": 3.0,
+      "part": ["thread_bar"],
+      "spindle_rpm": 12000,
+      "stock": {
+        "shape": "cylinder",
+        "radius": 8.5,
+        "length": 45.0
+      },
+      "holding": {
+        "kind": "rotary_chuck",
+        "tailstock": false
+      },
+      "operations": [],
+      "outputs": []
+    }
+  ]
+}

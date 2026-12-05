@@ -274,7 +274,7 @@ pub fn registry() -> Vec<OperationType> {
             ],
             "rotary_rough" | "rotary_finish" | "rotary_parallel" | "rotary_flowline"
             | "rotary_wall" => vec![lv("leave_axial", "Axial (X)", "Stock to leave on the faces across the bar, along X (a flat or ball tool).")],
-            "helical_knurl" | "flank_chamfer" => vec![lv("leave_radial", "Radial", "Stock to leave on the bar, radially (a shallower cut).")],
+            "helical_knurl" | "flank_chamfer" | "rotary_thread" => vec![lv("leave_radial", "Radial", "Stock to leave on the bar, radially (a shallower cut).")],
             "parting" => vec![lv("leave_axial", "Axial (X)", "Stock to leave on the part's face (the cut that much further back, the part longer).")],
             _ => vec![],
         };
@@ -623,6 +623,35 @@ fn types() -> Vec<OperationType> {
             ],
             tool_shapes: &["vbit"],
             geometry: &["edge"],
+            machine_needs: &["rotary_a"],
+            shapes_part: true,
+        },
+        OperationType {
+            kind: "rotary_thread",
+            title: "Rotary thread (4-axis)",
+            description: "Cut an outside screw thread round the bar as a lathe does: a 60° V-bit stands over the axis while A turns and X advances a lead a turn, X and A together, the V taken down in radial passes. Pick the turned diameter to thread (turned to the thread's major diameter first). Right or left hand, several starts.",
+            group: "feature",
+            params: vec![
+                tool(),
+                p("x_start", "number", "mm", "Where the thread starts along the bar.").label("From X"),
+                p("x_end", "number", "mm", "Where it ends (either way round). Past a free end the V runs out in the air; at a shoulder it stops short and lifts out.").label("To X"),
+                p("diameter", "number", "mm", "The thread's major (nominal) diameter, e.g. 10 for M10: the bar turned to it first.").min(0.1),
+                p("pitch", "number", "mm", "Thread pitch, e.g. 1.5 for M10.").min(0.05),
+                p("starts", "integer", "", "Threads side by side (multi-start): the lead is the pitch times this.").opt(json!(1)).min(1.0).max(12.0),
+                p("hand", "choice", "", "Right- or left-hand thread.").choices(&["right", "left"]).opt(json!("right")),
+                p("direction", "choice", "", "Climb: A turning up (the work's top running towards -Y); conventional: down.").choices(&["climb", "conventional"]).opt(json!("climb")),
+                p("thread_depth", "number", "mm", "The V's depth below the major diameter (default: where the V's flanks are the ISO profile's, 7/8 H for 60°).").opt(Value::Null).min(0.0),
+                p("passes", "integer", "", "Radial passes to the depth, the same area of the V each (the first deepest).").opt(json!(4)).min(1.0),
+                p("spring_passes", "integer", "", "Passes again at the full depth.").opt(json!(0)).min(0.0),
+                p("runout", "number", "mm", "How far the V runs on past a free end, beyond where it is clear of the bar.").opt(json!(1.0)).min(0.0),
+                p("segment_deg", "number", "deg", "Angular length of each move.").opt(json!(3.0)).min(0.1),
+                feed(),
+                plunge(),
+                ramp(),
+                smoothing(),
+            ],
+            tool_shapes: &["vbit"],
+            geometry: &["axial_range"],
             machine_needs: &["rotary_a"],
             shapes_part: true,
         },
@@ -1182,6 +1211,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::RotaryTurning(_) => "rotary_turning",
         Operation::HelicalKnurl(_) => "helical_knurl",
         Operation::FlankChamfer(_) => "flank_chamfer",
+        Operation::RotaryThread(_) => "rotary_thread",
         Operation::Parting(_) => "parting",
         Operation::RotaryFinish(_) => "rotary_finish",
         Operation::RotaryParallel(_) => "rotary_parallel",
@@ -1602,6 +1632,36 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                 json!(nice((0.1 * d).max(0.05), 0.01)),
             );
             v.insert("feed".into(), json!(nice(feed * 0.6, 5.0)));
+            v.insert("plunge_feed".into(), json!(plunge));
+        }
+        "rotary_thread" => {
+            // the part's frontmost cylinder clear of the chuck (else the piece carried in, else
+            // the bar's front 10 mm): its diameter the nearest metric thread's, the whole of it
+            let (x0, x1, r) = match cx.regions {
+                Some(regions) => {
+                    let clear = chuck_clear(job);
+                    let c = regions
+                        .iter()
+                        .filter(|r| r.shape == "cylinder" && r.x[1] - r.x[0] >= 1.0 && r.x[1] > clear)
+                        .max_by(|a, b| a.x[1].total_cmp(&b.x[1]))
+                        .ok_or("the part has no cylinder to thread")?;
+                    (c.x[0].max(clear), c.x[1], c.r[1])
+                }
+                None => match carried_body(job) {
+                    Some((a, b, r)) => (a.max(chuck_clear(job)), b, r),
+                    None => (x_range[1] - 10.0f64.min(x_range[1] - x_range[0]), x_range[1], job.stock.radius),
+                },
+            };
+            let (_, pitch) = crate::pickables::metric_by_major(2.0 * r);
+            v.insert("x_start".into(), json!(nice(x1, 0.001)));
+            v.insert("x_end".into(), json!(nice(x0, 0.001)));
+            v.insert("diameter".into(), json!(nice(2.0 * r, 0.001)));
+            v.insert("pitch".into(), json!(pitch));
+            v.insert("starts".into(), json!(1));
+            v.insert("hand".into(), json!("right"));
+            v.insert("direction".into(), json!("climb"));
+            v.insert("passes".into(), json!(4));
+            v.insert("feed".into(), json!(nice(feed * 2.0 / 3.0, 5.0)));
             v.insert("plunge_feed".into(), json!(plunge));
         }
         "flank_chamfer" => {

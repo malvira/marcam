@@ -641,6 +641,7 @@ function onPrior(s, o) {
     case "rotary_adaptive_finish":
     case "helical_knurl":
     case "parting":
+    case "rotary_thread":
       return true;
     case "pocket":
       return s.stock?.shape !== "box";

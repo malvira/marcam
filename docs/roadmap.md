@@ -82,7 +82,7 @@ Steps 3, 5 and 6 wait for Mar.
   too-fine budget estimated before planning.
 - **Thread milling on bosses** (2026-12-05, Mar asked; on the branch `feature/thread-milling`, not merged):
   round bosses picked for thread milling, threaded outside at their size; the size guess from M1 up.
-  Next on that branch: rotary thread milling round the A axis.
+  Rotary thread milling round the A axis (`rotary_thread`) on the same branch.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 

@@ -1176,6 +1176,35 @@ pub fn stock_top(p: &crate::project::Project, setup: &str) -> Option<f64> {
 
 // ------------------------------------------------------------------ operations
 
+/// ISO metric coarse threads: (major diameter, pitch), M1 to M24.
+pub const METRIC_COARSE: &[(f64, f64)] = &[
+    (1.0, 0.25),
+    (1.2, 0.25),
+    (1.4, 0.3),
+    (1.6, 0.35),
+    (2.0, 0.4),
+    (2.5, 0.45),
+    (3.0, 0.5),
+    (4.0, 0.7),
+    (5.0, 0.8),
+    (6.0, 1.0),
+    (8.0, 1.25),
+    (10.0, 1.5),
+    (12.0, 1.75),
+    (16.0, 2.0),
+    (20.0, 2.5),
+    (24.0, 3.0),
+];
+
+/// The ISO metric coarse thread whose major diameter is nearest `d`: (major, pitch).
+pub fn metric_by_major(d: f64) -> (f64, f64) {
+    METRIC_COARSE
+        .iter()
+        .copied()
+        .min_by(|a, b| (a.0 - d).abs().total_cmp(&(b.0 - d).abs()))
+        .expect("a list")
+}
+
 /// The kinds an operation type takes, in order of preference (empty: picking does not apply).
 pub fn accepts(op_type: &str) -> &'static [&'static str] {
     match op_type {
@@ -1197,6 +1226,7 @@ pub fn accepts(op_type: &str) -> &'static [&'static str] {
         "rotary_rough" | "rotary_turning" => &["cylindrical_band", "revolved_band", "surface"],
         "helical_knurl" => &["revolved_band", "cylindrical_band"],
         "flank_chamfer" => &["circular_edge"],
+        "rotary_thread" => &["cylindrical_band"],
         "parting" => &["revolved_band", "cylindrical_band", "circular_edge"],
         "engrave" | "vcarve" => &["flat_face", "side_face", "cylindrical_band"],
         _ => &[],
@@ -1586,25 +1616,7 @@ pub fn apply(
             v.insert("top".into(), json!(round_um(top)));
         }
         "thread_mill" => {
-            // ISO metric coarse: (major diameter, pitch)
-            const METRIC: [(f64, f64); 16] = [
-                (1.0, 0.25),
-                (1.2, 0.25),
-                (1.4, 0.3),
-                (1.6, 0.35),
-                (2.0, 0.4),
-                (2.5, 0.45),
-                (3.0, 0.5),
-                (4.0, 0.7),
-                (5.0, 0.8),
-                (6.0, 1.0),
-                (8.0, 1.25),
-                (10.0, 1.5),
-                (12.0, 1.75),
-                (16.0, 2.0),
-                (20.0, 2.5),
-                (24.0, 3.0),
-            ];
+            const METRIC: &[(f64, f64)] = METRIC_COARSE;
             // holes and bosses each by their own operation: those of the first one's kind
             let internal = picks[0].kind == "hole";
             let same: Vec<&Pickable> = picks
@@ -1688,6 +1700,25 @@ pub fn apply(
                         ));
                     }
                 }
+            }
+        }
+        "rotary_thread" => {
+            // the turned diameter: its size the thread's (the nearest metric coarse pitch), all
+            // of it, from its front back
+            let p = picks[0];
+            let r = p.data["r"][1].as_f64().unwrap_or(0.0);
+            let x = |k: usize| p.data["x"][k].as_f64().unwrap_or(0.0);
+            let (m, pitch) = metric_by_major(2.0 * r);
+            v.insert("diameter".into(), json!(round_um(2.0 * r)));
+            v.insert("pitch".into(), json!(pitch));
+            v.insert("x_start".into(), json!(round_um(x(1))));
+            v.insert("x_end".into(), json!(round_um(x(0))));
+            notes.push(format!(
+                "a {:.2} mm diameter threaded: M{m}'s pitch, {pitch} mm, taken; change it if it is another thread",
+                2.0 * r
+            ));
+            if picks.len() > 1 {
+                notes.push("a thread is cut on one diameter: the first one picked".into());
             }
         }
         "rotary_turning" => {

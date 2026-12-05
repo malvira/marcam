@@ -120,6 +120,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::RotaryTurning(_) => "rotary_turning",
         Operation::HelicalKnurl(_) => "helical_knurl",
         Operation::FlankChamfer(_) => "flank_chamfer",
+        Operation::RotaryThread(_) => "rotary_thread",
         Operation::RotaryFinish(_) => "rotary_finish",
         Operation::RotaryParallel(_) => "rotary_parallel",
         Operation::RotaryFlowline(_) => "rotary_flowline",
@@ -234,8 +235,8 @@ fn uses_prior(op: &Operation) -> bool {
         Operation::RotaryRough(r) => r.rest,
         // (its rapids just over the material left)
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
-        // (its approach from the bar as the moves before left it; a parting's start)
-        Operation::HelicalKnurl(_) | Operation::Parting(_) => true,
+        // (its approach from the bar as the moves before left it; a parting's start; a thread's)
+        Operation::HelicalKnurl(_) | Operation::Parting(_) | Operation::RotaryThread(_) => true,
         _ => false,
     }
 }
@@ -2054,12 +2055,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 None
             }
             (Operation::RotaryTurning(_), _) => return Err(wrong("flat")),
-            (Operation::HelicalKnurl(_) | Operation::FlankChamfer(_), ToolShape::Vbit { .. }) => {
-                None
-            }
-            (Operation::HelicalKnurl(_) | Operation::FlankChamfer(_), _) => {
-                return Err(wrong("vbit"))
-            }
+            (
+                Operation::HelicalKnurl(_) | Operation::FlankChamfer(_) | Operation::RotaryThread(_),
+                ToolShape::Vbit { .. },
+            ) => None,
+            (
+                Operation::HelicalKnurl(_) | Operation::FlankChamfer(_) | Operation::RotaryThread(_),
+                _,
+            ) => return Err(wrong("vbit")),
             (Operation::RotaryDeburr(_), ToolShape::Vbit { .. }) => {
                 Some(cutter_for(number, tool.shape)?)
             }
@@ -2359,6 +2362,47 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     }
                 }
                 strategy::helical_knurl(&mut b, angle, safe_r, &o, runout)
+                    .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?
+            }
+            (Operation::RotaryThread(o), ToolShape::Vbit { angle, diameter }) => {
+                let tool_r = 0.5 * diameter.unwrap_or(f64::INFINITY);
+                if (angle - 60.0).abs() > 0.5 {
+                    b.warnings.push(format!(
+                        "the thread's flanks are the V-bit's, {angle:.0}° apart: an ISO metric thread's are 60°"
+                    ));
+                }
+                let r_major = 0.5 * o.diameter;
+                let depth = strategy::rotary_thread::depth_of(o, angle);
+                let half = depth * (angle / 2.0).to_radians().dtan();
+                let (lo, hi) = (o.x_start.min(o.x_end), o.x_start.max(o.x_end));
+                // a shoulder at an end: the part standing above the major radius just past it,
+                // as far as the V's half-width and the runout reach
+                let mut ends = strategy::ThreadEnds::default();
+                if let Some(m) = ctx.mesh {
+                    let reach = half + o.runout.max(0.0) + 0.05;
+                    let rise = |a: f64, b: f64| {
+                        let r = part_radius_over(m, a, b);
+                        (r > r_major + 1e-3).then_some(r - r_major)
+                    };
+                    ends.lo = rise(lo - reach, lo - 0.05);
+                    ends.hi = rise(hi + 0.05, hi + reach);
+                }
+                // the bar as the moves before left it: come down onto it, and said when it stands
+                // above the thread's major diameter (turn it to that first)
+                let m = bar_after(job, &ctx.prior, &b.moves, lo - half - 1.0, hi + half + 1.0);
+                let top = map_top(&m, lo - half - 1.0, hi + half + 1.0);
+                let over = map_top(&m, lo, hi);
+                if over > r_major + 0.05 {
+                    let w = format!(
+                        "the bar is up to {:.2} mm above the thread's major diameter (X {lo:.1}..{hi:.1}): turn it to Ø{} first",
+                        over - r_major,
+                        o.diameter
+                    );
+                    if !b.warnings.contains(&w) {
+                        b.warnings.push(w);
+                    }
+                }
+                strategy::rotary_thread(&mut b, angle, tool_r, safe_r, top + 0.5, o, ends)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?
             }
             (Operation::FlankChamfer(o), ToolShape::Vbit { angle, .. }) => {
