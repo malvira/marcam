@@ -250,7 +250,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // (the chuck and tailstock toggles: on a 4th-axis setup; the tailstock's when it has one)
     const t0 = state.tree;
     const s0 = t0?.doc?.setups?.find((x) => x.id === t0.setup);
-    const rotarySetup = !!s0 && !(s0.kind === "vise" || s0.holding?.kind === "vise" || s0.stock?.shape === "box");
+    const rotarySetup = !!s0 && !s0.holding?.none && !(s0.kind === "vise" || s0.holding?.kind === "vise" || s0.stock?.shape === "box");
     for (const b of bar.querySelectorAll("button[data-v]")) {
       const tg = TOGGLES.find((x) => x.k === b.dataset.v);
       b.hidden = !!tg?.rotary && (!rotarySetup || (tg.tail && !s0?.holding?.tailstock));

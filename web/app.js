@@ -2540,7 +2540,7 @@ async function drawModel() {
     v.scene.add(groups.jaws);
   }
   clear(groups.jaws);
-  if (sb && v2 && (setup?.kind === "vise" || setup?.holding?.kind === "vise" || setup?.stock?.shape === "box")) {
+  if (sb && v2 && !setup?.holding?.none && (setup?.kind === "vise" || setup?.holding?.kind === "vise" || setup?.stock?.shape === "box")) {
     // (carried: the block as the engine has it)
     const grip = jawGrip(frame?.stock_box ? { ...setup, stock: { shape: "box", ...frame.stock_box } } : setup);
     // (Mar's Fixture: its jaws' length, height and opening)
@@ -2572,7 +2572,7 @@ async function drawModel() {
   }
   // (a 0.1 job: one 4th-axis setup, its holding the job's)
   const held = v2 ? setup : doc;
-  const rotaryHeld = !!held && !(held.kind === "vise" || held.holding?.kind === "vise" || held.stock?.shape === "box") && !sb && v.bounds;
+  const rotaryHeld = !!held && !held.holding?.none && !(held.kind === "vise" || held.holding?.kind === "vise" || held.stock?.shape === "box") && !sb && v.bounds;
   if (rotaryHeld) {
     const hd = held.holding || {};
     const back = v.bounds.xmin + 1, front = v.bounds.xmax - 1, R = v.bounds.R;

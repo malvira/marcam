@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixture: None (2026-12-05)
+
+Mar: "need a fixturing option that's none, so no fixture." The Fixture's list now has None, in a vise and
+on the 4th axis: nothing holds the stock, so no jaws, chuck or tailstock is drawn or checked against the
+tool, and the chuck's and tailstock's view toggles go. The sizes typed for the fixture are kept for when
+one is picked again. Projects without it open as before.
+
 
 ### Wall finishing facing the walls writes the moves it needs (2026-12-06)
 

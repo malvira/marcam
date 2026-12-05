@@ -115,6 +115,11 @@ pub struct Holding {
     pub tailstock_x: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub centre_depth: Option<f64>,
+    /// (Mar: "a fixturing option that's none") nothing holds it: no vise jaws, chuck or
+    /// tailstock drawn or checked against the tool; the sizes above are kept for when one is
+    /// picked again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub none: bool,
 }
 
 impl Default for Holding {
@@ -132,6 +137,7 @@ impl Default for Holding {
             chuck_length: None,
             tailstock_x: None,
             centre_depth: None,
+            none: false,
         }
     }
 }
@@ -1386,9 +1392,10 @@ impl Project {
                 .map_err(|e| format!("setup {:?}: {e}", setup.id))?;
             v["post"] = serde_json::to_value(p).map_err(|e| e.to_string())?;
         }
-        // the vise's jaws: the depth they grip
+        // the vise's jaws: the depth they grip (none with no fixture)
         if let Some(sb) = v
             .get("stock_box")
+            .filter(|_| !setup.holding.none)
             .and_then(|b| serde_json::from_value::<job::StockBox>(b.clone()).ok())
         {
             let h = sb.max[2] - sb.min[2];
@@ -1403,16 +1410,20 @@ impl Project {
         }
         // what holds it (only what the setup says: a project without it plans as before)
         let hd = &setup.holding;
-        let fixture = job::Fixture {
-            jaw_width: hd.jaw_width,
-            jaw_height: hd.jaw_height,
-            opening: hd.opening,
-            chuck_diameter: hd.chuck_diameter,
-            chuck_length: hd.chuck_length,
-            grip: hd.chuck,
-            tailstock_x: hd.tailstock_x,
-            centre_depth: hd.centre_depth,
-            tailstock: hd.tailstock && hd.kind != "vise",
+        let fixture = if hd.none {
+            job::Fixture::default()
+        } else {
+            job::Fixture {
+                jaw_width: hd.jaw_width,
+                jaw_height: hd.jaw_height,
+                opening: hd.opening,
+                chuck_diameter: hd.chuck_diameter,
+                chuck_length: hd.chuck_length,
+                grip: hd.chuck,
+                tailstock_x: hd.tailstock_x,
+                centre_depth: hd.centre_depth,
+                tailstock: hd.tailstock && hd.kind != "vise",
+            }
         };
         if fixture != job::Fixture::default() {
             v["fixture"] = serde_json::to_value(&fixture).map_err(|e| e.to_string())?;

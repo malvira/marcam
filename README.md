@@ -272,7 +272,8 @@ the commit alone).
     type converts the setup (the part placed again, the stock re-sized, operations that do
     not fit removed, with an Undo);
   - the stock (a round, square, hex or rectangular bar, or a block; fitted to the part with
-    a margin, or typed), and the fixture (chuck, tailstock, vise jaws), drawn and checked;
+    a margin, or typed), and the fixture (chuck, tailstock, vise jaws, or None: nothing holds it,
+    nothing drawn or checked), drawn and checked;
   - the part, moved with handles in the 3D view (arrows and rings, rotary: along X, round
     and across the axis) or with Center on axis, Flush to front and the like;
   - each operation with a badge (✓ planned, • changed, ◐ being planned, ⚠ failed), its

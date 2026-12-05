@@ -236,7 +236,8 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.
 - **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
 - **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
-  the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm.
+  the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
+  `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.

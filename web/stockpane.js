@@ -235,10 +235,12 @@ export function partPane(doc, s, esc, opts = {}) {
 // ------------------------------------------------------------ the fixture (Mar)
 /** What holds setup `s`: "vise", "chuck" or "chuck_tailstock". */
 export function fixtureOf(s) {
+  // (Mar: "a fixturing option that's none, so no fixture")
+  if (s.holding?.none) return "none";
   if (kindOf(s) === "vise") return "vise";
   return s.holding?.tailstock ? "chuck_tailstock" : "chuck";
 }
-export const FIXTURES = { vise: "Vise", chuck: "Chuck", chuck_tailstock: "Chuck + tailstock" };
+export const FIXTURES = { vise: "Vise", chuck: "Chuck", chuck_tailstock: "Chuck + tailstock", none: "None" };
 /** The chuck's diameter when none is given (mm): the 4th axis's own. */
 export const CHUCK_D = 65;
 
@@ -247,11 +249,13 @@ export const CHUCK_D = 65;
 export function fixturePane(doc, s, esc) {
   const which = fixtureOf(s);
   const h = s.holding || {};
-  const opts = (kindOf(s) === "vise" ? ["vise"] : ["chuck", "chuck_tailstock"]).map((k) => `<option value="${k}" ${k === which ? "selected" : ""}>${FIXTURES[k]}</option>`).join("");
+  const opts = (kindOf(s) === "vise" ? ["vise", "none"] : ["chuck", "chuck_tailstock", "none"]).map((k) => `<option value="${k}" ${k === which ? "selected" : ""}>${FIXTURES[k]}</option>`).join("");
   const f = (id, label, v, ph, title) => `<label title="${esc(title)}">${label} <input id="${id}" type="text" inputmode="decimal" value="${v ?? ""}" placeholder="${ph}"> <span class="u">mm</span></label>`;
   let html = `<div id="fixturePane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Fixture <span class="muted">${esc(FIXTURES[which])}</span></div>
     <label>Fixture <select id="fxPreset" aria-label="What holds the stock">${opts}</select></label>`;
-  if (which === "vise") {
+  if (which === "none") {
+    // (nothing to size: the sizes typed before are kept for when one is picked again)
+  } else if (which === "vise") {
     html += f("fxJawW", "Jaw width", h.jaw_width, "block + 20", "The jaws' length along X");
     html += f("fxJawH", "Jaw height", h.jaw_height, "to the grip", "The jaws' own height (drawn)");
     html += f("fxOpen", "Opening", h.opening, "the block's width", "Between the jaws (Y); empty: gripping the block");
@@ -265,7 +269,7 @@ export function fixturePane(doc, s, esc) {
       html += f("fxDepth", "Centre depth", h.centre_depth, "3", "How deep the tailstock's centre goes into the bar");
     }
   }
-  return html + `<div class="muted small">${which === "vise" ? "Drawn in the view, and the tool" : "The tool"} checked against it.</div></div>`;
+  return html + `<div class="muted small">${which === "none" ? "Nothing drawn in the view or checked against the tool." : `${which === "vise" ? "Drawn in the view, and the tool" : "The tool"} checked against it.`}</div></div>`;
 }
 
 /** A Fixture pane field (`id`) changed: setup `s`'s holding to match; a label for Undo. */
@@ -274,13 +278,17 @@ export function applyFixtureField(doc, s, id, val) {
   const h = s.holding;
   const name = `Setup "${s.name || s.id}"`;
   if (id === "fxPreset") {
-    if (val === "vise") Object.assign(h, { kind: "vise", tailstock: false });
+    if (val === "none") h.none = true;
+    else delete h.none;
+    if (val === "none") {
+      // (held by nothing: the kind and sizes kept, for when one is picked again)
+    } else if (val === "vise") Object.assign(h, { kind: "vise", tailstock: false });
     else {
       Object.assign(h, { kind: "rotary_chuck", tailstock: val === "chuck_tailstock" });
       // (picked: its chuck checked, at the usual size unless one is given)
       h.chuck_diameter ??= CHUCK_D;
     }
-    return `${name}: held by ${FIXTURES[val] || val}.`;
+    return val === "none" ? `${name}: held by nothing (no fixture).` : `${name}: held by ${FIXTURES[val] || val}.`;
   }
   const key = { fxJawW: "jaw_width", fxJawH: "jaw_height", fxOpen: "opening", fxGrip: "jaws", fxChuckD: "chuck_diameter", fxChuckL: "chuck_length", fxGripLen: "chuck", fxTailX: "tailstock_x", fxDepth: "centre_depth" }[id];
   if (!key) return null;

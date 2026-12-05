@@ -139,3 +139,45 @@ fn a_shank_that_reaches_the_jaws_is_a_collision() {
         "{low:?}"
     );
 }
+
+/// (Mar: "need a fixturing option that's none, so no fixture") a setup held by nothing: no
+/// jaws and no fixture in its job, so nothing is checked against the tool; the sizes typed for
+/// the fixture are kept for when one is picked again. A 4th-axis setup the same: no chuck, no
+/// tailstock.
+#[test]
+fn a_setup_with_no_fixture_has_no_jaws_chuck_or_tailstock() {
+    let libs = marcam::profiles::builtin_libraries();
+    let mut p = plate();
+    p.setups[0].holding.jaws = Some(9.8);
+    p.setups[0].holding.none = true;
+    let job = p.setup_job(&p.setups[0], &libs).unwrap();
+    assert_eq!(job.jaws, None);
+    assert!(job.fixture.is_none(), "{:?}", job.fixture);
+    assert_eq!(p.setups[0].holding.jaws, Some(9.8));
+    // the project keeps it, and a project without it reads as held
+    let text = serde_json::to_string(&p).unwrap();
+    assert!(text.contains("\"none\":true"), "{text}");
+    let back: Project = serde_json::from_str(&text).unwrap();
+    assert!(back.setups[0].holding.none);
+    assert!(!plate().setups[0].holding.none);
+    // nothing on the warnings for the jaws either
+    assert!(warnings(&p).is_empty(), "{:?}", warnings(&p));
+    // the 4th axis: a chuck and a tailstock given, then none
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/knob/knob.marcam.toml"
+    ))
+    .unwrap();
+    let mut k = Project::from_json_any(&text).unwrap().0;
+    let s = &mut k.setups[0];
+    s.holding.chuck_diameter = Some(65.0);
+    s.holding.tailstock = true;
+    let held = k.setup_job(&k.setups[0], &libs).unwrap();
+    assert!(held
+        .fixture
+        .as_ref()
+        .is_some_and(|f| f.tailstock && f.chuck_diameter == Some(65.0)));
+    k.setups[0].holding.none = true;
+    let free = k.setup_job(&k.setups[0], &libs).unwrap();
+    assert!(free.fixture.is_none(), "{:?}", free.fixture);
+}

@@ -242,7 +242,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const st = s.stock || {};
     const r = (v) => +(+v).toFixed(3);
     const stock = describeStock(st.shape ? st : null, s.holding?.chuck);
-    const hold = s.holding?.kind === "vise" ? "vise" : `chuck${s.holding?.tailstock ? " + tailstock" : ""}`;
+    const hold = s.holding?.none ? "no fixture" : s.holding?.kind === "vise" ? "vise" : `chuck${s.holding?.tailstock ? " + tailstock" : ""}`;
     return `${KIND_NAMES[kindOfSetup(s)]}${s.kind ? "" : " (any operation)"} · ${s.machine ?? "machine: the selected one"} · ${stock} · ${hold}`;
   }
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
@@ -2977,6 +2977,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const s = setup();
       const label = s && applyFixtureField(t.doc, s, el.id, el.value);
       if (label) await commit({ label });
+      // (the view's chuck and tailstock toggles follow what holds it, None included)
+      if (label) window.__marcam.renderViewToggles?.();
       return;
     }
     if (el.closest?.("#setupOptions")) return options.onField(el);

@@ -1257,7 +1257,7 @@ try {
   await click("#tree .tree-setup.active [data-act=fixture]");
   await settled();
   const fxOpts = await read("[...(document.getElementById('fxPreset')?.options || [])].map((o) => o.textContent).join(',')");
-  check("its Fixture line: a Vise (the presets that fit a 3-axis setup)", fxOpts === "Vise", fxOpts);
+  check("its Fixture line: a Vise, or None (the presets that fit a 3-axis setup)", fxOpts === "Vise,None", fxOpts);
   const jawsAt = () => read("(() => { const g = window.__marcam.state.three.groups.jaws; return g ? g.children.filter((c) => c.userData.jaw).map((c) => +c.position.y.toFixed(2)) : []; })()");
   const vrF = await viewRect();
   const j0 = await jawsAt();
@@ -9420,6 +9420,53 @@ try {
     check("The chuck and tailstock view toggles: none on a vise setup; the chuck's (and the tailstock's when it has one) on the 4th axis",
       vise.length === 0 && rotary.includes("chuck") && rotary.includes("tailstock") === tail, JSON.stringify({ vise, rotary, tail }));
     await clean("chuck toggles only on the 4th axis");
+  }
+  // (Mar: "need a fixturing option that's none, so no fixture") the plate in its vise: Fixture
+  // None picked: the jaws gone from the view and the Fixture line says None, nothing to size,
+  // the project keeps it; Vise again: the jaws back. The knob on the 4th axis: None, and the
+  // chuck's and tailstock's view toggles go
+  if (want("no fixture")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const jaws = () => read("(() => { const g = window.__marcam.state.three.groups.jaws; return g ? g.children.filter((c) => c.userData.jaw).length : 0; })()");
+    const preset = async (v) => {
+      await read(`(() => { const s = document.getElementById('fxPreset'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await click("#tree .tree-setup.active [data-act=fixture]");
+    await settled();
+    const before = await jaws();
+    const offered = await read("[...(document.getElementById('fxPreset')?.options || [])].map((o) => o.textContent).join(',')");
+    await preset("none");
+    const none = await read(`(() => { const vis = ${VISIBLE}; const s = JSON.parse(document.getElementById('job').value).setups[0]; const line = document.querySelector('#tree .tree-setup.active [data-act=fixture]')?.textContent || ''; return { saved: s.holding?.none === true, line: line.trim().slice(0, 40), sizes: [...document.querySelectorAll('#fixturePane input')].filter(vis).length, said: document.querySelector('#fixturePane .muted.small')?.textContent || '' }; })()`);
+    const after = await jaws();
+    await shot("fixture_none_vise");
+    await preset("vise");
+    const back = await jaws();
+    check("Fixture None in a vise: the jaws gone from the view, nothing to size, said so, kept in the project; Vise again: the jaws back",
+      offered === "Vise,None" && before === 2 && after === 0 && none.saved && /None/.test(none.line) && none.sizes === 0 && /^Nothing drawn/.test(none.said) && back === 2, JSON.stringify({ offered, before, after, back, ...none }));
+    // the 4th axis: the knob; None: no chuck or tailstock toggles in the view's bar
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    await click("#tree .tree-setup.active [data-act=fixture]");
+    await settled();
+    await preset("chuck_tailstock");
+    const toggles = () => read(`(() => { const vis = ${VISIBLE}; return ['chuck', 'tailstock'].filter((k) => vis(document.querySelector('button[data-v=' + k + ']'))); })()`);
+    const held = await toggles();
+    await preset("none");
+    const free = await toggles();
+    const fx = await read("JSON.parse(document.getElementById('job').value).setups[0].holding");
+    await shot("fixture_none_rotary");
+    check("Fixture None on the 4th axis: the chuck's and tailstock's view toggles gone; the sizes kept for when one is picked again",
+      held.length === 2 && free.length === 0 && fx.none === true && fx.tailstock === true, JSON.stringify({ held, free, fx }));
+    await clean("no fixture");
   }
   // (Mar: "a huge improvement to flowline") the finned hub on the 4th axis, a rotary flowline on both
   // blade sides: "Face the walls" in its form, on; Y varies along the passes (X, Y, Z and A together in
