@@ -102,6 +102,16 @@ export function moveSetup(doc, s, { d = [0, 0, 0], k = null, deg = 0, pivot = [0
   return `Setup "${s.name || s.id}": the part ${what}.`;
 }
 
+/** (Mar: a stock from a file) setup `s`'s stock from a file moved by `d` (mm): its offset. */
+export function moveFileStock(s, d) {
+  const st = s.stock;
+  if (st?.shape !== "file" || d.every((v) => !v)) return null;
+  const off = (st.offset || [0, 0, 0]).map((v, i) => r3(v + d[i]));
+  if (off.some((v) => v)) st.offset = off;
+  else delete st.offset;
+  return `Setup "${s.name || s.id}": the stock moved ${d.map(r3).join(", ")} mm.`;
+}
+
 /** (Mar) A setup with no part to move in its stock (a revolved profile, or none): the stock
  *  itself moved (a block, in the vise) or turned a quarter at a time (a block: its sides
  *  swapped; a bar in the vise: which way it lies; on the rotary axis: a bar's flats round
@@ -154,13 +164,15 @@ export function setupHandles({ state, edit }) {
     const v = state.three;
     // (Mar: "the part modification gizmo should only be visible in the part modification
     // screen"): the Part selected, nothing else (a carried piece's too: its part goes with it)
-    if (!t?.doc || !v || v.failed || t.selected || t.picking || t.focus !== "part") return null;
+    if (!t?.doc || !v || v.failed || t.selected || t.picking || (t.focus !== "part" && t.focus !== "stock")) return null;
     // (Mar's impeller-small: Center on axis, then the playback with its stock, the handles drawn
     // over the stock as it was cut) none while the playback is open
     if (state.machining?.expanded || document.body.dataset.playback === "open") return null;
     const s = t.doc.setups?.find((x) => x.id === t.setup);
     if (!s) return null;
     const rotary = kindOf(s) !== "vise";
+    // (Mar: a stock from a file) the Stock selected: the file's stock moved (its offset)
+    if (t.focus === "stock") return s.stock?.shape === "file" && s.stock.file ? { kind: "filestock", rotary, setup: s } : null;
     if (carriedFrom(t.doc, s)) return { kind: "carried", rotary, setup: s };
     if (meshModelOf(t.doc, s)) return { kind: "part", rotary, setup: s };
     return null;
@@ -173,8 +185,8 @@ export function setupHandles({ state, edit }) {
     const b = new THREE.Box3();
     // (the A axis and its labels beside a carried piece: not part of it)
     const add = (g) => g?.children.forEach((c) => !c.userData.guide && b.expandByObject(c));
-    if (kind === "carried" || kind === "stock") add(v.groups.stock);
-    if (kind !== "stock") add(v.groups.part);
+    if (kind === "carried" || kind === "stock" || kind === "filestock") add(v.groups.stock);
+    if (kind !== "stock" && kind !== "filestock") add(v.groups.part);
     return b;
   }
 
@@ -248,7 +260,7 @@ export function setupHandles({ state, edit }) {
     const THREE = v.THREE;
     h.ghost = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.35, depthWrite: false });
-    const src = [...(tg.kind !== "part" ? v.groups.stock.children : []), ...(tg.kind !== "stock" ? v.groups.part.children : [])];
+    const src = [...(tg.kind !== "part" ? v.groups.stock.children : []), ...(tg.kind !== "stock" && tg.kind !== "filestock" ? v.groups.part.children : [])];
     for (const o of src) o.traverse((x) => x.isMesh && h.ghost.add(Object.assign(new THREE.Mesh(x.geometry, mat), { matrixAutoUpdate: false, matrix: x.matrixWorld.clone() })));
     const holder = new THREE.Group();
     holder.add(h.ghost);
@@ -319,6 +331,7 @@ export function setupHandles({ state, edit }) {
       h.key = null;
       await edit((doc) => {
         const s = doc.setups.find((x) => x.id === st.tg.setup.id);
+        if (s && st.tg.kind === "filestock") return moveFileStock(s, dl.d);
         return s ? moveSetup(doc, s, { ...dl, pivot }) : null;
       });
     }
@@ -358,6 +371,8 @@ export function setupHandles({ state, edit }) {
     h.tc.showY = h.tc.showZ = !tg.rotary || tg.kind !== "stock";
     h.rc.showY = h.rc.showZ = !tg.rotary;
     h.rc.showX = true;
+    // (a stock from a file: moved only; turned over under the Stock's Turned)
+    if (tg.kind === "filestock") h.rc.visible = h.rc.enabled = false;
     window.__marcam.kickView?.();
   }
 

@@ -1137,7 +1137,8 @@ pub fn setup_part(
                 .unwrap_or_else(|| src.clone()),
         )?,
     };
-    let block = matches!(s.stock, StockDef::Box { .. });
+    let block = matches!(s.stock, StockDef::Box { .. })
+        || (matches!(s.stock, StockDef::File { .. }) && s.holding.kind == "vise");
     let kind = s.kind.clone().unwrap_or_else(|| {
         if block {
             "vise".into()
@@ -1160,8 +1161,14 @@ pub fn setup_part(
 pub fn stock_top(p: &crate::project::Project, setup: &str) -> Option<f64> {
     use crate::project::StockDef;
     let s = p.setups.iter().find(|s| s.id == setup)?;
+    // (a file's: its box's top in a vise, its radius on the 4th axis)
+    if let StockDef::File { max, .. } = s.stock {
+        if s.kind.as_deref() == Some("vise") || s.holding.kind == "vise" {
+            return Some(max[2]);
+        }
+    }
     // a bar lying in a vise: its top is Z0, as a block's
-    if !matches!(s.stock, StockDef::Box { .. })
+    if !matches!(s.stock, StockDef::Box { .. } | StockDef::File { .. })
         && (s.kind.as_deref() == Some("vise") || s.holding.kind == "vise")
     {
         return Some(0.0);

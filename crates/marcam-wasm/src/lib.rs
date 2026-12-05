@@ -962,8 +962,12 @@ pub mod api {
             Err(e) => return err(e),
         };
         let Some(c) = job.carried.as_deref() else {
-            return err("this setup's stock is not what a setup before left");
+            return err("this setup's stock is not what a setup before left, nor from a file");
         };
+        // (a stock from a file: only where it is, for the page to keep)
+        if opts["bounds_only"].as_bool() == Some(true) {
+            return json!({ "bounds": marcam::carry::solid_of(c).and_then(|m| m.bounds()) });
+        }
         // (Mar: "the carried over cut stock is still really bad") the solid it was sampled
         // from, when it went on as a mesh: drawn as it is (the samples are for simulating)
         let solid = marcam::carry::solid_of(c);

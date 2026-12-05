@@ -38,6 +38,18 @@ below; JSON reads too). It holds:
   `length` are the previous setup's unless given. `carry::carry_stock` works it out for a
   project's jobs; `marcam run`, the web app, `marcam mcp` and the plugins do it.
 
+  Stock from a file: `{"shape": "file", "file": "blank.stl", "place": "centred", "turn":
+  "x180", "offset": [x, y, z], "min": [...], "max": [...]}`. The file (STL or 3MF; a .scad as
+  the host rendered it) is found as a part's is (beside the project, or in its bundle) and read
+  with the part's file placement. `place` is `as_in_file` (the default: a blank drawn with the part
+  lines up with it), `centred` (its box's middle at the part's) or `lowest_corner`; `turn` turns
+  it over about its middle, then `offset` moves it. In a vise it is the block (its box; the jaws
+  grip it as a plate's), on the 4th axis the bar (round the axis, from its back end), and the
+  mesh is sampled as a carried piece is: the simulation, roughing and material left start from it.
+  `min` and `max` are its box as placed, kept by the host for when the file is not at hand.
+  `project::jobs_from_any_with` puts it on the jobs (`Project::file_stock`); a missing file is
+  an error naming it.
+
   G-code options per setup: `"post": {"work_offset": "G55", "header": ["M8"], "footer":
   ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,
   `G59.1`..`G59.3`, `G54.1 P<n>`) and the header lines come after the machine's preamble,

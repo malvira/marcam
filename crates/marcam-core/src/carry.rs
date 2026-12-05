@@ -555,6 +555,68 @@ thread_local! {
     static MEMO: std::cell::RefCell<Vec<Memo>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// (Mar: "stock defined by a mesh or an openscad") `m`, a stock from a file turned and placed
+/// in `job`'s work coordinates, as the stock `job` starts from: its box the job's block (in a
+/// vise: `job.stock_box` given) or its bar (round the axis, from its back end), the mesh
+/// sampled as a carried cut piece is, and kept to be drawn as it is.
+pub fn file_stock(job: &mut Job, m: Mesh) -> Result<(), String> {
+    let (lo, hi) = m
+        .bounds()
+        .ok_or("the stock's file has no triangles in it")?;
+    if let Some(sb) = job.stock_box.as_mut() {
+        *sb = StockBox { min: lo, max: hi };
+    } else {
+        job.stock = Stock {
+            radius: m.max_radius(),
+            length: (-lo[0]).max(hi[0] - lo[0]),
+            section: None,
+        };
+        job.stock_x = Some([lo[0], hi[0]]);
+    }
+    // (the same file, placed the same, in the same block or bar: sampled once; the web app
+    // builds the setup's job at every edit)
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |x: f64| {
+        h ^= x.to_bits();
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    };
+    m.triangles.iter().flatten().flatten().for_each(|&x| eat(x));
+    match job.stock_box {
+        Some(sb) => sb.min.iter().chain(&sb.max).for_each(|&x| eat(x)),
+        None => [job.stock.radius, job.stock.length, 1.0]
+            .iter()
+            .for_each(|&x| eat(x)),
+    }
+    let key = h;
+    if let Some(c) = FILES.with(|f| {
+        f.borrow()
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, c)| c.clone())
+    }) {
+        set_carried(job, c);
+        return Ok(());
+    }
+    let out = sampled(&m, job);
+    keep_solid(&out, m);
+    let c = std::sync::Arc::new(out);
+    FILES.with(|f| {
+        let mut f = f.borrow_mut();
+        if f.len() >= 4 {
+            f.remove(0);
+        }
+        f.push((key, c.clone()));
+    });
+    set_carried(job, c);
+    Ok(())
+}
+
+thread_local! {
+    /// Stocks from files sampled lately (by the mesh as placed and the block or bar).
+    static FILES: std::cell::RefCell<Vec<(u64, std::sync::Arc<Carried>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn set_carried(job: &mut Job, carried: std::sync::Arc<Carried>) {
     // a bar: planned from its largest radius (no passes in the air above it)
     if let Some(r) = carried.max_radius() {

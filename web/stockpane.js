@@ -14,7 +14,16 @@ const TYPES = [
   ["square", "Square bar"],
   ["hex", "Hex bar"],
   ["rect", "Rect bar"],
+  ["file", "From a file (mesh or OpenSCAD)"],
 ];
+/** (Mar: a stock from a file) where it goes: as in its file, centred on the part, or at the
+ *  part's lowest corner (the engine's StockPlace). */
+const PLACES = [
+  ["as_in_file", "As in its file"],
+  ["centred", "Centred on the part"],
+  ["lowest_corner", "On the part's lowest corner"],
+];
+const TURNS = [["none", "no"], ["y180", "left to right (Y)"], ["x180", "front to back (X)"], ["z180", "end for end (Z)"]];
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const num = (v) => (v === "" || v == null || !Number.isFinite(+v) ? null : +v);
 
@@ -92,7 +101,7 @@ export function stockPane(doc, s, esc, opts = {}) {
   const from = carriedFrom(doc, s);
   const at = doc.setups.indexOf(s);
   const spec = from ? null : stockSpecOf(st);
-  const cur = from ? `cut:${from.id}` : spec?.shape;
+  const cur = from ? `cut:${from.id}` : st.shape === "file" ? "file" : spec?.shape;
   const opts1 = TYPES.filter(([k]) => vise || k !== "block").map(([k, n]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${n}</option>`);
   for (const x of doc.setups.slice(0, at)) opts1.push(`<option value="cut:${esc(x.id)}" ${`cut:${x.id}` === cur ? "selected" : ""}>Cut result of ${esc(x.name || x.id)}</option>`);
   const f = (id, label, v, title = "") => `<label ${title ? `title="${esc(title)}"` : ""}>${label} <input id="${id}" type="text" inputmode="decimal" value="${v == null ? "" : r3(v)}"> <span class="u">mm</span></label>`;
@@ -113,6 +122,17 @@ export function stockPane(doc, s, esc, opts = {}) {
         <label title="How much of it stands out of the chuck (the rest is held)">Stick out <input id="stStickOut" type="text" inputmode="decimal" value="${opts.length ? r3(Math.max(0, opts.length - (s.holding?.chuck ?? 0))) : ""}" placeholder="${opts.length ? r3(opts.length) : ""}"> <span class="u">mm</span></label>
       </div>`;
     }
+  } else if (st.shape === "file") {
+    // (Mar: "stock defined by a mesh or an openscad") its file, where it goes, turned and moved;
+    // its size is the file's (no Fit to part, no margin)
+    html += `<div class="row small stock-file"><span>File <b id="stFileName">${esc(st.file || "none yet")}</b></span> <button type="button" id="stFileImport" title="An STL, 3MF or OpenSCAD file for the stock">Import...</button> <span class="muted">(.stl / .3mf / .scad)</span></div>`;
+    if (opts.scad && st.file) html += scadFields(st.file, opts.scad, esc);
+    html += `<label title="Where the stock goes: as in its file (a blank drawn with the part lines up with it), or by its box">Placed <select id="stPlace">${PLACES.map(([v, n]) => `<option value="${v}" ${(st.place || "as_in_file") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
+    const off = st.offset || [0, 0, 0];
+    html += `<div class="row small stock-file-off"><span class="muted">Offset</span> ${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stFOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"></label>`).join("")} <span class="u">mm</span></div>`;
+    html += `<label title="Turned over about its middle">Turned <select id="stFTurn">${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
+    if (st.min && st.max && st.max.some((v, k) => v !== st.min[k])) html += `<div class="muted small" id="stFileSize">Size ${[0, 1, 2].map((k) => r3(st.max[k] - st.min[k])).join(" x ")} mm</div>`;
+    html += `<div class="muted small">Simulation, roughing and material left start from this shape.</div>`;
   } else {
     const d = spec?.dims || {};
     if (spec?.shape === "block") {
@@ -139,7 +159,7 @@ export function stockPane(doc, s, esc, opts = {}) {
     const rot = st.rotate || [0, 0, 0], off = st.offset || [0, 0, 0];
     typed.push(`<div class="small muted">Turned (degrees about X, then Y, then Z), then moved:</div>`);
     typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stRot${a}" type="text" inputmode="decimal" value="${r3(rot[i])}"> <span class="u">°</span></label>`).join(""));
-    if (vise) typed.push(`<label>Turned over <select id="stTurn">${[["none", "no"], ["y180", "left to right (Y)"], ["x180", "front to back (X)"], ["z180", "end for end (Z)"]].map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`);
+    if (vise) typed.push(`<label>Turned over <select id="stTurn">${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`);
     typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"> <span class="u">mm</span></label>`).join(""));
   }
   if (typed.length) html += `<details class="op-more" id="stTyped"><summary>Advanced: coordinates typed by hand</summary>${typed.join("")}</details>`;
@@ -359,11 +379,34 @@ export function applyStockField(doc, s, id, val, frameBox) {
       if (doc.setups[at - 1]?.id !== src) s.stock.from = src;
       return `Setup "${s.name || s.id}": its stock is what ${src} left.`;
     }
-    s.stock = stockOfType(val, st, st?.shape === "from_previous" ? frameBox : st?.shape === "box" ? { min: st.min, max: st.max } : null);
+    // (a file's stock: its file chosen first, see importStockFile)
+    if (val === "file") return null;
+    s.stock = stockOfType(val, st, st?.shape === "from_previous" ? frameBox : st?.shape === "box" || st?.shape === "file" ? { min: st.min, max: st.max } : null);
     if (val === "block") delete s.holding?.along;
     return `Setup "${s.name || s.id}": the stock a ${TYPES.find(([k]) => k === val)?.[1].toLowerCase()}.`;
   }
   const what = `Setup "${s.name || s.id}": the stock's sizes.`;
+  if (st?.shape === "file") {
+    if (id === "stPlace") {
+      if (val === "as_in_file") delete st.place;
+      else st.place = val;
+      return `Setup "${s.name || s.id}": the stock ${PLACES.find(([k]) => k === val)?.[1].toLowerCase() ?? val}.`;
+    }
+    if (id === "stFTurn") {
+      if (val === "none") delete st.turn;
+      else st.turn = val;
+      return `Setup "${s.name || s.id}": the stock turned over.`;
+    }
+    const k = /^stFOff([XYZ])$/.exec(id);
+    if (k) {
+      const a = st.offset ? [...st.offset] : [0, 0, 0];
+      a["XYZ".indexOf(k[1])] = r3(v ?? 0);
+      if (a.some((x) => x)) st.offset = a;
+      else delete st.offset;
+      return `Setup "${s.name || s.id}": the stock moved.`;
+    }
+    return null;
+  }
   if (st?.shape === "box") {
     // (its low corner and its top stay where they are)
     const k = { stX: 0, stY: 1, stZ: 2 }[id];

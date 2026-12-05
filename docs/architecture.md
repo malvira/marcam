@@ -30,7 +30,7 @@ project file (TOML / JSON / .marcam)      project_file.rs
 
 **Project (schema `"0.2"`, `project.rs`).** `models`, `tools` (inline or a library reference),
 `setups`. A **setup** has a machine, a kind (`rotary`, `indexed`, `vise`), stock (cylinder, square,
-hex or rectangular bar, box, or `from_previous`), holding (chuck, tailstock, vise jaws), the part's
+hex or rectangular bar, box, `from_previous`, or `file`: a mesh file), holding (chuck, tailstock, vise jaws), the part's
 placement, operations in order, **outputs** (one G-code file each) and named **exports** (some of
 the operations posted together, `export.rs`). Operation ids are strings, unique in the project:
 colours, simulation tags and picks key off them.
@@ -42,7 +42,9 @@ knob's G-code identical either way. Old job files still open.
 `project.toml` and the part files. Old names (`.4cam.json`, ...) still open. Numbers are read as written, to the last bit (serde_json's `float_roundtrip`): its quicker reading was a bit off for some, and the project the engine gave back was not the page's.
 
 **Carried stock (`carry.rs`, `carry_mesh.rs`).** A setup can start from what any earlier one left,
-turned, moved, or passed between the vise and the 4th axis.
+turned, moved, or passed between the vise and the 4th axis. A stock from a file (`StockDef::File`,
+`carry::file_stock`) goes on the same way: the mesh placed (`Project::file_stock_mesh`), sampled as
+the setup's block or bar, its solid kept to be drawn.
 
 ## Operations
 
@@ -272,7 +274,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | --- | --- |
 | `app.js` | state, workers, live planning, results, the 3D scene |
 | `tree.js` | the project tree, operation forms (from the registry), picking |
-| `project.js`, `setupdialog.js`, `stockpane.js`, `fixturepresets.js` | open, save, import, setups, stock, part and fixture (its presets kept in the browser, `marcam.fixtures`: copied into a project when picked, never linked; the engine never sees them) |
+| `project.js`, `setupdialog.js`, `stockpane.js`, `fixturepresets.js` | open, save, import, setups, stock (a file's too: kept with the part files and saved in the bundle, its box asked of the engine as the project is written, `fileStockBoxes` in `app.js`), part and fixture (its presets kept in the browser, `marcam.fixtures`: copied into a project when picked, never linked; the engine never sees them) |
 | `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say; its bar's operation strip and marks from the path's operation tags, `opMarks`, snapping, ⏮ ⏭ and the keys), the sharp stock, the GPU simulation |
 | `worker.js` | the engine in a worker, results as transferred arrays |
 | `handles.js`, `protractor.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |

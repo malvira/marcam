@@ -400,7 +400,37 @@ async function picksFollow(doc) {
     }, 0);
   }
 }
-window.__marcam.picksFollow = picksFollow;
+/** (Mar: a stock from a file) each setup's stock from a file with its box as the engine places
+ *  the file (as in its file, or by the part where it is now): kept in the project, for the
+ *  drawing and the jaws before the file is read. Asked only when what places it changed. */
+const fileBoxes = new Map();
+async function fileStockBoxes(doc) {
+  if (doc?.schema_version !== "0.2") return doc;
+  for (const s of doc.setups || []) {
+    const st = s.stock;
+    if (st?.shape !== "file" || !st.file || !state.extraMeshes.has(st.file)) continue;
+    const ids = s.part || [];
+    const key = JSON.stringify([s.id, st.file, st.place, st.turn, st.offset, s.kind, s.holding?.kind, ids, (doc.models || []).filter((m) => ids.includes(m.id)), state.meshesGen, state.mesh?.length || 0]);
+    let box = fileBoxes.get(key);
+    if (!box) {
+      try {
+        const { result } = await engineOn("main", "carriedMesh", doc, { setup: s.id, bounds_only: true }, meshBundle());
+        if (!result.bounds) continue;
+        const r = (v) => Math.round(v * 1000) / 1000;
+        box = { min: result.bounds[0].map(r), max: result.bounds[1].map(r) };
+        if (fileBoxes.size > 32) fileBoxes.clear();
+        fileBoxes.set(key, box);
+      } catch (e) {
+        console.warn(`the stock's box from ${st.file}: ${e.message}`);
+        continue;
+      }
+    }
+    st.min = box.min;
+    st.max = box.max;
+  }
+  return doc;
+}
+window.__marcam.picksFollow = async (doc) => fileStockBoxes(await picksFollow(doc));
 
 /** Whether the current setup of `doc`, as planned, differs from the results' (its settings or
  *  any of its operations): what opState calls "pending". */
@@ -2382,7 +2412,8 @@ async function drawModel() {
   const models = v2 ? (doc.models || []).filter((m) => ids.includes(m.id)) : [];
   // (with the colours' generation: a draw begun before a colour changed is dropped)
   // (a setup whose stock the one before left: that one's stock and part too)
-  const carried = v2 && setup?.stock?.shape === "from_previous";
+  // (Mar: a stock from a file: drawn as the engine places the file, as a carried piece is)
+  const carried = v2 && (setup?.stock?.shape === "from_previous" || setup?.stock?.shape === "file");
   const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations]), doc.models, doc.tools] : null, state.mesh?.length || 0, state.meshesGen, state.partLook ? state.partLook.bytes.length : 0, colorsGen]);
   // the work zero's triad: where X0 Y0 Z0 of the programs is
   state.tree?.wcs?.refresh();
@@ -2504,7 +2535,7 @@ async function drawModel() {
         v.drawing = (v.drawing || 0) + 1;
         let r;
         try {
-          ({ result: r } = await engine("carriedMesh", doc, { setup: setup.id }, state.mesh));
+          ({ result: r } = await engine("carriedMesh", doc, { setup: setup.id }, setup.stock?.shape === "file" ? meshBundle() : state.mesh));
         } finally {
           v.drawing--;
         }

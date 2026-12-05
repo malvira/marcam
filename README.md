@@ -272,7 +272,8 @@ the commit alone).
     type converts the setup (the part placed again, the stock re-sized, operations that do
     not fit removed, with an Undo);
   - the stock (a round, square, hex or rectangular bar, or a block; fitted to the part with
-    a margin, or typed), and the fixture (chuck, tailstock, vise jaws, or None: nothing holds it,
+    a margin, or typed; or from a file, an STL, 3MF or OpenSCAD blank or casting, placed as in
+    its file, centred on the part or at its lowest corner, moved with the handles), and the fixture (chuck, tailstock, vise jaws, or None: nothing holds it,
     nothing drawn or checked), drawn and checked, its sizes from presets of your own (one the default
     for new setups);
   - the part, moved with handles in the 3D view (arrows and rings, rotary: along X, round

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Stock from a file (2026-12-05)
+
+Mar: "need a way to have stock be defined by a mesh or an openscad." The Stock pane's type list has
+"From a file (mesh or OpenSCAD)": Import... takes an STL, a 3MF or a .scad (its variables listed
+under it, as a part's; a change renders it again). It is placed as in its file (a blank drawn with
+the part lines up with it), centred on the part or on the part's lowest corner, then turned over and
+offset; with the Stock selected, the arrows in the 3D view move it. In a vise it is the block the jaws
+grip, on the 4th axis the bar. The simulation, roughing and material left start from its shape. A
+saved project keeps the file in it.
+
 ### Fixture presets and defaults (2026-12-05)
 
 Mar: "vise and chuck and tailstock need a way to set the defaults and/or have presets." The Fixture pane

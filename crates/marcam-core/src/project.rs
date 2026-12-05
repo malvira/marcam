@@ -217,6 +217,48 @@ pub enum StockDef {
         #[serde(default)]
         angle: f64,
     },
+    /// (Mar: "stock defined by a mesh or an openscad") a mesh file as the stock (STL or 3MF; a
+    /// .scad as its host rendered it), found as a part's file is (beside the project, or in its
+    /// bundle). Placed `place` (as in its file: where the part's own file placement puts it),
+    /// turned `turn` about its middle, then moved by `offset`; sampled as the setup's block (in
+    /// a vise) or bar (on the 4th axis), as a carried cut piece is. `min` and `max`: its box as
+    /// placed, written by the host, for when the file is not at hand (the stock drawn, the jaws).
+    File {
+        file: String,
+        /// Its name as shown (where it came from; a .scad's: with the values it was made with).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        name: String,
+        #[serde(default, skip_serializing_if = "StockPlace::is_as_in_file")]
+        place: StockPlace,
+        #[serde(default, skip_serializing_if = "job::Turn::is_none")]
+        turn: job::Turn,
+        #[serde(default, skip_serializing_if = "is_zero3")]
+        offset: [f64; 3],
+        #[serde(default)]
+        min: [f64; 3],
+        #[serde(default)]
+        max: [f64; 3],
+    },
+}
+
+/// Where a stock from a file goes ([`StockDef::File`]).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum StockPlace {
+    /// Where its file puts it, read as the part's file is (a blank drawn with the part lines up
+    /// with it as exported).
+    #[default]
+    AsInFile,
+    /// Its box's middle at the part's box's middle.
+    Centred,
+    /// Its box's lowest corner (least X, Y and Z) at the part's.
+    LowestCorner,
+}
+
+impl StockPlace {
+    pub fn is_as_in_file(&self) -> bool {
+        *self == StockPlace::AsInFile
+    }
 }
 
 impl StockDef {
@@ -266,12 +308,16 @@ impl StockDef {
                 length,
             ),
             // rotary fields for a block: the radius that encloses it about X
-            StockDef::Box { min, max } => Stock {
+            StockDef::Box { min, max } | StockDef::File { min, max, .. } => Stock {
                 radius: [min[1].abs(), max[1].abs()]
                     .iter()
                     .flat_map(|y| [min[2].abs(), max[2].abs()].map(|z| y.dhypot(z)))
                     .fold(0.0, f64::max),
-                length: max[0] - min[0],
+                // (a file's on the axis: from its back end to X0)
+                length: match self {
+                    StockDef::File { .. } => (-min[0]).max(max[0] - min[0]),
+                    _ => max[0] - min[0],
+                },
                 section: None,
             },
         }
@@ -279,7 +325,7 @@ impl StockDef {
 
     /// Whether it is a bar on the rotary axis (any section) rather than a block in a vise.
     pub fn is_bar(&self) -> bool {
-        !matches!(self, StockDef::Box { .. })
+        !matches!(self, StockDef::Box { .. } | StockDef::File { .. })
     }
 }
 
@@ -613,6 +659,10 @@ impl Project {
                 let carried = matches!(s.stock, StockDef::FromPrevious { .. });
                 let block = match s.stock {
                     StockDef::Box { .. } => true,
+                    // (a file's stock: a block in a vise, a bar on the 4th axis)
+                    StockDef::File { .. } => {
+                        s.kind.as_deref() == Some("vise") || s.holding.kind == "vise"
+                    }
                     StockDef::FromPrevious { .. } => {
                         self.setup_frame(s).is_ok_and(|f| f.stock_box.is_some())
                     }
@@ -1151,6 +1201,127 @@ impl Project {
         Ok(job)
     }
 
+    /// (Mar) Setup `setup`'s stock from a file ([`StockDef::File`]) put on `job` (built for that
+    /// setup): the file read by `meshes` (as a part's file is), turned and placed, its box made
+    /// the job's block or bar, sampled as the stock it starts from. Nothing for another stock.
+    pub fn file_stock(
+        &self,
+        setup: &Setup,
+        job: &mut Job,
+        meshes: &dyn Fn(&MeshSource) -> Option<crate::Mesh>,
+    ) -> Result<(), String> {
+        if !matches!(setup.stock, StockDef::File { .. }) {
+            return Ok(());
+        }
+        let m = self.file_stock_mesh(setup, meshes)?;
+        crate::carry::file_stock(job, m).map_err(|e| format!("setup {:?}: {e}", setup.id))?;
+        // (in a vise: the jaws grip the block as it is, as a plate's: a third of it, at most 3)
+        if let (Some(sb), false) = (job.stock_box, setup.holding.none) {
+            let h = sb.max[2] - sb.min[2];
+            job.jaws = Some(
+                setup
+                    .holding
+                    .jaws
+                    .unwrap_or((h / 3.0).min(3.0))
+                    .clamp(0.0, h),
+            );
+        }
+        Ok(())
+    }
+
+    /// Setup `setup`'s stock from a file, as placed in its work coordinates (the file read by
+    /// `meshes`).
+    pub fn file_stock_mesh(
+        &self,
+        setup: &Setup,
+        meshes: &dyn Fn(&MeshSource) -> Option<crate::Mesh>,
+    ) -> Result<crate::Mesh, String> {
+        let StockDef::File {
+            file,
+            place,
+            turn,
+            offset,
+            ..
+        } = &setup.stock
+        else {
+            return Err(format!(
+                "setup {:?}: its stock is not from a file",
+                setup.id
+            ));
+        };
+        // the part as the setup holds it: its file's placement, and its box
+        let part_src = setup.part.iter().find_map(|id| {
+            let m = self.models.iter().find(|m| &m.id == id)?;
+            matches!(m.kind, ModelKind::Mesh(_))
+                .then(|| self.model_source_in(setup, id))
+                .flatten()
+        });
+        let part_box = match &part_src {
+            Some(src) => meshes(src).and_then(|m| m.bounds()),
+            None => setup.part.iter().find_map(|id| {
+                match &self.models.iter().find(|m| &m.id == id)?.kind {
+                    ModelKind::Profile(p) => crate::Mesh::revolve(p, 360).bounds(),
+                    ModelKind::Mesh(_) => None,
+                }
+            }),
+        };
+        // read as the part's file is: as in its file, all of its placement (a blank drawn with
+        // the part); else turned as the part's file is, then placed by its box
+        let base = part_src.clone().unwrap_or(MeshSource {
+            file: String::new(),
+            axis: Default::default(),
+            rotate: [0.0; 3],
+            turn: job::Turn::None,
+            translate: [0.0; 3],
+            image: None,
+        });
+        let src = MeshSource {
+            file: file.clone(),
+            image: None,
+            translate: if place.is_as_in_file() {
+                base.translate
+            } else {
+                [0.0; 3]
+            },
+            ..base
+        };
+        let m = meshes(&src).ok_or_else(|| {
+            format!(
+                "setup {:?}: its stock's file {file:?} is not given",
+                setup.id
+            )
+        })?;
+        let (lo, hi) = m
+            .bounds()
+            .ok_or_else(|| format!("setup {:?}: its stock's file {file:?} is empty", setup.id))?;
+        // turned about its own middle
+        let mid = [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]));
+        let sg = turn.signs();
+        let diag = [[sg[0], 0.0, 0.0], [0.0, sg[1], 0.0], [0.0, 0.0, sg[2]]];
+        let m = if turn.is_none() {
+            m
+        } else {
+            crate::carry_mesh::transform(&m, diag, [0, 1, 2].map(|k| mid[k] - sg[k] * mid[k]))
+        };
+        let shift = match (place, part_box) {
+            (StockPlace::Centred, Some((pl, ph))) => {
+                [0, 1, 2].map(|k| 0.5 * (pl[k] + ph[k]) - mid[k])
+            }
+            (StockPlace::LowestCorner, Some((pl, _))) => {
+                // (its lowest corner after the turn: the same box)
+                [0, 1, 2].map(|k| pl[k] - lo[k])
+            }
+            _ => [0.0; 3],
+        };
+        let t = [0, 1, 2].map(|k| shift[k] + offset[k]);
+        Ok(if t == [0.0; 3] {
+            m
+        } else {
+            let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+            crate::carry_mesh::transform(&m, id, t)
+        })
+    }
+
     /// Setup `setup`'s part, stock and carry in its own work coordinates: its own, or (stock
     /// from the previous setup) the previous one's turned and moved.
     fn setup_frame(&self, setup: &Setup) -> Result<SetupFrame, String> {
@@ -1298,9 +1469,16 @@ impl Project {
             }
         }
         let stock = setup.stock.cylinder();
-        let (mut stock_box, mut stock_axis) = (None, None);
+        let (mut stock_box, mut stock_axis, mut stock_x) = (None, None, None);
         if let StockDef::Box { min, max } = setup.stock {
             stock_box = Some(job::StockBox { min, max });
+        } else if let StockDef::File { min, max, .. } = setup.stock {
+            // (its box as placed: the file itself goes on in [`Project::file_stock`])
+            if setup.kind.as_deref() == Some("vise") || setup.holding.kind == "vise" {
+                stock_box = Some(job::StockBox { min, max });
+            } else {
+                stock_x = Some([min[0], max[0]]);
+            }
         } else if setup.stock.is_bar()
             && (setup.kind.as_deref() == Some("vise") || setup.holding.kind == "vise")
         {
@@ -1314,7 +1492,7 @@ impl Project {
             stock,
             stock_box,
             stock_axis,
-            stock_x: None,
+            stock_x,
             carry: None,
         })
     }
@@ -1773,6 +1951,12 @@ pub fn simulate_project(
                     "setup {id:?}: 3-axis (box) setups are not simulated on the rotary heightmap"
                 ))
             }
+            // (a file's: as sampled on the job, else its box's bar)
+            (s @ StockDef::File { .. }, _) => job
+                .carried
+                .as_ref()
+                .and_then(|c| c.radial(grid, &job.stock))
+                .unwrap_or_else(|| crate::sim::RadialMap::of_stock(grid, &s.cylinder())),
         };
         let mesh = mesh_for(job);
         let tps = crate::plan_with_mesh(job, mesh.as_ref()).map_err(|e| e.to_string())?;
@@ -1820,7 +2004,10 @@ pub fn jobs_from_any_with(
         .map(|s| {
             // (a carried part's faces where the setup holds it)
             let by_model = |id: &str| meshes(&p.model_source_in(s, id)?);
-            Ok((s.id.clone(), p.setup_job_with(s, libraries, &by_model)?))
+            let mut job = p.setup_job_with(s, libraries, &by_model)?;
+            // (a stock from a file: the file itself)
+            p.file_stock(s, &mut job, meshes)?;
+            Ok((s.id.clone(), job))
         })
         .collect()
 }

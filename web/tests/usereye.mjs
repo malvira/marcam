@@ -10140,6 +10140,92 @@ try {
     await read("localStorage.removeItem('marcam.fixtures')");
     await clean("fixture presets");
   }
+  // (Mar: "need a way to have stock be defined by a mesh or an openscad") the plate's vise: the
+  // Stock's type "From a file", a casting picked (60 x 40 x 10, its right half 2 lower): the stock
+  // is it, as in its file (the part's file placement), its box in the pane; drawn as its solid,
+  // the arrows on it; Centred on the part, an Offset typed, the arrows dragged: each moves it, one
+  // Undo step each; planned from it, clean; a saved project keeps the file, reopened the same
+  if (want("stock from a file")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    // the casting: an L in X and Z, 40 deep in Y (its right half, X 30 to 60, 2 lower)
+    const L = [[0, -10], [60, -10], [60, -2], [30, -2], [30, 0], [0, 0]];
+    const T = [];
+    const P = (q, y) => [q[0], y, q[1]];
+    for (let k = 1; k + 1 < L.length; k++) {
+      T.push([P(L[0], 0), P(L[k], 0), P(L[k + 1], 0)]);
+      T.push([P(L[0], 40), P(L[k + 1], 40), P(L[k], 40)]);
+    }
+    for (let k = 0; k < L.length; k++) {
+      const a = L[k], b = L[(k + 1) % L.length];
+      T.push([P(a, 0), P(a, 40), P(b, 40)], [P(a, 0), P(b, 40), P(b, 0)]);
+    }
+    const casting = join(mkdtempSync(join(tmpdir(), "marcam-casting-")), "casting.stl");
+    writeFileSync(casting, stl({ triangles: () => T }));
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    const stockNow = () => read("(() => { const d = JSON.parse(document.getElementById('job').value); const s = d.setups[0]; const m = d.models.find((x) => s.part.includes(x.id)); const v = window.__marcam.state.three; const solid = v.groups.stock.children.find((c) => c.userData.carried); let drawn = null; if (solid) { const b = new v.THREE.Box3().setFromObject(solid); drawn = [b.min.toArray(), b.max.toArray()].map((p) => p.map((x) => +x.toFixed(2))); } const t = window.__marcam.handles?.target?.(); return { st: s.stock, part: m?.translate || [0, 0, 0], pane: { file: document.getElementById('stFileName')?.textContent || '', place: document.getElementById('stPlace')?.value || '', fit: !!document.getElementById('stFit'), size: document.getElementById('stFileSize')?.textContent || '', type: document.getElementById('stType')?.value || '' }, drawn, handles: t?.kind || null, arrow: !!window.__marcam.handles?.screenOf?.('translate', 'X') }; })()");
+    await read("(() => { const s = document.getElementById('stType'); s.value = 'file'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await sleep(500);
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#stockFile" });
+      await S("DOM.setFileInputFiles", { files: [casting], nodeId });
+    }
+    await settled();
+    await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the stock's solid", 60000 * SLACK).catch(() => {});
+    await sleep(800);
+    const a = await stockNow();
+    await shot("stock_from_file");
+    const near = (p, q, e = 0.05) => !!p && !!q && p.every((v, k) => Math.abs(v - q[k]) < e);
+    const add = (p, d) => p.map((v, k) => v + d[k]);
+    check("Stock from a file: the casting picked is the stock, as in its file (with the part's placement), its size in the pane, no Fit to part; drawn as its solid, the arrows on it",
+      a.st.shape === "file" && a.st.name === "casting.stl" && near(a.st.min, add([0, 0, -10], a.part)) && near(a.st.max, add([60, 40, 0], a.part)) &&
+      a.pane.type === "file" && a.pane.file === a.st.file && a.pane.place === "as_in_file" && !a.pane.fit && /60 x 40 x 10/.test(a.pane.size) &&
+      near(a.drawn?.[0], a.st.min, 0.2) && near(a.drawn?.[1], a.st.max, 0.2) && a.handles === "filestock" && a.arrow, JSON.stringify(a));
+    // centred on the part, then 1 mm down
+    await read("(() => { const s = document.getElementById('stPlace'); s.value = 'centred'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    const b = await stockNow();
+    const partBox = await read("(async () => { const t = window.__marcam.state.tree; const r = (await window.__marcam.engine('meshTriangles', t.doc, { setup: t.setup, max_triangles: 1 }, window.__marcam.state.mesh)).result; return r.bounds; })()");
+    const mid = (lo, hi) => lo.map((v, k) => (v + hi[k]) / 2);
+    await read("(() => { const e = document.getElementById('stFOffZ'); e.focus(); e.value = '-1'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    const c = await stockNow();
+    await read("document.activeElement?.blur?.(); true");
+    await key("z", 2);
+    await sleep(1500);
+    await settled();
+    const undone = await stockNow();
+    check("Stock from a file: Centred on the part puts its middle at the part's; an Offset typed moves it; Undo takes one step back",
+      b.st.place === "centred" && near(mid(b.st.min, b.st.max), mid(partBox[0], partBox[1]), 0.05) &&
+      near(c.st.min, add(b.st.min, [0, 0, -1])) && near(c.st.max, add(b.st.max, [0, 0, -1])) && near(undone.st.min, b.st.min) && !undone.st.offset,
+      JSON.stringify({ b, partBox, c, undone }));
+    // the arrows dragged: its offset
+    const ax = await read("JSON.stringify(window.__marcam.handles.screenOf('translate', 'X'))").then((t) => (t ? JSON.parse(t) : null));
+    let dragged = null;
+    if (ax) {
+      await drag(ax, [ax[0] + 60, ax[1]]);
+      await sleep(1500);
+      await settled();
+      dragged = await stockNow();
+    }
+    check("Stock from a file: its X arrow dragged moves it (its offset), the solid drawn there",
+      !!dragged && Math.abs(dragged.st.offset?.[0] ?? 0) > 0.5 && near(dragged.st.min, add(b.st.min, dragged.st.offset), 0.05) && near(dragged.drawn?.[0], dragged.st.min, 0.2), JSON.stringify({ ax, dragged }));
+    // planned from it: clean
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const plan = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', bad: [...document.querySelectorAll('#tree .op-badge, #tree [data-state]')].map((e) => e.dataset.state || '').filter((x) => /fail|error/.test(x)) }; })()`);
+    check("Stock from a file: planned from it, every program OK, nothing failed", plan.tabs.length && plan.tabs.every((x) => /OK/.test(x)) && !plan.error && !plan.bad.length, JSON.stringify(plan));
+    // saved and opened again: the file kept in it
+    const bundle = await read("(async () => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const e = window.__marcam.state.extraMeshes.get(st.file); const files = [{ name: st.file, bytes: e.bytes }]; const zip = (await window.__marcam.engine('bundleWrite', d, files)).result.bytes; const back = (await window.__marcam.engine('bundleRead', Uint8Array.from(atob(zip), (c) => c.charCodeAt(0)))).result; return { names: back.files.map((f) => f.name), stock: back.project.setups[0].stock }; })()");
+    check("Stock from a file: a saved project keeps its file, and its stock as it was", bundle.names.includes(bundle.stock.file) && bundle.stock.shape === "file" && bundle.stock.place === "centred", JSON.stringify(bundle));
+    await clean("stock from a file");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

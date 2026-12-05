@@ -379,7 +379,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       html += exportPane(s, s.exports.find((e) => e.name === t.export));
     } else if (t.focus === "stock" && !t.selected) {
       const m = meshModelOf(t.doc, s);
-      html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s) });
+      html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null });
     } else if (t.focus === "part" && !t.selected) {
       // (the size line as high as it was while the new size is worked out: its "Size ..." one line where
       // the size had wrapped to two moved every button below it up and back down; full-16, Ubuntu)
@@ -396,7 +396,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         ${typeRow(s)}
         ${t.setupNotes?.[s.id] ? `<div class="small setup-note" id="setupNote">${esc(t.setupNotes[s.id])}</div>` : ""}
         ${sourcePick(s)}
-        ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s) })}
+        ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null })}
         ${wcs.pane(s)}
         ${options.pane(s)}
         <div class="row small">${kindOfSetup(s) === "vise" ? "" : '<button type="button" id="treeWizard" title="Add turning, knurl and chamfer from the model\'s faces">Knurl wizard</button> <select id="treeWizardPattern" aria-label="The knurl the wizard adds" title="The knurl the wizard adds: diamond (helices crossing) or straight (along the axis)"><option value="diamond">diamond</option><option value="straight">straight</option></select>'}
@@ -2354,6 +2354,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       $("replaceModelFile").click();
       return;
     }
+    // (Mar: a stock from a file) its file chosen
+    if (el.id === "stFileImport") {
+      $("stockFile").click();
+      return;
+    }
     if (el.dataset?.act === "library") {
       if (t.picking) endPicking(false);
       t.focus = "library";
@@ -3016,6 +3021,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (!s) return;
       if (el.id === "stMargin") {
         t.stMargin = +el.value || 0;
+        return;
+      }
+      // (Mar: a stock from a file) its file chosen first: the stock changes once there is one
+      // (the type shown as it was meanwhile, and if none is chosen)
+      if (el.id === "stType" && el.value === "file" && s.stock?.shape !== "file") {
+        render();
+        $("stockFile").click();
         return;
       }
       let box = null;
