@@ -272,7 +272,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | --- | --- |
 | `app.js` | state, workers, live planning, results, the 3D scene |
 | `tree.js` | the project tree, operation forms (from the registry), picking |
-| `project.js`, `setupdialog.js`, `stockpane.js` | open, save, import, setups, stock and part |
+| `project.js`, `setupdialog.js`, `stockpane.js`, `fixturepresets.js` | open, save, import, setups, stock, part and fixture (its presets kept in the browser, `marcam.fixtures`: copied into a project when picked, never linked; the engine never sees them) |
 | `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say; its bar's operation strip and marks from the path's operation tags, `opMarks`, snapping, ⏮ ⏭ and the keys), the sharp stock, the GPU simulation |
 | `worker.js` | the engine in a worker, results as transferred arrays |
 | `handles.js`, `protractor.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |

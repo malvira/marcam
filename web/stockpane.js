@@ -6,6 +6,7 @@
 // typed under More.
 
 import { fitBar, kindOf, lyingBar, parseStl, placePart, stockSpecOf, UP_AXIS } from "./project.js";
+import { applyPreset, matchingPreset, presetsOf } from "./fixturepresets.js";
 
 const TYPES = [
   ["block", "Plate"],
@@ -253,6 +254,16 @@ export function fixturePane(doc, s, esc) {
   const f = (id, label, v, ph, title) => `<label title="${esc(title)}">${label} <input id="${id}" type="text" inputmode="decimal" value="${v ?? ""}" placeholder="${ph}"> <span class="u">mm</span></label>`;
   let html = `<div id="fixturePane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Fixture <span class="muted">${esc(FIXTURES[which])}</span></div>
     <label>Fixture <select id="fxPreset" aria-label="What holds the stock">${opts}</select></label>`;
+  if (which !== "none") {
+    // (Mar: "a way to set the defaults and/or have presets") this fixture type's presets, kept in
+    // this browser: picking one fills the sizes; the default (★) starts each new setup of the type
+    const { names, default: def } = presetsOf(which);
+    const cur = matchingPreset(which, h);
+    const popts = `<option value="" ${cur ? "" : "selected"}>(none)</option>` + names.map((n) => `<option value="${esc(n)}" ${n === cur ? "selected" : ""}>${n === def ? "★ " : ""}${esc(n)}</option>`).join("");
+    html += `<label title="Saved ${esc(FIXTURES[which])} sizes (kept in this browser)">Preset <select id="fxSaved" aria-label="The fixture's preset">${popts}</select></label>
+    <span class="fx-presets"><button type="button" id="fxSaveAs" title="Keep these sizes as a preset">Save as…</button> <button type="button" id="fxDelete" title="Delete this preset" aria-label="Delete this preset" ${cur ? "" : "disabled"}>✕</button>
+    <label title="New ${esc(FIXTURES[which])} setups start with this preset's sizes"><input type="checkbox" id="fxDefault" ${cur && cur === def ? "checked" : ""} ${cur ? "" : "disabled"}> Default for new setups</label></span>`;
+  }
   if (which === "none") {
     // (nothing to size: the sizes typed before are kept for when one is picked again)
   } else if (which === "vise") {
@@ -289,6 +300,12 @@ export function applyFixtureField(doc, s, id, val) {
       h.chuck_diameter ??= CHUCK_D;
     }
     return val === "none" ? `${name}: held by nothing (no fixture).` : `${name}: held by ${FIXTURES[val] || val}.`;
+  }
+  if (id === "fxSaved") {
+    // (a preset picked: its sizes filled in, one Undo step; "(none)": the sizes as they are)
+    const which = fixtureOf(s);
+    if (!val || !applyPreset(which, val, h)) return null;
+    return `${name}: the fixture's sizes from the preset "${val}".`;
   }
   const key = { fxJawW: "jaw_width", fxJawH: "jaw_height", fxOpen: "opening", fxGrip: "jaws", fxChuckD: "chuck_diameter", fxChuckL: "chuck_length", fxGripLen: "chuck", fxTailX: "tailstock_x", fxDepth: "centre_depth" }[id];
   if (!key) return null;

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixture presets and defaults (2026-12-05)
+
+Mar: "vise and chuck and tailstock need a way to set the defaults and/or have presets." The Fixture pane
+has a Preset list for its fixture (Vise, Chuck, Chuck + tailstock): Save as… keeps the sizes shown
+under a name, ✕ deletes the preset shown, and "Default for new setups" makes it the one each new setup
+of that fixture starts with (★ in the list). Picking a preset fills in its sizes, one Undo step. The
+presets are kept in this browser, like the tool library; a project keeps its own sizes.
+
 ### Fixture: None (2026-12-05)
 
 Mar: "need a fixturing option that's none, so no fixture." The Fixture's list now has None, in a vise and

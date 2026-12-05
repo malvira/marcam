@@ -5,6 +5,7 @@
 // adding a setup, unsaved-changes tracking and warnings, and an undo for setup changes.
 
 import { setupDialog } from "./setupdialog.js";
+import { applyDefault } from "./fixturepresets.js";
 import { revolveProfile } from "./meshes.js";
 
 /** The file format Save writes: the project, and the mesh bytes it names, in one file. */
@@ -1079,6 +1080,9 @@ export function setupProject(ctx) {
     }
     const held = s.holding;
     s.holding = { kind: kind === "vise" ? "vise" : "rotary_chuck", tailstock: kind !== "vise" && !!cfg.tailstock };
+    // (Mar: fixture defaults) a new setup, or one made another type: its fixture's default preset
+    // (kept in this browser), when there is one
+    if (!held || (held.kind === "vise") !== (kind === "vise")) applyDefault(kind === "vise" ? "vise" : s.holding.tailstock ? "chuck_tailstock" : "chuck", s.holding);
     const model = ownModel(doc, s);
     let warn = "";
     if (cfg.keep && s.stock && s.stock.shape !== "from_previous" && model && tris) {

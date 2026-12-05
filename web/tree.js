@@ -9,6 +9,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 import { decodePainted, isPainted, setupSurfacePick } from "./surfacepick.js";
 import { describeStock, stockRadius } from "./project.js";
 import { parseField } from "./scad.js";
+import { deletePreset, matchingPreset, presetsOf, savePreset, setDefault } from "./fixturepresets.js";
 import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, stockPane } from "./stockpane.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { moveSetup } from "./handles.js";
@@ -2388,6 +2389,23 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (!radio.checked) radio.click();
       return;
     }
+    // (Mar: fixture presets) the sizes kept as a named preset of this fixture type; the one shown deleted
+    if (el.id === "fxSaveAs" || el.id === "fxDelete") {
+      const s = setup();
+      const which = s && fixtureOf(s);
+      if (!which || which === "none") return;
+      if (el.id === "fxSaveAs") {
+        const name = window.prompt(`Save these ${FIXTURES[which]} sizes as the preset:`, matchingPreset(which, s.holding) || "")?.trim();
+        if (!name) return;
+        if (presetsOf(which).names.includes(name) && !window.confirm(`Replace the preset "${name}"?`)) return;
+        savePreset(which, name, s.holding);
+      } else {
+        const cur = matchingPreset(which, s.holding);
+        if (!cur || !window.confirm(`Delete the ${FIXTURES[which]} preset "${cur}"? (This setup keeps its sizes.)`)) return;
+        deletePreset(which, cur);
+      }
+      return render();
+    }
     if (el.id === "stFit") {
       const s = setup();
       const m = meshModelOf(t.doc, s);
@@ -2972,6 +2990,15 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (!s) return;
       await window.__marcam.project.setSource(s.id, el.value);
       return;
+    }
+    // (Mar: fixture presets) the preset shown made the default for new setups of its type, or not:
+    // kept in this browser, the project unchanged
+    if (el.id === "fxDefault") {
+      const s = setup();
+      const which = s && fixtureOf(s);
+      const cur = which && matchingPreset(which, s.holding);
+      if (cur) setDefault(which, el.checked ? cur : null);
+      return render();
     }
     if (el.closest?.("#fixturePane")) {
       const s = setup();

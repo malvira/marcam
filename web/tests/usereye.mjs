@@ -10081,6 +10081,65 @@ try {
     check("A copy plans nothing: resumed (its badge clicked), it alone is planned, every operation before it reused",
       after2[copy] === "planned" && after2[last] === "planned" && pc?.planned === 1 && pc?.reused === ids0.length, JSON.stringify({ pc, after2 }));
   }
+  // (Mar: "vise and chuck and tailstock need a way to set the defaults and/or have presets") the
+  // plate's vise: its jaw width 100 saved as a preset (Save as... asks the name), made the default;
+  // the width typed again: (none) shown; the preset picked: 100 again, one Undo step back; a setup
+  // added: its vise starts with the default's 100; the preset deleted: gone from the list
+  if (want("fixture presets")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { localStorage.removeItem('marcam.fixtures'); window.confirm = () => true; window.prompt = () => 'Wide jaws'; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const pane = async () => {
+      if (!(await read("!!document.getElementById('fxSaved')"))) await click("#tree .tree-setup.active [data-act=fixture]");
+      await settled();
+    };
+    const typeW = async (v) => {
+      await read(`(() => { const e = document.getElementById('fxJawW'); e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      await sleep(800);
+      await settled();
+    };
+    const said = () => read("(() => { const s = document.getElementById('fxSaved'); const h = JSON.parse(document.getElementById('job').value).setups.at(-1).holding || {}; return { opts: [...(s?.options || [])].map((o) => o.textContent).join(','), shown: s?.selectedOptions[0]?.textContent || '', width: h.jaw_width ?? null, ticked: !!document.getElementById('fxDefault')?.checked, del: !!document.getElementById('fxDelete') && !document.getElementById('fxDelete').disabled }; })()");
+    await pane();
+    const offered = await said();
+    await typeW(100);
+    await click("#fxSaveAs");
+    await settled();
+    const saved = await said();
+    await click("#fxDefault");
+    await settled();
+    const ticked = await said();
+    await typeW(80);
+    const typed = await said();
+    await read("(() => { const s = document.getElementById('fxSaved'); s.value = 'Wide jaws'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    const picked = await said();
+    await shot("fixture_presets");
+    await key("z", 2);
+    await sleep(1500);
+    await pane();
+    const undone = await said();
+    check("Fixture presets: Save as keeps the sizes as a named preset, ticked the default (★); typed again it is (none); picked: its sizes, one Undo step",
+      offered.opts === "(none)" && saved.opts === "(none),Wide jaws" && saved.shown === "Wide jaws" && saved.del && ticked.ticked && ticked.opts === "(none),★ Wide jaws" &&
+      typed.shown === "(none)" && typed.width === 80 && !typed.del && picked.width === 100 && picked.shown === "★ Wide jaws" && undone.width === 80,
+      JSON.stringify({ offered, saved, ticked, typed, picked, undone }));
+    await click("#treeAddSetup");
+    await sleep(2500);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=fixture]");
+    await settled();
+    const added = await said();
+    await click("#fxDelete");
+    await settled();
+    const deleted = await said();
+    const kept = await read("localStorage.getItem('marcam.fixtures')");
+    check("Fixture presets: a setup added starts with the default's sizes; the preset deleted: gone from the list, the setup keeping its sizes",
+      added.width === 100 && added.shown === "★ Wide jaws" && deleted.opts === "(none)" && deleted.width === 100, JSON.stringify({ added, deleted, kept }));
+    await read("localStorage.removeItem('marcam.fixtures')");
+    await clean("fixture presets");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

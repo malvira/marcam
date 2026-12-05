@@ -273,7 +273,8 @@ the commit alone).
     not fit removed, with an Undo);
   - the stock (a round, square, hex or rectangular bar, or a block; fitted to the part with
     a margin, or typed), and the fixture (chuck, tailstock, vise jaws, or None: nothing holds it,
-    nothing drawn or checked), drawn and checked;
+    nothing drawn or checked), drawn and checked, its sizes from presets of your own (one the default
+    for new setups);
   - the part, moved with handles in the 3D view (arrows and rings, rotary: along X, round
     and across the axis) or with Center on axis, Flush to front and the like;
   - each operation with a badge (✓ planned, • changed, ◐ being planned, ⚠ failed), its

@@ -381,6 +381,8 @@ details.menu[open] > summary { border-color: var(--accent); }
 .stock-pane label { display: flex; align-items: center; gap: 6px; }
 .stock-pane input[inputmode="decimal"] { width: 7em; }
 .stock-pane .u { opacity: 0.7; }
+.stock-pane .fx-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.stock-pane #fxSaved { max-width: 14em; }
 /* (full-19, Ubuntu: "X, Y and Z clicked at once", Z's press beside its button) the part's size on one line,
    whatever its length or the fonts: a longer size coming in while the person clicks moved every button
    below it down a line. What does not fit ends in an ellipsis; the whole is its tooltip. */
