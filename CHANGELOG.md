@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Tests: the pocket checks fail on a holder or shank collision (2026-12-05)
+
+The user-eye pocket sections' shared checks (the results' lines, and the simulation's at the end) let
+a "Holder/shank collision: N move(s)" line through; they fail on it now, like a verifier issue.
+
 ### Material left: no freeze as it is turned on (2026-12-05)
 
 Mar's impeller: the first time Material left was turned on, the page stopped for about 7.5 s, then

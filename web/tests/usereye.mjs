@@ -5933,11 +5933,11 @@ try {
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
         await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
         await sleep(800);
-        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|rapid/i.test(l))")));
+        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|^Holder.shank|rapid/i.test(l))")));
       }
       return lines;
     };
-    const cleanLines = (l) => l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)) && l.filter((x) => /^Gouge check/i.test(x)).every((x) => /clean|no gouge|OK|0\.00/i.test(x));
+    const cleanLines = (l) => !l.some((x) => /^Holder\/shank collision/i.test(x)) && l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)) && l.filter((x) => /^Gouge check/i.test(x)).every((x) => /clean|no gouge|OK|0\.00/i.test(x));
     /** The paths against the part's own height at each point, then the stock to the end. Returns the
      *  lowest the tool went left and right of the middle. */
     const finish = async (tag, height) => {
@@ -5971,7 +5971,7 @@ try {
       await sleep(2500);
       await shot(`${tag}_stock`);
       const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
-      check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
+      check("simulated: no rapid through the stock, no collision (the holder's and shank's included), no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:|Holder\/shank collision/i.test(l)), simText.join(" | "));
       return low;
     };
     return { addOp, addPocket, frame, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
