@@ -6438,7 +6438,7 @@ try {
     const l = await summary();
     // (the block round the boss is uncut here: the thread mill's shank in it is said, rightly; the boss
     // threaded once its recess is cleared, no collision: "thread test parts")
-    check("planned: verifier clean, no gouge; the shank in the uncut block said", cleanLines(l.filter((x) => !/^Holder\/shank collision/i.test(x))) && l.some((x) => /^Holder\/shank collision/i.test(x)), l.join(" | "));
+    check("planned: verifier clean, no gouge; the shank in the uncut block said", cleanLines(l.filter((x) => !/^Holder\/shank collision/i.test(x))) && l.some((x) => /^Holder\/shank collision: [1-9][0-9,]* move/i.test(x)), l.join(" | "));
     const c0 = await frame();
     const r = await read(`(() => { const out = []; for (const p of window.__marcam.state.result?.programs || []) { const q = p.toolpath.points; for (let i = 0; i < q.length / 4; i++) if (q[4 * i + 2] < ${c0[2]} + 0.7) out.push([Math.hypot(q[4 * i] - ${c0[0] - 15}, q[4 * i + 1] - ${c0[1]}), q[4 * i + 2] - ${c0[2]}]); } return out.length ? [Math.min(...out.map((x) => x[0])), Math.min(...out.map((x) => x[1])), out.length] : null; })()`);
     // the 6 mm tool's centre at 4 - 0.6134 x 1.25 + 3 from the axis at the last pass, down to the thread's end
