@@ -9823,6 +9823,96 @@ try {
       JSON.stringify({ spot, why, under, before, afterStock, canPlay: !!canPlay, afterPlay }));
     await clean("toolbar clicks pick nothing");
   }
+  if (want("playback operation marks")) {
+    // (Mar: "the simulation playback should have snap markers in the time line for each op. the
+    // time line should be colored to match the operations"; "buttons that rewind or fast forward to
+    // the next operation boundary and the arrow keys should do that also"; "space should pause/play")
+    // the plate's playback open: under its bar each operation's stretch in its legend colour, a
+    // mark where it starts; dragged near a mark it snaps there; ⏭ ⏮ and the arrow keys go from
+    // start to start, the arrows on the bar itself one move; Space plays and pauses with the
+    // pointer off the view
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    if (!(await where("#simPlay"))) {
+      await waitFor(() => read("!document.getElementById('vtPlay').disabled"), "the play button enabled", 120000 * SLACK).catch(() => {});
+      await click("#vtPlay");
+      await waitFor(() => where("#simPlay"), "the playback's controls", 120000 * SLACK).catch(() => {});
+      await sleep(500);
+      if (/Pause/.test(await read("document.getElementById('simPlay').textContent"))) await click("#simPlay");
+    }
+    await settled();
+    const strip = await read(`(() => {
+      const m = window.__marcam.state.machining, s = m.session, n = s.segments;
+      const legend = Object.fromEntries([...document.querySelectorAll('#opLegend input[type=color]')].map((e) => [e.dataset.tag, e.value]));
+      const hex = (rgb) => '#' + rgb.match(/\\d+/g).slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join('');
+      const tags = []; let prev = null; for (let k = 0; k < n; k++) { const t = s.path[7 * k + 6]; if (t !== prev) tags.push({ at: k, tag: t }); prev = t; }
+      const box = document.getElementById('simOps'), bar = document.getElementById('simScrub').getBoundingClientRect(), br = box.getBoundingClientRect();
+      const segs = [...box.querySelectorAll('.simop')].map((e) => ({ tag: e.dataset.tag, at: +e.dataset.at, color: hex(getComputedStyle(e).backgroundColor), left: +((e.getBoundingClientRect().left - br.left) / br.width).toFixed(4), shown: e.getBoundingClientRect().width > 0 }));
+      return { n, tags, segs, legend, under: br.top >= bar.top && br.top <= bar.bottom + 8 && br.width > bar.width * 0.8 };
+    })()`);
+    await shot("playback_op_marks");
+    const near = (a, b, e) => Math.abs(a - b) <= e;
+    check("playback operation marks: under the bar each operation's stretch in its legend colour, starting where it starts along the bar",
+      strip.segs.length >= 3 && strip.segs.length === strip.tags.length && strip.under &&
+      strip.segs.every((g, i) => g.at === strip.tags[i].at && g.color === strip.legend[g.tag] && near(g.left, g.at / strip.n, 0.002)),
+      JSON.stringify(strip));
+    const marks = strip.tags.map((t) => t.at).filter((a) => a > 0);
+    const pos = () => read("+document.getElementById('simScrub').value");
+    // dragged with the pointer to a few pixels past the second operation's start: put on it
+    const sr = await read("(() => { const r = document.getElementById('simScrub').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()");
+    const xOf = (at) => sr[0] + 8 + ((sr[2] - 16) * at) / strip.n;
+    await drag([xOf(0), sr[1]], [xOf(marks[0]) + 3, sr[1]]);
+    await sleep(1500);
+    const snapped = await pos();
+    check("playback operation marks: the bar dragged a few pixels past an operation's start snaps to it", snapped === marks[0], JSON.stringify({ snapped, mark: marks[0] }));
+    // ⏭ ⏮ from the start
+    await read("(() => { document.getElementById('simScrub').value = '0'; document.getElementById('simScrub').dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await sleep(800);
+    const steps = [];
+    await click("#simNextOp");
+    await sleep(800);
+    steps.push(await pos());
+    await click("#simNextOp");
+    await sleep(800);
+    steps.push(await pos());
+    await click("#simPrevOp");
+    await sleep(800);
+    steps.push(await pos());
+    check("playback operation marks: ⏭ goes to the next operation's start, again to the one after; ⏮ back to the one before",
+      steps[0] === marks[0] && steps[1] === marks[1] && steps[2] === marks[0], JSON.stringify({ steps, marks }));
+    // the arrow keys, the page focused (the pointer off the view)
+    await read("(() => { document.activeElement?.blur?.(); return true; })()");
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+    const arrows = [];
+    await key("ArrowRight");
+    await sleep(800);
+    arrows.push(await pos());
+    await key("ArrowLeft");
+    await sleep(800);
+    arrows.push(await pos());
+    // on the bar itself: one move (Mar)
+    await read("(() => { document.getElementById('simScrub').focus(); return true; })()");
+    await key("ArrowRight");
+    await sleep(800);
+    arrows.push(await pos());
+    check("playback operation marks: Right and Left arrows go to the next and back; on the bar itself Right steps one move",
+      arrows[0] === marks[1] && arrows[1] === marks[0] && arrows[2] === marks[0] + 1, JSON.stringify({ arrows, marks }));
+    // Space with the bar focused, the pointer off the view: plays; again: pauses
+    const playing = () => read("!!window.__marcam.state.machining.playing");
+    await key(" ");
+    await sleep(1200);
+    const p1 = await playing();
+    await key(" ");
+    await sleep(500);
+    const p2 = await playing();
+    check("playback operation marks: Space plays and pauses with the pointer off the view (the bar focused)", p1 && !p2, JSON.stringify({ p1, p2 }));
+    const bad = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('error'); return e && vis(e) ? e.textContent.trim() : ''; })()`);
+    check("playback operation marks: no red error", !bad, bad);
+  }
   if (want("parting right through")) {
     // (Mar: "parting operations should be allowed to go all the way through") the knob, a
     // parting added: its Right through box unticked (a neck, as before); ticked: no neck ring nor

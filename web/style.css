@@ -433,6 +433,13 @@ details.menu[open] > summary { border-color: var(--accent); }
   border-radius: 3px;
 }
 .sim-progress-label { min-height: 1.2em; }
+/* the playback's operations along its bar (Mar): each one's stretch in its colour, a mark where it
+   starts; under the bar's thumb travel (the thumb's half width in from each end) */
+.simtrack { position: relative; flex: 1; display: flex; padding-bottom: 6px; }
+.simtrack #simScrub { flex: 1; margin: 0; }
+.simops { position: absolute; left: 8px; right: 8px; bottom: 0; height: 5px; pointer-events: none; }
+.simop { position: absolute; top: 0; bottom: 0; }
+.simop::before { content: ""; position: absolute; left: -1px; top: -16px; bottom: 0; border-left: 2px solid var(--fg, #222); opacity: 0.55; }
 #tree:focus { outline: none; }
 /* an OpenSCAD part's variables */
 .scad-fields { display: flex; flex-direction: column; gap: 4px; }

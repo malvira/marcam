@@ -196,6 +196,8 @@
           <div class="row scrub">
             <button id="simPlay" type="button">Play</button>
             <button id="simStep" type="button">Step</button>
+            <button id="simPrevOp" type="button" title="Back to where this operation starts, or the one before (Left arrow)" aria-label="Previous operation">⏮</button>
+            <button id="simNextOp" type="button" title="On to where the next operation starts (Right arrow)" aria-label="Next operation">⏭</button>
             <button id="simEnd" type="button" title="Jump to the end">⇥</button>
             <label for="simSpeed" class="small" title="Playback speed in machine time: ×1 is real time, ×1000 a thousand times faster">speed</label>
             <input id="simSpeed" type="range" min="0" max="3" step="0.05" value="1" aria-label="Playback speed, times machine time (log scale)">
@@ -205,7 +207,11 @@
             <button id="simClose" type="button" title="Fold the playback away (the whole toolpath shown)" aria-label="Close the playback">&times;</button>
           </div>
           <div class="row scrub">
-            <input id="simScrub" type="range" min="0" max="0" value="0" aria-label="Simulation position">
+            <div class="simtrack">
+              <input id="simScrub" type="range" min="0" max="0" value="0" aria-label="Simulation position">
+              <!-- (each operation's stretch, in its colour, a mark where it starts) -->
+              <div id="simOps" class="simops" aria-hidden="true"></div>
+            </div>
           </div>
           <div id="simLabel" class="small"></div>
           <div id="opLegend" class="oplegend small" aria-label="Operation colours"></div>

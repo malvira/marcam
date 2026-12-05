@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The playback's operations on its bar (2026-12-05)
+
+Mar: "the simulation playback should have snap markers in the time line for each op. the time line
+should be colored to match the operations"; "there should be buttons that rewind or fast forward to the
+next operation boundary and the arrow keys should do that also"; "space should pause/play". Under the
+playback's bar, each operation's stretch is in its colour (the legend's and the tree's), with a mark where
+it starts, and the bar dragged near a mark snaps to it. ⏮ and ⏭ beside Step go to the start of the
+operation before or after; so do the Left and Right arrow keys while the playback is open, anywhere but
+in a field or on the bar itself, where they still step one move (Mar's choice). Space plays and pauses
+anywhere on the page while the playback is open, not only over the view (not in a field, nor on a
+button, which Space presses).
+
 ### Parting right through (2026-12-05)
 
 Mar: "parting operations should be allowed to go all the way through". A parting has a Right through

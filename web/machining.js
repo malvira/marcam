@@ -363,8 +363,25 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   $("view3d")?.addEventListener("pointerenter", () => (overView = true));
   $("view3d")?.addEventListener("pointerleave", () => (overView = false));
   document.addEventListener("keydown", (ev) => {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
     const t = ev.target;
+    // (Mar: "space should pause/play"; the arrow keys to the operation before or after) with the
+    // playback open, anywhere on the page: not typing (a text field, a list), not on a button or
+    // a box Space presses, not in a dialog; the arrows not on a slider (the bar itself steps one
+    // move, Mar) nor a splitter
+    if (m.session?.segments && m.expanded && !$("simControls").classList.contains("hidden") && !document.querySelector("dialog[open]:not(.embedded)")) {
+      const typing = t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && t.type !== "range"));
+      if (ev.key === " " && !typing && !(t && /^(BUTTON|SUMMARY|A)$/.test(t.tagName)) && !t?.closest?.("[role=button], [role=menuitem], [role=tab]")) {
+        ev.preventDefault();
+        playButton();
+        return;
+      }
+      if ((ev.key === "ArrowLeft" || ev.key === "ArrowRight") && !typing && t?.tagName !== "INPUT" && !t?.closest?.(".splitter, [role=slider], [role=separator]")) {
+        ev.preventDefault();
+        opJump(ev.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
+    }
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (!overView && !t?.closest?.("#view3d")) return;
     if (document.querySelector("dialog[open]:not(.embedded)")) return;
@@ -409,6 +426,84 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     }
   };
 
+  // ---- (Mar: "the simulation playback should have snap markers in the time line for each op. the
+  // time line should be colored to match the operations"; "there should be buttons that rewind or
+  // fast forward to the next operation boundary and the arrow keys should do that also") where each
+  // operation starts along the playback, in moves played (from the path's operation tags)
+  function opMarks() {
+    const s = m.session;
+    if (!s?.segments || !s.path) return [];
+    if (s.opMarks) return s.opMarks;
+    const marks = [];
+    let prev = null;
+    for (let k = 0; k < s.segments; k++) {
+      const tag = s.path[7 * k + 6];
+      if (tag !== prev) marks.push({ at: k, tag });
+      prev = tag;
+    }
+    return (s.opMarks = marks);
+  }
+  /** The bar's operations: each one's stretch in its colour (the legend's, the tree's), a mark
+   *  where it starts. */
+  function renderOpStrip() {
+    const box = $("simOps");
+    if (!box) return;
+    box.innerHTML = "";
+    const s = m.session;
+    const n = s?.segments || 0;
+    if (!n) return;
+    const marks = opMarks();
+    marks.forEach((mk, i) => {
+      const end = i + 1 < marks.length ? marks[i + 1].at : n;
+      const c = m.colors[mk.tag] || [0.6, 0.6, 0.6];
+      const op = s.ops.find((o) => o.tag === mk.tag);
+      const e = document.createElement("span");
+      e.className = "simop";
+      e.dataset.tag = String(mk.tag);
+      e.dataset.at = String(mk.at);
+      if (op?.project_id != null) e.dataset.op = op.project_id;
+      e.style.left = `${(100 * mk.at) / n}%`;
+      e.style.width = `${(100 * (end - mk.at)) / n}%`;
+      e.style.background = `rgb(${c.map((v) => Math.round(v * 255)).join(",")})`;
+      box.appendChild(e);
+    });
+  }
+  /** `at` (moves played) put on an operation's start when it is within a few pixels of one (the
+   *  bar dragged); as it is otherwise. */
+  function snapped(at) {
+    const n = m.session?.segments || 0;
+    const w = $("simScrub").getBoundingClientRect().width - 16;
+    if (!n || w <= 0) return at;
+    let best = at, d = (6 / w) * n;
+    for (const mk of opMarks()) {
+      const e = Math.abs(mk.at - at);
+      if (e <= d) (d = e), (best = mk.at);
+    }
+    return best;
+  }
+  /** The playback taken to `at` moves played, as the bar dragged there takes it (playing: on from
+   *  there). */
+  function scrubTo(at) {
+    $("simScrub").value = String(at);
+    // (playing: the clock goes on from where it was dropped, not from where the stock was)
+    m.clock = m.playing && m.session?.times?.length ? timeAt(at) : null;
+    m.head = m.playing ? at : null;
+    m.scrubAt = performance.now();
+    m.scrubTo = at;
+    seek(at);
+    placeTool();
+  }
+  /** The playback taken to the start of the operation before (`dir` -1: where the one under way
+   *  starts, or the one before when it is there already) or after (+1; the end after the last). */
+  function opJump(dir) {
+    const s = m.session;
+    if (!s?.segments) return;
+    const now = Math.floor(shownAt());
+    const at = [0, ...opMarks().map((x) => x.at), s.segments];
+    const to = dir < 0 ? Math.max(...at.filter((a) => a < now), 0) : Math.min(...at.filter((a) => a > now), s.segments);
+    scrubTo(to);
+  }
+
   function renderLegend() {
     const box = $("opLegend");
     box.innerHTML = "";
@@ -433,6 +528,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       row.innerHTML = `<input type="color" value="${hex}" data-tag="${o.tag}" aria-label="Colour for ${o.program} ${o.kind}"> <span>${o.program}: ${o.kind.replace(/_/g, " ")}${o.project_id ? ` (${o.project_id})` : ""}${hid ? " (hidden)" : ""}</span>`;
       box.appendChild(row);
     });
+    renderOpStrip();
     const un = document.createElement("div");
     un.className = "oprow small muted";
     un.innerHTML = `<span class="swatch" style="background: rgb(${uncut().map((c) => Math.round(c * 255)).join(",")})"></span> uncut stock`;
@@ -1884,16 +1980,17 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     m.clock = null;
     if (m.session) seek(Math.min(m.session.segments, m.pos + 1));
   });
+  // (dragged with the pointer, it snaps to an operation's start near it; Mar: the arrow keys on the
+  // bar itself still step it one move)
+  let barHeld = false;
+  $("simScrub").addEventListener("pointerdown", () => (barHeld = true));
+  window.addEventListener("pointerup", () => (barHeld = false), true);
   $("simScrub").addEventListener("input", () => {
-    const at = +$("simScrub").value;
-    // (playing: the clock goes on from where it was dropped, not from where the stock was)
-    m.clock = m.playing && m.session?.times?.length ? timeAt(at) : null;
-    m.head = m.playing ? at : null;
-    m.scrubAt = performance.now();
-    m.scrubTo = at;
-    seek(at);
-    placeTool();
+    const v = +$("simScrub").value;
+    scrubTo(barHeld ? snapped(v) : v);
   });
+  $("simPrevOp").addEventListener("click", () => opJump(-1));
+  $("simNextOp").addEventListener("click", () => opJump(1));
   $("simEnd").addEventListener("click", () => {
     m.clock = null;
     if (m.session) seek(m.session.segments);
@@ -1918,6 +2015,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (!inp) return;
     const tag = +inp.dataset.tag;
     m.colors[tag] = hexToRgb(inp.value);
+    renderOpStrip();
     const o = m.session.ops.find((x) => x.tag === tag);
     const saved = savedColors();
     saved[opKey(o)] = inp.value;

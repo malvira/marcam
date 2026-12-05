@@ -298,8 +298,12 @@ the commit alone).
   view's corner), then its 3D surface.
 - **Playback:** the tool at its place, the toolpath drawn as it is played (each operation in
   its colour), the stock simulated along in 3D. Speed in machine time, ×1 (real time) to
-  ×1000 on a log scale; Step; ⇥ to the end; a scrubber; the label shows the machine time
-  reached of the total and the operation playing. Hidden operations are left out of
+  ×1000 on a log scale; Step; ⏮ ⏭ to the start of the operation before or after (the Left and
+  Right arrow keys too, anywhere but in a field or on the scrubber, where they step one move);
+  ⇥ to the end; a scrubber, each operation's stretch under it in its colour with a mark where it
+  starts, the scrubber snapping to a mark dragged near it; Space plays and pauses (anywhere but
+  in a field or on a button). The label shows the machine time reached of the total and the
+  operation playing. Hidden operations are left out of
   everything. Speed and stock are remembered.
 - **Simulation grid** (Coarse, Normal, Fine, Ultra, or custom cell sizes): the background
   simulation runs at Coarse first, then at the chosen grid when it is quick; one estimated
