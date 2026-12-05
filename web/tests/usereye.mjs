@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, waitFor } from "./harness.mjs";
+import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
 import { barPart, flatBarPart, steepPart, draftedPart, openPart, stepPart, stl, throughPart, turnedPart } from "./open_pockets.mjs";
@@ -288,6 +288,7 @@ const SECTION_S = {
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
   "rotary adaptive finish across its slider": [0, 0], "the pockets of a STEP part": [0, 0],
+  "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
 };
 let shardPlan = null;
@@ -4449,6 +4450,84 @@ try {
       await clean("rotary adaptive finish across its slider");
     }
   }
+  // ---------------------------------------------------------------- the impeller's material left turned on
+  // (Mar: the page stopped for seconds as Material left was turned on: the GPU's driver compiled the sharp
+  // picture's programs at their first draw) in a browser of its own, new (a browser keeps the driver's
+  // compile, and the sections before have drawn the sharp picture), with the GPU only (MARCAM_E2E_GPU=1):
+  // Mar's impeller centred, its adaptive finish ticked and selected, the toolpaths off, seen from the
+  // front right, then Material left from its button: the page's timers, its frames and the GPU (a pixel
+  // read back waits for all it has to do, as the screen does) never held up over 2 s
+  if (want("the impeller's material left turned on")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-adaptive-finish.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else if (await softDrawn()) console.log("      (skipped: software GL; MARCAM_E2E_GPU=1 for it)");
+    else {
+      const b2 = await startApp({ url });
+      try {
+        const r2 = (e) => b2.js(e);
+        const S2 = b2.S;
+        const at = async (css, text) => {
+          const p = await r2(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (${text ? `!new RegExp(${JSON.stringify(text)}, 'i').test(e.textContent || e.title || '')` : "false"}) continue; const r = e.getBoundingClientRect(); if (r.width < 2) continue; e.scrollIntoView({ block: 'nearest' }); const q = e.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; } return null; })()`);
+          if (!p) throw new Error(`nothing to click: ${css}`);
+          await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+          await S2("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+          await S2("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+          await sleep(800);
+        };
+        const planned2 = () => waitFor(() => r2("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        await r2("(() => { window.confirm = () => true; return true; })()");
+        // (the GPU from the app up: the sharp picture's programs compiled by its driver as the project loads,
+        // the 3D view not drawn meanwhile; the longest it was held)
+        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        {
+          const doc = await S2("DOM.getDocument");
+          const { nodeId } = await S2("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await S2("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => r2("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await planned2();
+        await at("#tree .tree-setup.active [data-act=part]");
+        await at("button[data-preset=axis]", "Center on axis");
+        await sleep(3000);
+        await planned2();
+        if (!(await r2("document.querySelector('#tree .tree-op[data-op=op3] [data-act=enable]').checked"))) {
+          await at("#tree .tree-op[data-op=op3] [data-act=enable]");
+          await sleep(3000);
+          await planned2();
+        }
+        await at("#tree .tree-op[data-op=op3] .tree-label");
+        await r2("(document.activeElement?.blur?.(), true)");
+        const box = await r2("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()");
+        await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: box[0] + box[2] / 2, y: box[1] + box[3] / 2 });
+        for (let i = 0; i < 2; i++) {
+          await S2("Input.dispatchKeyEvent", { type: "keyDown", key: "t", code: "KeyT", text: "t" });
+          await S2("Input.dispatchKeyEvent", { type: "keyUp", key: "t", code: "KeyT" });
+          await sleep(300);
+        }
+        // (the camera where Mar's frames were taken: the impeller from the front right, 45 mm off)
+        await r2("(() => { const v = window.__marcam.state.three, T = v.THREE; const c = v.groups.work.localToWorld(new T.Vector3(-5, 0, 0)); v.camera.position.copy(c).add(new T.Vector3(1, 0.3, 0.4).normalize().multiplyScalar(45)); v.controls.target.copy(c); v.controls.update(); v.controls.dispatchEvent({ type: 'change' }); return true; })()");
+        await sleep(1500);
+        const loadGpu = await r2("(clearInterval(window.__loadGpuTimer), window.__loadGpu.gpu)");
+        check("Mar's impeller opened (a new browser): the GPU held up by the sharp picture's programs as it loads for under 6 s at a time (its driver's compile; it was 7.5 s, twice)",
+          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu) }));
+        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        await at(".view-toggles button[title^='Material left']");
+        await sleep(3000);
+        await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
+        await sleep(5000);
+        const { data } = await S2("Page.captureScreenshot", { format: "png" });
+        writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_impeller_material_left_turned_on.png`), Buffer.from(data, "base64"));
+        const gaps = JSON.parse(await r2("JSON.stringify(window.__eyeGaps)"));
+        check("Mar's impeller, Material left turned on (a new browser): the page never stopped (its timers, its frames and the GPU none held up over 2 s) until its sharp picture was made",
+          gaps.js < 2000 && gaps.raf < 2000 && gaps.gpu < 2000, JSON.stringify({ jsMs: Math.round(gaps.js), frameMs: Math.round(gaps.raf), gpuMs: Math.round(gaps.gpu), whole: await r2("!!window.__marcam.machining.state.exact?.complete") }));
+      } catch (e) {
+        check("Mar's impeller, Material left turned on (a new browser): driven to the end", false, e.message);
+      } finally {
+        await b2.close();
+      }
+    }
+  }
   // ---------------------------------------------------------------- the impeller's material left
   // (Mar's impeller, #10: the simulated stock said "deepest gouge 0.000 mm" at Coarse, then 0.673 mm
   // at the chosen grid, the gouge check 0.0045 mm) Mar's impeller project (a copy, where it is beside the
@@ -4502,10 +4581,9 @@ try {
       check("Mar's impeller, Material left on: the simulated stock's deepest gouge at the chosen grid (Normal) within 0.02 mm, as the gouge check's (no gouge read under the blades leaning over the hub)",
         sim !== null && chk !== null && sim <= 0.02 && chk <= 0.02, JSON.stringify({ grid: await grid(), seen, s: Math.round((Date.now() - t0) / 1000) }));
       // (Mar: "a lot of visual glitching ... while turning that view on and moving it"; 2026-12-05: "Never
-      // paint picks in Material left") centred, its adaptive finish ticked (its picked face is the blades
-      // and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with Material left
-      // on, the view the same with the operation selected (its picks shown) as with nothing selected
-      // (Escape); with it off, the picks change the view
+      // paint picks in Material left") centred, its adaptive finish ticked and selected (its picked face
+      // is the blades and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with
+      // Material left on its picks not drawn, at rest and held mid-drag; with it off, drawn
       await click("#tree .tree-setup.active [data-act=part]");
       await settled();
       await click("button[data-preset=axis]", "Center on axis");
@@ -5861,11 +5939,11 @@ try {
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
         await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
         await sleep(800);
-        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|rapid/i.test(l))")));
+        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE|^Collision|^Holder.shank|rapid/i.test(l))")));
       }
       return lines;
     };
-    const cleanLines = (l) => l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)) && l.filter((x) => /^Gouge check/i.test(x)).every((x) => /clean|no gouge|OK|0\.00/i.test(x));
+    const cleanLines = (l) => !l.some((x) => /^Holder\/shank collision/i.test(x)) && l.some((x) => /^Verifier: 0 issues/.test(x)) && l.filter((x) => /^Verifier/.test(x)).every((x) => /: 0 issues/.test(x)) && !l.some((x) => /GOUGE/.test(x)) && l.filter((x) => /^Gouge check/i.test(x)).every((x) => /clean|no gouge|OK|0\.00/i.test(x));
     /** The paths against the part's own height at each point, then the stock to the end. Returns the
      *  lowest the tool went left and right of the middle. */
     const finish = async (tag, height) => {
@@ -5899,7 +5977,7 @@ try {
       await sleep(2500);
       await shot(`${tag}_stock`);
       const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
-      check("simulated: no rapid through the stock, no collision, no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:/i.test(l)), simText.join(" | "));
+      check("simulated: no rapid through the stock, no collision (the holder's and shank's included), no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:|Holder\/shank collision/i.test(l)), simText.join(" | "));
       return low;
     };
     return { addOp, addPocket, frame, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };
@@ -9259,6 +9337,53 @@ try {
     check("The chuck and tailstock view toggles: none on a vise setup; the chuck's (and the tailstock's when it has one) on the 4th axis",
       vise.length === 0 && rotary.includes("chuck") && rotary.includes("tailstock") === tail, JSON.stringify({ vise, rotary, tail }));
     await clean("chuck toggles only on the 4th axis");
+  }
+  // (thread milling: "clicking a view-toolbar button also picks the hovered geometry under it") the
+  // curved pockets part's new pocket picking, the view slid so a face it can pick is under the Simulated
+  // stock button (the control: a ray there hits it); Simulated stock and Play clicked: no pick added
+  // or removed, no "not a ..." said
+  if (want("toolbar clicks pick nothing")) {
+    // (a new pocket on the curved pockets part: picking, its pockets offered to pick)
+    const { addPocket } = await pocketEye(curvedPocketsStl());
+    await addPocket();
+    await read("window.__marcam.setView('top', {})");
+    await sleep(1500);
+    const picks = () => read("(() => { const p = window.__marcam.state.tree.pick; return { sel: [...(p?.sel || [])].sort().join(','), notes: (p?.notes || []).join(' '), picking: !!window.__marcam.state.tree.picking }; })()");
+    const at = await where('#viewToggles button[data-v="stock"]');
+    // (a pickable face of the pocket moved under the Simulated stock button: the camera slid
+    // sideways, so that face is what a click there would pick)
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "the pocket's pickables", 60000).catch(() => {});
+    await settled();
+    await sleep(1500);
+    // (a point of the view over a face the pocket can pick: a grid of rays across the view)
+    const spot = await read("(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; if (!t.pickMesh) return null; const ok = new Set((t.pick?.list || []).flatMap((x) => x.faces || [])); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let i = 2; i < 19; i++) for (let j = 2; j < 19; j++) { const sx = rc.left + rc.width * i / 20, sy = rc.top + rc.height * j / 20; ray.setFromCamera(new v.THREE.Vector2(((sx - rc.left) / rc.width) * 2 - 1, -((sy - rc.top) / rc.height) * 2 + 1), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; const id = h ? t.regions.list[t.regions.of[h.faceIndex]]?.id : null; if (id != null && ok.has(id)) return [sx, sy]; } return null; })()");
+    const why = spot ? null : await read("(() => { const t = window.__marcam.state.tree; const l = t.pick?.list || []; return { mesh: !!t.pickMesh, n: l.length, first: l[0] ? Object.keys(l[0]).join(' ') : '', kinds: [...new Set(l.map((x) => x.kind))].join(' '), regions: t.regions?.list?.length || 0 }; })()");
+    const under = await read(`(() => { const v = window.__marcam.state.three, t = window.__marcam.state.tree; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const cast = (sx, sy) => { ray.setFromCamera(new v.THREE.Vector2(((sx - rc.left) / rc.width) * 2 - 1, -((sy - rc.top) / rc.height) * 2 + 1), v.camera); return ray; }; if (!${JSON.stringify(spot)}) return { moved: false }; const [px, py] = ${JSON.stringify(spot || [0, 0])}; const hit = cast(px, py).intersectObject(t.pickMesh)[0]; if (!hit) return { moved: false }; const P = hit.point.clone(); const r = cast(${at[0]}, ${at[1]}).ray; const Q = r.origin.clone().add(r.direction.clone().multiplyScalar(P.clone().sub(r.origin).dot(r.direction))); const d = P.clone().sub(Q); v.camera.position.add(d); v.controls.target.add(d); v.camera.updateMatrixWorld(); v.controls.update(); const h2 = cast(${at[0]}, ${at[1]}).intersectObject(t.pickMesh)[0]; const id = h2 ? t.regions.list[t.regions.of[h2.faceIndex]]?.id : null; return { moved: true, id, pickable: !!id && (t.pick?.list || []).some((x) => (x.faces || []).includes(id)) }; })()`);
+    await sleep(1000);
+    const reached = !!under?.pickable;
+    const hit = async (p) => {
+      for (const ty of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: ty, x: p[0], y: p[1], button: ty === "mouseMoved" ? "none" : "left", clickCount: ty === "mouseMoved" ? 0 : 1 });
+      await sleep(800);
+    };
+    const before = await picks();
+    await hit(at);
+    await hit(at);
+    const afterStock = await picks();
+    const play = await where("#vtPlay");
+    const canPlay = play && !(await read("document.getElementById('vtPlay').disabled"));
+    if (canPlay) {
+      await hit(play);
+      await sleep(1000);
+      // (stopped as it was started: Play's own button, the picks still what they were)
+      if (await read("!!window.__marcam.state.machining?.playing")) await hit(play);
+      await sleep(800);
+    }
+    const afterPlay = await picks();
+    await shot("toolbar_no_pick");
+    check("With an operation picking and a face it can pick under the Simulated stock button: clicks on the view's toolbar (Simulated stock, Play) pick nothing, the operation still picking",
+      reached && before.picking && afterStock.picking && afterStock.sel === before.sel && afterStock.notes === "" && afterPlay.sel === before.sel && afterPlay.notes === "",
+      JSON.stringify({ spot, why, under, before, afterStock, canPlay: !!canPlay, afterPlay }));
+    await clean("toolbar clicks pick nothing");
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));

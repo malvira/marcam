@@ -21,11 +21,37 @@ metric coarse thread of that size, from its top down to its foot (a pitch short 
 shoulder). A note says when something beside the boss is closer than the tool needs to go round it and come
 in from the side.
 
+### The sharp stock view compiles faster on Windows (2026-12-05)
+
+The first time a project with a simulated stock is opened after the app's shader changed, the 3D
+view paused while the GPU's driver compiled the sharp picture: about 7.5 s, twice. The shader is
+rewritten so the driver compiles it in about 4.5 s, the same picture.
+
+### Tests: the pocket checks fail on a holder or shank collision (2026-12-05)
+
+The user-eye pocket sections' shared checks (the results' lines, and the simulation's at the end) let
+a "Holder/shank collision: N move(s)" line through; they fail on it now, like a verifier issue.
+
+### Material left: no freeze as it is turned on (2026-12-05)
+
+Mar's impeller: the first time Material left was turned on, the page stopped for about 7.5 s, then
+again for as long once the view moved. The GPU's driver compiled the sharp picture's programs at their
+first draw, and the page waited on it. They are now drawn once ahead, as soon as a project needs them,
+without the page waiting: turning Material left on no longer stops it (its slowest frame about half a
+second). The first time after the app's shader changes, the 3D view may still pause for a few seconds
+while it loads (the rest of the page keeps working); after that, never.
+
+### A click on the 3D view's toolbar picks nothing under it (2026-12-05)
+
+With an operation picking its geometry, a click on one of the view's toolbar buttons (Simulated stock,
+Play and the others) also picked the face under the button. Only a click on the view itself picks now.
+
 ### The chuck and tailstock view toggles only on a 4th-axis setup (2026-12-05)
 
 The 3D view's chuck (K) and tailstock (L) toggles were meant to show only on a 4th-axis setup, and the
 tailstock's only when it has one, but the bar's button style kept them on the screen on a vise setup
 too. They are now gone where there is nothing for them to show.
+
 
 ### Material left: the stock no longer looks see-through while the view turns; picks not painted over it (2026-12-05)
 

@@ -391,38 +391,43 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
   float z = dot(q, a);
   float r = length(q - a * z);
   float R = tool.x;
+  // (the profile: a disc (a ball's), and a polygon of n corners or a box; each measured in one place,
+  // the GPU's compiler inlining every call)
+  float disc = EX_INF;
+  vec2 v[6];
+  for (int i = 0; i < 6; i++) v[i] = vec2(0.0);
+  int n = 0;
+  vec2 bc = vec2(0.0, 0.5 * len), bh = vec2(R, 0.5 * len);
   if (tool.w > 0.0) {
-    float disc = length(vec2(r, z - tool.w)) - tool.w;
+    disc = length(vec2(r, z - tool.w)) - tool.w;
     vec3 c = exConeAt(tool);
     if (len <= c.y) return disc;
     float w0 = tool.z * (c.y - c.x), top = min(c.z, len), w1 = tool.z * (top - c.x);
-    vec2 v[6];
     v[0] = vec2(-w0, c.y); v[1] = vec2(w0, c.y); v[2] = vec2(w1, top);
     if (len > c.z) {
       v[3] = vec2(R, len); v[4] = vec2(-R, len); v[5] = vec2(-w1, top);
-      return min(disc, exSdPoly(vec2(r, z), v, 6));
+      n = 6;
+    } else {
+      v[3] = vec2(-w1, top);
+      n = 4;
     }
-    v[3] = vec2(-w1, top); v[4] = vec2(0.0); v[5] = vec2(0.0);
-    return min(disc, exSdPoly(vec2(r, z), v, 4));
-  }
-  if (tool.y > 0.5) {
-    float disc = length(vec2(r, z - R)) - R;
+  } else if (tool.y > 0.5) {
+    disc = length(vec2(r, z - R)) - R;
     if (len <= R) return disc;
-    return min(disc, exSdBox(vec2(r, z), vec2(0.0, 0.5 * (R + len)), vec2(R, 0.5 * (len - R))));
-  }
-  if (tool.z > 0.0) {
+    bc = vec2(0.0, 0.5 * (R + len));
+    bh = vec2(R, 0.5 * (len - R));
+  } else if (tool.z > 0.0) {
     float zc = R / tool.z;
-    vec2 v[6];
-    v[5] = vec2(0.0);
     if (len <= zc) {
       float w = tool.z * len;
-      v[0] = vec2(0.0); v[1] = vec2(w, len); v[2] = vec2(-w, len); v[3] = vec2(0.0); v[4] = vec2(0.0);
-      return exSdPoly(vec2(r, z), v, 3);
+      v[1] = vec2(w, len); v[2] = vec2(-w, len);
+      n = 3;
+    } else {
+      v[1] = vec2(R, zc); v[2] = vec2(R, len); v[3] = vec2(-R, len); v[4] = vec2(-R, zc);
+      n = 5;
     }
-    v[0] = vec2(0.0); v[1] = vec2(R, zc); v[2] = vec2(R, len); v[3] = vec2(-R, len); v[4] = vec2(-R, zc);
-    return exSdPoly(vec2(r, z), v, 5);
   }
-  return exSdBox(vec2(r, z), vec2(0.0, 0.5 * len), vec2(R, 0.5 * len));
+  return min(disc, n > 0 ? exSdPoly(vec2(r, z), v, n) : exSdBox(vec2(r, z), bc, bh));
 }
 
 // Whether a s² + b s + c <= 0 somewhere in [lo, hi].
@@ -452,26 +457,38 @@ bool exHoldsStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 x, float
   float R = tool.x, r = R - eps;
   float ca = dot(vp, vp), cb = -2.0 * dot(q0p, vp), cc = dot(q0p, q0p) - r * r;
   float br = exBallR(tool);
-  if (br > 0.0) {
-    vec3 w = q0 - A * br;
-    if (exQuadLe(dot(V, V), -2.0 * dot(w, V), dot(w, w) - (br - eps) * (br - eps), 0.0, 1.0)) return true;
+  vec3 w = q0 - A * br;
+  float k = tool.z, k2 = k * k;
+  vec3 cn = k > 0.0 ? exConeAt(tool) : vec3(0.0);
+  float shift = k > 0.0 ? eps * sqrt(1.0 + k2) / k : 0.0;
+  float zs = z0 - cn.x - shift;
+  // (in it where one of its parts holds x: 0 the ball; 1 the cone, else the side; 2 the side above
+  // the cone; each tested in one place, the GPU's compiler inlining every call)
+  for (int s = 0; s < 3; s++) {
+    bool on = false, ranged = true;
+    float qa = ca, qb = cb, qc = cc, zlo = 0.0, zhi = len - eps;
+    if (s == 0) {
+      on = br > 0.0;
+      ranged = false;
+      qa = dot(V, V); qb = -2.0 * dot(w, V); qc = dot(w, w) - (br - eps) * (br - eps);
+    } else if (k > 0.0) {
+      if (s == 1) {
+        on = true;
+        qa = ca - k2 * vz * vz; qb = cb + 2.0 * k2 * zs * vz; qc = dot(q0p, q0p) - k2 * zs * zs;
+        zlo = max(cn.x + shift, cn.y); zhi = min(cn.z, len);
+      } else {
+        on = len > cn.z;
+        zlo = cn.z;
+      }
+    } else if (s == 1) {
+      on = tool.y > 0.5 ? len > br : true;
+      zlo = tool.y > 0.5 ? br : eps;
+    }
+    if (!on) continue;
+    vec2 zr = ranged ? exZRange(z0, vz, zlo, zhi, 0.0, 1.0) : vec2(0.0, 1.0);
+    if (exQuadLe(qa, qb, qc, zr.x, zr.y)) return true;
   }
-  if (tool.z > 0.0) {
-    float k = tool.z, k2 = k * k;
-    vec3 cn = exConeAt(tool);
-    float shift = eps * sqrt(1.0 + k2) / k;
-    float zs = z0 - cn.x - shift;
-    vec2 zr = exZRange(z0, vz, max(cn.x + shift, cn.y), min(cn.z, len), 0.0, 1.0);
-    if (exQuadLe(ca - k2 * vz * vz, cb + 2.0 * k2 * zs * vz, dot(q0p, q0p) - k2 * zs * zs, zr.x, zr.y)) return true;
-    if (len > cn.z) { zr = exZRange(z0, vz, cn.z, len - eps, 0.0, 1.0); return exQuadLe(ca, cb, cc, zr.x, zr.y); }
-    return false;
-  }
-  if (tool.y > 0.5) {
-    if (len > br) { vec2 zr = exZRange(z0, vz, br, len - eps, 0.0, 1.0); return exQuadLe(ca, cb, cc, zr.x, zr.y); }
-    return false;
-  }
-  vec2 zr = exZRange(z0, vz, eps, len - eps, 0.0, 1.0);
-  return exQuadLe(ca, cb, cc, zr.x, zr.y);
+  return false;
 }
 
 // A turning piece's tool at f: its tip and axis (the machine's tip m0 + f dm turned back by A).
@@ -683,14 +700,19 @@ float exLeftAt(vec3 p) {
       vec3 a = exFetch(exPartTris, 3 * ti).xyz, b = exFetch(exPartTris, 3 * ti + 1).xyz, c = exFetch(exPartTris, 3 * ti + 2).xyz;
       vec3 cq = exClosestTri(p, a, b, c);
       float dd = length(p - cq);
-      if (found && abs(dd - best) <= same && length(cq - at) <= 4e-5) {
-        sum += exAngledNormal(a, b, c, cq);
-        best = min(best, dd);
-      } else if (dd < best) {
-        best = dd;
-        found = true;
-        at = cq;
-        sum = exAngledNormal(a, b, c, cq);
+      // (its normal worked out in one place: the GPU's compiler inlines every call)
+      bool joins = found && abs(dd - best) <= same && length(cq - at) <= 4e-5;
+      if (joins || dd < best) {
+        vec3 an = exAngledNormal(a, b, c, cq);
+        if (joins) {
+          sum += an;
+          best = min(best, dd);
+        } else {
+          best = dd;
+          found = true;
+          at = cq;
+          sum = an;
+        }
       }
     }
   }
@@ -733,9 +755,8 @@ bool exOverPart(vec2 p) {
 bool exLeftHere(vec3 p) {
   if (exPartCount == 0 || p.x < exPartX.x - 0.25 || p.x > exPartX.y + 0.25) return false;
   if (exLeftUnder == 0) return true;
-  if (exOverPart(p.xy)) return true;
-  for (int k = 0; k < 4; k++) {
-    vec2 q = k == 0 ? vec2(0.1, 0.0) : k == 1 ? vec2(-0.1, 0.0) : k == 2 ? vec2(0.0, 0.1) : vec2(0.0, -0.1);
+  for (int k = 0; k < 5 * exLoop; k++) {
+    vec2 q = k == 0 ? vec2(0.0) : k == 1 ? vec2(0.1, 0.0) : k == 2 ? vec2(-0.1, 0.0) : k == 3 ? vec2(0.0, 0.1) : vec2(0.0, -0.1);
     if (exOverPart(p.xy + q)) return true;
   }
   return false;
@@ -962,25 +983,29 @@ void exactCast() {
         if (sp < 62) { stack[sp++] = first; stack[sp++] = first + 1; }
         continue;
       }
-      for (int k = 0; k < 8; k++) {
+      // (bounds times exLoop (1): a loop the compiler does not know the end of is not unrolled, the
+      // calls in it inlined once, not once a turn)
+      for (int k = 0; k < 8 * exLoop; k++) {
         if (k >= count || nc >= 8) break;
         int pi = int(exPrim(first + k));
         float sg = exFetch(exPieces, 4 * pi + 1).w;
         if (sg >= exCut) continue;
-        if (colourPass) {
-          if (sg < firstSeg && exHolds(pi, p, eps) >= 0.0) { firstSeg = sg; colourPiece = pi; }
-          continue;
-        }
+        if (colourPass && sg >= firstSeg) continue;
         // (already held: a piece's tool in stretches, its boxes apart)
         bool dup = false;
-        for (int c = 0; c < 8; c++) { if (c >= nc) break; if (cand[c] == pi) dup = true; }
+        for (int c = 0; c < 8; c++) { if (colourPass || c >= nc) break; if (cand[c] == pi) dup = true; }
         if (dup) continue;
+        // (tested in one place for both passes: the GPU's compiler inlines every call)
         float f = exHolds(pi, p, eps);
+        if (colourPass) {
+          if (f >= 0.0) { firstSeg = sg; colourPiece = pi; }
+          continue;
+        }
         if (f >= 0.0) { cand[nc] = pi; candF[nc] = f; nc++; }
       }
     }
     // where each leaves it: the furthest
-    for (int c = 0; c < 8; c++) {
+    for (int c = 0; c < 8 * exLoop; c++) {
       if (c >= nc) break;
       float ex;
       vec3 nn;
@@ -1299,17 +1324,61 @@ void main() {
     const THREE = this.THREE;
     this.lights(scene);
     this.mesh.visible = true;
+    // (the quad that shows it in the main scene, for the screen, built here too: built at its
+    // first draw, the page waited there for the GPU)
+    const shown = this.quad.visible;
+    this.quad.visible = true;
+    const q = renderer.compileAsync(this.quad, camera, scene);
+    this.quad.visible = shown;
     // (built for where it is drawn, its own target: the program for the screen is another)
     const rt = castTarget(THREE, 1, 1);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
-    const p = Promise.all([this.scene, this.reuseScene, this.holeScene].map((sc) => renderer.compileAsync(sc, camera)));
+    const p = Promise.all([q, ...[this.scene, this.reuseScene, this.holeScene].map((sc) => renderer.compileAsync(sc, camera))]);
     renderer.setRenderTarget(prev);
-    return p.then((x) => {
+    return p.then(async (x) => {
+      await this.warmDraw(renderer, camera, rt);
       rt.dispose();
       return x;
     });
   }
+
+  /** Each of its programs drawn once, one pixel, waited for without holding the page. A program
+   *  built is not yet ready on Windows: its first draw has the GPU's driver compile it (seconds for
+   *  the cast's), and the page stopped there, at its first frame, as Material left was turned on
+   *  (Mar's impeller: 7.3 s) and again at the first moving frame. */
+  async warmDraw(renderer, camera, rt) {
+    const gl = renderer.getContext();
+    // (one at a time, each waited for: a program's first draw asks the GPU about it, and asked
+    // while the GPU compiled the one before, the page stopped until it was done)
+    for (const [sc, o] of [[this.scene, this.mesh], [this.reuseScene, this.reuseMesh], [this.holeScene, this.holePts]]) {
+      const prev = renderer.getRenderTarget(), auto = renderer.autoClear, culled = o.frustumCulled;
+      o.frustumCulled = false;
+      renderer.autoClear = false;
+      try {
+        renderer.setRenderTarget(rt);
+        renderer.render(sc, camera);
+      } finally {
+        o.frustumCulled = culled;
+        renderer.autoClear = auto;
+        renderer.setRenderTarget(prev);
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) return;
+      gl.flush();
+      await new Promise((done) => {
+        const t0 = performance.now();
+        const poll = () => {
+          if (gl.isContextLost() || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED || performance.now() - t0 > 60000) {
+            gl.deleteSync(sync);
+            done();
+          } else setTimeout(poll, 50);
+        };
+        poll();
+      });
+    }
+  }
+
 
   /** Its own scene (drawn into its own target, a share at a time: see step), lit as `main`. */
   lights(main) {
