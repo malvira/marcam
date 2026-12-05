@@ -104,12 +104,15 @@ pub fn chamfer(
 }
 
 /// Thread-mill `op`'s holes (or bosses) with a tool cutting at radius `tool_r` at its tip.
+/// `part_z`: the part's top under the tool at (x, y), when known: round a boss the tool comes
+/// down and goes in from the side with the most room (see [`entry_angle`]).
 pub fn thread_mill(
     b: &mut Builder,
     tool_r: f64,
     stock: &StockBox,
     safe: f64,
     op: &ThreadMill,
+    part_z: Option<&dyn Fn(f64, f64) -> f64>,
 ) -> Result<(), String> {
     if [op.pitch, op.diameter, op.depth]
         .iter()
@@ -191,7 +194,24 @@ pub fn thread_mill(
                 return Ok(());
             }
             let (z0, z1) = if up { (z_lo, z_hi) } else { (z_hi, z_lo) };
-            let at = |a: f64, z: f64| [cx + r * a.dcos(), cy + r * a.dsin(), z];
+            // (thread milling: "external thread_mill always leads in from +X") round a boss: in
+            // and out on the side with the most room; +X unless the part stands there
+            let out = r + 2.0 * tool_r + 1.0;
+            let th = match part_z {
+                Some(pz) if !op.internal => {
+                    let (th, room) = entry_angle(pz, [cx, cy], half + tool_r, out, z0.min(z1));
+                    if room < out {
+                        b.warnings.push(format!(
+                            "thread mill: round the boss at X{cx:.3} Y{cy:.3} no side is open {:.1} mm out: it goes in where it is most open ({room:.1} mm)",
+                            out - half - tool_r
+                        ));
+                    }
+                    th
+                }
+                _ => 0.0,
+            };
+            let at = |a: f64, z: f64| [cx + r * (th + a).dcos(), cy + r * (th + a).dsin(), z];
+            let side = |d: f64| (cx + d * th.dcos(), cy + d * th.dsin());
             b.rapid3(None, None, Some(safe));
             if op.internal {
                 // into the hole at its centre, then out to the thread on a half circle
@@ -206,11 +226,12 @@ pub fn thread_mill(
                 }
             } else {
                 // from outside the boss, straight in
-                let out = r + 2.0 * tool_r + 1.0;
-                b.rapid3(Some(cx + out), Some(cy), None);
+                let (ox, oy) = side(out);
+                let (ix, iy) = side(r);
+                b.rapid3(Some(ox), Some(oy), None);
                 b.rapid3(None, None, Some(top + 1.0));
-                b.line3(cx + out, cy, z0, UP, op.plunge_feed);
-                b.line3(cx + r, cy, z0, UP, op.feed);
+                b.line3(ox, oy, z0, UP, op.plunge_feed);
+                b.line3(ix, iy, z0, UP, op.feed);
             }
             // the helix: a pitch a turn
             let n = (turns as usize) * seg;
@@ -229,12 +250,49 @@ pub fn thread_mill(
                     b.line3(p[0], p[1], z1, UP, op.feed);
                 }
             } else {
-                b.line3(cx + r + 2.0 * tool_r + 1.0, cy, z1, UP, op.feed);
+                let (ox, oy) = side(out);
+                b.line3(ox, oy, z1, UP, op.feed);
             }
             b.rapid3(None, None, Some(safe));
         }
     }
     Ok(())
+}
+
+/// Round a boss at `c`: the angle (degrees from +X) to come down and go in on, where the part
+/// stands no higher than `z` (the tool's lowest there) for the longest way out from `from` (the
+/// tool just clear of the boss) up to `out`; the first such side from +X wins a tie. Returns it
+/// and how far out it is open (`out` when open all the way).
+pub fn entry_angle(
+    part_z: &dyn Fn(f64, f64) -> f64,
+    c: [f64; 2],
+    from: f64,
+    out: f64,
+    z: f64,
+) -> (f64, f64) {
+    const SIDES: usize = 24;
+    let steps = ((out - from) / 0.25).ceil().max(1.0) as usize;
+    let mut best = (0.0, f64::NEG_INFINITY);
+    for k in 0..SIDES {
+        let th = 360.0 * k as f64 / SIDES as f64;
+        let (dx, dy) = (th.dcos(), th.dsin());
+        // from the far end in: the tool comes down there, then goes in
+        let mut open = out;
+        for i in 0..=steps {
+            let d = out - (out - from) * i as f64 / steps as f64;
+            if part_z(c[0] + d * dx, c[1] + d * dy) > z + 1e-6 {
+                open = if i == 0 { from } else { d };
+                break;
+            }
+        }
+        if open > best.1 + 1e-9 {
+            best = (th, open);
+        }
+        if open >= out {
+            break;
+        }
+    }
+    best
 }
 
 #[cfg(test)]
@@ -275,15 +333,67 @@ mod tests {
     #[test]
     fn a_thread_mill_wider_than_the_tap_drill_is_refused() {
         let mut b = Builder::new();
-        let e = thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(5.0, 1.0, true)).unwrap_err();
+        let e = thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(5.0, 1.0, true), None).unwrap_err();
         assert!(
             e.contains("does not fit the tap drill's hole (Ø3.92"),
             "{e}"
         );
         let mut b = Builder::new();
-        thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(6.0, 1.0, true)).unwrap();
+        thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(6.0, 1.0, true), None).unwrap();
         // round a boss the hole does not matter
         let mut b = Builder::new();
-        thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(5.0, 1.0, false)).unwrap();
+        thread_mill(&mut b, 2.0, &stock(), 5.0, &thread(5.0, 1.0, false), None).unwrap();
+    }
+
+    /// (thread milling: "external thread_mill always leads in from +X") an M6 boss with a
+    /// wall standing 8 mm off it on +X (the tool's entry 9.4 out): it comes down and goes in on
+    /// another side, never into the wall; open all round it goes in from +X as before
+    #[test]
+    fn round_a_boss_the_tool_goes_in_where_there_is_room() {
+        let wall = |x: f64, _y: f64| if x > 8.0 { 0.0 } else { -10.0 };
+        let mut b = Builder::new();
+        thread_mill(
+            &mut b,
+            2.0,
+            &stock(),
+            5.0,
+            &thread(6.0, 1.0, false),
+            Some(&wall),
+        )
+        .unwrap();
+        let low: Vec<[f64; 3]> = b
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                crate::toolpath::Move::Line3 { x, y, z, .. } => Some([*x, *y, *z]),
+                _ => None,
+            })
+            .filter(|p| p[2] < 0.0)
+            .collect();
+        assert!(!low.is_empty());
+        let far = low
+            .iter()
+            .map(|p| p[0] + 2.0)
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            far <= 8.0 + 1e-9,
+            "the tool's edge {far} into the wall at 8"
+        );
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        // open all round: +X, as before
+        let open = |_x: f64, _y: f64| -10.0;
+        let mut a = Builder::new();
+        thread_mill(
+            &mut a,
+            2.0,
+            &stock(),
+            5.0,
+            &thread(6.0, 1.0, false),
+            Some(&open),
+        )
+        .unwrap();
+        let mut c = Builder::new();
+        thread_mill(&mut c, 2.0, &stock(), 5.0, &thread(6.0, 1.0, false), None).unwrap();
+        assert_eq!(format!("{:?}", a.moves), format!("{:?}", c.moves));
     }
 }

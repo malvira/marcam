@@ -3364,7 +3364,31 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             {
                                 *arcs = Some(0.005);
                             }
-                            strategy::edges::thread_mill(&mut b, r, sb, safe_r, o).map_err(err)?
+                            // (round a boss: the part's top under the tool, for the side it goes
+                            // in on)
+                            let dc3 = if o.internal {
+                                None
+                            } else {
+                                ctx.surface(&prog.name).ok().map(|m| {
+                                    t3::DropCutter3::new(
+                                        &m.rotated_x(index),
+                                        crate::dropcutter::Cutter::Flat { radius: r },
+                                    )
+                                })
+                            };
+                            let floor = sb.min[2] - 1.0;
+                            let part_z = dc3
+                                .as_ref()
+                                .map(|d| move |x: f64, y: f64| d.z_at(x, y, floor));
+                            strategy::edges::thread_mill(
+                                &mut b,
+                                r,
+                                sb,
+                                safe_r,
+                                o,
+                                part_z.as_ref().map(|f| f as &dyn Fn(f64, f64) -> f64),
+                            )
+                            .map_err(err)?
                         }
                         Operation::AdaptiveFinish(o) => {
                             // the material the operations before left: rapids go just over it

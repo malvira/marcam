@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Round a boss the thread mill goes in where there is room (2026-12-05)
+
+Threading a boss, the tool always came down and went in from the boss's +X side, into whatever
+stood there (a wall, another boss). It now goes in on the side where the part leaves the most room,
++X when that side is open as before; where no side is open far enough it says so.
+
 ### A thread mill too wide for the thread's tap drill is refused (2026-12-05)
 
 Inside a hole the thread mill goes down the tap drill's hole, the thread's minor diameter, and its
