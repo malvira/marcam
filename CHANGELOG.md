@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+
 ### Wall finishing facing the walls writes the moves it needs (2026-12-06)
 
 Mar: "fix the facing move count". Rotary wall finishing with Face the walls on wrote far more moves
@@ -209,6 +210,7 @@ Play and the others) also picked the face under the button. Only a click on the 
 The 3D view's chuck (K) and tailstock (L) toggles were meant to show only on a 4th-axis setup, and the
 tailstock's only when it has one, but the bar's button style kept them on the screen on a vise setup
 too. They are now gone where there is nothing for them to show.
+
 
 
 ### Material left: the stock no longer looks see-through while the view turns; picks not painted over it (2026-12-05)

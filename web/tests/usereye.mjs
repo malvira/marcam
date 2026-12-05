@@ -9400,6 +9400,27 @@ try {
       !!row && row.margin && row.fit && row.sameRow && !row.inDetails && !row.more && !!size && !!part && Math.abs(size[0] - part[0]) < 0.01 && Math.abs(size[1] - part[1]) < 0.01, JSON.stringify({ row, size, part, ps }));
     await clean("margin beside fit to part");
   }
+  // (the chuck and tailstock toggles: on a 4th-axis setup only; their button style hid them never)
+  if (want("chuck toggles only on the 4th axis")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const load = async (ex) => {
+      await read(`(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = '${ex}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await click("#loadExample");
+      await settled();
+    };
+    const toggles = () => read(`(() => { const vis = ${VISIBLE}; return ['chuck', 'tailstock'].filter((k) => vis(document.querySelector('button[data-v=' + k + ']'))); })()`);
+    await load("plate");
+    const vise = await toggles();
+    await shot("toggles_vise");
+    await load("knob");
+    const rotary = await toggles();
+    const tail = await read("(() => { const d = window.__marcam.state.tree?.doc; const j = JSON.parse(document.getElementById('job').value); return !!(d?.setups?.[0]?.holding?.tailstock ?? j.setups?.[0]?.holding?.tailstock ?? j.holding?.tailstock); })()");
+    check("The chuck and tailstock view toggles: none on a vise setup; the chuck's (and the tailstock's when it has one) on the 4th axis",
+      vise.length === 0 && rotary.includes("chuck") && rotary.includes("tailstock") === tail, JSON.stringify({ vise, rotary, tail }));
+    await clean("chuck toggles only on the 4th axis");
+  }
   // (Mar: "a huge improvement to flowline") the finned hub on the 4th axis, a rotary flowline on both
   // blade sides: "Face the walls" in its form, on; Y varies along the passes (X, Y, Z and A together in
   // the G-code); off, one Y a side; clean both ways
