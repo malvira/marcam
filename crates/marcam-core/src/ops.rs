@@ -1642,14 +1642,20 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                     let clear = chuck_clear(job);
                     let c = regions
                         .iter()
-                        .filter(|r| r.shape == "cylinder" && r.x[1] - r.x[0] >= 1.0 && r.x[1] > clear)
+                        .filter(|r| {
+                            r.shape == "cylinder" && r.x[1] - r.x[0] >= 1.0 && r.x[1] > clear
+                        })
                         .max_by(|a, b| a.x[1].total_cmp(&b.x[1]))
                         .ok_or("the part has no cylinder to thread")?;
                     (c.x[0].max(clear), c.x[1], c.r[1])
                 }
                 None => match carried_body(job) {
                     Some((a, b, r)) => (a.max(chuck_clear(job)), b, r),
-                    None => (x_range[1] - 10.0f64.min(x_range[1] - x_range[0]), x_range[1], job.stock.radius),
+                    None => (
+                        x_range[1] - 10.0f64.min(x_range[1] - x_range[0]),
+                        x_range[1],
+                        job.stock.radius,
+                    ),
                 },
             };
             let (_, pitch) = crate::pickables::metric_by_major(2.0 * r);

@@ -720,7 +720,13 @@ fn a_turned_diameter_picked_for_a_rotary_thread() {
         .expect("the 10 mm stretch");
     let (v, notes) = apply("rotary_thread", &[m10], &cx(6.0)).unwrap();
     // its size, M10's pitch, from the front (X0) back to the shoulder (X-12)
-    assert_eq!((v["diameter"].as_f64(), v["pitch"].as_f64()), (Some(10.0), Some(1.5)));
-    assert_eq!((v["x_start"].as_f64(), v["x_end"].as_f64()), (Some(0.0), Some(-12.0)));
+    assert_eq!(
+        (v["diameter"].as_f64(), v["pitch"].as_f64()),
+        (Some(10.0), Some(1.5))
+    );
+    assert_eq!(
+        (v["x_start"].as_f64(), v["x_end"].as_f64()),
+        (Some(0.0), Some(-12.0))
+    );
     assert!(notes.iter().any(|n| n.contains("M10")), "{notes:?}");
 }

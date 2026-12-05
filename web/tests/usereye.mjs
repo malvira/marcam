@@ -6234,11 +6234,10 @@ try {
   // (Mar: "lets add external thread picking") the thread plate (tests/fixtures/threads/boss_and_hole.stl:
   // an 8 mm boss 10 high, a 6 mm one, a tap-drilled hole) imported; Thread milling added with Makera's M8
   // thread mill, the 8 mm boss clicked on the part: picked and lit, the form says outside, 8 mm, M8's
-  // pitch, down to a pitch above its shoulder; planned clean, the helix round the boss outside it, the
-  // stock simulated to the end with no gouge
+  // pitch, down to a pitch above its shoulder; planned clean, the helix round the boss outside it
   if (want("thread milling on a boss")) {
     const part = readFileSync(join(root, "tests", "fixtures", "threads", "boss_and_hole.stl"));
-    const { addOp, pickAt, summary, cleanLines, tilt, finish, frame } = await pocketEye(part, { file: "boss_and_hole.stl" });
+    const { addOp, pickAt, summary, cleanLines, tilt, frame } = await pocketEye(part, { file: "boss_and_hole.stl" });
     await addOp("Thread milling (3-axis)", "Thread mill M8", "boss");
     // (the part's 3.175 mm end mill suits a thread mill operation too, so no library opened: the M8
     // thread mill taken from its tool list, "Add tool from library...", as a person does)
@@ -6265,7 +6264,8 @@ try {
     check("the helix goes round the boss outside it: the tool's centre a tool's radius out from the thread's root", r && Math.abs(r[0] - (4 - 0.6134 * 1.25 + 3)) < 0.01 && Math.abs(r[1] - (-8.75 - 0.625)) < 0.01 && r[2] > 500, JSON.stringify(r));
     await tilt();
     await shot("thread_boss_paths");
-    await finish("thread_boss", null);
+    // (not simulated here: the block round the bosses is uncut, the thread mill's shank in it; the boss
+    // threaded after its recess is cleared, simulated: "thread test parts")
     await clean("thread milling on a boss");
   }
   // ---------------------------------------------------------------- rotary thread round the A axis
@@ -6351,6 +6351,18 @@ try {
       check("the work zero on the top centre", /top, centre$/.test(at || ""), String(at));
     };
     const tool = () => read("document.querySelector('#opForm [name=tool]')?.selectedOptions[0]?.textContent || ''");
+    // (the setup selected before the view's buttons are pressed: picking off. While an operation is
+    // selected a click on the view's toolbar also picks what is under the button, the view's click
+    // handler taking clicks on its buttons too: reported, not fixed here)
+    const pickingOff = async () => {
+      await click("#tree .tree-setup.active [data-act=setup]");
+      await settled();
+    };
+    const noShank = async (what) => {
+      const t = await read("document.getElementById('summary').innerText");
+      check(`${what}: no holder or shank collision`, !/Holder\/shank collision/.test(t), (t.match(/Holder\/shank.*/) || [""])[0]);
+    };
+    const picks = () => read("document.querySelectorAll('#pickChips .pick-chip').length");
     const form = () => read("(() => { const f = document.getElementById('opForm').elements; return { internal: f.internal ? f.internal.checked : null, diameter: f.diameter?.value, pitch: f.pitch?.value, depth: f.depth?.value }; })()");
     const gouge = async () => {
       const g = await read("(window.__marcam.state.sim?.stocks || []).map((s) => s?.max_gouge ?? null)");
@@ -6372,9 +6384,12 @@ try {
       check("inside: the hole picked to thread: M6 x 1 inside, 7 deep (a pitch short of its bottom), Makera's M6 thread mill", /Thread mill M6/.test(await tool()) && f.internal === true && +f.diameter === 6 && +f.pitch === 1 && Math.abs(+f.depth - 7) < 1e-6, JSON.stringify({ f, label: b.label, tool: await tool() }));
       const l = await summary();
       check("inside: both planned, clean", cleanLines(l), l.join(" | "));
+      check("inside: one pick, the hole", (await picks()) === 1, String(await picks()));
       await tilt();
       await shot("threadtest_m6_paths");
+      await pickingOff();
       await finish("threadtest_m6", null);
+      await noShank("inside");
       const g = await gouge();
       check("inside: simulated to the end, no gouge", g.ok, JSON.stringify(g.g));
       await save("thread_test_M6_internal.marcam");
@@ -6394,13 +6409,19 @@ try {
       check("outside: the boss picked to thread: M8 x 1.25 outside, 6.75 deep (a pitch above its shoulder), Makera's M8 thread mill", /Boss 8\.00 mm, 8\.00 high/.test(b.label) && /Thread mill M8/.test(await tool()) && f.internal === false && +f.diameter === 8 && +f.pitch === 1.25 && Math.abs(+f.depth - 6.75) < 1e-6 && !/in the way/.test(b.text), JSON.stringify({ f, label: b.label, tool: await tool() }));
       const l = await summary();
       check("outside: both planned, clean", cleanLines(l), l.join(" | "));
+      check("outside: one pick, the boss", (await picks()) === 1, String(await picks()));
       await tilt();
       await shot("threadtest_m8_paths");
+      await pickingOff();
       await finish("threadtest_m8", null);
+      await noShank("outside");
       const g = await gouge();
       check("outside: simulated to the end, no gouge", g.ok, JSON.stringify(g.g));
       await save("thread_test_M8_external.marcam");
-      // M8 x 1: the pitch typed in (and the depth: a pitch above the shoulder)
+      // M8 x 1: the thread selected again, the pitch typed in (and the depth: a pitch above the shoulder)
+      await click("#tree .tree-op[data-op=\"op2\"] [data-act=select]");
+      await waitFor(() => where("#opForm [name=pitch]"), "the thread's form", 30000);
+      await settled();
       await typeInto("#opForm [name=pitch]", "1");
       await settled();
       await typeInto("#opForm [name=depth]", "7");
@@ -6413,6 +6434,7 @@ try {
       await shot("threadtest_m8x1_stock");
       const g2 = await gouge();
       check("outside, fine: simulated to the end, no gouge", g2.ok, JSON.stringify(g2.g));
+      check("outside, fine: still one pick, the boss", (await picks()) === 1, String(await picks()));
       await save("thread_test_M8x1_external.marcam");
       await clean("thread test M8 outside");
     }

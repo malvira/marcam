@@ -2056,11 +2056,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
             (Operation::RotaryTurning(_), _) => return Err(wrong("flat")),
             (
-                Operation::HelicalKnurl(_) | Operation::FlankChamfer(_) | Operation::RotaryThread(_),
+                Operation::HelicalKnurl(_)
+                | Operation::FlankChamfer(_)
+                | Operation::RotaryThread(_),
                 ToolShape::Vbit { .. },
             ) => None,
             (
-                Operation::HelicalKnurl(_) | Operation::FlankChamfer(_) | Operation::RotaryThread(_),
+                Operation::HelicalKnurl(_)
+                | Operation::FlankChamfer(_)
+                | Operation::RotaryThread(_),
                 _,
             ) => return Err(wrong("vbit")),
             (Operation::RotaryDeburr(_), ToolShape::Vbit { .. }) => {

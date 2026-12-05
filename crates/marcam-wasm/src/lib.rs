@@ -2977,11 +2977,9 @@ pub mod api {
                         .iter()
                         .find(|s| s.id == setup)
                         .and_then(|s| p.setup_job(s, &libs).ok());
-                    if let (Some(job), Some(a), Some(b)) = (
-                        job,
-                        params["x_start"].as_f64(),
-                        params["x_end"].as_f64(),
-                    ) {
+                    if let (Some(job), Some(a), Some(b)) =
+                        (job, params["x_start"].as_f64(), params["x_end"].as_f64())
+                    {
                         let clear = marcam::ops::chuck_clear(&job);
                         let um = |v: f64| (v * 1000.0).round() / 1000.0;
                         let key = if a < b { "x_start" } else { "x_end" };

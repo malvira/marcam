@@ -17,14 +17,20 @@ fn bar_with(ops: Value) -> (Job, PathBuf) {
     let dir = root().join("tests/fixtures/threads");
     let text = std::fs::read_to_string(dir.join("thread_bar.project.json")).unwrap();
     let mut v: Value = serde_json::from_str(&text).unwrap();
-    let ids: Vec<Value> = ops.as_array().unwrap().iter().map(|o| o["id"].clone()).collect();
+    let ids: Vec<Value> = ops
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].clone())
+        .collect();
     v["setups"][0]["operations"] = ops;
     v["setups"][0]["outputs"] = json!([{"name": "thread", "title": "thread", "operations": ids}]);
     let libs = marcam::profiles::builtin_libraries();
-    let job = marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|src| src.load(&dir).ok())
-        .unwrap()
-        .remove(0)
-        .1;
+    let job =
+        marcam::project::jobs_from_any_with(&v.to_string(), &libs, &|src| src.load(&dir).ok())
+            .unwrap()
+            .remove(0)
+            .1;
     (job, dir)
 }
 
@@ -62,7 +68,10 @@ fn passes(tps: &[marcam::Toolpath]) -> Vec<Vec<(f64, f64, f64)>> {
 
 #[test]
 fn an_m10_thread_round_the_a_axis() {
-    let (job, dir) = bar_with(json!([serde_json::from_str::<Value>(TURN).unwrap(), thread(json!({}))]));
+    let (job, dir) = bar_with(json!([
+        serde_json::from_str::<Value>(TURN).unwrap(),
+        thread(json!({}))
+    ]));
     let mesh = load_mesh(&job, &dir).unwrap();
     let tps = plan_with_mesh(&job, mesh.as_ref()).unwrap();
     let ps = passes(&tps);
@@ -85,16 +94,28 @@ fn an_m10_thread_round_the_a_axis() {
         // V's half-width at its height, at most the tool's 3 mm radius, and 0.1)
         let (first, last) = (p.first().unwrap().0, p.last().unwrap().0);
         assert!((first - (depth * tan + 1.0)).abs() < 1e-6, "{first}");
-        assert!((last - (-12.0 + ((depth + 3.0) * tan).min(3.0) + 0.1)).abs() < 1e-6, "{last}");
+        assert!(
+            (last - (-12.0 + ((depth + 3.0) * tan).min(3.0) + 0.1)).abs() < 1e-6,
+            "{last}"
+        );
     }
     // nothing said against it (the bar roughed to 10 mm first; a 60° V)
     let warns: Vec<&String> = tps.iter().flat_map(|t| &t.notes).collect();
-    assert!(!warns.iter().any(|w| w.contains("major diameter") || w.contains("60°")), "{warns:?}");
+    assert!(
+        !warns
+            .iter()
+            .any(|w| w.contains("major diameter") || w.contains("60°")),
+        "{warns:?}"
+    );
     let m = marcam::profiles::builtin_machine("makera-carvera-4axis").unwrap();
     for tp in &tps {
         let g = post(tp, &m.post);
         let issues = verify_gcode(&g, &limits_for(tp, &m.post));
-        assert!(issues.is_empty(), "{:?}", issues.iter().map(|i| i.to_string()).collect::<Vec<_>>());
+        assert!(
+            issues.is_empty(),
+            "{:?}",
+            issues.iter().map(|i| i.to_string()).collect::<Vec<_>>()
+        );
         // the thread's part of the program: no Y, and A running on with X on its cuts
         let start = g.find("rotary thread").expect("its comment");
         let body = &g[start..];
@@ -103,9 +124,12 @@ fn an_m10_thread_round_the_a_axis() {
             .lines()
             .filter(|l| !l.trim_start().starts_with(['(', ';']))
             .flat_map(|l| l.split_whitespace())
-            .filter(|w| w.starts_with('Y') && w[1..].parse::<f64>().map_or(true, |y| y != 0.0))
+            .filter(|w| w.starts_with('Y') && !w[1..].parse::<f64>().is_ok_and(|y| y == 0.0))
             .collect();
-        assert!(ys.is_empty(), "Y off the axis in the thread's lines: {ys:?}");
+        assert!(
+            ys.is_empty(),
+            "Y off the axis in the thread's lines: {ys:?}"
+        );
         let word = |l: &str, c: char| {
             l.split_whitespace()
                 .find(|w| w.starts_with(c))
@@ -116,7 +140,10 @@ fn an_m10_thread_round_the_a_axis() {
         for l in body.lines().filter(|l| l.starts_with("G1")) {
             match (word(l, 'X'), word(l, 'A'), prev) {
                 (Some(x), Some(a), Some((px, pa))) if (a - pa) > 0.0 && (a - pa) < 90.0 => {
-                    assert!(((px - x) / (a - pa) * 360.0 - 1.5).abs() < 0.015, "{l}: X{px} A{pa} before");
+                    assert!(
+                        ((px - x) / (a - pa) * 360.0 - 1.5).abs() < 0.015,
+                        "{l}: X{px} A{pa} before"
+                    );
                     run += 1;
                     prev = Some((x, a));
                 }
@@ -126,7 +153,11 @@ fn an_m10_thread_round_the_a_axis() {
         }
         // (a straight move in X and A at one radius is the helix itself: the smoothing joins
         // the planner's 3° steps into long ones)
-        assert!(run > 100, "{run} cuts of X and A together: {:?}", body.lines().skip(5).take(12).collect::<Vec<_>>());
+        assert!(
+            run > 100,
+            "{run} cuts of X and A together: {:?}",
+            body.lines().skip(5).take(12).collect::<Vec<_>>()
+        );
     }
     // the thread cuts below the part's surface by design: no gouge counted
     let g = marcam::gouge_check(&job, &tps, mesh.as_ref()).unwrap();
@@ -135,7 +166,9 @@ fn an_m10_thread_round_the_a_axis() {
 
 #[test]
 fn left_hand_two_starts_and_an_untouched_bar_said() {
-    let (job, dir) = bar_with(json!([thread(json!({"hand": "left", "starts": 2, "passes": 1}))]));
+    let (job, dir) = bar_with(json!([thread(
+        json!({"hand": "left", "starts": 2, "passes": 1})
+    )]));
     let mesh = load_mesh(&job, &dir).unwrap();
     let tps = plan_with_mesh(&job, mesh.as_ref()).unwrap();
     let ps = passes(&tps);
@@ -151,8 +184,14 @@ fn left_hand_two_starts_and_an_untouched_bar_said() {
     // the second start half a turn round at the same X
     let a0 = ps[0][0].2.rem_euclid(360.0);
     let a1 = ps[1][0].2.rem_euclid(360.0);
-    assert!(((a0 - a1).rem_euclid(360.0) - 180.0).abs() < 1e-6, "{a0} {a1}");
+    assert!(
+        ((a0 - a1).rem_euclid(360.0) - 180.0).abs() < 1e-6,
+        "{a0} {a1}"
+    );
     // the 17 mm bar not turned to 10 first: said
     let warns: Vec<&String> = tps.iter().flat_map(|t| &t.notes).collect();
-    assert!(warns.iter().any(|w| w.contains("turn it to Ø10 first")), "{warns:?}");
+    assert!(
+        warns.iter().any(|w| w.contains("turn it to Ø10 first")),
+        "{warns:?}"
+    );
 }
