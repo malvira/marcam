@@ -67,6 +67,13 @@ const push = (tag, message) => {
     git(["tag", "--delete", tag]);
     die(`the push failed and ${tag} was not made; another thread may have just taken it: run this again\n${e.stderr || e.message}`);
   }
+  // (the server's checkout may be of another clone: the tag fetched into it, so the app's lower right
+  // corner, its git describe, says this release at once and not the one before)
+  try {
+    execFileSync("git", ["-C", serve, "fetch", "--quiet", "origin", `+refs/tags/${tag}:refs/tags/${tag}`], { stdio: "pipe" });
+  } catch (e) {
+    console.error(`warning: ${tag} not fetched into ${serve}; its version shows once it fetches: ${String(e.stderr || e.message).trim()}`);
+  }
 };
 
 // (Mar, 2026-12-03) every stable release is the next major version: v1.0.0, then v2.0.0, ...; features

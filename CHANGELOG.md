@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The release in the lower right corner is this release, not the one before (2026-12-05)
+
+v1.3.0 showed `v1.2.14-1-gc742bf9` in the app's lower right corner on `:8000` until the next deploy: the
+server's checkout is of another clone than the one that tags, and only fetched tags at the next deploy.
+`release.mjs` now fetches each tag it pushes into the server's checkout (`:8000`'s, and `:8001`'s for a
+stable), so the corner says the release within 5 s of its tagging.
+
 ### Tests: the finish test's wizard checked on a refusal it still makes (2026-12-05)
 
 Full-21 (Ubuntu and Windows): "finish test: a flat too big to rough between the domes is refused" still

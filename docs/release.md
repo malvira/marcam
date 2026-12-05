@@ -90,7 +90,8 @@ of the main clone, detached at the deployed commit and kept clean, with `scripts
 deploy swaps files, and the server keeps running. It also answers `/web/version.txt` with `git describe
 --tags --always` of its checkout, asked again at most every 5 s, which the app shows in its lower right
 corner: after the deploy `v1.4.0-1-gabc1234` (the commit past the last tag), once `release.mjs` has tagged
-it `v1.4.1`. `:8001` shows its stable tag the same way.
+it `v1.4.1`. `:8001` shows its stable tag the same way. (`marcam-serve` is a worktree of the main clone, not of
+yours: `release.mjs` fetches each tag it pushes into the server's checkout, so the corner says it within 5 s.)
 
 1. Build the engine at the merged commit, in your own clone: `sh scripts/build-wasm.sh` (and
    `sh scripts/build-step-wasm.sh` if STEP import changed). Then
