@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Numbers in a project are read as written (2026-12-05)
+
+The engine read some numbers one bit off (a pick's depth 1.9992602616548538 as 1.9992602616548536), so
+the project it gave back was not quite the page's. After Fit to part on a plate whose roughing picks its
+pockets, the page then took the edit for not yet written and said idle for a moment before planning it.
+Numbers are now read exactly as written.
+
 ### Wall finishing facing the walls plans in channels narrower than the ball (2026-12-05)
 
 Rotary wall finishing with "Face the walls" (on by default, since v1.12.0) was refused as too fine to plan

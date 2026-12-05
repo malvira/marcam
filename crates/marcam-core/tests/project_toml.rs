@@ -146,3 +146,29 @@ fn json_files_stay_json_and_bundles_keep_their_files() {
         z.len()
     );
 }
+
+/// A number in a project is read as written, to the last bit: a pick's depth 1.9992602616548538
+/// was read as 1.9992602616548536 (serde_json's quick reading, a bit off for some numbers), so
+/// the project the engine gave back was not the one the page wrote, and the page, comparing them,
+/// took an edit for not yet written.
+#[test]
+fn numbers_are_read_as_written() {
+    let path = root().join("examples/plate/plate.marcam.toml");
+    let toml = std::fs::read_to_string(&path).unwrap();
+    let text = to_json_text(&toml).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let written = "1.9992602616548538";
+    let exact: f64 = written.parse().unwrap();
+    let op = &mut v["setups"][0]["operations"][0];
+    op["feed"] = serde_json::Value::from(exact);
+    let text = serde_json::to_string(&v).unwrap();
+    assert!(text.contains(written), "written as {written}");
+    let (p, _) = Project::from_json_any(&text).unwrap();
+    let back = serde_json::to_value(&p).unwrap();
+    let read = back["setups"][0]["operations"][0]["feed"].as_f64().unwrap();
+    assert_eq!(
+        read.to_bits(),
+        exact.to_bits(),
+        "{read:?} read for {exact:?}"
+    );
+}
