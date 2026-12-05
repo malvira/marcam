@@ -6436,7 +6436,9 @@ try {
     check("its form: outside, 8 mm, M8's 1.25 pitch, from its top 8.75 deep (a pitch above its shoulder)", (form.internal === false || form.internal === "false") && +form.diameter === 8 && +form.pitch === 1.25 && Math.abs(+form.depth - 8.75) < 1e-6 && Math.abs(+form.top - (await frame())[2]) < 1e-6, JSON.stringify(form));
     check("the note says which pitch it took", /M8's pitch, 1\.25 mm/.test(a.text) && !/in the way/.test(a.text), a.text.slice(-400));
     const l = await summary();
-    check("planned, clean (verifier, gouge check)", cleanLines(l), l.join(" | "));
+    // (the block round the boss is uncut here: the thread mill's shank in it is said, rightly; the boss
+    // threaded once its recess is cleared, no collision: "thread test parts")
+    check("planned: verifier clean, no gouge; the shank in the uncut block said", cleanLines(l.filter((x) => !/^Holder\/shank collision/i.test(x))) && l.some((x) => /^Holder\/shank collision/i.test(x)), l.join(" | "));
     const c0 = await frame();
     const r = await read(`(() => { const out = []; for (const p of window.__marcam.state.result?.programs || []) { const q = p.toolpath.points; for (let i = 0; i < q.length / 4; i++) if (q[4 * i + 2] < ${c0[2]} + 0.7) out.push([Math.hypot(q[4 * i] - ${c0[0] - 15}, q[4 * i + 1] - ${c0[1]}), q[4 * i + 2] - ${c0[2]}]); } return out.length ? [Math.min(...out.map((x) => x[0])), Math.min(...out.map((x) => x[1])), out.length] : null; })()`);
     // the 6 mm tool's centre at 4 - 0.6134 x 1.25 + 3 from the axis at the last pass, down to the thread's end
