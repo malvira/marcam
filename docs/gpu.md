@@ -303,7 +303,11 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   pixel's hit point, normal and colour are kept; as the view moves they are moved to where they
   now land and lit again, and only pixels no sample reaches are cast. The rays are cast in batches
   as large as the GPU bears by its own clock, one batch on the GPU at a time, straight through
-  cells known to be empty; the picture steps rather than holding the page when a view is dear. A
+  cells known to be empty; the picture steps rather than holding the page when a view is dear. Where
+  such a moving frame takes half as long as the whole picture or more (Mar's impeller with Material
+  left: 2.5 s against 1.3 s), the view come to rest (120 ms still) casts the whole picture at once:
+  no moving frame for where it rests, and the rest of one under way dropped (`restWhole` in
+  `step`); the picture shown stays meanwhile. A
   browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
 - **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
   playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in

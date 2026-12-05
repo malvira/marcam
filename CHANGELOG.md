@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Material left: the view settles sooner after it is turned (2026-12-05)
+
+Mar's impeller with Material left on: once the view stopped turning, its sharp picture took 5 to 8 s
+to come back (9 to 14 s zoomed in). It first cast a rough moving frame for where the view stopped,
+which took longer than the sharp one. Where that is so, the sharp picture is now cast at once: about
+1 to 2 s.
+
 ### Round a boss the thread mill goes in where there is room (2026-12-05)
 
 Threading a boss, the tool always came down and went in from the boss's +X side, into whatever

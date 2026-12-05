@@ -4521,6 +4521,38 @@ try {
         const gaps = JSON.parse(await r2("JSON.stringify(window.__eyeGaps)"));
         check("Mar's impeller, Material left turned on (a new browser): the page never stopped (its timers, its frames and the GPU none held up over 2 s) until its sharp picture was made",
           gaps.js < 2000 && gaps.raf < 2000 && gaps.gpu < 2000, JSON.stringify({ jsMs: Math.round(gaps.js), frameMs: Math.round(gaps.raf), gpuMs: Math.round(gaps.gpu), whole: await r2("!!window.__marcam.machining.state.exact?.complete") }));
+        // (Mar: slow to settle after the view is turned) the view turned with the mouse, a little and quickly,
+        // then further and slowly: its sharp picture whole again within 2.5 s of the button let go, each
+        // time (it was 5.3 and 5.8 s: a moving frame for where it came to rest, then the whole one)
+        const settle = [];
+        for (const [dx, dy, ms] of [[-15, 0, 300], [-70, -15, 2000]]) {
+          await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
+          await sleep(1000);
+          const [x0, y0] = [box[0] + box[2] / 2, box[1] + box[3] / 2];
+          await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y: y0 });
+          await S2("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y: y0, button: "left", clickCount: 1 });
+          const n = Math.max(2, Math.round(ms / 16));
+          for (let k = 1; k <= n; k++) {
+            await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0 + (dx * k) / n, y: y0 + (dy * k) / n, button: "left", buttons: 1 });
+            await sleep(ms / n);
+          }
+          await S2("Input.dispatchMouseEvent", { type: "mouseReleased", x: x0 + dx, y: y0 + dy, button: "left", clickCount: 1 });
+          const t = Date.now();
+          let off = false;
+          while (Date.now() - t < 60000) {
+            const whole = await r2("!!window.__marcam.machining.state.exact?.complete");
+            if (!whole) off = true;
+            else if (off || Date.now() - t > 400) break;
+            await sleep(15);
+          }
+          settle.push({ ms: Date.now() - t, moved: off });
+        }
+        {
+          const { data: d2 } = await S2("Page.captureScreenshot", { format: "png" });
+          writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_impeller_material_left_turned.png`), Buffer.from(d2, "base64"));
+        }
+        check("Mar's impeller, Material left on, the view turned with the mouse a little, then further: its sharp picture whole again within 2.5 s of letting go, each time (it was 5.3 and 5.8 s)",
+          settle.every((x) => x.moved && x.ms < 2500), JSON.stringify(settle));
       } catch (e) {
         check("Mar's impeller, Material left turned on (a new browser): driven to the end", false, e.message);
       } finally {

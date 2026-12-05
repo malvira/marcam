@@ -1442,6 +1442,15 @@ void main() {
     const gen = this.colorGen || 0;
     // (a moving frame whose size or colours are not the view's any more: dropped, begun again)
     if (this.mv && (fixed !== this.fixed || gen !== (this.colorSeen || 0))) this.dropMove();
+    // (come to rest where a moving frame takes as long as half the whole one or more: no moving
+    // frame for where it rests, nor the rest of one under way, as they are inexact anyway; the
+    // whole frame cast at once, the picture shown staying meanwhile)
+    // (how long one takes: the last one's time, or this one's so far)
+    const restWhole = camSame && !!this.prev && (this.mvMs ?? (this.mv ? now - this.mv.at : 0)) > 0.5 * (this.wholeMs ?? Infinity) && now - this.changedAt >= 120;
+    if (this.mv && restWhole && this.gpuDone(renderer, now)) {
+      this.dropMove();
+      this.moveAgain = false;
+    }
     if (this.mv) {
       // (one batch on the GPU at a time: the rest of the frame waits for it)
       if (this.gpuDone(renderer, now)) {
@@ -1458,6 +1467,10 @@ void main() {
         this.key = (this.key || 0) + 1;
         return true;
       }
+    }
+    if (camSame && this.moveAgain && this.prev && this.mvMs > 0.5 * (this.wholeMs ?? Infinity)) {
+      if (now - this.changedAt < 120) return true;
+      this.moveAgain = false;
     }
     const moved = !camSame || !!this.moveAgain;
     if (gen !== (this.colorSeen || 0)) {
@@ -1707,6 +1720,7 @@ void main() {
       this.lastJob = { copy: jb.copy, rect: jb.rect };
       this.settleMs = now - (this.changedAt ?? jb.from);
       this.lastMs = now - jb.from;
+      if (!jb.copy) this.wholeMs = this.lastMs;
     }
     u.exCut.value = keep;
     renderer.autoClear = auto;
@@ -1842,6 +1856,7 @@ void main() {
     if (mv.y < mv.y1) return;
     this.mv = null;
     this.mvDropped = false;
+    this.mvMs = now - mv.at;
     this.reprojFrames = (this.reprojFrames || 0) + 1;
     u.exMVP.value.copy(mv.mvp);
     this.show(mv.rt, 1, mv.size, mv.cut, mv.pose);
