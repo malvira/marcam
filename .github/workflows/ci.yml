@@ -8,11 +8,14 @@ name: CI
 # Nightly on main, on a tag full-<anything> (that commit, whatever is pushed after it) and on demand
 # (Mar, 2026-12-04; fast.yml covers each push and pull request, and gates the merges). A run under
 # way is never cancelled: a newer one waits behind it (GitHub keeps only the newest waiting).
+# The night has two slots, 09:17 and a backup at 10:47 UTC (Mar, 2026-12-05: GitHub drops a
+# scheduled run now and then, and the night of 12-05 had none); job `nightly` keeps it to one run.
 on:
   push:
     tags: ["full-*"]
   schedule:
     - cron: "17 9 * * *"
+    - cron: "47 10 * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,10 +26,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # One full run a night: a scheduled run that finds another run of this workflow today, scheduled
+  # or on its commit (under way, or finished and not cancelled), cancels itself. Cancelled is grey,
+  # never red, and scripts/full-suite.mjs passes over cancelled runs. Where it cannot read the runs
+  # or cannot cancel, it runs as usual. A tag or on-demand run always runs.
+  nightly:
+    name: once a night
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.once.outputs.run }}
+    steps:
+      - id: once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            since="$(date -u +%Y-%m-%d)T00:00:00Z"
+            others=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?created=%3E%3D$since&per_page=100" --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\" and (.event == \"schedule\" or .head_sha == \"$SHA\"))] | length") || others=""
+            echo "other full runs since $since, scheduled or on $SHA: ${others:-unknown}"
+            if [ -n "$others" ] && [ "$others" -gt 0 ] 2>/dev/null; then
+              if gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/cancel" > /dev/null; then
+                run=false
+                echo "tonight's full run is that one: this run is cancelled"
+              else
+                echo "could not cancel this run: it runs as usual"
+              fi
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # the engine built once a run, per OS: the WebAssembly package (web/pkg) and the release command line,
   # handed to the check jobs as an artifact (the browser parts then need no Rust toolchain)
   build:
     name: build (${{ matrix.os }})
+    needs: nightly
+    if: needs.nightly.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +219,8 @@ jobs:
   # revision pinned in crates/marcam-step/Cargo.toml (scripts/check-step.sh)
   step:
     name: STEP import
+    needs: nightly
+    if: needs.nightly.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

@@ -142,7 +142,7 @@ back**. Tested: `:8000` stopped by hand was answering again 28 s later, `:8001` 
 ## Promoting to port 8001
 
 What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitHub's full run (the nightly on
-`main`, or a tag `full-*`, [testing.md](testing.md)) has every gating job green on a commit that is on `main`:
+`main`, 09:17 UTC with a backup slot at 10:47, or a tag `full-*`, [testing.md](testing.md)) has every gating job green on a commit that is on `main`:
 
 1. Both of these on that commit (Mar, 2026-12-04):
    - **GitHub's full run**, every gating job: `node scripts/full-suite.mjs --run <id>` exits 0 and says

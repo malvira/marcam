@@ -61,7 +61,11 @@ first failure.
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or
 `MARCAM_STRESS_SHARD=k/4`; the engine in 3, `engine-1`..`engine-3` with `MARCAM_RUST_SHARD=k/3`), with STEP as its
 own Ubuntu job: nightly on `main` (09:17 UTC), on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml`
-covers each push and PR). A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
+covers each push and PR). The night has a backup slot at 10:47 UTC (Mar, 2026-12-05: GitHub drops a scheduled run
+now and then, and the night of 12-05 had none). Its first job, `nightly` ("once a night"), keeps it to one full run a
+night: a scheduled run that finds another run of `ci.yml` that day, scheduled or on its commit (under way, or
+finished and not cancelled), cancels itself, grey and never red, and `scripts/full-suite.mjs` passes over cancelled
+runs. Where it cannot read the runs or cannot cancel, it runs as usual; a tag or on-demand run always runs. A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
 merge. A `build` job per OS makes the engine once a run (`web/pkg/marcam.wasm`, `marcam.js` and the release
 command line) and hands it to the part jobs as an artifact (`engine-<os>`); they run with `MARCAM_PREBUILT=1`,
 where `check.sh` checks the downloaded engine is the checkout's (`scripts/pkg-check.mjs`) and that the command

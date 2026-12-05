@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The nightly full run has a backup slot (2026-12-05)
+
+Mar: "just add the backup slot". GitHub started no full run on the night of 12-05 (its scheduled runs are
+best-effort). The nightly full suite now has a second slot at 10:47 UTC after the 09:17 one, and a first job
+that keeps it to one full run a night: a scheduled run that finds tonight's run already there (or one on its
+commit) cancels itself, grey, never red. Tag and on-demand runs are unchanged.
+
 ### Rotary threads round the A axis (2026-12-05)
 
 Mar: "cutting threads with the rotary around the A axis". A new operation, Rotary thread (4-axis), cuts an
