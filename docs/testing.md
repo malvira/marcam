@@ -236,7 +236,8 @@ checks the same with it off, over every example and an indexed knob), `tests/che
 gouge and holder checks taken up after first, last and no-op edits, holders, tools and the part
 changed, the same as from the start), `tests/carry_cache.rs` (the setup before a carried stock planned
 with the plan cache), and the unit tests beside them (`index_cache`, `check_cache`, `collision`: the
-indexes' bins as before; a bar, a block and the 3D bar taken up the same, state for state).
+indexes' bins as before; a bar, a block and the 3D bar taken up the same, state for state; the two
+passes' 3D confirmations on one bar the same as each on its own, from the start and taken up).
 Planning on several cores likewise: `tests/threads.rs` plans every example, the rotary finishing
 patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads and compares toolpaths, gouge
 and collision reports bit for bit.

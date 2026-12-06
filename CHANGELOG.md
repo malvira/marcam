@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The holder and shank check faster on 4th-axis parts (2026-12-06)
+
+Mar: the gouge and holder checks took about 75 s after every operation was planned on the
+impeller. The holder and shank check confirms its flagged moves in 3D twice, for the tool as it
+is and for a near miss fatter, each on its own bar cut by every move before them: on the impeller
+the whole 284,553-segment program, twice. Both are now confirmed on one bar, cut once, where they
+can be (neither flags a cut above the flutes); the findings are the same, byte for byte. On the
+impeller the holder and shank check takes 16.6 s natively (was 24.4 s), and 17.7 s in the browser's
+engine (was 28.0 s).
+
 ### usereye: rotary adaptive finishing over the axis with Face the walls off (2026-12-06)
 
 The PC full run of v1.25.0: usereye's "rotary adaptive finishing: Y offset 0: over the axis all along" found 2,002 poses off the axis. Since Face the walls (Mar's #15, on by default) the levels on steep walls turn off the axis to face them, whatever the Y offset. The check types Y offset 0 and unticks Face the walls, as a person who wants it over the axis does, and finds every pose over the axis.

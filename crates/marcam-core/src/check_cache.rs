@@ -244,6 +244,16 @@ mod tests {
     /// Contacts said of every 5th cutting move (a holder's) and every 13th (above the
     /// flutes): many the 3D bar finds clear, in every operation.
     fn said(tps: &[crate::Toolpath]) -> Vec<CollisionReport> {
+        said_every(tps, 5, Some(13))
+    }
+
+    /// Contacts said of every `holder`th cutting move (a holder's) and every `flutes`th
+    /// (above the flutes).
+    fn said_every(
+        tps: &[crate::Toolpath],
+        holder: usize,
+        flutes: Option<usize>,
+    ) -> Vec<CollisionReport> {
         let mut reps: Vec<CollisionReport> = tps
             .iter()
             .map(|t| CollisionReport {
@@ -256,8 +266,8 @@ mod tests {
                 continue;
             };
             let contact = match k {
-                k if k % 13 == 0 => Contact::AboveFlutes,
-                k if k % 5 == 0 => Contact::Holder,
+                k if flutes.is_some_and(|f| k % f == 0) => Contact::AboveFlutes,
+                k if k % holder == 0 => Contact::Holder,
                 _ => continue,
             };
             let c = Collision {
@@ -295,7 +305,7 @@ mod tests {
         let run = |tps: &[crate::Toolpath], marks: Option<&mut Marks<ConfirmMark>>| {
             let mut reps = said(tps);
             let before = reps.iter().map(|r| r.count).sum::<usize>();
-            crate::confirm_in_3d(
+            crate::confirm_in_3d_one(
                 &job,
                 tps,
                 &mut reps,
@@ -316,5 +326,70 @@ mod tests {
         marks.begin();
         assert_eq!(run(&ed, Some(&mut marks)), run(&ed, None));
         assert_eq!((marks.resumed, marks.fresh), (2, 1));
+    }
+
+    /// (Mar's impeller: the stock cut twice, 20 s each) the bodies as they are and a near
+    /// miss fatter confirmed on one stock cut for both: the same reports as each on a stock of
+    /// its own, from the start and taken up after an edit; and so with cuts above the flutes
+    /// (each on its own then).
+    #[test]
+    fn the_two_passes_on_one_stock_are_as_each_on_its_own() {
+        let (job, tps, ed) = knob();
+        let short = |t: u32| {
+            job.tool(t).map(|d| {
+                let mut b = ToolBody::of(d);
+                b.flute_length = b.flute_length.min(1.0);
+                b.stickout = b.flute_length + 0.5;
+                b.holder_radius = 15.0;
+                b
+            })
+        };
+        let fat = |t: u32| {
+            short(t).map(|mut b| {
+                b.shank_radius += crate::collision::NEAR_MISS;
+                b.holder_radius += crate::collision::NEAR_MISS;
+                b.stickout -= crate::collision::NEAR_MISS;
+                b
+            })
+        };
+        for flutes in [None, Some(13)] {
+            let says =
+                |tps: &[crate::Toolpath]| (said_every(tps, 5, flutes), said_every(tps, 3, flutes));
+            let alone = |tps: &[crate::Toolpath]| {
+                let (mut a, mut b) = says(tps);
+                crate::confirm_in_3d_one(&job, tps, &mut a, &short, None);
+                crate::confirm_in_3d_one(&job, tps, &mut b, &fat, None);
+                format!("{a:?} {b:?}")
+            };
+            let both = |tps: &[crate::Toolpath], marks: Option<(&mut Marks<ConfirmMark>, &mut Marks<ConfirmMark>)>| {
+                let (mut a, mut b) = says(tps);
+                let before = a.iter().chain(&b).map(|r| r.count).sum::<usize>();
+                let (m0, m1) = match marks {
+                    Some((m0, m1)) => (Some((m0, DefaultHasher::new())), Some((m1, DefaultHasher::new()))),
+                    None => (None, None),
+                };
+                crate::confirm_in_3d(&job, tps, [(&mut a, &short, m0), (&mut b, &fat, m1)]);
+                let after = a.iter().chain(&b).map(|r| r.count).sum::<usize>();
+                // (some found clear, some not)
+                assert!(after > 0 && after < before, "{flutes:?}: {before} -> {after}");
+                format!("{a:?} {b:?}")
+            };
+            assert_eq!(both(&tps, None), alone(&tps), "{flutes:?}: from the start");
+            let (mut m0, mut m1) = (Marks::new(8), Marks::new(8));
+            // (taken up: the passes on one stock; with cuts each on its own, as the test above)
+            if flutes.is_some() {
+                continue;
+            }
+            for (tps, resumed) in [(&tps, 0), (&ed, 1), (&ed, 2)] {
+                m0.begin();
+                m1.begin();
+                assert_eq!(
+                    both(tps, Some((&mut m0, &mut m1))),
+                    alone(tps),
+                    "{flutes:?}: marked"
+                );
+                assert_eq!((m0.resumed, m1.resumed), (resumed, resumed), "{flutes:?}");
+            }
+        }
     }
 }

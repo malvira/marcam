@@ -5156,20 +5156,8 @@ fn collision_check_with(
     // (the shank's and the holder's contacts with the stock, confirmed in 3D: a round bar of
     // its own, nothing carried in)
     if job.stock_box.is_none() && job.carried.is_none() && job.stock.section.is_none() {
-        confirm_in_3d(
-            job,
-            tps,
-            &mut out,
-            &bodies,
-            confirm_marks(&mut cache, 0, seed(0)),
-        );
-        confirm_in_3d(
-            job,
-            tps,
-            &mut near,
-            &fat,
-            confirm_marks(&mut cache, 1, seed(1)),
-        );
+        let [m0, m1] = confirm_marks_both(&mut cache, [seed(0), seed(1)]);
+        confirm_in_3d(job, tps, [(&mut out, &bodies, m0), (&mut near, &fat, m1)]);
     }
     for (rep, tp) in out.iter_mut().zip(tps) {
         rep.needs = collision::needs(rep, tp, &bodies);
@@ -5238,36 +5226,60 @@ fn marks_of<'a>(
     Some((&mut c.rotary[pass], &mut c.block[pass], seed?))
 }
 
-fn confirm_marks<'a>(
-    cache: &'a mut Option<&mut CheckCache>,
-    pass: usize,
-    seed: Option<std::collections::hash_map::DefaultHasher>,
-) -> Option<(
+/// A pass's marks for [`confirm_in_3d`], and the hash it starts from.
+type ConfirmKeyed<'a> = (
     &'a mut check_cache::Marks<check_cache::ConfirmMark>,
     std::collections::hash_map::DefaultHasher,
-)> {
-    let c = cache.as_deref_mut()?;
-    Some((&mut c.confirm[pass], seed?))
+);
+
+/// A pass for [`confirm_in_3d`]: its reports, its tools' bodies, its marks.
+type ConfirmInput<'a> = (
+    &'a mut [collision::CollisionReport],
+    &'a dyn Fn(u32) -> Option<collision::ToolBody>,
+    Option<ConfirmKeyed<'a>>,
+);
+
+/// A pass of [`confirm_in_3d`] made ready: what its radial check flagged, where it stops, and
+/// where it takes up (the run before's latest mark, or the start).
+struct ConfirmPass<'a> {
+    /// The moves flagged on the stock (program, move), and those flagged above the flutes.
+    flagged: std::collections::HashSet<(usize, usize)>,
+    cuts: std::collections::HashSet<(usize, usize)>,
+    /// The last segment flagged.
+    last: usize,
+    /// Its marks: before each operation's (or program's) first segment (segment, key).
+    bounds: Vec<(usize, u64)>,
+    end_key: u64,
+    /// Where it takes up: the segment, the stock cut up to `done`, the moves found clear.
+    k0: usize,
+    done: usize,
+    dx: Option<dexel::Dexel>,
+    clear: std::collections::HashSet<(usize, usize)>,
+    keyed: Option<ConfirmKeyed<'a>>,
 }
 
-fn confirm_in_3d(
-    job: &Job,
-    tps: &[Toolpath],
-    reps: &mut [collision::CollisionReport],
-    bodies: &dyn Fn(u32) -> Option<collision::ToolBody>,
-    keyed: Option<(
-        &mut check_cache::Marks<check_cache::ConfirmMark>,
-        std::collections::hash_map::DefaultHasher,
-    )>,
-) {
+/// A contact [`confirm_in_3d`] looks at again: the shank's, the holder's, a cut above the flutes.
+fn on_stock(c: &collision::Collision) -> bool {
+    use collision::Contact;
+    matches!(
+        c.contact,
+        Contact::Shank | Contact::Holder | Contact::AboveFlutes
+    )
+}
+
+/// A segment's key: its program and its move.
+fn seg_key(s: &sim::Segment) -> (usize, usize) {
+    (s.program as usize, s.move_index)
+}
+
+/// A pass of [`confirm_in_3d`] made ready (None: nothing flagged on the stock).
+fn confirm_pass<'a>(
+    segs: &[sim::Segment],
+    reps: &[collision::CollisionReport],
+    keyed: Option<ConfirmKeyed<'a>>,
+) -> Option<ConfirmPass<'a>> {
     use collision::Contact;
     use std::collections::HashSet;
-    let on_stock = |c: &collision::Collision| {
-        matches!(
-            c.contact,
-            Contact::Shank | Contact::Holder | Contact::AboveFlutes
-        )
-    };
     // (a cut above the flutes is told by what it takes, not by what stands there)
     let cuts: HashSet<(usize, usize)> = reps
         .iter()
@@ -5290,81 +5302,178 @@ fn confirm_in_3d(
         })
         .collect();
     if flagged.is_empty() {
-        return;
+        return None;
     }
-    phase("holder and shank check, in 3D");
-    let segs = sim::segments(tps);
-    let key = |s: &sim::Segment| (s.program as usize, s.move_index);
-    let Some(last) = segs.iter().rposition(|s| flagged.contains(&key(s))) else {
-        return;
+    let last = segs.iter().rposition(|s| flagged.contains(&seg_key(s)))?;
+    let mut pass = ConfirmPass {
+        flagged,
+        cuts,
+        last,
+        bounds: Vec::new(),
+        end_key: 0,
+        k0: 0,
+        done: 0,
+        dx: None,
+        clear: HashSet::new(),
+        keyed,
     };
-    let tool = |t: u32| tool_solid(job, t);
-    let m = CONFIRM_MARGIN;
-    let mut clear: HashSet<(usize, usize)> = HashSet::new();
-    let mut done = 0;
     // the marks: before each operation's (or program's) first segment, keyed by the segments
     // before and which of them the passes flagged; the latest of the run before taken up
-    let mut bounds: Vec<(usize, u64)> = Vec::new();
-    let mut end_key = 0;
-    let mut k0 = 0;
-    let mut dx = None;
-    let mut keyed = keyed;
-    if let Some((marks, mut h)) = keyed.as_mut().map(|(m, h)| (&mut **m, h.clone())) {
+    if let Some((marks, mut h)) = pass.keyed.as_mut().map(|(m, h)| (&mut **m, h.clone())) {
         use std::hash::{Hash, Hasher};
         let mut prev = None;
         for (k, s) in segs.iter().enumerate() {
             if prev != Some((s.program, s.op)) {
-                bounds.push((k, h.finish()));
+                pass.bounds.push((k, h.finish()));
                 prev = Some((s.program, s.op));
             }
             check_cache::hash_segment(&mut h, s);
-            (flagged.contains(&key(s)), cuts.contains(&key(s))).hash(&mut h);
+            (
+                pass.flagged.contains(&seg_key(s)),
+                pass.cuts.contains(&seg_key(s)),
+            )
+                .hash(&mut h);
         }
         ("end", last).hash(&mut h);
-        end_key = h.finish();
-        let found = marks.find(end_key).map(|m| (bounds.len(), m)).or_else(|| {
-            bounds
-                .iter()
-                .enumerate()
-                .rev()
-                .filter(|(_, b)| b.0 <= last)
-                .find_map(|(j, b)| marks.find(b.1).map(|m| (j, m)))
-        });
+        pass.end_key = h.finish();
+        let found = marks
+            .find(pass.end_key)
+            .map(|m| (pass.bounds.len(), m))
+            .or_else(|| {
+                pass.bounds
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, b)| b.0 <= last)
+                    .find_map(|(j, b)| marks.find(b.1).map(|m| (j, m)))
+            });
         match found {
             Some((j, mk)) => {
                 let mk = mk.clone();
-                (k0, done, clear) = (mk.at, mk.done, mk.clear);
-                dx = mk.dx;
-                marks.carry(bounds[..j].iter().map(|b| b.1));
+                (pass.k0, pass.done, pass.clear) = (mk.at, mk.done, mk.clear);
+                pass.dx = mk.dx;
+                marks.carry(pass.bounds[..j].iter().map(|b| b.1));
                 marks.resumed += 1;
-                bounds.drain(..j);
+                pass.bounds.drain(..j);
             }
             None => marks.fresh += 1,
         }
     }
-    let mut dx =
-        dx.unwrap_or_else(|| dexel::Dexel::bar(job.stock.radius, job.stock.length, DEXEL_H));
-    let mut bi = 0;
-    for (k, s) in segs.iter().enumerate().take(last + 1).skip(k0) {
-        if bi < bounds.len() && bounds[bi].0 == k {
-            if let Some((marks, _)) = keyed.as_mut() {
+    Some(pass)
+}
+
+impl ConfirmPass<'_> {
+    /// Its mark at segment `k` (when one falls there), the stock cut up to `done`.
+    fn mark(&mut self, bi: &mut usize, k: usize, dx: &dexel::Dexel, done: usize) {
+        if *bi < self.bounds.len() && self.bounds[*bi].0 == k {
+            if let Some((marks, _)) = self.keyed.as_mut() {
                 let mk = check_cache::ConfirmMark {
                     at: k,
                     dx: Some(dx.clone()),
                     done,
-                    clear: clear.clone(),
+                    clear: self.clear.clone(),
                 };
-                marks.keep(bounds[bi].1, mk);
+                marks.keep(self.bounds[*bi].1, mk);
             }
-            bi += 1;
+            *bi += 1;
         }
-        if !flagged.contains(&key(s)) {
+    }
+
+    /// Its mark at the end, and its reports without the moves found clear.
+    fn finish(mut self, reps: &mut [collision::CollisionReport], done: usize) {
+        if let Some((marks, _)) = self.keyed.as_mut() {
+            let mk = check_cache::ConfirmMark {
+                at: self.last + 1,
+                dx: None,
+                done,
+                clear: self.clear.clone(),
+            };
+            marks.keep(self.end_key, mk);
+        }
+        for (p, r) in reps.iter_mut().enumerate() {
+            r.keep(|c| !(on_stock(c) && self.clear.contains(&(p, c.move_index))));
+        }
+    }
+}
+
+/// Whether the shank or the holder (`b`, made [`CONFIRM_MARGIN`] wider and lower) holds any of
+/// the stock `dx` at a pose along the move `s`, 0.25 mm apart.
+fn holds_stock(dx: &dexel::Dexel, s: &sim::Segment, b: &collision::ToolBody) -> bool {
+    let m = CONFIRM_MARGIN;
+    let holder = dexel::ToolSolid {
+        radius: b.holder_radius + m,
+        ball: false,
+        height: b.holder_length + m,
+        cone: 0.0,
+        tip: 0.0,
+    };
+    let shank: Vec<(f64, dexel::ToolSolid)> = b
+        .shank_parts()
+        .into_iter()
+        .filter(|&(lo, hi, _)| hi > lo)
+        .map(|(lo, hi, r)| {
+            let solid = dexel::ToolSolid {
+                radius: r + m,
+                ball: false,
+                height: hi - lo + m,
+                cone: 0.0,
+                tip: 0.0,
+            };
+            (lo, solid)
+        })
+        .collect();
+    dexel::seg_poses(s, 0.25).into_iter().any(|(tip, d)| {
+        let at = |l: f64| [0, 1, 2].map(|i| tip[i] + d[i] * l);
+        dx.inside(&holder, at(b.stickout - m), d) > 0.0
+            || shank
+                .iter()
+                .any(|(lo, solid)| dx.inside(solid, at(lo - m), d) > 0.0)
+    })
+}
+
+/// One pass of [`confirm_in_3d`] on a stock of its own (tests: what the two on one stock are
+/// held to).
+#[cfg(test)]
+pub(crate) fn confirm_in_3d_one(
+    job: &Job,
+    tps: &[Toolpath],
+    reps: &mut [collision::CollisionReport],
+    bodies: &dyn Fn(u32) -> Option<collision::ToolBody>,
+    keyed: Option<ConfirmKeyed<'_>>,
+) {
+    if !reps.iter().any(|r| r.all.iter().any(on_stock)) {
+        return;
+    }
+    let segs = sim::segments(tps);
+    if let Some(pass) = confirm_pass(&segs, reps, keyed) {
+        confirm_walk(job, &segs, pass, reps, bodies);
+    }
+}
+
+/// One pass of [`confirm_in_3d`], made ready, walked on a stock of its own.
+fn confirm_walk(
+    job: &Job,
+    segs: &[sim::Segment],
+    mut pass: ConfirmPass<'_>,
+    reps: &mut [collision::CollisionReport],
+    bodies: &dyn Fn(u32) -> Option<collision::ToolBody>,
+) {
+    let tool = |t: u32| tool_solid(job, t);
+    let mut dx = pass
+        .dx
+        .take()
+        .unwrap_or_else(|| dexel::Dexel::bar(job.stock.radius, job.stock.length, DEXEL_H));
+    let mut done = pass.done;
+    let mut bi = 0;
+    for (k, s) in segs.iter().enumerate().take(pass.last + 1).skip(pass.k0) {
+        pass.mark(&mut bi, k, &dx, done);
+        if !pass.flagged.contains(&seg_key(s)) {
             continue;
         }
         let Some(b) = s.tool.and_then(bodies) else {
             continue;
         };
-        if cuts.contains(&key(s)) {
+        if pass.cuts.contains(&seg_key(s)) {
             // the stretch it was flagged over: this move and those before it, cut pose by
             // pose; what each takes above the flutes is in the stock there just before it
             let mut first = k;
@@ -5399,56 +5508,110 @@ fn confirm_in_3d(
                 }
             }
             if took <= collision::FLUTE_AREA * len.max(collision::FLUTE_WINDOW) {
-                clear.insert(key(s));
+                pass.clear.insert(seg_key(s));
             }
             continue;
         }
         dexel::replay(&mut dx, &segs[done..k], &tool, 0.25, 0.0);
         done = k;
-        let holder = dexel::ToolSolid {
-            radius: b.holder_radius + m,
-            ball: false,
-            height: b.holder_length + m,
-            cone: 0.0,
-            tip: 0.0,
-        };
-        let shank: Vec<(f64, dexel::ToolSolid)> = b
-            .shank_parts()
-            .into_iter()
-            .filter(|&(lo, hi, _)| hi > lo)
-            .map(|(lo, hi, r)| {
-                let solid = dexel::ToolSolid {
-                    radius: r + m,
-                    ball: false,
-                    height: hi - lo + m,
-                    cone: 0.0,
-                    tip: 0.0,
-                };
-                (lo, solid)
-            })
-            .collect();
-        let touches = dexel::seg_poses(s, 0.25).into_iter().any(|(tip, d)| {
-            let at = |l: f64| [0, 1, 2].map(|i| tip[i] + d[i] * l);
-            dx.inside(&holder, at(b.stickout - m), d) > 0.0
-                || shank
-                    .iter()
-                    .any(|(lo, solid)| dx.inside(solid, at(lo - m), d) > 0.0)
-        });
-        if !touches {
-            clear.insert(key(s));
+        if !holds_stock(&dx, s, &b) {
+            pass.clear.insert(seg_key(s));
         }
     }
-    if let Some((marks, _)) = keyed.as_mut() {
-        let mk = check_cache::ConfirmMark {
-            at: last + 1,
-            dx: None,
-            done,
-            clear: clear.clone(),
-        };
-        marks.keep(end_key, mk);
+    pass.finish(reps, done);
+}
+
+/// The bodies as they are and a near miss fatter (two passes) confirmed on one stock cut for
+/// both. Where neither pass has a cut above the flutes (cut pose by pose as it is measured),
+/// each move either pass looks at is looked at on the stock as every move before it leaves
+/// it (the replay cut up to it, in one go or in stretches, the same), so one stock serves
+/// both: the same answers, the stock cut once (Mar's impeller: twice 20 s of cutting, every
+/// move up to the last of the 284,553). Otherwise each pass on a stock of its own.
+/// Both passes' marks for [`confirm_in_3d`], and the hash each starts from.
+fn confirm_marks_both<'a>(
+    cache: &'a mut Option<&mut CheckCache>,
+    seeds: [Option<std::collections::hash_map::DefaultHasher>; 2],
+) -> [Option<ConfirmKeyed<'a>>; 2] {
+    let Some(c) = cache.as_deref_mut() else {
+        return [None, None];
+    };
+    let [s0, s1] = seeds;
+    let (a, b) = c.confirm.split_at_mut(1);
+    [s0.map(|h| (&mut a[0], h)), s1.map(|h| (&mut b[0], h))]
+}
+
+fn confirm_in_3d(job: &Job, tps: &[Toolpath], passes: [ConfirmInput<'_>; 2]) {
+    if !passes
+        .iter()
+        .any(|(r, _, _)| r.iter().any(|r| r.all.iter().any(on_stock)))
+    {
+        return;
     }
-    for (p, r) in reps.iter_mut().enumerate() {
-        r.keep(|c| !(on_stock(c) && clear.contains(&(p, c.move_index))));
+    phase("holder and shank check, in 3D");
+    let segs = sim::segments(tps);
+    let mut ready = Vec::new();
+    for (reps, bodies, keyed) in passes {
+        let pass = confirm_pass(&segs, reps, keyed);
+        ready.push((reps, bodies, pass));
+    }
+    let shared = ready
+        .iter()
+        .all(|(_, _, p)| p.as_ref().is_none_or(|p| p.cuts.is_empty()));
+    if !shared || ready.iter().filter(|(_, _, p)| p.is_some()).count() < 2 {
+        for (reps, bodies, pass) in ready {
+            if let Some(pass) = pass {
+                confirm_walk(job, &segs, pass, reps, bodies);
+            }
+        }
+        return;
+    }
+    let tool = |t: u32| tool_solid(job, t);
+    // the stock as the pass that takes up earliest left it (the run before's mark, or the bar)
+    let first = (0..ready.len())
+        .min_by_key(|&i| ready[i].2.as_ref().map_or(usize::MAX, |p| p.k0))
+        .expect("two passes");
+    let (k0, mut done, mut dx) = {
+        let p = ready[first].2.as_mut().expect("a pass");
+        (
+            p.k0,
+            p.done,
+            p.dx.take()
+                .unwrap_or_else(|| dexel::Dexel::bar(job.stock.radius, job.stock.length, DEXEL_H)),
+        )
+    };
+    let last = ready
+        .iter()
+        .filter_map(|(_, _, p)| p.as_ref().map(|p| p.last))
+        .max()
+        .unwrap_or(0);
+    let mut bis = vec![0usize; ready.len()];
+    for (k, s) in segs.iter().enumerate().take(last + 1).skip(k0) {
+        for ((_, _, pass), bi) in ready.iter_mut().zip(&mut bis) {
+            if let Some(p) = pass.as_mut().filter(|p| k >= p.k0 && k <= p.last) {
+                p.mark(bi, k, &dx, done);
+            }
+        }
+        for (_, bodies, pass) in ready.iter_mut() {
+            let Some(p) = pass.as_mut().filter(|p| k >= p.k0 && k <= p.last) else {
+                continue;
+            };
+            if !p.flagged.contains(&seg_key(s)) {
+                continue;
+            }
+            let Some(b) = s.tool.and_then(&**bodies) else {
+                continue;
+            };
+            dexel::replay(&mut dx, &segs[done..k], &tool, 0.25, 0.0);
+            done = k;
+            if !holds_stock(&dx, s, &b) {
+                p.clear.insert(seg_key(s));
+            }
+        }
+    }
+    for (reps, _, pass) in ready {
+        if let Some(pass) = pass {
+            pass.finish(reps, done);
+        }
     }
 }
 

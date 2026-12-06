@@ -172,6 +172,16 @@ confirmation's, whose bar is megabytes). The reports are the same as a check fro
 holders, tools and the part changed). The web app keeps one beside its `PlanCache`; `cache:
 false` checks from scratch.
 
+**The confirmation in 3D, one bar for both passes (`confirm_in_3d`).** The holder and shank check
+flags moves twice, with the bodies as they are and a near miss fatter, and confirms each pass's
+flagged moves on a tri-dexel bar cut by every move before them. A move confirmed after a plain
+replay sees the bar as the moves before it leave it, cut in one go or in stretches the same, so
+where neither pass flags a cut above the flutes (cut pose by pose while it is measured) both are
+confirmed on one bar, cut once; otherwise each on a bar of its own as before. The answers and the
+marks it leaves are the same either way (`check_cache` unit test
+`the_two_passes_on_one_stock_are_as_each_on_its_own`). Mar's impeller: the holder and shank check
+24.4 s to 16.6 s natively and 28.0 s to 17.7 s in the browser's engine, the bar cut once instead of twice.
+
 **Parting** stops at a neck (`strategy/parting.rs`: 0.5 mm radius for a new one, never under 0.2),
 unless it is set to go right through (`through`, Mar 2026-12-05): then the tip goes `past_axis` beyond
 the axis (0.2 mm by default, at most `PAST_AXIS_MAX` 1 mm, a negative radius), so no pip is left; the
