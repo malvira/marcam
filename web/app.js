@@ -164,10 +164,38 @@ function dropStats(why = "superseded") {
  *  engine keeps them): those of the last plan done, and any planned since. A planning worker
  *  started in its place (see dropPlan) is given them first, so it plans none of them again. */
 const planKept = new Map();
-/** After a plan: only its operations kept (`keys`, its result's plan_cache_keys). */
-function planKeptOnly(keys) {
-  const keep = new Set(keys);
+/** Each setup's operations as last planned: their keys (planKept has them). */
+const planKeptBy = new Map();
+/** After a plan of setup `setup`: its operations kept (`keys`, its result's plan_cache_keys), in
+ *  place of that setup's before, and the other setups' as they were planned last. */
+function planKeptOnly(keys, setup = "") {
+  planKeptBy.set(setup, new Set(keys));
+  const keep = new Set([...planKeptBy.values()].flatMap((k) => [...k]));
   for (const k of [...planKept.keys()]) if (!keep.has(k)) planKept.delete(k);
+}
+/** (Mar #29: "Include toolpaths") the operations planned, each setup's as last planned, as the
+ *  engine's cache takes them back (`[[key, op], ...]`, JSON text; see seedPlanCache). */
+function keptToolpaths() {
+  const keys = new Set([...planKeptBy.values()].flatMap((k) => [...k]));
+  return `[${[...planKept].filter(([k]) => keys.has(k)).map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`;
+}
+/** The toolpaths a project was saved with (`[[key, op], ...]`, as keptToolpaths gives them) given
+ *  to the planning worker before its first plan: the operations whose key is the same (nothing
+ *  they depend on changed) are not planned again. */
+function seedToolpaths(entries) {
+  for (const [k, op] of entries) planKept.set(k, JSON.stringify(op));
+  planKeptBy.set("(opened)", new Set(entries.map(([k]) => k)));
+  if (entries.length) return engineOn("main", "seedPlanCache", keptToolpaths()).catch(() => {});
+}
+/** The engine as built (the SHA-256 of its WebAssembly): toolpaths saved by another are planned
+ *  again (the cache keys, and what each key plans, are only the same for the same engine). */
+let engineIdOf = null;
+function engineId() {
+  return (engineIdOf ||= fetch(new URL("./pkg/marcam.wasm", import.meta.url))
+    .then((r) => r.arrayBuffer())
+    .then((b) => crypto.subtle.digest("SHA-256", b))
+    .then((d) => [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join(""))
+    .catch(() => null));
 }
 /** Whether the planning worker is planning (a plan asked for and not answered). */
 const planRunning = () => [...pending.values()].some((p) => p.worker === "main" && p.cmd === "planAndPost");
@@ -184,7 +212,7 @@ function dropPlan(why = "superseded", reseed = false) {
   if (!waiting.some(([, p]) => p.cmd === "planAndPost")) return;
   workers.main.terminate();
   startWorker("main");
-  if (!reseed) planKept.clear();
+  if (!reseed) (planKept.clear(), planKeptBy.clear());
   else if (planKept.size) engineOn("main", "seedPlanCache", `[${[...planKept].map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`).catch(() => {});
   for (const [id, p] of waiting)
     if (p.cmd === "planAndPost") (pending.delete(id), p.reject(new Error(why)));
@@ -534,7 +562,8 @@ function scheduleAuto() {
 // (planning them without it would show and post toolpaths for stock that is not there). Their
 // last toolpaths go from the view until it is resumed; the results show not current meanwhile.
 // An operation added with Add operation starts paused. Kept for the page only: a reload starts
-// with nothing paused, and so does a project opened (New, Open, an example: see resetProject).
+// with nothing paused, and so does a project opened (New, Open, an example: see resetProject),
+// except one saved with its toolpaths (Mar #29), whose pauses are restored (setPaused).
 const pausedOps = new Set();
 const pauseKey = (setupId, opId) => `${setupId}/${opId}`;
 function isPaused(setupId, opId) {
@@ -921,6 +950,7 @@ async function resetProject(msg, actions) {
   dropPlan();
   // (the operations planned for the project gone: not handed to a worker for the next one)
   planKept.clear();
+  planKeptBy.clear();
   // (a plan still finding indexed roughing's angles holds no planAndPost yet: dropPlan left it
   // marked planning, and the run, superseded, never cleared it. The next project then never
   // said it was opened, and never settled)
@@ -1060,6 +1090,9 @@ async function loadExampleInto(name) {
   renderTools();
   if (window.__marcam.project) {
     window.__marcam.project.state.fileName = null;
+    // (Mar #29: an example saved without its toolpaths until the box is ticked)
+    window.__marcam.project.state.toolpaths = false;
+    if ($("saveToolpaths")) $("saveToolpaths").checked = false;
     window.__marcam.project.clean(loaded.name || `example: ${name}`);
   }
   clearResults("");
@@ -1345,7 +1378,7 @@ async function generate(opts = {}) {
     if (run !== state.genRun) return;
     // (the operations kept for a planning worker started anew: this plan's; its worker keeps
     // the others itself)
-    if (result.plan_cache_keys) planKeptOnly(result.plan_cache_keys);
+    if (result.plan_cache_keys) planKeptOnly(result.plan_cache_keys, setupArg ?? "");
     delete result.plan_cache_keys;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
@@ -3669,6 +3702,15 @@ $("autoGen").addEventListener("change", () => {
 window.__marcam.autoDelay = AUTO_DELAY;
 window.__marcam.opState = opState;
 window.__marcam.pauseOp = pauseOp;
+window.__marcam.keptToolpaths = keptToolpaths;
+window.__marcam.seedToolpaths = seedToolpaths;
+window.__marcam.engineId = engineId;
+/** The operations paused (keys as pauseKey), and pausing them all again (a project opened). */
+window.__marcam.pausedKeys = () => [...pausedOps];
+window.__marcam.setPaused = (keys) => {
+  pausedOps.clear();
+  for (const k of keys || []) pausedOps.add(k);
+};
 // (a test's knob, ?testNewOpsRun: an operation added planned at once, as before; the tests of
 // other things add operations and look at their toolpaths)
 window.__marcam.newOpsPaused = !new URLSearchParams(location.search).has("testNewOpsRun");

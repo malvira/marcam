@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Save with the toolpaths (2026-12-06)
+
+(#29) File > Include toolpaths (under Save as...): ticked, Save and Save as put each operation's toolpath in
+the .marcam, with what it was planned from (the part, the stock, the fixture, the tool, its settings and
+the operations before it) and the engine that planned it. Opened again, every operation nothing changed
+for shows done at once, not planned again; one that changed is planned, with those after it that work on
+what it leaves. The operations paused when it was saved come up paused. A file saved by another release of
+marcam, or without the box ticked, is planned as before. The box is the project's: off for a new one, as
+saved for one opened.
+
 ### The eye buttons hide an operation's toolpath again with an operation paused (2026-12-06)
 
 Mar: "the hiding toolpath buttons don't seem to hide toolpaths for the op anymore." With any operation

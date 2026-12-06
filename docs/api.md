@@ -97,8 +97,10 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   written as typed (3.175, not 3.1750000000000003). Comments (`# ...`) are allowed and
   ignored. Lengths are mm, angles degrees, feeds mm/min unless a key says otherwise.
 - **`name.marcam`**: the single-file form the web app saves: a zip of `project.toml` and the
-  part files it names (and `view.json`, the web view: which toolpaths are hidden). Any zip
-  tool opens it.
+  part files it names (and `view.json`, the web view: which toolpaths are hidden, and, saved
+  with File > Include toolpaths, `toolpaths: true` and the operations paused; then
+  `toolpaths.json` too: `{"engine": <SHA-256 of marcam.wasm>, "ops": [[key, op], ...]}`, the
+  plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it.
 
 A short one:
 

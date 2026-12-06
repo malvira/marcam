@@ -649,7 +649,12 @@ const slug = (s) => (String(s).toLowerCase().replace(/\.[a-z0-9]+$/, "").replace
 
 export function setupProject(ctx) {
   const { $, engine, state, readJob, writeJob, setMesh, showError, setStatus, generate, refreshAll, clearResults, resetProject, machineArg, currentMachine } = ctx;
-  const p = { name: "untitled", dirty: false, fileName: null, pending: null };
+  const p = { name: "untitled", dirty: false, fileName: null, pending: null, toolpaths: false };
+  /** (Mar #29) File > Include toolpaths: this project's choice (off for a new one; an opened
+   *  file's as it was saved), shown by the box. */
+  const showToolpathsBox = () => {
+    if ($("saveToolpaths")) $("saveToolpaths").checked = p.toolpaths;
+  };
   state.project = p;
   const dialog = setupDialog({ $, state, parseStl, readPart, partSummary, placePart, kindOf, KINDS, stockSpecOf, lyingBar, flatFaces, layFlat, UP_AXIS, rotation, barAxisOf });
 
@@ -821,6 +826,8 @@ export function setupProject(ctx) {
     const doc = { schema_version: "0.2", name: cfg.name || "untitled", models: [], tools: [], setups: [] };
     writeJob(doc, { load: true });
     p.fileName = null;
+    p.toolpaths = false;
+    showToolpathsBox();
     p.pending = cfg;
     clean(doc.name);
     await refreshAll();
@@ -837,6 +844,15 @@ export function setupProject(ctx) {
     const stocks = new Set((result.project.setups || []).filter((s) => s.stock?.shape === "file").map((s) => s.stock.file));
     const part = result.files.find((f) => f.name === wanted) ?? result.files.find((f) => /\.(stl|3mf|step|stp|png|pgm)$/i.test(f.name) && !stocks.has(f.name));
     const viewFile = result.files.find((f) => f.name === "view.json");
+    // (Mar #29) its operations' toolpaths, saved with it: taken only from this very engine
+    const pathsFile = result.files.find((f) => f.name === "toolpaths.json");
+    let toolpaths = null;
+    if (pathsFile) {
+      try {
+        const t = JSON.parse(new TextDecoder().decode(un(pathsFile.bytes)));
+        if (t?.engine && t.engine === (await window.__marcam.engineId?.()) && Array.isArray(t.ops)) toolpaths = t.ops;
+      } catch {}
+    }
     let view = null;
     try {
       view = viewFile ? JSON.parse(new TextDecoder().decode(un(viewFile.bytes))) : null;
@@ -853,7 +869,7 @@ export function setupProject(ctx) {
       const scad = scadOf(f.name);
       return [f.name, { bytes: un(f.bytes), name: f.name, ...(scad ? { scad } : {}) }];
     });
-    await openParsed({ project: result.project, mesh: part ? un(part.bytes) : null, meshName: part?.name || "", view, extras, scad: part && scadOf(part.name) }, fileName);
+    await openParsed({ project: result.project, mesh: part ? un(part.bytes) : null, meshName: part?.name || "", view, extras, scad: part && scadOf(part.name), toolpaths }, fileName);
   }
 
   async function openText(text, fileName) {
@@ -866,12 +882,19 @@ export function setupProject(ctx) {
     return openParsed(readProjectFile(text), fileName);
   }
 
-  async function openParsed({ project, mesh, meshName, view, extras, scad }, fileName) {
+  async function openParsed({ project, mesh, meshName, view, extras, scad, toolpaths }, fileName) {
     const name = project.name || slug(fileName || "project");
     const reset = resetProject("");
     const epoch = state.epoch;
     await reset;
     if (epoch !== state.epoch) return;
+    // (Mar #29) saved with its toolpaths: those the planner is given before its first plan (the
+    // operations nothing changed for show done at once), and the operations paused then paused
+    // again; the box as the file was saved
+    p.toolpaths = view?.toolpaths === true;
+    showToolpathsBox();
+    if (p.toolpaths && Array.isArray(view?.paused)) window.__marcam.setPaused?.(view.paused);
+    if (toolpaths?.length) window.__marcam.seedToolpaths?.(toolpaths);
     if (extras?.length) state.extraMeshes = new Map(extras);
     writeJob(project, { load: true });
     const wanted = meshFileOf(project);
@@ -969,8 +992,18 @@ export function setupProject(ctx) {
         if (e.scad) files.push(...sidecar(file, e.scad));
       }
     }
-    // which toolpaths are hidden (the view): beside the project
-    if (state.hidden?.size) files.push({ name: "view.json", bytes: new TextEncoder().encode(JSON.stringify({ hidden: [...state.hidden] })) });
+    // which toolpaths are hidden (the view): beside the project; (Mar #29) and whether it is saved
+    // with its toolpaths, and then each operation's as planned last (toolpaths.json, with the
+    // engine that planned them) and the operations paused
+    const viewOf = {
+      ...(state.hidden?.size ? { hidden: [...state.hidden] } : {}),
+      ...(p.toolpaths ? { toolpaths: true, paused: window.__marcam.pausedKeys?.() || [] } : {}),
+    };
+    if (Object.keys(viewOf).length) files.push({ name: "view.json", bytes: new TextEncoder().encode(JSON.stringify(viewOf)) });
+    if (p.toolpaths) {
+      const engineId = await window.__marcam.engineId?.();
+      if (engineId) files.push({ name: "toolpaths.json", bytes: new TextEncoder().encode(`{"engine":${JSON.stringify(engineId)},"ops":${window.__marcam.keptToolpaths()}}`) });
+    }
     let zip;
     try {
       zip = (await engine("bundleWrite", project, files)).result.bytes;
@@ -1730,6 +1763,9 @@ export function setupProject(ctx) {
   });
   $("projectSave").addEventListener("click", () => save(false));
   $("projectSaveAs").addEventListener("click", () => save(true));
+  $("saveToolpaths")?.addEventListener("change", () => {
+    p.toolpaths = $("saveToolpaths").checked;
+  });
   $("importStlFile").addEventListener("change", async () => {
     const f = $("importStlFile").files[0];
     $("importStlFile").value = "";

@@ -10428,6 +10428,87 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- saved with its toolpaths
+  // (Mar #29: Save and Save As with "Include toolpaths": opened again, the operations nothing
+  // changed for show done at once, not planned again; the paused ones still paused; a file
+  // saved without them plans as before) the plate example, op4 paused, saved with the box
+  // ticked and again unticked, each opened again
+  if (want("saved with its toolpaths")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const atRest = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => /^(planned|off|empty|paused|held|error)$/.test(v)) && (await read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"));
+    };
+    await waitFor(atRest, "the plate example planned", 240000 * SLACK);
+    await settled();
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await waitFor(async () => (await states()).op4 === "paused" && (await atRest()), "op4 paused", 60000 * SLACK);
+    await settled();
+    const before = await states();
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-paths-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    /** File > Save as... to `name` (the box ticked or not): the file written. */
+    const saveAs = async (name, tick) => {
+      await read(`(() => { window.prompt = () => ${JSON.stringify(name)}; return true; })()`);
+      await click("#menuFile > summary");
+      await sleep(200);
+      if ((await read("document.getElementById('saveToolpaths').checked")) !== tick) await click("#saveToolpaths");
+      await sleep(200);
+      if (!(await read("document.getElementById('menuFile').open"))) await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectSaveAs");
+      const file = join(dl, `${name}.marcam`);
+      await waitFor(() => existsSync(file) && !readdirSync(dl).some((f) => /\.crdownload$/.test(f)), `${name}.marcam saved`, 30000);
+      await sleep(500);
+      await read("(() => { const d = document.getElementById('menuFile'); if (d) d.open = false; return true; })()");
+      return file;
+    };
+    const withPaths = await saveAs("plate-paths", true);
+    const without = await saveAs("plate-plain", false);
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    /** Open `file` in a fresh page: how long until it is at rest, the badges, what the status says. */
+    const reopen = async (file) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; window.__marcam.__statuses = []; const st = document.getElementById('status'); new MutationObserver(() => window.__marcam.__statuses.push(st.textContent)).observe(st, { childList: true, characterData: true, subtree: true }); return true; })()");
+      const t0 = Date.now();
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      }
+      await waitFor(async () => Object.keys(await states()).length > 0, "the project open", 60000);
+      await sleep(1500);
+      await waitFor(atRest, "opened and at rest", 240000 * SLACK);
+      await settled();
+      const ms = Date.now() - t0;
+      return { ms, states: await states(), box: await read("document.getElementById('saveToolpaths').checked"),
+        said: (await read("JSON.stringify(window.__marcam.__statuses)").then(JSON.parse)).filter((s) => /planned/i.test(s)).slice(-3) };
+    };
+    const a = await reopen(withPaths);
+    await shot("paths_reopened");
+    const reused = a.said.some((s) => /planned 0 operations, \d+ unchanged/.test(s));
+    check(`saved with "Include toolpaths", opened again: every operation shows as it was (planned, op4 paused, op5 held) without being planned again ("planned 0 operations"), in ${(a.ms / 1000).toFixed(1)} s, the box still ticked`,
+      JSON.stringify(a.states) === JSON.stringify(before) && reused && a.box === true, JSON.stringify({ before, a }));
+    // an edit after it: that operation planned again (the paths kept are no longer its own)
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await waitFor(async () => (await states()).op4 !== "paused" && (await atRest()), "op4 resumed", 240000 * SLACK);
+    const r = await states();
+    check("then op4 resumed: it and op5 are planned", r.op4 === "planned" && r.op5 === "planned", JSON.stringify(r));
+    const b = await reopen(without);
+    check(`saved without the box ticked, opened again: planned as before (every operation planned, nothing paused), the box unticked`,
+      Object.values(b.states).every((v) => /^(planned|off|empty)$/.test(v)) && !b.said.some((s) => /planned 0 operations/.test(s)) && b.box === false, JSON.stringify(b));
+    rmSync(dl, { recursive: true, force: true });
+    await clean("saved with its toolpaths");
+    await S("Page.navigate", { url });
+    await appUp();
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

@@ -370,6 +370,11 @@ An eye with an operation paused (the plate from the top: op4 paused, op5 held be
 toolpaths gone from the view; then op6's eye clicked, its toolpath gone, and back with a click
 again): usereye's "an eye with an operation paused".
 
+Saved with its toolpaths (Mar #29: the plate, op4 paused, File > Save as... with "Include
+toolpaths" ticked and again unticked; each opened in a fresh page: the first shows every operation
+as it was, planned 0 operations, op4 still paused and op5 held, the box ticked; op4 resumed then
+plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths".
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

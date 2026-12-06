@@ -304,10 +304,18 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   operations planned so far (`dropPlan(.., true)`): each plan asks with `cache_out: true`, its engine
   tells every operation its `PlanCache` keeps as it keeps it (`marcam_cached`, `set_cache_hook`, the key
   in hex and the operation as JSON), the page keeps them (`planKept`, pruned after each plan to the
-  keys it used, `plan_cache_keys`) and seeds the new engine with them (`seedPlanCache`,
+  keys each setup's last plan used, `plan_cache_keys`, `planKeptBy`) and seeds the new engine with them (`seedPlanCache`,
   `PlanCache::seed`): the same moves, bit for bit. What else the old engine kept is gone: the checks
   (`CheckCache`) and a carried setup's stock are made again once. A pause or a disable that leaves
-  nothing to plan stops the running plan too (`stopPlan`). Old results stay on screen until the new
+  nothing to plan stops the running plan too (`stopPlan`). **Saved with its toolpaths** (Mar #29:
+  File > Include toolpaths, off for a new project, the choice saved with it): the `.marcam` holds
+  `toolpaths.json`, the same entries (`keptToolpaths`) and the engine that planned them (the SHA-256
+  of `marcam.wasm`, `engineId`), and its `view.json` says `toolpaths: true` and which operations
+  were paused. Opened by the same engine, the planner is seeded with them before its first plan
+  (`seedToolpaths`) and those operations paused again: each operation whose key is the same (its
+  part, stock, fixture, tool, settings and the operations before it unchanged) is replayed, shown
+  done at once; one changed, and those after it that depend on it, are planned. Another engine's
+  toolpaths are left out: everything is planned as for a file without them. Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
   previewed by the planner, except an indexed roughing whose angles are not found yet.
 - **Operations paused.** A click on an operation's badge in the tree (its progress wheel, its
