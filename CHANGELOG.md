@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: rotary wall finishing counts its descents with the tool facing the walls (2026-12-06)
+
+The PC full run of v1.25.0: usereye's "rotary wall finishing, offered in the menu…" found no plunges (it wants 8), all else clean. Since wall finishing faces the walls (2026-12-04, on by default) the tool goes down to each waterline turned, Y and A moving with Z, and the check counted only moves of Z alone. It counts every descent with X still: 256 on the finned hub.
+
 ### Rotary adaptive finishing with Face the walls: no cut into the hub (2026-12-06)
 
 The PC full run of v1.25.0: usereye's "rotary adaptive finish across its slider" found Mar's impeller cut 3.4-3.6 mm into the hub at finish 0.6 and 1.0 (Face the walls on). Where a turned stretch of a level came back upright, the cuts after it were smoothed from the last cut before the turn, not from where the tool was: a move swinging A 52 degrees from there, split in two, its middle in the hub. Smoothing now starts again after a turned stretch, from the cut where it ends. The impeller at finish 0.6 is within 0.005 mm of the part, at 1.0 within 0.008 mm.
