@@ -2946,7 +2946,7 @@ try {
       Math.abs(bars.hex.drawnR - hexR) < 1e-6 && Math.abs(bars.square.drawnR - 11 * Math.SQRT2) < 1e-6 &&
       fitted.shape === "hex" && fitted.across_flats >= 20.5 && fitted.across_flats <= 22 &&
       /shape = "hex"/.test(toml) && /across_flats/.test(toml) &&
-      blockOnly === "block,round,square,hex,rect" && ["stX", "stY", "stZ"].every((id) => blockFields.includes(id)) &&
+      blockOnly === "block,round,square,hex,rect,file" && ["stX", "stY", "stZ"].every((id) => blockFields.includes(id)) &&
       block.shape === "box" && block.max[0] - block.min[0] === 70 && block.max[1] - block.min[1] === 50 && block.max[2] - block.min[2] === 12 &&
       viseBar.st.shape === "hex" && viseBar.st.across_flats === 20 && viseBar.kind === "vise" && viseBarFields.includes("stAf") &&Math.abs(viseBar.bounds.xmax - 70) < 1e-6 && !/needs/.test(viseBar.problems),
       `${JSON.stringify(bars)} fitted ${JSON.stringify(fitted)} toml ${String(toml).split(String.fromCharCode(10)).filter((l) => /stock|shape|across/.test(l)).join(" | ").slice(0, 200)} block ${blockOnly} ${blockFields} ${JSON.stringify(block)} vise bar ${JSON.stringify(viseBar)} ${viseBarFields}`);
@@ -3507,7 +3507,7 @@ try {
     const undone = (await job()).models.find((m) => m.id === "dome");
     const dx = t1.translate[0] - (t0.translate?.[0] ?? 0);
     check("the Stock item: its type and sizes (the plate 70 wide); the part moved by its X arrow (snapped to 0.1 mm) and turned by its Z ring (5° steps on the ring), each drag one edit, planned again",
-      pane.types === "block,round,square,hex,rect" && pane.x === "60" && !pane.setupShown && inPlayback.views === 1 && inPlayback.inScene && sized.max[0] - sized.min[0] === 70 && typed.y === 45 && typed.focus === "stY" && dx > 0.5 && Math.abs(dx * 10 - Math.round(dx * 10)) < 1e-6 && /X \+/.test(moved) &&
+      pane.types === "block,round,square,hex,rect,file" && pane.x === "60" && !pane.setupShown && inPlayback.views === 1 && inPlayback.inScene && sized.max[0] - sized.min[0] === 70 && typed.y === 45 && typed.focus === "stY" && dx > 0.5 && Math.abs(dx * 10 - Math.round(dx * 10)) < 1e-6 && /X \+/.test(moved) &&
       t2.rotate?.[0] === 0 && t2.rotate?.[1] === 0 && t2.rotate[2] % 5 === 0 && t2.rotate[2] !== 0 && /Z: -?\d+\.\d\d/.test(turned) && planned && JSON.stringify(undone.translate) === JSON.stringify(t1.translate) && !undone.rotate,
       `pane ${JSON.stringify(pane)}; playback ${JSON.stringify(inPlayback)}; stock ${JSON.stringify(sized)}; typed ${JSON.stringify(typed)}; moved ${JSON.stringify(t0.translate)} -> ${JSON.stringify(t1.translate)} "${moved}"; turned ${JSON.stringify(t2.rotate)} "${turned}"; planned ${planned}; undone ${JSON.stringify(undone)}`);
     // a round bar standing up in the vise: the block round it is its length tall

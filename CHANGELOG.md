@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### e2e: the Stock's types with From a file (2026-12-06)
+
+On main since Stock from a file (v1.24.0), e2e's "stock (its Stock in the tree)" and "the Stock item: its type and sizes" still wanted the Stock's types without it. They want block, round, square, hex, rect and file.
+
 ### e2e: every operation type counted with Rotary thread (2026-12-06)
 
 The full run of 12-05 (v1.11.3): "a rotary setup offers every operation type" and "every operation type's new form is fully filled" still counted 26 types; Rotary thread (v1.10.0) is the 27th, offered and filled cleanly. The checks count 27.
