@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the chuck and tailstock toggles waited for after the knob loads (2026-12-06)
+
+GitHub's full run of 12-06 (d6c5475), ubuntu: "The chuck and tailstock view toggles…" read none on the knob's 4th-axis setup, twice; on the PC they are there at once. The check waits for the bar to show the chuck's toggle (up to 30 s), as a person would. The section was in the file twice (the same commit applied twice) and ran twice; it is there once.
+
 ### usereye: rotary wall finishing counts its descents with the tool facing the walls (2026-12-06)
 
 The PC full run of v1.25.0: usereye's "rotary wall finishing, offered in the menu…" found no plunges (it wants 8), all else clean. Since wall finishing faces the walls (2026-12-04, on by default) the tool goes down to each waterline turned, Y and A moving with Z, and the check counted only moves of Z alone. It counts every descent with X still: 256 on the finned hub.

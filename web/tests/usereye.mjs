@@ -9440,7 +9440,9 @@ try {
     const vise = await toggles();
     await shot("toggles_vise");
     await load("knob");
-    const rotary = await toggles();
+    // (GitHub's ubuntu runner, 12-06: none read at once after the knob loaded, twice; on the PC
+    // there at once) as a person waits for the bar to show what the new setup has
+    const rotary = await waitFor(async () => { const t = await toggles(); return t.includes("chuck") && t; }, "the 4th axis's toggles", 30000 * SLACK).catch(() => toggles());
     const tail = await read("(() => { const d = window.__marcam.state.tree?.doc; const j = JSON.parse(document.getElementById('job').value); return !!(d?.setups?.[0]?.holding?.tailstock ?? j.setups?.[0]?.holding?.tailstock ?? j.holding?.tailstock); })()");
     check("The chuck and tailstock view toggles: none on a vise setup; the chuck's (and the tailstock's when it has one) on the 4th axis",
       vise.length === 0 && rotary.includes("chuck") && rotary.includes("tailstock") === tail, JSON.stringify({ vise, rotary, tail }));
@@ -9850,27 +9852,6 @@ try {
     check("adaptive finish facing the walls, Y varies along the steep levels beyond the ball's radius; off, within it; verified clean both ways",
       follow.n > 20 && follow.most > 2 && fixed.most <= 1.6 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(follow.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(fixed.verifier) && !follow.gouge && !fixed.gouge, JSON.stringify({ follow, fixed }));
     await clean("adaptive finish facing the walls");
-  }
-  // (the chuck and tailstock toggles: on a 4th-axis setup only; their button style hid them never)
-  if (want("chuck toggles only on the 4th axis")) {
-    await S("Page.navigate", { url });
-    await appUp();
-    await sleep(1000);
-    const load = async (ex) => {
-      await read(`(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = '${ex}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-      await click("#loadExample");
-      await settled();
-    };
-    const toggles = () => read(`(() => { const vis = ${VISIBLE}; return ['chuck', 'tailstock'].filter((k) => vis(document.querySelector('button[data-v=' + k + ']'))); })()`);
-    await load("plate");
-    const vise = await toggles();
-    await shot("toggles_vise");
-    await load("knob");
-    const rotary = await toggles();
-    const tail = await read("(() => { const d = window.__marcam.state.tree?.doc; const j = JSON.parse(document.getElementById('job').value); return !!(d?.setups?.[0]?.holding?.tailstock ?? j.setups?.[0]?.holding?.tailstock ?? j.holding?.tailstock); })()");
-    check("The chuck and tailstock view toggles: none on a vise setup; the chuck's (and the tailstock's when it has one) on the 4th axis",
-      vise.length === 0 && rotary.includes("chuck") && rotary.includes("tailstock") === tail, JSON.stringify({ vise, rotary, tail }));
-    await clean("chuck toggles only on the 4th axis");
   }
   // (thread milling: "clicking a view-toolbar button also picks the hovered geometry under it") the
   // curved pockets part's new pocket picking, the view slid so a face it can pick is under the Simulated
