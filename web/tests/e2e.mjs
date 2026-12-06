@@ -2705,7 +2705,7 @@ try {
     await settle();
     const after = (await doc()).setups[0].operations.find((o) => o.id === cid).tab_at || [];
     check("contour tabs placed by hand: a click on the outline adds one (a quarter of the way round), the toolpath leaves it, it stays put when the direction changes, a click on it removes it",
-      placed.length === 1 && Math.abs(placed[0] - 0.25) < 0.02 && /contour \(with tabs\)/.test(g1) && JSON.stringify(kept) === JSON.stringify(placed) && /contour \(with tabs\)/.test(g2) && g1 !== g2 && removed?.removed === true && after.length === 0,
+      placed.length === 1 && Math.abs(placed[0] - 0.25) < 0.02 && /contour \[with tabs\]/.test(g1) && JSON.stringify(kept) === JSON.stringify(placed) && /contour \[with tabs\]/.test(g2) && g1 !== g2 && removed?.removed === true && after.length === 0,
       `${JSON.stringify(added)} -> ${JSON.stringify(placed)}; kept ${JSON.stringify(kept)}; removed ${JSON.stringify(removed)} -> ${JSON.stringify(after)}`);
     await js("window.__marcam.state.tree.tabMode = false; true");
   }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### e2e: contour tabs read the G-code's comment as written (2026-12-06)
+
+The full run of 12-05 (v1.11.3): "contour tabs placed by hand" looked for "contour (with tabs)" in the G-code; since NC comments are never nested (v1.11.2) it is written "(--- contour [with tabs] ---)". The check reads it so.
+
 ### e2e: the Stock's types with From a file (2026-12-06)
 
 On main since Stock from a file (v1.24.0), e2e's "stock (its Stock in the tree)" and "the Stock item: its type and sizes" still wanted the Stock's types without it. They want block, round, square, hex, rect and file.
