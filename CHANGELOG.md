@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Material left: no draw of the sharp picture runs near the GPU's reset (2026-12-06)
+
+Mar's impeller with Material left on: one draw of the sharp picture took 1.6 s on the GPU, near the
+2 s after which Windows resets it (long draws once bluescreened the PC), since the rotary flowline's
+passes along the fillets and edges made its rays far longer. Each ray's work is now bounded: the
+longest draw there is about 0.46 s. A ray that reaches the bound (2% of the impeller's pixels, none
+of the knob's) is shown as its nearest exact neighbour. The view turns no faster for it.
+
 ### Stock from a file (2026-12-05)
 
 Mar: "need a way to have stock be defined by a mesh or an openscad." The Stock pane's type list has

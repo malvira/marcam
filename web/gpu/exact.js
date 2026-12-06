@@ -63,6 +63,17 @@ uniform mat4 exMV;
 uniform vec3 exCam;
 uniform vec4 exViewport;
 uniform int exMaxSteps;
+// (the most work a ray may do, in poses of a tool tried and nodes of a tree looked at; 0: no end.
+// A draw takes as long as its slowest rays, and one past the driver's two seconds resets the GPU:
+// a ray that would do more stops, its pixel marked (w 3) and shown as its nearest exact neighbour)
+uniform float exWorkMax;
+float exWork = 0.0;
+bool exOver = false;
+bool exSpent() {
+  exWork += 1.0;
+  if (exWorkMax > 0.0 && exWork > exWorkMax) exOver = true;
+  return exOver;
+}
 // (1: loop bounds the compiler cannot know, so it does not unroll them)
 uniform int exLoop;
 // (material left: the stock coloured by its distance to the part, as left3d measures it)
@@ -528,6 +539,7 @@ float exHolds(int pi, vec3 x, float eps) {
   float done = -EX_INF, ga = 0.0, gb = 0.0, gc = 0.0, gv = 0.0, gx = 0.5;
   bool gright = false;
   for (int it = 0; it < 160 * exLoop; it++) {
+    if (exSpent()) return -1.0;
     float f = phase == 0 ? 0.5 : phase == 1 ? float(k) * h : gx;
     vec3 tip, axis;
     exPose(T0, T1, T2, T3.z, f, tip, axis);
@@ -602,6 +614,7 @@ bool exExit(int pi, float f, vec3 o, vec3 d, out float t1, out vec3 n1) {
   // phase 0: at f (a straight piece: its sweep); 1: on down from k0; 2: on up from k0 + 1
   int phase = 0, k = k0;
   for (int it = 0; it < 40 * exLoop; it++) {
+    if (exSpent()) return false;
     vec3 P = T0.xyz, V = T1.xyz, A = T2.xyz;
     if (turning) {
       exPose(T0, T1, T2, T3.z, phase == 0 ? f : float(k) * h, P, A);
@@ -682,7 +695,7 @@ float exLeftAt(vec3 p) {
   int sp = 0;
   stack[sp++] = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
+    if (sp == 0 || exSpent()) break;
     int ni = stack[--sp];
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
@@ -716,7 +729,7 @@ float exLeftAt(vec3 p) {
       }
     }
   }
-  if (!found) return exLeftR;
+  if (!found || exOver) return exLeftR;
   return dot(p - at, sum * exPartSign) <= 0.0 ? 0.0 : best;
 }
 
@@ -726,7 +739,7 @@ bool exOverPart(vec2 p) {
   int sp = 0;
   stack[sp++] = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
+    if (sp == 0 || exSpent()) break;
     int ni = stack[--sp];
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
@@ -803,6 +816,16 @@ void exactCast() {
     // view does; only where none landed, the ray cast)
     bool dirty = all(greaterThanEqual(pos.xyz, exDirtyLo)) && all(lessThanEqual(pos.xyz, exDirtyHi));
 #ifndef EX_HOLES
+    // (a ray stopped at its budget, the view the same: still stopped, marked; see exWorkMax)
+    if (exIdentity == 1 && pos.w > 2.75) {
+      exPosV = vec4(0.0, 0.0, 0.0, 3.0);
+      exNrmV = vec4(0.0);
+      exColor = vec3(0.0);
+      exNormalView = vec3(0.0, 0.0, 1.0);
+      exViewPos = vec3(0.0, 0.0, 1.0);
+      exDepth = 1.0;
+      return;
+    }
     if (z < 1.0 && pos.w > 0.5 && (pos.w < 1.5 || (exIdentity == 1 && pos.w < 2.5)) && !dirty) {
       exPosV = pos;
       exNrmV = texelFetch(exReuseColor, q, 0);
@@ -948,6 +971,8 @@ void exactCast() {
   float eps = 3e-5 + 2e-7 * abs(t);
   int stack[64];
   exSteps = 0.0;
+  exWork = 0.0;
+  exOver = false;
   // (then a last look for its colour: the first operation to have cut within EX_COLOUR of the
   // surface there; see COLOUR_DEPTH in exact.rs)
   bool colourPass = false;
@@ -971,7 +996,7 @@ void exactCast() {
     int sp = 0;
     stack[sp++] = 0;
     for (int guard = 0; guard < 100000 * exLoop; guard++) {
-      if (sp == 0 || nc >= 8) break;
+      if (sp == 0 || nc >= 8 || exSpent()) break;
       int ni = stack[--sp];
       vec4 N0 = exFetch(exNodes, 3 * ni);
       vec4 N1 = exFetch(exNodes, 3 * ni + 1);
@@ -997,6 +1022,7 @@ void exactCast() {
         if (dup) continue;
         // (tested in one place for both passes: the GPU's compiler inlines every call)
         float f = exHolds(pi, p, eps);
+        if (exOver) break;
         if (colourPass) {
           if (f >= 0.0) { firstSeg = sg; colourPiece = pi; }
           continue;
@@ -1004,6 +1030,7 @@ void exactCast() {
         if (f >= 0.0) { cand[nc] = pi; candF[nc] = f; nc++; }
       }
     }
+    if (exOver) break;
     // where each leaves it: the furthest
     for (int c = 0; c < 8 * exLoop; c++) {
       if (c >= nc) break;
@@ -1011,6 +1038,7 @@ void exactCast() {
       vec3 nn;
       if (exExit(cand[c], candF[c], o, d, ex, nn) && ex > best) { best = ex; found = cand[c]; fn = nn; }
     }
+    if (exOver) break;
     if (colourPass) break;
     if (found < 0 && seeded && hitPiece < 0) {
       // (its start in solid: the surface nearer; cast from the bar's entry)
@@ -1051,6 +1079,15 @@ void exactCast() {
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
   if (leftD < 14.5) leftD = min(leftD, 14.0);
+  if (exOver) {
+    // (stopped short: where it ends is not known; the far plane, marked)
+    exNrmV = vec4(0.0);
+    exPosV = vec4(0.0, 0.0, 0.0, 3.0);
+    exNormalView = vec3(0.0, 0.0, 1.0);
+    exViewPos = vec3(0.0, 0.0, 1.0);
+    exDepth = 1.0;
+    return;
+  }
   exNrmV = vec4(n, exOp);
   exPosV = vec4(hitObj, (capped && hitPiece < 0 ? 2.0 : 1.0) + leftD / 512.0);
   exNormalView = normalize(mat3(exMV) * n);
@@ -1080,6 +1117,12 @@ const BAND_MS = 100;
 const MOST_MS = 200;
 /** The fewest rows in one. */
 const MIN_ROWS = 16;
+/** The most work one ray may do (exWorkMax: poses of a tool tried and tree nodes looked at; 0: no
+ *  end; a test may set globalThis.__marcam.exactWorkMax before the stock is made). Measured on Mar's
+ *  impeller (RTX 5080): uncapped, one draw took 1.6 s, near the driver's 2 s reset; at 80,000 the
+ *  longest was 0.46 s, 2% of its pixels stopped (shown as their nearest exact neighbour); 40,000:
+ *  0.27 s and 10%; 150,000: about 0.8 s and under 0.5%. */
+export const WORK_MAX = 80000;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
 /** A target's colour texture (a cast target's first). */
@@ -1166,6 +1209,7 @@ export class ExactStock {
       exCam: { value: new THREE.Vector3() },
       exViewport: { value: new THREE.Vector4() },
       exMaxSteps: { value: 256 },
+      exWorkMax: { value: globalThis.__marcam?.exactWorkMax ?? WORK_MAX },
       exLoop: { value: 1 },
     });
     this.recolor(opColor);
@@ -1281,9 +1325,26 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy * uScale);
   vec4 at = texelFetch(tPos, p, 0);
   if (at.w < 0.5) discard;
+  // (a ray stopped short, w 3: its nearest exact neighbour within 4 pixels shown for it; none, nothing)
+  ivec2 src = p;
+  if (at.w > 2.75) {
+    ivec2 lim = textureSize(tPos, 0) - 1;
+    int best = 1000;
+    for (int j = -4; j <= 4; j++)
+      for (int i = -4; i <= 4; i++) {
+        ivec2 qn = p + ivec2(i, j);
+        if (any(lessThan(qn, ivec2(0))) || any(greaterThan(qn, lim))) continue;
+        vec4 pn = texelFetch(tPos, qn, 0);
+        if (pn.w < 0.5 || pn.w > 2.5 || i * i + j * j >= best) continue;
+        best = i * i + j * j;
+        src = qn;
+        at = pn;
+      }
+    if (best == 1000) discard;
+  }
   vec4 clip = uMVP * vec4(at.xyz, 1.0);
   float z = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 0.999999);
-  vec4 c = texelFetch(tColor, p, 0);
+  vec4 c = texelFetch(tColor, src, 0);
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
@@ -2011,6 +2072,8 @@ void main() {
   vQ = q;
   vec4 p = texelFetch(tP, q, 0);
   if (p.w < 0.5 || (p.w > 1.5 && uIdentity == 0)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vScr = vec2(-1e6); return; }
+  // (a ray stopped at its budget, w 3, no point of its own: kept at its pixel, at the far plane)
+  if (p.w > 2.75) { vScr = vec2(q) + 0.5; gl_Position = vec4(vScr / uSize * 2.0 - 1.0, 0.99999, 1.0); gl_PointSize = uPt; return; }
   gl_Position = uMVP * vec4(p.xyz, 1.0);
   // (the view the same: the sample's own pixel, its depth only re-derived, so none slips)
   if (uIdentity == 1) {

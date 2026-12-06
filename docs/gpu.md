@@ -309,6 +309,17 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   no moving frame for where it rests, and the rest of one under way dropped (`restWhole` in
   `step`); the picture shown stays meanwhile. A
   browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
+- **Each ray's work bounded.** A draw takes as long as its slowest rays, and a draw past the
+  driver's 2 s resets the GPU (on Windows, a TDR; long draws bluescreened the PC). A ray counts its
+  work (`exWork`: each pose of a tool tried in `exHolds` and `exExit`, each node of the pieces' and
+  the part's trees looked at) and stops at `WORK_MAX` (80,000, the uniform `exWorkMax`; 0: no end).
+  Its pixel is marked (w 3 in its point, at the far plane): never moved on as a sample, cast again
+  in the next moving frame, kept as it is when the picture is relit, and shown as its nearest exact
+  neighbour within 4 pixels (none: nothing). Rays within the budget are the same to the bit. Mar's
+  impeller (148,000 pieces since the rotary flowline's fillet and edge passes, RTX 5080): uncapped,
+  one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s, so smaller draws do not help; at 80,000
+  the longest draw is 0.46 s and 2% of its pixels stop; at 40,000, 0.27 s and 10%; at 20,000,
+  0.16 s and 30%. The CPU's cast (`exact.rs`) has no budget: it is the reference.
 - **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
   playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in
   up to 8 workers of its own (`web/gpu/exactmesh.js`): dual contouring on a grid of 0.4, then 0.2,
@@ -360,7 +371,10 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
   helix into a bar and works out each pixel by brute force from the tool's poses. The CPU cast
   matches it exactly, and `web/tests/exact_probe.mjs` holds the GPU's within 1 px at operation
-  boundaries at four views, extreme zoom included. `web/tests/exact_mesh.mjs` holds the mesh to the
+  boundaries at four views, extreme zoom included, every ray to its end (`exWorkMax` 0); with
+  `--cap <budget>` it casts again with that budget and counts the pixels that differ (none may) and
+  those stopped. `exact_same` leaves stopped pixels out (a ray seeded by its neighbours does less
+  work than a fresh one): 0.5% of the stock at most, never the background in the other picture. `web/tests/exact_mesh.mjs` holds the mesh to the
   exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
   with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`
   measures a playback: new pictures a second, and how far the stock in them is behind the playhead.

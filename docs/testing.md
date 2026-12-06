@@ -337,7 +337,9 @@ sharp picture is made (usereye's "the impeller's material left turned on": in a 
 own, as a browser keeps the driver's compile; with the GPU only); as it loads, the GPU held by the
 driver's compile of the sharp picture's programs under 6 s at a time; then the view turned with the
 mouse a little and quickly, then further and slowly: the sharp picture whole again within 2.5 s of
-letting go, each time.
+letting go, each time; and no draw of the sharp picture over 0.75 s by the GPU's own clock (a timer query a
+draw; 1 s were the ray budget over 100,000), its rays stopped at their budget 3% of the stock at most
+(the share printed).
 Material left turned on in it as saved, with its key: the simulated stock's deepest gouge at the chosen grid
 within 0.02 mm, as the gouge check's (usereye's "the impeller's material left"; the radial map's gouges
 confirmed in 3D: `sim.rs`'s `overhang_tests`); centred, its adaptive finish selected: with Material left on

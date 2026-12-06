@@ -70,11 +70,16 @@ try {
     const fresh = async () => { const e = ex(), n = e.swaps || 0; e.job = null; e.prev = null; e.prevExact = false; e.vals = null; e.complete = false; window.__marcam.kickView?.(); const ok = await rest(); return { ok, whole: !e.lastJob?.copy, casts: (e.swaps || 0) - n, data: grab() }; };
     window.__same = async () => {
       const ok0 = await rest(); const copied = !!ex().lastJob?.copy, A = grab(); const f = await fresh(); const B = f.data;
-      const r = { copied, drawn: ok0 && f.ok && f.whole, freshCasts: f.casts, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, far: 0, colour: 0, filled: 0, worstMm: 0, worstColour: 0 };
+      const r = { copied, drawn: ok0 && f.ok && f.whole, freshCasts: f.casts, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, far: 0, colour: 0, filled: 0, capped: 0, cappedBg: 0, worstMm: 0, worstColour: 0 };
       for (let k = 0; k < A[0].length; k += 4) {
         const a = A[0][k + 3] > 0.5, b = B[0][k + 3] > 0.5;
         if (!a && !b) continue;
         r.stock++;
+        // (a ray stopped at its budget, w 3, in either: not known there, left out; a seeded ray does
+        // less work than a fresh one, so one may stop where the other did not. The other the stock
+        // there, never the background)
+        const ca = A[1][k + 3] > 2.75, cb = B[1][k + 3] > 2.75;
+        if (ca || cb) { r.capped++; if (ca !== cb && !(ca ? b : a)) r.cappedBg++; continue; }
         if (a !== b) { r.coverage++; continue; }
         if (A[1][k + 3] > 1.2 && A[1][k + 3] < 1.5) r.filled++;
         if (A[2][k + 3] !== B[2][k + 3]) r.op++;
@@ -94,7 +99,7 @@ try {
     window.__same0 = () => { const B = grab(), A = window.__g0, n = [0, 0, 0], w = [0, 0, 0]; for (const t of [0, 1, 2]) for (let k = 0; k < A[t].length; k++) if (A[t][k] !== B[t][k]) { n[t]++; w[t] = Math.max(w[t], Math.abs(A[t][k] - B[t][k])); } return { n, worst: w }; };
     // (the same as a person sees it, and where the samples are: the pixels of the stock whose shown
     // colour, of 255, differs; those there in one only, or of another operation; how far a point is)
-    window.__near0 = () => { const B = grab(), A = window.__g0, r = { stock: 0, pixels: 0, coverage: 0, op: 0, mm: 0 }; for (let k = 0; k < A[0].length; k += 4) { const a = A[0][k + 3] > 0.5, b = B[0][k + 3] > 0.5; if (!a && !b) continue; r.stock++; if (a !== b) { r.coverage++; continue; } if (A[2][k + 3] !== B[2][k + 3]) r.op++; let d = false; for (let q = 0; q < 3; q++) if (Math.round(255 * A[0][k + q]) !== Math.round(255 * B[0][k + q])) d = true; if (d) r.pixels++; r.mm = Math.max(r.mm, Math.hypot(A[1][k] - B[1][k], A[1][k + 1] - B[1][k + 1], A[1][k + 2] - B[1][k + 2])); } r.all = A[0].length / 4; r.share = r.pixels / r.all; return r; };
+    window.__near0 = () => { const B = grab(), A = window.__g0, r = { stock: 0, pixels: 0, coverage: 0, op: 0, mm: 0 }; for (let k = 0; k < A[0].length; k += 4) { const a = A[0][k + 3] > 0.5, b = B[0][k + 3] > 0.5; if (!a && !b) continue; r.stock++; if (A[1][k + 3] > 2.75 || B[1][k + 3] > 2.75) { r.capped = (r.capped || 0) + 1; continue; } if (a !== b) { r.coverage++; continue; } if (A[2][k + 3] !== B[2][k + 3]) r.op++; let d = false; for (let q = 0; q < 3; q++) if (Math.round(255 * A[0][k + q]) !== Math.round(255 * B[0][k + q])) d = true; if (d) r.pixels++; r.mm = Math.max(r.mm, Math.hypot(A[1][k] - B[1][k], A[1][k + 1] - B[1][k + 1], A[1][k + 2] - B[1][k + 2])); } r.all = A[0].length / 4; r.share = r.pixels / r.all; return r; };
     window.__diff0 = () => { const B = grab(), A = window.__g0, W = ex().prev.rt.width, first = []; let pixels = 0; for (let k = 0; k < A[0].length; k += 4) { let d = false; for (const t of [0, 1, 2]) for (let q = 0; q < 4; q++) if (A[t][k + q] !== B[t][k + q]) d = true; if (!d) continue; pixels++; if (first.length < 2000) first.push({ x: (k / 4) % W, y: Math.floor(k / 4 / W), before: [0, 1, 2].map((t) => [...A[t].slice(k, k + 4)]), after: [0, 1, 2].map((t) => [...B[t].slice(k, k + 4)]) }); } return JSON.stringify({ pixels, W, first }); };
     window.__png0 = (which) => { const P = which === "before" ? window.__g0 : grab(), W = ex().prev.rt.width, H = ex().prev.rt.height, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), im = x.createImageData(W, H); for (let y = 0; y < H; y++) for (let i = 0; i < W; i++) { const s = 4 * (y * W + i), d = 4 * ((H - 1 - y) * W + i); for (let q = 0; q < 3; q++) im.data[d + q] = 255 * Math.min(1, Math.max(0, P[0][s + q])); im.data[d + 3] = P[0][s + 3] > 0.5 ? 255 : 0; } x.putImageData(im, 0, 0); return c.toDataURL("image/png"); };
     return true;
@@ -106,7 +111,8 @@ try {
   const ALLOWED = 0.0005, ALLOWED_MM = 0.001;
   const same = async (what) => {
     const r = JSON.parse(await js("await window.__same()"));
-    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour <= ALLOWED * r.all && r.filled === 0, r);
+    // (rays stopped at their budget: 0.5% of the stock at most, left out, never the background in the other)
+    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour <= ALLOWED * r.all && r.filled === 0 && r.capped <= 0.005 * r.stock && r.cappedBg === 0, r);
     return r;
   };
   await same("at rest");

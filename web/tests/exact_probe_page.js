@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { CAST, ExactStock } from "../gpu/exact.js";
 
-export async function run(url, { frames = 5, cut = null, debug = 0, rot = 0, std = false } = {}) {
+export async function run(url, { frames = 5, cut = null, debug = 0, rot = 0, std = false, cap = 0 } = {}) {
   const dump = await (await fetch(url)).json();
   const { w, h } = dump;
   const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -17,12 +17,14 @@ export async function run(url, { frames = 5, cut = null, debug = 0, rot = 0, std
   const ex = new ExactStock(THREE, data, (tag) => [tag / 255, 0, 0]);
   ex.setCut(cut ?? dump.cut);
   if (debug === 2) ex.uniforms.exMaxSteps.value = 0;
+  // (the reference's maths: every ray to its end, however long; see `cap` below for the budget)
+  ex.uniforms.exWorkMax.value = 0;
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: ex.uniforms,
     side: THREE.BackSide,
     vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: CAST + "\nlayout(location = 0) out highp vec4 exOut;\nvoid main() { " + (debug === 1 ? "exOut = vec4(5.0, exCam.x, exViewport.z, 1.0); return;" : "") + " exactCast(); exOut = vec4(exOp, exT, exSteps, 1.0); gl_FragDepth = exDepth; }",
+    fragmentShader: CAST + "\nlayout(location = 0) out highp vec4 exOut;\nvoid main() { " + (debug === 1 ? "exOut = vec4(5.0, exCam.x, exViewport.z, 1.0); return;" : "") + " exactCast(); exOut = vec4(exOp, exT, exSteps, exOver ? 2.0 : 1.0); gl_FragDepth = exDepth; }",
   });
   if (!std) ex.mesh.material = mat;
   const scene = new THREE.Scene();
@@ -103,6 +105,24 @@ export async function run(url, { frames = 5, cut = null, debug = 0, rot = 0, std
       }
     }
   }
+  // (`cap`: the picture cast again with that budget a ray: every ray within it the same to the bit,
+  // the rest marked; how many)
+  let capped = null;
+  if (cap > 0) {
+    ex.uniforms.exWorkMax.value = cap;
+    const pc = new Float32Array(w * h * 4);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.readRenderTargetPixels(rt, 0, 0, w, h, pc);
+    ex.uniforms.exWorkMax.value = 0;
+    let n = 0, differ = 0, stock = 0;
+    for (let k = 0; k < pc.length; k += 4) {
+      if (px[k + 3] > 0) stock++;
+      if (pc[k + 3] > 1.5) { n++; continue; }
+      for (let q = 0; q < 4; q++) if (pc[k + q] !== px[k + q]) { differ++; break; }
+    }
+    capped = { budget: cap, capped: n, share: +((100 * n) / Math.max(1, stock)).toFixed(3), differ };
+  }
   renderer.setRenderTarget(null);
-  return JSON.stringify({ redder, cutSeen, sample: [...px.slice(4 * (32 * w + 48), 4 * (32 * w + 48) + 4)], w, h, pieces: dump.count, firstMs: Math.round(first), frameMs: times[times.length >> 1], seen, opDiff, opFar, far, tWorstPx: tWorst, meanSteps: steps / Math.max(1, seen), stepsMax });
+  return JSON.stringify({ capped, redder, cutSeen, sample: [...px.slice(4 * (32 * w + 48), 4 * (32 * w + 48) + 4)], w, h, pieces: dump.count, firstMs: Math.round(first), frameMs: times[times.length >> 1], seen, opDiff, opFar, far, tWorstPx: tWorst, meanSteps: steps / Math.max(1, seen), stepsMax });
 }

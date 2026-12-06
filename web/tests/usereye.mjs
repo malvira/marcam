@@ -4513,6 +4513,10 @@ try {
         check("Mar's impeller opened (a new browser): the GPU held up by the sharp picture's programs as it loads for under 6 s at a time (its driver's compile; it was 7.5 s, twice)",
           loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu) }));
         await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        // (every draw of the sharp picture's own programs timed by the GPU's clock, one query each, the
+        // view's own timer off meanwhile: one query of a kind at a time. A draw past the driver's 2 s resets
+        // the GPU, and the PC bluescreened: each ray's work is bounded, exWorkMax)
+        await r2(`(() => { const v = window.__marcam.state.three, r = v.renderer, gl = r.getContext(), X = gl.getExtension('EXT_disjoint_timer_query_webgl2'); const g = (window.__draws = { on: !!X, cast: 0, holes: 0, n: 0 }); if (!X) return false; const pend = [], o = r.render.bind(r); r.render = function (sc, cam) { const ex = window.__marcam.machining.state.exact; const kind = !ex ? null : sc === ex.scene ? 'cast' : sc === ex.holeScene ? 'holes' : null; if (!kind) return o(sc, cam); ex.timer = null; const q = gl.createQuery(); gl.beginQuery(X.TIME_ELAPSED_EXT, q); o(sc, cam); gl.endQuery(X.TIME_ELAPSED_EXT); pend.push([q, kind]); }; setInterval(() => { while (pend.length && gl.getQueryParameter(pend[0][0], gl.QUERY_RESULT_AVAILABLE)) { const [q, kind] = pend.shift(); if (!gl.getParameter(X.GPU_DISJOINT_EXT)) { g[kind] = Math.max(g[kind], gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); g.n++; } gl.deleteQuery(q); } }, 30); return true; })()`);
         await at(".view-toggles button[title^='Material left']");
         await sleep(3000);
         await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
@@ -4554,6 +4558,15 @@ try {
         }
         check("Mar's impeller, Material left on, the view turned with the mouse a little, then further: its sharp picture whole again within 2.5 s of letting go, each time (it was 5.3 and 5.8 s)",
           settle.every((x) => x.moved && x.ms < 2500), JSON.stringify(settle));
+        // (the rays stopped at their budget, w 3 in the picture's points: shown as their nearest exact
+        // neighbour; how many of the stock's pixels)
+        const capped = JSON.parse(await r2(`(() => { const v = window.__marcam.state.three, r = v.renderer, e = window.__marcam.machining.state.exact, gl = r.getContext(); const rt = e.prev.rt, W = rt.width, H = rt.height; const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(rt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); const px = new Float32Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv); let hit = 0, cap = 0; for (let k = 3; k < px.length; k += 4) { if (px[k] > 2.75) cap++; else if (px[k] > 0.5) hit++; } return JSON.stringify({ stock: hit + cap, capped: cap, share: +((100 * cap) / Math.max(1, hit + cap)).toFixed(3) }); })()`));
+        const draws = JSON.parse(await r2("JSON.stringify(window.__draws)"));
+        // (the most a draw may take at each budget, measured, with room: 80,000 0.46 s, 2% stopped)
+        const { WORK_MAX } = await import("../gpu/exact.js");
+        const drawMax = WORK_MAX > 100000 ? 1000 : 750, shareMax = WORK_MAX > 100000 ? 0.5 : 3;
+        check(`Mar's impeller, Material left on, turned on and turned: no draw of its sharp picture over ${drawMax / 1000} s on the GPU's clock (one took 1.6 s, near the driver's 2 s reset; each ray's work bounded at ${WORK_MAX}); its rays stopped at their budget ${shareMax}% of the stock at most`,
+          draws.on && draws.n > 20 && draws.cast < drawMax && draws.holes < drawMax && capped.share <= shareMax, JSON.stringify({ castMs: Math.round(draws.cast), holesMs: Math.round(draws.holes), draws: draws.n, budget: WORK_MAX, ...capped }));
       } catch (e) {
         check("Mar's impeller, Material left turned on (a new browser): driven to the end", false, e.message);
       } finally {
