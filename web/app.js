@@ -1498,7 +1498,8 @@ async function updateSimResInfo() {
   $("simResCustom").classList.toggle("hidden", $("simRes").value !== "custom");
   let job;
   try {
-    job = readJob();
+    // (as planned: the paused operations left out, as the playback leaves them)
+    job = effective(readJob());
   } catch {
     return;
   }
@@ -1538,7 +1539,8 @@ async function confirmSimRes(batch = false) {
   // how long: the engine's estimate for this job (the GPU is much quicker: not asked)
   let t = null;
   try {
-    const job = readJob();
+    // (the playback's job: as planned, see setupMachining's readJob)
+    const job = effective(readJob());
     const base = { libraries: libraries(), setup: job.schema_version === "0.2" ? state.tree?.setup : undefined, estimate: true };
     t = (await engine("simGrid", job, { ...base, ...simOpts() }, state.mesh)).result.time;
   } catch {}
@@ -3700,7 +3702,12 @@ window.__marcam.project = setupProject({
 });
 
 // ---------------------------------------------------------------- machining simulation
-window.__marcam.machining = setupMachining({ engine, engineOn, getThree, $, state, readJob, setStatus, showError, libraries, simOpts, confirmSimRes, simGpu, showBackend, simLock, machineArg, simMeshOf: (THREE, sim, s, o) => simMesh(THREE, sim, s, o) });
+// (Mar: "the hiding toolpath buttons don't seem to hide toolpaths for the op anymore") the
+// playback plays the project as planned: its paused operations, and those held behind them,
+// left out. Given the project as typed, it planned them itself (minutes on the impeller), drew
+// toolpaths paused operations no longer have, and the eyes' planning numbers (of the project as
+// planned, see hiddenPlanned) hid the wrong operations or none.
+window.__marcam.machining = setupMachining({ engine, engineOn, getThree, $, state, readJob: () => effective(readJob()), setStatus, showError, libraries, simOpts, confirmSimRes, simGpu, showBackend, simLock, machineArg, simMeshOf: (THREE, sim, s, o) => simMesh(THREE, sim, s, o) });
 window.__marcam.updateSimResInfo = updateSimResInfo;
 window.__marcam.simLock = simLock;
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The eye buttons hide an operation's toolpath again with an operation paused (2026-12-06)
+
+Mar: "the hiding toolpath buttons don't seem to hide toolpaths for the op anymore." With any operation
+paused, the playback was opened with the project as typed, not as planned: it planned the paused
+operations, and those held behind them, itself (minutes on the impeller), still drew their toolpaths, and
+an eye's click hid another operation or none. The playback now plays the project as planned: the paused
+and held operations' toolpaths leave the view, and each eye hides its own operation's.
+
 ### The wheels fill while a rotary flowline or an adaptive finish is planned (2026-12-06)
 
 Mar: "disabling an op with its checkbox triggers a full replan of every op, and the spinners just spin

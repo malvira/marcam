@@ -10366,6 +10366,68 @@ try {
       await appUp();
     }
   }
+  // ---------------------------------------------------------------- an eye with an operation paused
+  // (Mar: "the hiding toolpath buttons don't seem to hide toolpaths for the op anymore") the plate,
+  // seen from the top: op4 paused (op5 held behind it): their toolpaths go from the view; then
+  // op6's eye clicked: its toolpath goes too, and comes back with a click again
+  if (want("an eye with an operation paused")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const atRest = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => /^(planned|off|empty|paused|held)$/.test(v)) && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(atRest, "the plate example planned", 240000 * SLACK);
+    await settled();
+    await read("window.__marcam.setView('top', {})");
+    await sleep(2500);
+    const vr = await viewRect();
+    /** Pixels of the view that differ between two shots. */
+    const changed = (a, b) => {
+      let n = 0;
+      for (let y = vr[1] + 40; y < vr[1] + vr[3] - 30; y += 2)
+        for (let x = vr[0]; x < vr[0] + vr[2] - 140; x += 2) {
+          const p = a.at(x, y), q = b.at(x, y);
+          if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 60) n++;
+        }
+      return n;
+    };
+    /** Until the view stops changing (the playback opened again). */
+    const still = async (name) => {
+      let last = await shot(name);
+      for (let i = 0; i < 30; i++) {
+        await sleep(1000);
+        await settled();
+        const now = await shot(name);
+        if (changed(last, now) < 20) return now;
+        last = now;
+      }
+      return last;
+    };
+    const all = await still("eye_paused_all");
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await waitFor(async () => (await states()).op4 === "paused" && (await atRest()), "op4 paused", 60000 * SLACK);
+    const paused = await still("eye_paused_op4");
+    const s1 = await states();
+    const goneP = changed(all, paused);
+    check(`op4 paused (op5 held behind it): their toolpaths go from the view (${goneP} pixels changed)`,
+      s1.op4 === "paused" && s1.op5 === "held" && goneP > 300, JSON.stringify({ s1, goneP }));
+    await click(`#tree .tree-op[data-op="op6"] [data-act=eye]`);
+    const hidden = await still("eye_paused_op6_hidden");
+    await click(`#tree .tree-op[data-op="op6"] [data-act=eye]`);
+    const back = await still("eye_paused_op6_back");
+    const goneE = changed(paused, hidden), backE = changed(paused, back);
+    check(`with op4 paused, op6's eye clicked: its toolpath goes from the view (${goneE} pixels changed), and comes back with a click again (${backE} differ from before)`,
+      goneE > 300 && backE < goneE / 5, JSON.stringify({ goneE, backE }));
+    await click(`#tree .tree-op[data-op="op4"] .op-state`);
+    await clean("an eye with an operation paused");
+    await S("Page.navigate", { url });
+    await appUp();
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

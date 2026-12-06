@@ -366,6 +366,10 @@ clicked off, the badges looked at every 250 ms: op1 kept, and each operation pla
 its wheel as it goes, none only turning for 15 s): usereye's "an operation unticked: the wheels after
 it fill".
 
+An eye with an operation paused (the plate from the top: op4 paused, op5 held behind it, their
+toolpaths gone from the view; then op6's eye clicked, its toolpath gone, and back with a click
+again): usereye's "an eye with an operation paused".
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

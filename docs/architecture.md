@@ -316,7 +316,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   setups that start from its stock: they are held (they may cut the stock it leaves), shown with a
   muted dot. An operation added with Add operation, or copied (its ⧉, Ctrl+D, Ctrl+drag to another setup), starts paused. An edit that changes nothing
   planned (one to a paused operation, its picks or settings) plans nothing (`planInputs`); a
-  resume plans once. Their toolpaths leave the view meanwhile, the results shown as not current;
+  resume plans once. Their toolpaths leave the view meanwhile, the playback's too (it, its time
+  estimate and its sharp stock are given the project as planned, `effective`: the eyes' planning
+  numbers are of that), the results shown as not current;
   an NC export with a paused or held operation is not written. Kept for the page only: a reload, New,
   Open or an example starts with nothing paused. Tests of
   other things open the app with `?testNewOpsRun` (operations added planned at once).
