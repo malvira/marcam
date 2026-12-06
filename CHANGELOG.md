@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: an eye with an operation paused, op6's toolpath measured on a smaller screen (2026-12-06)
+
+GitHub's full run of 12-06 (d6c5475), ubuntu: "with op4 paused, op6's eye clicked: its toolpath goes from the view" saw 299 pixels change where it wanted over 300 (359 on the PC); it came back exactly as before. The check wants over 150, and still that it comes back.
+
 ### usereye: the chuck and tailstock toggles waited for after the knob loads (2026-12-06)
 
 GitHub's full run of 12-06 (d6c5475), ubuntu: "The chuck and tailstock view toggles…" read none on the knob's 4th-axis setup, twice; on the PC they are there at once. The check waits for the bar to show the chuck's toggle (up to 30 s), as a person would. The section was in the file twice (the same commit applied twice) and ran twice; it is there once.

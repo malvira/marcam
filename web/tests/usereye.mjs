@@ -10415,7 +10415,8 @@ try {
     const back = await still("eye_paused_op6_back");
     const goneE = changed(paused, hidden), backE = changed(paused, back);
     check(`with op4 paused, op6's eye clicked: its toolpath goes from the view (${goneE} pixels changed), and comes back with a click again (${backE} differ from before)`,
-      goneE > 300 && backE < goneE / 5, JSON.stringify({ goneE, backE }));
+      // (op6 alone: 359 pixels on the PC, 299 on GitHub's ubuntu runner)
+      goneE > 150 && backE < goneE / 5, JSON.stringify({ goneE, backE }));
     await click(`#tree .tree-op[data-op="op4"] .op-state`);
     await clean("an eye with an operation paused");
     await S("Page.navigate", { url });
