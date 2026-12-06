@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### e2e: every operation type counted with Rotary thread (2026-12-06)
+
+The full run of 12-05 (v1.11.3): "a rotary setup offers every operation type" and "every operation type's new form is fully filled" still counted 26 types; Rotary thread (v1.10.0) is the 27th, offered and filled cleanly. The checks count 27.
+
 ### Save with the toolpaths (2026-12-06)
 
 (#29) File > Include toolpaths (under Save as...): ticked, Save and Save as put each operation's toolpath in
