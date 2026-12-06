@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing with Face the walls: no cut into the hub (2026-12-06)
+
+The PC full run of v1.25.0: usereye's "rotary adaptive finish across its slider" found Mar's impeller cut 3.4-3.6 mm into the hub at finish 0.6 and 1.0 (Face the walls on). Where a turned stretch of a level came back upright, the cuts after it were smoothed from the last cut before the turn, not from where the tool was: a move swinging A 52 degrees from there, split in two, its middle in the hub. Smoothing now starts again after a turned stretch, from the cut where it ends. The impeller at finish 0.6 is within 0.005 mm of the part, at 1.0 within 0.008 mm.
+
 ### The part scaled in its setup (2026-12-06)
 
 Mar #30: a part (an STL, a STEP or an OpenSCAD part) scaled as part of placing it. The Part's pane has a Handles row: Position (the arrows), Rotation (the rings) or Scale, one at a time in the 3D view. Scale shows a cube on X, Y and Z (dragged out or in: that axis only) and one in the middle (up or right: bigger alike along all three), 1% at a time (Shift: 0.1%), the percent beside the pointer; and X, Y and Z typed in percent, Locked (on by default) keeping them equal, with Reset to 100%. The part scales about its middle, which stays where it was; each drag or typed value is one edit; its operations' picks stay picked (found again on it) and plan again, and what was typed on the stock (a pocket's box, holes, an outline) stays where it is. The project keeps it as the model's `scale` (the engine scales it after the axis mapping, before the turn); a stock from a file is not scaled with it.

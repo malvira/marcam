@@ -158,6 +158,10 @@ fn track(m: &Move, p3: &mut Option<[f64; 3]>, rot: &mut (Option<f64>, Option<f64
         }
         Move::Plunge { r, .. } => rot.1 = Some(*r),
         Move::Cut { x, r, a, .. } => *rot = (Some(*x), Some(*r), *a),
+        // (Mar's impeller, its walls faced: the cuts after the tool turned back upright were
+        // smoothed from the last cut before it turned, a straight cut 3.5 mm into the hub) a
+        // pose leaves the tool where no cut's start says: the next cut kept as it is
+        Move::Pose { .. } => (rot.0, rot.1) = (None, None),
         _ => {}
     }
 }
@@ -418,5 +422,43 @@ mod tests {
         assert!(moves
             .iter()
             .all(|m| matches!(m, Move::Cut { a, .. } if *a > 20862.0)));
+    }
+
+    /// (Mar's impeller, its walls faced) cuts after the tool turned and came back upright: kept
+    /// where they are, not smoothed from the last cut before the turn (a move from there swinging
+    /// A 52 degrees, split in two: its middle 3.5 mm into the hub).
+    #[test]
+    fn cuts_after_a_pose_start_where_the_pose_left_the_tool() {
+        let cut = |x: f64, a: f64| Move::Cut {
+            x,
+            r: 3.79,
+            a,
+            feed: 375.0,
+            plunge_cap: 60.0,
+        };
+        let mut moves = vec![
+            cut(-0.876, -289.6),
+            Move::Pose {
+                tip: [-6.01, 1.23, 3.59],
+                axis: [0.0, 0.32, 0.95],
+                feed: Some(375.0),
+            },
+            cut(-5.999, -341.59),
+            cut(-5.988, -342.14),
+            cut(-5.977, -342.68),
+        ];
+        smooth_from(&mut moves, 0.005, false, (Some(-0.9), Some(3.79), -289.0));
+        let after: Vec<[f64; 2]> = moves[2..]
+            .iter()
+            .map(|m| match m {
+                Move::Cut { x, a, .. } => [*x, *a],
+                m => panic!("{m:?}"),
+            })
+            .collect();
+        assert!(
+            (after[0][0] + 5.999).abs() < 1e-9 && (after[0][1] + 341.59).abs() < 1e-9,
+            "{after:?}"
+        );
+        assert!(after.iter().all(|p| p[0] < -5.9), "{after:?}");
     }
 }
