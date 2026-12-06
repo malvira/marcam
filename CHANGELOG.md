@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: rotary adaptive finishing over the axis with Face the walls off (2026-12-06)
+
+The PC full run of v1.25.0: usereye's "rotary adaptive finishing: Y offset 0: over the axis all along" found 2,002 poses off the axis. Since Face the walls (Mar's #15, on by default) the levels on steep walls turn off the axis to face them, whatever the Y offset. The check types Y offset 0 and unticks Face the walls, as a person who wants it over the axis does, and finds every pose over the axis.
+
 ### usereye: the cut piece carried on types the Stock's Margin where it is (2026-12-06)
 
 The full run of 12-05 (v1.11.3): usereye's "the cut piece carried on" stopped at "nothing visible to click: #stockPane details.op-more": it opened the Stock's More to type the Margin, which is beside Fit to part since v1.4.0 (with no More when nothing is typed by hand). It types the Margin where it is.

@@ -6942,7 +6942,8 @@ try {
     const g1 = await gcode();
     await shot("rotary_adaptive_finish_fastest");
     check("rotary adaptive finishing: dragged to Fastest: planned again by itself, a shorter program, grade 3, the slider and the feed as left", g1.n < g0.n && /grade 3/.test(f1.info) && Math.abs(f1.value - during.value) < 0.011 && f1.feed === f0.feed, JSON.stringify({ g0, g1, f1 }));
-    // its Y offset typed: never off the axis
+    // its Y offset typed 0 and Face the walls off (on by default since Mar's #15: the levels on
+    // steep walls then turn off the axis to face them, whatever the offset): never off the axis
     await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
     await sleep(300);
     await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
@@ -6951,8 +6952,14 @@ try {
     await type("0");
     await key("Tab");
     await planned();
+    if (await read("!!document.querySelector('#opForm [name=follow_walls]')?.checked")) {
+      await read("document.querySelector('#opForm [name=follow_walls]').scrollIntoView({ block: 'center' }), true");
+      await click("#opForm [name=follow_walls]");
+      await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.type === 'rotary_adaptive_finish')?.follow_walls === false"), "Face the walls off", 20000).catch(() => {});
+      await planned();
+    }
     const g2 = await gcode();
-    check("rotary adaptive finishing: Y offset 0: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
+    check("rotary adaptive finishing: Y offset 0 and Face the walls off: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
     await clean("adaptive finish on the 4th axis");
   }
   // ---------------------------------------------------------------- finish slider
