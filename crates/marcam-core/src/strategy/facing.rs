@@ -110,8 +110,9 @@ impl Facing<'_> {
 
     /// A feed move from `a` to `b` of a pass at `y`: split where a straight move between their
     /// poses strays off the poses between (the ball's centre further than the tolerance from
-    /// theirs: `between` the pass's point that far between two), then [`Facing::feed`]; two
-    /// points as they were (neither turned) by `same`, the pass's own move.
+    /// theirs: `between` the pass's point that far between two, and its pose, found as the pass's
+    /// own points' are), then [`Facing::feed`]; two points as they were (neither turned) by
+    /// `same`, the pass's own move.
     #[allow(clippy::too_many_arguments)]
     pub fn follow(
         &self,
@@ -119,7 +120,7 @@ impl Facing<'_> {
         a: Pt,
         b: Pt,
         y: f64,
-        between: &dyn Fn([f64; 3], [f64; 3], f64) -> [f64; 3],
+        between: &dyn Fn([f64; 3], [f64; 3], f64) -> Pt,
         same: &Same,
         depth: u32,
     ) {
@@ -131,8 +132,7 @@ impl Facing<'_> {
         // (no finer than a quarter of the passes' own points: they are no truer than that, a pass
         // on the part stepping where the drops it was found with do)
         if depth < 2 {
-            let bm = between(a.0, b.0, 0.5);
-            let pm = self.pose(y, bm);
+            let (bm, pm) = between(a.0, b.0, 0.5);
             // (between two poses the ball's centre goes straight: see `feed`)
             let (ca, cb) = (self.centre(a.1), self.centre(b.1));
             let (u, v) = (self.centre(pm), [0, 1, 2].map(|k| 0.5 * (ca[k] + cb[k])));

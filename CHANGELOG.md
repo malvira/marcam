@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Wall finishing facing the walls writes the moves it needs (2026-12-06)
+
+Mar: "fix the facing move count". Rotary wall finishing with Face the walls on wrote far more moves
+than its passes need: 1.1 million on a ten-fin hub (73 times the upright tool's), 82,700 on a four-fin
+one. Points between a pass's own were turned from a rougher height than the pass's points and swung
+some 30 degrees there and back, a degree at a time; the floor passes split their moves far finer than
+the part's heights are known, and in channels narrower than their reach went down the middle seven
+times. Now 95,500 and 16,900 moves for the same passes, clean of the part.
+
 ### The playback's operations on its bar (2026-12-05)
 
 Mar: "the simulation playback should have snap markers in the time line for each op. the time line

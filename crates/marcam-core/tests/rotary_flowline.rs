@@ -425,3 +425,35 @@ fn a_tapered_ball_reaches_down_narrow_channels() {
     // (facing the walls, as wall finishing does by default, its floors reach as low as flowline's)
     assert!(ball > 6.9 && tapered < 6.05, "{ball} {tapered}");
 }
+
+/// (Mar: "fix the facing move count") wall finishing facing the walls writes about as many moves
+/// as the passes need: on the four fins a level swung 30 degrees and back a degree at a time along
+/// every pass (82,700 moves, 9.6 times the upright tool's), and on the ten fins every floor pass
+/// split each move 14 times over and went down the narrow channels' middle seven times (1.1 million,
+/// 73 times); clean of the part.
+#[test]
+fn wall_finishing_facing_the_walls_writes_the_moves_it_needs() {
+    for (n, most) in [(4usize, 3.0), (10, 8.0)] {
+        let mesh = fins(n);
+        let count = |extra: Value| {
+            let j = job(extra.clone());
+            let tps = marcam::plan_with_mesh(&j, Some(&mesh))
+                .unwrap_or_else(|e| panic!("{n} fins {extra}: {e}"));
+            let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+            let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+            assert!(
+                deepest < 0.01,
+                "{n} fins {extra}: {deepest} mm into the part"
+            );
+            tps[0].moves.len()
+        };
+        let faced = count(json!({"type": "rotary_wall", "step_down": 1.0}));
+        let upright =
+            count(json!({"type": "rotary_wall", "step_down": 1.0, "follow_walls": false}));
+        eprintln!("{n} fins: facing the walls {faced} moves, upright {upright}");
+        assert!(
+            faced as f64 <= most * upright as f64,
+            "{n} fins: {faced} moves, upright {upright}"
+        );
+    }
+}

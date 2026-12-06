@@ -1456,7 +1456,10 @@ fn face_chain(
     let (mut x, mut r, mut a) = from;
     // the last point cut and its pose (a pose off the planned place: turned)
     let mut cur: Option<Pt> = None;
-    let between = |p: [f64; 3], q: [f64; 3], t: f64| [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+    let between = |p: [f64; 3], q: [f64; 3], t: f64| {
+        let m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+        (m, fc.pose(0.0, m))
+    };
     let back = |out: &mut Vec<Move>, c: Option<Pt>, x: Option<f64>, a: f64| {
         if let (Some((q, p4)), Some(x)) = (c, x) {
             if p4 != [q[0], 0.0, q[1], q[2]] {

@@ -718,7 +718,10 @@ impl Side<'_> {
                 a,
                 b,
                 self.y,
-                &|p, q, t| self.between(p, q, t),
+                &|p, q, t| {
+                    let m = self.between(p, q, t);
+                    (m, f.pose(self.y, m))
+                },
                 &|o, p, q| self.feed(o, p, q, 0),
                 0,
             ),

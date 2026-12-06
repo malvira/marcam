@@ -122,8 +122,9 @@ pub fn rotary_wall(
 }
 
 /// A feed move of the upright tool `y` off the axis from `p0` to `p1` (X, tip Z, A), split
-/// where the part rises above the straight move (`zf` the tip's lowest height there), as
-/// poses; each step turns A at most `max_da` degrees (its feed timed along the chord).
+/// where the part rises above the straight move (`zf` the tip's lowest height there, on a grid
+/// `cell` apart in X and A), as poses; each step turns A at most [`MAX_DA`] degrees (its feed
+/// timed along the chord).
 #[allow(clippy::too_many_arguments)]
 fn offset_refine(
     out: &mut Vec<Move>,
@@ -134,18 +135,24 @@ fn offset_refine(
     tol: f64,
     depth: u32,
     feeds: (f64, f64, f64),
+    cell: [f64; 2],
 ) {
     let at = |t: f64| [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * t);
     let rises = [0.25, 0.5, 0.75].iter().any(|&t| {
         let p = at(t);
         zf(p[0], p[2]) > p[1] + tol
     });
-    if (rises && depth < 14) || (p1[2] - p0[2]).abs() > MAX_DA {
+    // (no finer than a quarter of the grid's cell: `zf` is the highest of the grid round a point
+    // between its points, so just off a pass's point, on the grid, it steps up to its neighbour's;
+    // split toward that step, the move was halved the 14 times, all along every floor pass in the
+    // ten fins' narrow channels: 900,000 moves)
+    let coarse = (p1[0] - p0[0]).abs() > 0.25 * cell[0] || (p1[2] - p0[2]).abs() > 0.25 * cell[1];
+    if (rises && depth < 14 && coarse) || (p1[2] - p0[2]).abs() > MAX_DA {
         let m = at(0.5);
         // (on the part where it rises, else on the straight move: only cut up for turning)
         let mid = [m[0], if rises { zf(m[0], m[2]) } else { m[1] }, m[2]];
-        offset_refine(out, zf, p0, mid, y, tol, depth + 1, feeds);
-        offset_refine(out, zf, mid, p1, y, tol, depth + 1, feeds);
+        offset_refine(out, zf, p0, mid, y, tol, depth + 1, feeds, cell);
+        offset_refine(out, zf, mid, p1, y, tol, depth + 1, feeds, cell);
         return;
     }
     let f = descent_feed(p0, p1, y, feeds);
@@ -329,6 +336,7 @@ pub fn rotary_wall_offset(
         }
         levels.push(None);
         let br = dc.cutter().radius();
+        let cell = [dxs, SEARCH_DEG / FINE as f64];
         for level in levels {
             if crate::budget::over() {
                 break;
@@ -412,6 +420,15 @@ pub fn rotary_wall_offset(
                 // inward across the floor: from the higher edge down, from the lower up
                 let inward = if sign > 0.0 { -1.0 } else { 1.0 };
                 for k in 0..=floor_passes {
+                    // (none once the one before met the middle all along: in a channel narrower
+                    // than its reach each went down the middle again, seven times the same)
+                    if k > 0
+                        && (0..n).all(|i| {
+                            (k - 1) as f64 * dstep_at(c.xs[i], edge(i)) >= 0.5 * (c.hi[i] - c.lo[i])
+                        })
+                    {
+                        break;
+                    }
                     let pass_a = |i: usize| {
                         let half = 0.5 * (c.hi[i] - c.lo[i]);
                         let d = dstep_at(c.xs[i], edge(i));
@@ -430,13 +447,19 @@ pub fn rotary_wall_offset(
                         let q = [c.xs[i], zf(c.xs[i], a), a];
                         let q4 = face(q, i);
                         let same = |o: &mut Vec<Move>, p: [f64; 3], q: [f64; 3]| {
-                            offset_refine(o, &zf, p, q, y, tol, 0, feeds)
+                            offset_refine(o, &zf, p, q, y, tol, 0, feeds, cell)
                         };
                         match &facing {
                             Some(f) => {
+                                // (posed as the pass's points are, from the tip dropped exactly:
+                                // posed from the grid's height, up to its highest round, it was
+                                // posed off another face, turned some 30 degrees less than the
+                                // points either side, and each move swung there and back a
+                                // degree at a time: 27,000 moves a level on the four fins)
                                 let between = |p: [f64; 3], q: [f64; 3], t: f64| {
                                     let m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
-                                    [m[0], zf(m[0], m[2]), m[2]]
+                                    let m = [m[0], zf(m[0], m[2]), m[2]];
+                                    (m, face(m, i))
                                 };
                                 f.follow(&mut out, p, (q, q4), y, &between, &same, 0)
                             }

@@ -9671,7 +9671,7 @@ try {
     // the G-code's Y words on feed moves: how many different, and the verifier's line
     const ys = async () => {
       await planned();
-      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
+      const r = await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, gcodeLines: g.split(String.fromCharCode(10)).length, verifier: document.getElementById('summary').innerText.split(String.fromCharCode(10)).find((l) => /^Verifier/.test(l)) || '', gouge: /GOUGE/.test(document.getElementById('summary').innerText) }; })())");
       const o = JSON.parse(r);
       o.lines = await fileLines();
       o.verifier = o.lines.filter((l) => /^Verifier/.test(l)).join(' | ');
@@ -9686,6 +9686,9 @@ try {
     }
     const fixed = await ys();
     check("rotary wall finishing: \"Face the walls\" in its form, on", !!box && box.on, JSON.stringify(box));
+    // (Mar: "fix the facing move count": a level swung 30 degrees and back a degree at a time, some
+    // ten times the upright tool's lines)
+    check("wall finishing facing the walls: no more than 3 times the G-code lines of the upright tool's", follow.gcodeLines > 100 && follow.gcodeLines <= 3 * fixed.gcodeLines, JSON.stringify({ faced: follow.gcodeLines, upright: fixed.gcodeLines }));
     check("wall finishing facing the walls, Y varies along the passes; off, over the axis; verified clean both ways",
       follow.n > 20 && fixed.n <= 1 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(follow.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(fixed.verifier) && !follow.gouge && !fixed.gouge, JSON.stringify({ follow, fixed }));
     await clean("wall finishing facing the walls");
