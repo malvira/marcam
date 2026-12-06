@@ -1714,8 +1714,7 @@ try {
     // the bar fitted to it, no margin round it (a Ø20 bar)
     await click("#tree .tree-setup.active [data-act=stock]");
     await settled();
-    // (the margin is under the Stock's More)
-    await openMore("stockPane");
+    // (the margin beside Fit to part since v1.4.0, not under a More)
     await typeInto("#stMargin", "0");
     await click("#stFit", "Fit to part");
     await settled();

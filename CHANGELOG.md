@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the cut piece carried on types the Stock's Margin where it is (2026-12-06)
+
+The full run of 12-05 (v1.11.3): usereye's "the cut piece carried on" stopped at "nothing visible to click: #stockPane details.op-more": it opened the Stock's More to type the Margin, which is beside Fit to part since v1.4.0 (with no More when nothing is typed by hand). It types the Margin where it is.
+
 ### e2e: contour tabs read the G-code's comment as written (2026-12-06)
 
 The full run of 12-05 (v1.11.3): "contour tabs placed by hand" looked for "contour (with tabs)" in the G-code; since NC comments are never nested (v1.11.2) it is written "(--- contour [with tabs] ---)". The check reads it so.
