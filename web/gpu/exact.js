@@ -67,13 +67,12 @@ uniform int exMaxSteps;
 // A draw takes as long as its slowest rays, and one past the driver's two seconds resets the GPU:
 // a ray that would do more stops, its pixel marked (w 3) and shown as its nearest exact neighbour)
 uniform float exWorkMax;
+// (counted without a branch where the work is done, poses in exHolds and exExit; looked at only in
+// the main loop, a node and a piece at a time: each check is code the driver compiles, a second
+// more of it at load with one in every loop)
 float exWork = 0.0;
+float exWorkEnd = 1e30;
 bool exOver = false;
-bool exSpent() {
-  exWork += 1.0;
-  if (exWorkMax > 0.0 && exWork > exWorkMax) exOver = true;
-  return exOver;
-}
 // (1: loop bounds the compiler cannot know, so it does not unroll them)
 uniform int exLoop;
 // (material left: the stock coloured by its distance to the part, as left3d measures it)
@@ -539,7 +538,7 @@ float exHolds(int pi, vec3 x, float eps) {
   float done = -EX_INF, ga = 0.0, gb = 0.0, gc = 0.0, gv = 0.0, gx = 0.5;
   bool gright = false;
   for (int it = 0; it < 160 * exLoop; it++) {
-    if (exSpent()) return -1.0;
+    exWork += 1.0;
     float f = phase == 0 ? 0.5 : phase == 1 ? float(k) * h : gx;
     vec3 tip, axis;
     exPose(T0, T1, T2, T3.z, f, tip, axis);
@@ -614,7 +613,7 @@ bool exExit(int pi, float f, vec3 o, vec3 d, out float t1, out vec3 n1) {
   // phase 0: at f (a straight piece: its sweep); 1: on down from k0; 2: on up from k0 + 1
   int phase = 0, k = k0;
   for (int it = 0; it < 40 * exLoop; it++) {
-    if (exSpent()) return false;
+    exWork += 1.0;
     vec3 P = T0.xyz, V = T1.xyz, A = T2.xyz;
     if (turning) {
       exPose(T0, T1, T2, T3.z, phase == 0 ? f : float(k) * h, P, A);
@@ -695,7 +694,7 @@ float exLeftAt(vec3 p) {
   int sp = 0;
   stack[sp++] = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0 || exSpent()) break;
+    if (sp == 0) break;
     int ni = stack[--sp];
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
@@ -729,7 +728,7 @@ float exLeftAt(vec3 p) {
       }
     }
   }
-  if (!found || exOver) return exLeftR;
+  if (!found) return exLeftR;
   return dot(p - at, sum * exPartSign) <= 0.0 ? 0.0 : best;
 }
 
@@ -739,7 +738,7 @@ bool exOverPart(vec2 p) {
   int sp = 0;
   stack[sp++] = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0 || exSpent()) break;
+    if (sp == 0) break;
     int ni = stack[--sp];
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
@@ -972,6 +971,7 @@ void exactCast() {
   int stack[64];
   exSteps = 0.0;
   exWork = 0.0;
+  exWorkEnd = exWorkMax > 0.0 ? exWorkMax : 1e30;
   exOver = false;
   // (then a last look for its colour: the first operation to have cut within EX_COLOUR of the
   // surface there; see COLOUR_DEPTH in exact.rs)
@@ -996,7 +996,8 @@ void exactCast() {
     int sp = 0;
     stack[sp++] = 0;
     for (int guard = 0; guard < 100000 * exLoop; guard++) {
-      if (sp == 0 || nc >= 8 || exSpent()) break;
+      exWork += 1.0;
+      if (sp == 0 || nc >= 8 || exWork > exWorkEnd) break;
       int ni = stack[--sp];
       vec4 N0 = exFetch(exNodes, 3 * ni);
       vec4 N1 = exFetch(exNodes, 3 * ni + 1);
@@ -1022,7 +1023,7 @@ void exactCast() {
         if (dup) continue;
         // (tested in one place for both passes: the GPU's compiler inlines every call)
         float f = exHolds(pi, p, eps);
-        if (exOver) break;
+        if (exWork > exWorkEnd) break;
         if (colourPass) {
           if (f >= 0.0) { firstSeg = sg; colourPiece = pi; }
           continue;
@@ -1030,6 +1031,7 @@ void exactCast() {
         if (f >= 0.0) { cand[nc] = pi; candF[nc] = f; nc++; }
       }
     }
+    exOver = exWork > exWorkEnd;
     if (exOver) break;
     // where each leaves it: the furthest
     for (int c = 0; c < 8 * exLoop; c++) {
@@ -1038,6 +1040,7 @@ void exactCast() {
       vec3 nn;
       if (exExit(cand[c], candF[c], o, d, ex, nn) && ex > best) { best = ex; found = cand[c]; fn = nn; }
     }
+    exOver = exWork > exWorkEnd;
     if (exOver) break;
     if (colourPass) break;
     if (found < 0 && seeded && hitPiece < 0) {
@@ -1312,7 +1315,7 @@ void main() {
     // the exact view, once drawn whole, in the main scene: its colour and depth as drawn
     this.quadMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { tColor: { value: null }, tPos: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) } },
+      uniforms: { tColor: { value: null }, tPos: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 } },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
       // (its depth where its points are in the view it was drawn for)
       fragmentShader: `uniform sampler2D tColor;
@@ -1320,6 +1323,7 @@ uniform highp sampler2D tPos;
 uniform mat4 uMVP;
 uniform vec2 uScale;
 uniform vec2 uSize;
+uniform int uFill;
 layout(location = 0) out highp vec4 pcOut;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy * uScale);
@@ -1330,8 +1334,9 @@ void main() {
   if (at.w > 2.75) {
     ivec2 lim = textureSize(tPos, 0) - 1;
     int best = 1000;
-    for (int j = -4; j <= 4; j++)
-      for (int i = -4; i <= 4; i++) {
+    // (bounds the compiler cannot know: not unrolled, 81 times over, at load)
+    for (int j = -uFill; j <= uFill; j++)
+      for (int i = -uFill; i <= uFill; i++) {
         ivec2 qn = p + ivec2(i, j);
         if (any(lessThan(qn, ivec2(0))) || any(greaterThan(qn, lim))) continue;
         vec4 pn = texelFetch(tPos, qn, 0);

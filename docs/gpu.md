@@ -311,8 +311,9 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
 - **Each ray's work bounded.** A draw takes as long as its slowest rays, and a draw past the
   driver's 2 s resets the GPU (on Windows, a TDR; long draws bluescreened the PC). A ray counts its
-  work (`exWork`: each pose of a tool tried in `exHolds` and `exExit`, each node of the pieces' and
-  the part's trees looked at) and stops at `WORK_MAX` (80,000, the uniform `exWorkMax`; 0: no end).
+  work (`exWork`: each pose of a tool tried in `exHolds` and `exExit`, each node of the pieces' tree
+  looked at; added without a branch where it is done, looked at only in the main loop, a node and a
+  piece at a time, as each check is code the driver compiles at load) and stops at `WORK_MAX` (80,000, the uniform `exWorkMax`; 0: no end).
   Its pixel is marked (w 3 in its point, at the far plane): never moved on as a sample, cast again
   in the next moving frame, kept as it is when the picture is relit, and shown as its nearest exact
   neighbour within 4 pixels (none: nothing). Rays within the budget are the same to the bit. Mar's

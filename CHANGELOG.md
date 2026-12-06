@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Material left: the page's first load no longer held longer for the ray bound (2026-12-06)
+
+The bound on each ray's work (the entry below) made the GPU's driver compile the sharp picture's
+programs about a second longer at a browser's first load of a project (Mar's impeller: 7.1 s against
+6.2 s; the screen not drawn meanwhile). Its count is now added without a branch inside the inner
+loops and looked at only in the main loop, and the fill of a stopped ray's pixel is a loop the
+compiler does not unroll: 6.5 s, about as before. The longest draw stays about 0.45 s.
+
 ### Material left: no draw of the sharp picture runs near the GPU's reset (2026-12-06)
 
 Mar's impeller with Material left on: one draw of the sharp picture took 1.6 s on the GPU, near the
