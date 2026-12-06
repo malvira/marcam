@@ -55,6 +55,11 @@ function startWorker(which = "main") {
       if (p.cmd === "planAndPost") partialMoves(p.run, ev.data.moves);
       return;
     }
+    // (an operation planned, as the planner keeps it: kept here too, see dropPlan)
+    if (ev.data.cached) {
+      if (p.cmd === "planAndPost") planKept.set(ev.data.cached[0], ev.data.cached[1]);
+      return;
+    }
     // (where the call is, as it goes: for the diagnostics)
     if (ev.data.phase) {
       p.phase = ev.data.phase;
@@ -155,14 +160,32 @@ function dropStats(why = "superseded") {
   for (const [id, p] of [...pending.entries()]) if (p.worker === "stats") (pending.delete(id), p.reject(new Error(why)));
   workers.stats = null;
 }
+/** The operations the planning worker has planned, by their plan-cache key (JSON text, as its
+ *  engine keeps them): those of the last plan done, and any planned since. A planning worker
+ *  started in its place (see dropPlan) is given them first, so it plans none of them again. */
+const planKept = new Map();
+/** After a plan: only its operations kept (`keys`, its result's plan_cache_keys). */
+function planKeptOnly(keys) {
+  const keep = new Set(keys);
+  for (const k of [...planKept.keys()]) if (!keep.has(k)) planKept.delete(k);
+}
+/** Whether the planning worker is planning (a plan asked for and not answered). */
+const planRunning = () => [...pending.values()].some((p) => p.worker === "main" && p.cmd === "planAndPost");
 /** The plan of a project gone stopped (New, Open, an example): its worker ended and started again, what
  *  else waits on it asked again, in order. (The new project's own first calls waited behind it,
- *  nothing of it on the screen until the old plan was done.) */
-function dropPlan(why = "superseded") {
+ *  nothing of it on the screen until the old plan was done.)
+ *  `reseed`: (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can
+ *  leave the plan spinners spinning forever") a plan superseded by an edit of the same project:
+ *  it ran on to its end, minutes on the impeller, and the edit's plan waited behind it with every
+ *  wheel turning and no progress. Stopped now, the new worker given the operations planned so far
+ *  (planKept) first: only what the edit changed is planned again. */
+function dropPlan(why = "superseded", reseed = false) {
   const waiting = [...pending.entries()].filter(([, p]) => p.worker === "main");
   if (!waiting.some(([, p]) => p.cmd === "planAndPost")) return;
   workers.main.terminate();
   startWorker("main");
+  if (!reseed) planKept.clear();
+  else if (planKept.size) engineOn("main", "seedPlanCache", `[${[...planKept].map(([k, op]) => `[${JSON.stringify(k)},${op}]`).join(",")}]`).catch(() => {});
   for (const [id, p] of waiting)
     if (p.cmd === "planAndPost") (pending.delete(id), p.reject(new Error(why)));
     else workers.main.postMessage({ id, cmd: p.cmd, args: p.args });
@@ -896,6 +919,8 @@ async function resetProject(msg, actions) {
   else if (statsBusy()) dropStats("superseded");
   state.genRun = (state.genRun || 0) + 1;
   dropPlan();
+  // (the operations planned for the project gone: not handed to a worker for the next one)
+  planKept.clear();
   // (a plan still finding indexed roughing's angles holds no planAndPost yet: dropPlan left it
   // marked planning, and the run, superseded, never cleared it. The next project then never
   // said it was opened, and never settled)
@@ -1210,6 +1235,17 @@ async function withGapAngles(job, setupId, stale) {
   return copy;
 }
 
+/** A plan under way stopped, nothing planned in its place: its run superseded (its result
+ *  dropped), what it planned so far kept for the next (see dropPlan). */
+function stopPlan() {
+  if (!state.planning && !planRunning()) return;
+  state.genRun = (state.genRun || 0) + 1;
+  dropPlan("superseded", true);
+  state.planning = null;
+  window.__marcam.planProgress = null;
+  $("generate").disabled = $("simulate").disabled = false;
+}
+
 async function generate(opts = {}) {
   // (a click passes an event)
   if (opts instanceof Event) opts = {};
@@ -1224,6 +1260,8 @@ async function generate(opts = {}) {
   // (Mar) every operation to plan paused or held: nothing planned, the last results kept,
   // shown as not current
   if (opts.auto && hasEnabledOps(job) && !hasEnabledOps(effective(job))) {
+    // (a plan under way, of operations now paused: stopped, its toolpaths never shown)
+    stopPlan();
     if (state.result) {
       state.stale = true;
       document.body.classList.add("stale");
@@ -1248,6 +1286,8 @@ async function generate(opts = {}) {
   if (!hasEnabledOps(job)) {
     // (planned by itself: nothing to plan is no error, a quiet hint to add an operation)
     if (opts.auto) {
+      // (a plan under way, of operations now disabled: stopped, its toolpaths never shown)
+      stopPlan();
       if (state.result || !$("emptyState") || staleNoSetups(job)) clearResults(hasPart(job) ? NO_OPS : "", []);
       return;
     }
@@ -1268,6 +1308,10 @@ async function generate(opts = {}) {
   if (window.__marcam.machining?.state?.autoOpening) cancelEngine("replanning");
   setStatus(opts.auto ? "Updating the toolpaths..." : "Generating...", "busy");
   const run = (state.genRun = (state.genRun || 0) + 1);
+  // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the
+  // plan spinners spinning forever") the plan before, of the project as it was, stopped: this
+  // one starts at once, with what that one planned so far (see dropPlan)
+  if (planRunning()) dropPlan("superseded", true);
   const hadSim = !!state.sim;
   state.planning = job;
   state.planError = null;
@@ -1284,7 +1328,8 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
-    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM });
+    // (cache_out: each operation planned told as it is kept, see planKept)
+    const call = engine("planAndPost", planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true });
     // (its toolpaths drawn as they come, as this run's)
     for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
     const { result } = await call;
@@ -1298,6 +1343,10 @@ async function generate(opts = {}) {
     const ms = performance.now() - t0;
     // an edit since then (auto-regenerate) has asked for a newer run: this one is dropped
     if (run !== state.genRun) return;
+    // (the operations kept for a planning worker started anew: this plan's; its worker keeps
+    // the others itself)
+    if (result.plan_cache_keys) planKeptOnly(result.plan_cache_keys);
+    delete result.plan_cache_keys;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
     // (its toolpaths drawn as they came: gone, the results show them; a paused operation's

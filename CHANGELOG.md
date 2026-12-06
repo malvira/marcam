@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A click while the toolpaths are being planned no longer leaves the wheels spinning (2026-12-06)
+
+Mar: "clicking an op's checkbox in the plan, or pausing ops, while things are replanning can leave the plan
+spinners spinning forever instead of showing progress." A plan made out of date by a click (an operation
+ticked off, a pause mark, any edit) ran on to its end, minutes on the impeller, and the plan for the click
+waited behind it with every wheel turning and no progress (if everything left was paused, the old plan's
+toolpaths even came back when it ended). Now the old plan is stopped at once and the new one starts straight
+away, its wheels filling as it goes; the operations the old one had already planned are handed over, so
+none is planned twice. (The gouge and holder checks after it run in full that once.)
+
 ### Material left: the page's first load no longer held longer for the ray bound (2026-12-06)
 
 The bound on each ray's work (the entry below) made the GPU's driver compile the sharp picture's

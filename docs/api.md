@@ -205,7 +205,11 @@ All calls take and return JSON. No wasm-bindgen is needed.
     also told as they are planned, to `load(..., { onMoves(meta, points) })` (`points` as the
     polyline's, `meta` `{program, done, ops: [{id, start}]}`); in Rust, `set_moves_hook` is told
     each program's moves (`MovesSoFar`) as they are planned, and `render::Polyline` turns moves
-    fed in pieces into the same points.
+    fed in pieces into the same points. With `cache_out: true` each operation the plan cache keeps
+    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and the
+    result's `plan_cache_keys` lists the keys the plan used; `seedPlanCache(json)` (the text
+    `[[key, op], ...]`) gives them to another engine, whose plan then reuses them (in Rust:
+    `PlanCache::export`, `set_cache_hook`, `PlanCache::seed`, `PlanCache::take_used`).
 - **Operations:**
   - `opTypes()` lists the operation types;
   - `opDefaults(doc, {type, setup, tool, geometry, machine}, mesh)` returns a new operation

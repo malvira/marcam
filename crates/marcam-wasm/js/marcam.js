@@ -22,7 +22,8 @@ async function instantiate(source, imports) {
  *  the checks), for diagnostics. `opts.onMoves(meta, points)`: a plan's toolpaths as they are
  *  made (`planAndPost` with `stream: true`): `points` a Float32Array as `toolpath.points`, `meta`
  *  {program, done, ops: [{id, start}]} (which operation each run of points is of; `done`: the
- *  operation just finished). */
+ *  operation just finished). `opts.onCached(key, op)`: each operation a plan with `cache_out:
+ *  true` planned, as it is kept (JSON text), for `seedPlanCache` of another engine. */
 export async function load(source, opts = {}) {
   let mem = null;
   const imports = {
@@ -32,6 +33,9 @@ export async function load(source, opts = {}) {
       },
       marcam_moves: (meta, metaLen, pts, n) => {
         if (opts.onMoves && mem) opts.onMoves(JSON.parse(dec.decode(new Uint8Array(mem.buffer, meta, metaLen).slice())), new Float32Array(mem.buffer, pts, n).slice());
+      },
+      marcam_cached: (key, keyLen, op, opLen) => {
+        if (opts.onCached && mem) opts.onCached(dec.decode(new Uint8Array(mem.buffer, key, keyLen).slice()), dec.decode(new Uint8Array(mem.buffer, op, opLen).slice()));
       },
       marcam_now: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
     },
@@ -144,6 +148,9 @@ export async function load(source, opts = {}) {
     // the toolpaths planned elsewhere (planAndPost's toolpaths_json), handed to this worker
     // under a key; calls whose opts.plan_key is that key use them instead of planning again
     seedPlan: (key, toolpathsJson) => call("seed_plan", key, toolpathsJson),
+    // operations another engine planned (what its opts.onCached was told, as the JSON text
+    // `[[key, op], ...]`), kept in this one's plan cache: a plan of them here reuses them
+    seedPlanCache: (entriesJson) => call("seed_plan_cache", entriesJson),
     readGcode: (text, frame) => call("read_gcode", text, frame || "three"),
     addCustom: (doc, opts) => call("add_custom", doc, opts),
     gapPick: (opts) => call("gap_pick", opts || {}),

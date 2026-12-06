@@ -1301,9 +1301,15 @@ pub struct PlanCache {
     /// Operations reused / planned in the last run (see [`PlanCache::take_counts`]).
     pub hits: usize,
     pub misses: usize,
+    /// Each operation planned told to the cache hook ([`set_cache_hook`]) as it is kept, so a
+    /// host can hand them to another engine ([`PlanCache::seed`]): a browser page whose
+    /// planning worker is ended mid-plan (a plan superseded) seeds the new one with them.
+    pub export: bool,
+    /// The keys of the operations the runs since [`PlanCache::take_used`] reused or planned.
+    used: Vec<u64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct CachedOp {
     /// The operation's moves (from its marker on), with its marker's number to renumber.
     moves: Vec<Move>,
@@ -1334,6 +1340,50 @@ impl PlanCache {
 
     pub fn len(&self) -> usize {
         self.map.len()
+    }
+
+    /// The keys (hex) of the operations reused or planned since the last call, in order, each
+    /// once: what a host keeps of what [`PlanCache::export`] told it.
+    pub fn take_used(&mut self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        std::mem::take(&mut self.used)
+            .into_iter()
+            .filter(|k| seen.insert(*k))
+            .map(|k| format!("{k:016x}"))
+            .collect()
+    }
+
+    /// Operations planned by another engine (the JSON texts the cache hook was told, as
+    /// `[[key, op], ...]`) kept as if planned here. Returns how many.
+    pub fn seed(&mut self, json: &str) -> Result<usize, String> {
+        let got: Vec<(String, CachedOp)> =
+            serde_json::from_str(json).map_err(|e| format!("plan cache: {e}"))?;
+        let n = got.len();
+        for (k, op) in got {
+            let key =
+                u64::from_str_radix(&k, 16).map_err(|e| format!("plan cache key {k}: {e}"))?;
+            if self.map.len() >= PlanCache::MAX_OPS {
+                self.map.clear();
+            }
+            self.map.insert(key, op);
+        }
+        Ok(n)
+    }
+
+    /// Operation `op` kept under `key` (told to the cache hook when exporting).
+    fn keep(&mut self, key: u64, op: CachedOp) {
+        if self.map.len() >= PlanCache::MAX_OPS {
+            self.map.clear();
+        }
+        if self.export {
+            if let Some(f) = CACHED.get() {
+                if let Ok(text) = serde_json::to_string(&op) {
+                    f(&format!("{key:016x}"), &text);
+                }
+            }
+        }
+        self.used.push(key);
+        self.map.insert(key, op);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1713,10 +1763,7 @@ pub fn is_surface_op(op: &Operation) -> bool {
 /// without planning them. Returns `e`.
 fn refuse(cache: Option<&mut PlanCache>, key: Option<u64>, e: Error) -> Error {
     if let (Some(cache), Some(key)) = (cache, key) {
-        if cache.map.len() >= PlanCache::MAX_OPS {
-            cache.map.clear();
-        }
-        cache.map.insert(
+        cache.keep(
             key,
             CachedOp {
                 moves: Vec::new(),
@@ -1786,6 +1833,14 @@ pub(crate) fn moves_told(m: &MovesSoFar) {
     if let Some(f) = MOVES.get() {
         f(m);
     }
+}
+
+static CACHED: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
+
+/// Told each operation a [`PlanCache`] with `export` on keeps, as it is kept: its key and the
+/// operation (JSON), what [`PlanCache::seed`] takes. Set once.
+pub fn set_cache_hook(f: fn(&str, &str)) {
+    let _ = CACHED.set(f);
 }
 
 static PHASE: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
@@ -2186,6 +2241,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
             if let Some(hit) = cache.map.get(&key) {
                 cache.hits += 1;
+                cache.used.push(key);
                 if let Some(why) = &hit.refused {
                     return Err(Error::Invalid(why.clone()));
                 }
@@ -3860,10 +3916,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (b.x, b.r, b.a, b.p3, current, first_tool) = before_op;
         }
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
-            if cache.map.len() >= PlanCache::MAX_OPS {
-                cache.map.clear();
-            }
-            cache.map.insert(
+            cache.keep(
                 key,
                 CachedOp {
                     moves: b.moves[cache_from..].to_vec(),

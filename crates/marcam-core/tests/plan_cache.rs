@@ -475,3 +475,49 @@ fn an_added_operation_alone_is_planned() {
         );
     }
 }
+
+/// What the cache hook was told (only the test below turns `export` on).
+static TOLD: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn told(key: &str, op: &str) {
+    TOLD.lock().unwrap().push((key.to_string(), op.to_string()));
+}
+
+#[test]
+fn operations_told_as_kept_seed_another_cache_that_replays_them_bit_for_bit() {
+    // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the
+    // plan spinners spinning forever") the browser ends a planning worker whose plan is
+    // superseded and gives the next one what it planned: the next plans none of it again
+    marcam::set_cache_hook(told);
+    for (name, job, mesh, _) in &examples() {
+        TOLD.lock().unwrap().clear();
+        let mut cache = PlanCache::new();
+        cache.export = true;
+        let first = plan_with_mesh_cached(job, mesh.as_ref(), &mut cache).unwrap();
+        let used = cache.take_used();
+        let got = std::mem::take(&mut *TOLD.lock().unwrap());
+        assert_eq!(got.len(), ops(job), "{name}: every operation told");
+        assert_eq!(
+            got.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+            used,
+            "{name}: the keys used are those told"
+        );
+        let text = format!(
+            "[{}]",
+            got.iter()
+                .map(|(k, op)| format!("[{},{op}]", serde_json::to_string(k).unwrap()))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let mut other = PlanCache::new();
+        assert_eq!(other.seed(&text).unwrap(), ops(job), "{name}: seeded");
+        let again = plan_with_mesh_cached(job, mesh.as_ref(), &mut other).unwrap();
+        assert_eq!(again, first, "{name}: the same toolpaths");
+        assert_eq!(
+            other.take_counts(),
+            (ops(job), 0),
+            "{name}: nothing planned again"
+        );
+        assert_eq!(other.take_used(), used, "{name}: the same keys used");
+    }
+}

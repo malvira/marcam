@@ -288,7 +288,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   Save's file (`bundleWrite`) and the picker's (`faceRegions`, `pickables`, `applyPicks`, `resolvePicks`,
   `surfacePatches`) go to an "edit" worker, so a tool added, an operation's tool changed, an operation
   added or a pick shows at once, and Save saves at once, not when that work ends. That worker and the ones that find the angles are ended once idle for 15 s:
-  an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`) and a plan's moves as they are made (`marcam_moves`, see below).
+  an engine's memory never shrinks. `worker.js` tells the page where a long call has got to (`marcam_phase`), a plan's moves as they are made (`marcam_moves`, see below) and the operations it planned (`marcam_cached`, see Live planning).
 - **Planning on several cores** (`marcam::prefetch`, native hosts: CLI, MCP, C, Python). The pieces of
   a finishing operation (flowline rows and passes, rotary parallel's points, adaptive finish's rows,
   regions and chains, the gouge check's moves) are planned ahead on rayon's threads, their moves thrown
@@ -298,7 +298,16 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   threads; a wrong guess only costs asking again. In the browser (one thread to an engine) nothing is
   asked ahead.
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
-  touched. A newer request supersedes a running one. Old results stay on screen until the new
+  touched. A newer request supersedes a running one: the planning worker is ended and started
+  again at once (the only way to stop a call in WebAssembly; it ran on to its end before, minutes on
+  the impeller, the new plan and its progress waiting behind it), and the new worker is first given the
+  operations planned so far (`dropPlan(.., true)`): each plan asks with `cache_out: true`, its engine
+  tells every operation its `PlanCache` keeps as it keeps it (`marcam_cached`, `set_cache_hook`, the key
+  in hex and the operation as JSON), the page keeps them (`planKept`, pruned after each plan to the
+  keys it used, `plan_cache_keys`) and seeds the new engine with them (`seedPlanCache`,
+  `PlanCache::seed`): the same moves, bit for bit. What else the old engine kept is gone: the checks
+  (`CheckCache`) and a carried setup's stock are made again once. A pause or a disable that leaves
+  nothing to plan stops the running plan too (`stopPlan`). Old results stay on screen until the new
   ones come; exports wait for the current results. View actions plan nothing. An operation being added is
   previewed by the planner, except an indexed roughing whose angles are not found yet.
 - **Operations paused.** A click on an operation's badge in the tree (its progress wheel, its

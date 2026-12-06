@@ -10239,6 +10239,77 @@ try {
     check("Stock from a file: a saved project keeps its file, and its stock as it was", bundle.names.includes(bundle.stock.file) && bundle.stock.shape === "file" && bundle.stock.place === "centred", JSON.stringify(bundle));
     await clean("stock from a file");
   }
+  // ---------------------------------------------------------------- a click while a plan runs
+  // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the plan
+  // spinners spinning forever") the plate example, every plan holding its worker 20 s longer
+  // (?testPlanBusyMs) as a long plan does; an edit typed, and while its plan runs an operation's
+  // checkbox clicked off: the plan of the edit stopped, the one of the click done in about one
+  // plan's time (not the rest of the first one and then its own); again with a pause mark clicked
+  if (want("a click while a plan runs")) {
+    const BUSY = 20000;
+    await S("Page.navigate", { url: `${url}${url.includes("?") ? "&" : "?"}testPlanBusyMs=${BUSY}` });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const atRest = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => /^(planned|off|empty|paused|held)$/.test(v)) && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(atRest, "the plate example planned", 240000 * SLACK);
+    await settled();
+    const badgeOf = (id) => `#tree .tree-op[data-op="${id}"] .op-state`;
+    const plans = () => read("window.__marcam.calls.planAndPost || 0");
+    /** op5's stepover typed again: a plan under way (some badge being planned). */
+    const editPlanned = async () => {
+      // (selected already, after the first: a click on it again folds its form away)
+      const op5 = () => read(`!!document.querySelector('#tree .tree-op.sel[data-op="op5"]')`);
+      if (!(await op5()) || !(await where("#opForm [name=stepover]"))) await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+      await waitFor(async () => (await op5()) && !!(await where("#opForm [name=stepover]")), "op5 selected, its form shown", 10000);
+      // (the form drawn again as the plan before lands: its field gone for a moment)
+      await sleep(1000);
+      await waitFor(async () => (await op5()) && !!(await where("#opForm [name=stepover]")), "op5's form", 10000);
+      const so = await read("document.querySelector('#opForm [name=stepover]')?.value");
+      await typeInto("#opForm [name=stepover]", so === "0.35" ? "0.4" : "0.35");
+      await waitFor(async () => Object.values(await states()).includes("planning"), "the edit's plan under way", 20000);
+      await sleep(3000);
+    };
+    // ---- a checkbox clicked off while the edit is planned
+    await editPlanned();
+    const p0 = await plans();
+    const t0 = Date.now();
+    await click(`#tree .tree-op[data-op="op3"] input[data-act=enable]`);
+    await waitFor(atRest, "planned after the click", 120000 * SLACK).catch(() => {});
+    const took1 = Date.now() - t0;
+    const s1 = await states();
+    const st1 = await read("document.getElementById('status').textContent");
+    await shot("click_while_planning");
+    check(`an operation's checkbox clicked off while an edit is planned: the edit's plan stopped, the click's done in about one plan's time (${(took1 / 1000).toFixed(1)} s, a plan ${BUSY / 1000} s); every badge planned again, op3 off`,
+      took1 < 1.6 * BUSY && s1.op3 === "off" && Object.entries(s1).every(([k, v]) => k === "op3" || v === "planned") && /Updated/.test(st1) && (await plans()) - p0 === 1,
+      JSON.stringify({ took1, s1, st1, plans: (await plans()) - p0 }));
+    // ---- a pause mark clicked while the edit is planned
+    await editPlanned();
+    const t2 = Date.now();
+    await click(badgeOf("op2"));
+    await waitFor(atRest, "planned after the pause", 120000 * SLACK).catch(() => {});
+    const took2 = Date.now() - t2;
+    const s2 = await states();
+    await shot("pause_while_planning");
+    const order = await read("JSON.parse(document.getElementById('job').value).setups[0].outputs.flatMap((o) => o.operations)");
+    const after2 = order.slice(order.indexOf("op2") + 1).filter((k) => s2[k] && s2[k] !== "off");
+    // (and later still: the stopped plan's results never come back over the pause)
+    await sleep(BUSY);
+    const s3 = await states();
+    check(`a pause mark clicked while an edit is planned: the edit's plan stopped, done in about one plan's time (${(took2 / 1000).toFixed(1)} s); op2 paused, the ones after it waiting, and still so a plan's time later`,
+      took2 < 1.6 * BUSY && s2.op2 === "paused" && after2.length > 0 && after2.every((k) => s2[k] === "held") && JSON.stringify(s3) === JSON.stringify(s2),
+      JSON.stringify({ took2, s2, s3 }));
+    await click(badgeOf("op2"));
+    await click(`#tree .tree-op[data-op="op3"] input[data-act=enable]`);
+    await clean("a click while a plan runs");
+    await S("Page.navigate", { url });
+    await appUp();
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

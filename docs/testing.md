@@ -354,6 +354,13 @@ the app with `?testNewOpsRun` (an operation added is planned at once, as before 
 started paused): usereye, e2e, stress and `harness.startApp` add it (`newOpsRun`). An added
 operation planned alone at the engine: `tests/plan_cache.rs`.
 
+A click while a plan runs (the plate example, each plan holding its worker 20 s longer with
+`?testPlanBusyMs`; an edit typed, and while it plans an operation's checkbox clicked off, then a pause
+mark clicked: each done in about one plan's time, the plan before stopped, its results never coming
+back over the pause): usereye's "a click while a plan runs". The operations a superseded worker
+planned, handed to the next one and replayed bit for bit: `tests/plan_cache.rs`
+(`operations_told_as_kept_...`).
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

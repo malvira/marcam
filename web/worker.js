@@ -13,6 +13,9 @@ const ready = load(new URL("./pkg/marcam.wasm", import.meta.url), {
   onPhase: (phase) => current != null && self.postMessage({ id: current, phase }),
   // (a plan's toolpaths as they are made: handed over, not copied)
   onMoves: (meta, points) => current != null && self.postMessage({ id: current, moves: { meta, points } }, [points.buffer]),
+  // (each operation a plan with cache_out planned, as it is kept: the page keeps them for a
+  // planning worker started in this one's place, see dropPlan in app.js)
+  onCached: (key, op) => current != null && self.postMessage({ id: current, cached: [key, op] }),
 });
 
 /** base64 text -> bytes (a plain loop: Uint8Array.from with a mapper is far slower). */

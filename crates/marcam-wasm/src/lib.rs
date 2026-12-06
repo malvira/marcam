@@ -566,11 +566,54 @@ pub mod api {
 
     /// Plan, post, verify and gouge-check a job. `opts`: `{"max_points": n}` (default 200000).
     pub fn plan_and_post(job_json: &str, machine_text: &str, mesh: &[u8], opts: &str) -> Value {
+        let opts_v: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can
+        // leave the plan spinners spinning forever") `cache_out: true`: each operation planned
+        // told to the host as it is kept (marcam_cached), and the keys this plan used in its
+        // result, so a host that ends this engine mid-plan (a plan superseded) hands what was
+        // planned to the next one (seed_plan_cache); the setups carried in too
+        let export = opts_v["cache_out"] == true;
+        PLAN_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            c.export = export;
+            c.take_used();
+        });
+        let out = plan_and_post_inner(job_json, machine_text, mesh, opts, &opts_v);
+        PLAN_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            c.export = false;
+            let used = c.take_used();
+            match out {
+                Value::Object(mut o) if export && !o.contains_key("error") => {
+                    o.insert("plan_cache_keys".into(), json!(used));
+                    Value::Object(o)
+                }
+                v => v,
+            }
+        })
+    }
+
+    /// Operations another engine planned (what `marcam_cached` was told, as `[[key, op], ...]`),
+    /// kept in this one's plan cache: a plan of them here reuses them.
+    pub fn seed_plan_cache(entries: &str) -> Value {
+        match PLAN_CACHE.with(|c| c.borrow_mut().seed(entries)) {
+            Ok(n) => json!({ "ok": true, "operations": n }),
+            Err(e) => err(format!("seed_plan_cache: {e}")),
+        }
+    }
+
+    fn plan_and_post_inner(
+        job_json: &str,
+        machine_text: &str,
+        mesh: &[u8],
+        opts: &str,
+        opts_v: &Value,
+    ) -> Value {
         // (the drop-cutter indexes planning made, kept for the gouge check after it, then let
         // go: see marcam::index_cache)
         let indexes = marcam::index_cache::scope();
-        let opts_v: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
-            .unwrap_or(Value::Null);
+        let opts_v = opts_v.clone();
         let libs = match libraries(&opts_v) {
             Ok(l) => l,
             Err(e) => return err(e),
@@ -3427,6 +3470,7 @@ pub mod api {
             "gap_depths" => gap_depths(&d(a), &s(b), c),
             "gap_pick" => gap_pick(&s(a)),
             "seed_plan" => seed_plan(&s(a), &s(b)),
+            "seed_plan_cache" => seed_plan_cache(&s(a)),
             "read_gcode" => read_gcode(&s(a), &s(b)),
             "add_custom" => add_custom(&s(a), &s(b)),
             "gap_fine_keys" => gap_fine_keys(&s(a)),
@@ -3610,6 +3654,18 @@ fn stream_moves(m: &marcam::MovesSoFar) {
 extern "C" {
     fn marcam_moves(meta: *const u8, meta_len: usize, pts: *const f32, n: usize);
     fn marcam_now() -> f64;
+    fn marcam_cached(key: *const u8, key_len: usize, op: *const u8, op_len: usize);
+}
+
+/// An operation the plan cache kept, told to the host (see plan_and_post's `cache_out`).
+fn cached_to_js(key: &str, op: &str) {
+    #[cfg(target_arch = "wasm32")]
+    // SAFETY: both are live &str for the call
+    unsafe {
+        marcam_cached(key.as_ptr(), key.len(), op.as_ptr(), op.len())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (key, op);
 }
 
 fn moves_to_js(meta: &str, pts: &[f32]) {
@@ -3706,6 +3762,7 @@ pub unsafe extern "C" fn fc_call(
     // (where a long call is, told to the page as it goes: set once)
     marcam::set_phase_hook(phase_to_js);
     marcam::set_moves_hook(stream_moves);
+    marcam::set_cache_hook(cached_to_js);
     let name = String::from_utf8_lossy(slice(name_ptr, name_len)).into_owned();
     let out = api::call(
         &name,
