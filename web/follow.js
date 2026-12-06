@@ -26,6 +26,9 @@ export function carryTyped(before, after, s) {
   const b = before.setups.find((x) => x.id === s.id);
   const p0 = placement(before, b), p1 = placement(after, s);
   if (!p0 || !p1) return 0;
+  // (Mar #30: the part scaled about its middle: the operations' own coordinates stay where they
+  // are, on the stock; picked ones are found again on it)
+  if (JSON.stringify(meshModelOf(before, b)?.scale ?? null) !== JSON.stringify(meshModelOf(after, s)?.scale ?? null)) return 0;
   // x_after = D (x_before - t0) + t1, D = R1 R0^T
   const D = mul(p1.R, T(p0.R));
   const at = (q) => {

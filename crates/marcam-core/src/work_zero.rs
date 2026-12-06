@@ -109,12 +109,12 @@ fn placed(src: &MeshSource, p: Vec3) -> Vec3 {
         triangles: vec![[p; 3]],
         faces: Vec::new(),
     };
-    m.oriented_rotated(src.axis, src.rotate, src.turn, src.translate)
+    m.oriented_scaled(src.axis, src.scale, src.rotate, src.turn, src.translate)
         .triangles[0][0]
 }
 
 /// The point of the model's file that `src` puts at `p` (a rotation and a shift: undone by the
-/// rotation's transpose).
+/// rotation's transpose, and the scale divided out).
 fn unplaced(src: &MeshSource, p: Vec3) -> Vec3 {
     let o = placed(src, [0.0; 3]);
     let d = sub(p, o);
@@ -122,7 +122,9 @@ fn unplaced(src: &MeshSource, p: Vec3) -> Vec3 {
         let mut e = [0.0; 3];
         e[k] = 1.0;
         let c = sub(placed(src, e), o);
-        let v = c[0] * d[0] + c[1] * d[1] + c[2] * d[2];
+        // (scaled, #30: its column that much longer)
+        let v =
+            (c[0] * d[0] + c[1] * d[1] + c[2] * d[2]) / (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
         // (a hundredth of a micron: no float noise in the project file)
         (v * 1e5).round() / 1e5 + 0.0
     })

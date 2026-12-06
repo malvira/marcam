@@ -1271,6 +1271,7 @@ impl Project {
             file: String::new(),
             axis: Default::default(),
             rotate: [0.0; 3],
+            scale: [1.0; 3],
             turn: job::Turn::None,
             translate: [0.0; 3],
             image: None,
@@ -1278,6 +1279,8 @@ impl Project {
         let src = MeshSource {
             file: file.clone(),
             image: None,
+            // (the stock's file as it is: the part's scale is the part's own, #30)
+            scale: [1.0; 3],
             translate: if place.is_as_in_file() {
                 base.translate
             } else {

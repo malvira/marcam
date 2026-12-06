@@ -7,6 +7,7 @@
 
 import { fitBar, kindOf, lyingBar, parseStl, placePart, stockSpecOf, UP_AXIS } from "./project.js";
 import { applyPreset, matchingPreset, presetsOf } from "./fixturepresets.js";
+import { scaleOf } from "./handles.js";
 
 const TYPES = [
   ["block", "Plate"],
@@ -241,16 +242,35 @@ export function partPane(doc, s, esc, opts = {}) {
       <span class="muted">Rotation</span>
       ${["X", "Y", "Z"].map((a) => `<button type="button" data-preset="turn" data-axis="${a}" data-deg="-90" title="A quarter turn back about ${a}">${a} −90°</button><button type="button" data-preset="turn" data-axis="${a}" data-deg="90" title="A quarter turn about ${a}">${a} +90°</button>`).join("")}
       <button type="button" data-preset="unturn" title="Not turned at all">0°</button></div>` : presets;
-  if (from) return html + `<div class="muted small">It goes with the stock ${esc(from.name || from.id)} left: move and turn them together with the handles in the 3D view.</div>${carriedPresets}</div>`;
+  if (from) return html + `<div class="muted small">It goes with the stock ${esc(from.name || from.id)} left: move and turn them together with the handles in the 3D view.</div>${handleModes(opts.handleMode, false)}${carriedPresets}</div>`;
   if (m && opts.scad) html += scadFields(m.file, opts.scad, esc);
   if (!m) return html + `<div class="muted small">${s.part?.length ? "A revolved profile stays on the rotary axis." : "This setup has no model: its operations work on the stock."}</div></div>`;
   const t = m.translate || [0, 0, 0], r = m.rotate || [0, 0, 0];
   const rotary = kindOf(s) !== "vise";
-  html += `<div class="muted small">Move it in the stock with the handles in the 3D view (its rings: 5° on their ticks, free inside).${rotary ? " On the rotary axis: turned about X; moved along X, or across it off the axis." : ""}</div>${presets}${rotary ? turns : ""}`;
+  html += `<div class="muted small">Move it in the stock with the handles in the 3D view (its rings: 5° on their ticks, free inside).${rotary ? " On the rotary axis: turned about X; moved along X, or across it off the axis." : ""}</div>${handleModes(opts.handleMode, true)}`;
+  // (Mar #30) typed scales, in percent of the file's size, about the part's middle
+  if (opts.handleMode === "scale") {
+    const k = scaleOf(m).map((v) => +(v * 100).toFixed(2));
+    const lock = opts.scaleLock !== false;
+    html += `<div class="row small part-scale" role="group" aria-label="Scale the part">
+      ${["X", "Y", "Z"].map((a, i) => `<label title="Along ${a}, in percent of the file's size">${a} <input id="ptS${a}" type="text" inputmode="decimal" value="${k[i]}"> <span class="u">%</span></label>`).join("")}
+      <label title="X, Y and Z kept equal"><input type="checkbox" id="ptSLock" ${lock ? "checked" : ""}> Locked</label>
+      <button type="button" id="ptSReset" title="As in the file, 100% along X, Y and Z" ${k.every((v) => v === 100) ? "disabled" : ""}>Reset to 100%</button></div>`;
+  }
+  html += `${presets}${rotary ? turns : ""}`;
   html += `<details class="op-more" id="ptMore" ${opts.moreOpen ? "open" : ""}><summary>More</summary>
     <div class="small muted">Moved (mm):</div>${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="ptT${a}" type="text" inputmode="decimal" value="${r3(t[i])}"></label>`).join("")}
     <div class="small muted">Turned (degrees about X, then Y, then Z):</div>${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="ptR${a}" type="text" inputmode="decimal" value="${r3(r[i])}"></label>`).join("")}</details>`;
   return html + `</div>`;
+}
+
+/** (Mar #30) What the handles in the 3D view do: move, turn or (`scale`: a part of its own)
+ *  scale it; one at a time. */
+function handleModes(mode, scale) {
+  const on = mode === "turn" || (mode === "scale" && scale) ? mode : "move";
+  const b = (k, label, title) => `<button type="button" data-hmode="${k}" class="${k === on ? "on" : ""}" aria-pressed="${k === on}" title="${title}">${label}</button>`;
+  return `<div class="row small handle-modes" role="group" aria-label="What the handles in the 3D view do">
+      <span class="muted">Handles</span>${b("move", "Position", "Arrows along X, Y and Z: move it")}${b("turn", "Rotation", "Rings about X, Y and Z: turn it")}${scale ? b("scale", "Scale", "Cubes on X, Y and Z: scale it along one, the middle one alike along all three") : ""}</div>`;
 }
 
 // ------------------------------------------------------------ the fixture (Mar)
@@ -541,7 +561,7 @@ export function fitStock(doc, s, tris, margin, opts = {}) {
   // flush top and bottom)
   const z = vise && sp.shape === "block" && opts.z ? { bottom: margin } : {};
   const spec = { shape: sp.shape, mode: "fit", margin, dims: { angle: sp.dims?.angle ?? 0 }, ...(vise && sp.shape === "block" ? { margins: { xl: margin, xh: margin, yl: margin, yh: margin, ...z } } : {}), ...(s.holding?.chuck ? { chuck: s.holding.chuck } : {}) };
-  const place = placePart(tris, { kind, axis, up: axis, margin, stock: spec, rotate: m.rotate, along: s.holding?.along, ...(z.bottom != null ? { origin: Math.min(margin, 0.5) } : {}) });
+  const place = placePart(tris, { kind, axis, up: axis, margin, stock: spec, rotate: m.rotate, scale: m.scale, along: s.holding?.along, ...(z.bottom != null ? { origin: Math.min(margin, 0.5) } : {}) });
   s.stock = place.stock;
   const was = m.translate?.[0] ?? 0;
   // (an impeller put back in its bar by Fit to part: its X ranges were left 70 mm off it)

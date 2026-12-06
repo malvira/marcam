@@ -12,7 +12,7 @@ import { parseField } from "./scad.js";
 import { deletePreset, matchingPreset, presetsOf, savePreset, setDefault } from "./fixturepresets.js";
 import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, stockPane } from "./stockpane.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
-import { moveSetup } from "./handles.js";
+import { moveSetup, scaleSetup } from "./handles.js";
 import { lightUp } from "./pickhighlight.js";
 import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
@@ -108,7 +108,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   function partSize(s) {
     const m = meshModelOf(t.doc, s);
     if (!m || !state.mesh) return null;
-    const key = JSON.stringify([s.id, m.file, m.rotate || null, m.translate || null, m.axis || null, s.stock || null, state.mesh.length]);
+    const key = JSON.stringify([s.id, m.file, m.rotate || null, m.scale || null, m.translate || null, m.axis || null, s.stock || null, state.mesh.length]);
     const got = (t.partSizes ||= new Map()).get(key);
     if (got !== undefined) return got;
     t.partSizes.set(key, null);
@@ -384,7 +384,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // (the size line as high as it was while the new size is worked out: its "Size ..." one line where
       // the size had wrapped to two moved every button below it up and back down; full-16, Ubuntu)
       const sizeEl = $("ptSize");
-      html += partPane(t.doc, s, esc, { moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
+      html += partPane(t.doc, s, esc, { handleMode: state.handleMode, scaleLock: state.scaleLock, moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
     } else if (!t.selected) {
@@ -563,6 +563,23 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // been) the setup's X ranges go along with the part
     rangesFollow(s, r(d[0]));
     await commit({ label: `Setup "${s.name || s.id}": the part ${label.toLowerCase()}.` });
+  }
+
+  /** (Mar #30) The setup's part scaled to `w` (along the view's X, Y and Z; 1: as in its file),
+   *  its middle where it was. */
+  async function scalePartTo(w, typing) {
+    const s = setup();
+    const m = s && meshModelOf(t.doc, s);
+    if (!m) return;
+    let pivot;
+    try {
+      const [lo, hi] = (await engine("meshTriangles", t.doc, { setup: s.id }, state.mesh)).result.bounds;
+      pivot = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
+    } catch (e) {
+      return showError(`Scale: ${e.message}`);
+    }
+    const label = scaleSetup(t.doc, s, { to: w, pivot });
+    if (label) await commit({ label, typing });
   }
 
   /** (Mar: "need a way to edit the type of setup after it's been added"; "just move up the
@@ -2345,6 +2362,18 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       await placePreset(el.dataset.preset, el.textContent.trim(), el.dataset);
       return;
     }
+    // (Mar #30) what the handles in the 3D view do: move, turn or scale (one at a time)
+    if (el.dataset?.hmode && el.closest?.(".handle-modes")) {
+      if (state.handleMode === el.dataset.hmode) return;
+      state.handleMode = el.dataset.hmode;
+      render();
+      window.__marcam.handles?.refresh?.();
+      return;
+    }
+    if (el.id === "ptSReset") {
+      await scalePartTo([1, 1, 1], false);
+      return;
+    }
     if (el.id === "ptInch") {
       await window.__marcam.project.scalePart(t.setup, 25.4);
       return;
@@ -3019,6 +3048,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
       const s = setup();
       if (!s) return;
+      // (Mar #30) X, Y and Z kept equal as they are typed, or not; a scale typed applies as typed
+      if (el.id === "ptSLock") {
+        state.scaleLock = el.checked;
+        return;
+      }
+      if (/^ptS[XYZ]$/.test(el.id)) return;
       if (el.id === "stMargin") {
         t.stMargin = +el.value || 0;
         return;
@@ -3188,6 +3223,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT") return;
     if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
+    // (Mar #30) a scale typed (%): locked, the other two the same
+    if (/^ptS[XYZ]$/.test(el.id)) {
+      if (state.scaleLock !== false) for (const a of "XYZ") if ($(`ptS${a}`) && $(`ptS${a}`) !== el) $(`ptS${a}`).value = el.value;
+      return paneLater(el, 150, async () => {
+        const w = [..."XYZ"].map((a) => +$(`ptS${a}`)?.value / 100);
+        if (w.every((v) => Number.isFinite(v) && v > 0)) await scalePartTo(w, true);
+      });
+    }
     paneLater(el, 150, async (el) => {
       const s = setup();
       if (!s || el.value === "" || !Number.isFinite(+el.value)) return;

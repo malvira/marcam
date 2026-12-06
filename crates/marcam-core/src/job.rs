@@ -479,6 +479,14 @@ fn is_zero3(v: &[f64; 3]) -> bool {
     v.iter().all(|x| *x == 0.0)
 }
 
+fn ones3() -> [f64; 3] {
+    [1.0; 3]
+}
+
+fn is_ones3(v: &[f64; 3]) -> bool {
+    v.iter().all(|x| *x == 1.0)
+}
+
 /// Where the part mesh comes from and how it sits on the rotary axis.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MeshSource {
@@ -491,6 +499,11 @@ pub struct MeshSource {
     /// orientation in its setup: a quarter turn, laid on a face, any angle).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub rotate: [f64; 3],
+    /// (Mar #30) Scaled along X, Y and Z (1: as in the file), right after the axis mapping and
+    /// before the turn, about the file's origin: the page keeps the part's middle where it was by
+    /// moving it (`translate`) as it scales. Always above 0.
+    #[serde(default = "ones3", skip_serializing_if = "is_ones3")]
+    pub scale: [f64; 3],
     /// Turned after that (a setup that turns the part over or end for end).
     #[serde(default, skip_serializing_if = "Turn::is_none")]
     pub turn: Turn,
@@ -512,7 +525,19 @@ impl MeshSource {
             Some(r) => crate::relief::relief_mesh(&crate::relief::decode_gray(bytes)?, r),
             None => crate::Mesh::from_bytes(bytes)?,
         };
-        Ok(m.oriented_rotated(self.axis, self.rotate, self.turn, self.translate))
+        if self.scale.iter().any(|k| !(k.is_finite() && *k > 0.0)) {
+            return Err(crate::mesh::MeshError::Format(format!(
+                "{}: its scale must be above 0",
+                self.file
+            )));
+        }
+        Ok(m.oriented_scaled(
+            self.axis,
+            self.scale,
+            self.rotate,
+            self.turn,
+            self.translate,
+        ))
     }
 
     /// [`MeshSource::mesh`] from the file, relative to `dir`.

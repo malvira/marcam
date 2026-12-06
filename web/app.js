@@ -421,7 +421,7 @@ async function picksFollow(doc) {
     return doc;
   }
   if (doc?.schema_version !== "0.2" || was?.schema_version !== "0.2" || !state.mesh) return doc;
-  const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, s.stock, s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along])]);
+  const placed = (d) => JSON.stringify([(d.models || []).map((m) => [m.id, m.file, m.axis, m.rotate, m.scale, m.turn, m.translate]), (d.setups || []).map((s) => [s.id, s.part, s.stock, s.stock?.offset, s.stock?.turn, s.kind, s.holding?.along])]);
   if (placed(was) === placed(doc)) return doc;
   // (typed coordinates, no picks: moved and turned with the part in a vise, see follow.js)
   for (const s of doc.setups || []) if (was.setups?.some((x) => x.id === s.id)) carryTyped(was, doc, s);

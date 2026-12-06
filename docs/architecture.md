@@ -198,6 +198,11 @@ proposal ([operation-plugins.md](operation-plugins.md)).
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.
+- A part's file is placed in its setup (`MeshSource`) by: the axis mapping, its `scale` (X, Y, Z;
+  1 is as in the file, never written then; Mar #30), its `rotate` (degrees about X, then Y, then Z),
+  its `turn`, then its `translate`. The scale is about the file's origin, inside the rotation, so a
+  carried piece's turn and a picked work zero (`work_zero.rs`) follow it; the page moves the part as
+  it scales, to keep its middle where it was. A stock from a file is never scaled with the part.
 - X0 is the part's front face; it extends toward -X. On a rotary setup Z is the radius at the tool
   tip and Y0/Z0 is the rotation axis. On a vise, Z0 is the top of the stock. A setup's
   work zero moves the G-code's numbers from there, not these.
@@ -287,7 +292,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `project.js`, `setupdialog.js`, `stockpane.js`, `fixturepresets.js` | open, save, import, setups, stock (a file's too: kept with the part files and saved in the bundle, its box asked of the engine as the project is written, `fileStockBoxes` in `app.js`), part and fixture (its presets kept in the browser, `marcam.fixtures`: copied into a project when picked, never linked; the engine never sees them) |
 | `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say; its bar's operation strip and marks from the path's operation tags, `opMarks`, snapping, ⏮ ⏭ and the keys), the sharp stock, the GPU simulation |
 | `worker.js` | the engine in a worker, results as transferred arrays |
-| `handles.js`, `protractor.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |
+| `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `viewcube.js` | handles in the 3D view |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
 

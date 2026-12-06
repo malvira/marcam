@@ -376,6 +376,13 @@ toolpaths" ticked and again unticked; each opened in a fresh page: the first sho
 as it was, planned 0 operations, op4 still paused and op5 held, the box ticked; op4 resumed then
 plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths".
 
+The part scaled (Mar #30: the plate's dome, its typed pocket, holes and outline left where they are on the stock; Scale in the Part's Handles row: the arrows and rings
+gone, the cubes there, 100 % typed and Locked; its X cube dragged out half again, the percent said
+as it goes, X only, about its middle, Locked unticked; Ctrl+Z; 200 typed Locked; the middle cube;
+Reset to 100%; Position again): usereye's "the part scaled". The engine's side (`scale` after the
+axis mapping, before the turn; picks and a work zero picked on the part go with it):
+`tests/scale.rs`. e2e's and the view monkey's handle drags choose the kind in the Handles row first.
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

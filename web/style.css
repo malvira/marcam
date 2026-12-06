@@ -427,6 +427,10 @@ details.menu[open] > summary { border-color: var(--accent); }
 .carry-quick { margin: 4px 0; }
 .carry-quick .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 3px 0; }
 .carry-quick button.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+.handle-modes button.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+.part-scale { column-gap: 12px; }
+.part-scale > label:first-child { width: auto; color: inherit; }
+.part-scale input[inputmode="decimal"] { width: 4.5em; }
 
 /* the playback's bar: the stock simulated so far filled, to be simulated striped */
 #simScrub.sim-progress {

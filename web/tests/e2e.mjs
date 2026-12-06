@@ -3431,6 +3431,10 @@ try {
     const job = () => js("document.getElementById('job').value").then(JSON.parse);
     // (a ring: turned `turn` degrees round it, on its band: 5° steps)
     const drag = async (mode, axis, dx, dy, turn = 120, apart = false) => {
+      // (Mar #30: one kind of handle at a time) the kind chosen in the Part's Handles row first
+      const hm = mode === "rotate" ? "turn" : mode === "scale" ? "scale" : "move";
+      await js(`(() => { const b = document.querySelector('.handle-modes [data-hmode="${hm}"]'); if (b && !b.classList.contains('on')) b.click(); return true; })()`);
+      for (let i = 0; i < 50 && !(await js(`!!window.__marcam.handles.screenOf('${mode}', '${axis}')`)); i++) await sleep(100);
       // (a ring: from a point round it that no arrow covers)
       // (`apart`: of those, the point furthest on the screen from the other rings and the
       // arrows: the knob's carried piece, its Y ring's 45° point near its Z ring, a press there
@@ -3529,7 +3533,7 @@ try {
     await addSetup("vise", "carry");
     // (its handles under its Part: Mar, only in the part modification screen)
     await js("document.querySelector('#tree [data-act=part]').click(); true");
-    await waitFor(() => js("!!window.__marcam.handles.state.tc?.visible && window.__marcam.handles.target()?.kind === 'carried'"), "the carried piece's handles", 60000);
+    await waitFor(() => js("!!window.__marcam.handles.state.tc && window.__marcam.handles.target()?.kind === 'carried'"), "the carried piece's handles", 60000);
     // (the carried piece drawn and its handles on it before they are read off the screen)
     await settle(1500);
     const stood = await drag("rotate", "Y", -220, 160, 90, true);

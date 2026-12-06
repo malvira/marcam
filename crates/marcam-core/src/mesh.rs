@@ -360,6 +360,28 @@ impl Mesh {
         m
     }
 
+    /// [`Mesh::oriented_rotated`] with the part scaled by `scale` (X, Y, Z) right after the axis
+    /// mapping, about the origin (Mar #30).
+    pub fn oriented_scaled(
+        self,
+        axis: Axis,
+        scale: Vec3,
+        rotate: Vec3,
+        turn: crate::job::Turn,
+        translate: Vec3,
+    ) -> Mesh {
+        if scale == [1.0; 3] {
+            return self.oriented_rotated(axis, rotate, turn, translate);
+        }
+        let mut m = self.oriented(axis, [0.0; 3]);
+        for t in &mut m.triangles {
+            for p in t.iter_mut() {
+                *p = [p[0] * scale[0], p[1] * scale[1], p[2] * scale[2]];
+            }
+        }
+        m.oriented_rotated(Axis::X, rotate, turn, translate)
+    }
+
     /// The mesh turned by `a_deg` about +X (right-handed): where the part sits in machine
     /// coordinates with the rotary axis at A = `a_deg`.
     pub fn rotated_x(&self, a_deg: f64) -> Mesh {

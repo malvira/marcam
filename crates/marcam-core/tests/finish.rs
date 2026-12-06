@@ -265,6 +265,7 @@ fn mesh_file_pipeline_matches_revolved_profile() {
         file: "knob.stl".into(),
         axis: Default::default(),
         rotate: [0.0; 3],
+        scale: [1.0; 3],
         turn: Default::default(),
         translate: [0.0; 3],
         image: None,

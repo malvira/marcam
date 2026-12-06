@@ -187,6 +187,7 @@ pub fn body_project(
         file: file.clone(),
         axis,
         rotate: [0.0; 3],
+        scale: [1.0; 3],
         turn: Default::default(),
         translate: [0.0; 3],
         image: None,

@@ -432,6 +432,7 @@ export function stockSpecOf(stock) {
  *   `dims` ({ radius } | { side } | { width, height } | { across_flats }, with `angle`;
  *   a block { x, y, z } with the part `at` [x, y] from its corner, else centred) and `length`.
  * - `explicit` (older): { dia, len } for a bar, { bx, by, bz } for a block.
+ * - `scale`: the model's own (X, Y, Z after the axis mapping, Mar #30), as the engine scales it.
  * Returns { axis, translate, stock, size } (size: the part's X, Y, Z extent after placing).
  */
 export function placePart(tris, opts = {}) {
@@ -440,7 +441,10 @@ export function placePart(tris, opts = {}) {
   const ax = vise ? UP_AXIS[opts.up ?? opts.axis ?? "z"] : opts.axis ?? "x";
   // (the part's orientation: after the axis mapping, as the engine turns it)
   const rot = rotation(opts.rotate);
-  const map = rot ? (p) => rot(mapAxis(p, ax)) : (p) => mapAxis(p, ax);
+  // (Mar #30: the part scaled, as the engine scales it: after the axis mapping, before the turn)
+  const sc = Array.isArray(opts.scale) && opts.scale.some((v) => v !== 1) ? opts.scale : null;
+  const scaled = sc ? (p) => ((q) => [q[0] * sc[0], q[1] * sc[1], q[2] * sc[2]])(mapAxis(p, ax)) : (p) => mapAxis(p, ax);
+  const map = rot ? (p) => rot(scaled(p)) : scaled;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tris.length; i += 3) {
     const q = map([tris[i], tris[i + 1], tris[i + 2]]);
@@ -1133,7 +1137,7 @@ export function setupProject(ctx) {
       // (Mar: "importing a model shouldn't change the stock") the stock and how it is held
       // stay as they are; the part goes in it, placed as Center/Top flush would place it
       const st = s.stock;
-      const at0 = { kind, axis: cfg.axis, up: cfg.axis, along: held?.along, stock: { ...stockSpecOf(st), mode: "given" }, rotate: cfg.rotate };
+      const at0 = { kind, axis: cfg.axis, up: cfg.axis, along: held?.along, stock: { ...stockSpecOf(st), mode: "given" }, rotate: cfg.rotate, scale: model.scale };
       let place = placePart(tris, at0);
       // (a block only just taller than the part: its top flush rather than through the bottom)
       if (st.shape === "box" && place.size[2] + 0.5 > st.max[2] - st.min[2]) place = placePart(tris, { ...at0, origin: Math.max(0, st.max[2] - st.min[2] - place.size[2]) });
@@ -1164,7 +1168,7 @@ export function setupProject(ctx) {
       while (k > 0 && doc.setups[k].stock?.shape === "from_previous") k--;
       if (k >= 0) ensureTools(doc, doc.setups[k].stock);
     } else if (model && tris) {
-      const place = placePart(tris, { kind, axis: cfg.axis, up: cfg.axis, margin: cfg.margin, explicit: cfg.stock ? undefined : cfg.explicit, stock: cfg.stock, origin: cfg.origin, rotate: cfg.rotate });
+      const place = placePart(tris, { kind, axis: cfg.axis, up: cfg.axis, margin: cfg.margin, explicit: cfg.stock ? undefined : cfg.explicit, stock: cfg.stock, origin: cfg.origin, rotate: cfg.rotate, scale: model.scale });
       model.axis = place.axis;
       // the part's orientation (Mar): none, unless turned
       if (cfg.rotate?.some((v) => v)) model.rotate = cfg.rotate.map((v) => Math.round(v * 1e4) / 1e4);
@@ -1581,7 +1585,7 @@ export function setupProject(ctx) {
     const cfg = await dialog.open("edit", {
       kind, machine: s.machine ?? currentMachine()?.id, setupName: s.name, axis, tailstock: !!s.holding?.tailstock, material: s.material,
       stock: s.stock, chuck: s.holding?.chuck, jaws: s.holding?.jaws, hasMesh: !!(m && window.__marcam.meshFor(m.file)), tris: m && window.__marcam.meshFor(m.file) ? parseStl(window.__marcam.meshFor(m.file)).tris : null, previewTris, post: s.post,
-      canCarry: doc.setups.indexOf(s) > 0, setupId: s.id, rotate: s.stock?.shape === "from_previous" ? s.stock.rotate : m?.rotate,
+      canCarry: doc.setups.indexOf(s) > 0, setupId: s.id, rotate: s.stock?.shape === "from_previous" ? s.stock.rotate : m?.rotate, scale: s.stock?.shape === "from_previous" ? undefined : m?.scale,
       // (a setup with no part at all: no model, so any type fits it, a vise too)
       ...(!m && !s.part?.length ? { modelDefault: "none" } : {}),
       // (Mar) this setup's part: its own, another setup's, or another file

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The part scaled in its setup (2026-12-06)
+
+Mar #30: a part (an STL, a STEP or an OpenSCAD part) scaled as part of placing it. The Part's pane has a Handles row: Position (the arrows), Rotation (the rings) or Scale, one at a time in the 3D view. Scale shows a cube on X, Y and Z (dragged out or in: that axis only) and one in the middle (up or right: bigger alike along all three), 1% at a time (Shift: 0.1%), the percent beside the pointer; and X, Y and Z typed in percent, Locked (on by default) keeping them equal, with Reset to 100%. The part scales about its middle, which stays where it was; each drag or typed value is one edit; its operations' picks stay picked (found again on it) and plan again, and what was typed on the stock (a pocket's box, holes, an outline) stays where it is. The project keeps it as the model's `scale` (the engine scales it after the axis mapping, before the turn); a stock from a file is not scaled with it.
+
 ### The holder and shank check faster on 4th-axis parts (2026-12-06)
 
 Mar: the gouge and holder checks took about 75 s after every operation was planned on the

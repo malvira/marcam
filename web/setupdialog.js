@@ -84,7 +84,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
   }
 
   function options() {
-    return { kind: kind(), axis: $("sdAxis").value, up: $("sdAxis").value, margin: bar(kind()) ? mm("sdMargin") : undefined, stock: stockSpec(), origin: num("sdOrigin"), rotate: rotate() };
+    return { kind: kind(), axis: $("sdAxis").value, up: $("sdAxis").value, margin: bar(kind()) ? mm("sdMargin") : undefined, stock: stockSpec(), origin: num("sdOrigin"), rotate: rotate(), scale: cur?.preset?.scale };
   }
   /** The part's orientation: degrees about X, Y and Z. */
   const rotate = () => ["sdRotX", "sdRotY", "sdRotZ"].map((id) => +$(id).value || 0);

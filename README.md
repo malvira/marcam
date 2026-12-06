@@ -277,7 +277,9 @@ the commit alone).
     nothing drawn or checked), drawn and checked, its sizes from presets of your own (one the default
     for new setups);
   - the part, moved with handles in the 3D view (arrows and rings, rotary: along X, round
-    and across the axis) or with Center on axis, Flush to front and the like;
+    and across the axis) or with Center on axis, Flush to front and the like; scaled with its own
+    handles (Scale in the Part's Handles row: a cube on X, Y and Z, one in the middle for all
+    three) or typed in percent (Locked keeps X, Y and Z equal; Reset to 100%), about its middle;
   - each operation with a badge (✓ planned, • changed, ◐ being planned, ⚠ failed), its
     colour, an eye to hide it, duplicate and delete; dragged (or Alt+Up / Alt+Down) to
     reorder. Add operation offers only the types that fit the setup. Operations that work on

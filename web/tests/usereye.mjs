@@ -747,6 +747,9 @@ try {
   {
     await click("#tree .tree-setup.active [data-act=part]");
     await settled();
+    // (Mar #30: one kind of handle at a time) the rings: Rotation in the Part's Handles row
+    await click('#partPane .handle-modes [data-hmode="turn"]');
+    await settled();
     const z0 = await rotZ();
     const band = await turnRing(120, 160, 1.12, "ring_band");
     const z1 = await rotZ();
@@ -755,6 +758,9 @@ try {
     const z2 = await rotZ();
     const d = z2 - z1;
     check("inside the ring: free (an angle no multiple of 5), kept after the plan settles", Math.abs(d) > 1 && Math.abs(d / 5 - Math.round(d / 5)) > 0.01 && free.px > 150, `${z1} -> ${z2}; "${free.seen}"; ${free.px} px`);
+    // (the arrows again, as before)
+    await click('#partPane .handle-modes [data-hmode="move"]');
+    await settled();
     await clean("the rings turned");
   }
 
@@ -10434,6 +10440,91 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- the part scaled
+  // (Mar #30: "scale parts ... part of the part positioning ... visual gizmos ... a separate visual
+  // editing mode from position and rotation ... the option to type in scaling") the plate example's
+  // dome: Scale in the Part's Handles row (the arrows and rings gone, the cubes there); its X cube
+  // dragged out (the percent beside it, the part wider about its middle, X only, Locked unticked);
+  // Ctrl+Z; 200 typed Locked (all three); the middle cube dragged (all alike); Reset to 100%;
+  // Position again (the arrows back). Its operations' picks stay picked throughout.
+  if (want("the part scaled")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("document.getElementById('meshInfo').textContent.includes('dome.stl')"), "the plate", 60000);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    const placed = () => read(`(async () => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); const id = M.state.tree.setup; const [lo, hi] = (await M.engine('meshTriangles', d, { setup: id }, M.state.mesh)).result.bounds; const s = d.setups.find((x) => x.id === id); const m = d.models.find((x) => s.part.includes(x.id) && x.kind === 'mesh'); return { mid: [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2), size: [0, 1, 2].map((i) => hi[i] - lo[i]), scale: m.scale || null, errors: s.operations.filter((o) => o.error).map((o) => o.id + ': ' + o.error), typed: JSON.stringify(s.operations.map((o) => [o.rect, o.x_range, o.y_range, o.points, o.holes])) }; })()`);
+    const shown = () => read("(() => { const h = window.__marcam.handles.state; const v = (id) => document.getElementById(id)?.value ?? null; return { arrows: !!h.tc?.visible, rings: !!h.rc?.visible, cubes: !!h.sc?.visible, x: v('ptSX'), y: v('ptSY'), z: v('ptSZ'), lock: document.getElementById('ptSLock')?.checked ?? null, on: document.querySelector('#partPane .handle-modes .on')?.textContent || '' }; })()");
+    const cube = (axis, rf) => read(`JSON.stringify(window.__marcam.handles.screenOf('scale', '${axis}'${rf == null ? "" : `, ${rf}`}))`).then((t) => (t ? JSON.parse(t) : null));
+    const near = (a, b, tol = 0.02) => a.every((v, i) => Math.abs(v - b[i]) < tol);
+    const p0 = await placed();
+    const img0 = await shot("scale_before");
+    await click('#partPane .handle-modes [data-hmode="scale"]');
+    await settled();
+    const sh = await shown();
+    await shot("scale_mode");
+    check("Scale in the Part's Handles row: the arrows and rings gone, the cubes in the view, X, Y and Z typed at 100 %, Locked", !sh.arrows && !sh.rings && sh.cubes && sh.on === "Scale" && sh.x === "100" && sh.y === "100" && sh.z === "100" && sh.lock === true, JSON.stringify(sh));
+    // the X cube dragged out half as far again along its stem
+    const a = await cube("X"), b = await cube("X", 1.5);
+    let said = "";
+    if (a && b) said = await drag(a, b, 16);
+    await settled();
+    const p1 = await placed();
+    const img1 = await shot("scale_x_dragged");
+    const px = (i0, i1) => {
+      let n = 0;
+      for (let y = 0; y < i0.h; y += 3) for (let x = 0; x < i0.w; x += 3) { const p = i0.at(x, y), q = i1.at(x, y); if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 60) n++; }
+      return n;
+    };
+    const kx = p1.scale?.[0] ?? 1;
+    const sh1 = await shown();
+    check(`its X cube dragged out: the percent said as it went ("${said}"), the part ${(kx * 100).toFixed(0)}% along X only, about its middle (drawn wider), Locked unticked, its X field ${sh1.x}; the pocket, holes and outline typed on the stock where they were`,
+      !!a && /^X \d+%$/.test(said) && `X ${Math.round(kx * 100)}%` === said && kx > 1.2 && kx < 1.8 && p1.scale[1] === 1 && p1.scale[2] === 1 && Math.abs(p1.size[0] - p0.size[0] * kx) < 0.02 && near(p1.size.slice(1), p0.size.slice(1)) && near(p1.mid, p0.mid) && sh1.lock === false && sh1.x === String(+(kx * 100).toFixed(2)) && px(img0, img1) > 150 && !p1.errors.length && p1.typed === p0.typed,
+      JSON.stringify({ a, b, said, p0, p1, sh1 }));
+    // one edit: Ctrl+Z takes it back
+    await read("document.activeElement?.blur?.(); true");
+    await key("z", 2);
+    await settled();
+    const p2 = await placed();
+    check("Ctrl+Z takes the scale back (one edit)", p2.scale === null && near(p2.size, p0.size) && near(p2.mid, p0.mid), JSON.stringify(p2));
+    // typed: Locked ticked again, 200 in X: all three 200 %
+    if (!(await shown()).lock) await click("#ptSLock");
+    await click("#ptSX");
+    await key("a", 2);
+    for (const ch of "200") await type(ch);
+    await sleep(1200);
+    await settled();
+    const p3 = await placed();
+    const sh3 = await shown();
+    await shot("scale_typed_200");
+    check(`200 typed in X, Locked: Y and Z say 200 too, the part twice its size along each, its middle where it was (fields ${sh3.x}, ${sh3.y}, ${sh3.z})`,
+      JSON.stringify(p3.scale) === "[2,2,2]" && p3.typed === p0.typed && sh3.y === "200" && sh3.z === "200" && near(p3.size, p0.size.map((v) => 2 * v)) && near(p3.mid, p0.mid) && !p3.errors.length, JSON.stringify({ p3, sh3 }));
+    // the middle cube: up and right, bigger alike along all three
+    const c = await cube("all");
+    let said2 = "";
+    if (c) said2 = await drag(c, [c[0] + 60, c[1] - 40], 12);
+    await settled();
+    const p4 = await placed();
+    check(`the middle cube dragged up and right: bigger alike along X, Y and Z ("${said2}")`,
+      !!c && Array.isArray(p4.scale) && p4.scale[0] > 2.2 && p4.scale.every((v) => v === p4.scale[0]) && `${+(p4.scale[0] * 100).toFixed(2)}%` === said2 && near(p4.mid, p0.mid, 0.05) && !p4.errors.length, JSON.stringify({ c, said2, p4 }));
+    // Reset to 100%: as in the file, where it was
+    await click("#ptSReset");
+    await settled();
+    const p5 = await placed();
+    const sh5 = await shown();
+    check("Reset to 100%: the part as in its file, where it was, the fields 100", p5.scale === null && near(p5.size, p0.size) && near(p5.mid, p0.mid, 0.05) && sh5.x === "100" && sh5.y === "100" && sh5.z === "100", JSON.stringify({ p5, sh5 }));
+    // Position again: the arrows back, no cubes
+    await click('#partPane .handle-modes [data-hmode="move"]');
+    await settled();
+    const sh6 = await shown();
+    check("Position again: the arrows back, the cubes and the scale fields gone", sh6.arrows && !sh6.rings && !sh6.cubes && sh6.x === null, JSON.stringify(sh6));
+    await clean("the part scaled");
+  }
+
   // ---------------------------------------------------------------- saved with its toolpaths
   // (Mar #29: Save and Save As with "Include toolpaths": opened again, the operations nothing
   // changed for show done at once, not planned again; the paused ones still paused; a file

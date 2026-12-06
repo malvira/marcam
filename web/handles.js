@@ -5,10 +5,14 @@
 // Moves snap to 0.1 mm and turns to 90° (Shift: 1°), with the value shown beside the handle;
 // each drag is one edit (Undo takes it back), planned again as any edit is. On the rotary
 // axis only the turn about X and the slide along X apply.
+// (Mar #30) One kind at a time, as the Part's Handles row says (`state.handleMode`): Position
+// (the arrows), Rotation (the rings) or Scale (cubes on X, Y and Z and one in the middle: the part
+// of its own scaled about its middle, see scalegizmo.js).
 
 import { kindOf, rotation } from "./project.js";
 import { carriedFrom, meshModelOf, rangesFollow } from "./stockpane.js";
 import { makeProtractor } from "./protractor.js";
+import { makeScaler } from "./scalegizmo.js";
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const DEG = Math.PI / 180;
@@ -100,6 +104,52 @@ export function moveSetup(doc, s, { d = [0, 0, 0], k = null, deg = 0, pivot = [0
   }
   m.translate = t2.map(r3);
   return `Setup "${s.name || s.id}": the part ${what}.`;
+}
+
+/** (Mar #30) Model `m`'s placement without its move: its turn and rotation (`M`), and for each
+ *  of the view's X, Y and Z the axis of the part's own (after the axis mapping) nearest it. */
+function frameOf(m) {
+  const sg = TURNS[m.turn || "none"] || TURNS.none;
+  const M = matOf(m.rotate).map((row, i) => row.map((v) => v * sg[i]));
+  const near = M.map((row) => row.map((v) => Math.abs(v)).reduce((b, v, j, a) => (v > a[b] + 1e-9 ? j : b), 0));
+  return { M, near };
+}
+
+/** (Mar #30) How model `m` is scaled along the view's X, Y and Z (1: as in its file). */
+export function scaleOf(m) {
+  const k = m?.scale || [1, 1, 1];
+  return frameOf(m || {}).near.map((j) => k[j]);
+}
+
+/**
+ * (Mar #30) Setup `s`'s part scaled to `to` (along the view's X, Y and Z; 1: as in its file),
+ * about `pivot` (a point of the view: the part's middle, kept where it is). Returns a label, or
+ * null (nothing changed, or no part of its own to scale).
+ */
+export function scaleSetup(doc, s, { to, pivot }) {
+  if (carriedFrom(doc, s)) return null;
+  const m = meshModelOf(doc, s);
+  if (!m || !Array.isArray(to) || to.length !== 3 || !to.every((v) => Number.isFinite(v) && v > 0)) return null;
+  const k0 = m.scale || [1, 1, 1];
+  const { M, near } = frameOf(m);
+  const k1 = [...k0];
+  // (to a hundredth of a percent)
+  near.forEach((j, i) => (k1[j] = Math.round(to[i] * 1e4) / 1e4));
+  if (k1.every((v, j) => v === k0[j])) return null;
+  // the point of the part at the pivot stays there: t1 = c - M S1 S0^-1 M^T (c - t0)
+  const t0 = m.translate || [0, 0, 0];
+  const c = pivot || t0;
+  const a = apply([0, 1, 2].map((i) => [0, 1, 2].map((j) => M[j][i])), c.map((v, i) => v - t0[i])).map((v, j) => (v * k1[j]) / k0[j]);
+  const Ma = apply(M, a);
+  const t1 = c.map((v, i) => r3(v - Ma[i]));
+  // (the operations' own coordinates stay on the stock, where they are)
+  m.translate = t1;
+  if (k1.every((v) => v === 1)) delete m.scale;
+  else m.scale = k1;
+  const pc = (v) => `${+(v * 100).toFixed(2)}%`;
+  const w = near.map((j) => k1[j]);
+  const what = w.every((v) => v === w[0]) ? pc(w[0]) : `X ${pc(w[0])}, Y ${pc(w[1])}, Z ${pc(w[2])}`;
+  return `Setup "${s.name || s.id}": the part scaled to ${what}.`;
 }
 
 /** (Mar: a stock from a file) setup `s`'s stock from a file moved by `d` (mm): its offset. */
@@ -242,9 +292,31 @@ export function setupHandles({ state, edit }) {
       },
     });
     v.groups.handles.add(h.rc.root);
+    // (Mar #30) the cubes: one edit on release
+    h.sc = makeScaler(v, {
+      readout: h.readout,
+      busy: () => h.tc.axis != null || h.tc.dragging || h.rc.dragging,
+      from: (k) => scaleOf(meshModelOf(state.tree?.doc || {}, target()?.setup || {}))[k] ?? 1,
+      begin: () => {
+        if (h.start || h.tc.dragging || h.rc.dragging) return false;
+        begin({ mode: "scale" });
+        return !!h.start;
+      },
+      change: (k, f) => {
+        if (!h.start) return;
+        h.scl = { k, f };
+        during();
+      },
+      end: async () => {
+        await end();
+        h.scl = null;
+      },
+    });
+    v.groups.handles.add(h.sc.root);
     // (kept on what it turns, every frame)
     const tick = () => {
       h.rc.sync(h.proxy.position);
+      h.sc.sync(h.proxy.position);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -276,6 +348,7 @@ export function setupHandles({ state, edit }) {
     const THREE = v.THREE;
     const st = h.start;
     if (!st) return null;
+    if (st.mode === "scale") return h.scl ? { scale: h.scl } : null;
     if (st.mode === "translate") {
       const d = h.proxy.position.clone().sub(st.pos).toArray().map((x) => Math.round(x * 100) / 100);
       // (on the rotary axis: a bar of its own slides along it only; a part, or a carried
@@ -302,6 +375,13 @@ export function setupHandles({ state, edit }) {
     const v = state.three;
     const p = h.proxy.position.clone().project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
+    // (the cubes: the ghost scaled about the part's middle along the view's axes; their percent
+    // written at the pointer)
+    if (dl?.scale) {
+      const { k, f } = dl.scale;
+      h.holder.scale.set(...[0, 1, 2].map((i) => (k === 3 || k === i ? f : 1)));
+      return void window.__marcam.kickView?.();
+    }
     // (the rings write their own: at the pointer, "Y: 35.00")
     if (h.custom) return void window.__marcam.kickView?.();
     h.readout.style.left = `${((p.x + 1) / 2) * r.width + 14}px`;
@@ -323,10 +403,25 @@ export function setupHandles({ state, edit }) {
     h.ghost = null;
     const pivot = st.pos.toArray();
     // (on the rotary axis: turned about the axis itself)
-    if (st.tg.rotary) pivot[1] = pivot[2] = 0;
+    if (st.tg.rotary && st.mode !== "scale") pivot[1] = pivot[2] = 0;
     // back where it was until the edit lands (then placed on what moved)
     h.proxy.position.copy(st.pos);
     h.proxy.quaternion.copy(st.quat);
+    if (dl?.scale) {
+      const { k, f } = dl.scale;
+      if (f === 1) return;
+      h.key = null;
+      // (one axis made bigger than the others: X, Y and Z no longer kept equal as typed)
+      if (k !== 3) state.scaleLock = false;
+      await edit((doc) => {
+        const s = doc.setups.find((x) => x.id === st.tg.setup.id);
+        const m = s && meshModelOf(doc, s);
+        if (!m) return null;
+        const to = scaleOf(m).map((v, i) => (k === 3 || k === i ? v * f : v));
+        return scaleSetup(doc, s, { to, pivot });
+      });
+      return;
+    }
     if (dl && (dl.k != null ? Math.abs(dl.deg) > 1e-6 : dl.d.some((x) => x))) {
       h.key = null;
       await edit((doc) => {
@@ -343,7 +438,7 @@ export function setupHandles({ state, edit }) {
     if (!v || v.failed) return;
     const tg = target();
     if (!tg) {
-      if (h.tc) h.tc.visible = h.rc.visible = h.tc.enabled = h.rc.enabled = false;
+      if (h.tc) h.tc.visible = h.rc.visible = h.sc.visible = h.tc.enabled = h.rc.enabled = h.sc.enabled = false;
       return;
     }
     // (made once: refreshes come together while three.js's module loads)
@@ -360,13 +455,17 @@ export function setupHandles({ state, edit }) {
     if (h.start) return;
     const box = boxOf(tg.kind);
     if (box.isEmpty()) {
-      h.tc.visible = h.rc.visible = h.tc.enabled = h.rc.enabled = false;
+      h.tc.visible = h.rc.visible = h.sc.visible = h.tc.enabled = h.rc.enabled = h.sc.enabled = false;
       return;
     }
     const c = box.getCenter(new v.THREE.Vector3());
     h.proxy.position.copy(c);
     h.proxy.quaternion.identity();
-    h.tc.visible = h.rc.visible = h.tc.enabled = h.rc.enabled = true;
+    // (Mar #30) one kind at a time: a stock from a file only moves; a carried piece is not scaled
+    const mode = modeOf(tg);
+    h.tc.visible = h.tc.enabled = mode === "move";
+    h.rc.visible = h.rc.enabled = mode === "turn";
+    h.sc.visible = h.sc.enabled = mode === "scale";
     // on the rotary axis: the slide along X and the turn about X only
     h.tc.showY = h.tc.showZ = !tg.rotary || tg.kind !== "stock";
     h.rc.showY = h.rc.showZ = !tg.rotary;
@@ -376,10 +475,20 @@ export function setupHandles({ state, edit }) {
     window.__marcam.kickView?.();
   }
 
-  /** (tests) Where a handle is on the screen: `mode` translate | rotate, `axis` X | Y | Z
-   *  (a ring: the point `ang` degrees round it). */
+  /** What the handles do for `tg`, as the Part's Handles row says. */
+  function modeOf(tg) {
+    const m = state.handleMode;
+    if (tg.kind === "filestock") return "move";
+    if (m === "turn") return "turn";
+    return m === "scale" && tg.kind === "part" ? "scale" : "move";
+  }
+
+  /** (tests) Where a handle is on the screen: `mode` translate | rotate | scale, `axis` X | Y | Z
+   *  (a ring: the point `ang` degrees round it; scale: also "all", the middle cube, and `ang` how
+   *  far along its stem). */
   function screenOf(mode, axis, ang = 45, rf = 1) {
     const v = state.three;
+    if (mode === "scale") return h.sc?.visible ? h.sc.screenAt(axis === "all" ? 3 : "XYZ".indexOf(axis), arguments.length > 2 ? ang : 1) : null;
     // (the rings: a point `ang` degrees round, `rf` times its radius out)
     if (mode === "rotate") return h.rc?.visible ? h.rc.screenAt("XYZ".indexOf(axis), ang, rf) : null;
     const c = h.tc;
