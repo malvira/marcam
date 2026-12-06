@@ -1287,6 +1287,13 @@ fn stagger(k: usize) -> f64 {
 
 /// Steep regions: level contours from each region's top down, linked level to level along the
 /// rings, region after region.
+/// Where the steep regions' levels start, and their walls, in per mille of the operation (the
+/// surface sampled before them; the corners and the shallow rows after, a few seconds of the
+/// impeller's 90): how far the wheel has filled as each begins.
+const STEEP_FROM: usize = 20;
+const WALLS_FROM: usize = 120;
+const WALLS_TO: usize = 960;
+
 fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     let f = &cx.f;
     let (id, all) = groups(mask, f);
@@ -1309,8 +1316,10 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     let (_, ahead) = crate::prefetch::ahead(&regions, |&g| {
         levels(cx, g, &cells_of[g], &own, &dist);
     });
+    crate::step_span(Some((STEEP_FROM, WALLS_FROM)));
     let stopped = crate::prefetch::using(ahead, || {
         for (g, cells) in cells_of.iter().enumerate() {
+            crate::phase_step("levels", g, cells_of.len());
             let (open, len, stopped) = levels(cx, g, cells, &own, &dist);
             length += len;
             if stopped {
@@ -1337,8 +1346,16 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
         emit_chain(&mut b, cx, &chains[k], &mut false);
     });
     let faced_stop = &mut false;
+    // (each chain its share of the walls; faced, told move by move: see face_chain)
+    let all_chains = chains.len().max(1);
     crate::prefetch::using(ahead, || {
         while !chains.is_empty() && !crate::budget::over() {
+            let done = all_chains - chains.len();
+            crate::step_span(Some((
+                WALLS_FROM + (WALLS_TO - WALLS_FROM) * done / all_chains,
+                WALLS_FROM + (WALLS_TO - WALLS_FROM) * (done + 1) / all_chains,
+            )));
+            crate::phase_step("walls", 0, 1);
             let from = cx.here(b).map_or([f.x0, f.y0], xy);
             let k = (0..chains.len())
                 .min_by(|&p, &q| {
@@ -1366,6 +1383,7 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
             }
         }
     });
+    crate::step_span(None);
     length
 }
 
@@ -1451,6 +1469,7 @@ fn face_chain(
     from: (Option<f64>, Option<f64>, f64),
 ) {
     let moves = b.moves.split_off(s);
+    let all = moves.len();
     // (turned, a gentle descent may be steep: the plunge feed, not the cut's own cap)
     let plunge = cx.op.plunge_feed;
     let (mut x, mut r, mut a) = from;
@@ -1470,7 +1489,8 @@ fn face_chain(
         }
         false
     };
-    for m in moves {
+    for (k, m) in moves.into_iter().enumerate() {
+        crate::phase_step("walls", k, all);
         match m {
             Move::Cut {
                 x: nx,
@@ -2946,9 +2966,16 @@ pub fn plan_bar(
     };
     let near = NearbyDrop::new(dc);
     let sel = sel.map(NearbyDrop::new);
+    // (Mar: "the spinners just spin without progress": the impeller's took 90 s with its wheel
+    // turning and nothing told) how far it is, told as it goes: the surface, a few per mille;
+    // the steep regions' levels and walls the most of it (see steep)
+    crate::step_span(Some((0, STEEP_FROM)));
     for c in 0..f.len() {
         if c % nx == 0 && crate::budget::over() {
             return Ok(Summary::default());
+        }
+        if c % nx == 0 {
+            crate::phase_step("surface", c / nx, ny);
         }
         let [x, y] = f.pos(c);
         let a = (y / at).to_degrees();

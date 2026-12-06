@@ -10310,6 +10310,62 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- an operation unticked: the wheels after it fill
+  // (Mar: "disabling an op with its checkbox triggers a full replan of every op, and the spinners
+  // just spin without progress") Mar's impeller-13 (fixtures-local; skipped without it): op2's
+  // checkbox clicked off, the badges looked at every 250 ms until the plan is in: op1 kept (never
+  // planned again), and each operation planned after it fills its wheel as it goes, none of them
+  // only turning for long
+  if (want("an operation unticked: the wheels after it fill")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-13.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-13.marcam beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      }
+      await waitFor(() => read("/impeller/i.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+      const planned = () => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle() && [...document.querySelectorAll('#tree .tree-op')].every((e) => !e.querySelector('[data-act=enable]')?.checked || ['planned', 'error', 'empty'].includes(e.querySelector('.op-state')?.dataset.state))");
+      await sleep(3000);
+      await waitFor(planned, "the impeller planned", 900000 * SLACK);
+      await settled();
+      await read(`(() => { const L = (window.__badges = []), t0 = performance.now(); window.__badgeTimer = setInterval(() => L.push([Math.round(performance.now() - t0), [...document.querySelectorAll('#tree .tree-op:not(.off)')].map((e) => { const b = e.querySelector('.op-state'); return [e.dataset.op, b?.dataset.state || '', b?.classList.contains('spin') ? -1 : +(getComputedStyle(b).getPropertyValue('--p') || 0)]; })]), 250); return true; })()`);
+      await click(`#tree .tree-op[data-op="op2"] input[data-act=enable]`);
+      await sleep(3000);
+      await waitFor(planned, "planned without op2", 900000 * SLACK).catch(() => {});
+      const log = await read("(() => { clearInterval(window.__badgeTimer); return JSON.stringify(window.__badges); })()").then(JSON.parse);
+      const st = await read("document.getElementById('status').textContent");
+      await shot("unticked_wheels");
+      // per operation: how long it was planned, the longest it only turned, the most it filled
+      const per = {};
+      let last = 0;
+      for (const [t, row] of log) {
+        for (const [id, state, p] of row) {
+          const o = (per[id] ||= { planning: 0, spin: 0, spinRun: 0, most: 0, t: null });
+          if (state === "planning" && o.t != null) {
+            o.planning += t - last;
+            if (p < 0) { o.spinRun += t - last; o.spin = Math.max(o.spin, o.spinRun); } else o.spinRun = 0;
+            o.most = Math.max(o.most, p);
+          }
+          o.t = t;
+        }
+        last = t;
+      }
+      const after = Object.entries(per).filter(([id, o]) => id !== "op1" && o.planning > 10000);
+      check(`op2 unticked on the impeller: op1 kept, never planned again; each operation planned after it (${after.map(([id, o]) => `${id} ${(o.planning / 1000).toFixed(0)} s, filled to ${o.most.toFixed(2)}, only turning ${(o.spin / 1000).toFixed(0)} s at most`).join("; ")}) fills its wheel as it goes`,
+        (per.op1?.planning ?? 0) === 0 && after.length >= 1 && after.every(([, o]) => o.most >= 0.8 && o.spin < 15000) && /1 unchanged/.test(st),
+        JSON.stringify({ per, st }));
+      await clean("an operation unticked: the wheels after it fill");
+      await S("Page.navigate", { url });
+      await appUp();
+    }
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

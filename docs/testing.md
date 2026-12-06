@@ -361,6 +361,11 @@ back over the pause): usereye's "a click while a plan runs". The operations a su
 planned, handed to the next one and replayed bit for bit: `tests/plan_cache.rs`
 (`operations_told_as_kept_...`).
 
+An operation unticked (Mar's impeller-13 from fixtures-local, skipped without it: op2's checkbox
+clicked off, the badges looked at every 250 ms: op1 kept, and each operation planned after it fills
+its wheel as it goes, none only turning for 15 s): usereye's "an operation unticked: the wheels after
+it fill".
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

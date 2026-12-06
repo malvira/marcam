@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### The wheels fill while a rotary flowline or an adaptive finish is planned (2026-12-06)
+
+Mar: "disabling an op with its checkbox triggers a full replan of every op, and the spinners just spin
+without progress." Unticking one of the impeller's operations keeps the ones before it and plans again
+only the ones after it, which are planned on the stock it left (and that stock changed). But two of those
+showed nothing while they planned: the flowlines filled to a third and stood still (25 s for the one over
+the blades' sides), and rotary adaptive finishing only turned its wheel, for 90 s. Now they fill as they
+go: the flowlines channel by channel and pass by pass (side by side over the blades' sides), the adaptive
+finish through its surface, its steep regions' levels and their walls, move by move. The toolpaths are the
+same.
+
 ### A click while the toolpaths are being planned no longer leaves the wheels spinning (2026-12-06)
 
 Mar: "clicking an op's checkbox in the plan, or pausing ops, while things are replanning can leave the plan

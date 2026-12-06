@@ -336,7 +336,10 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   and within either how far a long step has got, `[what j/1000]` of the operation (or angle), at
   each twentieth of the step (`step_span`, `phase_step`): an indexed angle's part binned for the
   tool (to 600), its stock cut by the moves so far (to 800) and seen from the angle (to 900); a
-  rotary flowline's surface sampled round the axis, X by X (to 350). The WebAssembly module adds
+  rotary flowline's surface sampled round the axis, X by X (to 350), then its passes, channel by
+  channel and pass by pass; a flowline over the blades' sides, each side its share, a sixth of it its surface, the rest its channels' passes; an
+  adaptive finish's surface (to 20), its steep regions' levels (to 120) and their walls, chain by
+  chain and, faced from the side on the 4th axis, move by move (to 960). The WebAssembly module adds
   `[id <op>]`, the operation's project id, so each badge shows its own: the one at `[op i/n]` filled to
   `(k - 1 + j/l)/m`, the ones after it empty, the ones before it planned (each finishes in turn); without
   the id (a plan not streamed) every badge shows the whole plan's share, `(i - 1 + (k - 1 + j/l)/m)/n`.

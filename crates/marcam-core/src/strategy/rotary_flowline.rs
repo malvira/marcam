@@ -332,8 +332,10 @@ pub fn rotary_flowline(
     } else {
         Default::default()
     };
+    // (the passes, the rest of it: told channel by channel, pass by pass)
+    crate::step_span(Some((350, 1000)));
     crate::prefetch::using(ahead, || {
-        for c in &chans {
+        for (ci, c) in chans.iter().enumerate() {
             if crate::budget::over() {
                 break;
             }
@@ -362,6 +364,7 @@ pub fn rotary_flowline(
                 if crate::budget::over() {
                     break;
                 }
+                crate::phase_step("passes", ci * vs.len() + k, chans.len() * vs.len());
                 let idx: Vec<usize> = if k % 2 == 0 {
                     (0..c.xs.len()).collect()
                 } else {
@@ -952,7 +955,12 @@ pub fn rotary_flowline_sides(
     let mut out: Vec<Move> = Vec::new();
     let mut lowest = f64::INFINITY;
     let mut at: Option<([f64; 3], f64)> = None;
-    for (&y, &sign) in ys.iter().zip(signs) {
+    // (Mar: "the spinners just spin without progress": the impeller's wheel stood at a third for
+    // 25 s) each side its share of the operation, a sixth of it the surface sampled, the rest its
+    // channels' passes, told as they go
+    let sides = ys.len().max(1);
+    for (i, (&y, &sign)) in ys.iter().zip(signs).enumerate() {
+        let (share, base) = (1000 / sides, 1000 * i / sides);
         let side = Side {
             dc: &dc,
             op,
@@ -968,7 +976,7 @@ pub fn rotary_flowline_sides(
         };
         // (the search's drops, once; between two about as high, between them)
         let na = (360.0 / SEARCH_DEG).round() as usize;
-        crate::step_span(Some((0, 350)));
+        crate::step_span(Some((base, base + share / 6)));
         let rows: Vec<Vec<f64>> = xs
             .iter()
             .enumerate()
@@ -996,12 +1004,13 @@ pub fn rotary_flowline_sides(
             let i = (((x - x0) / dxs.max(1e-12)).round().max(0.0) as usize).min(rows.len() - 1);
             rows[i][((a.rem_euclid(360.0) / SEARCH_DEG).round() as usize) % na]
         };
-        crate::step_span(None);
         let chans = channels(&cached, &xs, op.wall_height.max(0.0), true);
-        for c in &chans {
+        crate::step_span(Some((base + share / 6, base + share)));
+        for (ci, c) in chans.iter().enumerate() {
             if crate::budget::over() {
                 break;
             }
+            crate::phase_step("passes", ci, chans.len());
             let profs: Vec<Vec<(f64, f64, f64)>> = (0..c.xs.len())
                 .map(|i| {
                     let (top, mid) = (
@@ -1042,6 +1051,7 @@ pub fn rotary_flowline_sides(
                     if crate::budget::over() {
                         break;
                     }
+                    crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
                     let mut idx: Vec<usize> = (0..c.xs.len()).collect();
                     if k % 2 == 1 {
                         idx.reverse();
@@ -1098,6 +1108,7 @@ pub fn rotary_flowline_sides(
                 if crate::budget::over() {
                     break;
                 }
+                crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
                 let idx: Vec<usize> = if k % 2 == 0 {
                     (0..c.xs.len()).collect()
                 } else {
