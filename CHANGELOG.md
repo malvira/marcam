@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the part pane's buttons check says why first (2026-12-07)
+
+GitHub's full run full-22 (e394c83), ubuntu: "the part's size longer after a turn, the panel as narrow as it wraps in: the buttons under it do not move" failed, twice; the summary keeps 300 characters, and the part's sizes came first, the numbers that say why after. It says how far the buttons moved, how narrow the panel was and was meant to be, and the tops seen first. On the PC it passes with Segoe UI, Verdana, Tahoma and DejaVu Sans (ubuntu's: the same widths it read there), the buttons never moving.
+
 ### The PC's full run, the whole PC at once (2026-12-07)
 
 Mar: "you should be running shards on the PC and trying to fully utilize it". `scripts/pc-full.mjs` takes the PC's test lock once for the whole run and, in it, runs the engine part beside everything else (in a tree of its own), STEP, then e2e beside user-eye, then stress, user-eye's and stress's shards several browsers at once (6 on the PC; `MARCAM_PARALLEL`), and the GPU part last, alone. The impeller's adaptive finish across its slider is four user-eye sections, one a place, and the sections CI skips are dealt to the shards in turn (the four in one took an hour, a whole shard). On v2.0.0's run, part by part, the browser parts took 129 (user-eye) and 89 (stress) minutes; stress's six at once took 21.

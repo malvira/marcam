@@ -9388,8 +9388,10 @@ try {
     const tops = await read("window.__zRects");
     const moved = Math.max(...tops) - Math.min(...tops);
     await shot("part_pane_size_line");
+    // (GitHub's ubuntu runner, 12-07: red, its numbers past the 300 characters a summary keeps; the
+    // ones that tell why first, and the tops seen)
     check("the part's size longer after a turn, the panel as narrow as it wraps in: the buttons under it do not move as it comes in (none lost to a click)",
-      w2 > w1 + 8 && Math.abs(narrowed - want_) < 12 && tops.length > 20 && moved === 0, JSON.stringify({ t1, t2, w1: Math.round(w1), w2: Math.round(w2), narrowed, moved, samples: tops.length }));
+      w2 > w1 + 8 && Math.abs(narrowed - want_) < 12 && tops.length > 20 && moved === 0, JSON.stringify({ moved, narrowed, want: Math.round(want_), w1: Math.round(w1), w2: Math.round(w2), samples: tops.length, tops: [...new Set(tops)].slice(0, 8), t1, t2 }));
     // (the panel back as it was: the sections after this one see it at its usual width)
     await read("(() => { localStorage.removeItem('marcam.split'); return true; })()");
     await clean("the part pane's buttons stay put");
