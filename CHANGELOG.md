@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The nightly full run starts from a tag (2026-12-07)
+
+GitHub's scheduled nightly came 8 to 9 hours late or not at all (12-06: the 09:17 UTC slot ran at 17:52; 12-07: none by 09:32). `ci.yml` has no schedule now: at 2:17 AM Denver Mar's PC pushes the next `full-<n>` on main (`scripts/nightly-tag.sh`), skipped when main's head already has a green or running full run, and runs the PC's own full suite if GitHub's has not started by 2:32.
+
 ### The PC's full run at full speed with nobody at the PC (2026-12-07)
 
 The full run of 12-07 at 2:30 AM went at a third of the evening's speed with the CPU half idle: Windows gives background processes EcoQoS when nobody is at the PC (the E-cores, clocked down). `pc-full.mjs` starts `scripts/win-full-speed.ps1` for as long as it runs: node, headless Chrome, the engine's tests and servers out of power throttling and at above normal priority. The power plan is not changed.

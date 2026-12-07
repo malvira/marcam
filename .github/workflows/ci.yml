@@ -5,17 +5,14 @@
 # skips unless SOLIDCRAFT_CLI is set).
 name: CI
 
-# Nightly on main, on a tag full-<anything> (that commit, whatever is pushed after it) and on demand
-# (Mar, 2026-12-04; fast.yml covers each push and pull request, and gates the merges). A run under
-# way is never cancelled: a newer one waits behind it (GitHub keeps only the newest waiting).
-# The night has two slots, 09:17 and a backup at 10:47 UTC (Mar, 2026-12-05: GitHub drops a
-# scheduled run now and then, and the night of 12-05 had none); job `nightly` keeps it to one run.
+# On a tag full-<anything> (that commit, whatever is pushed after it) and on demand (Mar, 2026-12-04;
+# fast.yml covers each push and pull request, and gates the merges). The nightly is a tag too: Mar's
+# PC pushes the next full-<n> on main at 2:17 AM Denver (scripts/nightly-tag.sh; Mar, 2026-12-07:
+# GitHub's scheduled runs came 8 to 9 hours late or not at all, so there is no schedule here). A run
+# under way is never cancelled: a newer one waits behind it (GitHub keeps only the newest waiting).
 on:
   push:
     tags: ["full-*"]
-  schedule:
-    - cron: "17 9 * * *"
-    - cron: "47 10 * * *"
   workflow_dispatch:
 
 permissions:

@@ -60,12 +60,15 @@ first failure.
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or
 `MARCAM_STRESS_SHARD=k/4`; the engine in 3, `engine-1`..`engine-3` with `MARCAM_RUST_SHARD=k/3`), with STEP as its
-own Ubuntu job: nightly on `main` (09:17 UTC), on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml`
-covers each push and PR). The night has a backup slot at 10:47 UTC (Mar, 2026-12-05: GitHub drops a scheduled run
-now and then, and the night of 12-05 had none). Its first job, `nightly` ("once a night"), keeps it to one full run a
-night: a scheduled run that finds another run of `ci.yml` that day, scheduled or on its commit (under way, or
-finished and not cancelled), cancels itself, grey and never red, and `scripts/full-suite.mjs` passes over cancelled
-runs. Where it cannot read the runs or cannot cancel, it runs as usual; a tag or on-demand run always runs. A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
+own Ubuntu job: on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml` covers each push and PR). The
+nightly is such a tag (Mar, 2026-12-07): GitHub's scheduled runs came 8 to 9 hours late or not at all (12-06's
+09:17 UTC slot ran at 17:52, 12-07's not by 09:32), so `ci.yml` has no schedule, and at 2:17 AM Denver (09:17 UTC)
+Mar's PC runs `sh scripts/nightly-tag.sh` inside a hold of its test lock. It pushes the next `full-<n>` on `main`'s
+head, unless that head already has a `full-*` tag whose run is green or under way (main unchanged: nothing new to
+run; a red one is run again), and waits up to 15 minutes for the run to start. If none has started by 2:32 AM
+(exit 3), the PC runs its own full suite on that commit instead (`scripts/pc-full.mjs`, below). The first job,
+`nightly` ("once a night"), only ever cancelled a second scheduled run of a night; a tag or on-demand run always
+runs, and `scripts/full-suite.mjs` passes over cancelled runs. A run in progress is not cancelled; of those waiting, GitHub keeps the newest. (There is no macOS runner.) It never gates a
 merge. A `build` job per OS makes the engine once a run (`web/pkg/marcam.wasm`, `marcam.js` and the release
 command line) and hands it to the part jobs as an artifact (`engine-<os>`); they run with `MARCAM_PREBUILT=1`,
 where `check.sh` checks the downloaded engine is the checkout's (`scripts/pkg-check.mjs`) and that the command
