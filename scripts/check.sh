@@ -68,6 +68,32 @@ step() {
     if [ -n "$FAST" ]; then exit 1; fi
   fi
 }
+# shards <part> <n> <name> <shard variable> <command...>: (MARCAM_PARALLEL=m, the PC's full run, Mar
+# 2026-12-07: "fully utilize it") the part's n shards as steps of their own, m at once, each its own
+# browser, port and profile (the harnesses pick them); their output said in order once all are done
+shards() {
+  if [ -n "$MARCAM_PART" ] && [ "$PART" != "$MARCAM_PART" ]; then return 0; fi
+  sp=$1 sn=$2 sname=$3 svar=$4
+  shift 4
+  sdir=$(mktemp -d)
+  k=1
+  while [ $k -le "$sn" ]; do
+    while [ "$(jobs -p | wc -l)" -ge "$MARCAM_PARALLEL" ]; do sleep 2; done
+    ( step "$sname $k/$sn" env "$svar=$k/$sn" "$@" > "$sdir/$k.out" 2>&1 ) &
+    k=$((k + 1))
+  done
+  wait
+  k=1
+  while [ $k -le "$sn" ]; do
+    cat "$sdir/$k.out"
+    if grep -q "^CHECK FAILED" "$sdir/$k.out"; then
+      FAILED="$FAILED
+  $sname $k/$sn"
+    fi
+    k=$((k + 1))
+  done
+  rm -rf "$sdir"
+}
 if [ "$1" = "--fast" ]; then
   FAST=1
   # (no retry in the gate: scripts/cargo-test-timed.mjs runs a failed test once more only in the full suite)
@@ -158,7 +184,9 @@ fi
 step "the same plan, command line and browser" $RETRY web/tests/same_plan.mjs
 PART=usereye
 # (under the machine's test lock, held 30 minutes at most: in several runs)
-if [ -n "$MARCAM_TEST_LOCK" ]; then
+if [ -n "$MARCAM_PARALLEL" ]; then
+  shards usereye 5 "web app as a person drives it (usereye)" MARCAM_USEREYE_SHARD $RETRY web/tests/usereye.mjs
+elif [ -n "$MARCAM_TEST_LOCK" ]; then
   for k in 1 2 3 4 5; do step "web app as a person drives it (usereye) $k/5" env MARCAM_USEREYE_SHARD=$k/5 $RETRY web/tests/usereye.mjs; done
 else
   step "web app as a person drives it (usereye)${MARCAM_USEREYE_SHARD:+ $MARCAM_USEREYE_SHARD}" $RETRY web/tests/usereye.mjs
@@ -169,7 +197,9 @@ step "the exact stock, the same however drawn" $RETRY web/tests/exact_same.mjs -
 step "OpenSCAD parts as a person sees them" $RETRY web/tests/scad_eye.mjs
 # stateful UI tests: scripted scenarios and the seeded monkey (fixed seeds)
 PART=stress
-if [ -n "$MARCAM_TEST_LOCK" ]; then
+if [ -n "$MARCAM_PARALLEL" ]; then
+  shards stress 6 "stateful UI (stress)" MARCAM_STRESS_SHARD $RETRY web/tests/stress.mjs
+elif [ -n "$MARCAM_TEST_LOCK" ]; then
   for k in 1 2 3 4 5 6; do step "stateful UI (stress) $k/6" env MARCAM_STRESS_SHARD=$k/6 $RETRY web/tests/stress.mjs; done
 else
   step "stateful UI (stress)${MARCAM_STRESS_SHARD:+ $MARCAM_STRESS_SHARD}" $RETRY web/tests/stress.mjs

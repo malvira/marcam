@@ -124,22 +124,36 @@ simulation outlasted the frame-budget test's old 10-minute hang guard. A harness
 `node --import ./web/tests/timings.mjs web/tests/<harness>.mjs`; user-eye's core path has no section
 (its checks' section is empty).
 
-**On the PC, by hand.** No full suite runs on the PC for a promotion (Mar, 2026-12-04): for a candidate the PC
-runs only the GPU part (below), and the rest is GitHub's. `scripts/pc-full.mjs` stays for a run by hand: the
-same parts, and the GPU part, on one commit, in a worktree of its own (`marcam-full`):
+**On the PC.** Mar, 2026-12-06: "start the full run on my PC now. if good, push as stable": a PC full run
+all green (its GPU part with it) promotes a commit, as GitHub's does (v2.0.0, e394c83). `scripts/pc-full.mjs`
+runs CI's parts and the GPU part on one commit, in a worktree of its own (`marcam-full`):
 
 ```bash
 node scripts/pc-full.mjs <commit>            # every part (--parts e2e,gpu: some); exit 0 passed
 node scripts/pc-full.mjs --status <commit>   # what was recorded: each part, and whether all passed
 ```
 
-The engine part runs beside the others in a tree of its own (`MARCAM_FULL_TREE`), at normal priority on every core (Mar,
-2026-12-03; held to the E-cores at below normal, full-14's build of the GPU tests took 19 minutes instead of 1.5); the parts
-that drive no browser or GPU of their own may run at the same time. Each step takes the PC's test lock by itself (not the
-engine part's, which drives no browser), user-eye and stress in several runs
-(`MARCAM_USEREYE_SHARD`, `MARCAM_STRESS_SHARD`), so other threads' tests get turns (no hold past the lock's 30 minutes: stress's "every example" is a
-scenario an example). Results are lines of
-`pc-full.jsonl` beside the main clone, the logs in `pc-full-logs`.
+**The whole run at once** (Mar, 2026-12-07: "you should be running shards on the PC and trying to fully utilize
+it"). The run is one hold of the PC's test lock: `pc-full.mjs` takes it and runs inside it, so no other thread's
+test lands in the middle of it, and its own steps take no turns of their own. In it:
+
+- the engine part beside everything else, in a tree of its own (`marcam-full-engine`, or
+  `MARCAM_FULL_ENGINE_TREE`), at normal priority on every core (Mar, 2026-12-03; held to the E-cores at below
+  normal, full-14's build of the GPU tests took 19 minutes instead of 1.5);
+- STEP, then e2e beside user-eye, then stress: user-eye's 5 shards and stress's 6 run several at once
+  (`MARCAM_PARALLEL` browsers; not set, one a 5 threads and 8 GB: 6 on the i9-13900K's 32 threads and 64 GB),
+  each its own browser, port and profile (`scripts/check.sh`'s `shards`);
+- the GPU part last, alone: no browser beside it (the 0x119 bluescreens, [gpu.md](gpu.md)).
+
+A red seen in such a run is run again by itself once before it counts. Results are lines of
+`pc-full.jsonl` beside the main clone (each part's own seconds, its wall time and how many ran at once),
+the logs in `pc-full-logs`; the run says its wall time at the end. On e394c83, run part by part (each
+shard taking the lock in turn), the parts took 42 (engine), 2, 19, 129 (user-eye) and 89 (stress)
+minutes; stress's six at once by hand took 21.
+
+User-eye's sections that CI skips (Mar's own parts beside the checkout, nothing in `SECTION_S`) are dealt
+to the shards in turn; the impeller's adaptive finish across its slider is four sections, one a place
+(the four in one took an hour, a whole shard).
 
 **The GPU part.** What needs a hardware GPU is not on CI: the exact stock's check skips there. It runs on
 the PC, on one commit, in a clean checkout; it builds the engine from it first:
@@ -331,7 +345,7 @@ Mar's impeller project (`fixtures-local/impeller-adaptive-finish.marcam`, skippe
 part centred with a picked and a painted operation (usereye's "an odd count centred"; the picks that
 follow a part moved: `tests/picks_moved.rs`), and its rotary adaptive finish dragged from Best finish to
 Fastest, planned at each place with the gouge check within 0.02 mm (usereye's "rotary adaptive finish
-across its slider").
+across its slider at 0", "at 0.4", "at 0.6" and "at 1", a section each).
 Centred, its adaptive finish selected, seen from the front right, Material left turned on from its
 button: the page's timers, its frames and the GPU (a pixel read back) never held up over 2 s until the
 sharp picture is made (usereye's "the impeller's material left turned on": in a new browser of its

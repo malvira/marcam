@@ -287,7 +287,8 @@ const SECTION_S = {
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
-  "rotary adaptive finish across its slider": [0, 0], "the pockets of a STEP part": [0, 0],
+  "rotary adaptive finish across its slider at 0": [0, 0], "rotary adaptive finish across its slider at 0.4": [0, 0],
+  "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
 };
@@ -301,9 +302,13 @@ const shardOf = (heading) => {
     const load = Array.from({ length: n }, (_, k) => (k === 0 ? [...pre] : [0, 0]));
     const size = (c) => Math.max(c[0] / avg[0], c[1] / avg[1]);
     shardPlan = new Map();
+    let zero = 0;
     for (const [h, c] of all.sort((x, y) => size(y[1]) - size(x[1]))) {
       let k = 0;
       for (let j = 1; j < n; j++) if (size([load[j][0] + c[0], load[j][1] + c[1]]) < size([load[k][0] + c[0], load[k][1] + c[1]]) - 1e-9) k = j;
+      // (sections CI skips, Mar's own parts beside the checkout, cost nothing there: dealt to the
+      // shards in turn, not all to one; the PC runs them, an impeller's an hour together)
+      if (!c[0] && !c[1]) k = zero++ % n;
       shardPlan.set(h, k);
       load[k] = [load[k][0] + c[0], load[k][1] + c[1]];
     }
@@ -4393,7 +4398,9 @@ try {
   // and at 0.6 a link from row to row 0.04 mm into the hub) Mar's impeller project (a copy, where it
   // is beside the checkout), centred, its adaptive finish ticked and dragged along its slider, as a
   // person does: planned at every place, nothing in red, the gouge check clean
-  if (want("rotary adaptive finish across its slider")) {
+  // (one section a place on the slider, Mar 2026-12-07: the four in one took an hour, a shard's whole
+  // run on the PC; apart they spread over the shards run at once)
+  for (const place of [0, 0.4, 0.6, 1]) if (want(`rotary adaptive finish across its slider at ${place}`)) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");
     if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
@@ -4430,7 +4437,7 @@ try {
       const result = () =>
         read(`(() => { const e = document.getElementById('error'); const p = (window.__marcam.state.result?.programs || [])[0]; const op = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op3'); return { finish: op?.finish, error: e?.offsetParent ? e.textContent.slice(0, 200) : '', state: document.querySelector('#tree .tree-op[data-op=op3] .op-state')?.dataset.state || '', gouge: p?.gouge ? +p.gouge.max_depth.toFixed(4) : null, cuts: (p?.warnings || []).filter((w) => /^GOUGE: /.test(w)).length, lines: (p?.gcode || '').split(String.fromCharCode(10)).length, status: document.getElementById('status').textContent.slice(0, 90) }; })()`);
       const seen = [];
-      for (const v of [0, 0.4, 0.6, 1]) {
+      for (const v of [place]) {
         await see();
         const f = await slider();
         if (!f) break;
@@ -4448,12 +4455,12 @@ try {
         await planned();
         seen.push({ at: v, s: Math.round((Date.now() - t0) / 1000), ...(await result()) });
       }
-      await shot("impeller_adaptive_finish_slider");
-      check("Mar's impeller, its rotary adaptive finish dragged along its slider (Best finish to Fastest): planned at every place, never \"too fine to plan\", nothing in red",
-        seen.length === 4 && seen.every((r) => r.state === "planned" && !r.error && Math.abs(r.finish - r.at) < 0.03), JSON.stringify(seen));
-      check("Mar's impeller, its rotary adaptive finish at every place on its slider: the gouge check within 0.02 mm (no link from row to row into the hub)",
-        seen.length === 4 && seen.every((r) => r.gouge !== null && r.gouge < 0.02 && r.cuts === 0), JSON.stringify(seen.map((r) => [r.at, r.gouge, r.cuts, r.lines, r.s])));
-      await clean("rotary adaptive finish across its slider");
+      await shot(`impeller_adaptive_finish_slider_${place}`);
+      check(`Mar's impeller, its rotary adaptive finish dragged along its slider (Best finish to Fastest) to ${place}: planned there, never "too fine to plan", nothing in red`,
+        seen.length === 1 && seen.every((r) => r.state === "planned" && !r.error && Math.abs(r.finish - r.at) < 0.03), JSON.stringify(seen));
+      check(`Mar's impeller, its rotary adaptive finish at ${place} on its slider: the gouge check within 0.02 mm (no link from row to row into the hub)`,
+        seen.length === 1 && seen.every((r) => r.gouge !== null && r.gouge < 0.02 && r.cuts === 0), JSON.stringify(seen.map((r) => [r.at, r.gouge, r.cuts, r.lines, r.s])));
+      await clean(`rotary adaptive finish across its slider at ${place}`);
     }
   }
   // ---------------------------------------------------------------- the impeller's material left turned on

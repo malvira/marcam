@@ -6,13 +6,17 @@
 //   node scripts/pc-full.mjs --status <commit>   exit 0: every part passed on that commit
 //
 // It checks the commit out in a worktree of its own (marcam-full beside the main clone, or
-// MARCAM_FULL_TREE), clean, and runs the commit's own scripts and tests there. Each step takes the PC's
-// test lock by itself (MARCAM_TEST_LOCK, else pc-test-lock/pc-test-lock.sh beside the main clone), so
-// other threads get turns. Not the engine part's: it drives no browser (its GPU crate's tests take
-// gpu_guard.mjs's lock), so start it on its own, in a tree of its own (MARCAM_FULL_TREE), at the same
-// time as the others, at normal priority on every core (Mar, 2026-12-03: on the E-cores at below normal
-// it took 19 minutes to build the GPU crate's tests that take 1.5 minutes so). Results are lines of pc-full.jsonl beside the main clone, one a part: the
-// commit, the engine's hash, the machine, the seconds (without the waits for the lock), what failed. A
+// MARCAM_FULL_TREE), clean, and runs the commit's own scripts and tests there.
+//
+// (Mar, 2026-12-07: "you should be running shards on the PC and trying to fully utilize it") The whole
+// run is one hold of the PC's test lock (MARCAM_TEST_LOCK, else pc-test-lock/pc-test-lock.sh beside
+// the main clone): it takes it, then runs inside it. In it the engine part runs beside the others, in a
+// tree of its own (marcam-full-engine, or MARCAM_FULL_ENGINE_TREE), at normal priority on every core
+// (Mar, 2026-12-03); STEP first, then e2e beside usereye, then stress, the browser parts' shards several
+// at once (MARCAM_PARALLEL, else from the PC's threads and memory: scripts/check.sh's `shards`), each
+// with its own browser, port and profile; the GPU part last, alone (no browser beside it: the 0x119
+// bluescreens, docs/gpu.md). Results are lines of pc-full.jsonl beside the main clone, one a part: the
+// commit, the engine's hash, the machine, the seconds of its steps, its wall time, what failed. A
 // commit has passed when the last result of each part on it passed, all on the same engine.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -51,51 +55,65 @@ if (argv.includes("--status")) process.exit(say(commitOf(opt("--status"))) ? 0 :
 const commit = commitOf(argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--parts"));
 const parts = opt("--parts")?.split(",") ?? PARTS;
 for (const p of parts) if (!PARTS.includes(p)) throw new Error(`no part "${p}" (${PARTS.join(", ")})`);
-const tree = process.env.MARCAM_FULL_TREE || join(beside, "marcam-full");
-if (!existsSync(tree)) git(here, "worktree", "add", "--detach", tree, commit);
-/** The tree clean, but for the suites' own pictures, which are tracked and drawn again by every run. */
-const clean = () => {
-  git(tree, "checkout", "--", "web/tests/screenshots");
-  return git(tree, "status", "--porcelain");
-};
-const dirty = clean();
-if (dirty) {
-  console.log(`${tree} is not clean:\n${dirty}`);
-  process.exit(2);
-}
-git(tree, "checkout", "--detach", commit);
 const lock = process.env.MARCAM_TEST_LOCK || join(beside, "pc-test-lock", "pc-test-lock.sh").replaceAll("\\", "/");
 if (!existsSync(lock)) {
   console.log(`no test lock at ${lock}`);
   process.exit(2);
 }
+// (the whole run in one hold: this script again, inside it)
+if (!process.env.MARCAM_FULL_HELD) {
+  const r = spawnSync("bash", [lock, "full-suite", "--", process.execPath, fileURLToPath(import.meta.url), ...argv], { stdio: "inherit", env: { ...process.env, MARCAM_FULL_HELD: "1" } });
+  process.exit(r.status ?? 1);
+}
+// (browsers at once: one a 5 threads and 8 GB; 6 on the i9-13900K's 32 threads and 64 GB, where the 6
+// stress shards together kept its CPU at about 90%)
+const PAR = +process.env.MARCAM_PARALLEL || Math.max(1, Math.min(8, Math.floor(cpus().length / 5), Math.floor(totalmem() / 2 ** 30 / 8)));
+const tree = process.env.MARCAM_FULL_TREE || join(beside, "marcam-full");
+const etree = process.env.MARCAM_FULL_ENGINE_TREE || join(beside, "marcam-full-engine");
+const treeOf = (part) => (part === "engine" ? etree : tree);
+/** A tree clean, but for the suites' own pictures, which are tracked and drawn again by every run. */
+const clean = (t = tree) => {
+  git(t, "checkout", "--", "web/tests/screenshots");
+  return git(t, "status", "--porcelain");
+};
+for (const t of new Set(parts.map(treeOf))) {
+  if (!existsSync(t)) git(here, "worktree", "add", "--detach", t, commit);
+  const dirty = clean(t);
+  if (dirty) {
+    console.log(`${t} is not clean:\n${dirty}`);
+    process.exit(2);
+  }
+  git(t, "checkout", "--detach", commit);
+}
 const logs = join(beside, "pc-full-logs", commit.slice(0, 7));
 mkdirSync(logs, { recursive: true });
 // (as CI runs them: software GL, its slack; STEP and the GPU part are parts of their own)
-const CI = { MARCAM_E2E_SOFTWARE_GL: "1", MARCAM_PERF_SLACK: "16", MARCAM_SKIP_STEP: "1", MARCAM_TEST_LOCK: lock };
+const CI = { MARCAM_E2E_SOFTWARE_GL: "1", MARCAM_PERF_SLACK: "16", MARCAM_SKIP_STEP: "1", MARCAM_PARALLEL: String(PAR) };
 const bare = { ...process.env };
-for (const k of ["MARCAM_E2E_SOFTWARE_GL", "MARCAM_E2E_GPU", "MARCAM_PERF_SLACK", "MARCAM_GPU_LOCKED", "MARCAM_PART", "MARCAM_USEREYE_SHARD", "MARCAM_STRESS_SHARD", "MARCAM_USEREYE_FAST", "MARCAM_E2E_FAST"]) delete bare[k];
+for (const k of ["MARCAM_E2E_SOFTWARE_GL", "MARCAM_E2E_GPU", "MARCAM_PERF_SLACK", "MARCAM_GPU_LOCKED", "MARCAM_PART", "MARCAM_USEREYE_SHARD", "MARCAM_STRESS_SHARD", "MARCAM_USEREYE_FAST", "MARCAM_E2E_FAST", "MARCAM_TEST_LOCK", "MARCAM_PARALLEL", "MARCAM_FULL_HELD"]) delete bare[k];
 const TIMED = 's=$(date +%s); "$@"; r=$?; echo "--- ran $(( $(date +%s) - s )) s"; exit $r';
-const locked = (...cmd) => ["bash", [lock, "full-suite", "--", "sh", "-c", TIMED, "sh", ...cmd]];
+const timed = (...cmd) => ["sh", ["-c", TIMED, "sh", ...cmd]];
 const COMMAND = {
-  step: locked("sh", "scripts/check-step.sh"),
-  gpu: locked("node", "scripts/gpu-part.mjs"),
+  step: timed("sh", "scripts/check-step.sh"),
+  gpu: timed("node", "scripts/gpu-part.mjs"),
 };
 const ENV = { step: { MARCAM_E2E_SOFTWARE_GL: "1", MARCAM_PERF_SLACK: "16" }, gpu: {} };
 function run(part) {
   const [cmd, args] = COMMAND[part] ?? ["sh", ["scripts/check.sh"]];
   const env = { ...bare, ...(ENV[part] ?? { ...CI, MARCAM_PART: part }) };
-  if (part === "engine") delete env.MARCAM_TEST_LOCK;
   // (each check's and test's time, kept with the logs: scripts/timing-report.mjs)
   env.MARCAM_TIMINGS_DIR = join(logs, "timings", part);
   const log = createWriteStream(join(logs, `${part}.log`));
   return new Promise((done) => {
     let out = "";
-    const c = spawn(cmd, args, { cwd: tree, env });
+    const c = spawn(cmd, args, { cwd: treeOf(part), env });
     for (const s of [c.stdout, c.stderr]) s.on("data", (d) => ((out += d), log.write(d)));
     c.on("error", (e) => done({ code: -1, out: out + e.message }));
     c.on("close", (code) => log.end(() => done({ code, out })));
   });
+}
+function want_engine() {
+  return parts.includes("engine");
 }
 const engineOf = () => {
   const w = join(tree, "web", "pkg", "marcam.wasm");
@@ -111,20 +129,22 @@ if (!existsSync(join(tree, "web", "pkg", "openscad", "openscad.wasm"))) {
   console.log("web/pkg/openscad is not in the tree, and the .scad checks need it: sh scripts/get-openscad.sh there");
   process.exit(2);
 }
-console.log(`${commit.slice(0, 7)} in ${tree}, engine ${engineOf()}; logs in ${logs}`);
-for (const part of parts) {
+if (want_engine()) spawnSync("cp", ["-r", join(tree, "web", "pkg", "."), join(etree, "web", "pkg")], { encoding: "utf8" });
+console.log(`${commit.slice(0, 7)} in ${tree}${want_engine() ? ` (the engine part in ${etree})` : ""}, engine ${engineOf()}, ${PAR} browsers at once; logs in ${logs}`);
+/** One part: run, read, its line written; its exit code. */
+async function one(part) {
   const t0 = Date.now();
   console.log(`${new Date().toISOString()} ${part}...`);
   const { code, out } = await run(part);
-  const left = clean();
-  const moved = git(tree, "rev-parse", "HEAD") !== commit || left !== "";
+  const left = clean(treeOf(part));
+  const moved = git(treeOf(part), "rev-parse", "HEAD") !== commit || left !== "";
   const steps = [];
   let name = null;
   for (const l of out.split(/\r?\n/)) {
     const ran = /^--- ran (\d+) s$/.exec(l);
     if (ran) steps.push({ name: name ?? part, seconds: +ran[1] });
     // (a step without the lock says its own time)
-    const timed = part === "engine" && /^(?:--- (.*): ok, (\d+) s|CHECK FAILED {2}(.*) \((\d+) s\))$/.exec(l);
+    const timed = /^(?:--- (.*): ok, (\d+) s|CHECK FAILED {2}(.*) \((\d+) s\))$/.exec(l);
     if (timed) steps.push({ name: timed[1] ?? timed[3], seconds: +(timed[2] ?? timed[4]) });
     else if (l.startsWith("--- ") && !/: ok, \d+ s$/.test(l)) name = l.slice(4);
   }
@@ -132,11 +152,27 @@ for (const part of parts) {
   const ok = code === 0 && !moved;
   const seconds = steps.reduce((n, s) => n + s.seconds, 0);
   const line = {
-    commit, part, ok, at: new Date().toISOString(), seconds, waited: Math.max(0, Math.round((Date.now() - t0) / 1000) - seconds), engine: engineOf(),
+    commit, part, ok, at: new Date().toISOString(), seconds, wall: Math.round((Date.now() - t0) / 1000), parallel: PAR, waited: Math.max(0, Math.round((Date.now() - t0) / 1000) - seconds), engine: engineOf(),
     machine: { cpu: cpus()[0].model.trim(), threads: cpus().length, memory: Math.round(totalmem() / 2 ** 30) }, exit: code, ...(moved ? { changed: left || "HEAD moved" } : {}), steps, failed,
   };
   appendFileSync(file, JSON.stringify(line) + "\n");
-  console.log(`${line.at} ${part}: ${ok ? "passed" : "FAILED"}, ${Math.round(seconds / 60)} min (${Math.round(line.waited / 60)} min more, mostly waiting for the lock)${failed.length ? `\n  ${failed.slice(0, 10).join("\n  ")}` : ""}`);
-  if (code === 86) break;
+  console.log(`${line.at} ${part}: ${ok ? "passed" : "FAILED"}, ${Math.round(seconds / 60)} min (${Math.round(line.wall / 60)} min wall)${failed.length ? `\n  ${failed.slice(0, 10).join("\n  ")}` : ""}`);
+  return code;
 }
+// (the engine beside the rest; STEP, then e2e beside usereye, then stress; the GPU part alone at the end)
+const want = new Set(parts);
+const go = (p) => (want.has(p) ? one(p) : Promise.resolve(0));
+const started = Date.now();
+const engine = go("engine");
+let reset = false;
+for (const group of [["step"], ["e2e", "usereye"], ["stress"]]) {
+  // (86: the GPU driver reset under a test: nothing more runs)
+  if ((await Promise.all(group.map(go))).includes(86)) {
+    reset = true;
+    break;
+  }
+}
+if ((await engine) === 86) reset = true;
+if (!reset) await go("gpu");
+console.log(`the run: ${Math.round((Date.now() - started) / 60000)} min wall, ${PAR} browsers at once`);
 process.exit(say(commit) ? 0 : 1);

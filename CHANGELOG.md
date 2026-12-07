@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The PC's full run, the whole PC at once (2026-12-07)
+
+Mar: "you should be running shards on the PC and trying to fully utilize it". `scripts/pc-full.mjs` takes the PC's test lock once for the whole run and, in it, runs the engine part beside everything else (in a tree of its own), STEP, then e2e beside user-eye, then stress, user-eye's and stress's shards several browsers at once (6 on the PC; `MARCAM_PARALLEL`), and the GPU part last, alone. The impeller's adaptive finish across its slider is four user-eye sections, one a place, and the sections CI skips are dealt to the shards in turn (the four in one took an hour, a whole shard). On v2.0.0's run, part by part, the browser parts took 129 (user-eye) and 89 (stress) minutes; stress's six at once took 21.
+
 ### usereye: an eye with an operation paused, op6's toolpath measured on a smaller screen (2026-12-06)
 
 GitHub's full run of 12-06 (d6c5475), ubuntu: "with op4 paused, op6's eye clicked: its toolpath goes from the view" saw 299 pixels change where it wanted over 300 (359 on the PC); it came back exactly as before. The check wants over 150, and still that it comes back.

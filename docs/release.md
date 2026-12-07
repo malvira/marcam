@@ -151,9 +151,12 @@ What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitH
    - **the GPU part** on the PC: `node scripts/gpu-part.mjs --status <commit>` exits 0. Not run on it yet:
      run it, on that commit (`node scripts/gpu-part.mjs` in a clean checkout of it).
 
-   The PC runs no full suite for a promotion, only the GPU part (Mar, 2026-12-04); `scripts/pc-full.mjs`
-   stays for a full run by hand. Promote exactly that commit, not a later `main`. The monitor jobs' reds
-   are queued and fixed like any other.
+   Or, in place of GitHub's run (Mar, 2026-12-06: "start the full run on my PC now. if good, push as
+   stable"): **the PC's full run** on that commit, every part (the GPU part's among them): `node
+   scripts/pc-full.mjs --status <commit>` exits 0 ([testing.md](testing.md); v2.0.0 was promoted so). A
+   red that GitHub's run of the same commit shows and the PC's did not is fixed as any other, and said.
+   Promote exactly that commit, not a later `main`. The monitor jobs' reds are queued and fixed like any
+   other.
 2. Build the engine at that commit in your own clone.
 3. Keep a copy of `marcam-serve-8001`'s `web/pkg` (the rollback), then check out the commit there and
    copy the new engine in, as for `:8000` above (`web/pkg/openscad` and `marcam_step.wasm` kept).
