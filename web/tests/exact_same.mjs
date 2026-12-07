@@ -94,6 +94,42 @@ try {
       r.worstColour = +r.worstColour.toFixed(4);
       return JSON.stringify(r);
     };
+    // (rays stopped at their budget and resumed: the view cast whole afresh with each ray's work in a
+    // draw at most \`b\` (many stopped, each resumed from where it stopped, round after round) and at
+    // \`ref\` (0: no end), value for value; how many were stopped in the first, and in how many rounds)
+    window.__resumed = async (b, ref) => {
+      const u = ex().uniforms, keep = u.exWorkMax.value;
+      window.__marcam.exactResumeStats = true;
+      u.exWorkMax.value = b;
+      const fa = await fresh();
+      const ja = ex().lastJob;
+      u.exWorkMax.value = ref;
+      const fb = await fresh();
+      u.exWorkMax.value = keep;
+      window.__marcam.exactResumeStats = false;
+      await fresh();
+      const A = fa.data, B = fb.data;
+      const r = { budget: b, ref, drawn: fa.ok && fb.ok && fa.whole && fb.whole, rounds: ja?.resumed || 0, stoppedFirst: ja?.stopped?.[0]?.[1] ?? null, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, left: 0, differ: 0, colour: 0, worstMm: 0, worstColour: 0 };
+      for (let k = 0; k < A[0].length; k += 4) {
+        const a = A[0][k + 3] > 0.5, bb = B[0][k + 3] > 0.5;
+        if (!a && !bb) continue;
+        r.stock++;
+        if (A[1][k + 3] > 2.75 || B[1][k + 3] > 2.75) { r.left++; continue; }
+        if (a !== bb) { r.coverage++; continue; }
+        if (A[2][k + 3] !== B[2][k + 3]) r.op++;
+        let d = false;
+        for (const t of [0, 1, 2]) for (let q = 0; q < 4; q++) if (A[t][k + q] !== B[t][k + q]) d = true;
+        if (d) r.differ++;
+        const mm = Math.hypot(A[1][k] - B[1][k], A[1][k + 1] - B[1][k + 1], A[1][k + 2] - B[1][k + 2]);
+        const c = Math.abs(A[0][k] - B[0][k]) + Math.abs(A[0][k + 1] - B[0][k + 1]) + Math.abs(A[0][k + 2] - B[0][k + 2]);
+        if (c > 0.05) r.colour++;
+        r.worstMm = Math.max(r.worstMm, mm);
+        r.worstColour = Math.max(r.worstColour, c);
+      }
+      r.worstMm = +r.worstMm.toFixed(5);
+      r.worstColour = +r.worstColour.toFixed(4);
+      return JSON.stringify(r);
+    };
     window.__grab0 = () => { window.__g0 = grab(); return true; };
     // (how many values of each picture differ: colour, point, normal; the most any does)
     window.__same0 = () => { const B = grab(), A = window.__g0, n = [0, 0, 0], w = [0, 0, 0]; for (const t of [0, 1, 2]) for (let k = 0; k < A[t].length; k++) if (A[t][k] !== B[t][k]) { n[t]++; w[t] = Math.max(w[t], Math.abs(A[t][k] - B[t][k])); } return { n, worst: w }; };
@@ -111,11 +147,19 @@ try {
   const ALLOWED = 0.0005, ALLOWED_MM = 0.001;
   const same = async (what) => {
     const r = JSON.parse(await js("await window.__same()"));
-    // (rays stopped at their budget: 0.5% of the stock at most, left out, never the background in the other)
-    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour <= ALLOWED * r.all && r.filled === 0 && r.capped <= 0.005 * r.stock && r.cappedBg === 0, r);
+    // (rays stopped at their budget: resumed until done, none left in a picture at rest, none shown
+    // as a neighbour's)
+    check(`${what}: as cast whole afresh, none far off`, r.drawn && r.freshCasts >= 1 && r.stock > 5000 && r.coverage === 0 && r.op === 0 && r.far === 0 && r.colour <= ALLOWED * r.all && r.filled === 0 && r.capped === 0, r);
     return r;
   };
   await same("at rest");
+  // rays stopped at a small budget and resumed, against every ray to its end (`--resume-ref`, 0: no
+  // budget; Mar's impeller uncapped holds the GPU near its driver's reset: its default budget instead)
+  {
+    const b = Number(arg("--resume-budget", "3000")), ref = Number(arg("--resume-ref", "0"));
+    const r = JSON.parse(await js(`await window.__resumed(${b}, ${ref})`));
+    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.differ <= ALLOWED * r.all && r.worstMm <= ALLOWED_MM, r);
+  }
   // material left on, its extents changed, and off: the same picture back
   const set = async (f) => {
     await js(`(() => { window.__marcam.${f}; return true; })()`);
