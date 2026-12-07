@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### An agent skill: from a part idea to G-code (2026-12-07)
+
+Mar asked for a skill a fresh agent can read from the repo: `skills/marcam/SKILL.md` asks OpenSCAD or SolidCraft, helps design the part where marcam wants it, installs marcam, makes the whole project and exports checked `.nc` files, then reviews them in the web app. Every command in it was run on Windows on three parts, now its examples (`skills/marcam/examples`): a 4th-axis handle and a vise plate from OpenSCAD, and a flanged bushing from SolidCraft's command line through `marcam-step`. Docs only: nothing in the engine or the app changed.
+
 ### usereye: the rotary thread's gouge from the engine's gouge check (2026-12-07)
 
 GitHub's Windows runner, the full runs of 12-06 and 12-07: "rotary thread round the A axis", its "simulated: … no gouge" failed both nights; on the PC the simulated stock read 0.019 mm deep where the limit is 0.02, and the engine's own gouge check of the toolpath 0.0014 mm. What was compared: the simulated stock's deepest gouge, which goes by its cells, not by the cut. What is compared now: the engine's gouge check of the toolpath ("Gouge check: … deepest … mm"), within the same 0.02 mm; the simulated stock still has to say no rapid through it, and nothing may say a collision or GOUGE. The limit is not widened.

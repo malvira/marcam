@@ -243,6 +243,17 @@ See [docs/profiles.md](docs/profiles.md).
 `marcam run` writes), simulate, feeds and speeds, pickable features, replacing the model.
 Files only inside the folders allowed. See [docs/mcp.md](docs/mcp.md).
 
+## Agent skill
+
+[skills/marcam/SKILL.md](skills/marcam/SKILL.md) takes an agent with no context from "I want to
+make X" to checked `.nc` files: it asks OpenSCAD or SolidCraft, helps design the part in marcam's
+frame, installs marcam, makes the project (stock, holding, tools, operations filled by
+`marcam ops defaults`, features from `marcam pickables`), plans, simulates and exports, and
+reviews it in the web app. Start it with: "Read and understand the marcam skill at
+https://github.com/malvira/marcam/blob/main/skills/marcam/SKILL.md, and be ready to apply it."
+Worked examples (a 4th-axis handle, a vise plate, a SolidCraft bushing) are in
+[skills/marcam/examples](skills/marcam/examples).
+
 ## Web app
 
 Build the engine and serve the repository. Either command does both:

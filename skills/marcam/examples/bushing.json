@@ -1,0 +1,10 @@
+{"commands":[
+ {"command":"parameters.add","params":{"name":"body_d","expression":"16 mm"}},
+ {"command":"parameters.add","params":{"name":"body_l","expression":"20 mm"}},
+ {"command":"parameters.add","params":{"name":"flange_d","expression":"24 mm"}},
+ {"command":"parameters.add","params":{"name":"flange_t","expression":"4 mm"}},
+ {"command":"solid.cylinder","params":{"diameter":"body_d","height":"body_l","base":["-body_l",0,0],"axis":"X","operation":"new","name":"Body","body_name":"Bushing"}},
+ {"command":"solid.cylinder","params":{"diameter":"flange_d","height":"flange_t","base":["-body_l - flange_t",0,0],"axis":"X","operation":"join","name":"Flange"}},
+ {"command":"solid.fillet","params":{"edges":[[-20,8,0]],"radius":1,"name":"Root"}},
+ {"command":"solid.chamfer","params":{"edges":[[0,8,0]],"distance":1,"name":"FrontChamfer"}}
+]}
