@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the pockets' gouge from the simulated stock again (2026-12-07)
+
+v2.0.3 moved the rotary thread's gouge check to the engine's gouge check of the toolpath, but in the helper every pocket section shares: the pockets have no such line, so GitHub's full run full-23 (66ee56b) failed "a pocket over a step" on ubuntu, twice. What is compared now: where the engine's gouge check runs (its "Gouge check: … deepest … mm" line, the rotary ops), its reading, within 0.02 mm; where it does not, the simulated stock's deepest gouge, within 0.02 mm, as before v2.0.3. Either way the simulated stock has to say no rapid through it, and nothing may say a collision or GOUGE. The check's name says which it read.
+
 ### usereye: the rotary thread's gouge from the engine's gouge check (2026-12-07)
 
 GitHub's Windows runner, the full runs of 12-06 and 12-07: "rotary thread round the A axis", its "simulated: … no gouge" failed both nights; on the PC the simulated stock read 0.019 mm deep where the limit is 0.02, and the engine's own gouge check of the toolpath 0.0014 mm. What was compared: the simulated stock's deepest gouge, which goes by its cells, not by the cut. What is compared now: the engine's gouge check of the toolpath ("Gouge check: … deepest … mm"), within the same 0.02 mm; the simulated stock still has to say no rapid through it, and nothing may say a collision or GOUGE. The limit is not widened.
