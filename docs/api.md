@@ -151,7 +151,10 @@ any of its outputs, posted together to `<name>.nc` in planning order. Their tool
 planned ones (not planned again); where an operation does not follow straight on from the one
 before it in the export, the post retracts, loads its tool and comes over to where it was
 planned from. `posted` is the fingerprint of the G-code last written: the web app compares it
-with what the operations post now and marks the export out of sync when they differ.
+with what the operations post now and marks the export out of sync when they differ. The web app names a new export
+`<its place>-T<its tools>-<its first operation>`, e.g. `1-T1-Facing` (`1-T1+T2-Rotary_turning` when its
+operations use two tools; spaces as `_`, characters Windows refuses as `_`), with `-2`, `-3`... after the
+operation's name when an export already has it; a name typed in its Name field is kept.
 
 ```toml
 [[setups.exports]]

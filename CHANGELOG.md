@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### NC exports named by their place, their tools and their operation (2026-12-07)
+
+(Mar: "NC export names should default to the name of the operation with an appended number if not a unique name. They should be prepended with index for the order of the NC files. The middle field should be the T# index. so like 1-T1-Facing") A new NC export is named `<its place in the list>-T<its tool>-<its first operation's name>`, e.g. `1-T1-Facing.nc`, instead of `setup1_export1`. An export of operations on several tools lists them in order, `2-T1+T2-Rotary_turning`. When another export already has that operation's name, the new one gets `-2`, `-3`... after it. Spaces become `_`, and characters Windows refuses in a file name become `_`. A name typed in the export's Name field is kept as typed; exports already in a project keep their names.
+
 ### usereye: the finish test's library check waits for the form and says what it saw (2026-12-07)
 
 On fde21d4's PC full run (6 browsers at once) "finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again" failed with nothing to say: the list it read was empty. Alone it passed. It slept 800 and 500 ms for the library and the tool's form; it now waits for the ball's row and for its finish profiles (up to 30 s each), and a failure says what was on the screen: the table's rows, whether the form and its list were there, the list's text, its buttons. What is checked is the same.

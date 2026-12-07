@@ -796,17 +796,36 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const text = chosenText(f);
     if (el && t.export === e.name && el.textContent !== text) el.textContent = text;
   }
+  /** (Mar, 2026-12-07: "NC export names should default to the name of the operation with an
+   *  appended number if not a unique name. They should be prepended with index for the order of the
+   *  NC files. The middle field should be the T# index. so like 1-T1-Facing") A new export's name:
+   *  its place in the setup's exports, its tools (T1, or T1+T2 when its operations use several, in
+   *  their order) and its first operation's name, made a file name (no characters Windows refuses,
+   *  spaces as _), with -2, -3... when another export already has that operation's name. A name
+   *  typed later is kept as typed. */
+  function exportName(s, ops) {
+    const byId = (id) => s.operations.find((o) => o.id === id);
+    const first = byId(ops[0]);
+    const file = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
+    const tools = [...new Set(ops.map((id) => byId(id)?.tool).filter((n) => n != null))];
+    const head = `${s.exports.length + 1}-${tools.length ? tools.map((n) => `T${n}`).join("+") : "T"}`;
+    const base = file(first ? first.name || typeOf(first.type)?.title || first.type : "export") || "export";
+    // (the operation-name part of the names already there: "1-T1-Facing" -> "Facing")
+    const names = new Set(s.exports.map((e) => e.name));
+    const parts = new Set(s.exports.map((e) => /^\d+-T[^-]*-(.+)$/.exec(e.name)?.[1]).filter(Boolean));
+    let tail = base;
+    for (let k = 2; parts.has(tail) || names.has(`${head}-${tail}`); k++) tail = `${base}-${k}`;
+    return `${head}-${tail}`;
+  }
   async function newExport() {
     const s = setup();
     if (!s) return;
     const order = opsInOrder(s).map((o) => o.id);
     const want = t.multi?.size ? [...t.multi] : t.selected && order.includes(t.selected) ? [t.selected] : opsInOrder(s).filter((o) => o.enabled !== false).map((o) => o.id);
     s.exports ||= [];
-    const used = new Set(s.exports.map((e) => e.name));
-    let k = s.exports.length + 1;
-    while (used.has(`${s.id}_export${k}`)) k++;
-    const name = `${s.id}_export${k}`;
-    s.exports.push({ name, operations: order.filter((id) => want.includes(id)) });
+    const ops = order.filter((id) => want.includes(id));
+    const name = exportName(s, ops);
+    s.exports.push({ name, operations: ops });
     t.multi = null;
     t.focus = "export";
     t.export = name;

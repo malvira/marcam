@@ -5210,6 +5210,12 @@ try {
     const r1 = await row();
     const p1 = await pane();
     check("NC exports: + New makes an export of the two, its line under the files (not written), its details beside", /\b2 ops\b/.test(r1) && /not written/.test(r1) && /Not written yet/.test(p1) && /Rotary turning/.test(p1), JSON.stringify({ r1, p1: p1.slice(0, 200) }));
+    // (Mar, 2026-12-07: "NC export names should default to the name of the operation with an appended
+    // number if not a unique name. They should be prepended with index for the order of the NC files.
+    // The middle field should be the T# index. so like 1-T1-Facing") its place, its tools, its first
+    // operation
+    const names1 = await read("[...document.querySelectorAll('#treeExports .tree-exp')].map((r) => r.dataset.export)");
+    check("NC exports: + New names it by its place, its tools and its first operation (1-T1+T2-Rotary_turning)", names1.length === 1 && names1[0] === "1-T1+T2-Rotary_turning" && r1.includes("1-T1+T2-Rotary_turning"), JSON.stringify({ names1, r1 }));
     // (a second export, of every operation: the project is the one planned now, as a person's
     // own project is; the first edit above wrote the example, a 0.1 job, as 0.2)
     await click("#tree .tree-setuphead .tree-label[data-act=setup]");
@@ -5227,6 +5233,7 @@ try {
     await waitFor(() => read("[...document.querySelectorAll('#tree [data-exp-gen]')].every((e) => e.classList.contains('ready'))"), "the export's G-code ready", 60000).catch(() => {});
     const addRec = await recorded();
     const name1 = seen.replace(/^hidden /, "").split(" ")[0];
+    check("NC exports: a second export, of every operation, its first one's name taken: numbered (2-T1+T2-Rotary_turning-2)", name1 === "2-T1+T2-Rotary_turning-2", name1);
     check("NC exports: + New: the new export on the screen within a second, nothing else clicked or scrolled", came && seen !== "none" && !/^hidden/.test(seen), `${seen}; ${came ? `came in ${cameMs} ms` : "not there after 1 s"}`);
     check("NC exports: + New planned nothing: no Generate (the same results, the page never busy), no operation marked changed", addRec.sameResult && !addRec.busy && !addRec.pending && addRec.pc === addRec.pcNow && addRec.badges.every((b) => b === "planned"), JSON.stringify(addRec));
     check("NC exports: + New: its G-code seen generating, then ready", addRec.gen.some((x) => x === name1 + ":generating") && addRec.gen.filter((x) => x.startsWith(name1 + ":")).pop() === name1 + ":ready", JSON.stringify(addRec.gen));
