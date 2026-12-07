@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `marcam run` checks the jaws and the block on a vise (2026-12-07)
+
+On a block in a vise `marcam run` wrote the G-code with no jaw or gouge check, where the web app warned "contour (#5) cuts into the vise jaws" (found by the marcam skill's trial). It now prints the web app's jaw warnings (`JAWS: …`) and simulates the block, as `marcam simulate` does at the normal cell, for gouges below the part (`GOUGE: …`, else the deepest reading); either makes it exit 1.
+
 ### `marcam simulate` and `left3d` take a block in a vise (2026-12-07)
 
 Both refused a 3-axis (box stock) setup with exit 2 ("the machining simulation doesn't handle 3-axis (box stock) setups yet"), found by the marcam skill's trial: an agent had to send vise checks to the web app. The web app's block simulation is now the engine's `simulate_block_job`, and the command line calls it too: `simulate` reports each program's rapids through stock, material left, gouges and holder/shank collisions (the jaws included) and writes a picture of the block from above; `left3d` measures the block after the last program against the part's top.

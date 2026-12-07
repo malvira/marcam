@@ -728,3 +728,55 @@ fn simulate_and_left3d_take_a_block_in_a_vise() {
     );
     std::fs::remove_dir_all(&out).ok();
 }
+
+#[test]
+fn run_checks_the_jaws_and_the_simulated_block_on_a_vise() {
+    // (the marcam skill's trial, 12-07: the web app warned "contour (#5) cuts into the vise
+    // jaws"; `marcam run` wrote the G-code and said nothing)
+    let out = out_dir("vise-run");
+    std::fs::create_dir_all(&out).unwrap();
+    let plate = root().join("examples/plate");
+    std::fs::copy(plate.join("dome.stl"), out.join("dome.stl")).unwrap();
+    let text = std::fs::read_to_string(plate.join("plate.marcam.toml")).unwrap();
+    // gripped 8.5 of the block's 10 mm: the outline runs 1 mm past the Y faces down to Z-2.5
+    let high = text.replace("kind = \"vise\"\n", "kind = \"vise\"\njaws = 8.5\n");
+    assert_ne!(high, text, "the plate's holding moved");
+    std::fs::write(out.join("plate.marcam.toml"), high).unwrap();
+    let o = bin()
+        .arg("run")
+        .arg(out.join("plate.marcam.toml"))
+        .arg("--out")
+        .arg(out.join("nc"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "{stdout}{stderr}");
+    assert!(
+        stdout.lines().any(|l| l.contains("JAWS:")
+            && l.contains("contour")
+            && l.contains("cuts into the vise jaws")),
+        "{stdout}"
+    );
+    // the plate as it is: the jaws are clear and the dome's finish leaves no gouge
+    let o = bin()
+        .args(["run", "examples/plate/plate.marcam.toml", "--out"])
+        .arg(out.join("nc0"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        o.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(
+        !stdout.contains("JAWS:") && !stdout.contains("GOUGE:"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("gouge check (the simulated block"),
+        "{stdout}"
+    );
+    std::fs::remove_dir_all(&out).ok();
+}

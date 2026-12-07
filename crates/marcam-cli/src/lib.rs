@@ -765,6 +765,21 @@ fn run_setup(
     let gouges = gouge_check(&job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
     drop(indexes);
     let collisions = marcam::collision_check(&job, &tps, &machine).map_err(|e| e.to_string())?;
+    // (a block in a vise, as the web app checks it: cuts into the jaws, and the part against the
+    // simulated block: the gouge check above is the rotary operations')
+    let jaws = marcam::jaw_check(&job, &tps);
+    let block = match (job.stock_box, mesh.as_ref()) {
+        (Some(sb), Some(m)) => {
+            let cell = sim::Resolution::preset("normal")
+                .expect("built in")
+                .cell_for(&sb);
+            Some(
+                marcam::simulate_block_job(&job, &tps, Some(m), cell, GOUGE_TOL)
+                    .map_err(|e| e.to_string())?,
+            )
+        }
+        _ => None,
+    };
     let mut bad = 0;
     for i in marcam::profiles::check_limits(&job, &tps, &profile) {
         let at = i.program.map(|p| format!("{p}: ")).unwrap_or_default();
@@ -861,6 +876,29 @@ fn run_setup(
                 );
             } else {
                 println!("  holder/shank check: clear");
+            }
+        }
+        for (_, w) in jaws.iter().filter(|(p, _)| *p == tp.name) {
+            println!("  JAWS: {w}");
+            bad += 1;
+        }
+        if let Some(p) = block
+            .as_ref()
+            .and_then(|b| b.programs.iter().find(|p| p.name == tp.name))
+        {
+            let d = &p.deviation;
+            println!(
+                "  gouge check (the simulated block, {:.3} mm cells): deepest {:.4} mm below the part",
+                block.as_ref().map_or(0.0, |b| b.stock.cell),
+                d.max_gouge
+            );
+            if d.gouge_cells > 0 {
+                let (x, y) = d.gouge_at.unwrap_or_default();
+                println!(
+                    "  GOUGE: {} cells more than {GOUGE_TOL} mm below the part, deepest {:.3} mm at X{x:.3} Y{y:.3}",
+                    d.gouge_cells, d.max_gouge
+                );
+                bad += 1;
             }
         }
         if let Some(g) = gouges.iter().find(|g| g.program == tp.name) {
