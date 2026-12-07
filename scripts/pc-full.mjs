@@ -75,6 +75,7 @@ if (!process.env.MARCAM_FULL_HELD) {
 if (process.platform === "win32" && !process.env.MARCAM_FULL_THROTTLED) {
   const here = dirname(fileURLToPath(import.meta.url));
   spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "win-full-speed.ps1"), "-RootPid", String(process.pid)], { stdio: "ignore" }).unref();
+  process.env.MARCAM_FULL_SPEED = "1";
 }
 const PAR = +process.env.MARCAM_PARALLEL || Math.max(1, Math.min(8, Math.floor(cpus().length / 5), Math.floor(totalmem() / 2 ** 30 / 8)));
 const tree = process.env.MARCAM_FULL_TREE || join(beside, "marcam-full");

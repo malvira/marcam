@@ -26,7 +26,6 @@ public static class FullSpeed {
 }
 "@
 
-$done = @{}
 $last = 0
 # (the tree alone is not enough: msys bash starts its programs without Windows' parent link, so the
 # test processes are found by what they are: node, headless Chrome, the engine's tests and servers)
@@ -35,15 +34,17 @@ $isTest = { param($p) $c = "$($p.CommandLine)"; $e = "$($p.ExecutablePath)"
   ($p.Name -match "^(cargo|rustc|marcam|wasm-pack|wasm-bindgen|python)\.exe$" -and $c -match "marcam|cargo|rustc|serve\.py") }
 while (Get-Process -Id $RootPid -ErrorAction SilentlyContinue) {
   $n = 0
-  foreach ($p in Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine, ExecutablePath) {
-    if (-not (& $isTest $p)) { continue }
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, ExecutablePath)
+  # (a headless Chrome's renderers, GPU and utility processes do not say --headless: they are its
+  # children, and the renderers are the ones Chrome itself drops to idle priority)
+  $headless = @{}
+  foreach ($p in $all) { if ($p.Name -eq "chrome.exe" -and "$($p.CommandLine)" -match "--headless") { $headless[[int]$p.ProcessId] = 1 } }
+  foreach ($p in $all) {
+    if (-not ((& $isTest $p) -or ($p.Name -eq "chrome.exe" -and $headless.ContainsKey([int]$p.ParentProcessId)))) { continue }
     $id = [int]$p.ProcessId; $n++
-    # (Chrome may ask for EcoQoS again on its own: set again every pass)
+    # (Chrome may ask for EcoQoS or a lower priority again on its own: set again every pass)
     [void][FullSpeed]::Unthrottle($id)
-    if (-not $done.ContainsKey($id)) {
-      try { (Get-Process -Id $id -ErrorAction Stop).PriorityClass = $Priority } catch {}
-      $done[$id] = 1
-    }
+    try { $q = Get-Process -Id $id -ErrorAction Stop; if ("$($q.PriorityClass)" -ne $Priority) { $q.PriorityClass = $Priority } } catch {}
   }
   $now = [int](Get-Date -UFormat %s)
   if ($Log -and $now - $last -ge 60) { $last = $now; "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss')) $n test processes at full speed" | Out-File -Append -Encoding utf8 $Log }

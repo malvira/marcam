@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The fast gate at full speed too, and headless Chrome's renderers with it (2026-12-07)
+
+The fast gate took 764 s at night against 398 s in the evening: `scripts/check.sh` now starts `scripts/win-full-speed.ps1` on Windows for as long as it runs (not inside `pc-full.mjs`, which has its own). The watcher missed a headless Chrome's renderers, which do not say `--headless` and which Chrome drops to idle priority itself: it now takes the children of every headless Chrome too, and sets the priority again on every pass.
+
 ### The nightly full run starts from a tag (2026-12-07)
 
 GitHub's scheduled nightly came 8 to 9 hours late or not at all (12-06: the 09:17 UTC slot ran at 17:52; 12-07: none by 09:32). `ci.yml` has no schedule now: at 2:17 AM Denver Mar's PC pushes the next `full-<n>` on main (`scripts/nightly-tag.sh`), skipped when main's head already has a green or running full run, and runs the PC's own full suite if GitHub's has not started by 2:32.

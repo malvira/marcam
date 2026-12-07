@@ -152,7 +152,11 @@ test lands in the middle of it, and its own steps take no turns of their own. In
   E-cores and clocks them down. On 12-07 at 2:30 AM a run went at a third of its speed with the CPU half idle
   (the impeller planned in 484 s). The watcher takes node, headless Chrome, the engine's tests and servers out
   of power throttling and raises them to above normal every 3 s; the power plan is left as it is.
-  `MARCAM_FULL_THROTTLED=1` leaves them as Windows has them.
+  `MARCAM_FULL_THROTTLED=1` leaves them as Windows has them. A headless Chrome's renderer, GPU and utility
+  processes do not say `--headless` (Chrome drops its renderers to idle priority itself): they are found as its
+  children, and the priority is set again every pass. `scripts/check.sh` starts the same watcher for itself on
+  Windows (the fast gate took 764 s at night against 398 in the evening), unless one is already on
+  (`MARCAM_FULL_SPEED`, set by `pc-full.mjs` and by `check.sh` for what it starts).
 
 A red seen in such a run is run again by itself once before it counts. Results are lines of
 `pc-full.jsonl` beside the main clone (each part's own seconds, its wall time and how many ran at once),

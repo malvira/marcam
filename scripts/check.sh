@@ -11,6 +11,14 @@
 # (scripts/full-suite.mjs lists the last CI run's).
 cd "$(dirname "$0")/.."
 FAILED=""
+# (Windows, nobody at the PC: EcoQoS put the fast gate at half speed, 764 s against 398 in the
+# evening) the test processes out of power throttling while this runs, as pc-full.mjs does
+# (scripts/win-full-speed.ps1); not when a watcher is already on (MARCAM_FULL_SPEED) or wanted off
+# (MARCAM_FULL_THROTTLED). Started in a subshell: not a job of this shell, so `wait` does not wait for it
+if [ -z "$MARCAM_FULL_SPEED$MARCAM_FULL_THROTTLED" ] && [ -r /proc/$$/winpid ] && command -v powershell >/dev/null 2>&1; then
+  ( powershell -NoProfile -ExecutionPolicy Bypass -File "$(pwd -W)/scripts/win-full-speed.ps1" -RootPid "$(cat /proc/$$/winpid)" >/dev/null 2>&1 & )
+  export MARCAM_FULL_SPEED=1
+fi
 # (Mar) each check's and each test's time: the node harnesses through web/tests/timings.mjs, the Rust
 # tests through scripts/cargo-test-timed.mjs, each step's total in sections.jsonl; all under
 # MARCAM_TIMINGS_DIR (default timings/ here), kept with CI's check-* artifacts and the PC's full runs
