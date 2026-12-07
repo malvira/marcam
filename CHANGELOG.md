@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left: the sharp picture exact in every pixel (2026-12-07)
+
+The sharp picture's rays that do more work than one draw allows (on Mar's impeller 2 to 3% of them) were shown as their nearest neighbour's colour. They now stop where they are and go on in later draws from there, until every ray is done: the picture at rest is exact in every pixel, the same to the bit as rays never stopped. It is shown as soon as before; the last rays come in over a few seconds more (on the impeller), and the view counts as settled once they have.
+
 ### usereye: an eye with an operation paused, op6's toolpath measured on a smaller screen (2026-12-06)
 
 GitHub's full run of 12-06 (d6c5475), ubuntu: "with op4 paused, op6's eye clicked: its toolpath goes from the view" saw 299 pixels change where it wanted over 300 (359 on the PC); it came back exactly as before. The check wants over 150, and still that it comes back.
