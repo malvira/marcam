@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the finish test's library check waits for the form and says what it saw (2026-12-07)
+
+On fde21d4's PC full run (6 browsers at once) "finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again" failed with nothing to say: the list it read was empty. Alone it passed. It slept 800 and 500 ms for the library and the tool's form; it now waits for the ball's row and for its finish profiles (up to 30 s each), and a failure says what was on the screen: the table's rows, whether the form and its list were there, the list's text, its buttons. What is checked is the same.
+
 ### The full run's stall watch judges a part by its work, not its output (2026-12-07)
 
 v2.0.12 stopped a part that printed nothing for 45 minutes, but a sharded part (user-eye, stress) prints its shards' output only as each ends: on fde21d4's usereye rerun it stopped the part after 45.5 minutes while all five shards were working. Now a part is alive while it prints, while one of its shards' logs grows (each shard's output is written as it goes to `pc-full-logs/<commit>/shards/<part>/`, to be read live), or while its process tree uses CPU. After 20 quiet minutes (`MARCAM_FULL_STALL_MIN`) its CPU is read twice, 2 minutes apart: under 2 s is a stall (the hang of 12-07 used 1 s in two hours). A part the PC slept under is still stopped at once.

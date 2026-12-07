@@ -8267,13 +8267,21 @@ try {
     // the tool library's form, after a reload
     await open();
     await click("#tree .tree-lib .tree-label, #tree [data-act=library]");
-    await sleep(800);
-    const row = await read("[...document.querySelectorAll('#toolTable tr')].findIndex((r) => " + JSON.stringify(ballOpt) + " === r.querySelector('td')?.textContent)");
+    // (fde21d4's full run, 6 browsers at once: this check failed with nothing to say, its list read
+    // empty; alone it passed. The library's table and the tool's form are waited for, not slept on,
+    // and a failure says what was on the screen.)
+    const rowOf = "[...document.querySelectorAll('#toolTable tr')].findIndex((r) => " + JSON.stringify(ballOpt) + " === r.querySelector('td')?.textContent)";
+    await waitFor(async () => (await read(rowOf)) >= 0, "the ball in the library's table", 30000).catch(() => {});
+    const row = await read(rowOf);
     await click(`#toolTable tr:nth-child(${row + 1}) [data-edit]`);
-    await sleep(500);
-    const inForm = await read("(() => { const e = document.getElementById('tfFinishList'); e.scrollIntoView({ block: 'center' }); return e.innerText; })()");
+    const formOf = "(() => { const e = document.getElementById('tfFinishList'); if (!e) return null; e.scrollIntoView({ block: 'center' }); return e.innerText; })()";
+    await waitFor(async () => /aluminium/i.test((await read(formOf)) || ""), "the tool's finish profiles", 30000).catch(() => {});
+    const inForm = (await read(formOf)) ?? "";
+    const grades = await where("#tfFinishList button", "Grades");
     await shot("finish_library");
-    check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!(await where("#tfFinishList button", "Grades")), inForm);
+    const saw = await read(`(() => { const f = document.getElementById('tfFinishList'); const t = [...document.querySelectorAll('#toolTable tr')]; return { row: ${row}, rows: t.length, ball: ${JSON.stringify(ballOpt)}, names: t.slice(0, 8).map((r) => r.querySelector('td')?.textContent || ''), form: !!f, shown: !!f && f.getBoundingClientRect().width > 0, list: f ? f.innerText.slice(0, 300) : null, buttons: f ? [...f.querySelectorAll('button')].map((b) => b.textContent.trim()) : [], title: document.querySelector('#toolForm h3, #toolForm legend, .tool-form-title')?.textContent || '' }; })()`);
+    const ok = /aluminium/i.test(inForm) && /grades 5, 4/.test(inForm) && !!grades;
+    check("finish test: the profile in the tool's form in the library, after a reload, with Grades to see them again", ok, ok ? inForm : JSON.stringify({ ...saw, grades: !!grades }));
   }
 
   // (Mar: the finish test on 3.2 mm stock with a 2 mm ball, its domes and dishes each in a cell of
