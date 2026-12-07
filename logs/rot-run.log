@@ -1,0 +1,16 @@
+machine: makera-z1-4axis (Makera Z1 with 4th axis)
+warning: handle_1_rough_finish: feeds reach F4775; the controller caps feeds at 4000 mm/min, so those moves run slower than planned
+warning: handle_2_part_off: A turns at up to 24481 deg/min; the axis tops out at 21600 deg/min, so those moves run slower
+warning: handle_2_part_off: feeds reach F24481; the controller caps feeds at 4000 mm/min, so those moves run slower than planned
+nc\handle_1_rough_finish.nc: 11753 lines, 0 issue(s)
+  time: 45 min 50 s (cutting 43 min 37 s, rapids 7 s, tool changes/dwells 2 min 06 s)
+    op 1 rotary_rough: 32 min 56 s
+    op 2 rotary_finish: 12 min 54 s
+  holder/shank check: clear
+  gouge check: 11690 cut moves, deepest 0.0062 mm into the part
+nc\handle_2_part_off.nc: 4724 lines, 0 issue(s)
+  time: 9 min 36 s (cutting 8 min 27 s, rapids 6 s, tool changes/dwells 1 min 03 s)
+    op 3 parting: 9 min 36 s
+  holder/shank check: clear
+  gouge check: 4705 cut moves, deepest 0.0005 mm into the part
+estimated machining time: 55 min 26 s

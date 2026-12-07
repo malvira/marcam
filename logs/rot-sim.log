@@ -1,0 +1,6 @@
+handle_1_rough_finish: 216347 tool positions, 39181515 cells cut, 0 rapid(s) through stock
+  material left on the part: max 0.030 mm, mean 0.011 mm; deepest gouge 0.002 mm (0 cells over 0.02 mm)
+  preview: sim\handle_1_rough_finish_stock.png
+handle_2_part_off: 27022 tool positions, 34419932 cells cut, 0 rapid(s) through stock
+  material left on the part: max 0.030 mm, mean 0.011 mm; deepest gouge 0.002 mm (0 cells over 0.02 mm)
+  preview: sim\handle_2_part_off_stock.png

@@ -1,0 +1,78 @@
+== handle  error: none  release: v0.1.0
+  op op1: planned  ◉
+          ✓
+          Rough op1 · T1 · 32 min 56  
+       
+  op op2: planned  ◉
+          ✓
+          Fini h op2 · T2 · 12 min 54  
+      
+  op op3: planned  ◉
+          ✓
+          Part off op3 · T1 · 9 min 36  
+     
+  tab handle_1_rough_finishOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Gouge check: 11,690 cut moves, deepest 0.0062 mm into the part | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab handle_2_part_offOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Gouge check: 4,705 cut moves, deepest 0.0005 mm into the part | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+== plate  error: none  release: v0.1.0
+  op op1: planned  ◉
+          ✓
+          Face the top op1 · T1 · 21 min 02  
+
+  op op2: planned  ◉
+          ✓
+          Pocket op2 · T1 · 20 min 41  
+      
+  op op3: planned  ◉
+          ✓
+          Pocket fillet op3 · T2 · 13 min 33  
+  op op4: planned  ◉
+          ✓
+          Hole  op4 · T3 · 1 min 37  
+        
+  op op5: planned  ◉
+          ✓
+          Cut out op5 · T1 · 23 min 54  
+     
+  tab plate_1_face_pocketOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab plate_2_filletOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab plate_3_holesOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab plate_4_cut_outOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+== bushing  error: none  release: v0.1.0
+  op op1: planned  ◉
+          ✓
+          Rough op1 · T1 · 1 h 07 min
+        
+  op op2: planned  ◉
+          ✓
+          Fini h op2 · T2 · 13 min 03  
+      
+  op op3: planned  ◉
+          ✓
+          Part off op3 · T3 · 11 min 29  
+    
+  tab bushing_1_rough_finishOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Gouge check: 11,619 cut moves, deepest 0.0046 mm into the part | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab bushing_2_part_offOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Gouge check: 5,391 cut moves, deepest 0.0005 mm into the part | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+== plate_tight  error: none  release: v0.1.0
+  op op1: planned  ◉
+          ✓
+          Face the top op1 · T1 · 17 min 21  
+
+  op op2: planned  ◉
+          ✓
+          Pocket op2 · T1 · 20 min 41  
+      
+  op op3: planned  ◉
+          ✓
+          Pocket fillet op3 · T2 · 13 min 33  
+  op op4: planned  ◉
+          ✓
+          Hole  op4 · T3 · 1 min 37  
+        
+  op op5: planned  ◉
+          ✓
+          Cut out op5 · T1 · 23 min 54  
+     
+  tab plate_1_face_pocketOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab plate_2_filletOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab plate_3_holesOK: Verifier: 0 issues (no fast plunges, no low rapids) | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –
+  tab plate_4_cut_outOK: Verifier: 0 issues (no fast plunges, no low rapids) | Warning: contour (#5) cuts into the vise jaws: Z-9.121 below their top (Z-9.000) at X33.600 Y-1.188 | Holder/shank check: clear | Simulated stock (not simulated yet): material left max – mm, mean – mm; deepest gouge – mm; rapids through stock –

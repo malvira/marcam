@@ -1,0 +1,19 @@
+machine: makera-z1-4axis (Makera Z1 with 4th axis)
+nc\plate_1_face_pocket.nc: 2632 lines, 0 issue(s)
+  time: 41 min 43 s (cutting 38 min 52 s, rapids 1 min 48 s, tool changes/dwells 1 min 03 s)
+    op 1 face: 21 min 02 s
+    op 2 pocket: 20 min 41 s
+  holder/shank check: clear
+nc\plate_2_fillet.nc: 6431 lines, 0 issue(s)
+  time: 13 min 33 s (cutting 12 min 22 s, rapids 8 s, tool changes/dwells 1 min 03 s)
+    op 3 adaptive_finish: 13 min 33 s
+  holder/shank check: clear
+nc\plate_3_holes.nc: 73 lines, 0 issue(s)
+  time: 1 min 37 s (cutting 24 s, rapids 10 s, tool changes/dwells 1 min 03 s)
+    op 4 drill: 1 min 37 s
+  holder/shank check: clear
+nc\plate_4_cut_out.nc: 1099 lines, 0 issue(s)
+  time: 23 min 54 s (cutting 22 min 17 s, rapids 34 s, tool changes/dwells 1 min 03 s)
+    op 5 contour: 23 min 54 s
+  holder/shank check: clear
+estimated machining time: 1 h 21 min

@@ -1,0 +1,1 @@
+error: the machining simulation doesn't handle 3-axis (box stock) setups yet (the engine's sim3::Heightmap3 does, for tests)

@@ -1,0 +1,12 @@
+rot/handle_1_rough_finish.nc	11753 lines	406626 bytes
+rot/handle_2_part_off.nc	4724 lines	169140 bytes
+vise/plate_1_face_pocket.nc	2632 lines	74256 bytes
+vise/plate_2_fillet.nc	6431 lines	211094 bytes
+vise/plate_3_holes.nc	73 lines	1239 bytes
+vise/plate_4_cut_out.nc	1099 lines	36879 bytes
+sc/bushing_1_rough_finish.nc	15107 lines	502304 bytes
+sc/bushing_2_part_off.nc	5410 lines	194312 bytes
+tight/plate_1_face_pocket.nc	2595 lines	73072 bytes
+tight/plate_2_fillet.nc	6433 lines	211171 bytes
+tight/plate_3_holes.nc	73 lines	1219 bytes
+tight/plate_4_cut_out.nc	1099 lines	37115 bytes
