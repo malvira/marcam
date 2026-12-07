@@ -7,7 +7,7 @@
 //! `cargo run --release -p marcam-core --example exact_synth -- <out dir> [--w 200 --h 120]`
 
 use marcam::dexel::{seg_at, ToolSolid};
-use marcam::exact::{sd_tool, Scene, Shape};
+use marcam::exact::{sd_tool, How, Scene, Shape, Work};
 use marcam::sim::Segment;
 use rayon::prelude::*;
 
@@ -358,6 +358,38 @@ fn main() {
             }
         }
         println!("{name}: CPU exact vs reference: {diff} pixels' operation differ, {far} beyond a pixel; depth worst {worst:.3} px, {deep} pixels over 1 px");
+        // the march as it is against v2.0.0's (marcam::exact::How): the same surface
+        let stepwise: Vec<Option<(f64, Option<usize>, Option<usize>)>> = rays
+            .par_iter()
+            .map(|&(_, d)| {
+                let mut wk = Work::default();
+                sc.cast_counted(None, eye, d, segs.len() as u32, How::STEPS, &mut wk)
+                    .map(|hh| (hh.t, hh.piece, hh.colour))
+            })
+            .collect();
+        let now: Vec<Option<(f64, Option<usize>, Option<usize>)>> = rays
+            .par_iter()
+            .map(|&(_, d)| {
+                sc.cast(eye, d, segs.len() as u32)
+                    .map(|hh| (hh.t, hh.piece, hh.colour))
+            })
+            .collect();
+        let (mut piece, mut colour, mut off, mut one) = (0, 0, 0, 0);
+        let mut most = 0.0f64;
+        for (a, b) in stepwise.iter().zip(&now) {
+            match (a, b) {
+                (None, None) => {}
+                (Some(a), Some(b)) => {
+                    piece += usize::from(a.1 != b.1);
+                    let op = |c: Option<usize>| c.map(|i| sc.pieces[i].op);
+                    colour += usize::from(op(a.2) != op(b.2));
+                    off += usize::from((a.0 - b.0).abs() > 1e-6);
+                    most = most.max((a.0 - b.0).abs());
+                }
+                _ => one += 1,
+            }
+        }
+        println!("  march vs v2.0.0's: piece differs {piece}, colour {colour}, t off > 1e-6 mm {off} (worst {most:.1e} mm), seen in one only {one}");
         let (pieces, nodes, prims) = sc.packed();
         let tl: Vec<[f64; 4]> = sc
             .tools
