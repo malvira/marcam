@@ -15,12 +15,14 @@
 // (Mar, 2026-12-03); STEP first, then e2e beside usereye, then stress, the browser parts' shards several
 // at once (MARCAM_PARALLEL, else from the PC's threads and memory: scripts/check.sh's `shards`), each
 // with its own browser, port and profile; the GPU part last, alone (no browser beside it: the 0x119
-// bluescreens, docs/gpu.md). Results are lines of pc-full.jsonl beside the main clone, one a part: the
+// bluescreens, docs/gpu.md). A part stalled (silent for MARCAM_FULL_STALL_MIN minutes, or the PC slept
+// under it) is stopped and run again once. Results are lines of pc-full.jsonl beside the main clone, one a part: the
 // commit, the engine's hash, the machine, the seconds of its steps, its wall time, what failed. A
 // commit has passed when the last result of each part on it passed, all on the same engine.
 import { spawn, spawnSync } from "node:child_process";
+import { runWatched } from "./stall-watch.mjs";
 import { createHash } from "node:crypto";
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,19 +110,29 @@ const COMMAND = {
   gpu: timed("node", "scripts/gpu-part.mjs"),
 };
 const ENV = { step: { MARCAM_E2E_SOFTWARE_GL: "1", MARCAM_PERF_SLACK: "16" }, gpu: {} };
-function run(part) {
+// (12-07: the PC slept at 14:47 UTC six minutes into the stress part, and on waking its six shards
+// sat idle for two hours, their browsers' connections gone, the run waiting on them. A part that has
+// printed nothing for MARCAM_FULL_STALL_MIN minutes (default 45), or that was running when the PC
+// slept, is stopped, its whole tree (scripts/stall-watch.mjs), and run again once; a second stall fails
+// it. The stopped run's log is kept as <part>.stalled-<n>.log.)
+const STALL_MS = (+process.env.MARCAM_FULL_STALL_MIN || 45) * 60000;
+function run(part, attempt = 1) {
   const [cmd, args] = COMMAND[part] ?? ["sh", ["scripts/check.sh"]];
   const env = { ...bare, ...(ENV[part] ?? { ...CI, MARCAM_PART: part }) };
   // (each check's and test's time, kept with the logs: scripts/timing-report.mjs)
   env.MARCAM_TIMINGS_DIR = join(logs, "timings", part);
-  const log = createWriteStream(join(logs, `${part}.log`));
-  return new Promise((done) => {
-    let out = "";
-    const c = spawn(cmd, args, { cwd: treeOf(part), env });
-    for (const s of [c.stdout, c.stderr]) s.on("data", (d) => ((out += d), log.write(d)));
-    c.on("error", (e) => done({ code: -1, out: out + e.message }));
-    c.on("close", (code) => log.end(() => done({ code, out })));
-  });
+  const name = join(logs, `${part}.log`);
+  const log = createWriteStream(name);
+  let out = "";
+  return runWatched(cmd, args, { cwd: treeOf(part), env }, (d) => ((out += d), log.write(d)), { stallMs: STALL_MS }).then(
+    ({ code, stalled, error }) =>
+      new Promise((done) =>
+        log.end(() => {
+          if (stalled) renameSync(name, join(logs, `${part}.stalled-${attempt}.log`));
+          done({ code, out: out + (error ?? ""), stalled });
+        }),
+      ),
+  );
 }
 function want_engine() {
   return parts.includes("engine");
@@ -145,7 +157,15 @@ console.log(`${commit.slice(0, 7)} in ${tree}${want_engine() ? ` (the engine par
 async function one(part) {
   const t0 = Date.now();
   console.log(`${new Date().toISOString()} ${part}...`);
-  const { code, out } = await run(part);
+  let { code, out, stalled } = await run(part);
+  const restarted = stalled;
+  if (stalled) {
+    console.log(`${new Date().toISOString()} ${part}: STALLED (${stalled}), stopped; running it again`);
+    clean(treeOf(part));
+    ({ code, out, stalled } = await run(part, 2));
+    // (stalled twice: failed, and said so)
+    if (stalled) out += `\nFAIL  ${part} stalled twice (${stalled})\n`;
+  }
   const left = clean(treeOf(part));
   const moved = git(treeOf(part), "rev-parse", "HEAD") !== commit || left !== "";
   const steps = [];
@@ -163,7 +183,7 @@ async function one(part) {
   const seconds = steps.reduce((n, s) => n + s.seconds, 0);
   const line = {
     commit, part, ok, at: new Date().toISOString(), seconds, wall: Math.round((Date.now() - t0) / 1000), parallel: PAR, waited: Math.max(0, Math.round((Date.now() - t0) / 1000) - seconds), engine: engineOf(),
-    machine: { cpu: cpus()[0].model.trim(), threads: cpus().length, memory: Math.round(totalmem() / 2 ** 30) }, exit: code, ...(moved ? { changed: left || "HEAD moved" } : {}), steps, failed,
+    machine: { cpu: cpus()[0].model.trim(), threads: cpus().length, memory: Math.round(totalmem() / 2 ** 30) }, exit: code, ...(restarted ? { restarted } : {}), ...(moved ? { changed: left || "HEAD moved" } : {}), steps, failed,
   };
   appendFileSync(file, JSON.stringify(line) + "\n");
   console.log(`${line.at} ${part}: ${ok ? "passed" : "FAILED"}, ${Math.round(seconds / 60)} min (${Math.round(line.wall / 60)} min wall)${failed.length ? `\n  ${failed.slice(0, 10).join("\n  ")}` : ""}`);

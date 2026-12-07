@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The PC's full run does not wait forever on a stalled part (2026-12-07)
+
+The PC slept at 14:47 UTC six minutes into the full run's stress part, and on waking its six shards sat idle for two hours (their browsers' connections gone; 1 s of CPU between them) while `pc-full.mjs` waited. A part that prints nothing for 45 minutes (`MARCAM_FULL_STALL_MIN`), or that was running while the PC slept, is now stopped with all it started and run once more; a second stall fails it. The first log is kept as `<part>.stalled-1.log` and the part's result says `restarted`.
+
 ### An agent skill: from a part idea to G-code (2026-12-07)
 
 Mar asked for a skill a fresh agent can read from the repo: `skills/marcam/SKILL.md` asks OpenSCAD or SolidCraft, helps design the part where marcam wants it, installs marcam, makes the whole project and exports checked `.nc` files, then reviews them in the web app. Every command in it was run on Windows on three parts, now its examples (`skills/marcam/examples`): a 4th-axis handle and a vise plate from OpenSCAD, and a flanged bushing from SolidCraft's command line through `marcam-step`. Docs only: nothing in the engine or the app changed.
