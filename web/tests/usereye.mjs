@@ -9387,8 +9387,10 @@ try {
     const narrowed = await lineW();
     await click("#tree .tree-setup.active [data-act=part]");
     await sleep(600);
-    // a turn clicked; Z's buttons watched until the new size is in
-    await read(`(() => { const L = (window.__zRects = []); const t0 = performance.now(); const tick = () => { const b = document.querySelector('[data-preset=turn][data-axis=Z][data-deg="-90"]'); if (b) L.push(Math.round(b.getBoundingClientRect().top)); if (performance.now() - t0 < 8000) requestAnimationFrame(tick); }; tick(); return true; })()`);
+    // a turn clicked; Z's buttons watched until the new size is in (every 25 ms by a timer, each read
+    // laying the page out: GitHub's ubuntu runner, 12-07, drew 18 frames in the 8 s, too few to tell, where
+    // the frames had been the clock)
+    await read(`(() => { const L = (window.__zRects = []); const t0 = performance.now(); const tick = () => { const b = document.querySelector('[data-preset=turn][data-axis=Z][data-deg="-90"]'); if (b) L.push(Math.round(b.getBoundingClientRect().top)); if (performance.now() - t0 < 8000) setTimeout(tick, 25); }; tick(); return true; })()`);
     await turn(-90);
     await sizeIn(t1);
     await sleep(1500);

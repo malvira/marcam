@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the part pane's buttons watched by the clock, not the frames (2026-12-07)
+
+GitHub's full run full-24 (46e4d96), ubuntu: "the part pane's buttons stay put" failed twice, with {"moved":0,"narrowed":364,"want":364,"samples":18}: the buttons never moved and the panel was as narrow as meant, but the runner drew 18 frames in the 8 s watched and the check wants more than 20 readings. The buttons are now read every 25 ms by a timer (each read lays the page out), not once a frame. What is checked is the same: not moved at all, the panel within 12 px of the width wanted, more than 20 readings.
+
 ### The fast gate at full speed too, and headless Chrome's renderers with it (2026-12-07)
 
 The fast gate took 764 s at night against 398 s in the evening: `scripts/check.sh` now starts `scripts/win-full-speed.ps1` on Windows for as long as it runs (not inside `pc-full.mjs`, which has its own). The watcher missed a headless Chrome's renderers, which do not say `--headless` and which Chrome drops to idle priority itself: it now takes the children of every headless Chrome too, and sets the priority again on every pass.
