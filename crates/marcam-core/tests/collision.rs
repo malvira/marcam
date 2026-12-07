@@ -700,3 +700,52 @@ fn a_tapered_shank_is_a_cone_above_the_flutes() {
     let (c, d) = contact_block(&hm, 0.0, [0.0, 0.0, -8.0], &b).unwrap();
     assert!(c == Contact::Shank && (0.1..0.5).contains(&d), "{d}");
 }
+
+/// (the marcam skill's bushing, 12-07: `marcam run` said the holder and shank were clear and
+/// `marcam simulate` said "HOLDER/SHANK COLLISION: 90 move(s), deepest 0.477 mm" at x 0.999,
+/// r 6.03, a 0) A bar of radius 12.5 from X -60 to its front at X0, roughed to the part's
+/// radius 12 near the front; a 2 mm ball finishing past the front, its tip at r 6.03: its 1/8 in
+/// shank starts at r 12.03, above the part. The simulation's grid reaches past X0, and it read
+/// the bar's radius there, beyond the bar's front.
+#[test]
+fn nothing_past_the_bar_s_front_reaches_the_shank() {
+    let stock = marcam::job::Stock {
+        radius: 12.5,
+        length: 60.0,
+        section: None,
+    };
+    let grid = Grid::new(-63.0, 3.0, 0.1, 360);
+    let mut map = RadialMap::of_stock(grid, &stock);
+    // nothing past either end of the bar
+    for i in 0..grid.nx {
+        let x = grid.x(i);
+        let want = if (-60.0..=0.0).contains(&x) {
+            12.5
+        } else {
+            0.0
+        };
+        assert_eq!(map.at(i, 0), want, "x {x}");
+    }
+    // the front 3 mm roughed down to the part
+    for i in 0..grid.nx {
+        if grid.x(i) > -3.0 {
+            for j in 0..grid.na {
+                let r = &mut map.r[i * grid.na + j];
+                *r = r.min(12.0);
+            }
+        }
+    }
+    let ball = ToolBody::of(&Tool {
+        flute_length: Some(6.0),
+        ..Tool::new(2, "ball", ToolShape::Ball { diameter: 2.0 })
+    });
+    let bar = (12.5, -60.0, 0.0);
+    assert_eq!(
+        contact_radial(&map, bar, [0.999, 0.0, 6.03], 0.0, &ball),
+        None
+    );
+    // (the tip 0.53 mm lower, its shank down to r 11.5 beside the part: a collision)
+    let (c, d) = contact_radial(&map, bar, [0.999, 0.0, 5.5], 0.0, &ball).unwrap();
+    assert_eq!(c, Contact::Shank);
+    assert!((d - 0.5).abs() < 0.05, "{d}");
+}

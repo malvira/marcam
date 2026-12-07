@@ -76,18 +76,24 @@ impl RadialMap {
             .unwrap_or_else(|| RadialMap::of_stock(grid, &job.stock))
     }
 
+    ///
+    /// The bar runs along X from `-length` to its front at X0: a cell whose centre is past
+    /// either end holds nothing (the grid reaches a few mm past the part; the bar's radius
+    /// there read as a bar beyond its front, which the shank of a tool finishing past X0 hit).
     pub fn of_stock(grid: Grid, stock: &crate::job::Stock) -> RadialMap {
         let mut m = RadialMap::filled(grid, stock.radius);
-        if stock.section.is_some() {
-            let ring: Vec<f32> = (0..grid.na)
-                .map(|j| {
-                    let phi = (j as f64 + 0.5) * std::f64::consts::TAU / grid.na as f64;
-                    stock.radius_at(phi) as f32
-                })
-                .collect();
-            for i in 0..grid.nx {
-                m.r[i * grid.na..(i + 1) * grid.na].copy_from_slice(&ring);
-            }
+        let ring: Vec<f32> = (0..grid.na)
+            .map(|j| {
+                let phi = (j as f64 + 0.5) * std::f64::consts::TAU / grid.na as f64;
+                stock.radius_at(phi) as f32
+            })
+            .collect();
+        let none = vec![0.0f32; grid.na];
+        for i in 0..grid.nx {
+            let x = grid.x(i);
+            // (no length given: the bar over the whole grid, as before)
+            let on = stock.length <= 0.0 || (x >= -stock.length && x <= 0.0);
+            m.r[i * grid.na..(i + 1) * grid.na].copy_from_slice(if on { &ring } else { &none });
         }
         m
     }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### No bar past the bar's front in the simulation (2026-12-07)
+
+A 4th-axis simulation's grid reaches 3 mm past the part each side, and it filled all of it with the bar, past the bar's front at X0 (and its back) too. Found by the marcam skill's trial on the bushing: a 2 mm ball finishing to X1 had `marcam run` say the holder and shank were clear and `marcam simulate` say "HOLDER/SHANK COLLISION: 90 move(s), deepest 0.477 mm" (fine cells; 0.227 at normal, none at coarse), its shank on uncut "bar" at X2 beyond the front. The bar now runs from `-length` to X0 only: `simulate` and `run` agree (clear), and the simulated stock is no longer drawn past the bar's ends.
+
 ### `marcam run` checks the jaws and the block on a vise (2026-12-07)
 
 On a block in a vise `marcam run` wrote the G-code with no jaw or gouge check, where the web app warned "contour (#5) cuts into the vise jaws" (found by the marcam skill's trial). It now prints the web app's jaw warnings (`JAWS: …`) and simulates the block, as `marcam simulate` does at the normal cell, for gouges below the part (`GOUGE: …`, else the deepest reading); either makes it exit 1.
