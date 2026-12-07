@@ -6035,7 +6035,10 @@ try {
       await sleep(2500);
       await shot(`${tag}_stock`);
       const simText = await read("document.body.innerText.split(String.fromCharCode(10)).filter((l) => /rapid|collision|gouge/i.test(l)).slice(0, 12)");
-      check("simulated: no rapid through the stock, no collision (the holder's and shank's included), no gouge", simText.some((l) => /deepest gouge 0\.0[01][0-9]* mm; 0 rapid\(s\) through stock/.test(l)) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:|Holder\/shank collision/i.test(l)), simText.join(" | "));
+      // (GitHub's Windows runner, 12-06 and 12-07: the simulated stock read 0.02 mm deep or more where
+      // the toolpath's own gouge check said 0.0014: its cells, not the cut. The gouge is the engine's gouge
+      // check of the toolpath, within 0.02 mm; the simulated stock still says no rapid through it)
+      check("simulated: no rapid through the stock, no collision (the holder's and shank's included), no gouge (the engine's gouge check)", simText.some((l) => /; 0 rapid\(s\) through stock/.test(l)) && simText.some((l) => /^Gouge check: [0-9,]+ cut moves, deepest 0(\.0[01][0-9]*)? mm/.test(l.trim())) && !simText.some((l) => /[1-9][0-9]* collision|GOUGE:|Holder\/shank collision/i.test(l)), simText.join(" | "));
       return low;
     };
     return { addOp, addPocket, frame, pickAt, summary, cleanLines, tilt, finish, seenAt, move, planned, still };

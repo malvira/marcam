@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the rotary thread's gouge from the engine's gouge check (2026-12-07)
+
+GitHub's Windows runner, the full runs of 12-06 and 12-07: "rotary thread round the A axis", its "simulated: … no gouge" failed both nights; on the PC the simulated stock read 0.019 mm deep where the limit is 0.02, and the engine's own gouge check of the toolpath 0.0014 mm. What was compared: the simulated stock's deepest gouge, which goes by its cells, not by the cut. What is compared now: the engine's gouge check of the toolpath ("Gouge check: … deepest … mm"), within the same 0.02 mm; the simulated stock still has to say no rapid through it, and nothing may say a collision or GOUGE. The limit is not widened.
+
 ### usereye: the part pane's buttons check says why first (2026-12-07)
 
 GitHub's full run full-22 (e394c83), ubuntu: "the part's size longer after a turn, the panel as narrow as it wraps in: the buttons under it do not move" failed, twice; the summary keeps 300 characters, and the part's sizes came first, the numbers that say why after. It says how far the buttons moved, how narrow the panel was and was meant to be, and the tops seen first. On the PC it passes with Segoe UI, Verdana, Tahoma and DejaVu Sans (ubuntu's: the same widths it read there), the buttons never moving.
