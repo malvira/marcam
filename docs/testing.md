@@ -144,6 +144,12 @@ test lands in the middle of it, and its own steps take no turns of their own. In
   (`MARCAM_PARALLEL` browsers; not set, one a 5 threads and 8 GB: 6 on the i9-13900K's 32 threads and 64 GB),
   each its own browser, port and profile (`scripts/check.sh`'s `shards`);
 - the GPU part last, alone: no browser beside it (the 0x119 bluescreens, [gpu.md](gpu.md)).
+- on Windows, every test process at full speed (`scripts/win-full-speed.ps1`, started by `pc-full.mjs` for as
+  long as the run lives): with nobody at the PC Windows gives background processes EcoQoS, parks them on the
+  E-cores and clocks them down. On 12-07 at 2:30 AM a run went at a third of its speed with the CPU half idle
+  (the impeller planned in 484 s). The watcher takes node, headless Chrome, the engine's tests and servers out
+  of power throttling and raises them to above normal every 3 s; the power plan is left as it is.
+  `MARCAM_FULL_THROTTLED=1` leaves them as Windows has them.
 
 A red seen in such a run is run again by itself once before it counts. Results are lines of
 `pc-full.jsonl` beside the main clone (each part's own seconds, its wall time and how many ran at once),

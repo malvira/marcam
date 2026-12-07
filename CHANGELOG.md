@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The PC's full run at full speed with nobody at the PC (2026-12-07)
+
+The full run of 12-07 at 2:30 AM went at a third of the evening's speed with the CPU half idle: Windows gives background processes EcoQoS when nobody is at the PC (the E-cores, clocked down). `pc-full.mjs` starts `scripts/win-full-speed.ps1` for as long as it runs: node, headless Chrome, the engine's tests and servers out of power throttling and at above normal priority. The power plan is not changed.
+
 ### usereye: the pockets' gouge from the simulated stock again (2026-12-07)
 
 v2.0.3 moved the rotary thread's gouge check to the engine's gouge check of the toolpath, but in the helper every pocket section shares: the pockets have no such line, so GitHub's full run full-23 (66ee56b) failed "a pocket over a step" on ubuntu, twice. What is compared now: where the engine's gouge check runs (its "Gouge check: … deepest … mm" line, the rotary ops), its reading, within 0.02 mm; where it does not, the simulated stock's deepest gouge, within 0.02 mm, as before v2.0.3. Either way the simulated stock has to say no rapid through it, and nothing may say a collision or GOUGE. The check's name says which it read.

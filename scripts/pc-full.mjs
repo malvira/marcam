@@ -67,6 +67,15 @@ if (!process.env.MARCAM_FULL_HELD) {
 }
 // (browsers at once: one a 5 threads and 8 GB; 6 on the i9-13900K's 32 threads and 64 GB, where the 6
 // stress shards together kept its CPU at about 90%)
+// (Windows, nobody at the PC, 12-07 09:32: Windows gave the run's processes EcoQoS, parked on the
+// E-cores and clocked down, and the whole run went at a third of its speed with the CPU half idle; the
+// evening's run, Mar at the PC, was not. scripts/win-full-speed.ps1 takes every test process out of
+// power throttling and raises it to above normal, for as long as this run lives: the power plan is
+// left as it is)
+if (process.platform === "win32" && !process.env.MARCAM_FULL_THROTTLED) {
+  const here = dirname(fileURLToPath(import.meta.url));
+  spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(here, "win-full-speed.ps1"), "-RootPid", String(process.pid)], { stdio: "ignore" }).unref();
+}
 const PAR = +process.env.MARCAM_PARALLEL || Math.max(1, Math.min(8, Math.floor(cpus().length / 5), Math.floor(totalmem() / 2 ** 30 / 8)));
 const tree = process.env.MARCAM_FULL_TREE || join(beside, "marcam-full");
 const etree = process.env.MARCAM_FULL_ENGINE_TREE || join(beside, "marcam-full-engine");
