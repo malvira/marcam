@@ -297,11 +297,24 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   point changes no faster than the piece's speed (a Lipschitz bound), so a few poses prove a
   point out of it, or find the pose holding it (a golden search between poses).
 - **A ray.** From where it enters the bar: while its point is inside a piece played before the
-  playback's place, it moves on to where that piece's volume ends along it, the furthest of
-  those found. Where it stops is the surface: the bar's own, or the exit of the piece that cut
-  it there. That tool gives the normal and its operation gives the colour. A BVH over the
-  tools' stretches (each node holding the first segment under it, so the playback's place is
-  just a cutoff) finds the pieces a point is in.
+  playback's place, it moves on to where that piece's volume ends along it. Where it stops is the
+  surface: the bar's own, or the exit of the piece that cut it there. That tool gives the normal
+  and its operation gives the colour. A BVH over the tools' stretches (each node holding the
+  first segment under it, so the playback's place is just a cutoff) finds the pieces a point is in.
+- **The march (since phase 2 of the resumable rays).** One walk down the tree a pass: the point
+  moves on at the first piece that holds it, by that piece's whole stretch of the ray, and the walk
+  goes on from there; a pass that moves nothing is the last. The walk needs no stack: each node
+  names the node after its subtree (`Node::skip`, packed in the GPU's node texture), children
+  second first, so where a walk is, is one node and the leaf's pieces left (the CPU walks the same
+  way). Whether a piece holds the point stops
+  at the first pose that does (the poses tried from the middle out). A turning piece's stretch does
+  not depend on where in it the ray is: the run of its poses that meet the ray, from the one that
+  held the point, to the furthest end any of them gives, refined between poses by a golden search
+  (16 looks). Of near-equal exits the furthest wins. Against the march before it (v2.0.0, kept as
+  `How::STEPS` in `exact.rs` for `examples/exact_ab.rs`): the colour the same on every ray, `t`
+  within 1e-6 mm (the few further off are nearer the true exit, by 20,001 poses), the slowest 1%
+  of the impeller's rays 5 to 8 times faster on the CPU. Which piece is named, and so the normal,
+  may differ where two pieces' surfaces coincide (a tie; Mar accepted it, 2026-12-07).
 - **When.** Always, for every setup (a bar of any section, a vise's block, a carried piece), at
   rest and while it plays, and while the view moves until its mesh (below) is there; a coarser
   picture is never scaled up. Each
@@ -316,31 +329,37 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
 - **Each ray's work bounded.** A draw takes as long as its slowest rays, and a draw past the
   driver's 2 s resets the GPU (on Windows, a TDR; long draws bluescreened the PC). A ray counts its
-  work (`exWork`: each pose of a tool tried in `exHolds` and `exExit`, each node of the pieces' tree
-  looked at; added without a branch where it is done, looked at only in the main loop, a node and a
-  piece at a time, as each check is code the driver compiles at load) and stops at `WORK_MAX` (80,000, the uniform `exWorkMax`; 0: no end),
-  at the start of the step it was in. Its pixel is marked (w 3 in its point, at the far plane) and
-  its march kept where it stopped (`exStopped`): the normal and t in its normal target, the piece it
-  is on, its step count and whether it was looking for its colour in its colour target. The march
-  is memoryless but for those (and eps, from its start), so a ray resumed from them goes on exactly
-  as one never stopped would.
+  work (`exWork`: each pose of a tool tried in `exHolds`, each span worked out in `exStretch`, each
+  node and piece of the tree looked at; added without a branch where it is done, looked at only in
+  the walk, a node or a piece at a time, as each check is code the driver compiles at load) and
+  stops at `WORK_MAX` (20,000, the uniform `exWorkMax`; 0: no end) wherever it is in its walk. Its
+  pixel is marked (w 3 in its point, at the far plane) and its march kept where it stopped
+  (`exStopped`): the normal and t in its normal target; the piece it is on, its step, and the
+  walk's state (moved, seeded, or 4 + the piece coloured so far in the colour pass) in its colour
+  target; the walk's next node and the leaf's pieces left in its point target. The march is
+  memoryless but for those (and eps, from its start), so a ray resumed from them goes on exactly
+  as one never stopped would. (Until phase 2 a ray stopped at the start of its step, and a resumed
+  ray's first step ran whatever its work: one step of the new march could be a whole ray's, a 0.8 s
+  draw.)
 - **Stopped rays resumed.** In a picture at rest (`runJob`), once every tile is cast the picture is
   shown as it was before (a stopped pixel as its nearest exact neighbour within 4 pixels), and
   rounds resume the stopped rays (`resumeStep`): the targets copied (a target is not read where it
   is drawn), every finished pixel marked nearer in the depth, an occlusion query a tile for what is
   left (read a tick later, never waited for), then one draw of the holes' program over the tiles
-  that have any (`exResume` 1: each ray started from its kept march, its first step whatever its
-  work so that each round goes on; the depth test lets only those pixels run). One draw a round,
-  not one a tile: its rays run at once, as long as the slowest. A resumed ray out of the bar writes
-  nothing (w 0). The work a resumed ray may do a draw grows (`resumeMul`, up to 16 times) while the
-  draws take under 0.1 s on the GPU's clock, and halves over 0.25 s: the last rays are few, a draw
-  of them far quicker than of a tile full. The job is `complete` (and the view settled) only when
+  that have any (`exResume` 1: each ray started from its kept march; the depth test lets only those
+  pixels run). One draw a round, not one a tile: its rays run at once, as long as the slowest. A
+  resumed ray out of the bar writes nothing (w 0). The work a resumed ray may do a draw starts at 4
+  times the budget (`RESUME_START`), doubles (`resumeMul`, up to 16 times) while the draws take
+  under 0.25 s on the GPU's clock, and halves over 0.5 s: the last rays are few, a draw of them far
+  quicker than of a tile full, and each round costs a tick or two besides. The job is `complete` (and the view settled) only when
   a look finds none left; the picture is then shown again, every pixel exact. Moving frames keep the
   fill (their rays are cast again at rest anyway). The resume code is in the holes' program only:
   in the cast's, FXC took 0.7 s longer to compile it. Mar's impeller (148,000 pieces, RTX 5080,
-  45 mm view): uncapped, one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s, so smaller draws
-  do not help; at 80,000 the longest draw is 0.44 s, 2 to 3% of its rays stop, all resumed in 9 to
-  14 rounds, the picture shown after 1.5 s (as before) and exact after about 4 s (it never was).
+  45 mm view): uncapped, one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s (v2.0.0), so
+  smaller draws do not help. Phase 1 (v2.0.0's march, budget 80,000): the longest draw 0.44 s, 2 to
+  3% of the rays stopped, resumed in 9 to 14 rounds, exact after about 4 s. Phase 2 (this march,
+  20,000): the longest tile 0.17 to 0.2 s, about a fifth of the rays stop, all resumed in 3 to 7
+  rounds (the longest 0.35 s), exact 2.0 to 2.8 s after a turn.
   The CPU's cast (`exact.rs`) has no budget: it is the reference.
 - **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
   playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in
@@ -387,7 +406,11 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   them), the part's normal and outline (`exLeftAt`, `exLeftHere`) each called in one place, and a loop
   with a call in it bounded by `exLoop` (a uniform, 1) so that FXC does not unroll it: the cast's
   program from 7.7 s to about 4.5 s (timed off the page: ANGLE's HLSL, from WEBGL_debug_shaders, put
-  through d3dcompiler_47).
+  through d3dcompiler_47). The march's walk and its stretch are two loops in the cast's program (the
+  stretch out of the walk: one loop made its longest tile 0.4 s against 0.17 s) and one loop in the
+  holes' (0.4 s less to compile, its draws no slower). Phase 2 against phase 1, side by side, the
+  least of five: the cast's 6.56 s against 6.38 s, the holes' 6.79 s against 6.31 s (the stretch's
+  run of poses and its search cost about 0.5 s).
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis

@@ -4683,7 +4683,8 @@ try {
         // neighbour; how many of the stock's pixels)
         const capped = JSON.parse(await r2(`(() => { const v = window.__marcam.state.three, r = v.renderer, e = window.__marcam.machining.state.exact, gl = r.getContext(); const rt = e.prev.rt, W = rt.width, H = rt.height; const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(rt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); const px = new Float32Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv); let hit = 0, cap = 0; for (let k = 3; k < px.length; k += 4) { if (px[k] > 2.75) cap++; else if (px[k] > 0.5) hit++; } return JSON.stringify({ stock: hit + cap, capped: cap, share: +((100 * cap) / Math.max(1, hit + cap)).toFixed(3) }); })()`));
         const draws = JSON.parse(await r2("JSON.stringify(window.__draws)"));
-        // (the most a draw may take at each budget, measured, with room: 80,000 0.46 s, 2% stopped)
+        // (the most a draw may take, measured, with room: at 20,000 a tile 0.18 s, a round of resumed
+        // rays 0.4 s; at 80,000 0.46 s, 2% stopped. No ray left stopped once whole)
         const { WORK_MAX } = await import("../gpu/exact.js");
         const drawMax = WORK_MAX > 100000 ? 1000 : 750, shareMax = WORK_MAX > 100000 ? 0.5 : 3;
         check(`Mar's impeller, Material left on, turned on and turned: no draw of its sharp picture over ${drawMax / 1000} s on the GPU's clock (one took 1.6 s, near the driver's 2 s reset; each ray's work bounded at ${WORK_MAX}); its rays stopped at their budget ${shareMax}% of the stock at most`,
