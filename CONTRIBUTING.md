@@ -24,6 +24,7 @@ The entry point for contributors, most of whom are AI agents. The standing rules
 | [docs/custom-toolpaths.md](docs/custom-toolpaths.md) | toolpaths from outside G-code |
 | [docs/operation-plugins.md](docs/operation-plugins.md) | script generators and plugins (a proposal) |
 | [docs/mcp.md](docs/mcp.md) | the MCP server |
+| [skills/marcam/SKILL.md](skills/marcam/SKILL.md) | the agent skill: from a part idea to checked G-code (OpenSCAD or SolidCraft) |
 | [docs/packaging.md](docs/packaging.md) | crates.io, PyPI, npm (prepared, not published) |
 | [docs/adapters/solidcraft.md](docs/adapters/solidcraft.md), [docs/adapters/freecad.md](docs/adapters/freecad.md) | the CAD adapters |
 | [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md) | code that is not ours |

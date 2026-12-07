@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### An agent skill: from a part idea to G-code (2026-12-07)
+
+Mar asked for a skill a fresh agent can read from the repo: `skills/marcam/SKILL.md` asks OpenSCAD or SolidCraft, helps design the part where marcam wants it, installs marcam, makes the whole project and exports checked `.nc` files, then reviews them in the web app. Every command in it was run on Windows on three parts, now its examples (`skills/marcam/examples`): a 4th-axis handle and a vise plate from OpenSCAD, and a flanged bushing from SolidCraft's command line through `marcam-step`. Docs only: nothing in the engine or the app changed.
+
 ### No bar past the bar's front in the simulation (2026-12-07)
 
 A 4th-axis simulation's grid reaches 3 mm past the part each side, and it filled all of it with the bar, past the bar's front at X0 (and its back) too. Found by the marcam skill's trial on the bushing: a 2 mm ball finishing to X1 had `marcam run` say the holder and shank were clear and `marcam simulate` say "HOLDER/SHANK COLLISION: 90 move(s), deepest 0.477 mm" (fine cells; 0.227 at normal, none at coarse), its shank on uncut "bar" at X2 beyond the front. The bar now runs from `-length` to X0 only: `simulate` and `run` agree (clear), and the simulated stock is no longer drawn past the bar's ends.
