@@ -208,6 +208,10 @@ The other commands:
   - It writes `<program>_stock.png` for each program: a side view, and an unrolled map of
     the material left.
   - It skips tools without a full shape (a V-bit with no `diameter`).
+  - A block in a vise (3-axis, box stock) is simulated as the web app does it
+    (`simulate_block_job`): a heightmap of the block, `--cell` mm a cell (default from
+    `--sim-res`), each program on what the one before left, with the jaws; it writes
+    `<program>_stock.png`, the block from above coloured by the material left on the part.
 - `marcam run` also gouge-checks each turning, roughing and finishing program against the part.
 - `marcam toolpath job.json` prints the machine-neutral toolpath as JSON.
 - `marcam mesh-info part.3mf` prints the triangle count, the bounding box and the largest

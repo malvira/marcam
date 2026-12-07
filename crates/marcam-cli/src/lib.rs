@@ -1155,6 +1155,10 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     let h: f64 = o
         .flag("h")
         .map_or(Ok(0.1), |v| v.parse().map_err(|_| format!("--h: {v}")))?;
+    // (a block in a vise: the block simulated, as `simulate` does, at h mm cells)
+    if job.stock_box.is_some() {
+        return left_on_block(&job, &tps, &mesh, h, o.has("json"));
+    }
     let ball = job
         .tools
         .iter()
@@ -1232,6 +1236,77 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     })
 }
 
+/// `left3d` of a 3-axis (box stock) job: the block after its last program, simulated at `h` mm
+/// cells, against the part's top over each cell.
+fn left_on_block(
+    job: &marcam::Job,
+    tps: &[marcam::Toolpath],
+    mesh: &Mesh,
+    h: f64,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let res = marcam::simulate_block_job(job, tps, Some(mesh), h, GOUGE_TOL)
+        .map_err(|e| e.to_string())?;
+    let hm = &res.stock;
+    let mut over = [0usize; 4];
+    let mut worst: Vec<[f64; 3]> = Vec::new();
+    for (k, p) in res.part.iter().enumerate() {
+        let Some(p) = *p else { continue };
+        let left = hm.z[k] - p;
+        for (n, t) in [0.05, 0.1, 0.2, 0.5].iter().enumerate() {
+            if left > *t {
+                over[n] += 1;
+            }
+        }
+        if left > 0.05 {
+            let (x, y) = hm.centre(k % hm.nx, k / hm.nx);
+            worst.push([left, x, y]);
+        }
+    }
+    worst.sort_by(|a, b| b[0].total_cmp(&a[0]));
+    let last = res.programs.last();
+    let dev = last.map(|p| p.deviation.clone());
+    let (max_left, mean_left, max_gouge, gouge_cells) =
+        dev.as_ref().map_or((0.0, 0.0, 0.0, 0), |d| {
+            (d.max_left, d.mean_left, d.max_gouge, d.gouge_cells)
+        });
+    let cells = res.part.iter().filter(|p| p.is_some()).count();
+    if json {
+        let v = serde_json::json!({
+            "kind": "block",
+            "cell": hm.cell,
+            "cells": cells,
+            "max_left": max_left,
+            "mean_left": mean_left,
+            "over": over,
+            "max_gouge": max_gouge,
+            "gouge_cells": gouge_cells,
+            "worst": worst.iter().take(10).collect::<Vec<_>>(),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!("the block after the last program, against the part's top: {cells} cells of the part (grid {h} mm)");
+        println!(
+            "left on the part: max {max_left:.3} mm, mean {mean_left:.3} mm; cells over 0.05 / 0.1 / 0.2 / 0.5 mm: {} / {} / {} / {}",
+            over[0], over[1], over[2], over[3]
+        );
+        println!(
+            "below the part: deepest {max_gouge:.3} mm ({gouge_cells} cells over {GOUGE_TOL} mm, holes and engraving left out)"
+        );
+        for w in worst.iter().take(10) {
+            println!("  {:.3} mm at X {:.2}, Y {:.2}", w[0], w[1], w[2]);
+        }
+    }
+    Ok(if max_left > 0.05 || gouge_cells > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
     let job = load_job(job_path)?;
@@ -1253,6 +1328,11 @@ fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let out = PathBuf::from(o.flag("out").unwrap_or("."));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let (tps, mesh) = plan_job_with_mesh(&job, job_path)?;
+    // (a block in a vise: the web app's block simulation, the engine's simulate_block_job)
+    if let Some(sb) = job.stock_box {
+        let cell = num("cell", preset.cell_for(&sb))?;
+        return simulate_block(&job, &tps, mesh.as_ref(), cell, &out);
+    }
     let res =
         simulate_job(&job, &tps, mesh.as_ref(), dx, na, GOUGE_TOL).map_err(|e| e.to_string())?;
     // replay to render the stock after each program
@@ -1342,6 +1422,74 @@ fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
         }
         println!("  preview: {}", png.display());
         bad |= !st.rapid_hits.is_empty() || (dev.gouge_cells > 0 && !shapes_part) || coll.count > 0;
+    }
+    Ok(if bad {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+/// `simulate` of a 3-axis (box stock) job: each program on the block the one before left, as
+/// the web app simulates it; a PNG of the block after each, seen from above.
+fn simulate_block(
+    job: &marcam::Job,
+    tps: &[marcam::Toolpath],
+    mesh: Option<&Mesh>,
+    cell: f64,
+    out: &Path,
+) -> Result<ExitCode, String> {
+    let res =
+        marcam::simulate_block_job(job, tps, mesh, cell, GOUGE_TOL).map_err(|e| e.to_string())?;
+    let mut hm = res.stock.clone();
+    let mut bad = false;
+    for (tp, p) in tps.iter().zip(&res.programs) {
+        let (st, dev, coll) = (&p.stats, &p.deviation, &p.collision);
+        hm.z = p.z.iter().map(|&v| v as f64).collect();
+        let png = out.join(format!("{}_stock.png", p.name));
+        let title = format!("{} - simulated block, {cell:.3} mm cells", p.name);
+        std::fs::write(&png, sim::block_png(&title, &hm, &res.part))
+            .map_err(|e| format!("{}: {e}", png.display()))?;
+        println!(
+            "{}: {} tool positions, {} cells cut, {} rapid(s) through stock",
+            p.name,
+            st.samples,
+            st.cells_cut,
+            st.rapid_hits.len()
+        );
+        if mesh.is_some() {
+            println!(
+                "  material left on the part: max {:.3} mm, mean {:.3} mm; deepest gouge {:.3} mm ({} cells over {GOUGE_TOL} mm)",
+                dev.max_left, dev.mean_left, dev.max_gouge, dev.gouge_cells
+            );
+            if dev.feature_cells > 0 {
+                println!(
+                    "  ({} cells cut below the part on purpose, by holes, engraving and the like: not counted as gouges)",
+                    dev.feature_cells
+                );
+            }
+        }
+        if st.samples == 0
+            && tp
+                .moves
+                .iter()
+                .any(|m| matches!(m, marcam::Move::Line3 { .. }))
+        {
+            println!(
+                "  (not simulated: its tools have no full shape, e.g. a V-bit without a diameter)"
+            );
+        }
+        if coll.count > 0 {
+            println!(
+                "  HOLDER/SHANK COLLISION: {} move(s), deepest {:.3} mm (first at move {}: {})",
+                coll.count_text(),
+                coll.max_depth,
+                coll.collisions[0].move_index,
+                coll.collisions[0].contact
+            );
+        }
+        println!("  preview: {}", png.display());
+        bad |= !st.rapid_hits.is_empty() || dev.gouge_cells > 0 || coll.count > 0;
     }
     Ok(if bad {
         ExitCode::FAILURE

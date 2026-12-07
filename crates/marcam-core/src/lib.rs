@@ -5071,6 +5071,85 @@ pub fn simulate_job(
     })
 }
 
+/// A 3-axis (box stock) job simulated: the block after each program, as the web app's batch
+/// simulation shows it ([`simulate_block_job`]).
+pub struct BlockSim {
+    /// The stock after the last program.
+    pub stock: sim3::Heightmap3,
+    /// The part's top over each cell (`None` where there is no part).
+    pub part: Vec<Option<f64>>,
+    pub programs: Vec<BlockProgram>,
+}
+
+/// One program of a [`BlockSim`].
+pub struct BlockProgram {
+    pub name: String,
+    pub stats: sim::SimStats,
+    /// Material left above the part and gouges below it; cells cut below the part on purpose
+    /// (engraving, drilled holes and the like, [`intended_tags`]) are left out.
+    pub deviation: sim::Deviation,
+    /// Holder and shank collisions: with the stock, the vise's jaws or a fixture.
+    pub collision: collision::CollisionReport,
+    /// The block's top after this program, a cell each (row-major, as [`sim3::Heightmap3::z`]).
+    pub z: Vec<f32>,
+}
+
+/// Simulate `tps` (from [`plan_with_mesh`]) on a 3-axis job's block, `cell` mm a cell: each
+/// program in turn on the stock the one before left, with the jaws and the fixture, as the web
+/// app does (its `simulate`). `tol` is the gouge threshold (mm).
+pub fn simulate_block_job(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: Option<&Mesh>,
+    cell: f64,
+    tol: f64,
+) -> Result<BlockSim, Error> {
+    let sb = job
+        .stock_box
+        .ok_or_else(|| Error::Invalid("not a 3-axis (box stock) setup: use simulate_job".into()))?;
+    let mut hm = sim3::Heightmap3::of_job(job, &sb, cell.max(0.005));
+    if hm.z.len() > sim::MAX_CELLS {
+        return Err(Error::Invalid(format!(
+            "simulation grid too fine: {} cells (limit {})",
+            hm.z.len(),
+            sim::MAX_CELLS
+        )));
+    }
+    let part = mesh
+        .map(|m| sim3::part_top(&hm, m))
+        .unwrap_or_else(|| vec![None; hm.z.len()]);
+    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let bodies = |t: u32| job.tool(t).map(collision::ToolBody::of);
+    let step = (hm.cell * 0.5).min(0.1);
+    let intended = intended_tags(job, tps);
+    let mut programs = Vec::new();
+    for tp in tps {
+        let (stats, coll) = collision::simulate_block(
+            &mut hm,
+            tp,
+            &cutters,
+            &bodies,
+            step,
+            sb.max[2],
+            job.jaws.map(|g| (sb, sb.min[2] + g)),
+            job.fixture.as_ref(),
+        );
+        let deviation = sim3::deviation3_with(&hm, &part, tol, &|t| intended.contains(&t));
+        programs.push(BlockProgram {
+            name: tp.name.clone(),
+            stats,
+            deviation,
+            collision: coll,
+            z: hm.z.iter().map(|&v| v as f32).collect(),
+        });
+    }
+    Ok(BlockSim {
+        stock: hm,
+        part,
+        programs,
+    })
+}
+
 /// Holder and shank collisions of each program ([`collision`]), from a material-removal
 /// simulation of its own: rotary stock 0.3 mm by 2° over the whole bar, 3-axis stock at the
 /// "coarse" cell size, tool positions 0.4 mm apart. It is skipped when no move brings a

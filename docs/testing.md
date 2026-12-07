@@ -432,7 +432,9 @@ The standard check for any operation that cuts to the part: judge it on the part
 
 - `marcam left3d <project>` replays every program through a tri-dexel of the bar and measures the
   stock's surface to the part's mesh; exit 1 when more than 0.05 mm is left where a tool can reach
-  (rotary jobs).
+  (rotary jobs). On a block in a vise it simulates the block (`simulate_block_job`, `--h` mm cells)
+  and measures it against the part's top: exit 1 when more than 0.05 mm is left anywhere on the part
+  (inside corners a ball cannot reach included) or it is cut more than 0.02 mm below it.
 - In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
 - In the app: Material left, coloured over the part.
 

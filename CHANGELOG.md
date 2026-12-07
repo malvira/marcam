@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `marcam simulate` and `left3d` take a block in a vise (2026-12-07)
+
+Both refused a 3-axis (box stock) setup with exit 2 ("the machining simulation doesn't handle 3-axis (box stock) setups yet"), found by the marcam skill's trial: an agent had to send vise checks to the web app. The web app's block simulation is now the engine's `simulate_block_job`, and the command line calls it too: `simulate` reports each program's rapids through stock, material left, gouges and holder/shank collisions (the jaws included) and writes a picture of the block from above; `left3d` measures the block after the last program against the part's top.
+
 ### usereye: the part pane's buttons watched by the clock, not the frames (2026-12-07)
 
 GitHub's full run full-24 (46e4d96), ubuntu: "the part pane's buttons stay put" failed twice, with {"moved":0,"narrowed":364,"want":364,"samples":18}: the buttons never moved and the panel was as narrow as meant, but the runner drew 18 frames in the 8 s watched and the check wants more than 20 readings. The buttons are now read every 25 ms by a timer (each read lays the page out), not once a frame. What is checked is the same: not moved at all, the panel within 12 px of the width wanted, more than 20 readings.

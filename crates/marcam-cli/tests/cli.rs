@@ -686,3 +686,45 @@ fn replace_model_puts_operations_whose_features_are_gone_in_error() {
         "{op}"
     );
 }
+
+#[test]
+fn simulate_and_left3d_take_a_block_in_a_vise() {
+    // (the marcam skill's trial, 12-07: both said "the machining simulation doesn't handle
+    // 3-axis (box stock) setups yet" and exited 2; the web app simulates the block)
+    let out = out_dir("vise-sim");
+    let o = bin()
+        .args(["simulate", "examples/plate/plate.marcam.toml", "--out"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{stdout}{stderr}");
+    for name in ["plate_1_flat", "plate_2_dome"] {
+        assert!(
+            stdout.contains(&format!("{name}: ")) && stdout.contains("0 rapid(s) through stock"),
+            "{stdout}"
+        );
+        let png = std::fs::read(out.join(format!("{name}_stock.png"))).unwrap();
+        assert_eq!(&png[..4], b"\x89PNG");
+    }
+    // the dome finished: no gouge, and the block's numbers are the engine's, as the web app's
+    assert!(stdout.contains("(0 cells over 0.02 mm)"), "{stdout}");
+    let o = bin()
+        .args(["left3d", "examples/plate/plate.marcam.toml"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert_ne!(
+        o.status.code(),
+        Some(2),
+        "{stdout}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(
+        stdout.contains("the block after the last program")
+            && stdout.contains("below the part: deepest 0.0"),
+        "{stdout}"
+    );
+    std::fs::remove_dir_all(&out).ok();
+}

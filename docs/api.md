@@ -185,7 +185,7 @@ Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundl
 | `profiles::check_limits` | Check a job against a machine profile's limits. |
 | `estimate::estimate_toolpath` / `estimate::estimate_gcode` | Machining time of a program (split by operation) or of any G-code text, for a machine profile. |
 | `gouge_check` | Check toolpaths against the part. |
-| `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program. |
+| `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program, and `simulate_block_job` for a 3-axis (box stock) job: the block after each program, its material left, gouges and collisions, as the web app's simulation (it calls it). |
 | `ops::registry()` | Operation types and their parameters. |
 | `ops::check` | Validate an operation. |
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
@@ -296,7 +296,7 @@ The same JSON API is available from Python as `plan_and_post`, `simulate`, `esti
 The CLI covers the same features:
 
 - `run`, `simulate`, `verify`, `estimate` and `toolpath`;
-- `left3d` (what is left on a rotary part, in 3D);
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));

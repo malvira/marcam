@@ -1464,6 +1464,82 @@ pub fn stock_png(title: &str, stock: &RadialMap, part: &RadialMap, stock_r: f64)
     cv.to_png()
 }
 
+/// PNG of a simulated block, seen from above (X across, Y up): over the part, the material
+/// left (0 blue .. 0.5 mm red) and cuts below it (grey-violet, darker = deeper, 0..1 mm); off
+/// the part, grey, darker the deeper the block was cut.
+pub fn block_png(title: &str, hm: &crate::sim3::Heightmap3, part: &[Option<f64>]) -> Vec<u8> {
+    let (xa, ya) = (hm.x0, hm.y0);
+    let (xb, yb) = (xa + hm.nx as f64 * hm.cell, ya + hm.ny as f64 * hm.cell);
+    // (the block's own proportions, within 1300 x 820 pixels)
+    let (fw, fh) = (1300.0, 820.0);
+    let k = (fw / (xb - xa)).min(fh / (yb - ya));
+    let (pw, ph) = ((xb - xa) * k, (yb - ya) * k);
+    let (w, h) = ((pw + 110.0) as usize, (ph + 140.0) as usize);
+    let mut cv = Canvas::new(w, h, [255, 255, 255]);
+    cv.text(20, 12, 2, title, [40, 40, 40]);
+    let f = Frame {
+        px: [80.0, 50.0, 80.0 + pw, 50.0 + ph],
+        data: [xa, ya, xb, yb],
+    };
+    let depth = (hm.top - hm.bottom).max(1e-6);
+    let (l, t, r, b) = (f.px[0], f.px[1], f.px[2], f.px[3]);
+    for py in t as i64..=b as i64 {
+        for px in l as i64..=r as i64 {
+            let x = xa + (px as f64 - l) / (r - l) * (xb - xa);
+            let y = yb - (py as f64 - t) / (b - t) * (yb - ya);
+            let i = (((x - xa) / hm.cell) as usize).min(hm.nx - 1);
+            let j = (((y - ya) / hm.cell) as usize).min(hm.ny - 1);
+            let n = j * hm.nx + i;
+            let z = hm.z[n];
+            let c = match part.get(n).copied().flatten() {
+                Some(p) => {
+                    let left = z - p;
+                    if left < -0.01 {
+                        below((-left).min(1.0))
+                    } else {
+                        ramp(left / 0.5)
+                    }
+                }
+                None => {
+                    let g = (235.0 - 135.0 * ((hm.top - z) / depth).clamp(0.0, 1.0)) as u8;
+                    [g, g, g]
+                }
+            };
+            cv.set(px, py, c);
+        }
+    }
+    let g = nice((xb - xa).max(yb - ya));
+    f.axes(&mut cv, g, g, "X", "Y");
+    let yl = (h - 25) as i64;
+    for i in 0..200 {
+        let x = w as f64 - 260.0 + i as f64;
+        cv.line(
+            x,
+            yl as f64,
+            x,
+            yl as f64 + 15.0,
+            ramp(i as f64 / 199.0),
+            1.0,
+        );
+    }
+    for i in 0..120 {
+        let x = 120.0 + i as f64;
+        cv.line(
+            x,
+            yl as f64,
+            x,
+            yl as f64 + 15.0,
+            below(i as f64 / 119.0),
+            1.0,
+        );
+    }
+    cv.text(20, yl + 3, 1, "BELOW 0", [60, 60, 60]);
+    cv.text(246, yl + 3, 1, "1MM", [60, 60, 60]);
+    cv.text(w as i64 - 390, yl + 3, 1, "LEFT 0", [60, 60, 60]);
+    cv.text(w as i64 - 54, yl + 3, 1, "0.5MM", [60, 60, 60]);
+    cv.to_png()
+}
+
 /// Colour for material removed below the part, `t` = depth / 1 mm.
 fn below(t: f64) -> [u8; 3] {
     let t = t.clamp(0.0, 1.0);

@@ -1496,49 +1496,32 @@ pub mod api {
         sb: &StockBox,
         opts: &Value,
     ) -> Value {
-        let mut hm = sim3::Heightmap3::of_job(job, sb, cell_for(sb, opts));
-        if hm.z.len() > sim::MAX_CELLS {
-            return err(format!(
-                "simulation grid too fine: {} cells (limit {})",
-                hm.z.len(),
-                sim::MAX_CELLS
-            ));
-        }
-        let part = mesh
-            .map(|m| sim3::part_top(&hm, m))
-            .unwrap_or_else(|| vec![None; hm.z.len()]);
-        let cutters = cutters_of(job);
-        let step = (hm.cell * 0.5).min(0.1);
-        let intended = marcam::intended_tags(job, tps);
-        let bodies = |t: u32| job.tool(t).map(marcam::collision::ToolBody::of);
-        let mut stocks = Vec::new();
-        for tp in tps {
-            let (st, coll) = marcam::collision::simulate_block(
-                &mut hm,
-                tp,
-                &cutters,
-                &bodies,
-                step,
-                sb.max[2],
-                job.jaws.map(|g| (*sb, sb.min[2] + g)),
-                job.fixture.as_ref(),
-            );
-            let dev = sim3::deviation3_with(&hm, &part, 0.02, &|t| intended.contains(&t));
-            stocks.push(json!({
-                "name": tp.name,
-                "collisions": coll,
-                "samples": st.samples,
-                "cells_cut": st.cells_cut,
-                "rapid_hits": st.rapid_hits.len(),
-                "rapid_grazes": st.rapid_grazes.len(),
-                "max_left": dev.max_left,
-                "mean_left": dev.mean_left,
-                "max_gouge": dev.max_gouge,
-                "gouge_cells": dev.gouge_cells,
-                "feature_cells": dev.feature_cells,
-                "z": hm.z.iter().map(|&v| v as f32).collect::<Vec<f32>>(),
-            }));
-        }
+        // (the engine's, shared with the command line's `simulate`)
+        let res = match marcam::simulate_block_job(job, tps, mesh, cell_for(sb, opts), 0.02) {
+            Ok(r) => r,
+            Err(e) => return err(e.to_string()),
+        };
+        let stocks: Vec<Value> = res
+            .programs
+            .into_iter()
+            .map(|p| {
+                json!({
+                    "name": p.name,
+                    "collisions": p.collision,
+                    "samples": p.stats.samples,
+                    "cells_cut": p.stats.cells_cut,
+                    "rapid_hits": p.stats.rapid_hits.len(),
+                    "rapid_grazes": p.stats.rapid_grazes.len(),
+                    "max_left": p.deviation.max_left,
+                    "mean_left": p.deviation.mean_left,
+                    "max_gouge": p.deviation.max_gouge,
+                    "gouge_cells": p.deviation.gouge_cells,
+                    "feature_cells": p.deviation.feature_cells,
+                    "z": p.z,
+                })
+            })
+            .collect();
+        let (hm, part) = (res.stock, res.part);
         json!({
             "kind": "xyz",
             "grid": grid_xyz(&hm),
