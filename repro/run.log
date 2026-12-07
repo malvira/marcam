@@ -1,0 +1,17 @@
+machine: makera-z1-4axis (Makera Z1 with 4th axis)
+warning: bushing_1_rough_finish: feeds reach F4775; the controller caps feeds at 4000 mm/min, so those moves run slower than planned
+warning: bushing_2_part_off: A turns at up to 24293 deg/min; the axis tops out at 21600 deg/min, so those moves run slower
+warning: bushing_2_part_off: feeds reach F24293; the controller caps feeds at 4000 mm/min, so those moves run slower than planned
+nc\bushing_1_rough_finish.nc: 16821 lines, 0 issue(s)
+  time: 1 h 20 min (cutting 1 h 18 min, rapids 9 s, tool changes/dwells 2 min 06 s)
+    op 1 rotary_rough: 1 h 07 min
+    op 2 rotary_finish: 13 min 21 s
+  holder/shank check: clear
+  gouge check: 16712 cut moves, deepest 0.0040 mm into the part
+nc\bushing_2_part_off.nc: 5410 lines, 0 issue(s)
+  time: 11 min 29 s (cutting 10 min 24 s, rapids 2 s, tool changes/dwells 1 min 03 s)
+    op 3 parting: 11 min 29 s
+  holder/shank check: clear
+  gouge check: 5391 cut moves, deepest 0.0005 mm into the part
+estimated machining time: 1 h 31 min
+run exit 0

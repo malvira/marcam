@@ -1,0 +1,8 @@
+bushing_1_rough_finish: 385268 tool positions, 76693376 cells cut, 0 rapid(s) through stock
+  material left on the part: max 0.017 mm, mean 0.004 mm; deepest gouge 0.005 mm (0 cells over 0.02 mm)
+  HOLDER/SHANK COLLISION: 90 move(s), deepest 0.477 mm (first at move 4706)
+  preview: sim\bushing_1_rough_finish_stock.png
+bushing_2_part_off: 34535 tool positions, 45293509 cells cut, 0 rapid(s) through stock
+  material left on the part: max 0.017 mm, mean 0.004 mm; deepest gouge 0.005 mm (0 cells over 0.02 mm)
+  preview: sim\bushing_2_part_off_stock.png
+simulate exit 1

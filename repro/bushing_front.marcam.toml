@@ -1,0 +1,120 @@
+schema_version = "0.2"
+name = "bushing"
+
+[[models]]
+id = "part"
+name = "bushing.step"
+kind = "mesh"
+file = "bushing.step"
+axis = "x"
+translate = [0.0, 0.0, 0.0]
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[tools]]
+number = 2
+library = "makera-starter"
+tool = "ball-metal-2x6"
+
+[[tools]]
+number = 3
+library = "makera-starter"
+tool = "spiral-o-metal-4x17"
+
+[[setups]]
+id = "s1"
+name = "4th axis"
+kind = "rotary"
+machine = "makera-z1-4axis"
+material = "aluminium"
+clearance = 3.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "cylinder"
+radius = 12.5
+length = 60.0
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+name = "Rough"
+type = "rotary_rough"
+tool = 1
+feed = 500.0
+leave_axial = 0.0
+leave_radial = 0.15
+min_radius = 0.0
+plunge_feed = 200.0
+ramp_angle = 1.2
+rest = false
+sample_deg = 6.0
+smoothing = 0.01
+step_down = 0.2
+step_x = 0.95
+tolerance = 0.005
+x_range = [-24.0, 0.0]
+
+[[setups.operations]]
+id = "op2"
+name = "Finish"
+type = "rotary_finish"
+tool = 2
+a_range = [0.0, 360.0]
+clean_walls = true
+feed = 500.0
+lead_in = 0.3
+leave_axial = 0.0
+leave_radial = 0.0
+min_radius = 6.0
+pattern = "along"
+plunge_feed = 200.0
+ramp_angle = 1.8
+sample_deg = 2.0
+sample_mm = 0.1
+smoothing = 0.005
+stepover_deg = 2.0
+stepover_mm = 0.286
+tolerance = 0.005
+x_range = [-24.0, 1.0]
+
+[[setups.operations]]
+id = "op3"
+name = "Part off"
+type = "parting"
+tool = 3
+chamfer = 0.0
+depth_per_rev = 0.2
+feed = 500.0
+leave_axial = 0.0
+past_axis = 0.2
+plunge_feed = 200.0
+ramp_angle = 1.2
+segment_deg = 6.0
+side = "left"
+sliver = 0.0
+smoothing = 0.005
+step_x = 0.8
+stop_radius = 0.5
+taper = 0.4
+through = false
+top = 12.5
+width = 0.0
+x = -24.0
+
+[[setups.outputs]]
+name = "bushing_1_rough_finish"
+title = "Rough and finish"
+operations = ["op1", "op2"]
+
+[[setups.outputs]]
+name = "bushing_2_part_off"
+title = "Part off"
+operations = ["op3"]
