@@ -1170,11 +1170,11 @@ const BAND_MS = 100;
 const MOST_MS = 200;
 /** The fewest rows in one. */
 const MIN_ROWS = 16;
-/** The most work one ray may do (exWorkMax: poses of a tool tried and tree nodes looked at; 0: no
- *  end; a test may set globalThis.__marcam.exactWorkMax before the stock is made). Measured on Mar's
- *  impeller (RTX 5080): uncapped, one draw took 1.6 s, near the driver's 2 s reset; at 80,000 the
- *  longest was 0.46 s, 2% of its pixels stopped (shown as their nearest exact neighbour); 40,000:
- *  0.27 s and 10%; 150,000: about 0.8 s and under 0.5%. */
+/** The most work one ray may do in a draw (exWorkMax: poses of a tool tried and tree nodes looked
+ *  at; 0: no end; a test may set globalThis.__marcam.exactWorkMax before the stock is made); a ray
+ *  stopped there is resumed by later draws (resumeStep). Measured on Mar's impeller (RTX 5080):
+ *  uncapped, one draw took 1.6 s, near the driver's 2 s reset; at 80,000 the longest was 0.46 s,
+ *  2% of its pixels stopped; 40,000: 0.27 s and 10%; 150,000: about 0.8 s and under 0.5%. */
 export const WORK_MAX = 80000;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;

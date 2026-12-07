@@ -318,14 +318,30 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   driver's 2 s resets the GPU (on Windows, a TDR; long draws bluescreened the PC). A ray counts its
   work (`exWork`: each pose of a tool tried in `exHolds` and `exExit`, each node of the pieces' tree
   looked at; added without a branch where it is done, looked at only in the main loop, a node and a
-  piece at a time, as each check is code the driver compiles at load) and stops at `WORK_MAX` (80,000, the uniform `exWorkMax`; 0: no end).
-  Its pixel is marked (w 3 in its point, at the far plane): never moved on as a sample, cast again
-  in the next moving frame, kept as it is when the picture is relit, and shown as its nearest exact
-  neighbour within 4 pixels (none: nothing). Rays within the budget are the same to the bit. Mar's
-  impeller (148,000 pieces since the rotary flowline's fillet and edge passes, RTX 5080): uncapped,
-  one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s, so smaller draws do not help; at 80,000
-  the longest draw is 0.46 s and 2% of its pixels stop; at 40,000, 0.27 s and 10%; at 20,000,
-  0.16 s and 30%. The CPU's cast (`exact.rs`) has no budget: it is the reference.
+  piece at a time, as each check is code the driver compiles at load) and stops at `WORK_MAX` (80,000, the uniform `exWorkMax`; 0: no end),
+  at the start of the step it was in. Its pixel is marked (w 3 in its point, at the far plane) and
+  its march kept where it stopped (`exStopped`): the normal and t in its normal target, the piece it
+  is on, its step count and whether it was looking for its colour in its colour target. The march
+  is memoryless but for those (and eps, from its start), so a ray resumed from them goes on exactly
+  as one never stopped would.
+- **Stopped rays resumed.** In a picture at rest (`runJob`), once every tile is cast the picture is
+  shown as it was before (a stopped pixel as its nearest exact neighbour within 4 pixels), and
+  rounds resume the stopped rays (`resumeStep`): the targets copied (a target is not read where it
+  is drawn), every finished pixel marked nearer in the depth, an occlusion query a tile for what is
+  left (read a tick later, never waited for), then one draw of the holes' program over the tiles
+  that have any (`exResume` 1: each ray started from its kept march, its first step whatever its
+  work so that each round goes on; the depth test lets only those pixels run). One draw a round,
+  not one a tile: its rays run at once, as long as the slowest. A resumed ray out of the bar writes
+  nothing (w 0). The work a resumed ray may do a draw grows (`resumeMul`, up to 16 times) while the
+  draws take under 0.1 s on the GPU's clock, and halves over 0.25 s: the last rays are few, a draw
+  of them far quicker than of a tile full. The job is `complete` (and the view settled) only when
+  a look finds none left; the picture is then shown again, every pixel exact. Moving frames keep the
+  fill (their rays are cast again at rest anyway). The resume code is in the holes' program only:
+  in the cast's, FXC took 0.7 s longer to compile it. Mar's impeller (148,000 pieces, RTX 5080,
+  45 mm view): uncapped, one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s, so smaller draws
+  do not help; at 80,000 the longest draw is 0.44 s, 2 to 3% of its rays stop, all resumed in 9 to
+  14 rounds, the picture shown after 1.5 s (as before) and exact after about 4 s (it never was).
+  The CPU's cast (`exact.rs`) has no budget: it is the reference.
 - **The mesh, while the view moves.** Once the exact picture of the whole job, or of a paused
   playback, stands, the engine meshes the same pieces (`crates/marcam-core/src/exact_mesh.rs`) in
   up to 8 workers of its own (`web/gpu/exactmesh.js`): dual contouring on a grid of 0.4, then 0.2,
@@ -379,8 +395,10 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   matches it exactly, and `web/tests/exact_probe.mjs` holds the GPU's within 1 px at operation
   boundaries at four views, extreme zoom included, every ray to its end (`exWorkMax` 0); with
   `--cap <budget>` it casts again with that budget and counts the pixels that differ (none may) and
-  those stopped. `exact_same` leaves stopped pixels out (a ray seeded by its neighbours does less
-  work than a fresh one): 0.5% of the stock at most, never the background in the other picture. `web/tests/exact_mesh.mjs` holds the mesh to the
+  those stopped. `exact_same` wants no stopped pixel left in a picture at rest, and casts the view
+  again with a budget of 3,000 (`--resume-budget`; on the knob an eighth of its rays stop, resumed in
+  4 rounds) against no budget (`--resume-ref`, 0): the same to the bit. Mar's impeller: 2,000
+  (5,600 rays stopped, 4 rounds) against 80,000, as uncapped it nears the driver's reset. `web/tests/exact_mesh.mjs` holds the mesh to the
   exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
   with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`
   measures a playback: new pictures a second, and how far the stock in them is behind the playhead.

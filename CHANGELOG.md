@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left: the sharp picture exact in every pixel (2026-12-07)
+
+The sharp picture's rays that do more work than one draw allows (on Mar's impeller 2 to 3% of them) were shown as their nearest neighbour's colour. They now stop where they are and go on in later draws from there, until every ray is done: the picture at rest is exact in every pixel, the same to the bit as rays never stopped. It is shown as soon as before; the last rays come in over a few seconds more (on the impeller), and the view counts as settled once they have.
+
 ### Planning on one worker again by default (2026-12-10)
 
 Mar: ":8000 is unusable with the current bugs around planning". Planning in step across the browser's workers (v4.1.0) turned out slower on opening Mar's projects: 25 s for the knob against 6 s on one worker, and 192 s against 171 s for the impeller. It is off by default until it is faster. `?planHelpers=3` turns it on for testing. The toolpaths are the same either way.
