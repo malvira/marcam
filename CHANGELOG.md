@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The full run's stall watch judges a part by its work, not its output (2026-12-07)
+
+v2.0.12 stopped a part that printed nothing for 45 minutes, but a sharded part (user-eye, stress) prints its shards' output only as each ends: on fde21d4's usereye rerun it stopped the part after 45.5 minutes while all five shards were working. Now a part is alive while it prints, while one of its shards' logs grows (each shard's output is written as it goes to `pc-full-logs/<commit>/shards/<part>/`, to be read live), or while its process tree uses CPU. After 20 quiet minutes (`MARCAM_FULL_STALL_MIN`) its CPU is read twice, 2 minutes apart: under 2 s is a stall (the hang of 12-07 used 1 s in two hours). A part the PC slept under is still stopped at once.
+
 ### The PC's full run does not wait forever on a stalled part (2026-12-07)
 
 The PC slept at 14:47 UTC six minutes into the full run's stress part, and on waking its six shards sat idle for two hours (their browsers' connections gone; 1 s of CPU between them) while `pc-full.mjs` waited. A part that prints nothing for 45 minutes (`MARCAM_FULL_STALL_MIN`), or that was running while the PC slept, is now stopped with all it started and run once more; a second stall fails it. The first log is kept as `<part>.stalled-1.log` and the part's result says `restarted`.

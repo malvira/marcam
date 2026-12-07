@@ -157,13 +157,19 @@ test lands in the middle of it, and its own steps take no turns of their own. In
   children, and the priority is set again every pass. `scripts/check.sh` starts the same watcher for itself on
   Windows (the fast gate took 764 s at night against 398 in the evening), unless one is already on
   (`MARCAM_FULL_SPEED`, set by `pc-full.mjs` and by `check.sh` for what it starts).
-- a stalled part stopped and run again once: one that has printed nothing for `MARCAM_FULL_STALL_MIN` minutes
-  (default 45), or that was running when the PC slept (the run's clock jumped more than 2 minutes between two
-  30 s ticks). On 12-07 the PC slept six minutes into stress (the UPS's critical battery signal) and on waking
-  its six shards sat idle for two hours, their browsers' connections gone. Its whole tree is stopped (on
-  Windows msys's process group from `/proc`, each with its native children), the stopped run's log is kept as
-  `<part>.stalled-1.log`, the part's line says `restarted`, and a second stall fails the part
-  (`scripts/stall-watch.mjs`; `web/tests/stallwatch.test.mjs`, in the fast gate, checks it).
+- a stalled part stopped and run again once. A part is alive while it prints, while one of its shards' logs
+  grows (`check.sh` writes each shard's output as it goes to `pc-full-logs/<commit>/shards/<part>/<k>.out`,
+  `MARCAM_SHARD_LOGS`, kept to be read live), or while its process tree uses CPU. One that has done none of
+  these for `MARCAM_FULL_STALL_MIN` minutes (default 20: then its tree's CPU is read twice, 2 minutes apart,
+  and under 2 s used is a stall), or that was running when the PC slept (the run's clock jumped more than 2
+  minutes between two 30 s ticks), is stopped. On 12-07 the PC slept six minutes into stress (the UPS's
+  critical battery signal) and on waking its six shards sat idle for two hours, their browsers' connections
+  gone, 1 s of CPU between them; v2.0.12 judged by output alone and stopped user-eye, whose shards print only
+  as each ends, after 45 silent minutes of work. Its whole tree is stopped (on Windows msys's process group
+  from `/proc`, each with its native children), the stopped run's log is kept as `<part>.stalled-1.log`, the
+  part's line says `restarted`, and a second stall fails the part (`scripts/stall-watch.mjs`;
+  `web/tests/stallwatch.test.mjs`, in the fast gate, checks a frozen tree stopped, a quiet one busy on the
+  CPU or writing its log left alone, and the sleep).
 
 A red seen in such a run is run again by itself once before it counts. Results are lines of
 `pc-full.jsonl` beside the main clone (each part's own seconds, its wall time and how many ran at once),

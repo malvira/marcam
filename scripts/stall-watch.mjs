@@ -1,12 +1,25 @@
-// A command watched for a stall: no output for `stallMs`, or the machine asleep under it (the clock
-// jumped more than `sleptMs` between two ticks `tickMs` apart). A stalled command is stopped with all it
-// started. Used by scripts/pc-full.mjs (12-07: the PC slept six minutes into the full run's stress part,
-// and on waking its six shards sat idle for two hours, their browsers' connections gone).
-import { spawn, spawnSync } from "node:child_process";
+// A command watched for a stall. It is alive while it prints, while a file in one of `watch` (its
+// shards' logs) grows, or while its process tree uses CPU; when it has done none of these for
+// `stallMs`, or the machine slept under it (the clock jumped more than `sleptMs` between two ticks
+// `tickMs` apart), it is stopped with all it started. Used by scripts/pc-full.mjs (12-07: the PC slept
+// six minutes into the full run's stress part, and on waking its six shards sat idle for two hours,
+// their browsers' connections gone: 1 s of CPU between them).
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 
-/** Stop a process and everything it started. msys's sh does not leave Windows' parent links to its
- * children, so on Windows its process group is read from msys's /proc, and each is taken down with its
- * own native children (taskkill /T); elsewhere its process group (started detached). */
+/** msys's process group of a Windows process (msys's sh leaves no Windows parent links to its
+ * children): the Windows pids in it, read from msys's /proc. */
+const GROUP = (pid) => `for d in /proc/[0-9]*; do [ "$(cat $d/winpid 2>/dev/null)" = "${pid}" ] && { g=$(cat $d/pgid); for e in /proc/[0-9]*; do [ "$(cat $e/pgid 2>/dev/null)" = "$g" ] && cat $e/winpid; done; }; done`;
+const pidSet = (pid, text) => new Set([String(pid), ...(text || "").split(/\s+/).filter(Boolean)]);
+function msysGroup(pid) {
+  return pidSet(pid, spawnSync("bash", ["-c", GROUP(pid)], { encoding: "utf8" }).stdout);
+}
+/** A command's output, without holding the event loop (a read of the CPU takes seconds on Windows). */
+const run = (cmd, args) => new Promise((done) => execFile(cmd, args, { encoding: "utf8", maxBuffer: 1 << 24, windowsHide: true }, (e, out) => done(out || "")));
+
+/** Stop a process and everything it started: on Windows its msys process group, each with its own
+ * native children (taskkill /T); elsewhere its process group (started detached). */
 export function killTree(pid) {
   if (process.platform !== "win32") {
     try {
@@ -18,32 +31,101 @@ export function killTree(pid) {
     }
     return;
   }
-  const group = spawnSync("bash", ["-c", `for d in /proc/[0-9]*; do [ "$(cat $d/winpid 2>/dev/null)" = "${pid}" ] && { g=$(cat $d/pgid); for e in /proc/[0-9]*; do [ "$(cat $e/pgid 2>/dev/null)" = "$g" ] && cat $e/winpid; done; }; done`], { encoding: "utf8" });
-  const pids = new Set([String(pid), ...(group.stdout || "").split(/\s+/).filter(Boolean)]);
-  for (const p of pids) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
+  for (const p of msysGroup(pid)) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
+}
+
+/** CPU seconds used so far by each process of the tree under `pid`: a promise of Map pid -> seconds. */
+export async function treeCpu(pid) {
+  const out = new Map();
+  if (process.platform === "win32") {
+    const roots = [...pidSet(pid, await run("bash", ["-c", GROUP(pid)]))].join(",");
+    const ps = `$all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,KernelModeTime,UserModeTime; $kids = @{}; foreach ($p in $all) { $k = [int]$p.ParentProcessId; if (-not $kids[$k]) { $kids[$k] = @() }; $kids[$k] += $p }; $byId = @{}; foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }; $todo = [System.Collections.Queue]::new(); foreach ($r in @(${roots})) { $todo.Enqueue([int]$r) }; $seen = @{}; while ($todo.Count) { $i = $todo.Dequeue(); if ($seen[$i]) { continue }; $seen[$i] = 1; $p = $byId[$i]; if ($p) { "$i $(([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7)" }; foreach ($c in @($kids[$i])) { if ($c) { $todo.Enqueue([int]$c.ProcessId) } } }`;
+    for (const l of (await run("powershell", ["-NoProfile", "-Command", ps])).split(/\r?\n/)) {
+      const m = /^(\d+) ([0-9.]+)/.exec(l.trim());
+      if (m) out.set(m[1], +m[2]);
+    }
+    return out;
+  }
+  // (its process group, started detached: what it started that did not leave it)
+  for (const l of (await run("ps", ["-eo", "pid=,pgid=,time="])).split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?(\d+):(\d+):(\d+)/.exec(l);
+    if (m && +m[2] === pid) out.set(m[1], (+m[3] || 0) * 86400 + +m[4] * 3600 + +m[5] * 60 + +m[6]);
+  }
+  return out;
+}
+
+/** The newest change of the files in `dirs` (their sizes and times together): a string. */
+function filesState(dirs) {
+  const seen = [];
+  const walk = (d) => {
+    if (!existsSync(d)) return;
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const f = join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else {
+        try {
+          const s = statSync(f);
+          seen.push(`${f}:${s.size}:${s.mtimeMs}`);
+        } catch {}
+      }
+    }
+  };
+  for (const d of dirs) walk(d);
+  return seen.sort().join("|");
 }
 
 /** Run `cmd args` with `opts` (spawn's), `onData(chunk)` for its output; resolves to
- * `{ code, stalled }`, `stalled` the reason it was stopped (null when it was not). */
-export function runWatched(cmd, args, opts, onData, { stallMs = 45 * 60000, tickMs = 30000, sleptMs = 120000, now = Date.now } = {}) {
+ * `{ code, stalled }`, `stalled` the reason it was stopped (null when it was not). Once it has been
+ * quiet (no output, no file in `watch` changed) for `stallMs`, its tree's CPU is read, and again
+ * `cpuEveryMs` later: `cpuMin` seconds used between is alive, less is a stall. */
+export function runWatched(cmd, args, opts, onData, { stallMs = 20 * 60000, tickMs = 30000, sleptMs = 120000, watch = [], cpuEveryMs = 2 * 60000, cpuMin = 2, cpu = treeCpu, now = Date.now } = {}) {
   return new Promise((done) => {
     let stalled = null;
-    let last = now();
+    let busy = now();
     let tick = now();
-    // (POSIX: a group of its own, so that the whole tree can be stopped)
+    let files = filesState(watch);
+    let lastCpu = null;
+    let cpuAt = now();
+    let reading = false;
+    // (POSIX: a group of its own, so that the whole tree can be stopped and its CPU read)
     const c = spawn(cmd, args, { ...opts, detached: process.platform !== "win32" });
-    for (const s of [c.stdout, c.stderr]) s?.on("data", (d) => ((last = now()), onData?.(d)));
-    const watch = setInterval(() => {
+    for (const s of [c.stdout, c.stderr]) s?.on("data", (d) => ((busy = now()), (lastCpu = null), onData?.(d)));
+    const watcher = setInterval(() => {
       const t = now();
-      const why = t - tick > sleptMs ? `the PC slept (${((t - tick) / 60000).toFixed(1)} min)` : t - last > stallMs ? `no output for ${((t - last) / 60000).toFixed(1)} min` : null;
+      const gap = t - tick;
       tick = t;
-      if (why && !stalled) {
-        stalled = why;
-        onData?.(`\n--- STALLED (${why}): stopped\n`);
-        killTree(c.pid);
+      if (stalled) return;
+      if (gap > sleptMs) return stop(`the PC slept (${(gap / 60000).toFixed(1)} min)`);
+      const f = filesState(watch);
+      if (f !== files) ((files = f), (busy = t), (lastCpu = null));
+      if (t - busy < stallMs) return;
+      // (quiet for stallMs: its CPU over the next cpuEveryMs decides; any use of cpuMin seconds or
+      // more, the processes that ended counted for what they had used, is alive. Read in the
+      // background, one read at a time.)
+      if (reading) return;
+      if (!lastCpu) {
+        reading = true;
+        return void cpu(c.pid).then((m) => ((lastCpu = m), (cpuAt = now()), (reading = false)));
       }
+      if (t - cpuAt < cpuEveryMs) return;
+      reading = true;
+      const base = lastCpu;
+      cpu(c.pid).then((m) => {
+        reading = false;
+        if (stalled || lastCpu !== base) return;
+        let used = 0;
+        for (const [p, sec] of m) used += Math.max(0, sec - (base.get(p) ?? 0));
+        const at = now();
+        if (used >= cpuMin) return void ((busy = at), (lastCpu = null));
+        stop(`no output, no log growing and ${used.toFixed(1)} s of CPU in ${((at - cpuAt) / 60000).toFixed(1)} min, quiet for ${((at - busy) / 60000).toFixed(1)} min`);
+      });
     }, tickMs);
-    c.on("error", (e) => (clearInterval(watch), done({ code: -1, stalled, error: e.message })));
-    c.on("close", (code) => (clearInterval(watch), done({ code, stalled })));
+    function stop(why) {
+      stalled = why;
+      onData?.(`\n--- STALLED (${why}): stopped\n`);
+      killTree(c.pid);
+    }
+    c.on("error", (e) => (clearInterval(watcher), done({ code: -1, stalled, error: e.message })));
+    c.on("close", (code) => (clearInterval(watcher), done({ code, stalled })));
   });
 }

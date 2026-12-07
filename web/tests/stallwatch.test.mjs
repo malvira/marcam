@@ -1,6 +1,7 @@
-// The full run's stall watch (scripts/stall-watch.mjs): a command silent too long is stopped with all it
-// started (a shell, its child and the child's own child); one under a clock that jumps (the PC asleep)
-// is stopped too; a command that ends in time is left alone.
+// The full run's stall watch (scripts/stall-watch.mjs): a frozen command (quiet, no log growing, no
+// CPU) is stopped with all it started (a shell, its child and the child's own child); one quiet but
+// busy on the CPU, or quiet but writing its shard's log, is left to finish; one under a clock that jumps
+// (the PC asleep) is stopped; one that ends in time is left alone.
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,30 +21,44 @@ const alive = (pid) => {
   }
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// 1. silent: sh, then node, then node's own child, each writing its pid and waiting a minute
-const dir = mkdtempSync(join(tmpdir(), "marcam-stall-"));
+// (quiet after 2 s; the CPU read then and 0.5 s later: on Windows a read takes seconds itself)
+const quick = { stallMs: 2000, tickMs: 250, cpuEveryMs: 500, cpuMin: 0.5 };
 const node = process.execPath.replace(/\\/g, "/");
+const js = (code) => `"${node}" -e "${code.replace(/"/g, '\\"')}"`;
+
+// 1. frozen: sh, then node, then node's own child, each writing its pid and waiting a minute, idle
+const dir = mkdtempSync(join(tmpdir(), "marcam-stall-"));
+const d = dir.replace(/\\/g, "/");
 const child = `const fs=require('fs');fs.writeFileSync(process.argv[1]+'/grandchild',String(process.pid));setTimeout(()=>{},60000)`;
 const parent = `const fs=require('fs');fs.writeFileSync(process.argv[1]+'/child',String(process.pid));require('child_process').spawn(process.execPath,['-e',${JSON.stringify(child)},process.argv[1]],{stdio:'ignore'});setTimeout(()=>{},60000)`;
-const d = dir.replace(/\\/g, "/");
+// 2. (beside it) quiet but busy: a shell whose child works the CPU for 25 s, printing nothing
 let t0 = Date.now();
-const silent = await runWatched("sh", ["-c", `"${node}" -e "${parent.replace(/"/g, '\\"')}" "${d}" & sleep 60 & wait`], {}, null, { stallMs: 2500, tickMs: 250 });
-const took = Date.now() - t0;
+const [frozen, [busy, busyMs]] = await Promise.all([
+  runWatched("sh", ["-c", `${js(parent)} "${d}" & sleep 60 & wait`], {}, null, quick).then((r) => ((r.ms = Date.now() - t0), r)),
+  runWatched("sh", ["-c", `${js("const e=Date.now()+25000;while(Date.now()<e){}")}; echo done`], {}, null, quick).then((r) => [r, Date.now() - t0]),
+]);
+const took = frozen.ms;
 await wait(1000);
 const pids = ["child", "grandchild"].map((f) => (existsSync(join(dir, f)) ? +readFileSync(join(dir, f), "utf8") : 0));
-check("a command silent too long is stopped", /^no output for/.test(silent.stalled ?? "") && took < 60000, `${silent.stalled}; ${took} ms`);
+check("a frozen command (quiet, no log growing, no CPU) is stopped", /^no output, no log growing/.test(frozen.stalled ?? "") && took < 60000, `${frozen.stalled}; ${took} ms`);
 check("with all it started: its child and the child's child", pids.every((p) => p > 0 && !alive(p)), JSON.stringify(pids.map((p) => [p, p > 0 && alive(p)])));
 
-// 2. the PC asleep: output all along, but the clock jumps 5 minutes after a second
+check("a quiet command busy on the CPU is left to finish", busy.stalled === null && busy.code === 0 && busyMs >= 24000, JSON.stringify({ ...busy, ms: busyMs }));
+
+// 3. quiet but its shard's log growing, little CPU: left to finish
+const logs = mkdtempSync(join(tmpdir(), "marcam-stall-logs-"));
+const f = join(logs, "1.out").replace(/\\/g, "/");
+const grow = await runWatched(process.execPath, ["-e", `const fs=require('fs');let n=0;const i=setInterval(()=>{fs.appendFileSync(${JSON.stringify(f)},'.');if(++n===40){clearInterval(i)}},200)`], {}, null, { ...quick, watch: [logs], cpuMin: 50 });
+check("a quiet command whose shard log grows is left to finish", grow.stalled === null && grow.code === 0, JSON.stringify(grow));
+
+// 4. the PC asleep: output all along, but the clock jumps 5 minutes after a second
 let jump = 0;
-const start = Date.now();
 setTimeout(() => (jump = 5 * 60000), 1000);
 t0 = Date.now();
 const slept = await runWatched(process.execPath, ["-e", "setInterval(()=>console.log('.'),100);setTimeout(()=>{},60000)"], {}, null, { stallMs: 60000, tickMs: 250, now: () => Date.now() + jump });
-check("a command the PC slept under is stopped", /^the PC slept/.test(slept.stalled ?? "") && Date.now() - t0 < 60000, `${slept.stalled}; ${Date.now() - start} ms`);
+check("a command the PC slept under is stopped", /^the PC slept/.test(slept.stalled ?? "") && Date.now() - t0 < 60000, `${slept.stalled}; ${Date.now() - t0} ms`);
 
-// 3. quiet, but done in time: left alone, its exit code kept
+// 5. quiet, but done in time: left alone, its exit code kept
 let said = "";
 const fine = await runWatched(process.execPath, ["-e", "setTimeout(()=>{console.log('done');process.exit(3)},800)"], {}, (b) => (said += b), { stallMs: 3000, tickMs: 250 });
 check("a command that ends in time is left alone", fine.stalled === null && fine.code === 3 && said.includes("done"), JSON.stringify(fine));

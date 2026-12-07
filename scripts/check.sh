@@ -83,7 +83,9 @@ shards() {
   if [ -n "$MARCAM_PART" ] && [ "$PART" != "$MARCAM_PART" ]; then return 0; fi
   sp=$1 sn=$2 sname=$3 svar=$4
   shift 4
-  sdir=$(mktemp -d)
+  # (MARCAM_SHARD_LOGS, set by scripts/pc-full.mjs: each shard's output there as it goes, kept, to be
+  # read live and watched for a stall; else a temporary folder)
+  if [ -n "$MARCAM_SHARD_LOGS" ]; then sdir="$MARCAM_SHARD_LOGS/$sp"; rm -rf "$sdir"; mkdir -p "$sdir"; else sdir=$(mktemp -d); fi
   k=1
   while [ $k -le "$sn" ]; do
     while [ "$(jobs -p | wc -l)" -ge "$MARCAM_PARALLEL" ]; do sleep 2; done
@@ -100,7 +102,7 @@ shards() {
     fi
     k=$((k + 1))
   done
-  rm -rf "$sdir"
+  [ -n "$MARCAM_SHARD_LOGS" ] || rm -rf "$sdir"
 }
 if [ "$1" = "--fast" ]; then
   FAST=1

@@ -111,20 +111,23 @@ const COMMAND = {
 };
 const ENV = { step: { MARCAM_E2E_SOFTWARE_GL: "1", MARCAM_PERF_SLACK: "16" }, gpu: {} };
 // (12-07: the PC slept at 14:47 UTC six minutes into the stress part, and on waking its six shards
-// sat idle for two hours, their browsers' connections gone, the run waiting on them. A part that has
-// printed nothing for MARCAM_FULL_STALL_MIN minutes (default 45), or that was running when the PC
-// slept, is stopped, its whole tree (scripts/stall-watch.mjs), and run again once; a second stall fails
-// it. The stopped run's log is kept as <part>.stalled-<n>.log.)
-const STALL_MS = (+process.env.MARCAM_FULL_STALL_MIN || 45) * 60000;
+// sat idle for two hours, their browsers' connections gone, 1 s of CPU between them, the run waiting
+// on them.) A part is alive while it prints, while one of its shards' logs grows (check.sh writes them
+// as they go to pc-full-logs/<commit>/shards/<part>/<k>.out, MARCAM_SHARD_LOGS), or while its process
+// tree uses CPU. One that has done none of these for MARCAM_FULL_STALL_MIN minutes (default 20), or
+// that was running when the PC slept, is stopped, its whole tree (scripts/stall-watch.mjs), and run
+// again once; a second stall fails it. The stopped run's log is kept as <part>.stalled-<n>.log.
+const STALL_MS = (+process.env.MARCAM_FULL_STALL_MIN || 20) * 60000;
 function run(part, attempt = 1) {
   const [cmd, args] = COMMAND[part] ?? ["sh", ["scripts/check.sh"]];
   const env = { ...bare, ...(ENV[part] ?? { ...CI, MARCAM_PART: part }) };
   // (each check's and test's time, kept with the logs: scripts/timing-report.mjs)
   env.MARCAM_TIMINGS_DIR = join(logs, "timings", part);
+  env.MARCAM_SHARD_LOGS = join(logs, "shards");
   const name = join(logs, `${part}.log`);
   const log = createWriteStream(name);
   let out = "";
-  return runWatched(cmd, args, { cwd: treeOf(part), env }, (d) => ((out += d), log.write(d)), { stallMs: STALL_MS }).then(
+  return runWatched(cmd, args, { cwd: treeOf(part), env }, (d) => ((out += d), log.write(d)), { stallMs: STALL_MS, watch: [join(logs, "shards", part)] }).then(
     ({ code, stalled, error }) =>
       new Promise((done) =>
         log.end(() => {
