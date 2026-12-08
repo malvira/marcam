@@ -1705,6 +1705,10 @@ void main() {
     this.lights(main);
     const size = renderer.getDrawingBufferSize(this._size || (this._size = new THREE.Vector2()));
     if (size.x < 1 || size.y < 1) return false;
+    // (targets of the view's size before, kept while still shown or still read: let go now if not)
+    this.sweepRetired();
+    // (what is shown of another size, until a picture of this one replaces it: stretched to it)
+    if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / size.x, this.shownRt.height / size.y);
     work.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
     // (the view as it was when this drawing started, within 1e-7 of each value's size: the
@@ -1771,6 +1775,9 @@ void main() {
       // the view moved: the samples shown moved on and lit again, cast where none lands (a frame
       // being cast for the view before dropped); whatever cannot be moved on cast whole
       const sizeSame = fixed === this.fixed && (!this.prev || (this.prev.rt.width === size.x && this.prev.rt.height === size.y));
+      // (the view of another size, the part's colours the same, as a line coming in above it makes
+      // it shorter: what is shown moved on to it as for a turn, not dropped and cast whole again)
+      const resized = !sizeSame && !!this.prev && fixed.split(",")[2] === (this.fixed || "").split(",")[2];
       // (a frame being cast for a later playhead, or the first there is, goes on by the pose it
       // was begun with: its points are the stock's, moved on to this view once it is whole)
       if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
@@ -1799,7 +1806,7 @@ void main() {
       // (sought back: what is shown, exact, of where it was, until the frame of where it is is cast)
       const back = !!this.prev && cut < this.prev.cut;
       if (back && sizeSame && !this.job) this.job = { cut, copy: false, keep: true, vals: this.vals, rect: this.barRect(camera, work, size), cursor: 0, from: now };
-      if (this.prev && sizeSame && !globalThis.__marcam?.exactNoReuse) {
+      if (this.prev && (sizeSame || resized) && !globalThis.__marcam?.exactNoReuse) {
         // (played on meanwhile: what the new moves cut cast again; much of the view, the stock as
         // it was while the view moves, exact, and on with it once the view is still)
         let at = back ? this.prev.cut : cut;
@@ -1849,13 +1856,15 @@ void main() {
       this.runJob(renderer, camera, size, now, work);
       return true;
     }
-    if (this.prev && this.prevExact && this.prev.cut === cut) {
+    // (what is shown of another size: cast whole for this one)
+    const prevSize = !!this.prev && this.prev.rt.width === size.x && this.prev.rt.height === size.y;
+    if (this.prev && this.prevExact && prevSize && this.prev.cut === cut) {
       this.complete = true;
       return false;
     }
     this.complete = false;
     if (globalThis.__marcam?.exactNoRefine) return true;
-    if (this.prev && this.prevExact && cut > this.prev.cut && this.segBoxes) {
+    if (this.prev && this.prevExact && prevSize && cut > this.prev.cut && this.segBoxes) {
       // played on: only where the new moves cut
       const rect = this.screenRect(...this.movesBox(this.prev.cut, cut), camera, work, size);
       if (rect === null) {
@@ -1875,6 +1884,25 @@ void main() {
     this.key = (this.key || 0) + 1;
     this.runJob(renderer, camera, size, now, work);
     return true;
+  }
+
+  /** A target of the view's size before, let go: kept while it is the one shown or the one whose
+   *  samples are moved on (disposed, the view showed nothing until a picture of the new size was
+   *  whole: seen as a blank view for 1.6 to 2.2 s when a line came in above it). */
+  retire(rt) {
+    if (!rt) return;
+    if (rt === this.shownRt || rt === this.prev?.rt || rt === this.mv?.rt) (this.retired ||= []).push(rt);
+    else rt.dispose();
+  }
+
+  /** The targets retired let go once nothing shows or reads them. */
+  sweepRetired() {
+    if (!this.retired?.length) return;
+    this.retired = this.retired.filter((rt) => {
+      if (rt === this.shownRt || rt === this.prev?.rt || rt === this.mv?.rt) return true;
+      rt.dispose();
+      return false;
+    });
   }
 
   /** The box of what has been cut since the samples shown were cast (the stock's frame). */
@@ -1933,7 +1961,7 @@ void main() {
     if (jb.keep && this.prev) this.tickTiles = Math.min(8, this.tickTiles);
     this.tickTiles ||= 4;
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
-      this.rt?.dispose();
+      this.retire(this.rt);
       this.rt = castTarget(THREE, size.x, size.y);
     }
     const u = this.uniforms, keep = u.exCut.value;
@@ -2520,7 +2548,7 @@ void main() {
     if (!this.splatRt || this.splatRt.width !== size.x || this.splatRt.height !== size.y) {
       this.splatRt?.dispose();
       this.splatRt = mk();
-      for (const r of this.moveRts || []) r?.dispose();
+      for (const r of this.moveRts || []) this.retire(r);
       this.moveRts = [mk(), mk()];
     }
     const pr = renderer.getRenderTarget(), auto = renderer.autoClear;
@@ -2755,6 +2783,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.rt?.dispose();
     for (const r of this.bgRts || []) r.dispose();
     for (const r of this.moveRts || []) r?.dispose();
+    for (const r of this.retired || []) r.dispose();
     this.splatRt?.dispose();
     this.splat?.geometry.dispose();
     this.splat?.material.dispose();

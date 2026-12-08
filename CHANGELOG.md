@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Material left: the view no longer goes empty when it changes size (2026-12-08)
+
+When a line came in above the 3D view (the simulation's numbers and warnings, as it ends) and made it shorter, the sharp picture went empty for 1.6 to 2.2 s and was cast whole again: a turn of the impeller then took 5 to 6 s to settle. The picture shown now stays, stretched to the new size, and is moved on to it as for a turn: no empty view, settled in 2.6 to 2.9 s.
+
 ### Material left: the sharp picture's programs built sooner (2026-12-08)
 
 The program that goes on with stopped rays, and draws what a playback has cut since, takes about a second less for the graphics driver to build as a project opens (Windows), under phase 1's again. The picture is the same to the bit.

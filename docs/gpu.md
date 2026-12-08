@@ -325,7 +325,12 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   such a moving frame takes half as long as the whole picture or more (Mar's impeller with Material
   left: 2.5 s against 1.3 s), the view come to rest (120 ms still) casts the whole picture at once:
   no moving frame for where it rests, and the rest of one under way dropped (`restWhole` in
-  `step`); the picture shown stays meanwhile. A
+  `step`); the picture shown stays meanwhile. The view's size changed (a line come in above it,
+  as the simulation's numbers and warnings do when it ends, makes it shorter) is moved on to as a
+  turn is, not dropped and cast whole again; until a picture of the new size is drawn, the one shown
+  stays, stretched to it. A target of the size before is let go (`retire`) only once nothing shows
+  or reads it: disposed at once, the view was empty for 1.6 to 2.2 s (the impeller, a turn the
+  line came in during: 5.1 to 5.8 s to settle, now 2.6 to 2.9 s). A
   browser without a GPU (SwiftShader, llvmpipe) keeps the tri-dexel's tiles.
 - **Each ray's work bounded.** A draw takes as long as its slowest rays, and a draw past the
   driver's 2 s resets the GPU (on Windows, a TDR; long draws bluescreened the PC). A ray counts its
