@@ -341,8 +341,11 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   as one never stopped would. (Until phase 2 a ray stopped at the start of its step, and a resumed
   ray's first step ran whatever its work: one step of the new march could be a whole ray's, a 0.8 s
   draw.)
-- **Stopped rays resumed.** In a picture at rest (`runJob`), once every tile is cast the picture is
-  shown as it was before (a stopped pixel as its nearest exact neighbour within 4 pixels), and
+- **Stopped rays resumed.** In a picture at rest (`runJob`), once every tile is cast, the picture
+  shown stays (the moved-on one of this view) until the stopped rays are in; with nothing shown yet
+  (the first picture), it is shown at once, a stopped pixel as its nearest exact neighbour within 4
+  pixels (shown so after every turn, a fifth of the impeller's rays stopped, most on the blades,
+  made holes in them for about a second). Then
   rounds resume the stopped rays (`resumeStep`): the targets copied (a target is not read where it
   is drawn), every finished pixel marked nearer in the depth, an occlusion query a tile for what is
   left (read a tick later, never waited for), then one draw of the holes' program over the tiles
