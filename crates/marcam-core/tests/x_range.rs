@@ -166,7 +166,7 @@ fn said(ops: Vec<Value>, planned: &Mesh, real: &Mesh) -> Vec<String> {
 
 fn parting(x: f64, side: &str) -> Value {
     json!({"type": "parting", "tool": 1, "x": x, "side": side, "stop_radius": 1.6,
-        "top": 12.5, "depth_per_rev": 0.32, "feed": 180.0, "plunge_feed": 60.0})
+        "depth_per_rev": 0.32, "feed": 180.0, "plunge_feed": 60.0})
 }
 
 #[test]

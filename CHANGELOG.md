@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The gouge check's parting test starts its groove where the stock is (2026-12-08)
+
+A test only. `a_parting_into_the_part_is_said` gave its parting a start of r 12.5 on a 14 mm bar. Since a parting plunges at most 0.3 of its tool's diameter into uncut stock, the engine rightly refuses that (full-25, engine-2 on both systems). The test's parting now starts at what is left, as a new one does.
+
 ### The stall watch's CPU read is fine enough on Linux (2026-12-08)
 
 On Linux the full run's stall watch read its tree's CPU from `ps`, which gives whole seconds. The stall-watch test's busy command, read over half a second, showed no CPU and was stopped (full-25, ubuntu engine-1). It now reads `/proc` in clock ticks. Windows is unchanged.
