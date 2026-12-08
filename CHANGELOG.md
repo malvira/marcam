@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
+
+After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.
+
 ### Fix: Material left: the view no longer goes empty when it changes size (2026-12-08)
 
 When a line came in above the 3D view (the simulation's numbers and warnings, as it ends) and made it shorter, the sharp picture went empty for 1.6 to 2.2 s and was cast whole again: a turn of the impeller then took 5 to 6 s to settle. The picture shown now stays, stretched to the new size, and is moved on to it as for a turn: no empty view, settled in 2.6 to 2.9 s.

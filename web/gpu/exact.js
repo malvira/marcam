@@ -2011,10 +2011,12 @@ void main() {
     // not whole before)
     // (begun in the batch the last tiles are in: the first look a tick sooner)
     const done = jb.cursor >= cols * rows && this.resumeStep(renderer, camera, jb, T, cols, rows);
-    if (!done && jb.cursor >= cols * rows && !jb.interim && jb.vals === this.vals) {
-      // (every tile cast: the picture shown at once, as it was before any ray was resumed, any rays
-      // left to resume shown as their nearest exact neighbour meanwhile; not whole, not exact, until
-      // a look has found none left)
+    if (!done && jb.cursor >= cols * rows && !jb.interim && jb.vals === this.vals && !this.showing) {
+      // (every tile cast, nothing shown yet: the picture shown at once, as it was before any ray was
+      // resumed, any rays left to resume shown as their nearest exact neighbour meanwhile; not whole,
+      // not exact, until a look has found none left. Something shown already, the moved-on picture
+      // of this view, stays until the rays are all in: a fifth of the impeller's rays are resumed,
+      // most of them on the blades, which showed as holes for a second after each turn)
       jb.interim = true;
       this.prev = { rt: this.rt, cut: jb.cut, pose: this.castPose };
       this.prevExact = false;
