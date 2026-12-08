@@ -9465,6 +9465,35 @@ try {
       doneOrder.length >= order.length - 2 && inTurn && mixed > 3 && apart > 3, JSON.stringify({ firstDone, order, mixed, apart, samples: log.length }));
     await clean("each operation's progress in turn");
   }
+  // (full-25, GitHub's slow ubuntu runner: Calculate feeds set 508, and the form drawn again by the
+  // 305 applied just before put 305 back) a value typed in an operation's form and not applied yet
+  // stays when the form is drawn again with another value for that field (an earlier edit landing),
+  // and is the one applied
+  if (want("a typed value kept when the form is drawn again")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.id === 'op2') && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await waitFor(() => read("!!document.getElementById('opForm')?.elements.feed"), "the pocket's form", 60000);
+    // typed (as Calculate feeds sets it), and before it is applied the project's feed changes
+    // under the form (as the earlier edit's plan landing brings) and the form is drawn again
+    const r = await read(`(async () => {
+      const f = document.getElementById('opForm'); const was = +f.elements.feed.defaultValue;
+      f.elements.feed.value = String(was + 123); f.elements.feed.dispatchEvent(new Event('input', { bubbles: true }));
+      const j = document.getElementById('job'); const d = JSON.parse(j.value); d.setups[0].operations.find((o) => o.id === 'op2').feed = was + 7; j.value = JSON.stringify(d, null, 2);
+      await window.__marcam.tree.refresh();
+      const shown = +document.getElementById('opForm').elements.feed.value;
+      return { was, shown };
+    })()`);
+    await sleep(1500);
+    await settled();
+    const applied = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2').feed");
+    check("a value typed and not applied yet stays when the form is drawn again with another value for it, and is the one applied",
+      r.shown === r.was + 123 && applied === r.was + 123, JSON.stringify({ ...r, applied }));
+    await clean("a typed value kept when the form is drawn again");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size

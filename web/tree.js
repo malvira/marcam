@@ -1006,8 +1006,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   /** The fields changed in `from` (not applied yet) put into `to`, where `to` was drawn from
    *  the same value (the operation's own value did not change meanwhile). */
+  /** What was typed in the operation's form and not applied yet (by field name; `id` the
+   *  operation): kept when the form is drawn again before it is, though what the field was
+   *  drawn with changed meanwhile (an earlier edit of it planned and landing: full-25, GitHub's
+   *  slow runner, Calculate feeds' 508 put back to the 305 applied just before). */
+  const typedWaiting = new Map();
   function carryEdits(from, to) {
     if (!from || !to) return;
+    const waiting = typedWaiting.id === t.selected ? typedWaiting : new Map();
     for (const a of from.querySelectorAll("input, select, textarea")) {
       if (!a.name) continue;
       const b = to.querySelector(`[name="${CSS.escape(a.name)}"]`);
@@ -1026,7 +1032,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         const was = [...a.options].find((o) => o.defaultSelected)?.value;
         const now = [...b.options].find((o) => o.defaultSelected)?.value;
         if (a.value !== was && now === was && [...b.options].some((o) => o.value === a.value)) b.value = a.value;
-      } else if (a.value !== a.defaultValue && (b.defaultValue === a.defaultValue || a === document.activeElement)) {
+      } else if (a.value !== a.defaultValue && (b.defaultValue === a.defaultValue || a === document.activeElement || waiting.get(a.name) === a.value)) {
         b.value = a.value;
       }
     }
@@ -3281,9 +3287,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (!el.closest?.("#opForm") || !el.name || el.tagName === "SELECT" || el.type === "checkbox" || el.type === "radio" || el.type === "file") return;
     clearTimeout(opTimer);
     const id = t.selected;
+    if (typedWaiting.id !== id) typedWaiting.clear();
+    typedWaiting.id = id;
+    typedWaiting.set(el.name, el.value);
     const later = () => {
       // (a slider paused on, still held: applied once let go)
       if (held()) return void (opTimer = setTimeout(later, 200));
+      typedWaiting.clear();
       // (the form drawn again meanwhile: what was typed is in the field now there)
       const now = t.selected === id ? $("opForm")?.elements[el.name] : null;
       if (el.isConnected || (now && now.value !== now.defaultValue)) applyForm({ typing: true });

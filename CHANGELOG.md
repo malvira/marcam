@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A value typed in an operation's form is no longer lost when the form is drawn again (2026-12-08)
+
+A value typed in an operation's form, or set by Calculate feeds, could be lost on a slow machine. If the form was drawn again before the value was applied, because an earlier edit of the same field had just been planned, the form showed the earlier value and the typed one was never applied. On full-25's slow Ubuntu runner, Calculate feeds' 508 mm/min went back to 305. A value typed and not applied yet now stays in the form and is the one applied. A user-eye check, "a typed value kept when the form is drawn again", draws the form again under a typed feed.
+
 ### The nightly starts on the PC itself (2026-12-08)
 
 The 2:17 AM nightly is no longer started by a scheduled task in the cloud: 12-08's wake came four and a half hours late. Windows' Task Scheduler on Mar's PC now runs `scripts/nightly-pc.sh` at 2:17 AM. It tags the next `full-<n>` (GitHub's full run), or runs the PC's own full suite when GitHub's run doesn't start, and logs to `marcam-nightly-logs`. `--dry-run` tries it without a tag. See docs/release.md, "The nightly starts on the PC".
