@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left: the sharp picture's programs built sooner (2026-12-08)
+
+The program that goes on with stopped rays, and draws what a playback has cut since, takes about a second less for the graphics driver to build as a project opens (Windows), under phase 1's again. The picture is the same to the bit.
+
 ### Material left: the sharp picture's rays marched faster, the picture exact sooner (2026-12-07)
 
 The sharp picture's rays look down the pieces' tree once a step, moving on at the first piece that holds their point by that piece's whole stretch of the ray, and a stopped ray goes on from exactly where it was in its walk. On Mar's impeller the slowest rays are 4 to 8 times faster (CPU); after a turn the picture is exact in about 2.5 s (it was 3.9 to 8 s), and no draw takes over half a second on the GPU. Colours and surfaces are as before (within a micron); where two passes finished the same surface, its shading may come from the other one (under a tenth of a degree, mostly).

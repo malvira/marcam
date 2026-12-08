@@ -1055,19 +1055,99 @@ void exactCast() {
     lend = int(rp.z);
     mid = true;
   }
-  for (int it = it0; it < exMaxSteps + 1; it++) {
+  // (the holes' program, resumed and played-on rays: the steps, the walk and the stretch in one
+  // loop, a step begun where the walk before it ends; the same march, step for step, as the casts'
+  // loops below. FXC takes about a second less over it than over three loops, its draws no slower)
+  int it = it0;
+  bool fresh = !mid;
+  vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
+  for (int guard = 0; guard < 1000000 * exLoop; guard++) {
+    if (fresh) {
+      if (it >= exMaxSteps + 1) break;
+      fresh = false;
+      exSteps += 1.0;
+      if (exGridOn == 1 && !colourPass) {
+        t = exThrough(o, d, t, t1);
+        if (t >= t1) {
+          if (exResume == 1) { gone = true; break; }
+          discard;
+        }
+      }
+      moved = false;
+      ni = 0;
+      lk = 0;
+      lend = 0;
+      p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
+    }
+    exWork += 1.0;
+    if (exWork > exWorkEnd) break;
+    if (lk < lend) {
+      int pi = int(exPrim(lk));
+      lk++;
+      float sg = exFetch(exPieces, 4 * pi + 1).w;
+      if (sg >= exCut) continue;
+      if (colourPass && sg >= firstSeg) continue;
+      // (tested in one place for both passes: the GPU's compiler inlines every call)
+      float f = exHolds(pi, p, eps);
+      if (f < 0.0) continue;
+      if (colourPass) { firstSeg = sg; colourPiece = pi; continue; }
+      // (past the point by more than eps)
+      float b;
+      vec3 nn;
+      if (!exStretch(pi, f, o, d, b, nn) || !(b > t + eps)) continue;
+      t = b;
+      hitPiece = pi;
+      n = -nn;
+      moved = true;
+      if (t >= t1) {
+        // (out of the bar: the background. Resumed, its pixel written as nothing (w 0), as one
+        // never drawn is: discarded, the march it was resumed from would stay, never done)
+        if (exResume == 1) { gone = true; break; }
+        discard;
+      }
+      p = o + d * t;
+      continue;
+    }
+    if (ni < 0) {
+      // (the walk done: the step's end, as the casts')
+      if (colourPass) break;
+      it++;
+      fresh = true;
+      if (!moved && seeded && hitPiece < 0) {
+        // (its start in solid: the surface nearer; cast from the bar's entry)
+        seeded = false;
+        t = t0;
+        continue;
+      }
+      if (!moved) {
+        if (hitPiece < 0) break;
+        colourPass = true;
+        colourPiece = hitPiece;
+        firstSeg = exFetch(exPieces, 4 * hitPiece + 1).w;
+      }
+      continue;
+    }
+    vec4 N0 = exFetch(exNodes, 3 * ni);
+    vec4 N1 = exFetch(exNodes, 3 * ni + 1);
+    vec4 N2 = exFetch(exNodes, 3 * ni + 2);
+    ni = int(N2.y);
+    if (N2.x >= exCut) continue;
+    if (any(lessThan(p, N0.xyz)) || any(greaterThan(p, N1.xyz))) continue;
+    int first = int(N0.w), count = int(N1.w);
+    // (children: the second's subtree first, then the first's)
+    if (count == 0) { ni = first + 1; continue; }
+    lk = first;
+    lend = first + count;
+  }
+  exOver = exWork > exWorkEnd;
 #else
   for (int it = 0; it < exMaxSteps + 1; it++) {
-#endif
     if (!mid) {
       exSteps += 1.0;
       // (through what is known empty without looking at a piece: the surface is where it was)
       if (exGridOn == 1 && !colourPass) {
         t = exThrough(o, d, t, t1);
         if (t >= t1) {
-#ifdef EX_HOLES
-          if (exResume == 1) { gone = true; break; }
-#endif
           discard;
         }
       }
@@ -1082,57 +1162,8 @@ void exactCast() {
     // piece's stretch of the ray ends (stretch_end in exact.rs), the walk gone on from there; a walk
     // that moves it nowhere is the last. The colour pass: the first segment holding its point.
     // (a node or a piece a turn, stopped at a piece that holds the point, or at the budget. The
-    // casts work the stretch out outside the walk: its code apart from the walk's, the GPU's registers
-    // not taken by both at once, the longest tile 0.17 s where one loop takes 0.4 s. The holes
-    // program (resumed and played-on rays) walks and stretches in one loop: 0.4 s less for FXC to
-    // compile, its draws no slower; docs/gpu.md)
-#ifdef EX_HOLES
-    for (int guard = 0; guard < 100000 * exLoop; guard++) {
-      exWork += 1.0;
-      if (exWork > exWorkEnd) break;
-      if (lk < lend) {
-        int pi = int(exPrim(lk));
-        lk++;
-        float sg = exFetch(exPieces, 4 * pi + 1).w;
-        if (sg >= exCut) continue;
-        if (colourPass && sg >= firstSeg) continue;
-        // (tested in one place for both passes: the GPU's compiler inlines every call)
-        float f = exHolds(pi, p, eps);
-        if (f < 0.0) continue;
-        if (colourPass) { firstSeg = sg; colourPiece = pi; continue; }
-        // (past the point by more than eps)
-        float b;
-        vec3 nn;
-        if (!exStretch(pi, f, o, d, b, nn) || !(b > t + eps)) continue;
-        t = b;
-        hitPiece = pi;
-        n = -nn;
-        moved = true;
-        if (t >= t1) {
-          // (out of the bar: the background. Resumed, its pixel written as nothing (w 0), as one
-          // never drawn is: discarded, the march it was resumed from would stay, never done)
-#ifdef EX_HOLES
-          if (exResume == 1) { gone = true; break; }
-#endif
-          discard;
-        }
-        p = o + d * t;
-        continue;
-      }
-      if (ni < 0) break;
-      vec4 N0 = exFetch(exNodes, 3 * ni);
-      vec4 N1 = exFetch(exNodes, 3 * ni + 1);
-      vec4 N2 = exFetch(exNodes, 3 * ni + 2);
-      ni = int(N2.y);
-      if (N2.x >= exCut) continue;
-      if (any(lessThan(p, N0.xyz)) || any(greaterThan(p, N1.xyz))) continue;
-      int first = int(N0.w), count = int(N1.w);
-      // (children: the second's subtree first, then the first's)
-      if (count == 0) { ni = first + 1; continue; }
-      lk = first;
-      lend = first + count;
-    }
-#else
+    // stretch worked out outside the walk: its code apart from the walk's, the GPU's registers not
+    // taken by both at once, the longest tile 0.17 s where one loop takes 0.4 s; docs/gpu.md)
     for (int look = 0; look < 100000 * exLoop; look++) {
       int found = -1;
       float ff = 0.0;
@@ -1178,14 +1209,10 @@ void exactCast() {
       if (t >= t1) {
         // (out of the bar: the background. Resumed, its pixel written as nothing (w 0), as one
         // never drawn is: discarded, the march it was resumed from would stay, never done)
-#ifdef EX_HOLES
-        if (exResume == 1) { gone = true; break; }
-#endif
         discard;
       }
       p = o + d * t;
     }
-#endif
     exOver = exWork > exWorkEnd;
     if (exOver || gone || colourPass) break;
     if (!moved && seeded && hitPiece < 0) {
@@ -1202,6 +1229,7 @@ void exactCast() {
       continue;
     }
   }
+#endif
   if (exOver || gone) {
     // (stopped short: where it ends is not known; the far plane, marked, its march kept to go on
     // from where it stopped. Or resumed and out of the bar: nothing, w 0)
