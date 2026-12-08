@@ -261,6 +261,21 @@ pub mod api {
         if let Some(n) = o["name"].as_str() {
             op["name"] = json!(n);
         }
+        // (a new program's default name, as the app names one: "1-T1-Facing")
+        let taken: Vec<String> = d["setups"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|s| s["outputs"].as_array().into_iter().flatten())
+            .filter_map(|o| o["name"].as_str().map(str::to_string))
+            .collect();
+        let program = marcam::export::file_name(
+            taken.len() + 1,
+            &[tool],
+            Some(o["name"].as_str().unwrap_or("Custom toolpath")),
+            &taken,
+            "program",
+        );
         let s = &mut d["setups"][si];
         if let Some(ops) = s["operations"].as_array_mut() {
             ops.push(op);
@@ -274,10 +289,7 @@ pub mod api {
                     list.push(json!(id));
                 }
             }
-            _ => {
-                s["outputs"] =
-                    json!([{"name": format!("{setup}_{id}"), "title": title, "operations": [id]}])
-            }
+            _ => s["outputs"] = json!([{"name": program, "title": title, "operations": [id]}]),
         }
         json!({
             "project": d,

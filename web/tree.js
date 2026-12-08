@@ -7,7 +7,7 @@ const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 import { decodePainted, isPainted, setupSurfacePick } from "./surfacepick.js";
-import { describeStock, stockRadius } from "./project.js";
+import { describeStock, ncName, programName, stockRadius } from "./project.js";
 import { parseField } from "./scad.js";
 import { deletePreset, matchingPreset, presetsOf, savePreset, setDefault } from "./fixturepresets.js";
 import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, stockPane } from "./stockpane.js";
@@ -805,18 +805,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
    *  typed later is kept as typed. */
   function exportName(s, ops) {
     const byId = (id) => s.operations.find((o) => o.id === id);
-    const first = byId(ops[0]);
-    const file = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
-    const tools = [...new Set(ops.map((id) => byId(id)?.tool).filter((n) => n != null))];
-    const head = `${s.exports.length + 1}-${tools.length ? tools.map((n) => `T${n}`).join("+") : "T"}`;
-    const base = file(first ? first.name || typeOf(first.type)?.title || first.type : "export") || "export";
-    // (the operation-name part of the names already there: "1-T1-Facing" -> "Facing")
-    const names = new Set(s.exports.map((e) => e.name));
-    const parts = new Set(s.exports.map((e) => /^\d+-T[^-]*-(.+)$/.exec(e.name)?.[1]).filter(Boolean));
-    let tail = base;
-    for (let k = 2; parts.has(tail) || names.has(`${head}-${tail}`); k++) tail = `${base}-${k}`;
-    return `${head}-${tail}`;
+    return ncName(s.exports.length + 1, ops.map(byId).filter(Boolean), s.exports.map((e) => e.name), opTitle, "export");
   }
+  /** An operation's name when it has none: its type's title. */
+  const opTitle = (o) => typeOf(o.type)?.title || o.type;
   async function newExport() {
     const s = setup();
     if (!s) return;
@@ -1192,7 +1184,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (!s) return pv(null);
     s.operations.push(op);
     let out = s.outputs.find((o) => o.name === t.draft.out);
-    if (!out) s.outputs.push((out = { name: `${s.id}_${op.id}`, title: t.draft.title || op.type, operations: [] }));
+    if (!out) s.outputs.push((out = { name: programName(doc, [op], opTitle), title: t.draft.title || op.type, operations: [] }));
     out.operations.push(op.id);
     pv(doc, s.id, op.id);
   }
@@ -2254,7 +2246,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       keepPicks(full, detected.list, ids);
       s.operations.push(full);
       let out = s.outputs[0];
-      if (!out) s.outputs.push((out = { name: `${s.id}_${id}`, title: typeOf(type)?.title || type, operations: [] }));
+      if (!out) s.outputs.push((out = { name: programName(t.doc, [full], opTitle), title: typeOf(type)?.title || type, operations: [] }));
       out.operations.push(id);
       t.selected = id;
       await commit({ label: `Added ${id}.` });
@@ -2752,12 +2744,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       s.operations.splice(s.operations.indexOf(op) + 1, 0, copy);
       const file = s.outputs.find((o) => o.operations.includes(id));
       if (file) file.operations.splice(file.operations.indexOf(id) + 1, 0, copy.id);
-      else s.outputs.push({ name: `${s.id}_${copy.id}`, title: copy.name, operations: [copy.id] });
+      else s.outputs.push({ name: programName(t.doc, [copy], opTitle), title: copy.name, operations: [copy.id] });
     } else {
       dest.operations.push(copy);
       const file = dest.outputs[dest.outputs.length - 1];
       if (file) file.operations.push(copy.id);
-      else dest.outputs.push({ name: `${dest.id}_${copy.id}`, title: copy.name, operations: [copy.id] });
+      else dest.outputs.push({ name: programName(t.doc, [copy], opTitle), title: copy.name, operations: [copy.id] });
       // its picks on that setup's part (as a new model's are found again)
       if (copy.picks?.length) {
         try {
@@ -3416,11 +3408,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           s.operations.push(op);
           let outName = draft0.out;
           if (outName === "__new") {
-            outName = `${s.id}_${op.id}`;
+            outName = programName(doc, [op], opTitle);
             s.outputs.push({ name: outName, title: draft0.title, operations: [] });
           }
           let file = s.outputs.find((o) => o.name === outName);
-          if (!file) s.outputs.push((file = { name: `${s.id}_${op.id}`, title: draft0.title, operations: [] }));
+          if (!file) s.outputs.push((file = { name: programName(doc, [op], opTitle), title: draft0.title, operations: [] }));
           file.operations.push(op.id);
         } else {
           const strip = (o) => JSON.stringify({ ...o, name: undefined, color: undefined });

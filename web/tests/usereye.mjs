@@ -1100,6 +1100,13 @@ try {
   await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'face'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAdd");
   await waitFor(() => read("(() => { try { const d = JSON.parse(document.getElementById('job').value); return d.setups[1]?.operations.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "setup 2's facing", 120000).catch(() => {});
+  // (Mar, 2026-12-07: programs and Save G-code named as NC exports are, "1-T1-Facing") its new
+  // program named by its place among the project's programs, its tool and the operation; the
+  // tree's file line says it (Save G-code writes <name>.nc)
+  {
+    const pn = await read("(() => { const d = JSON.parse(document.getElementById('job').value); const s2 = d.setups[1]; const op = s2?.operations[0]; return { before: d.setups[0].outputs.length, name: s2?.outputs[0]?.name || '', tool: op?.tool, line: [...document.querySelectorAll('#tree .tree-out .tree-outname')].map((e) => e.textContent.trim()).join(' | ') }; })()");
+    check("a new program is named by its place, its tool and its operation (as 2-T1-Facing)", pn.name === `${pn.before + 1}-T${pn.tool}-Facing` && pn.line.includes(`${pn.name}.nc`), JSON.stringify(pn));
+  }
   await controls("setup 2 (continuing)");
   // (Windows CI: the example list gone here, the page itself gone or another: what it was,
   // for the log)

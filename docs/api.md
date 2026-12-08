@@ -155,6 +155,12 @@ with what the operations post now and marks the export out of sync when they dif
 `<its place>-T<its tools>-<its first operation>`, e.g. `1-T1-Facing` (`1-T1+T2-Rotary_turning` when its
 operations use two tools; spaces as `_`, characters Windows refuses as `_`), with `-2`, `-3`... after the
 operation's name when an export already has it; a name typed in its Name field is kept.
+A new program (an output: the file Save G-code writes, and the CLI's `<name>.nc`) is named the same
+way when the web app, `add_custom_toolpath` or MCP `plan` (a new `operation` and no `name`) makes
+one, its place counted among all the project's programs, every setup's in order (their files are
+written side by side, so their names are unique across the project). Names a project file already
+has, or that are typed or given (`name`, the knurl wizard's `turn_output`/`knurl_output`), are kept;
+`marcam::export::file_name` is the rule.
 
 ```toml
 [[setups.exports]]

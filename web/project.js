@@ -13,6 +13,35 @@ export const FILE_FORMAT = "marcam-project";
 /** Project files saved before the rename (4cam -> marcam, `.4cam.json`) open too. */
 export const LEGACY_FILE_FORMATS = ["4cam-project"];
 
+/** (Mar, 2026-12-07: "NC export names should default to the name of the operation with an
+ *  appended number if not a unique name. They should be prepended with index for the order of the
+ *  NC files. The middle feild should be the T# index. so like 1-T1-Facing"; and yes, programs and
+ *  Save G-code too) A new NC file's name: `place` (its order among its kind of files), its tools
+ *  (T1, or T1+T2 when its operations `ops` use several, in their order) and its first operation's
+ *  name (`title(op)` when it has none), made a file name (no characters Windows refuses, spaces as
+ *  _), with -2, -3... when one of the names `taken` already has that operation's name. A name typed
+ *  later is kept as typed. */
+export function ncName(place, ops, taken, title, fallback) {
+  const file = (x) => String(x).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/\s+/g, "_").replace(/[._]+$/, "");
+  const tools = [...new Set(ops.map((o) => o.tool).filter((n) => n != null))];
+  const head = `${place}-${tools.length ? tools.map((n) => `T${n}`).join("+") : "T"}`;
+  const first = ops[0];
+  const base = file(first ? first.name || title(first) : fallback) || fallback;
+  // (the operation-name part of the names already there: "1-T1-Facing" -> "Facing")
+  const names = new Set(taken);
+  const parts = new Set(taken.map((n) => /^\d+-T[^-]*-(.+)$/.exec(n)?.[1]).filter(Boolean));
+  let tail = base;
+  for (let k = 2; parts.has(tail) || names.has(`${head}-${tail}`); k++) tail = `${base}-${k}`;
+  return `${head}-${tail}`;
+}
+
+/** A new program's name (the file Save G-code writes): ncName, its place among all the
+ *  project's programs (they are written side by side, so named apart across setups). */
+export function programName(doc, ops, title) {
+  const all = doc.setups.flatMap((x) => x.outputs || []);
+  return ncName(all.length + 1, ops, all.map((o) => o.name), title, "program");
+}
+
 /** The setup types, as the dialog and the tree name them. */
 export const KINDS = {
   rotary: "Rotary 4th axis",
@@ -1061,7 +1090,6 @@ export function setupProject(ctx) {
 
   /** A setup's starter operations (roughing, then finishing), every field from the engine. */
   async function addStarters(doc, s) {
-    const base = `${slug(doc.name)}${doc.setups.length > 1 ? `_${slug(s.id)}` : ""}`;
     const outs = {};
     const added = [];
     // (a setup with no model, or none of the kind a type works from: not that type)
@@ -1083,7 +1111,7 @@ export function setupProject(ctx) {
       s.operations.push(op);
       added.push(`${op.id} (${type}${a !== null ? ` at A${a}` : ""})`);
       if (!outs[what]) {
-        outs[what] = { name: `${base}_${Object.keys(outs).length + 1}_${what}`, title: `${doc.name}: ${what}`, operations: [] };
+        outs[what] = { name: programName(doc, [op], (o) => types.find((x) => x.kind === o.type)?.title || o.type), title: `${doc.name}: ${what}`, operations: [] };
         s.outputs.push(outs[what]);
       }
       outs[what].operations.push(op.id);

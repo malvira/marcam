@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Programs and Save G-code named as NC exports are (2026-12-08)
+
+(Mar, asked whether programs and Save G-code should follow the NC export names: "yes") A new program is named `<its place>-T<its tools>-<its first operation's name>`, e.g. `2-T1-Facing`, instead of `setup2_op1` (or, for a new project's starter programs, `untitled_1_rough`). Save G-code writes `<that name>.nc`. Its place counts every program in the project, all setups in order, because the files are written side by side. The same rules as for NC exports apply: `T1+T2` for several tools, `-2`, `-3`... when another program already has that operation's name, spaces and characters Windows refuses as `_`. A custom toolpath added to a setup with no program, and MCP `plan` with a new operation and no `name`, are named the same way. Programs a project already has keep their names. Names typed in a program's details, given as `name`, or given to the knurl wizard are kept as given.
+
 ### NC exports named by their place, their tools and their operation (2026-12-07)
 
 (Mar: "NC export names should default to the name of the operation with an appended number if not a unique name. They should be prepended with index for the order of the NC files. The middle field should be the T# index. so like 1-T1-Facing") A new NC export is named `<its place in the list>-T<its tool>-<its first operation's name>`, e.g. `1-T1-Facing.nc`, instead of `setup1_export1`. An export of operations on several tools lists them in order, `2-T1+T2-Rotary_turning`. When another export already has that operation's name, the new one gets `-2`, `-3`... after it. Spaces become `_`, and characters Windows refuses in a file name become `_`. A name typed in the export's Name field is kept as typed; exports already in a project keep their names.

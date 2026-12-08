@@ -642,7 +642,22 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
             .as_array_mut()
             .and_then(|ss| ss.iter_mut().find(|s| s["id"] == setup.as_str()))
             .ok_or(format!("no setup {setup:?}"))?;
-        let name = a["name"].as_str().unwrap_or(ty).to_string();
+        // (no name given: named as the app names a new program, "1-T1-Facing")
+        let title = marcam::ops::find(ty).map_or(ty, |t| t.title);
+        let tools: Vec<u32> = filled["tool"]
+            .as_u64()
+            .map(|n| n as u32)
+            .into_iter()
+            .collect();
+        let name = a["name"].as_str().map(str::to_string).unwrap_or_else(|| {
+            marcam::export::file_name(
+                1,
+                &tools,
+                Some(filled["name"].as_str().unwrap_or(title)),
+                &[],
+                "program",
+            )
+        });
         s["operations"]
             .as_array_mut()
             .ok_or("setup without operations")?

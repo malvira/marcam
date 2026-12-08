@@ -313,3 +313,96 @@ pub fn numbers_of(planned: &[String], ids: &[String]) -> (Vec<u32>, Vec<String>)
     }
     (nums, missing)
 }
+
+/// A new NC file's default name (Mar, 2026-12-07: "so like 1-T1-Facing"), as the web app names a
+/// new export or program: `place` (its order among its kind of files), its tools (`T1`, or
+/// `T1+T2` for several, in order), and its first operation's name (`first`, or `fallback`) made a
+/// file name (no characters Windows refuses, spaces as `_`), with `-2`, `-3`... when one of the
+/// names `taken` already has that operation's name. A name given is kept as given.
+pub fn file_name(
+    place: usize,
+    tools: &[u32],
+    first: Option<&str>,
+    taken: &[String],
+    fallback: &str,
+) -> String {
+    let file = |x: &str| {
+        let s: String = x
+            .chars()
+            .map(|c| {
+                if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("_");
+        s.trim_end_matches(['.', '_']).to_string()
+    };
+    let mut seen: Vec<u32> = Vec::new();
+    for t in tools {
+        if !seen.contains(t) {
+            seen.push(*t);
+        }
+    }
+    let ts = if seen.is_empty() {
+        "T".to_string()
+    } else {
+        seen.iter()
+            .map(|n| format!("T{n}"))
+            .collect::<Vec<_>>()
+            .join("+")
+    };
+    let head = format!("{place}-{ts}");
+    let base = Some(file(first.unwrap_or(fallback)))
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| fallback.to_string());
+    // (the operation-name part of the names already there: "1-T1-Facing" -> "Facing")
+    let part = |n: &str| -> Option<String> {
+        let (k, rest) = n.split_once('-')?;
+        if k.is_empty() || !k.bytes().all(|b| b.is_ascii_digit()) || !rest.starts_with('T') {
+            return None;
+        }
+        rest.split_once('-')
+            .map(|(_, tail)| tail.to_string())
+            .filter(|t| !t.is_empty())
+    };
+    let parts: Vec<String> = taken.iter().filter_map(|n| part(n)).collect();
+    let mut tail = base.clone();
+    let mut k = 2;
+    while parts.contains(&tail) || taken.contains(&format!("{head}-{tail}")) {
+        tail = format!("{base}-{k}");
+        k += 1;
+    }
+    format!("{head}-{tail}")
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::file_name;
+
+    #[test]
+    fn named_by_place_tools_and_operation() {
+        assert_eq!(
+            file_name(1, &[1], Some("Facing"), &[], "program"),
+            "1-T1-Facing"
+        );
+        assert_eq!(
+            file_name(2, &[1, 2, 1], Some("Rotary turning"), &[], "program"),
+            "2-T1+T2-Rotary_turning"
+        );
+        let taken = vec!["1-T1-Facing".to_string()];
+        assert_eq!(
+            file_name(2, &[3], Some("Facing"), &taken, "program"),
+            "2-T3-Facing-2"
+        );
+        assert_eq!(file_name(1, &[], None, &[], "program"), "1-T-program");
+        assert_eq!(
+            file_name(1, &[4], Some("a/b: c?"), &[], "program"),
+            "1-T4-a_b__c"
+        );
+    }
+}

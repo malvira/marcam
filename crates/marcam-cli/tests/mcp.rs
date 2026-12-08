@@ -488,5 +488,8 @@ G1 X20 F300
             .is_empty(),
         "{p}"
     );
+    // (no name given: named as the app names a new program, place, tool, operation)
+    let name = p["setups"][0]["programs"][0]["name"].as_str().unwrap_or("");
+    assert!(name.starts_with("1-T1-") && !name.contains(' '), "{name}");
     let _ = std::fs::remove_dir_all(&dir);
 }
