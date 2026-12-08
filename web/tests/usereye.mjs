@@ -5332,6 +5332,80 @@ try {
     await shot("nc_exports");
     await clean("NC exports");
   }
+  // ---- (Mar, 2026-12-08: "if there is already a path generated and you change the starting depth,
+  // there is either no way to regenerate the NC file or the NC file is always stale and uses the
+  // old value") the knob's cut-off opened (the file chooser), an NC export of its parting written;
+  // its top (the starting depth) typed 3.5 mm under the bar, deeper than its 3 mm tool is wide:
+  // refused; typed 2.5 mm under it: the export's line goes out of sync,
+  // written again the file starts its cut there (a plunge from over the bar), in sync again
+  if (want("a parting's starting depth in its NC export")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("window.confirm = () => true");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [join(root, "examples", "knob", "knob_parting.marcam.toml")], nodeId });
+    await waitFor(() => where("#tree .tree-op .tree-label", "Parting"), "the knob's parting in the tree", 120000).catch(() => {});
+    await settled();
+    await waitFor(() => read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 180000).catch(() => {});
+    await click("#tree .tree-op .tree-label", "Parting");
+    await sleep(500);
+    await click("#treeExports button", "New");
+    await settled();
+    const row = () => read(`(() => { const vis = ${VISIBLE}; const r = document.querySelector('#treeExports .tree-exp'); if (!r) return ''; r.scrollIntoView({ block: 'nearest' }); return vis(r) ? r.textContent.replace(/\\s+/g, ' ').trim() : ''; })()`);
+    const status = () => read("document.getElementById('status').textContent");
+    const files = () => readdirSync(dl).filter((f) => f.endsWith(".nc")).map((f) => readFileSync(join(dl, f), "utf8"));
+    await waitFor(async () => /not written/.test(await row()) && (await where("#treeExports .tree-exp .exp-gen.ready")), "its export ready", 60000).catch(() => {});
+    await click("#treeExports .tree-exp button[data-act=writeexp]");
+    const text = (await waitFor(() => files()[0], "the parting's file", 60000).catch(() => null)) || "";
+    await settled();
+    const r1 = await row();
+    check("a parting's starting depth: its NC export written, in sync", !!text && /in sync/.test(r1) && !/out of sync/.test(r1), JSON.stringify({ r1, lines: text.split("\n").length }));
+    // the radius its first cut after the parting's comment starts from
+    const cutStart = (t) => {
+      const ls = t.split("\n");
+      const k = ls.findIndex((l) => /parting at X/.test(l));
+      const z = (re) => ls.slice(k).map((l) => l.split("(")[0]).find((l) => re.test(l))?.match(/Z(-?[0-9.]+)/)?.[1];
+      return { firstG1: k < 0 ? null : +z(/^G1\b.*Z/), lowestG0: k < 0 ? null : Math.min(...ls.slice(k).map((l) => l.split("(")[0]).filter((l) => /^G0\b.*Z/.test(l)).map((l) => +l.match(/Z(-?[0-9.]+)/)[1]).filter((v) => v > 1)) };
+    };
+    const before = cutStart(text);
+    const typeTop = async (v) => {
+      await click("#tree .tree-op .tree-label", "Parting");
+      await sleep(500);
+      if (!(await where("#opForm input[name=top]"))) await click("#opMore > summary");
+      await click("#opForm input[name=top]");
+      await key("a", 2);
+      for (const ch of v) await type(ch);
+      await key("Tab");
+      await settled();
+    };
+    // (Mar: "errors if you are going to plunge into uncut stock too deep") its top typed 3.5 mm
+    // under the uncut bar (12.5), more than its 3 mm tool is wide: refused, and why, on the screen
+    await typeTop("9");
+    const said = () => read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('body *')].some((e) => !e.children.length && /straight into uncut stock/.test(e.textContent) && vis(e)) || [...document.querySelectorAll('[title]')].some((e) => /straight into uncut stock/.test(e.title) && vis(e)); })()`);
+    await waitFor(said, "the plunge refused", 120000).catch(() => {});
+    check("a parting's starting depth typed 3.5 mm into the uncut bar (its tool 3 mm wide): refused, saying it would plunge that deep straight into uncut stock", await said());
+    // 2.5 mm under it, within the tool's width: planned again by itself
+    await typeTop("10");
+    await waitFor(async () => /out of sync/.test(await row()), "out of sync", 120000).catch(() => {});
+    const r2 = await row();
+    check("a parting's starting depth typed 2.5 mm in: its toolpath planned again by itself, its export's line says out of sync", /out of sync/.test(r2), r2);
+    await click("#treeExports .tree-exp button[data-act=writeexp]");
+    const text2 = (await waitFor(() => files().find((t) => t !== text), "the file written again", 60000).catch(() => null)) || "";
+    await settled();
+    const r3 = await row();
+    const after = cutStart(text2);
+    check("written again: the file cuts from the starting depth (fed down to Z10 from over the bar, never a rapid into it), in sync again",
+      !!text2 && after.firstG1 <= 10 + 1e-6 && after.firstG1 >= 9.9 && after.lowestG0 >= 12.5 && before.firstG1 > 12 && /in sync/.test(r3) && !/out of sync/.test(r3),
+      JSON.stringify({ before, after, r3 }));
+    const warn = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('body *')].filter((e) => !e.children.length && /plunges straight down/.test(e.textContent) && vis(e)).length > 0 || [...document.querySelectorAll('[title]')].some((e) => /plunges straight down/.test(e.title)); })()`);
+    check("its warning says it plunges straight down to its start", warn);
+    await shot("parting_start_nc");
+    await clean("a parting's starting depth in its NC export");
+  }
   // ---- 3D roughing a part with steep walls, its points far apart (a rapid down to what the level
   // above was taken to have left went through what it did leave)
   if (want("3D roughing: no rapid through stock")) {

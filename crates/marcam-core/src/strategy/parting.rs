@@ -61,7 +61,9 @@ pub fn groove(tool: PartingTool, stock_r: f64, op: &Parting) -> [f64; 2] {
 
 /// The parting passes; returns the lowest tip radius. `left`: the radius of what is left over the
 /// groove, where it starts (Mar: it cut air from the bar's radius down to what the operations
-/// before had left; and with a top typed lower, rapided into what was there).
+/// before had left; and with a top typed lower, rapided into what was there). `plunge_max`: how
+/// deep it may plunge straight into uncut stock when a top is typed under what is left (the
+/// tool's diameter); deeper is refused.
 pub fn parting(
     b: &mut Builder,
     tool: PartingTool,
@@ -69,6 +71,7 @@ pub fn parting(
     safe_r: f64,
     op: &Parting,
     left: Option<f64>,
+    plunge_max: f64,
 ) -> Result<f64, String> {
     if !(op.depth_per_rev > 0.0 && op.segment_deg > 0.0) {
         return Err("depth_per_rev and segment_deg must be > 0".into());
@@ -187,15 +190,40 @@ pub fn parting(
             format!("down to a radius of {end:.3}")
         }
     ));
+    // (what is left, whatever top was typed: a rapid never below it)
+    let above = left.map_or(top, |l| l.clamp(end, stock_r.max(end)));
+    // (Mar, 2026-12-08: "you change the starting depth ... the NC file ... uses the old value") a
+    // top typed under what is left is where its helix starts: the tool fed straight down to it at
+    // the plunge feed from over what is left (never a rapid into it), said so. (Mar: "run a check
+    // against the sim and the remaining stock from the previous operations. no warn if they have
+    // been cut. but normal warning and errors if you are going to plunge into uncut stock too
+    // deep") what is left is the simulated stock after the operations before: a top at or above
+    // it plunges into nothing (no word); under it, a warning; deeper than `plunge_max`, refused
+    let plunge = (top < above - 1e-9).then_some(top);
+    if let Some(t) = plunge {
+        if above - t > plunge_max + 1e-9 {
+            return Err(format!(
+                "its start (top) of {t:.3} mm is {:.3} mm under what is left over its groove (a radius of {above:.3} mm): it would plunge that deep straight into uncut stock, more than the tool's diameter ({plunge_max:.3} mm). Type a top of at least {:.3} mm, or leave it empty (what is left)",
+                above - t,
+                above - plunge_max
+            ));
+        }
+        b.warnings.push(format!(
+            "parting: what is left over its groove is at a radius of {above:.3} mm, above its start (top) of {t:.3} mm: the tool plunges straight down to {t:.3} mm at the plunge feed, then turns in from there"
+        ));
+    }
     for &x in &centres {
         if crate::budget::over() {
             break;
         }
         b.rapid_r(safe_r);
         b.rapid_x(x);
-        // (what is left, whatever top was typed: a rapid never below it)
-        let mut r = left.map_or(top, |l| l.clamp(end, stock_r.max(end))) + 0.5;
+        let mut r = above + 0.5;
         b.rapid_r(r);
+        if let Some(t) = plunge {
+            b.plunge(t, op.plunge_feed);
+            r = t;
+        }
         // the helical infeed: each step a segment of A and its share of the depth per turn
         while r > end + 1e-9 {
             if crate::budget::over() {
@@ -244,7 +272,7 @@ mod tests {
         let mut b = Builder::new();
         b.x = Some(0.0);
         b.r = Some(20.0);
-        parting(&mut b, tool, 10.0, 15.0, o, None).unwrap();
+        parting(&mut b, tool, 10.0, 15.0, o, None, f64::INFINITY).unwrap();
         b
     }
 

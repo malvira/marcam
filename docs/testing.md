@@ -322,6 +322,12 @@ roughing's warnings). `an_export_writes_only_its_operations_warnings` in
 `crates/marcam-core/tests/export.rs` (fast gate) exports each operation of every example program that
 warns by itself.
 
+A parting's starting depth (`top`) typed under what is left over its groove is where its helix starts,
+the tool plunging down to it from over the bar (Mar 2026-12-08: the G-code and the NC export did not
+change with it): `a_top_typed_lower_is_where_its_cut_starts` in `crates/marcam-core/tests/parting.rs`
+(fast gate), and usereye's "a parting's starting depth in its NC export" (the knob's cut-off opened, its
+export written, its top typed 3.5 mm into the bar: refused; 2.5 mm: out of sync, written again from the new depth, in sync).
+
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one
 is rewritten with `UPDATE_GOLDEN=1` set on `cargo test -p marcam-core --test finish`. The knob's are
 the programs that were cut, but for the word order of the tool change (`T<n> M6` since 2026-11-30). The generated C header is the same idea: `MARCAM_BLESS=1` on

@@ -189,7 +189,11 @@ operations after it are warned about as cutting after the part is off the bar (`
 It starts from what the moves before left over its groove (`left_over` in `lib.rs`): cut in 3D, or, past
 `LEFT_OVER_SAMPLES` (500,000) places along those moves, read from the radial stock map, in seconds. The
 map never says less than stands there (it keeps what indexed cuts took from the side), so the parting
-starts no deeper, over air at worst.
+starts no deeper, over air at worst. A `top` typed under what is left (Mar 2026-12-08: the starting depth
+changed, the G-code the same) is where its helix starts: the rapid stays over what is left, the tool
+plunges straight down to `top` at the plunge feed, and a warning says so; a plunge into that uncut stock
+deeper than the tool's diameter (`plunge_max`) is refused. A `top` at or over what is left (already cut)
+says nothing.
 
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
