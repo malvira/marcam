@@ -10285,7 +10285,8 @@ try {
   if (want("a parting's starting depth dragged")) {
     // (Mar: "the parting operation should have a gizmo for setting the starting depth of cut in
     // addition to the final depth") the knob, a parting added: an amber handle for where the cut
-    // starts (its top) beside the depth's; dragged 3 mm in, the form's top and the operation
+    // starts (its top) beside the depth's; dragged 0.8 mm in (under the 0.3 x tool diameter it may
+    // plunge into uncut stock), the form's top and the operation
     // follow and the G-code's cut starts there; the depth handle then held below it; dragged back
     // out to the bar's surface, the top emptied (the stock's)
     await S("Page.navigate", { url });
@@ -10321,12 +10322,12 @@ try {
     check("a parting's starting depth: an amber handle and its ring at the bar's surface (its top field the bar's radius, or empty: the stock's), the depth's handle too",
       a.handle && a.at && a.depthAt && (a.top === "" || Math.abs(+a.top - a.R) < 0.01) && Math.abs(a.ring - a.R) < 0.05 && !a.error, JSON.stringify(a));
     // (under the bar: in is up)
-    await drag(a.at, await ahead("top", 3), 12);
+    await drag(a.at, await ahead("top", 0.8), 12);
     await planned();
     const b = await look();
     await shot("parting_start_dragged");
-    check("its start dragged 3 mm in: the form's top and the operation about 3 mm under the bar's radius, the ring there, the G-code's cut starting no higher",
-      Math.abs(+b.top - (a.R - 3)) < 0.3 && Math.abs(b.opTop - +b.top) < 0.001 && Math.abs(b.ring - +b.top) < 0.01 && b.high != null && a.high != null && b.high < a.high - 2 && !b.error && !b.red.length, JSON.stringify({ a, b }));
+    check("its start dragged 0.8 mm in: the form's top and the operation 0.8 mm under the bar's radius, the ring there, the G-code's cut starting no higher",
+      Math.abs(+b.top - (a.R - 0.8)) < 0.15 && Math.abs(b.opTop - +b.top) < 0.001 && Math.abs(b.ring - +b.top) < 0.01 && b.high != null && a.high != null && b.high < a.high - 0.5 && !b.error && !b.red.length, JSON.stringify({ a, b }));
     await drag(b.depthAt, await ahead("stop_radius", 40), 12);
     await planned();
     const c = await look();

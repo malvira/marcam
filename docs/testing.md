@@ -431,7 +431,7 @@ axis mapping, before the turn; picks and a work zero picked on the part go with 
 `tests/scale.rs`. e2e's and the view monkey's handle drags choose the kind in the Handles row first.
 
 A parting's starting depth dragged (the knob, a parting added: an amber handle and ring at the bar's
-surface, top empty; dragged 3 mm in, the top field, the operation and the G-code's cut start follow;
+surface, top empty; dragged 0.8 mm in (inside the 0.3 x tool diameter plunge limit), the top field, the operation and the G-code's cut start follow;
 the depth handle then held under it; dragged back out, the top emptied): usereye's "a parting's
 starting depth dragged".
 
