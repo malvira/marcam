@@ -17,6 +17,7 @@ import { lightUp } from "./pickhighlight.js";
 import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
+import { RANGE_KEYS } from "./rangegizmo.js";
 
 /** The types whose geometry is a placeholder until something is picked (a contour round the whole
  *  bar, a pocket's rectangle): a new one is not planned before a pick. */
@@ -1213,7 +1214,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kept = t.keepEd;
     t.keepEd = null;
     const op = t.selected && opById(t.selected);
-    queueMicrotask(() => window.__marcam.partingHandles?.refresh());
+    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh()));
     if (!op) {
       if (t.picking) endPicking(false);
       ed.innerHTML = "";
@@ -3677,6 +3678,23 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const radius = (st && stockRadius(st)) || state.three?.bounds?.R;
     return radius ? { op, diameter: (tool && toolInfo(tool).diameter) || 0, radius } : null;
   }
+  /** (the range handles, rangegizmo.js) The operation selected, the limits it has that handles
+   *  set, the setup's kind, the bar's radius and the A a 3+1 operation is turned to; null when
+   *  it has none. */
+  function rangeInfo() {
+    const op = t.selected && opById(t.selected);
+    const s = op && setup();
+    const ty = s && typeOf(op.type);
+    if (!ty) return null;
+    const names = new Set(ty.params.map((p) => p.name));
+    const keys = RANGE_KEYS.filter((k) => names.has(k));
+    if (!keys.length) return null;
+    const box = isBox(s);
+    const st = s.stock?.shape === "from_previous" ? null : s.stock;
+    const radius = box ? 0 : (st && stockRadius(st)) || state.three?.bounds?.R || 0;
+    const index = box ? 0 : Array.isArray(op.indexes) && op.indexes.length ? op.indexes[0] : op.index_a || 0;
+    return { op, keys, box, radius, index };
+  }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {
     const pr = window.__marcam.project;
@@ -3705,5 +3723,5 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
   // and a slider whose profile was asked before the grades were saved kept the estimates)
-  return { profilesChanged: () => state.tree.profilesChanged(), scadState, opInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  return { profilesChanged: () => state.tree.profilesChanged(), scadState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

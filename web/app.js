@@ -14,6 +14,7 @@ import { mailbox, StepPlan } from "./aheadpool.js";
 import { carryTyped } from "./follow.js";
 import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
+import { rangeHandles } from "./rangegizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { color, colorNum, colorRgb, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
 
@@ -2725,7 +2726,7 @@ async function drawModel() {
   const carriedLater = !!(carried && frame);
   clear(groups.stock);
   clear(groups.part);
-  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh()), 0);
+  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh()), 0);
   for (const o of partNew) groups.part.add(o);
   for (const o of stockNew) groups.stock.add(o);
   if (carriedLater) {
@@ -3785,6 +3786,7 @@ window.__marcam.setStatus = setStatus;
 window.__marcam.setupSwitched = () => markStale();
 window.__marcam.handles = setupHandles({ state, edit: (fn) => window.__marcam.tree?.edit(fn) });
 window.__marcam.partingHandles = partingHandles({ state, $, opInfo: () => window.__marcam.tree?.opInfo() ?? null });
+window.__marcam.rangeHandles = rangeHandles({ state, $, rangeInfo: () => window.__marcam.tree?.rangeInfo?.() ?? null });
 window.__marcam.tree = setupTree({
   engine, $, state, readJob, writeJob, showError, getThree,
   machineArg: () => (typeof machineArg() === "string" && machineArg() !== "custom" ? machineArg() : null),

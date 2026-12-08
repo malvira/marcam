@@ -329,6 +329,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     document.body.dataset.playback = "open";
     window.__marcam.handles?.refresh?.();
     window.__marcam.partingHandles?.refresh();
+    window.__marcam.rangeHandles?.refresh();
     renderToggles();
     if (stockOn() && m.session && !m.stock) {
       m.keepAt = 0;
@@ -351,6 +352,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     document.body.dataset.playback = "";
     window.__marcam.handles?.refresh?.();
     window.__marcam.partingHandles?.refresh();
+    window.__marcam.rangeHandles?.refresh();
     $("simControls").classList.add("hidden");
     renderToggles();
     showRange();
@@ -1837,6 +1839,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     document.body.dataset.playback = "";
     window.__marcam.handles?.refresh?.();
     window.__marcam.partingHandles?.refresh();
+    window.__marcam.rangeHandles?.refresh();
     m.gpu?.destroy();
     m.gpu = null;
     $("simControls").classList.add("hidden");
@@ -1963,6 +1966,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     document.body.dataset.playback = "open";
     window.__marcam.handles?.refresh?.();
     window.__marcam.partingHandles?.refresh();
+    window.__marcam.rangeHandles?.refresh();
     if (m.open) {
       m.keepAt = m.busy && m.wanted != null ? m.wanted : m.pos;
       m.open = false;
