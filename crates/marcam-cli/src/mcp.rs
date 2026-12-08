@@ -643,7 +643,9 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
             .and_then(|ss| ss.iter_mut().find(|s| s["id"] == setup.as_str()))
             .ok_or(format!("no setup {setup:?}"))?;
         // (no name given: named as the app names a new program, "1-T1-Facing")
+        // (its type's title, less its qualifier: "Facing (3-axis)" -> "Facing")
         let title = marcam::ops::find(ty).map_or(ty, |t| t.title);
+        let title = title.split(" (").next().unwrap_or(title);
         let tools: Vec<u32> = filled["tool"]
             .as_u64()
             .map(|n| n as u32)

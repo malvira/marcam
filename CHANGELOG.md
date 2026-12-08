@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A new file named after an unnamed operation says "Facing", not "Facing_(3-axis)" (2026-12-08)
+
+A new program or NC export whose first operation has no name of its own was named after the operation type's full title, e.g. `1-T1-Facing_(3-axis)`. It now uses the title without the qualifier in brackets: `1-T1-Facing`, as in Mar's example. The core user-eye path now checks a new program's name. The check added with the names was in a part that only the full run reaches.
+
 ### Programs and Save G-code named as NC exports are (2026-12-08)
 
 (Mar, asked whether programs and Save G-code should follow the NC export names: "yes") A new program is named `<its place>-T<its tools>-<its first operation's name>`, e.g. `2-T1-Facing`, instead of `setup2_op1` (or, for a new project's starter programs, `untitled_1_rough`). Save G-code writes `<that name>.nc`. Its place counts every program in the project, all setups in order, because the files are written side by side. The same rules as for NC exports apply: `T1+T2` for several tools, `-2`, `-3`... when another program already has that operation's name, spaces and characters Windows refuses as `_`. A custom toolpath added to a setup with no program, and MCP `plan` with a new operation and no `name`, are named the same way. Programs a project already has keep their names. Names typed in a program's details, given as `name`, or given to the knurl wizard are kept as given.

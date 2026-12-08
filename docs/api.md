@@ -152,7 +152,7 @@ planned ones (not planned again); where an operation does not follow straight on
 before it in the export, the post retracts, loads its tool and comes over to where it was
 planned from. `posted` is the fingerprint of the G-code last written: the web app compares it
 with what the operations post now and marks the export out of sync when they differ. The web app names a new export
-`<its place>-T<its tools>-<its first operation>`, e.g. `1-T1-Facing` (`1-T1+T2-Rotary_turning` when its
+`<its place>-T<its tools>-<its first operation>` (its name, or its type's title without the qualifier in brackets), e.g. `1-T1-Facing` (`1-T1+T2-Rotary_turning` when its
 operations use two tools; spaces as `_`, characters Windows refuses as `_`), with `-2`, `-3`... after the
 operation's name when an export already has it; a name typed in its Name field is kept.
 A new program (an output: the file Save G-code writes, and the CLI's `<name>.nc`) is named the same

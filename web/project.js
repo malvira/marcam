@@ -26,7 +26,9 @@ export function ncName(place, ops, taken, title, fallback) {
   const tools = [...new Set(ops.map((o) => o.tool).filter((n) => n != null))];
   const head = `${place}-${tools.length ? tools.map((n) => `T${n}`).join("+") : "T"}`;
   const first = ops[0];
-  const base = file(first ? first.name || title(first) : fallback) || fallback;
+  // (an operation with no name of its own: its type's title, less its qualifier, "Facing (3-axis)"
+  // -> "Facing")
+  const base = file(first ? first.name || String(title(first)).replace(/\s*\([^)]*\)$/, "") : fallback) || fallback;
   // (the operation-name part of the names already there: "1-T1-Facing" -> "Facing")
   const names = new Set(taken);
   const parts = new Set(taken.map((n) => /^\d+-T[^-]*-(.+)$/.exec(n)?.[1]).filter(Boolean));
