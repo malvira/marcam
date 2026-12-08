@@ -43,6 +43,10 @@ try {
     await js(`(() => { const s = document.getElementById('treeSetup'); s.value = '${setup}'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await planned();
   }
+  // (the simulation's line under the summary too: while it is pending, its numbers and warnings come
+  // in above the view and make it shorter, a picture taken before then not the same size as one
+  // after; seen on Mar's impeller as "extents changed and back" red, the same camera 8% smaller)
+  await waitFor(() => js("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the simulation", 300000).catch(() => {});
   stage("planned");
   const drawn = (what) => waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!m.exact?.complete && !m.busy; })()"), what, 300000);
   await sleep(1000);
