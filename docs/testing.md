@@ -336,8 +336,9 @@ Centred, its adaptive finish selected, seen from the front right, Material left 
 button: the page's timers, its frames and the GPU (a pixel read back) never held up over 2 s until the
 sharp picture is made (usereye's "the impeller's material left turned on": in a new browser of its
 own, as a browser keeps the driver's compile; with the GPU only); as it loads, the GPU held by the
-driver's compile of the sharp picture's programs under 6 s at a time; then the view turned with the
-mouse a little and quickly, then further and slowly: the sharp picture whole again within 2.5 s of
+driver's compile of the sharp picture's programs under 6 s at a time; then, once the simulation's
+line is in (its warnings come in above the view and make it shorter, a view of another size cast
+whole again) and the picture is whole, the view turned with the mouse a little and quickly, then further and slowly: the sharp picture whole again within 2.5 s of
 letting go, each time; and no draw of the sharp picture over 0.75 s by the GPU's own clock (a timer query a
 draw; 1 s were the ray budget over 100,000), its rays stopped at their budget 3% of the stock at most
 (the share printed).
