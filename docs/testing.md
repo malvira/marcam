@@ -63,7 +63,9 @@ jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MAR
 own Ubuntu job: on a tag `full-*` and on demand (Mar, 2026-12-04; `fast.yml` covers each push and PR). The
 nightly is such a tag (Mar, 2026-12-07): GitHub's scheduled runs came 8 to 9 hours late or not at all (12-06's
 09:17 UTC slot ran at 17:52, 12-07's not by 09:32), so `ci.yml` has no schedule, and at 2:17 AM Denver (09:17 UTC)
-Mar's PC runs `sh scripts/nightly-tag.sh` inside a hold of its test lock. It pushes the next `full-<n>` on `main`'s
+Mar's PC runs `sh scripts/nightly-tag.sh` inside a hold of its test lock, started by the PC itself: the Task
+Scheduler task "marcam nightly tag" runs `scripts/nightly-pc.sh` ([release.md](release.md#the-nightly-starts-on-the-pc);
+scheduled tasks in the cloud fire hours late too, 12-08's 2:17 AM wake came at 6:48). It pushes the next `full-<n>` on `main`'s
 head, unless that head already has a `full-*` tag whose run is green or under way (main unchanged: nothing new to
 run; a red one is run again), and waits up to 15 minutes for the run to start. If none has started by 2:32 AM
 (exit 3), the PC runs its own full suite on that commit instead (`scripts/pc-full.mjs`, below). The first job,

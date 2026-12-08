@@ -139,6 +139,25 @@ server it starts writes to `marcam-server-<port>.log` (all beside it). It never 
 nothing, so **a deploy that stops a server writes that file first and deletes it once the server is
 back**. Tested: `:8000` stopped by hand was answering again 28 s later, `:8001` untouched.
 
+### The nightly starts on the PC
+
+(2026-12-08: GitHub's crons and the cloud's scheduled tasks fire hours late, so neither starts the nightly.) A
+Task Scheduler task, "marcam nightly tag" (user malvira, normal rights, run only when logged on, trigger daily at
+2:17 AM local time), runs `C:\Users\malvira\ClaudeCode\marcam-nightly.vbs` with no window. That wrapper
+brings its own checkout, `C:\Users\malvira\ClaudeCode\marcam-nightly` (detached; nobody works in it), to
+`main`'s head, then runs `sh scripts/nightly-pc.sh` there. That runs `scripts/nightly-tag.sh` in a hold of the
+PC's test lock (holder `nightly`): the next `full-<n>`, GitHub's full run on it ([testing.md](testing.md)). If
+no run has started 15 minutes later (exit 3), it starts the PC's own full run on that commit
+(`scripts/pc-full.mjs`, its own hold). It runs whether or not a Claude session is up. Its log is
+`marcam-nightly-logs\<date>.log`, and each night adds a line to `marcam-nightly-logs\last` saying how it
+ended (both beside the clones).
+
+A desktop-app scheduled task on the PC, "marcam nightly check" (3:00 AM), sends the bug-fix thread's session a
+message. That session reads `last` and the run (`node scripts/full-suite.mjs`, or `pc-full.mjs --status`),
+fixes the reds and reports. To try it without a tag: `sh scripts/nightly-pc.sh --dry-run`, which does
+everything but the tag's push and the full run, and logs to `<date>-dry.log`. To run the task now:
+`Start-ScheduledTask "marcam nightly tag"`.
+
 ## Promoting to port 8001
 
 What `:8001` is, and its tags: [Stable: port 8001](#stable-port-8001). When GitHub's full run (the nightly, a tag

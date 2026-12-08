@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The nightly starts on the PC itself (2026-12-08)
+
+The 2:17 AM nightly is no longer started by a scheduled task in the cloud: 12-08's wake came four and a half hours late. Windows' Task Scheduler on Mar's PC now runs `scripts/nightly-pc.sh` at 2:17 AM. It tags the next `full-<n>` (GitHub's full run), or runs the PC's own full suite when GitHub's run doesn't start, and logs to `marcam-nightly-logs`. `--dry-run` tries it without a tag. See docs/release.md, "The nightly starts on the PC".
+
 ### usereye: the part pane's buttons are watched through the size change, not counted (2026-12-08)
 
 A test only. The check that the part pane's Z buttons stay put while a turned part's longer size comes in asked for more than 20 samples in 8 s. Both of full-25's GitHub runners went red on it while every button stayed still (`moved: 0`). A busy page runs the 25 ms timer only every 250 ms or so; on this PC it took 31 samples. The check now asks for samples taken while the old size was shown and while the new one was, and its detail starts with those counts.
