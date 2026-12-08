@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The parting's starting depth as a handle in the 3D view (2026-12-08)
+
+(Mar: "the parting operation should have a gizmo for setting the starting depth of cut in addition to the final depth") A parting selected shows a third handle, amber, under the bar, with a ring where the cut starts (its "top", the material's radius at the groove), beside the depth's (blue). Dragged in, its top field follows and the operation plans from there; the groove drawn starts there too. It is held above the depth, and the depth's handle below it. Dragged out to the bar's surface the field is emptied: the stock's radius, as before.
+
 ### An operation's limits set by handles in the 3D view (2026-12-08)
 
 (Mar: each operation's X, Y, Z and A limits settable with draggable gizmos in the 3D view, like the parting's) An operation selected that has limits shows the region it works in, drawn faint, and a handle for each: its X range's two ends, its Y range's two ends and its floor (lowest Z) on a vise or a 3+1 operation, and on the 4th axis its A range's two ends (round the bar) and the radius its tip stays above. Dragging one sets its field under "Advanced: coordinates typed by hand", so the operation applies and plans as when the numbers are typed; a number typed moves its handle. Lengths snap to 0.1 mm (an X end is held at the part's ends within 0.6 mm), angles to 1°. A range keeps its order (a [front, back] range stays front first). An A range of a whole turn has both ends on top: dragged the way A grows its start moves, the other way its end. The value is shown beside the handle while it is dragged. Hidden during playback, as the parting's.

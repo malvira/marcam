@@ -10194,6 +10194,61 @@ try {
     check("an operation with no ranges selected (the bore): no range handles", !p3.shown, JSON.stringify(p3));
     await clean("an operation's limits on a vise");
   }
+  if (want("a parting's starting depth dragged")) {
+    // (Mar: "the parting operation should have a gizmo for setting the starting depth of cut in
+    // addition to the final depth") the knob, a parting added: an amber handle for where the cut
+    // starts (its top) beside the depth's; dragged 3 mm in, the form's top and the operation
+    // follow and the G-code's cut starts there; the depth handle then held below it; dragged back
+    // out to the bar's surface, the top emptied (the stock's)
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    await read(`(() => { const s = document.getElementById('treeAddType'); s.value = 'parting'; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 6000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=top]')"), "its form", 60000);
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, g = window.__marcam.partingHandles.state;
+      const f = document.getElementById('opForm');
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.type === 'parting');
+      let high = -Infinity, low = Infinity;
+      for (const p of st.result?.programs || []) { let on = false, feed = false; for (const l of String(p.gcode || '').split('\\n')) { if (/^\\(---/.test(l)) on = /parting at X/.test(l); if (!on) continue; if (/^G0\\b|^G00\\b/.test(l)) feed = false; else if (/^G1\\b|^G01\\b/.test(l)) feed = true; const Z = /Z(-?[0-9.]+)/.exec(l); if (Z && (feed || /^G0?1\\b/.test(l))) { high = Math.max(high, +Z[1]); low = Math.min(low, +Z[1]); } } }
+      const e = document.getElementById('error');
+      return { top: f?.elements.top?.value ?? null, opTop: op?.top ?? null, stop: op?.stop_radius, R: +st.three.bounds.R.toFixed(3), handle: !!g.at?.visible, ring: g.start ? +g.start.scale.y.toFixed(2) : null, at: window.__marcam.partingHandles.screenOf('top'), depthAt: window.__marcam.partingHandles.screenOf('stop_radius'), high: Number.isFinite(high) ? +high.toFixed(3) : null, low: Number.isFinite(low) ? +low.toFixed(3) : null, error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title) };
+    })()`);
+    const ahead = (k, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.partingHandles.state; const h = ${JSON.stringify(k)} === 'top' ? g.at : g.ar; const p = h.position.clone(); p.z += ${mm}; p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const a = await look();
+    await shot("parting_start_handle");
+    check("a parting's starting depth: an amber handle and its ring at the bar's surface (its top field the bar's radius, or empty: the stock's), the depth's handle too",
+      a.handle && a.at && a.depthAt && (a.top === "" || Math.abs(+a.top - a.R) < 0.01) && Math.abs(a.ring - a.R) < 0.05 && !a.error, JSON.stringify(a));
+    // (under the bar: in is up)
+    await drag(a.at, await ahead("top", 3), 12);
+    await planned();
+    const b = await look();
+    await shot("parting_start_dragged");
+    check("its start dragged 3 mm in: the form's top and the operation about 3 mm under the bar's radius, the ring there, the G-code's cut starting no higher",
+      Math.abs(+b.top - (a.R - 3)) < 0.3 && Math.abs(b.opTop - +b.top) < 0.001 && Math.abs(b.ring - +b.top) < 0.01 && b.high != null && a.high != null && b.high < a.high - 2 && !b.error && !b.red.length, JSON.stringify({ a, b }));
+    await drag(b.depthAt, await ahead("stop_radius", 40), 12);
+    await planned();
+    const c = await look();
+    check("the depth's handle dragged far out: held under the start (top less 0.1 mm at most)", c.stop <= b.opTop - 0.1 + 1e-9 && !c.error, JSON.stringify(c));
+    await drag(c.at, await ahead("top", -10), 12);
+    await planned();
+    const d = await look();
+    check("its start dragged back out past the bar: the top field emptied (the stock's), the ring at the surface again", d.top === "" && d.opTop == null && Math.abs(d.ring - d.R) < 0.05 && !d.error, JSON.stringify(d));
+    await clean("a parting's starting depth");
+  }
   if (want("a copy plans nothing")) {
     // (Mar: "copying an op (like the last op) triggers a regen of the op that was copied. it
     // shouldn't") the plate planned; its last operation copied with its ⧉: the original never
