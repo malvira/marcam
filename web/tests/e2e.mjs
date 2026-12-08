@@ -2017,6 +2017,9 @@ try {
       await treeShowsProject();
     };
     await replaceWith("oval_grip_one_oval.stl");
+    // (full-25, GitHub's slow ubuntu runner: read before the replaced part was planned, no programs
+    // yet and no message) the plan on the new part landed and the message said
+    await waitFor(() => js("(window.__marcam.state.result?.programs || []).length > 0 && document.getElementById('error').textContent !== '' && document.body.dataset.state !== 'busy'"), "the new part planned", 240000).catch(() => {});
     const r1 = await js(`(() => { const d = JSON.parse(document.getElementById('job').value), ops = d.setups[0].operations;
       return { file: d.models[0].file, errs: ops.map((o) => o.error || ''), warn: [...document.querySelectorAll('#tree .tree-op')].map((r) => !!r.querySelector('.op-error')),
         programs: window.__marcam.state.result?.programs.map((p) => p.name) || [], msg: document.getElementById('error').textContent, undo: !document.getElementById('undoBar').classList.contains('hidden') }; })()`);
