@@ -10095,6 +10095,105 @@ try {
     const d = await look();
     check("parting right through: Undo takes it back to a neck", !d.through && d.neck && /down to a radius/.test(d.cut), JSON.stringify(d));
   }
+  if (want("an operation's limits dragged in the view")) {
+    // (Mar: each operation's X, Y, Z and A limits set by handles in the 3D view, as the
+    // parting's are) the knob's rotary finishing selected: its region round the bar and handles
+    // for its X range's ends, its A range's and the radius its tip stays above; each dragged sets
+    // its field under Advanced and plans; typed, the handle follows; the camera stays put. Then
+    // the plate's dome (a vise): X, Y and the floor
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const load = async (name) => {
+      await read(`(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = ${JSON.stringify(name)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await click("#loadExample");
+      await settled();
+    };
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, rh = window.__marcam.rangeHandles, g = rh.state;
+      const f = document.getElementById('opForm');
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.id === st.tree.selected);
+      const field = (n) => f?.elements[n]?.value ?? null;
+      const at = {};
+      for (const [k, n] of [['x_range', 2], ['y_range', 2], ['a_range', 2], ['floor', 1], ['min_radius', 1]]) for (let i = 0; i < n; i++) { const p = rh.screenOf(k, i); if (p) at[k + i] = p.map(Math.round); }
+      const e = document.getElementById('error');
+      return { shown: !!g.root?.visible, at, op: op && { x: op.x_range, y: op.y_range, a: op.a_range, floor: op.floor, minR: op.min_radius }, field: { x: field('x_range'), y: field('y_range'), a: field('a_range'), floor: field('floor'), minR: field('min_radius') }, now: g.now && { x: g.now.x, y: g.now.y, a: g.now.a, floor: g.now.floor, minR: g.now.minR }, cam: st.three.camera.position.toArray().map((v) => +v.toFixed(3)), error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title) };
+    })()`);
+    /** Where on the screen a world point is. */
+    const screen = (xyz) => read(`(() => { const v = window.__marcam.state.three; const p = new v.THREE.Vector3(${xyz.join(",")}).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    /** A handle's world position, moved `mm` along its own drag direction (key, end). */
+    const ahead = (k, i, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.rangeHandles.state; const h = g.handles.find((x) => x.userData.key === ${JSON.stringify(k)} && x.userData.i === ${i}); const p = new v.THREE.Vector3(); h.getWorldPosition(p); const d = ${JSON.stringify(k)} === 'x_range' ? new v.THREE.Vector3(1, 0, 0) : ${JSON.stringify(k)} === 'y_range' ? new v.THREE.Vector3(0, 1, 0).applyQuaternion(g.box.quaternion) : ${JSON.stringify(k)} === 'floor' ? new v.THREE.Vector3(0, 0, 1).applyQuaternion(g.box.quaternion) : new v.THREE.Vector3(0, p.y, p.z).normalize(); if (d.length() < 0.5) d.set(0, 0, 1); p.addScaledVector(d, ${mm}); p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const near = (a, b, tol) => a != null && b != null && Math.abs(+a - +b) <= tol;
+    // ---- on the 4th axis: the knob's rotary finishing
+    await load("knob_finish");
+    await click("#tree .tree-op .tree-label", "Rotary finishing");
+    await settled();
+    const k0 = await look();
+    await shot("limits_rotary_selected");
+    check("the knob's rotary finishing selected: its region and handles in the view, for its X range's two ends, its A range's two ends and the radius its tip stays above",
+      k0.shown && k0.at.x_range0 && k0.at.x_range1 && k0.at.a_range0 && k0.at.a_range1 && k0.at.min_radius0 && !k0.at.y_range0 && !k0.at.floor0 && JSON.stringify(k0.now.x) === JSON.stringify(k0.op.x) && !k0.error, JSON.stringify(k0));
+    // X's first end dragged 3 mm along the bar
+    await drag(k0.at.x_range0, await ahead("x_range", 0, 3), 12);
+    await planned();
+    const k1 = await look();
+    await shot("limits_rotary_x_dragged");
+    check("its X range's first end dragged 3 mm along the bar: the field under Advanced, the operation and the handle there, the other end as it was, the camera where it was, nothing in red",
+      near(k1.op.x?.[0], k0.op.x[0] + 3, 0.5) && k1.op.x[1] === k0.op.x[1] && k1.field.x === k1.op.x.join(", ") && near(k1.now.x[0], k1.op.x[0], 0.001) && JSON.stringify(k1.cam) === JSON.stringify(k0.cam) && !k1.error && !k1.red.length, JSON.stringify({ k0: k0.op, k1 }));
+    // A: a whole turn, its start dragged round 40° the way A grows (A 0 on top, 90 towards +Y)
+    const aAt = await read("(() => { const g = window.__marcam.rangeHandles.state; const p = new window.__marcam.state.three.THREE.Vector3(); g.ha[0].getWorldPosition(p); return [p.x, Math.hypot(p.y, p.z)]; })()");
+    const to = await screen([aAt[0], aAt[1] * Math.sin((40 * Math.PI) / 180), aAt[1] * Math.cos((40 * Math.PI) / 180)]);
+    await drag(k1.at.a_range0, to, 16);
+    await planned();
+    const k2 = await look();
+    await shot("limits_rotary_a_dragged");
+    check("its A range (a whole turn) dragged 40° round from the top: from about 40° to 360°, set in the field and the operation, nothing in red",
+      Array.isArray(k2.op.a) && near(k2.op.a[0], 40, 6) && k2.op.a[1] === 360 && k2.field.a === k2.op.a.join(", ") && !k2.error && !k2.red.length, JSON.stringify(k2));
+    // the radius the tip stays above, dragged 4 mm out
+    await drag(k2.at.min_radius0, await ahead("min_radius", 0, 4), 12);
+    await planned();
+    const k3 = await look();
+    await shot("limits_rotary_radius_dragged");
+    check("the radius its tip stays above dragged 4 mm out from the axis: about 4 in the field and the operation",
+      near(k3.op.minR, 4, 0.6) && near(k3.field.minR, k3.op.minR, 0.001) && !k3.error, JSON.stringify(k3));
+    // typed: the handles follow
+    await read("(() => { const d = document.getElementById('opAdvanced'); if (d) d.open = true; document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }); return true; })()");
+    await typeInto("#opForm [name=x_range]", "-15, 0.6");
+    await planned();
+    const k4 = await look();
+    check("its X range typed (-15, 0.6): the handles there", near(k4.now.x[0], -15, 0.001) && near(k4.now.x[1], 0.6, 0.001) && JSON.stringify(k4.op.x) === "[-15,0.6]", JSON.stringify(k4));
+    await clean("an operation's limits on the 4th axis");
+    // ---- on a vise: the plate's dome (3D finishing)
+    await load("plate");
+    await click("#tree .tree-op .tree-label", "^Dome");
+    await settled();
+    const p0 = await look();
+    await shot("limits_vise_selected");
+    check("the plate's dome selected: its region (a box) and handles for its X range's ends, its Y range's ends and its floor; no A or radius handles",
+      p0.shown && p0.at.x_range0 && p0.at.x_range1 && p0.at.y_range0 && p0.at.y_range1 && p0.at.floor0 && !p0.at.a_range0 && !p0.at.min_radius0 && !p0.error, JSON.stringify(p0));
+    await drag(p0.at.y_range1, await ahead("y_range", 1, -4), 12);
+    await planned();
+    const p1 = await look();
+    await shot("limits_vise_y_dragged");
+    check("its Y range's second end dragged 4 mm in: 4 mm less in the field and the operation, the first end as it was",
+      near(p1.op.y?.[1], p0.op.y[1] - 4, 0.5) && p1.op.y[0] === p0.op.y[0] && p1.field.y === p1.op.y.join(", ") && JSON.stringify(p1.cam) === JSON.stringify(p0.cam) && !p1.error, JSON.stringify({ p0: p0.op, p1 }));
+    await drag(p1.at.floor0, await ahead("floor", 0, 1.5), 12);
+    await planned();
+    const p2 = await look();
+    await shot("limits_vise_floor_dragged");
+    check("its floor dragged 1.5 mm up: in the field and the operation", near(p2.op.floor, p1.op.floor + 1.5, 0.3) && !p2.error, JSON.stringify({ was: p1.op.floor, p2 }));
+    // another operation without limits (the bore): no handles
+    await click("#tree .tree-op .tree-label", "^Bore");
+    await settled();
+    const p3 = await look();
+    check("an operation with no ranges selected (the bore): no range handles", !p3.shown, JSON.stringify(p3));
+    await clean("an operation's limits on a vise");
+  }
   if (want("a copy plans nothing")) {
     // (Mar: "copying an op (like the last op) triggers a regen of the op that was copied. it
     // shouldn't") the plate planned; its last operation copied with its ⧉: the original never

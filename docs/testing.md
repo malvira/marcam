@@ -423,6 +423,14 @@ Reset to 100%; Position again): usereye's "the part scaled". The engine's side (
 axis mapping, before the turn; picks and a work zero picked on the part go with it):
 `tests/scale.rs`. e2e's and the view monkey's handle drags choose the kind in the Handles row first.
 
+An operation's limits dragged in the view (Mar: X, Y, Z and A limits set with handles, like the
+parting's): the knob's rotary finishing selected (its X range's ends, its A range's ends and its tip
+radius as handles); X's first end dragged 3 mm, the A range's start 40° round from the top, the
+radius 4 mm out, each set in its field under Advanced and in the operation, the camera unmoved; X
+typed, the handles follow. Then the plate's dome (X, Y and floor handles on its box): Y's end dragged
+4 mm in, the floor 1.5 mm up; the bore (no ranges) shows none: usereye's "an operation's limits
+dragged in the view".
+
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by

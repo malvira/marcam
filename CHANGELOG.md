@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### An operation's limits set by handles in the 3D view (2026-12-08)
+
+(Mar: each operation's X, Y, Z and A limits settable with draggable gizmos in the 3D view, like the parting's) An operation selected that has limits shows the region it works in, drawn faint, and a handle for each: its X range's two ends, its Y range's two ends and its floor (lowest Z) on a vise or a 3+1 operation, and on the 4th axis its A range's two ends (round the bar) and the radius its tip stays above. Dragging one sets its field under "Advanced: coordinates typed by hand", so the operation applies and plans as when the numbers are typed; a number typed moves its handle. Lengths snap to 0.1 mm (an X end is held at the part's ends within 0.6 mm), angles to 1°. A range keeps its order (a [front, back] range stays front first). An A range of a whole turn has both ends on top: dragged the way A grows its start moves, the other way its end. The value is shown beside the handle while it is dragged. Hidden during playback, as the parting's.
+
 ### A new file named after an unnamed operation says "Facing", not "Facing_(3-axis)" (2026-12-08)
 
 A new program or NC export whose first operation has no name of its own was named after the operation type's full title, e.g. `1-T1-Facing_(3-axis)`. It now uses the title without the qualifier in brackets: `1-T1-Facing`, as in Mar's example. The core user-eye path now checks a new program's name. The check added with the names was in a part that only the full run reaches.
