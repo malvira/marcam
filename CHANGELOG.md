@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye: the part pane's buttons are watched through the size change, not counted (2026-12-08)
+
+A test only. The check that the part pane's Z buttons stay put while a turned part's longer size comes in asked for more than 20 samples in 8 s. Both of full-25's GitHub runners went red on it while every button stayed still (`moved: 0`). A busy page runs the 25 ms timer only every 250 ms or so; on this PC it took 31 samples. The check now asks for samples taken while the old size was shown and while the new one was, and its detail starts with those counts.
+
 ### The gouge check's parting test starts its groove where the stock is (2026-12-08)
 
 A test only. `a_parting_into_the_part_is_said` gave its parting a start of r 12.5 on a 14 mm bar. Since a parting plunges at most 0.3 of its tool's diameter into uncut stock, the engine rightly refuses that (full-25, engine-2 on both systems). The test's parting now starts at what is left, as a new one does.

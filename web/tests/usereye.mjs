@@ -9510,17 +9510,23 @@ try {
     // a turn clicked; Z's buttons watched until the new size is in (every 25 ms by a timer, each read
     // laying the page out: GitHub's ubuntu runner, 12-07, drew 18 frames in the 8 s, too few to tell, where
     // the frames had been the clock)
-    await read(`(() => { const L = (window.__zRects = []); const t0 = performance.now(); const tick = () => { const b = document.querySelector('[data-preset=turn][data-axis=Z][data-deg="-90"]'); if (b) L.push(Math.round(b.getBoundingClientRect().top)); if (performance.now() - t0 < 8000) setTimeout(tick, 25); }; tick(); return true; })()`);
+    await read(`(() => { const L = (window.__zRects = []); const t0 = performance.now(); const tick = () => { const b = document.querySelector('[data-preset=turn][data-axis=Z][data-deg="-90"]'); if (b) L.push([Math.round(b.getBoundingClientRect().top), document.getElementById('ptSize')?.textContent || '']); if (performance.now() - t0 < 8000) setTimeout(tick, 25); }; tick(); return true; })()`);
     await turn(-90);
     await sizeIn(t1);
     await sleep(1500);
-    const tops = await read("window.__zRects");
+    const seen = await read("window.__zRects");
+    const tops = seen.map(([y]) => y);
     const moved = Math.max(...tops) - Math.min(...tops);
+    // (watched through the change: read with the old size in, then with the new; full-25, both GitHub
+    // runners: too few samples in the 8 s for the count of 20 asked before, where a busy page lets the
+    // 25 ms timer run seldom)
+    const before = seen.filter(([, t]) => t === t1).length;
+    const after = seen.filter(([, t]) => t === t2).length;
     await shot("part_pane_size_line");
     // (GitHub's ubuntu runner, 12-07: red, its numbers past the 300 characters a summary keeps; the
     // ones that tell why first, and the tops seen)
     check("the part's size longer after a turn, the panel as narrow as it wraps in: the buttons under it do not move as it comes in (none lost to a click)",
-      w2 > w1 + 8 && Math.abs(narrowed - want_) < 12 && tops.length > 20 && moved === 0, JSON.stringify({ moved, narrowed, want: Math.round(want_), w1: Math.round(w1), w2: Math.round(w2), samples: tops.length, tops: [...new Set(tops)].slice(0, 8), t1, t2 }));
+      w2 > w1 + 8 && Math.abs(narrowed - want_) < 12 && before > 0 && after > 0 && moved === 0, JSON.stringify({ moved, samples: tops.length, before, after, narrowed, want: Math.round(want_), w1: Math.round(w1), w2: Math.round(w2), tops: [...new Set(tops)].slice(0, 8), t1, t2 }));
     // (the panel back as it was: the sections after this one see it at its usual width)
     await read("(() => { localStorage.removeItem('marcam.split'); return true; })()");
     await clean("the part pane's buttons stay put");
