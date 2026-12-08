@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A parting plunges at most 0.3 of its tool's diameter into uncut stock (2026-12-08)
+
+(Mar: "do 0.3 of tool diameter") A parting whose starting depth (`top`) is typed under what the operations before it left is refused when the straight plunge down to it would go deeper into that uncut stock than 0.3 of the tool's diameter (the change before allowed the whole diameter). With the 3 mm cut-off tool of the knob, a start at most 0.9 mm under the bar. The error says the shallowest `top` it takes. Over stock already cut there is still no plunge and no warning.
+
 ### Writing an NC export says it was made fresh, and whether it changed (2026-12-08)
 
 (Mar: "you should be able to regen the NC just by saving the file again. its not clear if that is happening or not") Each Write of an NC export already waited for the planning under way and made its G-code from the toolpaths as they were then, but said only "Wrote <file> (<n> lines)". It now says "from the current toolpaths", and, after the first write, either "its G-code changed since its last write" or "the same G-code as its last write (its toolpaths have not changed)".

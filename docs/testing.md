@@ -326,7 +326,7 @@ A parting's starting depth (`top`) typed under what is left over its groove is w
 the tool plunging down to it from over the bar (Mar 2026-12-08: the G-code and the NC export did not
 change with it): `a_top_typed_lower_is_where_its_cut_starts` in `crates/marcam-core/tests/parting.rs`
 (fast gate), and usereye's "a parting's starting depth in its NC export" (the knob's cut-off opened, its
-export written, its top typed 3.5 mm into the bar: refused; 2.5 mm: out of sync, written again from the new depth, in sync). The same section checks that each Write says it was made
+export written, its top typed 1.5 mm into the bar with a 3 mm tool: refused (0.9 at most); 0.5 mm: out of sync, written again from the new depth, in sync). The same section checks that each Write says it was made
 from the current toolpaths and whether its G-code changed since the last write.
 
 A golden changes only on purpose, with the reason in the commit and the CHANGELOG. The LinuxCNC one

@@ -27,6 +27,9 @@ pub const NECK_MIN: f64 = 0.2;
 
 /// The most a cut right through goes past the axis (mm).
 pub const PAST_AXIS_MAX: f64 = 1.0;
+/// How deep a parting may plunge straight into uncut stock, as a fraction of the tool's diameter,
+/// when its top is typed under what is left (Mar, 2026-12-08: "do 0.3 of tool diameter").
+pub const PLUNGE_MAX: f64 = 0.3;
 
 /// The radius a parting's tip stops at: right through, `past_axis` beyond the axis (a negative
 /// radius: the tip's end face sweeps the axis, no pip left on it); else its stop or sliver, never
@@ -62,8 +65,8 @@ pub fn groove(tool: PartingTool, stock_r: f64, op: &Parting) -> [f64; 2] {
 /// The parting passes; returns the lowest tip radius. `left`: the radius of what is left over the
 /// groove, where it starts (Mar: it cut air from the bar's radius down to what the operations
 /// before had left; and with a top typed lower, rapided into what was there). `plunge_max`: how
-/// deep it may plunge straight into uncut stock when a top is typed under what is left (the
-/// tool's diameter); deeper is refused.
+/// deep it may plunge straight into uncut stock when a top is typed under what is left
+/// ([`PLUNGE_MAX`] of the tool's diameter); deeper is refused.
 pub fn parting(
     b: &mut Builder,
     tool: PartingTool,
@@ -203,7 +206,7 @@ pub fn parting(
     if let Some(t) = plunge {
         if above - t > plunge_max + 1e-9 {
             return Err(format!(
-                "its start (top) of {t:.3} mm is {:.3} mm under what is left over its groove (a radius of {above:.3} mm): it would plunge that deep straight into uncut stock, more than the tool's diameter ({plunge_max:.3} mm). Type a top of at least {:.3} mm, or leave it empty (what is left)",
+                "its start (top) of {t:.3} mm is {:.3} mm under what is left over its groove (a radius of {above:.3} mm): it would plunge that deep straight into uncut stock, more than 0.3 of the tool's diameter ({plunge_max:.3} mm). Type a top of at least {:.3} mm, or leave it empty (what is left)",
                 above - t,
                 above - plunge_max
             ));
@@ -311,6 +314,7 @@ mod tests {
             15.0,
             &o,
             None,
+            f64::INFINITY,
         )
         .unwrap_err();
         assert!(e.contains("past_axis"), "{e}");
@@ -421,7 +425,8 @@ mod tests {
             10.0,
             15.0,
             &o,
-            None
+            None,
+            f64::INFINITY
         )
         .is_err());
         let mut o = op();
@@ -432,7 +437,8 @@ mod tests {
             10.0,
             15.0,
             &o,
-            None
+            None,
+            f64::INFINITY
         )
         .is_err());
     }

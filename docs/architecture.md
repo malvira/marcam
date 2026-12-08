@@ -192,7 +192,7 @@ map never says less than stands there (it keeps what indexed cuts took from the 
 starts no deeper, over air at worst. A `top` typed under what is left (Mar 2026-12-08: the starting depth
 changed, the G-code the same) is where its helix starts: the rapid stays over what is left, the tool
 plunges straight down to `top` at the plunge feed, and a warning says so; a plunge into that uncut stock
-deeper than the tool's diameter (`plunge_max`) is refused. A `top` at or over what is left (already cut)
+deeper than 0.3 of the tool's diameter (`PLUNGE_MAX` in `strategy/parting.rs`) is refused. A `top` at or over what is left (already cut)
 says nothing.
 
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code

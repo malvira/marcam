@@ -25,7 +25,7 @@ pub use flank_chamfer::flank_chamfer;
 pub use helical_knurl::helical_knurl;
 pub use parting::{
     bottom as parting_bottom, groove as parting_groove, parting, PartingTool, NECK as PARTING_NECK,
-    NECK_MIN as PARTING_NECK_MIN,
+    NECK_MIN as PARTING_NECK_MIN, PLUNGE_MAX as PARTING_PLUNGE_MAX,
 };
 pub use rotary_deburr::{deburr_edges, rotary_deburr};
 pub use rotary_finish::{rotary_finish, rotary_finish_on};

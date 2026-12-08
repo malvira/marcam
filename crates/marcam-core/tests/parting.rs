@@ -211,13 +211,13 @@ fn it_starts_from_what_the_operations_before_left() {
     let r = start(vec![part(-12.0)]);
     assert!((r - 12.5).abs() < 1e-6, "alone: {r}");
     // (Mar: G0 Z3.300 where the bar stood at 3.9) a top typed lower than the bar is: still above it
-    // (lower, within the tool's width of it: a plunge deeper than that is refused, see
+    // (lower, within 0.3 of the tool's width of it: a plunge deeper than that is refused, see
     // a_top_typed_lower_is_where_its_cut_starts)
     let mut low = part(-12.0);
-    low["top"] = json!(9.5);
+    low["top"] = json!(11.5);
     let r = start(vec![low.clone()]);
     assert!((r - 12.5).abs() < 1e-6, "a low top, the bar whole: {r}");
-    low["top"] = json!(4.0);
+    low["top"] = json!(6.0);
     let r = start(vec![turned.clone(), low]);
     assert!((6.0..=7.0).contains(&r), "a low top, turned: {r}");
     // past the bar's front end: what is left behind it
@@ -234,8 +234,8 @@ fn it_starts_from_what_the_operations_before_left() {
 /// top at or above what is left plans as before. (Mar: "run a check against the sim and the
 /// remaining stock from the previous operations. no warn if they have been cut. but normal warning
 /// and errors if you are going to plunge into uncut stock too deep") what is left is the simulated
-/// stock: turned down first, a top above it says nothing; a plunge deeper than the tool is wide
-/// into uncut stock is refused
+/// stock: turned down first, a top above it says nothing; a plunge into uncut stock deeper than 0.3
+/// of the tool's diameter ("do 0.3 of tool diameter") is refused
 #[test]
 fn a_top_typed_lower_is_where_its_cut_starts() {
     let try_plan = |turned: bool, top: Option<f64>| {
@@ -299,17 +299,21 @@ fn a_top_typed_lower_is_where_its_cut_starts() {
         (rapid - 12.5).abs() < 1e-6 && plunged.is_none() && cut > 12.0 && !warned,
         "the bar's radius typed: {rapid} {plunged:?} {cut} {warned}"
     );
-    let (rapid, plunged, cut, warned) = plan(Some(9.0));
+    // (the bar 12 round, a 3 mm tool: at most 0.9 mm straight in)
+    let (rapid, plunged, cut, warned) = plan(Some(11.5));
     assert!(
         (rapid - 12.5).abs() < 1e-6,
         "never a rapid into the bar: {rapid}"
     );
     assert_eq!(
         plunged,
-        Some((9.0, 60.0)),
+        Some((11.5, 60.0)),
         "plunged to its top at the plunge feed"
     );
-    assert!(cut < 9.0 && cut > 8.9, "its helix starts at its top: {cut}");
+    assert!(
+        cut < 11.5 && cut > 11.4,
+        "its helix starts at its top: {cut}"
+    );
     assert!(warned, "said so");
     // turned down to 6 there first: a top of 7 is over what was cut, no plunge and no word
     let (_, plunged, cut, warned) = try_plan(true, Some(7.0)).unwrap();
@@ -317,16 +321,17 @@ fn a_top_typed_lower_is_where_its_cut_starts() {
         plunged.is_none() && cut < 7.0 && !warned,
         "over what was cut: {plunged:?} {cut} {warned}"
     );
-    // a top 1.5 mm into what the turning left: a plunge, said
-    let (_, plunged, _, warned) = try_plan(true, Some(4.6)).unwrap();
+    // a top half a millimetre into what the turning left: a plunge, said
+    let left = try_plan(true, None).unwrap().0 - 0.5;
+    let (_, plunged, _, warned) = try_plan(true, Some(left - 0.5)).unwrap();
     assert!(
-        plunged == Some((4.6, 60.0)) && warned,
+        plunged.is_some_and(|(r, f)| (r - (left - 0.5)).abs() < 1e-9 && f == 60.0) && warned,
         "into what was left: {plunged:?} {warned}"
     );
-    // 3.5 mm straight into the uncut bar with a 3 mm tool: refused, and why
-    let e = try_plan(false, Some(8.5)).unwrap_err();
+    // 1 mm straight into the uncut bar with a 3 mm tool (0.9 at most): refused, and why
+    let e = try_plan(false, Some(11.0)).unwrap_err();
     assert!(
-        e.contains("plunge that deep straight into uncut stock") && e.contains("at least 9.000"),
+        e.contains("plunge that deep straight into uncut stock") && e.contains("at least 11.100"),
         "{e}"
     );
 }

@@ -2501,12 +2501,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 } else {
                     0.0
                 };
-                // (straight into uncut stock no deeper than the tool is wide)
-                let plunge_max = match shape {
-                    ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(3.175),
-                    ToolShape::Flat { diameter } => diameter,
-                    _ => unreachable!("tool shape validated above"),
-                };
+                // (straight into uncut stock no deeper than PLUNGE_MAX of the tool's diameter,
+                // Mar 2026-12-08: "do 0.3 of tool diameter")
+                let plunge_max = strategy::PARTING_PLUNGE_MAX
+                    * match shape {
+                        ToolShape::Vbit { diameter, .. } => diameter.unwrap_or(3.175),
+                        ToolShape::Flat { diameter } => diameter,
+                        _ => unreachable!("tool shape validated above"),
+                    };
                 strategy::parting(
                     &mut b,
                     t,

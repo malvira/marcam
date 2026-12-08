@@ -5335,8 +5335,8 @@ try {
   // ---- (Mar, 2026-12-08: "if there is already a path generated and you change the starting depth,
   // there is either no way to regenerate the NC file or the NC file is always stale and uses the
   // old value") the knob's cut-off opened (the file chooser), an NC export of its parting written;
-  // its top (the starting depth) typed 3.5 mm under the bar, deeper than its 3 mm tool is wide:
-  // refused; typed 2.5 mm under it: the export's line goes out of sync,
+  // its top (the starting depth) typed 1.5 mm under the bar, deeper than 0.3 of its 3 mm tool:
+  // refused; typed 0.5 mm under it: the export's line goes out of sync,
   // written again the file starts its cut there (a plunge from over the bar), in sync again
   if (want("a parting's starting depth in its NC export")) {
     const dl = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
@@ -5373,8 +5373,12 @@ try {
     };
     const before = cutStart(text);
     const typeTop = async (v) => {
-      await click("#tree .tree-op .tree-label", "Parting");
-      await sleep(500);
+      // (selected already, its form up: not clicked again)
+      // (a click on it when it is selected unselects it: clicked again)
+      for (let i = 0; i < 2 && !(await where("#opForm input[name=top]")); i++) {
+        await click("#tree .tree-op .tree-label", "Parting");
+        await sleep(500);
+      }
       if (!(await where("#opForm input[name=top]"))) await click("#opMore > summary");
       await click("#opForm input[name=top]");
       await key("a", 2);
@@ -5382,24 +5386,25 @@ try {
       await key("Tab");
       await settled();
     };
-    // (Mar: "errors if you are going to plunge into uncut stock too deep") its top typed 3.5 mm
-    // under the uncut bar (12.5), more than its 3 mm tool is wide: refused, and why, on the screen
-    await typeTop("9");
+    // (Mar: "errors if you are going to plunge into uncut stock too deep", "do 0.3 of tool diameter")
+    // its top typed 1.5 mm under the uncut bar (12.5), more than 0.3 of its 3 mm tool (0.9): refused,
+    // and why, on the screen
+    await typeTop("11");
     const said = () => read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('body *')].some((e) => !e.children.length && /straight into uncut stock/.test(e.textContent) && vis(e)) || [...document.querySelectorAll('[title]')].some((e) => /straight into uncut stock/.test(e.title) && vis(e)); })()`);
     await waitFor(said, "the plunge refused", 120000).catch(() => {});
-    check("a parting's starting depth typed 3.5 mm into the uncut bar (its tool 3 mm wide): refused, saying it would plunge that deep straight into uncut stock", await said());
-    // 2.5 mm under it, within the tool's width: planned again by itself
-    await typeTop("10");
+    check("a parting's starting depth typed 1.5 mm into the uncut bar (0.9 at most with its 3 mm tool): refused, saying it would plunge that deep straight into uncut stock", await said());
+    // 0.5 mm under it, within 0.9: planned again by itself
+    await typeTop("12");
     await waitFor(async () => /out of sync/.test(await row()), "out of sync", 120000).catch(() => {});
     const r2 = await row();
-    check("a parting's starting depth typed 2.5 mm in: its toolpath planned again by itself, its export's line says out of sync", /out of sync/.test(r2), r2);
+    check("a parting's starting depth typed 0.5 mm in: its toolpath planned again by itself, its export's line says out of sync", /out of sync/.test(r2), r2);
     await click("#treeExports .tree-exp button[data-act=writeexp]");
     const text2 = (await waitFor(() => files().find((t) => t !== text), "the file written again", 60000).catch(() => null)) || "";
     await settled();
     const r3 = await row();
     const after = cutStart(text2);
-    check("written again: the file cuts from the starting depth (fed down to Z10 from over the bar, never a rapid into it), in sync again",
-      !!text2 && after.firstG1 <= 10 + 1e-6 && after.firstG1 >= 9.9 && after.lowestG0 >= 12.5 && before.firstG1 > 12 && /in sync/.test(r3) && !/out of sync/.test(r3),
+    check("written again: the file cuts from the starting depth (fed down to Z12 from over the bar, never a rapid into it), in sync again",
+      !!text2 && after.firstG1 <= 12 + 1e-6 && after.firstG1 >= 11.9 && after.lowestG0 >= 12.5 && before.firstG1 > 12 && /in sync/.test(r3) && !/out of sync/.test(r3),
       JSON.stringify({ before, after, r3 }));
     // (Mar: "you should be able to regen the NC just by saving the file again. its not clear if that
     // is happening or not") each Write says it made the file from the current toolpaths, and whether
