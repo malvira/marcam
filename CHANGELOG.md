@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Writing an NC export says it was made fresh, and whether it changed (2026-12-08)
+
+(Mar: "you should be able to regen the NC just by saving the file again. its not clear if that is happening or not") Each Write of an NC export already waited for the planning under way and made its G-code from the toolpaths as they were then, but said only "Wrote <file> (<n> lines)". It now says "from the current toolpaths", and, after the first write, either "its G-code changed since its last write" or "the same G-code as its last write (its toolpaths have not changed)".
+
 ### A parting's starting depth changes its G-code (2026-12-08)
 
 (Mar: "if there is already a path generated and you change the starting depth, there is either no way to regenerate the NC file or the NC file is always stale and uses the old value") A parting's `top` (its starting depth) typed under what the operations before it left over its groove was ignored: the cut still started at what was left (for a parting alone, the bar's radius), so the toolpath, the NC export and its in-sync mark did not change. Now its helix starts at `top`. The rapid still stops above what is left, as before (it never rapids into the bar), and the tool plunges straight down to `top` at the plunge feed, with a warning that says so. (Mar: "run a check against the sim and the remaining stock from the previous operations. no warn if they have been cut. but normal warning and errors if you are going to plunge into uncut stock too deep") What is left is the simulated stock after the operations before it: a `top` at or above it (already cut) plans as before and says nothing; under it, the warning; more than the tool's diameter under it, the operation is refused with the shallowest `top` it takes.

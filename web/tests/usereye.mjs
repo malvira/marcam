@@ -5401,6 +5401,15 @@ try {
     check("written again: the file cuts from the starting depth (fed down to Z10 from over the bar, never a rapid into it), in sync again",
       !!text2 && after.firstG1 <= 10 + 1e-6 && after.firstG1 >= 9.9 && after.lowestG0 >= 12.5 && before.firstG1 > 12 && /in sync/.test(r3) && !/out of sync/.test(r3),
       JSON.stringify({ before, after, r3 }));
+    // (Mar: "you should be able to regen the NC just by saving the file again. its not clear if that
+    // is happening or not") each Write says it made the file from the current toolpaths, and whether
+    // its G-code changed since the last write
+    const s2 = await status();
+    check("written again: the status says it was made from the current toolpaths and that its G-code changed", /from the current toolpaths/.test(s2) && /changed since its last write/.test(s2), s2);
+    await click("#treeExports .tree-exp button[data-act=writeexp]");
+    await waitFor(async () => /the same G-code/.test(await status()), "the third write", 60000).catch(() => {});
+    const s3 = await status();
+    check("written a third time, nothing changed: the status says the same G-code as its last write", /from the current toolpaths/.test(s3) && /the same G-code as its last write/.test(s3), s3);
     const warn = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('body *')].filter((e) => !e.children.length && /plunges straight down/.test(e.textContent) && vis(e)).length > 0 || [...document.querySelectorAll('[title]')].some((e) => /plunges straight down/.test(e.title)); })()`);
     check("its warning says it plunges straight down to its start", warn);
     await shot("parting_start_nc");

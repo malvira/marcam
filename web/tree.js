@@ -846,10 +846,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // the fingerprint written: in sync until the toolpaths change
       const x = t.doc.setups.find((y) => y.id === sid)?.exports?.find((y) => y.name === name);
       if (!x) return;
+      // (Mar, 2026-12-08: "you should be able to regen the NC just by saving the file again. its
+      // not clear if that is happening or not") each write makes the G-code again from the
+      // toolpaths as they are once planning is done; what it wrote is said: changed since the last
+      // write, or the same
+      const was = x.posted;
       x.posted = done.fingerprint;
       x.posted_at = new Date().toISOString();
       await commit({ label: `Wrote ${name}.nc.`, display: true });
-      window.__marcam.setStatus?.(`Wrote ${done.file} (${done.lines.toLocaleString("en")} lines)`, "done");
+      const since = !was ? "" : was === done.fingerprint ? ": the same G-code as its last write (its toolpaths have not changed)" : ": its G-code changed since its last write";
+      window.__marcam.setStatus?.(`Wrote ${done.file} (${done.lines.toLocaleString("en")} lines) from the current toolpaths${since}`, "done");
     } catch (err) {
       showError(`Could not write ${name}.nc: ${err.message}`);
     }
