@@ -5,7 +5,7 @@
 // six minutes into the full run's stress part, and on waking its six shards sat idle for two hours,
 // their browsers' connections gone: 1 s of CPU between them).
 import { execFile, spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /** msys's process group of a Windows process (msys's sh leaves no Windows parent links to its
@@ -46,7 +46,22 @@ export async function treeCpu(pid) {
     }
     return out;
   }
-  // (its process group, started detached: what it started that did not leave it)
+  // (its process group, started detached: what it started that did not leave it). Linux: from /proc, in
+  // clock ticks (ps says whole seconds only: a short read saw none, full-25)
+  if (existsSync("/proc/self/stat")) {
+    for (const d of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) {
+      let st;
+      try {
+        st = readFileSync(`/proc/${d}/stat`, "utf8");
+      } catch {
+        continue;
+      }
+      // (after the name in brackets: state, ppid, pgrp, ... utime and stime the 12th and 13th)
+      const f = st.slice(st.lastIndexOf(")") + 2).split(" ");
+      if (+f[2] === pid) out.set(d, (+f[11] + +f[12]) / 100);
+    }
+    return out;
+  }
   for (const l of (await run("ps", ["-eo", "pid=,pgid=,time="])).split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?(\d+):(\d+):(\d+)/.exec(l);
     if (m && +m[2] === pid) out.set(m[1], (+m[3] || 0) * 86400 + +m[4] * 3600 + +m[5] * 60 + +m[6]);

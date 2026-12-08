@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The stall watch's CPU read is fine enough on Linux (2026-12-08)
+
+On Linux the full run's stall watch read its tree's CPU from `ps`, which gives whole seconds. The stall-watch test's busy command, read over half a second, showed no CPU and was stopped (full-25, ubuntu engine-1). It now reads `/proc` in clock ticks. Windows is unchanged.
+
 ### A parting plunges at most 0.3 of its tool's diameter into uncut stock (2026-12-08)
 
 (Mar: "do 0.3 of tool diameter") A parting whose starting depth (`top`) is typed under what the operations before it left is refused when the straight plunge down to it would go deeper into that uncut stock than 0.3 of the tool's diameter (the change before allowed the whole diameter). With the 3 mm cut-off tool of the knob, a start at most 0.9 mm under the bar. The error says the shallowest `top` it takes. Over stock already cut there is still no plunge and no warning.

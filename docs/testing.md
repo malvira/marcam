@@ -169,7 +169,9 @@ test lands in the middle of it, and its own steps take no turns of their own. In
   from `/proc`, each with its native children), the stopped run's log is kept as `<part>.stalled-1.log`, the
   part's line says `restarted`, and a second stall fails the part (`scripts/stall-watch.mjs`;
   `web/tests/stallwatch.test.mjs`, in the fast gate, checks a frozen tree stopped, a quiet one busy on the
-  CPU or writing its log left alone, and the sleep).
+  CPU or writing its log left alone, and the sleep). Its tree's CPU is read on Windows from the process
+  list, on Linux from `/proc` in clock ticks (`ps` gives whole seconds, too coarse for the test's half-second
+  window: full-25), elsewhere from `ps`.
 
 A red seen in such a run is run again by itself once before it counts. Results are lines of
 `pc-full.jsonl` beside the main clone (each part's own seconds, its wall time and how many ran at once),
