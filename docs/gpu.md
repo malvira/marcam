@@ -425,7 +425,7 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   those stopped. `exact_same` wants no stopped pixel left in a picture at rest, and casts the view
   again with a budget of 3,000 (`--resume-budget`; on the knob an eighth of its rays stop, resumed in
   4 rounds) against no budget (`--resume-ref`, 0): the same to the bit. Mar's impeller: 2,000
-  (5,600 rays stopped, 4 rounds) against 80,000, as uncapped it nears the driver's reset. `web/tests/exact_mesh.mjs` holds the mesh to the
+  (5,600 rays stopped, 4 rounds) against 80,000, as uncapped it nears the driver's reset. It starts once the plan and its simulation's line are in (the line comes in above the view and makes it shorter). `web/tests/exact_mesh.mjs` holds the mesh to the
   exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
   with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`
   measures a playback: new pictures a second, and how far the stock in them is behind the playhead.
