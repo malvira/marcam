@@ -4647,6 +4647,11 @@ try {
         const gaps = JSON.parse(await r2("JSON.stringify(window.__eyeGaps)"));
         check("Mar's impeller, Material left turned on (a new browser): the page never stopped (its timers, its frames and the GPU none held up over 2 s) until its sharp picture was made",
           gaps.js < 2000 && gaps.raf < 2000 && gaps.gpu < 2000, JSON.stringify({ jsMs: Math.round(gaps.js), frameMs: Math.round(gaps.raf), gpuMs: Math.round(gaps.gpu), whole: await r2("!!window.__marcam.machining.state.exact?.complete") }));
+        // (the simulation's line under the summary first: while it is pending, its numbers and
+        // warnings come in above the view, which is made shorter by them, and a view of another size
+        // is cast whole again, the turn timed with it; seen as 5.3 s turns, half the runs)
+        await waitFor(() => r2("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the impeller's simulation", 300000 * SLACK).catch(() => {});
+        await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
         // (Mar: slow to settle after the view is turned) the view turned with the mouse, a little and quickly,
         // then further and slowly: its sharp picture whole again within 2.5 s of the button let go, each
         // time (it was 5.3 and 5.8 s: a moving frame for where it came to rest, then the whole one)
