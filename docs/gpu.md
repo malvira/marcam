@@ -401,11 +401,12 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   them), the part's normal and outline (`exLeftAt`, `exLeftHere`) each called in one place, and a loop
   with a call in it bounded by `exLoop` (a uniform, 1) so that FXC does not unroll it: the cast's
   program from 7.7 s to about 4.5 s (timed off the page: ANGLE's HLSL, from WEBGL_debug_shaders, put
-  through d3dcompiler_47). The march's walk and its stretch are two loops in the cast's program (the
-  stretch out of the walk: one loop made its longest tile 0.4 s against 0.17 s) and one loop in the
-  holes' (0.4 s less to compile, its draws no slower). Phase 2 against phase 1, side by side, the
-  least of five: the cast's 6.56 s against 6.38 s, the holes' 6.79 s against 6.31 s (the stretch's
-  run of poses and its search cost about 0.5 s).
+  through d3dcompiler_47). The cast's program steps, walks and stretches in three loops (the
+  stretch out of the walk: one loop made its longest tile 0.4 s against 0.17 s); the holes' does all
+  three in one loop, a step begun where the walk before it ends, the same march step for step (about
+  a second less to compile, its draws no slower). Side by side, the least of five, with the PC busy:
+  the cast's 6.56 s against phase 1's 6.38 s (the stretch's run of poses and its search about 0.5 s
+  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s.
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis
