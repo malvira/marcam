@@ -2,6 +2,9 @@
 // round the bar) with the groove's width on the side it goes, an arrow along X to slide it, held
 // at the part's ends (marked), and one along the radius for how deep it goes (the neck). As they
 // are dragged the form's fields follow, so the operation applies and plans as when they are typed.
+// (Mar 2026-12-08) A third, amber, for where the cut starts (its top: the material's radius at
+// the groove), with a ring there: dragged out to the bar's surface it goes back to the stock's
+// (the field emptied).
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const SNAP = 0.6; // (mm: held at a part's end within this)
@@ -23,14 +26,15 @@ export function partingHandles({ state, opInfo, $ }) {
     };
     const x = num("x", info.op.x);
     if (!Number.isFinite(x)) return null;
-    const top = Math.min(num("top", info.op.top ?? info.radius), info.radius);
+    const topSet = num("top", info.op.top ?? null);
+    const top = Math.min(topSet ?? info.radius, info.radius);
     const width = Math.max(num("width", info.op.width || 0), info.diameter || 1);
     const side = f?.elements.side?.value || info.op.side || "left";
     // (right through: down to the axis)
     const through = f?.elements.through ? f.elements.through.checked : !!info.op.through;
     const stop = through ? 0 : Math.max(0, num("stop_radius", info.op.stop_radius ?? 0));
     const lo = side === "left" ? x - width : side === "right" ? x : x - width / 2;
-    return { x, top, width, side, stop, through, lo, hi: lo + width, radius: info.radius };
+    return { x, top, topSet: topSet != null && topSet < info.radius, width, side, stop, through, lo, hi: lo + width, radius: info.radius };
   }
 
   /** The part's ends along X, as it is drawn. */
@@ -49,6 +53,7 @@ export function partingHandles({ state, opInfo, $ }) {
     const line = (color, opacity) => new T.LineLoop(new T.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new T.Vector3(0, Math.cos((i * Math.PI) / 48), Math.sin((i * Math.PI) / 48)))), new T.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false }));
     g.ring = line(0xff5a3c, 1); // the line
     g.neck = line(0xff5a3c, 0.9); // how deep
+    g.start = line(0xd59a1c, 0.95); // where the cut starts
     g.band = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 96, 1, true), mat(0xff5a3c, 0.28)); // the groove
     g.band.rotation.z = Math.PI / 2;
     g.bandBox = new T.Group();
@@ -74,7 +79,8 @@ export function partingHandles({ state, opInfo, $ }) {
     };
     g.ax = arrow(0xff5a3c, [new T.Vector3(1, 0, 0), new T.Vector3(-1, 0, 0)]);
     g.ar = arrow(0x3c8cff, [new T.Vector3(0, 0, 1), new T.Vector3(0, 0, -1)]);
-    root.add(g.ring, g.neck, g.bandBox, g.floorBox, ...g.marks, g.ax, g.ar);
+    g.at = arrow(0xd59a1c, [new T.Vector3(0, 0, 1), new T.Vector3(0, 0, -1)]);
+    root.add(g.at, g.start, g.ring, g.neck, g.bandBox, g.floorBox, ...g.marks, g.ax, g.ar);
     root.traverse((o) => {
       o.renderOrder = 900;
       o.userData.guide = true;
@@ -112,7 +118,7 @@ export function partingHandles({ state, opInfo, $ }) {
   function scale() {
     const v = state.three;
     const h = v.renderer.domElement.clientHeight || 1;
-    for (const a of [g.ax, g.ar]) {
+    for (const a of [g.ax, g.ar, g.at]) {
       const d = v.camera.position.distanceTo(a.position);
       const mm = v.camera.isPerspectiveCamera ? (2 * d * Math.tan((v.camera.fov * Math.PI) / 360)) / h : (v.camera.top - v.camera.bottom) / v.camera.zoom / h;
       a.scale.setScalar(9 * mm);
@@ -128,7 +134,9 @@ export function partingHandles({ state, opInfo, $ }) {
     g.neck.position.x = (c.lo + c.hi) / 2;
     g.neck.scale.set(1, stop, stop);
     g.bandBox.position.x = (c.lo + c.hi) / 2;
-    g.bandBox.scale.set(c.width, R * 1.02, R * 1.02);
+    g.bandBox.scale.set(c.width, Math.max(c.top, 0.02) * 1.02, Math.max(c.top, 0.02) * 1.02);
+    g.start.position.x = (c.lo + c.hi) / 2;
+    g.start.scale.set(1, Math.max(c.top, 0.02), Math.max(c.top, 0.02));
     g.floorBox.position.x = (c.lo + c.hi) / 2;
     g.floorBox.scale.set(c.width, stop, stop);
     const e = ends();
@@ -141,6 +149,8 @@ export function partingHandles({ state, opInfo, $ }) {
     });
     g.ax.position.set(c.x, 0, R * 1.3);
     g.ar.position.set((c.lo + c.hi) / 2, 0, Math.max(stop, 0.01));
+    // (the start on the other side of the bar from the depth's: the two apart however close)
+    g.at.position.set((c.lo + c.hi) / 2, 0, -Math.max(c.top, 0.01));
     // (right through: no depth to drag, the neck ring gone)
     g.ar.visible = !c.through;
     g.neck.visible = !c.through;
@@ -183,19 +193,20 @@ export function partingHandles({ state, opInfo, $ }) {
   function down(ev) {
     if (!g.root?.visible || ev.button !== 0) return;
     rayAt(ev);
-    const hit = g.ray.intersectObjects(g.ar.visible ? [g.ax.userData.pick, g.ar.userData.pick] : [g.ax.userData.pick], false)[0];
+    const hit = g.ray.intersectObjects([g.ax, g.ar, g.at].filter((a) => a.visible).map((a) => a.userData.pick), false)[0];
     if (!hit) return;
     const v = state.three, T = v.THREE;
-    const k = hit.object === g.ax.userData.pick ? "x" : "stop_radius";
-    const a = k === "x" ? g.ax : g.ar;
-    const p = a.position.clone(), d = k === "x" ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 0, 1);
+    const k = hit.object === g.ax.userData.pick ? "x" : hit.object === g.at.userData.pick ? "top" : "stop_radius";
+    const a = k === "x" ? g.ax : k === "top" ? g.at : g.ar;
+    // (the start's handle under the bar: out is down)
+    const p = a.position.clone(), d = k === "x" ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 0, k === "top" ? -1 : 1);
     const t0 = along(ev, p, d);
     if (t0 == null) return;
     ev.stopImmediatePropagation();
     ev.preventDefault();
     v.renderer.domElement.setPointerCapture?.(ev.pointerId);
     v.controls.enabled = false;
-    g.drag = { k, p, d, t0, from: k === "x" ? g.now.x : g.now.stop };
+    g.drag = { k, p, d, t0, from: k === "x" ? g.now.x : k === "top" ? g.now.top : g.now.stop };
     g.dragged = false;
   }
 
@@ -223,17 +234,22 @@ export function partingHandles({ state, opInfo, $ }) {
       const e = ends();
       const i = e.findIndex((q) => Math.abs(q - (dr.from + t - dr.t0)) < SNAP);
       if (i >= 0) (value = e[i]), (at = i === 0 ? " · the part's back" : " · the part's front");
+    } else if (dr.k === "top") {
+      // (out to the bar's surface: the stock's, the field emptied; never below the depth's)
+      const floor = g.now.through ? 0.1 : g.now.stop + 0.1;
+      value = Math.max(value, Math.round(floor * 10) / 10);
+      if (value >= g.now.radius - 0.05) (value = ""), (at = " · the stock's surface");
     } else value = Math.min(Math.max(value, NECK), Math.round((g.now.top - 0.1) * 10) / 10);
     dr.value = value;
     write(dr.k, value, false);
     const c = current();
     if (c) place(c);
     const v = state.three;
-    const q = (dr.k === "x" ? g.ax : g.ar).position.clone().project(v.camera);
+    const q = (dr.k === "x" ? g.ax : dr.k === "top" ? g.at : g.ar).position.clone().project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
     g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
     g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
-    g.readout.textContent = dr.k === "x" ? `X ${value.toFixed(2)}${at}` : `down to r ${value.toFixed(2)} (Ø${(2 * value).toFixed(2)} neck)`;
+    g.readout.textContent = dr.k === "x" ? `X ${value.toFixed(2)}${at}` : dr.k === "top" ? (value === "" ? `starts at r ${g.now.radius.toFixed(2)}${at}` : `starts at r ${value.toFixed(2)} (Ø${(2 * value).toFixed(2)})`) : `down to r ${value.toFixed(2)} (Ø${(2 * value).toFixed(2)} neck)`;
     g.readout.classList.remove("hidden");
   }
 
@@ -250,11 +266,11 @@ export function partingHandles({ state, opInfo, $ }) {
   document.addEventListener("input", (ev) => ev.target.closest?.("#opForm") && refresh());
   document.addEventListener("change", (ev) => ev.target.closest?.("#opForm") && setTimeout(refresh, 0));
 
-  /** (tests) Where a handle is on the screen: "x" or "stop_radius". */
+  /** (tests) Where a handle is on the screen: "x", "stop_radius" or "top". */
   function screenOf(k) {
     if (!g.root?.visible) return null;
     const v = state.three;
-    const q = (k === "x" ? g.ax : g.ar).position.clone().project(v.camera);
+    const q = (k === "x" ? g.ax : k === "top" ? g.at : g.ar).position.clone().project(v.camera);
     const r = v.renderer.domElement.getBoundingClientRect();
     return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];
   }

@@ -45,6 +45,11 @@ On Linux the full run's stall watch read its tree's CPU from `ps`, which gives w
 ### A parting's starting depth changes its G-code (2026-12-08)
 
 (Mar: "if there is already a path generated and you change the starting depth, there is either no way to regenerate the NC file or the NC file is always stale and uses the old value") A parting's `top` (its starting depth) typed under what the operations before it left over its groove was ignored: the cut still started at what was left (for a parting alone, the bar's radius), so the toolpath, the NC export and its in-sync mark did not change. Now its helix starts at `top`. The rapid still stops above what is left, as before (it never rapids into the bar), and the tool plunges straight down to `top` at the plunge feed, with a warning that says so. (Mar: "run a check against the sim and the remaining stock from the previous operations. no warn if they have been cut. but normal warning and errors if you are going to plunge into uncut stock too deep") What is left is the simulated stock after the operations before it: a `top` at or above it (already cut) plans as before and says nothing; under it, the warning; more than the tool's diameter under it, the operation is refused with the shallowest `top` it takes.
+
+### The parting's starting depth as a handle in the 3D view (2026-12-08)
+
+(Mar: "the parting operation should have a gizmo for setting the starting depth of cut in addition to the final depth") A parting selected shows a third handle, amber, under the bar, with a ring where the cut starts (its "top", the material's radius at the groove), beside the depth's (blue). Dragged in, its top field follows and the operation plans from there; the groove drawn starts there too. It is held above the depth, and the depth's handle below it. Dragged out to the bar's surface the field is emptied: the stock's radius, as before.
+
 ### An operation's limits set by handles in the 3D view (2026-12-08)
 
 (Mar: each operation's X, Y, Z and A limits settable with draggable gizmos in the 3D view, like the parting's) An operation selected that has limits shows the region it works in, drawn faint, and a handle for each: its X range's two ends, its Y range's two ends and its floor (lowest Z) on a vise or a 3+1 operation, and on the 4th axis its A range's two ends (round the bar) and the radius its tip stays above. Dragging one sets its field under "Advanced: coordinates typed by hand", so the operation applies and plans as when the numbers are typed; a number typed moves its handle. Lengths snap to 0.1 mm (an X end is held at the part's ends within 0.6 mm), angles to 1°. A range keeps its order (a [front, back] range stays front first). An A range of a whole turn has both ends on top: dragged the way A grows its start moves, the other way its end. The value is shown beside the handle while it is dragged. Hidden during playback, as the parting's.
@@ -985,6 +990,7 @@ A feed changed on one operation marked every operation after it as changed (its 
 though the engine keeps their toolpaths: where the tool goes does not depend on how fast it went before. Only
 an operation planned on the stock the earlier moves left (and a pocket on a bar) is now marked by an earlier
 operation's feed.
+
 ### Rotary adaptive finishing plans across its whole slider (2026-12-02)
 
 Mar: rotary adaptive finishing on the impeller "is set too fine to plan" towards Best finish (the slider at 0 to
@@ -1110,6 +1116,7 @@ finish: 27 s natively, all of the slider plannable).
 Mar: "I don't see the slider for flowline". A new finishing operation with a finish slider (parallel, waterline, the 4th
 axis's finishes and flowline) came with the project's first tool that fits, often the flat end mill, and the slider
 shows only for a ball. It comes with the project's ball (or tapered ball) when it has one, as adaptive finishing did.
+
 ### A part put on the 4th axis centred where it turns (2026-12-02)
 
 Mar: "it still looks like the impeller doesn't center correctly". Put on a rotary setup, and with Fit to part, a
