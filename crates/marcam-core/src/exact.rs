@@ -504,7 +504,9 @@ impl Turn {
 }
 
 /// A node of the hierarchy: its box, and its children (`count` 0: at `first` and `first + 1`)
-/// or its pieces (`count` of them from `first`), and the first segment under it.
+/// or its pieces (`count` of them from `first`), the first segment under it, and the node a walk
+/// looks at after this one's subtree (`skip`, [`NO_NODE`]: none; children second first). A walk
+/// with these needs no stack: where it is, is one number (the GPU keeps it for a ray stopped mid-walk).
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub lo: [f32; 3],
@@ -512,7 +514,11 @@ pub struct Node {
     pub first: u32,
     pub count: u32,
     pub min_seg: u32,
+    pub skip: u32,
 }
+
+/// No node: the end of a walk ([`Node::skip`]).
+pub const NO_NODE: u32 = u32::MAX;
 
 /// The stock and the pieces that cut it.
 pub struct Scene {
@@ -1098,6 +1104,7 @@ impl Scene {
             first: 0,
             count: 0,
             min_seg: 0,
+            skip: NO_NODE,
         });
         // (start, end, node)
         let mut stack = vec![(0usize, n, 0usize)];
@@ -1236,6 +1243,7 @@ impl Scene {
                     first: 0,
                     count: 0,
                     min_seg: 0,
+                    skip: NO_NODE,
                 });
             }
             stack.push((s, mid, l));
@@ -1256,6 +1264,14 @@ impl Scene {
             .iter()
             .map(|&i| new_of[owner[i as usize] as usize])
             .collect();
+        // (the walk's order: a node, then its second child's subtree, then its first's, then on)
+        for ni in 0..nodes.len() {
+            if nodes[ni].count == 0 && nodes[ni].first > 0 {
+                let c = nodes[ni].first as usize;
+                nodes[c + 1].skip = c as u32;
+                nodes[c].skip = nodes[ni].skip;
+            }
+        }
         self.nodes = nodes;
     }
 
@@ -1338,7 +1354,11 @@ impl Scene {
                 nd.hi[2],
                 nd.count as f32,
                 nd.min_seg as f32,
-                0.0,
+                if nd.skip == NO_NODE {
+                    -1.0
+                } else {
+                    nd.skip as f32
+                },
                 0.0,
                 0.0,
             ]);
@@ -1554,8 +1574,7 @@ impl Scene {
     }
 
     fn cast_from(&self, grid: Option<&Grid>, o: [f64; 3], d: [f64; 3], cutoff: u32) -> Option<Hit> {
-        // (the march as v2.0.0's until the new one is taken: phase 2, examples/exact_ab.rs)
-        self.cast_counted(grid, o, d, cutoff, How::STEPS, &mut Work::default())
+        self.cast_counted(grid, o, d, cutoff, How::NEW, &mut Work::default())
     }
 
     /// [`Scene::cast_through`], marched as `how` says, its work added to `w`.
@@ -1587,7 +1606,6 @@ impl Scene {
         if how.single {
             // the pieces met so far and where each one's stretch of the ray ends
             let mut memo = Memo::new();
-            let mut stack: Vec<usize> = Vec::with_capacity(64);
             loop {
                 if let Some(g) = grid {
                     t = g.skip(o, d, t, t1, cutoff);
@@ -1596,14 +1614,16 @@ impl Scene {
                     }
                 }
                 hit.steps += 1;
-                // one look down the hierarchy at the ray's point, the point moved on as soon as a
-                // piece holds it; a look in which nothing moves it is the last
+                // one walk down the hierarchy at the ray's point, the point moved on as soon as a
+                // piece holds it and the walk gone on from there; a walk in which nothing moves it
+                // is the last (no stack: the nodes' skip links, as on the GPU)
                 let mut moved = false;
-                stack.clear();
-                stack.push(0);
-                while let Some(ni) = stack.pop() {
+                let before = w.nodes + w.tests + w.poses + w.spans;
+                let mut ni = if self.nodes.is_empty() { NO_NODE } else { 0 };
+                while ni != NO_NODE {
                     w.nodes += 1;
-                    let nd = &self.nodes[ni];
+                    let nd = &self.nodes[ni as usize];
+                    ni = nd.skip;
                     if nd.min_seg >= cutoff {
                         continue;
                     }
@@ -1612,8 +1632,7 @@ impl Scene {
                         continue;
                     }
                     if nd.count == 0 {
-                        stack.push(nd.first as usize);
-                        stack.push(nd.first as usize + 1);
+                        ni = nd.first + 1;
                         continue;
                     }
                     for k in nd.first..nd.first + nd.count {
@@ -1629,23 +1648,21 @@ impl Scene {
                         let p = add(o, mul(d, t));
                         hit.tests[pc.turn.is_some() as usize] += 1;
                         w.tests += 1;
-                        if !self.held_any(pc, p, eps, how.early, w) {
+                        let Some(f) = self.held_f(pc, p, eps, how.early, w) else {
                             continue;
-                        }
+                        };
                         let (b, n) = match known {
                             Some(k) => k,
                             None => {
-                                let (b, n, keep) = self.stretch(pc, o, d, t, p, eps, w);
+                                let (b, n, keep) = self.stretch(pc, o, d, f, w);
                                 if keep && how.memo {
                                     memo.put(i as u32, (b, n));
                                 }
                                 (b, n)
                             }
                         };
-                        // (past the point by more than eps; or, once moved, by any: of the
-                        // stretches ending within eps of each other the furthest, as the
-                        // stepwise march takes)
-                        if b > t + eps || (moved && b > t) {
+                        // (past the point by more than eps)
+                        if b > t + eps {
                             t = b;
                             if t >= t1 {
                                 return None;
@@ -1654,9 +1671,13 @@ impl Scene {
                             hit.piece = Some(i);
                             hit.normal = mul(n, -1.0);
                             moved = true;
+                            w.moves += 1;
                         }
                     }
                 }
+                let done = w.nodes + w.tests + w.poses + w.spans;
+                w.look_max = w.look_max.max(done - before);
+                w.looks += 1;
                 if !moved || hit.steps > 100_000 {
                     break;
                 }
@@ -1674,7 +1695,6 @@ impl Scene {
                 let mut found: Option<(usize, [f64; 3])> = None;
                 let tests = &mut hit.tests;
                 let x = p;
-                let tt = t;
                 let mut ww = Work::default();
                 let mut nodes = 0u64;
                 self.query_w(p, cutoff, &mut nodes, &mut |i| {
@@ -1682,8 +1702,8 @@ impl Scene {
                     tests[pc.turn.is_some() as usize] += 1;
                     ww.tests += 1;
                     let ex = if how.whole {
-                        self.held_any(pc, x, eps, how.early, &mut ww)
-                            .then(|| self.stretch(pc, o, d, tt, x, eps, &mut ww))
+                        self.held_f(pc, x, eps, how.early, &mut ww)
+                            .map(|f| self.stretch(pc, o, d, f, &mut ww))
                             .map(|(b, n, _)| (b, n))
                     } else {
                         self.held_w(pc, x, eps, &mut ww)
@@ -1731,7 +1751,7 @@ impl Scene {
                 let pc = &self.pieces[i];
                 if pc.seg < first {
                     ww.tests += 1;
-                    if self.held_any(pc, x, eps, how.early, &mut ww) {
+                    if self.held_f(pc, x, eps, how.early, &mut ww).is_some() {
                         first = pc.seg;
                         hit.colour = Some(i);
                     }
@@ -1741,6 +1761,8 @@ impl Scene {
             w.tests += ww.tests;
             w.poses += ww.poses;
             w.spans += ww.spans;
+            w.look_max = w.look_max.max(nodes + ww.tests + ww.poses + ww.spans);
+            w.looks += 1;
         }
         Some(hit)
     }
@@ -1784,10 +1806,11 @@ impl Scene {
         holds_w(pc, &self.tools[pc.tool as usize], x, eps, w)
     }
 
-    /// Whether the piece holds `x` (as [`holds`] says; `early`: from the first pose that does).
-    fn held_any(&self, pc: &Piece, x: [f64; 3], eps: f64, early: bool, w: &mut Work) -> bool {
+    /// Whether the piece holds `x` (as [`holds`] says), and the pose it is held at (`early`:
+    /// the first pose that holds it, else the deepest place near the nearest pose).
+    fn held_f(&self, pc: &Piece, x: [f64; 3], eps: f64, early: bool, w: &mut Work) -> Option<f64> {
         if !early {
-            return self.held_w(pc, x, eps, w).is_some();
+            return self.held_w(pc, x, eps, w);
         }
         let x = if pc.frame == 0 {
             x
@@ -1815,17 +1838,14 @@ impl Scene {
         Some((t, g.dir(n)))
     }
 
-    /// Where the ray leaves the piece's volume, from its point at `tq` (`x`) that the piece
-    /// holds: [`stretch_end`]; and whether that holds for any point of the ray it holds (to keep).
-    #[allow(clippy::too_many_arguments)]
+    /// Where the ray leaves the piece's volume, from a point of the ray the piece holds at pose
+    /// `f`: [`stretch_end`]; and whether that holds for any point of the ray it holds (to keep).
     fn stretch(
         &self,
         pc: &Piece,
         o: [f64; 3],
         d: [f64; 3],
-        tq: f64,
-        x: [f64; 3],
-        eps: f64,
+        f: f64,
         w: &mut Work,
     ) -> (f64, [f64; 3], bool) {
         let tool = &self.tools[pc.tool as usize];
@@ -1835,20 +1855,7 @@ impl Scene {
             let g = &self.frames[pc.frame as usize];
             (g.back(o), g.back_dir(d), Some(g))
         };
-        let r = match stretch_end(pc, tool, o2, d2, tq, w) {
-            Some(r) => r,
-            None => {
-                // (no run of its poses the point is in: from its pose that holds the point, as
-                // it was)
-                let x2 = g.map_or(x, |g| g.back(x));
-                match holds_w(pc, tool, x2, eps, w)
-                    .and_then(|f| exit_from_w(pc, tool, o2, d2, f, w))
-                {
-                    Some((b, n)) => (b, n, false),
-                    None => (f64::NEG_INFINITY, [0.0; 3], false),
-                }
-            }
-        };
+        let r = stretch_end(pc, tool, o2, d2, f, w).unwrap_or((f64::NEG_INFINITY, [0.0; 3], false));
         (r.0, g.map_or(r.1, |g| g.dir(r.1)), r.2)
     }
 }
@@ -1945,6 +1952,11 @@ pub struct Work {
     pub tests: u64,
     pub poses: u64,
     pub spans: u64,
+    /// the looks down the hierarchy, the moves, and the most work (nodes, tests, poses, spans)
+    /// one look did
+    pub looks: u64,
+    pub moves: u64,
+    pub look_max: u64,
 }
 
 /// How a ray is marched (the A/B of the march, `examples/exact_ab.rs`): `early`, whether a piece
@@ -2418,9 +2430,9 @@ fn holds_w(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64, w: &mut Work) -> Option
 }
 
 /// Whether the piece holds `x` (as [`holds`] says), found from its first pose that does.
-fn holds_early(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64, w: &mut Work) -> bool {
+fn holds_early(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64, w: &mut Work) -> Option<f64> {
     let Some(tr) = pc.turn else {
-        return holds_straight(pc, t, x, eps);
+        return holds_straight(pc, t, x, eps).then_some(0.0);
     };
     let poses = std::cell::Cell::new(0u64);
     let dist = |f: f64| {
@@ -2430,7 +2442,7 @@ fn holds_early(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64, w: &mut Work) -> bo
     };
     let r = holds_turning(pc, &tr, x, eps, &dist, true);
     w.poses += poses.get();
-    r.is_some()
+    r
 }
 
 /// The `j`th of `n` poses from the middle out (the middle, one after, one before, ...; the rest
@@ -2617,17 +2629,20 @@ fn exit_turning(
     Some(best)
 }
 
-/// Where the ray `o + t d` leaves the piece's volume, from no particular point in it: a straight
-/// piece's whole stretch (as [`exit_from`]); a turning one's, the run of its poses that meet the
-/// ray round `tq` (the ray's point the piece holds), each overlapping the next, to the furthest
-/// any pose between them takes it (a golden search round the furthest pose). Also whether it
-/// says the same for every point of the ray (one run). None: no run is near `tq`.
+/// Where the ray `o + t d` leaves the piece's volume, from a point of it the piece holds at pose
+/// `f`: a straight piece's whole stretch (as [`exit_from`]); a turning one's, the run of its
+/// sampled poses that meet the ray from the one at `f` (or either side of `f`), each overlapping
+/// the next, to the furthest any pose between them takes it (a golden search round the run's
+/// furthest pose): the same from any point of the run, unlike [`exit_from`], which takes the tool
+/// at `f` itself. No pose there meets the ray (the point held between poses only): the tool at
+/// `f`'s stretch. Also whether the run is the piece's every pose (the same for every point of the
+/// ray it holds). None: the ray does not meet it.
 fn stretch_end(
     pc: &Piece,
     t: &Solid,
     o: [f64; 3],
     d: [f64; 3],
-    tq: f64,
+    f: f64,
     w: &mut Work,
 ) -> Option<(f64, [f64; 3], bool)> {
     let Some(tr) = pc.turn else {
@@ -2654,56 +2669,94 @@ fn stretch_end(
     };
     let n = tr.samples.max(2) as usize;
     let h = 1.0 / (n - 1) as f64;
-    let mut sp: [Option<Span>; 16] = [None; 16];
-    for (k, s) in sp.iter_mut().enumerate().take(n) {
-        *s = at(k as f64 * h);
+    // the run of poses meeting the ray from the one the point is held at (or either side of
+    // where it is held between two), each overlapping the next: the same run from any point of it
+    let kf = f / h;
+    let k0 = if (kf - kf.round()).abs() < 1e-6 {
+        kf.round() as usize
+    } else {
+        kf.floor() as usize
     }
-    // the runs of poses meeting the ray; the one round tq (a pose's step either way: the point
-    // is within half a step of a pose, along the ray as far as a pose's tool reaches past it)
-    let slack = tr.speed * h + 1e-6;
-    let mut runs = 0;
-    let mut best: Option<(usize, f64, [f64; 3])> = None;
-    let mut k = 0;
-    while k < n {
-        if sp[k].is_none() {
-            k += 1;
-            continue;
+    .min(n - 1);
+    let mut start = None;
+    for k in [k0, k0 + 1] {
+        if k >= n {
+            break;
         }
-        runs += 1;
-        let (mut lo, mut hi, mut kb, mut nb) = (f64::INFINITY, f64::NEG_INFINITY, k, [0.0; 3]);
-        while k < n {
-            let Some(s) = sp[k] else { break };
-            lo = lo.min(s.t0);
-            if s.t1 > hi {
-                hi = s.t1;
-                kb = k;
-                nb = s.n1;
+        if let Some(s) = at(k as f64 * h) {
+            start = Some((k, s));
+            break;
+        }
+    }
+    let r = match start {
+        None => at(f).map(|s| (s.t1, s.n1, false)),
+        Some((ks, s)) => {
+            let (mut kb, mut hi, mut nb) = (ks, s.t1, s.n1);
+            let (mut lo_k, mut hi_k) = (ks, ks);
+            while lo_k > 0 {
+                let Some(s) = at((lo_k - 1) as f64 * h) else {
+                    break;
+                };
+                lo_k -= 1;
+                if s.t1 > hi {
+                    (kb, hi, nb) = (lo_k, s.t1, s.n1);
+                }
             }
-            k += 1;
+            while hi_k + 1 < n {
+                let Some(s) = at((hi_k + 1) as f64 * h) else {
+                    break;
+                };
+                hi_k += 1;
+                if s.t1 > hi {
+                    (kb, hi, nb) = (hi_k, s.t1, s.n1);
+                }
+            }
+            // the furthest between its poses: a golden search round the furthest pose (as the
+            // GPU's: STRETCH_SEARCH looks)
+            let (mut a, mut b, mut c) = (
+                kb.saturating_sub(1) as f64 * h,
+                (kb + 1).min(n - 1) as f64 * h,
+                kb as f64 * h,
+            );
+            for _ in 0..STRETCH_SEARCH {
+                if b - a < 1e-9 {
+                    break;
+                }
+                let right = b - c > c - a;
+                let x = if right {
+                    c + 0.381_966_011_250_105_2 * (b - c)
+                } else {
+                    c - 0.381_966_011_250_105_2 * (c - a)
+                };
+                match at(x) {
+                    Some(s) if s.t1 > hi => {
+                        if right {
+                            a = c;
+                        } else {
+                            b = c;
+                        }
+                        c = x;
+                        (hi, nb) = (s.t1, s.n1);
+                    }
+                    _ => {
+                        if right {
+                            b = x;
+                        } else {
+                            a = x;
+                        }
+                    }
+                }
+            }
+            // (kept for the ray's other points: the run is the piece's every pose)
+            Some((hi, nb, lo_k == 0 && hi_k == n - 1))
         }
-        if lo - slack <= tq && tq <= hi + slack && best.is_none_or(|b| hi > b.1) {
-            best = Some((kb, hi, nb));
-        }
-    }
-    let r = best.map(|(kb, hi, nb)| {
-        // the furthest between its poses
-        let (fa, fb) = (
-            kb.saturating_sub(1) as f64 * h,
-            (kb + 1).min(n - 1) as f64 * h,
-        );
-        let (_, (b, nn)) = golden(
-            fa,
-            kb as f64 * h,
-            fb,
-            (hi, nb),
-            &|f| at(f).map(|s| (s.t1, s.n1)),
-            &|a, b| a.0 > b.0,
-        );
-        (b, nn, runs == 1)
-    });
+    };
     w.spans += spans.get();
     r
 }
+
+/// How many looks the golden search for a turning piece's furthest pose takes (the GPU's too).
+const STRETCH_SEARCH: usize = 16;
 
 /// Pieces' stretch ends, by piece (an open-addressed table: a ray meets a few hundred).
 struct Memo {

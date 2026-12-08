@@ -15,8 +15,11 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::time::Instant;
 
+/// a ray's hit: t, the piece, the colour's operation, the normal
+type RayHit = (f64, Option<usize>, Option<usize>, [f64; 3]);
+
 struct Ray {
-    hit: Option<(f64, Option<usize>, Option<usize>, [f64; 3])>,
+    hit: Option<RayHit>,
     us: f64,
     w: Work,
 }
@@ -214,6 +217,9 @@ fn main() {
             println!("    tests    {}", col(&|r| r.w.tests as f64));
             println!("    poses    {}", col(&|r| r.w.poses as f64));
             println!("    spans    {}", col(&|r| r.w.spans as f64));
+            println!("    looks    {}", col(&|r| r.w.looks as f64));
+            println!("    moves    {}", col(&|r| r.w.moves as f64));
+            println!("    look max {}", col(&|r| r.w.look_max as f64));
         };
         let (base, wall) = cast(How::STEPS, grid.as_ref());
         report("STEPS (reference)", &base, wall);

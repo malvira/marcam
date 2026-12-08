@@ -150,6 +150,8 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// 0.02 mm of any point's travel) and the nearest refined between its neighbours.
 /// A move, its tool, its poses' parameters and its box.
 type Move = (Segment, ToolSolid, Vec<f64>, [f64; 3], [f64; 3]);
+/// a ray's hit: t, the piece, the colour's operation
+type RayHit = (f64, Option<usize>, Option<usize>);
 
 struct Brute {
     segs: Vec<Move>,
@@ -359,7 +361,7 @@ fn main() {
         }
         println!("{name}: CPU exact vs reference: {diff} pixels' operation differ, {far} beyond a pixel; depth worst {worst:.3} px, {deep} pixels over 1 px");
         // the march as it is against v2.0.0's (marcam::exact::How): the same surface
-        let stepwise: Vec<Option<(f64, Option<usize>, Option<usize>)>> = rays
+        let stepwise: Vec<Option<RayHit>> = rays
             .par_iter()
             .map(|&(_, d)| {
                 let mut wk = Work::default();
@@ -367,7 +369,7 @@ fn main() {
                     .map(|hh| (hh.t, hh.piece, hh.colour))
             })
             .collect();
-        let now: Vec<Option<(f64, Option<usize>, Option<usize>)>> = rays
+        let now: Vec<Option<RayHit>> = rays
             .par_iter()
             .map(|&(_, d)| {
                 sc.cast(eye, d, segs.len() as u32)

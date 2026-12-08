@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left: the sharp picture's rays marched faster, the picture exact sooner (2026-12-07)
+
+The sharp picture's rays look down the pieces' tree once a step, moving on at the first piece that holds their point by that piece's whole stretch of the ray, and a stopped ray goes on from exactly where it was in its walk. On Mar's impeller the slowest rays are 4 to 8 times faster (CPU); after a turn the picture is exact in about 2.5 s (it was 3.9 to 8 s), and no draw takes over half a second on the GPU. Colours and surfaces are as before (within a micron); where two passes finished the same surface, its shading may come from the other one (under a tenth of a degree, mostly).
+
 ### Material left: the sharp picture exact in every pixel (2026-12-07)
 
 The sharp picture's rays that do more work than one draw allows (on Mar's impeller 2 to 3% of them) were shown as their nearest neighbour's colour. They now stop where they are and go on in later draws from there, until every ray is done: the picture at rest is exact in every pixel, the same to the bit as rays never stopped. It is shown as soon as before; the last rays come in over a few seconds more (on the impeller), and the view counts as settled once they have.
