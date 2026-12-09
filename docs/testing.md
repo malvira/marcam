@@ -466,6 +466,11 @@ again (the old ones hidden while it plans, the operations before the edited one 
 once, the edited one's growing, then the new results' and no lines left): usereye's "a replan
 draws its toolpaths again".
 
+The simulation cancelled by a click on its progress ring, then the play button pressed (Mar 2026-12-09:
+it stayed greyed out, the simulation could not be run again): the playback made again and playing,
+the playhead moving: usereye's "play after the simulation is cancelled from its ring" (the plate, its
+simulation answered late with `?testSimDelayMs`).
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and

@@ -263,7 +263,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       b.querySelector(".vt-sub").textContent = k === "paths" ? (view.paths === "playhead" ? "▸" : "") : "";
     }
     const play = $("vtPlay");
-    play.disabled = !m.session?.segments;
+    // (with no playback, as after one cancelled from the ring: enabled while there are results to
+    // play, a press makes it again)
+    play.disabled = !m.session?.segments && !playable();
     // (Mar: "the play stop and rewind controls are gone") hidden only while the playback's own
     // controls are on the screen: never both gone
     play.classList.toggle("hidden", !!m.expanded && !$("simControls").classList.contains("hidden"));
@@ -305,9 +307,22 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     m.finalKey = null;
     syncFrame();
   }
+  /** Whether there are results a playback can be made of (none open, a press of play makes it). */
+  const playable = () => !!state.result?.programs?.some((p) => p.toolpath?.points?.length) && !state.planning;
   /** The small play button: the playback's controls open (from the start if at the end) and
    *  it plays; again: pause. */
   async function playButton() {
+    // (Mar: "canceling the sim by clicking the progress wheel makes it so you can't click the play
+    // button and regen the sim") the playback cancelled, or lost to an engine stopped: made again
+    // from the results, then played
+    if (!m.session && playable()) {
+      try {
+        await expand();
+        await open();
+      } catch {
+        return;
+      }
+    }
     if (!m.session?.segments) return;
     if (!m.expanded || $("simControls").classList.contains("hidden")) {
       // (its opening dropped by a newer plan: the playback after it opens unfolded)

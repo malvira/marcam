@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Play works again after the simulation is cancelled from its progress ring (2026-12-09)
+
+Mar: "canceling the sim by clicking the progress wheel makes it so you can't click the play button and regen the sim". A click on the simulation's progress ring closed the playback, and the play button stayed greyed out until something was planned again, so the simulation could not be run. The play button now stays enabled while there are toolpaths to play. A press makes the playback again, simulating the stock along if it is shown, and plays it. A user-eye check, "play after the simulation is cancelled from its ring", cancels from the ring and presses play.
+
 ### Planning in step across the browser's workers (2026-12-09)
 
 (Mar: ":8010 is good to merge") In the app, the planner and up to three of the pool's workers now plan the same project in step: at each set of pieces a finishing operation (flowline, rotary parallel, adaptive finish) or the gouge check asks ahead, each worker asks its share of the drop-cutter's questions and all of them get every answer. The toolpaths, warnings, refusals and checks are the same bit for bit. Mar's impeller: its last operation edited 16.3 → 12.6 s, its first 43.2 → 33.6 s. It needs the page cross-origin isolated, so `:8000` and `:8001` are now served with `scripts/serve.py --isolated` (the deploy, the promotion and the "marcam servers" watchdog start them that way). Each helping worker holds as much memory as the planner (the impeller: about 785 MB). Natively, planning on every core shipped in v1.2.0.

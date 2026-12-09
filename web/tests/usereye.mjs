@@ -9513,6 +9513,52 @@ try {
   // planned again, the toolpaths of the plan before are not drawn (the playback's lines hidden), the
   // operations before it drawn again at once and the dome's own growing as it is planned; once
   // planned, the new results' toolpaths drawn and the lines drawn as they came gone
+  // (Mar, 2026-12-09: "canceling the sim by clicking the progress wheel makes it so you can't click
+  // the play button and regen the sim") the plate, its simulation answered late (?testSimDelayMs):
+  // the playback open, the stock simulated along again, its ring clicked (cancelled); then the play
+  // button pressed, as a person does: the playback made again and playing, the playhead moving
+  if (want("play after the simulation is cancelled from its ring")) {
+    const slow = url + (url.includes("?") ? "&" : "?") + "testSimDelayMs=2500";
+    await S("Page.navigate", { url: slow });
+    await waitFor(() => read("!!document.getElementById('loadExample') && !!window.__marcam?.project"), "the page (slow simulation)", 60000);
+    await read("window.confirm = () => true; (() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    const openPlayback = async () => {
+      for (let i = 0; i < 30 && !(await where("#simPlay")); i++) {
+        if (await read("!document.getElementById('vtPlay').disabled")) await click("#vtPlay").catch(() => {});
+        await sleep(3000);
+      }
+      return where("#simPlay");
+    };
+    const opened = !!(await openPlayback());
+    check("the playback opens (its simulation answered late)", opened);
+    if (await read("document.body.dataset.playing === 'yes'")) await click("#simPlay");
+    const on = (await read("document.querySelector('button[data-v=stock]')?.dataset.state")) === "on";
+    if (on) await click("button[data-v=stock]");
+    await sleep(300);
+    await click("button[data-v=stock]");
+    const ring = await waitFor(() => where("#simRing"), "the simulation's ring", 20000).catch(() => null);
+    check("the simulation's ring shows while the stock is simulated along", !!ring);
+    if (ring) {
+      await click("#simRing");
+      await sleep(1500);
+      const st = () => read("(() => { const m = window.__marcam.state.machining; return { session: !!m.session, expanded: !!m.expanded, play: document.getElementById('vtPlay')?.disabled === false && !!document.getElementById('vtPlay')?.offsetParent, simPlay: !!document.getElementById('simPlay')?.offsetParent && !document.getElementById('simControls').classList.contains('hidden'), playing: document.body.dataset.playing || '' }; })()");
+      const after = await st();
+      check("cancelled from its ring: the play button there and enabled (or the controls)", after.play || after.simPlay, JSON.stringify(after));
+      // play pressed: the small button, or the controls' Play
+      if (after.play) await click("#vtPlay");
+      else if (after.simPlay) await click("#simPlay");
+      await waitFor(() => read("document.body.dataset.playing === 'yes'"), "playing", 120000 * SLACK).catch(() => {});
+      const p0 = await read("+document.getElementById('simScrub').value");
+      await sleep(2500);
+      const p1 = await read("+document.getElementById('simScrub').value");
+      const now = await st();
+      check("play pressed after the cancel: the simulation made again and playing, the playhead moving", now.session && now.playing === "yes" && p1 > p0, JSON.stringify({ after, now, p0, p1 }));
+      if (now.playing === "yes") await click("#simPlay").catch(() => {});
+    }
+    await clean("play after the simulation is cancelled from its ring");
+  }
   if (want("a replan draws its toolpaths again")) {
     await S("Page.navigate", { url });
     await appUp();
