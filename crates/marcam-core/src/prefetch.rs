@@ -16,11 +16,13 @@
 //! The answers are the drop-cutter's own (each query depends only on the index and its
 //! arguments), and the budget is counted as on one thread, so the moves, the warnings and a
 //! "too fine" refusal are the same whatever the number of threads; a guess ahead that was
-//! wrong only costs the time of asking again. In the browser (one thread for now) nothing is
-//! asked ahead.
+//! wrong only costs the time of asking again.
 //!
-//! A query takes part by going through [`query`] with a key naming its index ([`new_id`]) and
-//! its arguments.
+//! In the browser (one thread to an engine) the browser's workers share the asking instead:
+//! each its own engine planning the same project, in step ([`Pool`]).
+//!
+//! A query takes part by going through [`query`] with a key naming its index ([`index_id`])
+//! and its arguments.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -30,6 +32,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// A query: the index's id and its arguments' bits.
 pub type Key = [u64; 5];
 
+/// A pool's hand-over: this engine's answers of a set (its number, the bytes) in, every
+/// engine's out ([`Pool`]).
+pub type HandOver = Box<dyn FnMut(u64, &[u8]) -> Vec<u8>>;
+
 /// Answers got asking a piece ahead: each query with its answer and its cost.
 type Got = Vec<(Key, f64, u64)>;
 
@@ -37,6 +43,33 @@ type Got = Vec<(Key, f64, u64)>;
 pub fn new_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The id of an index made by `kind` of `tris` for `cutter`: one of the process ([`new_id`]),
+/// or, planning with a [`Pool`], one of what it is made of (the same in every engine of the
+/// pool: their answers are handed between them), its top bit set.
+pub fn index_id(kind: &str, cutter: &impl std::fmt::Debug, tris: &[[[f64; 3]; 3]]) -> u64 {
+    if !pooled() {
+        return new_id();
+    }
+    use std::hash::Hash;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    kind.hash(&mut h);
+    format!("{cutter:?}").hash(&mut h);
+    h.write_usize(tris.len());
+    for t in tris {
+        for p in t {
+            for c in p {
+                h.write_u64(c.to_bits());
+            }
+        }
+    }
+    h.finish() | 1 << 63
+}
+
+/// Whether `id` is one of what its index is made of ([`index_id`] in a pool).
+fn shared_id(id: u64) -> bool {
+    id >> 63 == 1
 }
 
 /// The arguments of a query as a key.
@@ -85,6 +118,54 @@ thread_local! {
     static ANSWERS: RefCell<Option<std::rc::Rc<Answers>>> = const { RefCell::new(None) };
     /// (using) questions answered from them, and asked then
     static COUNTS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    /// (one of several engines planning the same project in step) its share: see [`Pool`]
+    static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
+}
+
+/// One of several engines (the browser's workers, each with one thread) planning the same
+/// project in step: at each set of pieces asked ahead every engine asks its share (every
+/// `of`th piece from `share`) and hands its answers to `sync`, which returns every engine's
+/// (its own among them) once they are all there; each then plans on with all the answers at
+/// hand, as on as many threads. A set is numbered by where in the plan it is ([`Pool::stage`]):
+/// the same in every engine, the plans being the same. Engines out of step (one whose plans
+/// kept from before differ) only miss answers: the answers are keyed by what each index is
+/// made of ([`index_id`]), so any answer had is right.
+pub struct Pool {
+    pub share: usize,
+    pub of: usize,
+    /// This engine's answers of a set of pieces (bytes, [`to_bytes`]) handed over with the
+    /// set's number; returns every engine's (bytes).
+    pub sync: HandOver,
+    /// The operation being planned (its number; past the last: the gouge check), and the sets
+    /// met in it so far.
+    at: (u32, u32),
+}
+
+impl Pool {
+    pub fn new(share: usize, of: usize, sync: HandOver) -> Pool {
+        Pool {
+            share,
+            of: of.max(1),
+            sync,
+            at: (0, 0),
+        }
+    }
+
+    /// The next set's number: the operation being planned (`[op i/n]` where the plan is; the
+    /// checks after it past every operation) above, the sets met in it before below.
+    fn stage(&mut self) -> u64 {
+        let phase = crate::plan_phase_now();
+        let op = phase
+            .split_once("[op ")
+            .and_then(|(_, r)| r.split_once('/'))
+            .and_then(|(i, _)| i.parse::<u32>().ok())
+            .unwrap_or(1 << 20);
+        if self.at.0 != op {
+            self.at = (op, 0);
+        }
+        self.at.1 += 1;
+        (op as u64) << 32 | (self.at.1 - 1) as u64
+    }
 }
 
 /// The budget the pieces asked ahead share: no more than the operation has left in all (past
@@ -102,7 +183,7 @@ pub fn query(key: impl FnOnce() -> Key, f: impl FnOnce() -> f64) -> f64 {
         return f();
     }
     let k = key();
-    if mode == USING {
+    if mode != AHEAD {
         let hit = ANSWERS.with(|a| a.borrow().as_ref().and_then(|a| a.get(&k).copied()));
         return match hit {
             Some((v, cost)) => {
@@ -146,60 +227,134 @@ pub fn threads() -> usize {
     }
 }
 
-/// Whether asking ahead is worth starting: more than one thread, and not already within work
-/// asked ahead or using answers (no nesting).
+/// Whether asking ahead is worth starting: more than one thread (or one of several engines
+/// planning in step), and not already within work asked ahead or using answers (no nesting).
 pub fn can() -> bool {
-    threads() > 1 && MODE.with(|m| m.get()) == OFF
+    (threads() > 1 || POOL.with(|p| p.borrow().is_some())) && MODE.with(|m| m.get()) == OFF
 }
 
 /// Plan `pieces` ahead, each with `each` on any thread (its moves thrown away: only the
-/// answers it got are kept), and return what each returned (None: not asked, past the budget)
-/// and the answers. Nothing is asked unless [`can`].
-pub fn ahead<T: Sync, R: Send>(
-    pieces: &[T],
-    each: impl Fn(&T) -> R + Sync,
-) -> (Vec<Option<R>>, Answers) {
+/// answers it got are kept), and return the answers. Nothing is asked unless [`can`]. (One of
+/// several workers planning in rounds, see [`Pool`]: its share asked, the plan stopped.)
+pub fn ahead<T: Sync>(pieces: &[T], each: impl Fn(&T) + Sync) -> Answers {
     let mut answers = Answers::default();
-    if !can() || pieces.is_empty() {
-        return (Vec::new(), answers);
+    if !can() {
+        return answers;
+    }
+    if pooled() {
+        if pieces.is_empty() {
+            return answers;
+        }
+        let (stage, share, of) = POOL.with(|p| {
+            let mut p = p.borrow_mut();
+            let p = p.as_mut().expect("a pool");
+            (p.stage(), p.share, p.of)
+        });
+        let shared = std::sync::Arc::new(Shared {
+            used: AtomicU64::new(0),
+            limit: crate::budget::left(),
+        });
+        let mut got = Vec::new();
+        for t in pieces.iter().skip(share).step_by(of) {
+            got.extend(
+                asked(t, &each, &shared)
+                    .into_iter()
+                    .filter(|a| shared_id(a.0[0])),
+            );
+        }
+        let all =
+            POOL.with(|p| (p.borrow_mut().as_mut().expect("a pool").sync)(stage, &to_bytes(&got)));
+        add_bytes(&mut answers, &all);
+        return answers;
+    }
+    if pieces.is_empty() {
+        return answers;
     }
     let shared = std::sync::Arc::new(Shared {
         used: AtomicU64::new(0),
         limit: crate::budget::left(),
     });
-    let one = |t: &T| {
-        // (past the budget shared: the pieces left are not asked)
-        if shared.used.load(Ordering::Relaxed) > shared.limit {
-            return (None, Vec::new());
-        }
-        let aside = crate::budget::set_aside();
-        let mode = MODE.with(|m| m.replace(AHEAD));
-        let had = GOT.with(|g| std::mem::take(&mut *g.borrow_mut()));
-        let was = SHARED.with(|s| s.replace(Some(shared.clone())));
-        let r = each(t);
-        let got = GOT.with(|g| std::mem::replace(&mut *g.borrow_mut(), had));
-        SHARED.with(|s| *s.borrow_mut() = was);
-        MODE.with(|m| m.set(mode));
-        crate::budget::put_back(aside);
-        (Some(r), got)
-    };
+    let one = |t: &T| asked(t, &each, &shared);
     #[cfg(not(target_arch = "wasm32"))]
-    let all: Vec<(Option<R>, Got)> = {
+    let all: Vec<Got> = {
         use rayon::prelude::*;
         pieces.par_iter().map(one).collect()
     };
     #[cfg(target_arch = "wasm32")]
-    let all: Vec<(Option<R>, Got)> = pieces.iter().map(one).collect();
-    let n: usize = all.iter().map(|p| p.1.len()).sum();
+    let all: Vec<Got> = pieces.iter().map(one).collect();
+    let n: usize = all.iter().map(|p| p.len()).sum();
     answers.reserve(n);
-    let mut out = Vec::with_capacity(all.len());
-    for (r, got) in all {
+    for got in all {
         for (k, v, c) in got {
             answers.insert(k, (v, c));
         }
-        out.push(r);
     }
-    (out, answers)
+    answers
+}
+
+/// One piece asked ahead on this thread: its answers (this thread's counts set aside).
+fn asked<T>(t: &T, each: &impl Fn(&T), shared: &std::sync::Arc<Shared>) -> Got {
+    // (past the budget shared: the pieces left are not asked)
+    if shared.used.load(Ordering::Relaxed) > shared.limit {
+        return Vec::new();
+    }
+    let aside = crate::budget::set_aside();
+    let mode = MODE.with(|m| m.replace(AHEAD));
+    let had = GOT.with(|g| std::mem::take(&mut *g.borrow_mut()));
+    let was = SHARED.with(|s| s.replace(Some(shared.clone())));
+    each(t);
+    let got = GOT.with(|g| std::mem::replace(&mut *g.borrow_mut(), had));
+    SHARED.with(|s| *s.borrow_mut() = was);
+    MODE.with(|m| m.set(mode));
+    crate::budget::put_back(aside);
+    got
+}
+
+/// Run `f` as one of several engines planning in step ([`Pool`]).
+pub fn with_pool<R>(pool: Pool, f: impl FnOnce() -> R) -> R {
+    let had = POOL.with(|p| p.replace(Some(pool)));
+    struct Back(Option<Pool>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            POOL.with(|p| *p.borrow_mut() = self.0.take());
+        }
+    }
+    let _back = Back(had);
+    f()
+}
+
+/// Whether this is one of several engines planning in step ([`Pool`]).
+pub fn pooled() -> bool {
+    POOL.with(|p| p.borrow().is_some())
+}
+
+/// Answers as bytes (each: the key's five words, the answer, its cost; little-endian).
+pub fn to_bytes(got: &[(Key, f64, u64)]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(got.len() * 56);
+    for (k, v, c) in got {
+        for w in k {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+        out.extend_from_slice(&v.to_le_bytes());
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    out
+}
+
+/// Answers from bytes ([`to_bytes`]) added to `to`.
+pub fn add_bytes(to: &mut Answers, bytes: &[u8]) {
+    let w = |b: &[u8]| u64::from_le_bytes(b.try_into().expect("8 bytes"));
+    to.reserve(bytes.len() / 56);
+    for e in bytes.as_chunks::<56>().0 {
+        let k = [
+            w(&e[0..8]),
+            w(&e[8..16]),
+            w(&e[16..24]),
+            w(&e[24..32]),
+            w(&e[32..40]),
+        ];
+        to.insert(k, (f64::from_bits(w(&e[40..48])), w(&e[48..56])));
+    }
 }
 
 /// Run `f` (on this thread) with `answers` at hand.
@@ -207,7 +362,11 @@ pub fn using<R>(answers: Answers, f: impl FnOnce() -> R) -> R {
     if answers.is_empty() || MODE.with(|m| m.get()) != OFF {
         return f();
     }
-    let was = ANSWERS.with(|a| a.replace(Some(std::rc::Rc::new(answers))));
+    using_rc(std::rc::Rc::new(answers), f)
+}
+
+fn using_rc<R>(answers: std::rc::Rc<Answers>, f: impl FnOnce() -> R) -> R {
+    let was = ANSWERS.with(|a| a.replace(Some(answers)));
     MODE.with(|m| m.set(USING));
     // (put back however `f` ends)
     struct Back(Option<std::rc::Rc<Answers>>);
@@ -219,6 +378,19 @@ pub fn using<R>(answers: Answers, f: impl FnOnce() -> R) -> R {
     }
     let _back = Back(was);
     f()
+}
+
+/// [`using`], handing the answers back.
+pub fn using_then<R>(answers: Answers, f: impl FnOnce() -> R) -> (R, Answers) {
+    if answers.is_empty() || MODE.with(|m| m.get()) != OFF {
+        return (f(), answers);
+    }
+    let rc = std::rc::Rc::new(answers);
+    let r = using_rc(rc.clone(), f);
+    (
+        r,
+        std::rc::Rc::try_unwrap(rc).unwrap_or_else(|rc| (*rc).clone()),
+    )
 }
 
 /// Questions answered from answers asked ahead, and asked then, on this thread so far (and
@@ -255,8 +427,9 @@ mod tests {
     fn answers_asked_ahead_are_used_and_counted_as_asked() {
         on_threads(3, || {
             let xs: Vec<f64> = (0..100).map(|i| i as f64).collect();
-            let (r, answers) = ahead(&xs, |&x| sq(x));
-            assert_eq!(r.len(), 100);
+            let answers = ahead(&xs, |&x| {
+                sq(x);
+            });
             assert_eq!(answers.len(), 100);
             let _g = crate::budget::Guard::start(1_000_000);
             let got: Vec<f64> = using(answers, || {
@@ -274,7 +447,9 @@ mod tests {
         on_threads(3, || {
             let _g = crate::budget::Guard::start(200);
             let xs: Vec<f64> = (0..1000).map(|i| i as f64).collect();
-            let (_, answers) = ahead(&xs, |&x| sq(x));
+            let answers = ahead(&xs, |&x| {
+                sq(x);
+            });
             assert!(answers.len() < 1000, "{}", answers.len());
             // (this thread's own count untouched)
             assert_eq!(crate::budget::used(), 0);

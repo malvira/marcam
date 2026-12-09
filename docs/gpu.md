@@ -91,11 +91,11 @@ In the app (WASM, headless Chrome), the impeller: opened 44.5 → **24.0 s**, it
 20.2 → **8.2 s**, its first edited 44.4 → 22.4 s (the same machining time estimates). The G-code of every example and every
 check's findings are byte-identical before and after.
 
-## Planning speedups, phase 2: more cores (native, exact)
+## Planning speedups, phase 2: more cores (native and in the browser, exact)
 
 Drop-cutter answers asked ahead on every core (`marcam::prefetch`, see
-[architecture.md](architecture.md)). Native (`perf_assess`, 32 threads), v1.1.0 → phase 2, the same
-G-code; on one thread the same times as v1.1.0:
+[architecture.md](architecture.md)); in the browser, the planner and three of the pool's workers in step.
+Native (`perf_assess`, 32 threads), v1.1.0 → phase 2, the same G-code:
 
 | Part | cold | last operation edited |
 | --- | ---: | ---: |
@@ -103,7 +103,12 @@ G-code; on one thread the same times as v1.1.0:
 | plate (finish test) | 38.3 → **20.7 s** | 20.0 → **7.8 s** |
 | knob | 1.87 → **0.59 s** | 0.35 → 0.33 s |
 
-The browser plans on one thread as before. Not split yet: indexed roughing, the holder check in 3D.
+In the app, the impeller, one worker → in step (the same page, back to back): opened 46.4 → 48.1 s, last
+operation edited 16.3 → **12.6 s**, first edited 43.2 → **33.6 s** (the PC was slower that day than in
+phase 1's runs; the same machining time estimates). The browser engine in Node, 3 helpers: plate opened
+42.4 → 29.5 s, its last operation edited 23.6 → 10.8 s. Each helper holds as much memory as the planner
+(impeller ~785 MB, plate ~290 MB); six helpers were no faster than three. Not split yet: indexed
+roughing, the holder check in 3D.
 
 ## Determinism: why the GPU must not write G-code
 

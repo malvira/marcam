@@ -1313,7 +1313,7 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     } else {
         Vec::new()
     };
-    let (_, ahead) = crate::prefetch::ahead(&regions, |&g| {
+    let ahead = crate::prefetch::ahead(&regions, |&g| {
         levels(cx, g, &cells_of[g], &own, &dist);
     });
     crate::step_span(Some((STEEP_FROM, WALLS_FROM)));
@@ -1339,7 +1339,7 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     } else {
         Vec::new()
     };
-    let (_, ahead) = crate::prefetch::ahead(&pieces, |&k| {
+    let ahead = crate::prefetch::ahead(&pieces, |&k| {
         let mut b = Builder::new();
         let p = chains[k][0].pts[0];
         b.p3 = Some([p[0], p[1], cx.safe]);
@@ -2339,7 +2339,7 @@ fn shallow(
     } else {
         Vec::new()
     };
-    let (_, ahead) = crate::prefetch::ahead(&pieces, |&g| {
+    let ahead = crate::prefetch::ahead(&pieces, |&g| {
         let mut b = Builder::new();
         let mut len = 0.0;
         shallow_region(
@@ -2757,7 +2757,7 @@ pub fn plan(
     };
     // (on every core: the surface's rows asked ahead, see crate::prefetch)
     let rows: Vec<usize> = (0..ny).collect();
-    let (_, ahead) = crate::prefetch::ahead(&rows, |&j| {
+    let ahead = crate::prefetch::ahead(&rows, |&j| {
         for c in j * nx..(j + 1) * nx {
             let [x, y] = f.pos(c);
             let z = dc.z_at(x, y, f64::NEG_INFINITY);

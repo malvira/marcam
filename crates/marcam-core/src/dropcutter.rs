@@ -312,7 +312,7 @@ impl DropCutter {
             }
         }
         DropCutter {
-            id: crate::prefetch::new_id(),
+            id: crate::prefetch::index_id("dropcutter", &cutter, &mesh.triangles),
             cutter,
             tris,
             x0: lo,
@@ -543,7 +543,7 @@ impl OffsetDrop {
             }
         }
         OffsetDrop {
-            id: crate::prefetch::new_id(),
+            id: crate::prefetch::index_id("offsetdrop", &cutter, &mesh.triangles),
             cutter,
             tris: of
                 .iter()

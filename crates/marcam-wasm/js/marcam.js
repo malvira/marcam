@@ -18,7 +18,9 @@ async function instantiate(source, imports) {
   return (await WebAssembly.instantiate(await resp.arrayBuffer(), imports)).instance;
 }
 
-/** `opts.onPhase(text)`: told where a long call is as it goes (the operation being planned,
+/** `opts.onAhead(stage, bytes)`: (planAndPost with `opts.pool`, planning in step with other
+ *  engines) this engine's answers of set `stage`; returns every engine's (bytes), waiting for
+ *  them (Atomics.wait in a worker). `opts.onPhase(text)`: told where a long call is as it goes (the operation being planned,
  *  the checks), for diagnostics. `opts.onMoves(meta, points)`: a plan's toolpaths as they are
  *  made (`planAndPost` with `stream: true`): `points` a Float32Array as `toolpath.points`, `meta`
  *  {program, done, ops: [{id, start}]} (which operation each run of points is of; `done`: the
@@ -26,6 +28,7 @@ async function instantiate(source, imports) {
  *  true` planned, as it is kept (JSON text), for `seedPlanCache` of another engine. */
 export async function load(source, opts = {}) {
   let mem = null;
+  let ahead = null;
   const imports = {
     env: {
       marcam_phase: (ptr, len) => {
@@ -38,6 +41,15 @@ export async function load(source, opts = {}) {
         if (opts.onCached && mem) opts.onCached(dec.decode(new Uint8Array(mem.buffer, key, keyLen).slice()), dec.decode(new Uint8Array(mem.buffer, op, opLen).slice()));
       },
       marcam_now: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
+      marcam_ahead: (stage, ptr, len) => {
+        const mine = new Uint8Array(mem.buffer, ptr, len).slice();
+        ahead = opts.onAhead ? opts.onAhead(stage, mine) : mine;
+        return ahead.length;
+      },
+      marcam_ahead_read: (ptr, len) => {
+        new Uint8Array(mem.buffer, ptr, len).set(ahead.subarray(0, len));
+        ahead = null;
+      },
     },
   };
   const inst = await instantiate(source, imports);
@@ -151,6 +163,8 @@ export async function load(source, opts = {}) {
     // operations another engine planned (what its opts.onCached was told, as the JSON text
     // `[[key, op], ...]`), kept in this one's plan cache: a plan of them here reuses them
     seedPlanCache: (entriesJson) => call("seed_plan_cache", entriesJson),
+    // the engine's memory (bytes)
+    memoryBytes: () => memory.buffer.byteLength,
     readGcode: (text, frame) => call("read_gcode", text, frame || "three"),
     addCustom: (doc, opts) => call("add_custom", doc, opts),
     gapPick: (opts) => call("gap_pick", opts || {}),

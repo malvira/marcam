@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Planning in step across the browser's workers (2026-12-09)
+
+(Mar: ":8010 is good to merge") In the app, the planner and up to three of the pool's workers now plan the same project in step: at each set of pieces a finishing operation (flowline, rotary parallel, adaptive finish) or the gouge check asks ahead, each worker asks its share of the drop-cutter's questions and all of them get every answer. The toolpaths, warnings, refusals and checks are the same bit for bit. Mar's impeller: its last operation edited 16.3 → 12.6 s, its first 43.2 → 33.6 s. It needs the page cross-origin isolated, so `:8000` and `:8001` are now served with `scripts/serve.py --isolated` (the deploy, the promotion and the "marcam servers" watchdog start them that way). Each helping worker holds as much memory as the planner (the impeller: about 785 MB). Natively, planning on every core shipped in v1.2.0.
+
 ### A replan clears the toolpaths and draws them again as they are planned (2026-12-09)
 
 Mar: "when replanning you should clear the toolpaths from the render view and start redrawing them live again". After an edit, the toolpaths of the plan before stayed on the screen while the new plan's lines were drawn faintly over them, so the old and new toolpaths were mixed until the plan was done. Now the old toolpaths go as soon as the replan starts. The operations before the edited one, which are unchanged, are drawn again at once, and the rest are drawn as they are planned, the same as a first plan. Once the plan is done, its toolpaths take their place. A plan that fails or is stopped shows the old toolpaths again. A user-eye check, "a replan draws its toolpaths again", covers it.

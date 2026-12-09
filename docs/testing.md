@@ -283,8 +283,13 @@ with the plan cache), and the unit tests beside them (`index_cache`, `check_cach
 indexes' bins as before; a bar, a block and the 3D bar taken up the same, state for state; the two
 passes' 3D confirmations on one bar the same as each on its own, from the start and taken up).
 Planning on several cores likewise: `tests/threads.rs` plans every example, the rotary finishing
-patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads and compares toolpaths, gouge
-and collision reports bit for bit.
+patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads, and with 3 engines in step
+(as the browser's workers), and compares toolpaths, gouge
+and collision reports bit for bit. In the app, usereye (its own server started with `--isolated`, as
+`:8000` is served) has "planning in step across the workers": the page cross-origin isolated, Mar's
+impeller (fixtures-local) planned in step, its sets of answers shared, the same G-code as with
+`?testNoStep` (one worker). e2e, stress and the harness serve the page without isolation: one worker,
+as an embedder without the headers gets.
 
 **NC files checked as a machine runs them** (Mar, 2026-12-04: the flowline file had no Y word while the
 simulation, which plays the toolpath and not the file, was right). `crates/marcam-core/tests/nc_check/`

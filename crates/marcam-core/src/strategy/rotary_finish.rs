@@ -552,5 +552,4 @@ pub(crate) fn refine_ahead(
             refine(&mut b, cl, p0, [x, cl(x, a), a], tol, 0, feeds);
         }
     })
-    .1
 }

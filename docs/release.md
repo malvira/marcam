@@ -92,6 +92,9 @@ deploy swaps files, and the server keeps running. It also answers `/web/version.
 corner: after the deploy `v1.4.0-1-gabc1234` (the commit past the last tag), once `release.mjs` has tagged
 it `v1.4.1`. `:8001` shows its stable tag the same way. (`marcam-serve` is a worktree of the main clone, not of
 yours: `release.mjs` fetches each tag it pushes into the server's checkout, so the corner says it within 5 s.)
+`:8000` and `:8001` run with `--isolated` (since the in-step merge, 2026-12-09): the server also sends COOP/COEP headers
+(the page cross-origin isolated: SharedArrayBuffer, so plans are shared by the workers in step); without
+it the app plans on one worker.
 
 1. Build the engine at the merged commit, in your own clone: `sh scripts/build-wasm.sh` (and
    `sh scripts/build-step-wasm.sh` if STEP import changed). Then
@@ -122,10 +125,11 @@ Desktop: "Start marcam servers") starts whichever of the two is not answering, a
 or the Claude session that ran it, ends. By hand, one of them:
 
 ```powershell
-Start-Process python -ArgumentList 'scripts\serve.py','8000','.' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
+Start-Process python -ArgumentList 'scripts\serve.py','8000','.','--isolated' -WorkingDirectory C:\Users\malvira\ClaudeCode\marcam-serve -WindowStyle Hidden
 ```
 
-(`8001` in `marcam-serve-8001` for the stable one.) Never start them as children of your own shell: they
+(`8001` in `marcam-serve-8001` for the stable one.) Both with `--isolated` (2026-12-09): without it the app
+still works, but plans on one worker. Never start them as children of your own shell: they
 end with it.
 
 **They start at log on, and come back if one stops** (Mar, 2026-12-05). A Task Scheduler task, "marcam
@@ -133,7 +137,7 @@ servers" (user malvira, normal rights, trigger At log on), runs
 `C:\Users\malvira\ClaudeCode\marcam-servers-watchdog.ps1` with no window (through
 `marcam-servers-watchdog.vbs` beside it). Every 15 s it asks each port for `/web/`; one that has not
 answered twice, 10 s apart, with nothing listening on its port, is started again as above, each in its own
-checkout (`:8001` keeps serving its stable one). Its log is `marcam-servers-watchdog.log`, and each
+checkout (`:8001` keeps serving its stable one), with `--isolated`. Its log is `marcam-servers-watchdog.log`, and each
 server it starts writes to `marcam-server-<port>.log` (all beside it). It never fights a deploy: while
 `C:\Users\malvira\ClaudeCode\marcam-servers.deploying` exists (younger than 10 minutes) it starts
 nothing, so **a deploy that stops a server writes that file first and deletes it once the server is

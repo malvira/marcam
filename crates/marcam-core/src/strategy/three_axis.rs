@@ -1292,7 +1292,7 @@ impl DropCutter3 {
                 .then(p.cmp(&q))
         });
         DropCutter3 {
-            id: crate::prefetch::new_id(),
+            id: crate::prefetch::index_id("dropcutter3 few", &cutter, &tris),
             cutter,
             x0: lo[0] - r,
             y0: lo[1] - r,
@@ -1430,7 +1430,7 @@ impl DropCutter3 {
         }
         let planes = planes_of(&mesh.triangles, cutter);
         DropCutter3 {
-            id: crate::prefetch::new_id(),
+            id: crate::prefetch::index_id("dropcutter3", &cutter, &mesh.triangles),
             cutter,
             tris: mesh.triangles.clone(),
             boxes,

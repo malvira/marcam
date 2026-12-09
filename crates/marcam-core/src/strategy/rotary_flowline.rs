@@ -227,7 +227,7 @@ pub fn rotary_flowline(
     // (about a third of the operation on the small impeller)
     crate::step_span(Some((0, 350)));
     // (on every core: the rows asked ahead, see crate::prefetch)
-    let (_, rows) = crate::prefetch::ahead(&xs, |&x| {
+    let rows = crate::prefetch::ahead(&xs, |&x| {
         (0..per_row).for_each(|k| {
             cl(x, k as f64 * SEARCH_DEG);
         })
@@ -420,11 +420,12 @@ fn passes_ahead(
     if !crate::prefetch::can() {
         return Default::default();
     }
-    let (widest, mut answers) = crate::prefetch::ahead(chans, widest_of);
-    // (past the budget: the passes not asked, the operation refused anyway)
-    let Some(widest) = widest.into_iter().collect::<Option<Vec<f64>>>() else {
-        return answers;
-    };
+    let answers = crate::prefetch::ahead(chans, |c| {
+        widest_of(c);
+    });
+    let (widest, mut answers) = crate::prefetch::using_then(answers, || {
+        chans.iter().map(widest_of).collect::<Vec<f64>>()
+    });
     // a pass: where it starts (X, A), and the points it goes to
     type Piece = ((f64, f64), Vec<(f64, f64)>);
     let mut pieces: Vec<Piece> = Vec::new();
@@ -462,7 +463,7 @@ fn passes_ahead(
         }
         a = from.1;
     }
-    let (_, more) = crate::prefetch::ahead(&pieces, |((x, a), pts)| {
+    let more = crate::prefetch::ahead(&pieces, |((x, a), pts)| {
         let mut b = Builder::new();
         (b.x, b.r, b.a) = (Some(*x), Some(cl(*x, *a)), *a);
         for &(x, a) in pts {

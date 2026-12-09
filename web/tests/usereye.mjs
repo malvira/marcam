@@ -86,9 +86,10 @@ async function start() {
   process.on("exit", cleanup);
   let url = arg("--url");
   if (!url) {
-    // served as :8000 is served (the same server: its caching headers too)
+    // served as :8000 is served (the same server: its caching headers too, and cross-origin
+    // isolated, so plans are shared by the workers in step as there)
     const port = await freePort();
-    children.push(spawn(process.platform === "win32" ? "python" : "python3", [join(root, "scripts", "serve.py"), String(port), root], { stdio: "ignore" }));
+    children.push(spawn(process.platform === "win32" ? "python" : "python3", [join(root, "scripts", "serve.py"), String(port), root, "--isolated"], { stdio: "ignore" }));
     url = `http://127.0.0.1:${port}/web/`;
     // (node:http, its body read: Node's fetch left a body unread and undici asserted on
     // Windows CI, `assert(!this.paused)`, after e2e had passed)
@@ -4408,6 +4409,44 @@ try {
           JSON.stringify({ before: JSON.parse(before), after }).slice(0, 900));
         await clean("Mar's impeller centred with its picks");
       }
+    }
+  }
+  // ---------------------------------------------------------------- planning in step
+  // (Mar, 2026-12-09: ":8010 is good to merge") the page cross-origin isolated, as :8000 is served:
+  // Mar's impeller (a copy, where it is beside the checkout) opened and planned by the planner and the
+  // pool's workers in step (sets of answers handed between them), then opened again with
+  // ?testNoStep, planned by one worker: the same G-code
+  if (want("planning in step across the workers")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-adaptive-finish.marcam");
+    const isolated = await read("globalThis.crossOriginIsolated === true");
+    check("the page is cross-origin isolated, as :8000 serves it", isolated, String(isolated));
+    if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
+    else {
+      const planOnce = async (u) => {
+        await S("Page.navigate", { url: u });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        await waitFor(() => read("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        const t0 = Date.now();
+        await waitFor(() => read("document.body.dataset.state === 'done' && window.__marcam.planIdle() && !!window.__marcam.state.result"), "planned", 600000 * SLACK).catch(() => {});
+        return read(`(async () => {
+          const progs = window.__marcam.state.result?.programs || [];
+          const text = progs.map((p) => p.name + String.fromCharCode(10) + p.gcode).join(String.fromCharCode(10));
+          const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+          return { ms: ${Date.now() - t0}, programs: progs.length, bytes: text.length, sha: [...new Uint8Array(d)].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join(''), step: window.__marcam.lastStep || null };
+        })()`);
+      };
+      const inStep = await planOnce(url);
+      const alone = await planOnce(url + (url.includes("?") ? "&" : "?") + "testNoStep");
+      check("Mar's impeller planned in step: the pool's workers shared its sets of answers", !!inStep.step && inStep.step.sets > 0 && inStep.step.inStep > 0, JSON.stringify(inStep));
+      check("the same G-code as planned by one worker", inStep.programs > 0 && inStep.sha === alone.sha && inStep.bytes === alone.bytes, JSON.stringify({ inStep, alone }));
+      await clean("planning in step across the workers");
     }
   }
   // ---------------------------------------------------------------- rotary adaptive finish across its slider

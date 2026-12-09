@@ -1883,6 +1883,11 @@ pub(crate) fn plan_phase(what: String) {
     step_span(None);
 }
 
+/// Where the plan being made is, as last told ([`plan_phase`]; empty between plans).
+pub(crate) fn plan_phase_now() -> String {
+    PLAN_PHASE.with(|p| p.borrow().clone())
+}
+
 /// The long step that begins stands for per mille `from` to `to` of the operation (or angle)
 /// being planned ([`phase_step`] tells how far into it the work is); None: no step.
 pub(crate) fn step_span(span: Option<(usize, usize)>) {
@@ -4883,7 +4888,6 @@ fn gouge_ahead(
             }
         }
     })
-    .1
 }
 
 /// The part turned to the angles of an indexed roughing, to drop on: tens of megabytes each of a

@@ -27,22 +27,25 @@ fn jobs_of(text: &str, dir: &Path) -> Vec<(String, Job, Option<Mesh>)> {
 /// Planned, gouge-checked and collision-checked as `plan_and_post` does, on `n` threads: the
 /// plan as JSON (or the refusal), the reports as their debug text (every bit of each f64).
 fn run(n: usize, job: &Job, mesh: Option<&Mesh>) -> (String, String, String) {
-    on_threads(n, || {
-        let scope = marcam::index_cache::scope();
-        let tps = match marcam::plan_with_mesh(job, mesh) {
-            Ok(t) => t,
-            Err(e) => return (format!("refused: {e}"), String::new(), String::new()),
-        };
-        let gouge = marcam::gouge_check(job, &tps, mesh).unwrap();
-        drop(scope);
-        let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
-        let coll = marcam::collision_check(job, &tps, &m.post).unwrap();
-        (
-            serde_json::to_string(&tps).unwrap(),
-            format!("{gouge:?}"),
-            format!("{coll:?}"),
-        )
-    })
+    on_threads(n, || run_here(job, mesh))
+}
+
+/// [`run`] on this thread (and the threads it is given).
+fn run_here(job: &Job, mesh: Option<&Mesh>) -> (String, String, String) {
+    let scope = marcam::index_cache::scope();
+    let tps = match marcam::plan_with_mesh(job, mesh) {
+        Ok(t) => t,
+        Err(e) => return (format!("refused: {e}"), String::new(), String::new()),
+    };
+    let gouge = marcam::gouge_check(job, &tps, mesh).unwrap();
+    drop(scope);
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let coll = marcam::collision_check(job, &tps, &m.post).unwrap();
+    (
+        serde_json::to_string(&tps).unwrap(),
+        format!("{gouge:?}"),
+        format!("{coll:?}"),
+    )
 }
 
 fn same_on_1_3_7(name: &str, job: &Job, mesh: Option<&Mesh>) -> String {
@@ -276,4 +279,65 @@ fn the_answers_asked_ahead_are_the_ones_used() {
         assert!(hit > 1000, "{name}: {hit} answered, {missed} asked");
         assert!(missed * 50 < hit, "{name}: {hit} answered, {missed} asked");
     }
+}
+
+/// Planned by `n` engines in step (marcam::prefetch::Pool, as the browser's workers plan), each
+/// on its own thread with one thread for itself: what the first (the planner) made.
+fn in_step(n: usize, job: &Job, mesh: Option<&Mesh>) -> (String, String, String) {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Condvar, Mutex};
+    type Hub = (Mutex<HashMap<u64, Vec<Vec<u8>>>>, Condvar);
+    let hub: Arc<Hub> = Arc::new((Mutex::new(HashMap::new()), Condvar::new()));
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..n)
+            .map(|i| {
+                let hub = hub.clone();
+                s.spawn(move || {
+                    on_threads(1, || {
+                        let sync = move |stage: u64, mine: &[u8]| {
+                            let (m, cv) = &*hub;
+                            let mut g = m.lock().unwrap();
+                            g.entry(stage).or_default().push(mine.to_vec());
+                            cv.notify_all();
+                            while g[&stage].len() < n {
+                                g = cv.wait(g).unwrap();
+                            }
+                            g[&stage].concat()
+                        };
+                        let pool = marcam::prefetch::Pool::new(i, n, Box::new(sync));
+                        let (out, hits) = marcam::prefetch::with_pool(pool, || {
+                            marcam::prefetch::counts();
+                            let out = run_here(job, mesh);
+                            (out, marcam::prefetch::counts().0)
+                        });
+                        // (the answers handed over used: not planned alone)
+                        assert!(hits > 1000, "engine {i}: {hits} answered");
+                        out
+                    })
+                })
+            })
+            .collect();
+        all.into_iter().map(|h| h.join().unwrap()).next().unwrap()
+    })
+}
+
+#[test]
+fn engines_planning_in_step_plan_the_same_as_one() {
+    let mesh = finned();
+    for (name, ops) in [
+        ("flowline", vec![flowline(json!({}))]),
+        ("parallel circular", vec![parallel("circular", json!({}))]),
+    ] {
+        let job = rotary_job(ops);
+        let one = run(1, &job, Some(&mesh));
+        let step = in_step(3, &job, Some(&mesh));
+        assert!(one.0 == step.0, "{name}: toolpaths differ in step");
+        assert_eq!(one.1, step.1, "{name}: gouge check in step");
+        assert_eq!(one.2, step.2, "{name}: collision check in step");
+    }
+    let (job, mesh) = domes(0.6);
+    let one = run(1, &job, mesh.as_ref());
+    let step = in_step(3, &job, mesh.as_ref());
+    assert!(one.0 == step.0, "adaptive finish: toolpaths differ in step");
+    assert_eq!(one.1, step.1, "adaptive finish: gouge check in step");
 }
