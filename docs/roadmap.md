@@ -90,9 +90,12 @@ Steps 3, 5 and 6 wait for Mar.
 - **Thread milling on bosses** (2026-12-05, Mar asked; on the branch `feature/thread-milling`, not merged):
   round bosses picked for thread milling, threaded outside at their size; the size guess from M1 up.
   Rotary thread milling round the A axis (`rotary_thread`) on the same branch.
-- **An operation's limits as handles in the 3D view** (2026-12-08, Mar asked; on the branch
-  `feature/range-gizmos`, not merged): X, Y and A range ends, the floor and the tip's radius dragged,
-  written to the operation's fields (`web/rangegizmo.js`).
+- **An operation's limits as handles in the 3D view** (2026-12-08, Mar asked; merged 2026-12-09): X,
+  Y and A range ends, a thread's or knurl's X ends, a chamfer's corner, the floor, the tip's radius,
+  the top and the depth dragged, written to the operation's fields (`web/rangegizmo.js`).
+- **A limits for the rotary operations that cut all the way round** (Mar said yes 2026-12-09, next):
+  an A window in the engine for rotary turning, roughing, flowline, wall, deburr, knurl, flank chamfer
+  and rotary thread, so they get A handles too.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 

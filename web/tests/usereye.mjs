@@ -10405,12 +10405,107 @@ try {
     const p2 = await look();
     await shot("limits_vise_floor_dragged");
     check("its floor dragged 1.5 mm up: in the field and the operation", near(p2.op.floor, p1.op.floor + 1.5, 0.3) && !p2.error, JSON.stringify({ was: p1.op.floor, p2 }));
-    // another operation without limits (the bore): no handles
+    // another operation without X, Y or floor limits (the bore): only its top and depth
     await click("#tree .tree-op .tree-label", "^Bore");
     await settled();
     const p3 = await look();
-    check("an operation with no ranges selected (the bore): no range handles", !p3.shown, JSON.stringify(p3));
+    const p3z = await read("[window.__marcam.rangeHandles.screenOf('top', 0), window.__marcam.rangeHandles.screenOf('depth', 0)].map((p) => !!p)");
+    check("an operation with no X, Y or floor limits selected (the bore): no X, Y or floor handles, only its top's and depth's", p3.shown && !p3.at.x_range0 && !p3.at.y_range0 && !p3.at.floor0 && p3z[0] && p3z[1], JSON.stringify({ p3, p3z }));
     await clean("an operation's limits on a vise");
+  }
+  if (want("every operation's limit handles")) {
+    // (Mar: "consider checking for each op that they have the range handles that are available
+    // to them") every example's every operation selected in turn: a handle for each limit its
+    // type has (X ends: a range, a thread's From and To, a knurl's body ends, a chamfer's corner;
+    // Y ends; A ends; the floor; the radius its tip stays above; its top and depth), and none for
+    // a limit it lacks; then the knob's knurl's body end and the plate's pocket's depth dragged
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const load = async (name) => {
+      await read(`(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = ${JSON.stringify(name)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await click("#loadExample");
+      await settled();
+    };
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    /** The selected operation: its type, the limits it has, the handles shown, its fields. */
+    const look = () => read(`(() => {
+      const st = window.__marcam.state, rh = window.__marcam.rangeHandles, info = window.__marcam.tree.rangeInfo();
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.id === st.tree.selected);
+      const shown = [];
+      for (const k of ['x_range', 'y_range', 'a_range', 'floor', 'min_radius', 'top', 'depth']) for (const i of [0, 1]) { const p = rh.screenOf(k, i); if (p) shown.push(k + i); }
+      const at = {};
+      for (const k of shown) at[k] = rh.screenOf(k.slice(0, -1), +k.slice(-1)).map(Math.round);
+      return { type: op?.type, name: op?.name, keys: info?.keys || [], box: !!info?.box, shown, at, op: op && Object.fromEntries(['x_range', 'x_start', 'x_end', 'body_back', 'body_front', 'edge', 'top', 'depth', 'max_depth'].filter((k) => k in op).map((k) => [k, op[k]])) };
+    })()`);
+    /** The handles an operation with these limits should show. */
+    const expected = (keys) => {
+      const k = new Set(keys), e = new Set();
+      if (k.has("x_range") || (k.has("x_start") && k.has("x_end")) || (k.has("body_back") && k.has("body_front"))) e.add("x_range0").add("x_range1");
+      if (k.has("edge")) e.add("x_range0").add("top0");
+      if (k.has("y_range")) e.add("y_range0").add("y_range1");
+      if (k.has("a_range")) e.add("a_range0").add("a_range1");
+      if (k.has("floor")) e.add("floor0");
+      if (k.has("min_radius")) e.add("min_radius0");
+      if (k.has("top")) e.add("top0");
+      return e;
+    };
+    const ahead = (k, i, dir, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.rangeHandles.state; const h = g.handles.find((x) => x.userData.key === ${JSON.stringify(k)} && x.userData.i === ${i}); const p = new v.THREE.Vector3(); h.getWorldPosition(p); const d = new v.THREE.Vector3(${dir.join(",")}); p.addScaledVector(d, ${mm}); p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const seen = {};
+    for (const ex of ["knob", "knob_finish", "knob_indexed", "ring", "plate"]) {
+      await load(ex);
+      const n = await read("[...document.querySelectorAll('#tree .tree-op .tree-label')].length");
+      for (let i = 0; i < n; i++) {
+        const p = await read(`(() => { const e = [...document.querySelectorAll('#tree .tree-op .tree-label')][${i}]; if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        if (!p) continue;
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        await settled();
+        const o = await look();
+        if (!o.type || o.type === "parting") continue;
+        const want_ = [...expected(o.keys)].sort(), got = [...o.shown].filter((k) => k !== "depth0").sort();
+        // (a depth's handle shows when it has one)
+        const depthOk = !(o.keys.includes("depth") || o.keys.includes("max_depth")) ? !o.shown.includes("depth0") : (o.op?.depth ?? o.op?.max_depth) == null || o.shown.includes("depth0");
+        const ok = JSON.stringify(want_) === JSON.stringify(got) && depthOk;
+        seen[o.type] = seen[o.type] || { ok: true, ex, name: o.name, keys: o.keys, shown: o.shown };
+        if (!ok) seen[o.type] = { ok: false, ex, name: o.name, keys: o.keys, shown: o.shown, want: want_ };
+      }
+      await clean(`every operation's limit handles: ${ex}`);
+    }
+    const bad = Object.entries(seen).filter(([, v]) => !v.ok);
+    check(`every example's operations but the plaque's (its 3D roughing has the dome's limits; ${Object.keys(seen).sort().join(", ")}): each shows a handle for each limit its type has and none for one it lacks`, Object.keys(seen).length > 5 && !bad.length, JSON.stringify(bad.length ? bad : seen));
+    // the knob's knurl: its front body end dragged 2 mm back along the bar
+    await load("knob");
+    await click("#tree .tree-op .tree-label", "knurl");
+    await settled();
+    const n0 = await look();
+    await drag(n0.at.x_range1, await ahead("x_range", 1, [1, 0, 0], -2), 12);
+    await planned();
+    const n1 = await look();
+    await shot("limits_knurl_dragged");
+    check("the knob's knurl: its body's front end dragged 2 mm along the bar: its body front's X 2 mm less, its radius as it was, the back end as it was",
+      Array.isArray(n1.op.body_front) && Math.abs(n1.op.body_front[0] - (n0.op.body_front[0] - 2)) < 0.5 && n1.op.body_front[1] === n0.op.body_front[1] && JSON.stringify(n1.op.body_back) === JSON.stringify(n0.op.body_back), JSON.stringify({ n0: n0.op, n1: n1.op }));
+    await clean("the knurl's body end dragged");
+    // the plate's pocket: its depth's handle dragged 1 mm up (less deep)
+    await load("plate");
+    await click("#tree .tree-op .tree-label", "pocket");
+    await settled();
+    const q0 = await look();
+    const dk = "depth" in (q0.op || {}) ? "depth" : "max_depth";
+    if (q0.at.depth0) {
+      await drag(q0.at.depth0, await ahead("depth", 0, [0, 0, 1], 1), 12);
+      await planned();
+    }
+    const q1 = await look();
+    await shot("limits_pocket_depth_dragged");
+    check("the plate's pocket: its depth's handle dragged 1 mm up: its depth 1 mm less",
+      !!q0.at.depth0 && Math.abs(q1.op[dk] - (q0.op[dk] - 1)) < 0.3, JSON.stringify({ q0, q1 }));
+    await clean("the pocket's depth dragged");
   }
   if (want("a parting's starting depth dragged")) {
     // (Mar: "the parting operation should have a gizmo for setting the starting depth of cut in

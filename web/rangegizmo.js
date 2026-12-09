@@ -8,13 +8,20 @@
 //
 // On the 4th axis, X is along the bar and A round it (as the paths are drawn: A 0 on top, 90
 // towards +Y); a 3+1 operation's X and Y ranges and floor are in the frame turned to its A.
+// (Mar: every operation the handles its limits allow) X also from a rotary thread's From and To X
+// and a knurl's body ends ([x, r], its r kept); Z from a top and the depth below it (pocket, drill,
+// bore, contour, chamfer, thread mill, face, engrave, V-carve): a handle for each, the depth's
+// at the bottom of the cut (dragged, the depth changes; the top's keeps it). A top dragged back
+// to the stock's surface is emptied (the stock's). On the bar without a 3+1 frame (engrave,
+// V-carve wrapped round it) they are radii. A flank chamfer's corner ([x, r]): one X handle and
+// one out from the bar.
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
 const DEG = Math.PI / 180;
 const SNAP = 0.6; // (mm: X held at a part's end within this)
 /** The limits a handle can set, in the order they are looked for. */
-export const RANGE_KEYS = ["x_range", "y_range", "a_range", "floor", "min_radius"];
+export const RANGE_KEYS = ["x_range", "y_range", "a_range", "floor", "min_radius", "x_start", "x_end", "body_back", "body_front", "edge", "top", "depth", "max_depth"];
 const COLOR = { x: 0xff5a3c, y: 0x35c46a, z: 0x3c8cff, a: 0xd59a1c, region: 0xffd37a };
 
 export function rangeHandles({ state, rangeInfo, $ }) {
@@ -47,6 +54,21 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     return b.isEmpty() ? null : b;
   }
 
+  /** [x min, x max, y min, y max] of the operation's own outline, points or corners; null. */
+  function outline(op) {
+    const pts = [];
+    const add = (q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]) && pts.push(q);
+    for (const path of Array.isArray(op.paths) ? op.paths : []) for (const q of Array.isArray(path) ? path : []) add(q);
+    for (const q of Array.isArray(op.path) ? op.path : []) add(q);
+    for (const q of Array.isArray(op.points) ? op.points : []) add(q);
+    if (Array.isArray(op.rect) && op.rect.length === 4) (add([op.rect[0], op.rect[1]]), add([op.rect[2], op.rect[3]]));
+    if (!pts.length) return null;
+    // (a hole's or a boss's points: its diameter round them)
+    const pad = Number.isFinite(op.diameter) ? op.diameter / 2 : 0;
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    return [Math.min(...xs) - pad, Math.max(...xs) + pad, Math.min(...ys) - pad, Math.max(...ys) + pad];
+  }
+
   /** What is on screen: the operation's limits (typed, not applied yet, or the project's). */
   function current() {
     const v = state.three;
@@ -60,16 +82,32 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const R = rotary ? info.radius || Math.max(stock.max.y, -stock.min.y, stock.max.z, -stock.min.z) : 0;
     const pb = part || stock;
     // (3+1 on the bar: its box in the frame turned to its A)
-    const three = has.has("y_range") || has.has("floor");
+    const three = has.has("y_range") || has.has("floor") || (rotary && info.indexed);
     const c = { rotary, three, has, R, index: rotary && three ? info.index || 0 : 0, ends: part ? [r2(part.min.x), r2(part.max.x)] : [] };
-    c.x = value(info, "x_range", 2);
+    // X: a range, a thread's From and To, a knurl's body ends; else none to drag (the
+    // operation's own outline, points or corners, else the part, for the region)
+    c.xKind = has.has("x_range") ? "range" : has.has("x_start") && has.has("x_end") ? "thread" : has.has("body_back") && has.has("body_front") ? "knurl" : has.has("edge") ? "edge" : null;
+    const gb = outline(info.op);
+    if (c.xKind === "range") c.x = value(info, "x_range", 2);
+    else if (c.xKind === "thread") {
+      const a = value(info, "x_start", 1), b = value(info, "x_end", 1);
+      c.x = a != null && b != null ? [a, b] : null;
+    } else if (c.xKind === "knurl") {
+      const a = value(info, "body_back", 2), b = value(info, "body_front", 2);
+      c.x = a && b ? [a[0], b[0]] : null;
+      c.knurlR = [a?.[1] ?? R, b?.[1] ?? R];
+    } else if (c.xKind === "edge") {
+      const e = value(info, "edge", 2);
+      c.x = e ? [e[0], e[0]] : null;
+      c.edgeR = e?.[1] ?? R;
+    } else c.x = gb ? [r2(gb[0]), r2(gb[1])] : null;
     c.xSet = !!c.x;
     if (!c.x) c.x = [r2(pb.min.x), r2(pb.max.x)];
     if (has.has("y_range")) {
       c.y = value(info, "y_range", 2);
       c.ySet = !!c.y;
       if (!c.y) c.y = rotary ? [-r2(R), r2(R)] : [r2(pb.min.y), r2(pb.max.y)];
-    }
+    } else if (gb && !c.xKind) c.yFrom = [gb[2], gb[3]];
     if (has.has("a_range")) {
       c.a = value(info, "a_range", 2) || [0, 360];
     }
@@ -79,7 +117,17 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     }
     if (has.has("min_radius")) c.minR = Math.max(0, value(info, "min_radius", 1) ?? 0);
     c.top = rotary ? R : stock.max.z;
-    c.yBox = rotary ? [-R, R] : [stock.min.y, stock.max.y];
+    c.yBox = c.yFrom ? [c.yFrom[0], c.yFrom[1]] : rotary ? [-R, R] : [stock.min.y, stock.max.y];
+    // Z: a top (else the stock's) and the depth below it
+    c.depthKey = has.has("depth") ? "depth" : has.has("max_depth") ? "max_depth" : null;
+    if (c.xKind === "edge") (c.zTop = c.edgeR), (c.topSet = true);
+    else if (has.has("top") || c.depthKey) {
+      const t = has.has("top") ? value(info, "top", 1) : null;
+      c.topSet = t != null;
+      c.zTop = t ?? c.top;
+      const d = c.depthKey ? value(info, c.depthKey, 1) : null;
+      c.zBot = d != null ? c.zTop - d : null;
+    }
     return c;
   }
 
@@ -146,7 +194,17 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     // (an A end: its cones round the bar, set as it is placed)
     g.ha = [add("a_range", 0, COLOR.a, both(Y), false), add("a_range", 1, COLOR.a, both(Y), false)];
     g.hr = add("min_radius", 0, COLOR.z, both(Z), false);
-    root.add(g.shell, g.shellEdges, g.minShell, g.minEdges, g.box);
+    // (Z: the top and the bottom of the cut, in the box's frame or out from the bar)
+    g.ht = add("top", 0, COLOR.z, both(Z), false);
+    g.hd = add("depth", 0, COLOR.z, both(Z), false);
+    g.topShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.08));
+    g.topEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
+    g.botShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.08));
+    g.botEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
+    g.topFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.12));
+    g.botFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.16));
+    g.box.add(g.topFace, g.botFace);
+    root.add(g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box);
     root.traverse((o) => {
       o.renderOrder = 890;
       o.userData.guide = true;
@@ -243,7 +301,15 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.shell.visible = g.shellEdges.visible = !box;
     g.box.visible = box;
     g.minShell.visible = g.minEdges.visible = c.rotary && c.has.has("min_radius") && c.minR > 0.01;
+    g.hx.forEach((h, i) => (h.visible = !!c.xKind && !(i === 1 && c.xKind === "edge")));
     for (const h of g.hy) h.visible = c.has.has("y_range");
+    const zt = c.zTop != null, zb = c.zBot != null;
+    g.ht.visible = c.has.has("top") || c.xKind === "edge";
+    g.hd.visible = zb;
+    g.topFace.visible = box && zt;
+    g.botFace.visible = box && zb;
+    g.topShell.visible = g.topEdges.visible = !box && zt;
+    g.botShell.visible = g.botEdges.visible = !box && zb;
     g.hf.visible = c.has.has("floor");
     for (const h of g.ha) h.visible = c.rotary && c.has.has("a_range");
     g.hr.visible = c.rotary && c.has.has("min_radius");
@@ -254,8 +320,8 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     if (box) {
       const yb = c.y || c.yBox;
       const ylo = Math.min(...yb), yhi = Math.max(...yb);
-      const zlo = c.has.has("floor") ? c.floor : c.rotary ? -c.R : c.top - 1;
-      const ztop = Math.max(c.top, zlo + 0.01);
+      const zlo = c.has.has("floor") ? c.floor : zb ? c.zBot : c.rotary ? -c.R : c.top - 1;
+      const ztop = Math.max(zt ? c.zTop : c.top, zlo + 0.01);
       g.box.rotation.set(-c.index * DEG, 0, 0);
       g.boxFaces.position.set(xm, (ylo + yhi) / 2, (zlo + ztop) / 2);
       g.boxFaces.scale.set(Math.max(xhi - xlo, 0.01), Math.max(yhi - ylo, 0.01), Math.max(ztop - zlo, 0.01));
@@ -273,6 +339,16 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       });
       g.hy.forEach((h, i) => h.position.set(xm, c.y ? c.y[i] : yb[i], ztop));
       g.hf.position.set(xm, ylo, zlo);
+      const sx = Math.max(xhi - xlo, 0.01), sy = Math.max(yhi - ylo, 0.01);
+      g.topFace.position.set(xm, (ylo + yhi) / 2, ztop);
+      g.topFace.scale.set(sx, sy, 1);
+      g.botFace.position.set(xm, (ylo + yhi) / 2, zlo);
+      g.botFace.scale.set(sx, sy, 1);
+      // (the top's on the box's back edge, the bottom's on its front: apart however close)
+      for (const [h, z, y] of [[g.ht, ztop, yhi], [g.hd, zlo, ylo]]) {
+        h.position.set(xlo + (xhi - xlo) * 0.75, y, z).applyMatrix4(g.box.matrixWorld);
+        h.quaternion.copy(g.box.quaternion);
+      }
     } else {
       const R = c.R * 1.02;
       shell(g.shell, g.shellEdges, xlo, xhi, a[0], a[1], R);
@@ -285,6 +361,18 @@ export function rangeHandles({ state, rangeInfo, $ }) {
         if (g.minShell.visible) shell(g.minShell, g.minEdges, xlo, xhi, a[0], a[1], c.minR);
         g.hr.position.set(...onBar(xlo + (xhi - xlo) * 0.25, Math.max(c.minR, 0.01), am));
         g.hr.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3(...onBar(0, 1, am)));
+      }
+      // (radii: engrave, V-carve wrapped round the bar)
+      const out = new T.Vector3(...onBar(0, 1, am));
+      if (zt) {
+        shell(g.topShell, g.topEdges, xlo, xhi, a[0], a[1], Math.max(c.zTop, 0.01));
+        g.ht.position.set(...onBar(xlo + (xhi - xlo) * 0.75, Math.max(c.zTop, 0.01), am));
+        g.ht.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), out);
+      }
+      if (zb) {
+        shell(g.botShell, g.botEdges, xlo, xhi, a[0], a[1], Math.max(c.zBot, 0.01));
+        g.hd.position.set(...onBar(xlo + (xhi - xlo) * 0.6, Math.max(c.zBot, 0.01), am));
+        g.hd.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), out);
       }
     }
     c.am = am;
@@ -367,12 +455,13 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       const local = key === "x_range" ? new T.Vector3(1, 0, 0) : key === "y_range" ? new T.Vector3(0, 1, 0) : new T.Vector3(0, 0, 1);
       // (the box turned to a 3+1 operation's A: its Y and Z turned with it; the bar's radius
       // handle points out from the axis)
-      if (key === "min_radius") local.set(...onBar(0, 1, c.am));
-      else if (h.parent === g.box) local.applyQuaternion(g.box.quaternion);
+      const box = !c.rotary || c.three;
+      if (key === "min_radius" || ((key === "top" || key === "depth") && !box)) local.set(...onBar(0, 1, c.am));
+      else if (h.parent === g.box || key === "top" || key === "depth") local.applyQuaternion(g.box.quaternion);
       dr.d = local;
       dr.t0 = along(ev, p, local);
       if (dr.t0 == null) return;
-      dr.from = key === "x_range" ? c.x[i] : key === "y_range" ? c.y[i] : key === "floor" ? c.floor : c.minR;
+      dr.from = key === "x_range" ? c.x[i] : key === "y_range" ? c.y[i] : key === "floor" ? c.floor : key === "top" ? c.zTop : key === "depth" ? c.zBot : c.minR;
     }
     ev.stopImmediatePropagation();
     ev.preventDefault();
@@ -401,7 +490,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const dr = g.drag;
     if (!dr) return;
     const c = g.now;
-    let value, text;
+    let value, text, field = dr.key;
     if (dr.key === "a_range") {
       let delta;
       const now = angleAt(ev, dr.x);
@@ -440,9 +529,14 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       if (dr.key === "x_range") {
         const k = c.ends.findIndex((q) => Math.abs(q - raw) < SNAP);
         if (k >= 0) (v = c.ends[k]), (at = k === 0 ? " · the part's back" : " · the part's front");
-        value = [...c.x];
-        value[dr.i] = v;
-        text = `X ${dr.i === 0 ? "start" : "end"} ${fmt(v)}${at} · ${fmt(value[0])} to ${fmt(value[1])}`;
+        const both = [...c.x];
+        both[dr.i] = v;
+        text = `X ${dr.i === 0 ? "start" : "end"} ${fmt(v)}${at} · ${fmt(both[0])} to ${fmt(both[1])}`;
+        // (a thread's From or To X; a knurl's body end, its radius kept)
+        if (c.xKind === "thread") (field = dr.i === 0 ? "x_start" : "x_end"), (value = v);
+        else if (c.xKind === "edge") (field = "edge"), (value = [v, r2(c.edgeR)]), (text = `the corner at X ${fmt(v)}${at}`);
+        else if (c.xKind === "knurl") (field = dr.i === 0 ? "body_back" : "body_front"), (value = [v, r2(c.knurlR[dr.i])]);
+        else value = both;
       } else if (dr.key === "y_range") {
         value = [...c.y];
         value[dr.i] = v;
@@ -450,6 +544,21 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       } else if (dr.key === "floor") {
         value = Math.min(v, r1(c.top));
         text = `floor Z ${fmt(value)}`;
+      } else if (dr.key === "top" && c.xKind === "edge") {
+        field = "edge";
+        value = [r2(c.x[0]), Math.max(0, Math.min(v, r1(c.R)))];
+        text = `the corner at r ${fmt(value[1])} (Ø${fmt(2 * value[1])})`;
+      } else if (dr.key === "top") {
+        // (back at the stock's surface: emptied, the stock's)
+        const word = c.rotary && !(c.three) ? "r" : "Z";
+        value = c.zBot != null ? Math.max(v, r1(c.zBot + 0.1)) : v;
+        if (Math.abs(raw - c.top) < 0.3 || value > c.top) (value = ""), (text = `top ${word} ${fmt(c.top)} · the stock's surface`);
+        else text = `top ${word} ${fmt(value)}`;
+      } else if (dr.key === "depth") {
+        // (the bottom of the cut dragged: the depth below the top)
+        field = c.depthKey;
+        value = Math.max(0.01, r1(c.zTop - raw));
+        text = `${c.depthKey === "max_depth" ? "deepest" : "depth"} ${fmt(value)} · bottom ${c.rotary && !c.three ? "r" : "Z"} ${fmt(c.zTop - value)}`;
       } else {
         value = Math.max(0, Math.min(v, r1(c.R)));
         text = `tip above r ${fmt(value)} (Ø${fmt(2 * value)})`;
@@ -457,7 +566,8 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     }
     g.dragged = true;
     dr.value = value;
-    write(dr.key, value, false);
+    dr.field = field;
+    write(field, value, false);
     const cur = current();
     if (cur) place(cur);
     const v = state.three;
@@ -477,7 +587,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.drag = null;
     g.readout.classList.add("hidden");
     state.three.controls.enabled = true;
-    if (dr.value != null) write(dr.key, dr.value, true);
+    if (dr.value != null) write(dr.field || dr.key, dr.value, true);
     refresh();
   }
 

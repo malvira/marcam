@@ -3686,14 +3686,18 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const s = op && setup();
     const ty = s && typeOf(op.type);
     if (!ty) return null;
+    // (a parting's own handles: partgizmo.js)
+    if (op.type === "parting") return null;
     const names = new Set(ty.params.map((p) => p.name));
-    const keys = RANGE_KEYS.filter((k) => names.has(k));
+    // (a depth is a limit below a top, or a face's below the stock's top; a deburr's is how far
+    // below the edge its tip goes)
+    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")));
     if (!keys.length) return null;
     const box = isBox(s);
     const st = s.stock?.shape === "from_previous" ? null : s.stock;
     const radius = box ? 0 : (st && stockRadius(st)) || state.three?.bounds?.R || 0;
     const index = box ? 0 : Array.isArray(op.indexes) && op.indexes.length ? op.indexes[0] : op.index_a || 0;
-    return { op, keys, box, radius, index };
+    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes") };
   }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {

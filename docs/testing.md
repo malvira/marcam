@@ -449,8 +449,14 @@ parting's): the knob's rotary finishing selected (its X range's ends, its A rang
 radius as handles); X's first end dragged 3 mm, the A range's start 40° round from the top, the
 radius 4 mm out, each set in its field under Advanced and in the operation, the camera unmoved; X
 typed, the handles follow. Then the plate's dome (X, Y and floor handles on its box): Y's end dragged
-4 mm in, the floor 1.5 mm up; the bore (no ranges) shows none: usereye's "an operation's limits
-dragged in the view".
+4 mm in, the floor 1.5 mm up; the bore shows only its top's and depth's: usereye's "an operation's
+limits dragged in the view".
+
+Every operation's limit handles (Mar: each operation has the handles its limits allow): every
+example's every operation selected in turn shows a handle for each limit its type has (X: a range, a
+thread's From and To, a knurl's body ends, a flank chamfer's corner; Y; A; the floor; the tip's
+radius; its top and depth) and none for one it lacks; the knob's knurl's body end dragged 2 mm and
+the plate's pocket's depth 1 mm, each in the operation: usereye's "every operation's limit handles".
 
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
