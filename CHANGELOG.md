@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A replan clears the toolpaths and draws them again as they are planned (2026-12-09)
+
+Mar: "when replanning you should clear the toolpaths from the render view and start redrawing them live again". After an edit, the toolpaths of the plan before stayed on the screen while the new plan's lines were drawn faintly over them, so the old and new toolpaths were mixed until the plan was done. Now the old toolpaths go as soon as the replan starts. The operations before the edited one, which are unchanged, are drawn again at once, and the rest are drawn as they are planned, the same as a first plan. Once the plan is done, its toolpaths take their place. A plan that fails or is stopped shows the old toolpaths again. A user-eye check, "a replan draws its toolpaths again", covers it.
+
 ### e2e: Replace model's check waits for the new part's plan (2026-12-08)
 
 A test only. On full-25's slow Ubuntu runner, e2e read the replaced part's state before it had been planned: no programs and no message yet. Two checks went red there and passed alone on the PC. The check now waits, up to 4 minutes, for the new part's plan and its message.

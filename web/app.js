@@ -1277,7 +1277,47 @@ function stopPlan() {
   state.planning = null;
   window.__marcam.planProgress = null;
   $("generate").disabled = $("simulate").disabled = false;
+  uncoverPaths();
 }
+
+// (Mar, 2026-12-09: "when replanning you should clear the toolpaths from the render view and
+// start redrawing them live again") while a plan streams its moves, the toolpaths of the results
+// before it are not drawn: the new ones are drawn as they are planned (see partialMoves; the
+// operations kept from the plan before are told again at once, as they are reached), and the
+// results' own once they land. A plan that fails or stops: the old ones shown again.
+/** The results whose toolpaths are hidden while a plan streams (null: none). */
+let coveredResult = null;
+function coverPaths() {
+  if (!STREAM || !state.result) return;
+  coveredResult = state.result;
+  syncPathLayers();
+}
+function uncoverPaths() {
+  if (coveredResult == null) return;
+  coveredResult = null;
+  syncPathLayers();
+}
+function syncPathLayers() {
+  partialGen++;
+  if (state.three && !state.three.failed) legacyLayers();
+  window.__marcam.machining?.applyLayers?.();
+}
+/** The results whose own toolpaths, once drawn, take the place of the lines drawn as they were
+ *  planned (null: none waiting). */
+let partialDropFor = null;
+/** The toolpaths of results `of` drawn (the playback's, or the view's): the lines drawn as they
+ *  were planned go, a paused operation's staying as far as they got. */
+function pathsDrawn(of) {
+  if (of == null || of !== partialDropFor) return;
+  partialDropFor = null;
+  coveredResult = null;
+  const setupNow = state.tree?.setup;
+  dropPartial((op) => op != null && setupNow != null && isPaused(setupNow, op));
+}
+window.__marcam.pathsDrawn = pathsDrawn;
+/** Whether the toolpaths drawn from results `of` are hidden (a plan replacing them streams). */
+const pathsCovered = (of) => coveredResult != null && of === coveredResult;
+window.__marcam.pathsCovered = pathsCovered;
 
 async function generate(opts = {}) {
   // (a click passes an event)
@@ -1345,6 +1385,14 @@ async function generate(opts = {}) {
   // plan spinners spinning forever") the plan before, of the project as it was, stopped: this
   // one starts at once, with what that one planned so far (see dropPlan)
   if (planRunning()) dropPlan("superseded", true);
+  // (the toolpaths drawn so far, by the plan before or a superseded one: gone, drawn again from the
+  // start as this one plans; a paused operation's stay as far as they got)
+  {
+    const setupNow = state.tree?.setup;
+    dropPartial((op) => op != null && setupNow != null && isPaused(setupNow, op));
+  }
+  partialDropFor = null;
+  coverPaths();
   const hadSim = !!state.sim;
   state.planning = job;
   state.planError = null;
@@ -1382,11 +1430,11 @@ async function generate(opts = {}) {
     delete result.plan_cache_keys;
     // (the setup the results are for: its NC exports' states are read from them)
     result.setupId = setupArg ?? null;
-    // (its toolpaths drawn as they came: gone, the results show them; a paused operation's
-    // stay as far as they got)
-    const setupNow = state.tree?.setup;
-    dropPartial((op) => op != null && setupNow != null && isPaused(setupNow, op));
+    // (its toolpaths drawn as they came: gone once the results' own are drawn, see pathsDrawn,
+    // nothing in between; a paused operation's stay as far as they got)
+    partialDropFor = result;
     state.result = result;
+    if (!result.programs.length) pathsDrawn(result);
     state.planned = planInputs(job, setupArg);
     state.sim = null;
     state.job = job;
@@ -1422,6 +1470,7 @@ async function generate(opts = {}) {
     if (run === state.genRun) {
       dropPartial((op) => op != null && state.tree?.setup != null && isPaused(state.tree.setup, op));
       state.planError = { doc: job, message: e.message };
+      uncoverPaths();
       showError(e.message);
       setStatus("Failed", "error");
       // (Mar's knob4: the piece turned onto A, its roughing then failed, and the 4 h drum
@@ -1437,6 +1486,8 @@ async function generate(opts = {}) {
     if (run === state.genRun) {
       state.planning = null;
       window.__marcam.planProgress = null;
+      // (ended with no new results: the old ones' toolpaths shown again)
+      if (state.result === coveredResult) uncoverPaths();
     }
     $("generate").disabled = $("simulate").disabled = false;
     window.__marcam.tree?.renderStates?.();
@@ -2452,6 +2503,8 @@ function dropPartial(keep = () => false) {
   partialGen++;
 }
 window.__marcam.partialLines = () => partialLines.length;
+/** (tests) the operations with lines drawn as planned, and how many segments they have. */
+window.__marcam.partialDrawn = () => ({ ops: [...new Set(partialLines.filter((e) => e.cut).map((e) => e.op))], segs: partialLines.reduce((n, e) => n + e.n / 6, 0) });
 window.__marcam.partialBatches = () => partialMoves.batches || 0;
 /** (diagnostics, timing) what a plan is asked with besides the project. */
 window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });
@@ -2891,6 +2944,8 @@ async function updateView() {
     v.cutUpTo = cutUpTo;
     v.rapUpTo = rapUpTo;
     groups.path.add(v.cutLines, v.rapLines);
+    // (the results they are of: hidden while a plan replacing them streams, see pathsCovered)
+    v.pathsOf = res;
 
     // the part and the stock come from the project (drawModel), results or not
     v.simKey = null;
@@ -2949,7 +3004,7 @@ function legacyLayers() {
   // for the simulated one asked for, or for the part a setup has none of
   const bare = !state.result?.programs?.length && !simShown && (!groups.part.children.length || !!view?.stock);
   groups.stock.visible = wcs || bare || ($("showStock").checked && (view ? view.part || view.stock : true) && !simShown);
-  groups.path.visible = paths && !wcs;
+  groups.path.visible = paths && !wcs && !pathsCovered(v.pathsOf);
   if (v.rapLines) v.rapLines.visible = rapids;
   groups.tool.visible = tool;
   // (the 4th axis's chuck and tailstock: their toggles, off by default)

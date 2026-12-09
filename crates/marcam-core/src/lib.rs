@@ -1806,7 +1806,8 @@ pub struct MovesSoFar<'a> {
     pub three: bool,
     /// An operation just planned: its number (None: told part way through one).
     pub done: Option<u32>,
-    /// False for moves replayed from the plan cache (shown already: only followed).
+    /// False for moves only followed, not passed on (moves replayed from the plan cache are
+    /// passed on: a replan draws every operation again).
     pub send: bool,
 }
 
@@ -2250,8 +2251,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     *id = *next_op;
                 }
                 b.moves.extend(moves);
-                // (followed, not drawn again: the page shows it already)
-                b.tell(None, false);
+                // (Mar, 2026-12-09: a replan clears the toolpaths and draws them again as they are
+                // planned) told as one just planned, at once: the page draws it again
+                b.tell(Some(op_id), true);
                 (b.x, b.r, b.a, b.p3) = hit.exit;
                 b.warnings.extend(hit.warnings.iter().cloned());
                 warn_ops.push((op_id, op_warn_start, b.warnings.len()));

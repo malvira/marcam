@@ -276,8 +276,7 @@ impl Builder {
     }
 
     /// Tell the moves hook (if any) this program's moves so far: `done`, an operation just
-    /// planned (its number); `send`, false for moves replayed from the plan cache (already
-    /// drawn: only followed).
+    /// planned (its number); `send`, false for moves only followed, not passed on.
     pub fn tell(&self, done: Option<u32>, send: bool) {
         if let Some((program, three)) = &self.stream {
             crate::moves_told(&crate::MovesSoFar {

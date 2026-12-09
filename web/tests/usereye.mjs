@@ -9469,6 +9469,62 @@ try {
   // 305 applied just before put 305 back) a value typed in an operation's form and not applied yet
   // stays when the form is drawn again with another value for that field (an earlier edit landing),
   // and is the one applied
+  // (Mar, 2026-12-09: "when replanning you should clear the toolpaths from the render view and start
+  // redrawing them live again") the plate planned; its dome finish's stepover typed finer: while it is
+  // planned again, the toolpaths of the plan before are not drawn (the playback's lines hidden), the
+  // operations before it drawn again at once and the dome's own growing as it is planned; once
+  // planned, the new results' toolpaths drawn and the lines drawn as they came gone
+  if (want("a replan draws its toolpaths again")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const allPlanned = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => v === "planned") && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(allPlanned, "the plate example planned", 180000 * SLACK);
+    await settled();
+    await sleep(1500);
+    /** The playback's toolpath lines: drawn or not, and the results they are of current. */
+    const shown = () => read("(() => { const m = window.__marcam.machining?.state; const c = m?.paths?.cut?.[0]; return { drawn: !!c && c.visible && !!c.parent, current: !!m && m.pathsOf === window.__marcam.state.result, covered: !!m && window.__marcam.pathsCovered(m.pathsOf) }; })()");
+    const before = await shown();
+    const ops = Object.keys(await states());
+    await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+    await settled();
+    await click("#opForm [name=stepover]");
+    await key("a", 2);
+    for (const ch of "0.03") await type(ch);
+    const seen = [];
+    let hidden = null;
+    const t0 = Date.now();
+    while (Date.now() - t0 < capWait(60000 * SLACK)) {
+      const s = await states();
+      if (s.op5 === "planning") {
+        const sh = await shown();
+        const d = await read("window.__marcam.partialDrawn()");
+        if (hidden == null) hidden = sh;
+        else hidden = { drawn: hidden.drawn || sh.drawn, current: hidden.current, covered: hidden.covered && sh.covered };
+        if (!seen.length || d.segs > seen[seen.length - 1].segs) seen.push(d);
+        if (seen.length >= 4) break;
+      } else if (s.op5 === "planned" && hidden) break;
+      await sleep(100);
+    }
+    const early = ops.filter((o) => o !== "op5" && seen.some((d) => d.ops.includes(o)));
+    check("the dome's stepover typed finer: while it is planned again, the old toolpaths are not drawn", before.drawn && hidden && !hidden.drawn && hidden.covered, JSON.stringify({ before, hidden }));
+    check("meanwhile the toolpaths are drawn again as they come: the operations before it at once, the dome's growing (two steps at least)",
+      early.length > 0 && seen.filter((d) => d.ops.includes("op5")).length >= 2, JSON.stringify({ early, seen }));
+    await waitFor(allPlanned, "planned again", 180000 * SLACK).catch(() => {});
+    await settled();
+    await waitFor(async () => (await shown()).current, "the new playback", 60000 * SLACK).catch(() => {});
+    await sleep(500);
+    const after = await shown();
+    const left = await read("window.__marcam.partialLines()");
+    check("planned: the new toolpaths drawn, the lines drawn as they came gone", after.drawn && after.current && !after.covered && left === 0, JSON.stringify({ after, left }));
+    await clean("a replan draws its toolpaths again");
+  }
   if (want("a typed value kept when the form is drawn again")) {
     await read("window.confirm = () => true; true");
     await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");

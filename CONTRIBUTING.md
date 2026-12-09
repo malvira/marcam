@@ -120,7 +120,8 @@ A PR uses [the template](.github/pull_request_template.md), its "Docs updated" b
 - **No UI changes** (layout, controls, appearance) unless Mar explicitly asks. Glitch fixes are
   pure bug fixes.
 - **Live, in the background.** No Generate buttons. View actions never plan again. Background
-  updates never reset fields, jump the camera or flicker. Results show current or updating;
+  updates never reset fields, jump the camera or flicker (except a replan's toolpaths: cleared and
+  drawn again live as they are planned, Mar 2026-12-09). Results show current or updating;
   exports always use up-to-date results. The one hold is the person's: a click on an operation's
   badge pauses it (a pause mark; the ones after it wait), another resumes it with one plan. New
   operations start paused.

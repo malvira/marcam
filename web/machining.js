@@ -873,6 +873,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       m.selKey = null;
       applyLayers();
       showRange();
+      window.__marcam.pathsDrawn?.(m.pathsOf);
     };
     // the toolpath played so far, on the part (it turns with A)
     buildPath(THREE, next);
@@ -1001,6 +1002,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     m.pathBase = { pos: geo.cut[0].slice(), col: geo.cut[1].slice() };
     m.selKey = null;
     for (const pair of Object.values(m.paths)) for (const o of pair) work.add(o);
+    // (the results they are of: hidden while a plan replacing them streams; shown for new
+    // results, the lines drawn as those were planned go, see swap and app.js pathsDrawn)
+    m.pathsOf = m.openedFor;
     showRange();
     applyLayers();
   }
@@ -1043,8 +1047,11 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   function applyLayers() {
     const v = state.three;
     if (!v || v.failed || !v.groups.work) return;
-    for (const o of m.paths?.cut || []) o.visible = view.paths !== "off";
-    for (const o of m.paths?.rapid || []) o.visible = view.paths !== "off" && view.rapids;
+    // (Mar: a replan clears the toolpaths and draws them again as they are planned: see app.js
+    // pathsCovered)
+    const covered = !!window.__marcam.pathsCovered?.(m.pathsOf);
+    for (const o of m.paths?.cut || []) o.visible = view.paths !== "off" && !covered;
+    for (const o of m.paths?.rapid || []) o.visible = view.paths !== "off" && view.rapids && !covered;
     // the stock as the toggle says at once (while the playback is made again without it)
     // (the exact stock, once there, instead of the tri-dexel's tiles: see ensureExact)
     // (the exact stock once drawn whole for the view as it is; the tiles meanwhile, or at rest
@@ -2190,5 +2197,5 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   }
 
   renderToggles();
-  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen), state: m };
+  return { open, close, seek, jumpTo, renderSimProgress, reset, applyHidden, applyLayers, colorOf, lost, recolor, syncFrame, exactStep, expand, collapse, toggle, renderToggles, steppedAside, exactSeen: () => !!(m.exact?.quad.visible || m.exactMesh?.seen), state: m };
 }

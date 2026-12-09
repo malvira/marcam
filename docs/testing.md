@@ -437,7 +437,10 @@ axis mapping, before the turn; picks and a work zero picked on the part go with 
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The
 cost of sending them: `node web/tests/zz_stream_timing.mjs <example|project> [N]` (a probe, run by
-hand) plans from scratch with and without `stream`.
+hand) plans from scratch with and without `stream`. A replan clears the toolpaths and draws them
+again (the old ones hidden while it plans, the operations before the edited one drawn again at
+once, the edited one's growing, then the new results' and no lines left): usereye's "a replan
+draws its toolpaths again".
 
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".

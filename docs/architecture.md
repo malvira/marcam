@@ -354,12 +354,17 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   moves every 512 moves its builder keeps and as each operation is done; the worker turns the new
   ones into points (`render::Polyline`, fed in pieces) and sends them at most every 100 ms (each
   operation's last ones at once), up to 20,000 points a batch, with which operation each run of
-  points is of. Replayed operations are only followed; moves planned in another frame and rewritten
+  points is of. Operations replayed from the plan cache are told at once, whole (Mar, 2026-12-09: a
+  replan draws every operation again); moves planned in another frame and rewritten
   (an indexed angle's, `Builder::hold`) are told once rewritten, angle by angle; moves rewritten
   shorter (smoothing) are followed again, nothing sent twice. The page appends each batch to its operation's
   lines (one buffer for cuts, one for rapids, grown by doubling), in the operation's own colour
-  (its swatch's), faint, over the results; they go when the results come, except
-  a paused operation's (as far as it got), which go once it is planned. Planning is the same with
+  (its swatch's), faint. While a plan streams, the toolpaths of the results before it are not drawn
+  (`pathsCovered`: the playback's and the view's lines of those results hidden), so a replan clears
+  the toolpaths and draws them again as they come; a plan that fails or stops shows the old ones
+  again. The lines go once the new results' own are drawn (the playback swapped in, `pathsDrawn`),
+  except a paused operation's (as far as it got), which go once it is planned; a new plan drops
+  the lines of the one before and starts again. Planning is the same with
   or without it. Between lines, the badge's progress wheel
   fills as the plan goes: the phase hook is told `[op i/n]`, `[angle k/m]` in indexed roughing,
   and within either how far a long step has got, `[what j/1000]` of the operation (or angle), at
