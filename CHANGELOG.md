@@ -7,8 +7,9 @@
 - Shaped pockets and contours take Corner relief (advanced): None (the default, as before),
   Dogbone or T-bone. The tool cuts into each sharp inside corner its radius would leave round,
   so a square-cornered part fits: on the test plate with a 6 mm tool the corners left go from
-  1.27 mm to 0.03 mm. The plan's gouge check leaves the reliefs out; the simulation's still
-  shows their overcut (0.88 mm into the walls for a dogbone, 3 mm for a T-bone).
+  1.27 mm to 0.03 mm. The gouge checks leave the reliefs out: the simulation reports them
+  apart ("corner relief, as requested: N cells"), and still calls any other cut into the part
+  a gouge.
 
 ### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
 

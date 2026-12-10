@@ -186,6 +186,7 @@ pub fn splice(tps: &[Toolpath], picked: &dyn Fn(u32) -> bool, name: &str) -> Opt
         note_ops,
         reset_a: first.reset_a,
         safe_r: from.iter().map(|t| t.safe_r).fold(first.safe_r, f64::max),
+        reliefs: Vec::new(),
         moves,
         origin_comment: first.origin_comment.clone(),
         plunge_limit: from.iter().map(|t| t.plunge_limit).fold(None, min),

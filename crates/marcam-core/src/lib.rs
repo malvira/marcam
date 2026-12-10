@@ -720,6 +720,7 @@ fn bar_toolpath(job: &Job, moves: &[Move]) -> Toolpath {
         note_ops: Vec::new(),
         reset_a: false,
         safe_r: job.safe_r(),
+        reliefs: Vec::new(),
         moves: moves.to_vec(),
         origin_comment: None,
         plunge_limit: None,
@@ -1321,6 +1322,8 @@ struct CachedOp {
     /// Refused as too fine to plan ([`too_fine`]): the same inputs are refused again at once
     /// (the budget counts work, not time, so the outcome is the same).
     refused: Option<String>,
+    /// (survey item 49) Its corner reliefs ([`Builder::reliefs`]).
+    reliefs: Vec<[f64; 5]>,
 }
 
 impl PlanCache {
@@ -1771,6 +1774,7 @@ fn refuse(cache: Option<&mut PlanCache>, key: Option<u64>, e: Error) -> Error {
                 exit: (None, None, 0.0, None),
                 warnings: Vec::new(),
                 refused: Some(e.to_string()),
+                reliefs: Vec::new(),
             },
         );
     }
@@ -2271,6 +2275,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 b.tell(Some(op_id), true);
                 (b.x, b.r, b.a, b.p3) = hit.exit;
                 b.warnings.extend(hit.warnings.iter().cloned());
+                b.reliefs.extend(hit.reliefs.iter().copied());
                 warn_ops.push((op_id, op_warn_start, b.warnings.len()));
                 *next_op += 1;
                 if current != Some(number) {
@@ -2322,7 +2327,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
         }
         let op_start = b.moves.len();
-        b.reliefs.clear();
+        let relief_from = b.reliefs.len();
         let a_before = b.a;
         let rot_before = (b.x, b.r, b.a);
         if current != Some(number) {
@@ -3884,13 +3889,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             if let (Some(mesh), Ok(c)) = (ctx.mesh, cutter_for(number, tool.shape)) {
                 // (survey item 49: the moves out to corner reliefs cut past the walls as asked)
                 let kept: Vec<Move>;
-                let moves = if b.reliefs.is_empty() {
+                let moves = if b.reliefs.len() == relief_from {
                     &b.moves[op_start..]
                 } else {
                     let tip = |x: f64, y: f64| {
-                        b.reliefs
+                        b.reliefs[relief_from..]
                             .iter()
-                            .any(|t| (t[0] - x).abs() < 1e-6 && (t[1] - y).abs() < 1e-6)
+                            .any(|t| (t[2] - x).abs() < 1e-6 && (t[3] - y).abs() < 1e-6)
                     };
                     kept = b.moves[op_start..]
                         .iter()
@@ -3973,6 +3978,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             })
         {
             b.moves.truncate(cache_from + 1);
+            b.reliefs.truncate(relief_from);
             (b.x, b.r, b.a, b.p3, current, first_tool) = before_op;
         }
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
@@ -3983,6 +3989,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     exit: (b.x, b.r, b.a, b.p3),
                     warnings: b.warnings[warn_from..].to_vec(),
                     refused: None,
+                    reliefs: b.reliefs[relief_from..].to_vec(),
                 },
             );
         }
@@ -4015,6 +4022,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             .collect(),
         reset_a: prog.reset_a,
         safe_r,
+        reliefs: std::mem::take(&mut b.reliefs),
         moves: b.moves,
         post: job.post.clone().map(|p| job::PostOptions {
             origin: zero,
@@ -5182,7 +5190,10 @@ pub fn simulate_block_job(
     let step = (hm.cell * 0.5).min(0.1);
     let intended = intended_tags(job, tps);
     let mut programs = Vec::new();
+    // (survey item 49) the cells the corner reliefs asked for reach, so far
+    let mut relief = vec![false; hm.z.len()];
     for tp in tps {
+        sim3::mark_reliefs(&hm, &tp.reliefs, &mut relief);
         let (stats, coll) = collision::simulate_block(
             &mut hm,
             tp,
@@ -5193,7 +5204,8 @@ pub fn simulate_block_job(
             job.jaws.map(|g| (sb, sb.min[2] + g)),
             job.fixture.as_ref(),
         );
-        let deviation = sim3::deviation3_with(&hm, &part, tol, &|t| intended.contains(&t));
+        let deviation =
+            sim3::deviation3_reliefs(&hm, &part, tol, &|t| intended.contains(&t), &relief);
         programs.push(BlockProgram {
             name: tp.name.clone(),
             stats,

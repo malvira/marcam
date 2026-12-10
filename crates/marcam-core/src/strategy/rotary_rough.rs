@@ -954,6 +954,7 @@ mod tests {
             note_ops: Vec::new(),
             reset_a: true,
             safe_r: 25.0,
+            reliefs: Vec::new(),
             moves: b.moves,
             origin_comment: None,
             plunge_limit: None,

@@ -17,6 +17,7 @@ fn tp(b: Builder) -> Toolpath {
         note_ops: Vec::new(),
         reset_a: false,
         safe_r: 15.0,
+        reliefs: Vec::new(),
         moves: b.moves,
         origin_comment: None,
         plunge_limit: None,

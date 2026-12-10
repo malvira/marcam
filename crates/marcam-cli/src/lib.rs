@@ -892,6 +892,12 @@ fn run_setup(
                 block.as_ref().map_or(0.0, |b| b.stock.cell),
                 d.max_gouge
             );
+            if d.relief_cells > 0 {
+                println!(
+                    "  corner relief, as requested: {} cells, max {:.3} mm below the part (not counted as gouges)",
+                    d.relief_cells, d.max_relief
+                );
+            }
             if d.gouge_cells > 0 {
                 let (x, y) = d.gouge_at.unwrap_or_default();
                 println!(
@@ -1504,6 +1510,12 @@ fn simulate_block(
                 println!(
                     "  ({} cells cut below the part on purpose, by holes, engraving and the like: not counted as gouges)",
                     dev.feature_cells
+                );
+            }
+            if dev.relief_cells > 0 {
+                println!(
+                    "  corner relief, as requested: {} cells, max {:.3} mm below the part (not counted as gouges)",
+                    dev.relief_cells, dev.max_relief
                 );
             }
         }

@@ -68,3 +68,42 @@ fn reliefs_reach_the_corners() {
         }
     }
 }
+
+/// The block simulation counts what the reliefs cut below the part apart from gouges; a cut
+/// past the walls anywhere else (the cut-out moved 1 mm into the part) is still a gouge.
+#[test]
+fn block_sim_reports_reliefs_apart() {
+    let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/corners");
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(d.join("corner_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let libs = marcam::profiles::builtin_libraries();
+    let mesh = Mesh::load(&d.join("cornerplate.stl")).unwrap();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|_| Some(mesh.clone())).unwrap();
+    let job = jobs.iter().find(|(s, _)| s == "after").unwrap().1.clone();
+    let sim = |job: &marcam::job::Job| {
+        let tps = marcam::plan_with_mesh(job, Some(&mesh)).unwrap();
+        let b = marcam::simulate_block_job(job, &tps, Some(&mesh), 0.25, 0.02).unwrap();
+        b.programs[0].deviation.clone()
+    };
+    let dv = sim(&job);
+    eprintln!(
+        "after: {} relief cells, max {:.2}; {} gouge cells",
+        dv.relief_cells, dv.max_relief, dv.gouge_cells
+    );
+    assert!(dv.relief_cells > 50, "{dv:?}");
+    assert_eq!(dv.gouge_cells, 0, "{dv:?}");
+    // the cut-out 1 mm into the part, reliefs and all: gouges besides the reliefs
+    let text2 = serde_json::to_string(&job).unwrap().replace(
+        "\"side\":\"outside\"",
+        "\"side\":\"outside\",\"boundary_offset\":-1.0",
+    );
+    let moved: marcam::job::Job = serde_json::from_str(&text2).unwrap();
+    let dv = sim(&moved);
+    eprintln!(
+        "moved in: {} relief cells; {} gouge cells",
+        dv.relief_cells, dv.gouge_cells
+    );
+    assert!(dv.gouge_cells > 100, "{dv:?}");
+}

@@ -767,7 +767,7 @@ const RELIEF_MAX_ANGLE: f64 = 150.0;
 /// (survey item 49, Kiri:Moto) Into the sharp corners (on the waste side, `true`: inside the
 /// outline) of `outlines` from the tool-centre `loops` (`repeat`: each loop's last point its
 /// first): at each corner, the loop's point on its bisector nearest it (the walls' lap) gets an
-/// excursion and back (the excursions' far ends returned): along the bisector until the tool (radius `r`, as far off the walls as
+/// excursion and back (returned: each one's start, far end and `r`): along the bisector until the tool (radius `r`, as far off the walls as
 /// the lap is) reaches the corner (`dogbone`), or straight on along the wall it came along as far
 /// (`tbone`).
 fn corner_reliefs(
@@ -776,7 +776,7 @@ fn corner_reliefs(
     outlines: &[(Vec<[f64; 2]>, bool)],
     r: f64,
     kind: &str,
-) -> Vec<[f64; 2]> {
+) -> Vec<[f64; 5]> {
     let unit = |a: [f64; 2], b: [f64; 2]| -> Option<[f64; 2]> {
         let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
         (l > 1e-9).then(|| [(b[0] - a[0]) / l, (b[1] - a[1]) / l])
@@ -876,7 +876,10 @@ fn corner_reliefs(
     }
     add.sort_by_key(|a| std::cmp::Reverse((a.0, a.1)));
     add.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-    let tips = add.iter().map(|(_, _, p)| p[0]).collect();
+    let tips = add
+        .iter()
+        .map(|(_, _, p)| [p[1][0], p[1][1], p[0][0], p[0][1], r])
+        .collect();
     for (li, k, pts) in add {
         let lp = &mut loops[li];
         lp.splice(k + 1..k + 1, pts);

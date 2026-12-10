@@ -359,6 +359,18 @@ pub fn deviation3_with(
     tol: f64,
     intended: &dyn Fn(u16) -> bool,
 ) -> Deviation {
+    deviation3_reliefs(hm, part, tol, intended, &[])
+}
+
+/// [`deviation3_with`], and the cells in `relief` (true: within a corner relief's reach, survey
+/// item 49; empty: none) cut below the part counted apart, as asked.
+pub fn deviation3_reliefs(
+    hm: &Heightmap3,
+    part: &[Option<f64>],
+    tol: f64,
+    intended: &dyn Fn(u16) -> bool,
+    relief: &[bool],
+) -> Deviation {
     let mut d = Deviation {
         cells: 0,
         max_left: 0.0,
@@ -367,6 +379,8 @@ pub fn deviation3_with(
         gouge_at: None,
         gouge_cells: 0,
         feature_cells: 0,
+        relief_cells: 0,
+        max_relief: 0.0,
     };
     let mut sum = 0.0;
     for (k, p) in part.iter().enumerate() {
@@ -374,6 +388,11 @@ pub fn deviation3_with(
         let diff = hm.z[k] - p;
         if diff < -tol && intended(hm.op[k]) {
             d.feature_cells += 1;
+            continue;
+        }
+        if diff < -tol && relief.get(k).copied().unwrap_or(false) {
+            d.relief_cells += 1;
+            d.max_relief = d.max_relief.max(-diff);
             continue;
         }
         d.cells += 1;
@@ -392,6 +411,33 @@ pub fn deviation3_with(
         d.mean_left = sum / d.cells as f64;
     }
     d
+}
+
+/// (survey item 49) Mark in `mask` (a cell each of `hm`) the cells within reach of the corner
+/// reliefs `reliefs` ([`crate::toolpath::Toolpath::reliefs`]): the tool's radius, and a cell,
+/// from the line from where each leaves the lap to where it reaches.
+pub fn mark_reliefs(hm: &Heightmap3, reliefs: &[[f64; 5]], mask: &mut [bool]) {
+    for r in reliefs {
+        let (a, b, reach) = ([r[0], r[1]], [r[2], r[3]], r[4] + hm.cell);
+        let lo = [a[0].min(b[0]) - reach, a[1].min(b[1]) - reach];
+        let hi = [a[0].max(b[0]) + reach, a[1].max(b[1]) + reach];
+        let i0 = (((lo[0] - hm.x0) / hm.cell).floor().max(0.0)) as usize;
+        let j0 = (((lo[1] - hm.y0) / hm.cell).floor().max(0.0)) as usize;
+        let i1 = ((((hi[0] - hm.x0) / hm.cell).ceil()).max(0.0) as usize).min(hm.nx);
+        let j1 = ((((hi[1] - hm.y0) / hm.cell).ceil()).max(0.0) as usize).min(hm.ny);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-18);
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let p = hm.centre(i, j);
+                let t = (((p.0 - a[0]) * d[0] + (p.1 - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
+                let (qx, qy) = (a[0] + d[0] * t, a[1] + d[1] * t);
+                if (p.0 - qx).hypot(p.1 - qy) <= reach {
+                    mask[j * hm.nx + i] = true;
+                }
+            }
+        }
+    }
 }
 
 /// Step through a 3-axis job's material removal, forwards or backwards (see
@@ -520,6 +566,7 @@ mod tests {
             note_ops: Vec::new(),
             reset_a: false,
             safe_r: 5.0,
+            reliefs: Vec::new(),
             moves: b.moves,
             origin_comment: None,
             plunge_limit: None,
