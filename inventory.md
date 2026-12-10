@@ -42,3 +42,4 @@ Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc
 | 48 | feature/survey-48-slotfeed d75ea4e | 8100 | slotplate.scad | tests/fixtures/slotfeed/slot_before_after.marcam | before (F1000), matched (F600), after (slot_feed 0.6, ramp 3 deg) |
 | 49 | feature/survey-49-dogbones 7f50c56 | 8101 | cornerplate.scad | tests/fixtures/corners/corner_before_after.marcam | before (none), after (dogbone), tbone |
 | 50 | feature/survey-50-gcode-op 961e263 | 8102 | slotplate.scad | tests/fixtures/gcodeop/gcode_before_after.marcam | before (2 programs), after (one program with M0) |
+| 2 | feature/survey-2-contact | :8103 | pad.scad | tests/fixtures/picked_contact/contact_before_after.marcam | Before: On faces by height / After: by contact (7204d97) |
