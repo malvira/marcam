@@ -380,7 +380,7 @@ impl Level<'_> {
                     // (survey item 18) a slot it must cut: in loops, where there is room
                     if e as f64 > SLOT_OVER * target && self.p.trochoidal {
                         let a = dir + side * t.to_radians();
-                        if let Some(n) = self.loop_on(&mut pts, &mut heavy, p, a, target, s) {
+                        if let Some(n) = self.loop_on(&mut pts, &mut heavy, p, a, s) {
                             dir = a;
                             p = *pts.last().expect("a loop has points");
                             *steps_left = steps_left.saturating_sub(n);
@@ -422,7 +422,6 @@ impl Level<'_> {
         heavy: &mut Vec<f64>,
         p: [f64; 2],
         a: f64,
-        target: f64,
         s: f64,
     ) -> Option<usize> {
         let (r, ae, h) = (self.p.r, LOOP_ADVANCE * self.p.ae, self.g.h);
