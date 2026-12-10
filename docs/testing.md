@@ -383,8 +383,8 @@ Rules:
   (press and release without moving) does, with the caret where it was clicked. Typing works as
   before once it has the focus. A drag on it changes it with no events until the release. The
   section "scrub fields" drives one by its name on the screen. Its step maths and typed values are
-  unit-tested in `web/tests/scrub.test.mjs` (in the fast gate). `--dark` runs the page with the
-  system set to dark.
+  unit-tested in `web/tests/scrub.test.mjs` (in the fast gate). `--dark` and `--light` run the
+  page with the system set to dark or light (neither: as the machine is set).
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
