@@ -161,7 +161,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   is planned again, its direction changes or the model is replaced), each `tab_width` long
   and `tab_height` high. A rapid that would come straight down into the stock (as the moves
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
-  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
+  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws.
+  A `vcarve` (survey item 32) cuts in rows across (`vcarve_pattern` "raster", the default) or in
+  loops round the outline ("offset": the walls and corners cut along, true to the V); `inlay`
+  "male" cuts an inlay's plug instead, mirrored to fit the pocket turned over: `start_depth` deep
+  at its outline, `glue_gap` in from it. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
   (as the finish test's own operations have it).
 - The rotary operations that otherwise cut all the way round (`rotary_turning`, `rotary_rough`,

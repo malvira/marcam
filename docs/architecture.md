@@ -199,6 +199,14 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+V-carve upgrades (survey item 32): `strategy/engrave.rs` `offset_carve` (loops of
+`offset::DistanceField` every `stepover` in, each at its depth, the outermost first: every loop's
+outer flank lies on the wall, then each sharp outside corner of the outline traced down its
+bisector, deepening with `Region::distance`, to where its walls stop meeting: corner sharpening,
+the crease the loops' corners a step apart would leave short) and `male_plug` (the outline mirrored about its middle, rows across
+it and the V's width round it, the tip `start_depth` plus the distance out from the plug's wall
+down the V). The default rows are `vcarve` as before.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

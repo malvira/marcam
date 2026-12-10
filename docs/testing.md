@@ -56,6 +56,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+V-carve upgrades (survey item 32): `crates/marcam-core/tests/vcarve_inlay.rs` (not in
+`--fast`): an arrow V-carved in rows and in offset loops, simulated at 0.05 mm (the walls off the
+V by the rows' ridges, true with loops); its male plug turned over in the pocket (no cell lower
+than the floor, the glue gap on the walls); `raster_and_none_are_as_they_were`. The usereye
+section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

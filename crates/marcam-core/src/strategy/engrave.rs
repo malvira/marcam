@@ -141,6 +141,12 @@ pub fn vcarve(
     if region.is_empty() {
         return Err("vcarve needs closed paths (3 or more points each) or text".into());
     }
+    if op.inlay == "male" {
+        return male_plug(b, s, safe, tan, op, &paths);
+    }
+    if op.vcarve_pattern == "offset" {
+        return offset_carve(b, s, safe, tan, op, &paths, &region, reach);
+    }
     let depth_at = |p: [f64; 2]| (region.distance(p, reach) / tan).min(op.max_depth);
     let step = op.stepover.max(0.005);
     let n = (((region.hi[1] - region.lo[1]) / step).ceil() as usize).max(1);
@@ -170,6 +176,198 @@ pub fn vcarve(
             for w in pts.windows(2) {
                 refined(b, s, &depth_at, w[0], w[1], 0, op);
             }
+            lift(b, s, safe);
+        }
+    }
+    Ok(())
+}
+
+/// (survey item 32) V-carve in loops round the outline: at each distance in from it, `stepover`
+/// apart (and its last within the widest part), the loop there at that distance's depth (the
+/// `max_depth` at most), the outermost first; then each sharp outside corner traced down its
+/// bisector, deepening as it goes, to where the corner's walls stop meeting (the loops' corners
+/// are a step apart: between them the V would leave the corner's crease short).
+#[allow(clippy::too_many_arguments)]
+fn offset_carve(
+    b: &mut Builder,
+    s: Surface,
+    safe: f64,
+    tan: f64,
+    op: &Vcarve,
+    paths: &[Path2],
+    region: &crate::engrave::Region,
+    reach: f64,
+) -> Result<(), String> {
+    let h = (op.sample.max(0.005) * 0.5).clamp(0.01, 0.1);
+    let field = crate::offset::DistanceField::new(paths, h, f64::INFINITY);
+    let widest = field.max();
+    let step = op.stepover.max(0.005);
+    let n = ((widest / step).ceil() as usize).max(1);
+    b.comment("--- V-carve (offset) ---");
+    for k in 1..=n {
+        if crate::budget::over() {
+            break;
+        }
+        // (the last a hair inside the widest: its loop round the ridge)
+        let at = (k as f64 * step).min(widest - 0.25 * h);
+        if at <= 0.0 {
+            continue;
+        }
+        let depth = (at / tan).min(op.max_depth);
+        for lp in field.loops(at) {
+            if lp.len() < 2 {
+                continue;
+            }
+            go_to(b, s, safe, place(s, lp[0], depth), op.plunge_feed);
+            for q in lp.iter().skip(1).chain(std::iter::once(&lp[0])) {
+                cut(b, s, place(s, *q, depth), op.feed, op.plunge_feed);
+            }
+            lift(b, s, safe);
+        }
+        if at >= widest - 0.25 * h - 1e-12 {
+            break;
+        }
+    }
+    // the corners' creases
+    let inside = |q: [f64; 2]| {
+        region
+            .spans(q[1])
+            .iter()
+            .any(|&(x0, x1)| q[0] > x0.min(x1) && q[0] < x0.max(x1))
+    };
+    let ds = op.sample.clamp(0.005, 0.1);
+    for path in paths {
+        let m = path.len();
+        if m < 3 {
+            continue;
+        }
+        for i in 0..m {
+            if crate::budget::over() {
+                break;
+            }
+            let (p, v, n) = (path[(i + m - 1) % m], path[i], path[(i + 1) % m]);
+            let unit = |a: [f64; 2]| {
+                let l = (a[0] - v[0]).hypot(a[1] - v[1]);
+                (l > 1e-9).then(|| [(a[0] - v[0]) / l, (a[1] - v[1]) / l])
+            };
+            let (Some(u1), Some(u2)) = (unit(p), unit(n)) else {
+                continue;
+            };
+            let bis = [u1[0] + u2[0], u1[1] + u2[1]];
+            let lb = bis[0].hypot(bis[1]);
+            // (a sharp corner only: its walls more than 10 degrees off straight)
+            if lb < 2.0 * (5f64.to_radians()).sin() {
+                continue;
+            }
+            let bis = [bis[0] / lb, bis[1] / lb];
+            if !inside([v[0] + bis[0] * 0.01, v[1] + bis[1] * 0.01]) {
+                continue;
+            }
+            let mut pts = vec![(v, 0.0)];
+            let mut last = 0.0;
+            for k in 1..100_000 {
+                let q = [v[0] + bis[0] * ds * k as f64, v[1] + bis[1] * ds * k as f64];
+                let dd = region.distance(q, reach);
+                if dd <= last + 1e-6 || !inside(q) {
+                    break;
+                }
+                last = dd;
+                let depth = (dd / tan).min(op.max_depth);
+                pts.push((q, depth));
+                if depth >= op.max_depth {
+                    break;
+                }
+            }
+            if pts.len() < 2 {
+                continue;
+            }
+            go_to(b, s, safe, place(s, pts[0].0, pts[0].1), op.plunge_feed);
+            for &(q, depth) in &pts[1..] {
+                cut(b, s, place(s, q, depth), op.feed, op.plunge_feed);
+            }
+            lift(b, s, safe);
+        }
+    }
+    Ok(())
+}
+
+/// (survey item 32) The male plug of an inlay, mirrored left to right about the outline's
+/// middle (turned over about Y, it fits the pocket): rows across the outline and the V's width
+/// round it; where a point is out from the plug's wall (the outline less `glue_gap`), the tip at
+/// `start_depth` plus that distance down the V, `max_depth` more at most.
+fn male_plug(
+    b: &mut Builder,
+    s: Surface,
+    safe: f64,
+    tan: f64,
+    op: &Vcarve,
+    paths: &[Path2],
+) -> Result<(), String> {
+    let width = op.max_depth * tan;
+    let cap = width + op.glue_gap + 1.0;
+    let (x_lo, x_hi) = paths
+        .iter()
+        .flatten()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, e), p| {
+            (a.min(p[0]), e.max(p[0]))
+        });
+    let mid = 0.5 * (x_lo + x_hi);
+    let mirrored: Vec<Path2> = paths
+        .iter()
+        .map(|p| p.iter().map(|q| [2.0 * mid - q[0], q[1]]).collect())
+        .collect();
+    let region = Region::new(&mirrored, cap);
+    // the signed distance out from the plug's wall
+    let out = |p: [f64; 2]| {
+        let d = region.distance(p, cap);
+        let inside = region
+            .spans(p[1])
+            .iter()
+            .any(|&(a, e)| p[0] >= a && p[0] < e);
+        (if inside { -d } else { d }) + op.glue_gap
+    };
+    let depth_at = |p: [f64; 2]| op.start_depth + (out(p).max(0.0) / tan).min(op.max_depth);
+    let cut_here = |p: [f64; 2]| {
+        let e = out(p);
+        (0.0..=width).contains(&e)
+    };
+    let (lo, hi) = (
+        [region.lo[0] - width, region.lo[1] - width],
+        [region.hi[0] + width, region.hi[1] + width],
+    );
+    let step = op.stepover.max(0.005);
+    let n = (((hi[1] - lo[1]) / step).ceil() as usize).max(1);
+    let m = (((hi[0] - lo[0]) / op.sample.max(0.005)).ceil() as usize).max(1);
+    b.comment("--- V-carve (male inlay plug) ---");
+    for k in 0..=n {
+        if crate::budget::over() {
+            break;
+        }
+        let y = lo[1] + (hi[1] - lo[1]) * k as f64 / n as f64;
+        let mut xs: Vec<[f64; 2]> = (0..=m)
+            .map(|i| [lo[0] + (hi[0] - lo[0]) * i as f64 / m as f64, y])
+            .collect();
+        if k % 2 == 1 {
+            xs.reverse();
+        }
+        let mut on = false;
+        let mut prev = xs[0];
+        for &q in &xs {
+            match (on, cut_here(q)) {
+                (false, true) => {
+                    go_to(b, s, safe, place(s, q, depth_at(q)), op.plunge_feed);
+                    on = true;
+                }
+                (true, true) => refined(b, s, &depth_at, prev, q, 0, op),
+                (true, false) => {
+                    lift(b, s, safe);
+                    on = false;
+                }
+                _ => {}
+            }
+            prev = q;
+        }
+        if on {
             lift(b, s, safe);
         }
     }

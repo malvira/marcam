@@ -6115,6 +6115,34 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- v-carve inlays
+  // (survey item 32) its before/after project opened as a person opens it: the offset pocket and
+  // the male plug show their fields as set, all three setups plan clean
+  if (want("v-carve inlays")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "vcarve_inlay", "vcarve_inlay_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=plug1]')"), "the project opened", 60000 * SLACK);
+    const fields = async (op) => {
+      await click(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      return read("(() => { const f = document.getElementById('opForm'); const v = (n) => f?.elements[n]?.value ?? null; return { pattern: v('vcarve_pattern'), inlay: v('inlay'), start: v('start_depth'), gap: v('glue_gap') }; })()");
+    };
+    const after = await fields("after1");
+    await shot("vcarve_offset_after");
+    const plug = await fields("plug1");
+    await shot("vcarve_male_plug");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    check("v-carve inlays: the offset pocket and the male plug's fields as set, the project planned clean",
+      after.pattern === "offset" && plug.inlay === "male" && +plug.start === 1 && +plug.gap === 0.1 && res.tabs.length >= 3 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ after, plug, res }));
+    await clean("v-carve inlays");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### V-carve offset loops and male inlay plugs (survey item 32, branch feature/survey-32-vcarve)
+
+- A V-carve takes a Pattern (advanced): "raster", the default, rows across as before, or
+  "offset", loops round the outline with each sharp corner traced down its bisector. On the test
+  arrow (90 degree bit, 1.2 mm deep at most) the walls come out within 0.005 mm of the V's
+  instead of 0.114 mm, in 4:43 against 6:58 on the Z1. Inlay "male" cuts the plug of the same
+  outline, mirrored, to fit its pocket with a glue gap.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

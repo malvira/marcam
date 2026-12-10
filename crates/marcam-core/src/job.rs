@@ -1512,6 +1512,42 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 32) "raster" (rows across, as before) or "offset": loops round the outline
+    /// `stepover` apart, each at its depth, the outermost first: the walls and the corners cut
+    /// along, the flat floor in loops.
+    #[serde(
+        default = "default_vcarve_pattern",
+        skip_serializing_if = "is_default_vcarve_pattern"
+    )]
+    pub vcarve_pattern: String,
+    /// (survey item 32) Inlays: "none" (as before; a female pocket is this) or "male": the plug,
+    /// cut outside the outline: `start_depth` deep at it (the part of the plug above that is
+    /// left proud, sawn off after glueing), deeper by the V away from it, `max_depth` more at
+    /// most, within that V's width round it; its walls `glue_gap` in from the outline.
+    #[serde(default = "default_inlay", skip_serializing_if = "is_default_inlay")]
+    pub inlay: String,
+    /// The male plug's depth at its outline (mm).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub start_depth: f64,
+    /// The male plug's walls this far in from the outline (mm), room for the glue.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub glue_gap: f64,
+}
+
+fn default_vcarve_pattern() -> String {
+    "raster".into()
+}
+
+fn is_default_vcarve_pattern(v: &String) -> bool {
+    v == "raster"
+}
+
+fn default_inlay() -> String {
+    "none".into()
+}
+
+fn is_default_inlay(v: &String) -> bool {
+    v == "none"
 }
 
 fn default_pattern() -> String {
