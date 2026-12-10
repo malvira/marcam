@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### No extra pass when the stock sits a hair over whole step-downs (2026-12-10)
+
+When the stock's top sat a few microns above a whole number of step-downs over the floor, the levels took one more: a rotary pocket and rotary roughing made a last level 0.003 mm under the one before, a whole extra pass with its own entries (the toolpath survey's rotary pocket seam), and the 3-axis operations spread one extra level over the depth. A depth up to 0.01 mm over N step-downs now takes N levels, and no level sits within 0.01 mm of the next. This covers 3-axis pockets, roughing, contours, engraving and the like, rotary pockets and rotary roughing. No golden toolpath changed.
+
 ### An adaptive pocket's wall lap no longer grazes a corner standing into the pocket (2026-12-10)
 
 Where a corner of the part stood into an adaptive pocket, the wall lap at each level came up to 0.009 mm inside the tool's radius of it. That happened with the 3.175 mm flat and the default 0.01 mm smoothing, and the toolpath survey's narrow plate showed it. The lap was traced on the clearing grid, which cuts across the arc round the corner, and the smoothing after cut across it again. The lap now keeps the tool's radius from the walls all along, and where it rounds a corner it stands the smoothing's tolerance farther out. Straight walls are cut as before.

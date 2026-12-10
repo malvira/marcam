@@ -27,7 +27,8 @@ pub struct PocketReport {
 fn levels(top: f64, floor: f64, step: f64) -> Vec<f64> {
     let mut out = Vec::new();
     let mut r = top - step;
-    while r > floor + 1e-6 {
+    // (a top a few microns over whole steps: no level a sliver over the floor)
+    while r > floor + super::three_axis::LEVEL_TOL {
         out.push(r);
         r -= step;
     }
@@ -413,4 +414,20 @@ fn emit(
         }
     }
     plunged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::levels;
+
+    #[test]
+    fn a_top_a_hair_over_whole_steps_takes_no_sliver_level() {
+        // (the rotary pocket seam test: a top 0.003 over 3 steps of 1 took a fourth level
+        // 0.003 under the third, a whole extra pass)
+        let l = levels(13.003, 10.0, 1.0);
+        assert_eq!(l.len(), 3, "{l:?}");
+        assert_eq!(*l.last().unwrap(), 10.0);
+        assert!(l.windows(2).all(|w| w[0] - w[1] > 0.5), "{l:?}");
+        assert_eq!(levels(13.5, 10.0, 1.0).len(), 4);
+    }
 }
