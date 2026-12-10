@@ -135,8 +135,9 @@ async function start() {
   await S("Runtime.enable");
   await S("DOM.enable");
   await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-  // (--dark: the page as it looks with the system set to dark)
-  if (process.argv.includes("--dark")) await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  // (--dark, --light: the page as it looks with the system set to dark or light; neither: as the
+  // machine's own setting)
+  for (const scheme of ["dark", "light"]) if (process.argv.includes(`--${scheme}`)) await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
   await S("Page.setInterceptFileChooserDialog", { enabled: true });
   // reading the page: where visible things are, and what they say (never the app's variables)
   const read = async (expr) => {
