@@ -239,6 +239,14 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     requestAnimationFrame(tick);
   }
 
+  /** How many mm one pixel of the screen is at world point `w`. */
+  function mmPerPx(w) {
+    const v = state.three;
+    const h = v.renderer.domElement.clientHeight || 1;
+    const d = v.camera.position.distanceTo(w);
+    return v.camera.isPerspectiveCamera ? (2 * d * Math.tan((v.camera.fov * Math.PI) / 360)) / h : (v.camera.top - v.camera.bottom) / v.camera.zoom / h;
+  }
+
   function scale() {
     const v = state.three;
     const h = v.renderer.domElement.clientHeight || 1;
@@ -358,7 +366,9 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       });
       // (the A ends and the tip's radius past the part's free end, not over its middle: a drag
       // begun on the middle of the impeller, to turn the view, grabbed the A range's end there)
-      const xf = Math.max(xhi, c.ends[1] ?? xhi) + 3;
+      // (clear of the X end's handle there: some 50 px on the screen, 3 mm at least)
+      const xf0 = Math.max(xhi, c.ends[1] ?? xhi);
+      const xf = xf0 + Math.max(3, 50 * mmPerPx(new T.Vector3(...onBar(xf0, c.R * 1.18, am))));
       if (c.has.has("a_range")) g.ha.forEach((h, i) => placeA(h, xf, c.R * 1.18, a[i]));
       if (c.has.has("min_radius")) {
         if (g.minShell.visible) shell(g.minShell, g.minEdges, xlo, xhi, a[0], a[1], c.minR);
