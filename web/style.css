@@ -584,7 +584,7 @@ body[data-wcspick] #view3d canvas { cursor: crosshair; }
 .scrub.scrubbing > input[data-scrub] { border-color: var(--accent) !important; background: var(--sel-bg) !important; color: var(--sel-ink) !important; font-style: normal !important; }
 body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: none !important; }
 /* still at its default (or empty, showing it): grey italic */
-.scrub.at-default > input[data-scrub] { color: var(--muted); font-style: italic; }
+.scrub.at-default > input[data-scrub] { color: var(--muted) !important; font-style: italic !important; }
 .scrub > input[data-scrub]::placeholder { color: var(--muted); font-style: italic; opacity: 1; }
 /* what cannot be taken: red, with the reason under it (over what is below: nothing moves; a click on it, inside the label, is a click on the field) */
 .scrub.bad > input[data-scrub] { color: var(--bad) !important; font-style: normal; border-color: var(--bad) !important; background: var(--bad-bg) !important; }
