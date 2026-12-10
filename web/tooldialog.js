@@ -45,8 +45,8 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
     <div class="row small"><input id="tpSearch" placeholder="Search (name, size)" aria-label="Search tools">
       <select id="tpKind" aria-label="Tool type"><option value="">every type</option>${KINDS.map((k) => `<option>${k}</option>`).join("")}</select></div>
     <div id="tpList" class="tp-list" role="listbox" aria-label="Library tools"></div>
-    <details id="tpNew"><summary>New tool...</summary>
-      <div class="row small"><label>Type <select id="tpNewKind">${KINDS.slice(0, 3).map((k) => `<option>${k}</option>`).join("")}</select></label>
+    <details id="tpNew" class="op-group"><summary>New tool...</summary>
+      <div class="tp-fields"><label>Type <select id="tpNewKind" data-seg>${KINDS.slice(0, 3).map((k) => `<option>${k}</option>`).join("")}</select></label>
         <label>Diameter (mm) <input id="tpNewDia" type="number" step="0.001" value="3.175" size="6"></label>
         <label>Flute (mm) <input id="tpNewFlute" type="number" step="0.1" value="12" size="5"></label>
         <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø (mm) <input id="tpNewNeck" type="number" step="0.001" min="0" placeholder="auto" size="5"></label>
