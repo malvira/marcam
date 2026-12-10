@@ -63,3 +63,15 @@ fn the_split_finishes_the_steep_sides_evenly() {
     // (the simulation's cells: a few microns either way)
     assert!(g1 < 0.01, "{g1}");
 }
+
+/// An equal-quality before: the parallel finish everywhere at a 0.0045 scallop leaves the steep
+/// sides no more than the split does (its time printed against the split's: on this dome the
+/// tighter rows are the quicker way to the same finish).
+#[test]
+fn rows_tightened_reach_the_same_finish() {
+    let (t1, w1, _) = run("after");
+    let (t2, w2, g2) = run("tight");
+    eprintln!("tight rows: {t2:.0} s, most left {w2:.4}, gouge {g2:.4}; split: {t1:.0} s, most left {w1:.4}");
+    assert!(w2 <= w1 + 0.001, "{w1} {w2}");
+    assert!(g2 < 0.01, "{g2}");
+}

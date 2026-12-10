@@ -8,7 +8,9 @@
   before): it finishes only where the surface is at most that steep, and a waterline from a few
   degrees less finishes the steep sides. On the test dome (sides to 53 degrees, roughed the same
   in both, 3.175 ball, 0.01 mm scallop) the most left on the steep sides halves, 0.030 to
-  0.015 mm, for 8 minutes more (31:24 to 39:48 on the Z1, the waterline 8:28).
+  0.015 mm, for 8 minutes more (31:24 to 39:48 on the Z1, the waterline 8:28). The parallel
+  finish alone at a 0.0045 mm scallop reaches the same (0.014 mm) in 34:28, so on this dome the
+  split is the dearer way to that finish.
 
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
