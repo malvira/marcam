@@ -59,6 +59,17 @@ The sharp picture's rays that do more work than one draw allows (on Mar's impell
 ### Planning on one worker again by default (2026-12-10)
 
 Mar: ":8000 is unusable with the current bugs around planning". Planning in step across the browser's workers (v4.1.0) turned out slower on opening Mar's projects: 25 s for the knob against 6 s on one worker, and 192 s against 171 s for the impeller. It is off by default until it is faster. `?planHelpers=3` turns it on for testing. The toolpaths are the same either way.
+### The gouge check between turned poses (2026-12-09, branch feature/survey-3-lean)
+
+(The toolpath survey's item 10) Rotary flowline, rotary wall finishing and rotary adaptive finishing have a new field, **Pose check**. `ends` is as it was: the gouge check takes each turned pose where it ends, so a move between two clear poses that swings the tool through the part went unseen. `between` also checks the moves between: where the tool turns over 1 degree from one pose to the next, the move is cut into 1 degree steps, the tip and A going straight as the machine takes them, and each step is checked. On a square bar, a move from the middle of one flat to the next (A turning 90 degrees) shows 2.07 mm into the corner, where the check at the ends showed 0. On the twisted-blade test part, flowline on both blade sides with the per-point lean: 0.004 mm between its poses, unseen before; with the smooth lean nothing. `ends` stays the default.
+
+### Side Y for each stretch of X on rotary flowline's blade sides (2026-12-09, branch feature/survey-3-lean)
+
+(The toolpath survey's item 4) Rotary flowline on blade sides, its Y offset worked out, has a new field, **Side Y**. `one` is as it was: one Y for each side, the least that reaches what can be of the whole X range. `per_x` works it out for each 2 mm of X from that stretch's own walls, changing no faster than 0.5 mm a mm, the whole op's Y where a stretch has none. It is the Y the passes' points are found at, and the seed the turned poses start from (with Face the walls, Y already varies along the passes as the lean does). On blades leaning from 0 at one end to 28 degrees at the other, the tool upright: 16,799 → 15,471 moves and A's travel 9,570 → 7,848 degrees, no more left on the blades' sides. `one` stays the default.
+
+### A smooth lean for the passes that face the walls (2026-12-09, branch feature/survey-3-lean)
+
+(The toolpath literature survey's item 3) Rotary flowline on blade sides, rotary wall finishing and rotary adaptive finishing have a new field, **Lean**, next to Face the walls. `per_point` is the lean as it was: each point turned toward the wall on its own, as far as the part lets it, so on twisted blades with tight fillets A and Y could rock from one point to the next. `smooth` chooses the lean along the whole pass at once: near the wall's, changing as little as it can, A's turn capped, split only where nothing smooth goes on. On the twisted-blade test part (four blades twisting 2 degrees a mm, leaning 12 degrees, 0.5 mm root fillets, a 2 mm ball): flowline on both blade sides 15,727 → 12,516 moves, A turning back 304 → 184 times, the tool's rocking about its ball 5,619 → 1,104 degrees; wall finishing 1,674 → 465 degrees of rocking; adaptive finishing 109,694 → 86,481 moves, every wall faced. `per_point` stays the default until Mar picks.
 
 ### Hidden toolpaths stay hidden while the project plans (2026-12-10)
 

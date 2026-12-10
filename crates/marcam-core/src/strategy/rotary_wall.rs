@@ -6,7 +6,7 @@
 //! the edges of the stretches round the axis that are clear at that radius
 //! ([`super::rotary_flowline::channels_at`]), both faces of every blade, top down.
 
-use super::facing::{Facing, Pt};
+use super::facing::{Facing, Pose4, Pt};
 use super::rotary_finish::refine;
 use super::rotary_flowline::{channels_at, SEARCH_DEG};
 use crate::dropcutter::DropCutter;
@@ -267,6 +267,7 @@ pub fn rotary_wall_offset(
         sample: op.sample_mm,
         feeds,
         clear: None,
+        smooth: op.lean == crate::job::Lean::Smooth,
     });
     // (each face with its own side's offset: + for the face at the stretch's higher A)
     for &(y, sign) in &[(op.y_offset.abs(), 1.0), (-op.y_offset.abs(), -1.0)] {
@@ -392,23 +393,31 @@ pub fn rotary_wall_offset(
                     };
                     (c.hi[i] - c.lo[i]).to_radians() * (r + br) < 2.0 * br
                 };
+                // (the point posed from: the tip dropped exactly, at the level)
+                let exact = |q: [f64; 3]| {
+                    let on = dc.radius_at_offset(q[0], q[2], y, floor) + op.leave_radial;
+                    let z = match level {
+                        Some(l) => on.max(l),
+                        None => on,
+                    };
+                    [q[0], z, q[2]]
+                };
+                // (a pose not turned: as it was, at the grid's height)
+                let kept = |q: [f64; 3], e: [f64; 3], p: Pose4| {
+                    if p == [e[0], y, e[1], e[2]] {
+                        [q[0], y, q[1], q[2]]
+                    } else {
+                        p
+                    }
+                };
                 let face = |q: [f64; 3], i: usize| {
                     let base = [q[0], y, q[1], q[2]];
                     let Some(f) = &facing else { return base };
                     if spans(i) {
                         return base;
                     }
-                    let on = dc.radius_at_offset(q[0], q[2], y, floor) + op.leave_radial;
-                    let z = match level {
-                        Some(l) => on.max(l),
-                        None => on,
-                    };
-                    let p = f.pose(y, [q[0], z, q[2]]);
-                    if p == [q[0], y, z, q[2]] {
-                        base
-                    } else {
-                        p
-                    }
+                    let e = exact(q);
+                    kept(q, e, f.pose(y, e))
                 };
                 let z0 = zf(c.xs[0], a0);
                 let p0 = [c.xs[0], z0, a0];
@@ -439,13 +448,43 @@ pub fn rotary_wall_offset(
                     } else {
                         (0..n).rev().collect()
                     };
+                    // (with the smooth lean, the pass's points posed together)
+                    let smooth: Option<Vec<Pose4>> = match &facing {
+                        Some(f) if f.smooth => {
+                            let qs: Vec<[f64; 3]> = idx
+                                .iter()
+                                .map(|&i| {
+                                    let a = pass_a(i);
+                                    [c.xs[i], zf(c.xs[i], a), a]
+                                })
+                                .collect();
+                            let es: Vec<[f64; 3]> = qs.iter().map(|&q| exact(q)).collect();
+                            let free: Vec<bool> = idx.iter().map(|&i| !spans(i)).collect();
+                            let (ps, _) = f.poses(&|_| y, &es, &free);
+                            Some(
+                                (0..qs.len())
+                                    .map(|j| {
+                                        if free[j] {
+                                            kept(qs[j], es[j], ps[j])
+                                        } else {
+                                            [qs[j][0], y, qs[j][1], qs[j][2]]
+                                        }
+                                    })
+                                    .collect(),
+                            )
+                        }
+                        _ => None,
+                    };
                     for (j, &i) in idx.iter().enumerate() {
                         if k == 0 && j == 0 {
                             continue;
                         }
                         let a = pass_a(i);
                         let q = [c.xs[i], zf(c.xs[i], a), a];
-                        let q4 = face(q, i);
+                        let q4 = match &smooth {
+                            Some(ps) => ps[j],
+                            None => face(q, i),
+                        };
                         let same = |o: &mut Vec<Move>, p: [f64; 3], q: [f64; 3]| {
                             offset_refine(o, &zf, p, q, y, tol, 0, feeds, cell)
                         };
@@ -456,12 +495,16 @@ pub fn rotary_wall_offset(
                                 // posed off another face, turned some 30 degrees less than the
                                 // points either side, and each move swung there and back a
                                 // degree at a time: 27,000 moves a level on the four fins)
-                                let between = |p: [f64; 3], q: [f64; 3], t: f64| {
-                                    let m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+                                let between = |p: Pt, q: Pt, t: f64| {
+                                    let m = [0, 1, 2].map(|k| p.0[k] + (q.0[k] - p.0[k]) * t);
                                     let m = [m[0], zf(m[0], m[2]), m[2]];
-                                    (m, face(m, i))
+                                    if !f.smooth || spans(i) {
+                                        return (m, face(m, i));
+                                    }
+                                    let e = exact(m);
+                                    (m, kept(m, e, f.lean_between(y, e, p.1, q.1, t)))
                                 };
-                                f.follow(&mut out, p, (q, q4), y, &between, &same, 0)
+                                f.follow(&mut out, p, (q, q4), &|_| y, &between, &same, 0)
                             }
                             None => same(&mut out, p.0, q),
                         }

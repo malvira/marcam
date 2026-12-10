@@ -2111,6 +2111,16 @@ pub struct RotaryFlowline {
     /// the part lets it; false: one Y for each side.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
+    #[serde(default, skip_serializing_if = "is_default_lean")]
+    pub lean: Lean,
+    /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
+    #[serde(default, skip_serializing_if = "is_default_pose_check")]
+    pub pose_check: PoseCheck,
+    /// For `sides` with the offset worked out (`y_offset` 0): one Y for each side, or one for each
+    /// stretch of X ([`SideY`]).
+    #[serde(default, skip_serializing_if = "is_default_side_y")]
+    pub side_y: SideY,
     /// For `sides`: once the passes are done, a pencil pass along each wall's foot (its fillet to
     /// the floor), the tool turned to face the fillet as `follow_walls` turns it (A and Y
     /// together), for what the passes across it leave in the corner.
@@ -2184,6 +2194,12 @@ pub struct RotaryWall {
     /// lets it; false: Y stays at `y_offset`.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
+    #[serde(default, skip_serializing_if = "is_default_lean")]
+    pub lean: Lean,
+    /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
+    #[serde(default, skip_serializing_if = "is_default_pose_check")]
+    pub pose_check: PoseCheck,
     /// Point spacing along X (mm).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,
@@ -2234,6 +2250,12 @@ pub struct RotaryAdaptiveFinish {
     /// part lets it; false: over the axis.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
+    #[serde(default, skip_serializing_if = "is_default_lean")]
+    pub lean: Lean,
+    /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
+    #[serde(default, skip_serializing_if = "is_default_pose_check")]
+    pub pose_check: PoseCheck,
     /// Slopes (degrees from square to the radius): see [`AdaptiveFinish::slope_shallow`].
     #[serde(default = "default_slope_shallow")]
     pub slope_shallow: f64,
@@ -2376,6 +2398,59 @@ pub enum FlowSpan {
     Floor,
     /// From one wall's top to the next: over the walls too.
     Sector,
+}
+
+/// How a pass that faces the walls (`follow_walls`) chooses the tool's lean, its turn about the
+/// ball's centre (Y and A together) off the radius.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Lean {
+    /// Each point on its own: turned as far toward the wall as the part lets it, trying a whole,
+    /// three quarters, half and a quarter of the turn (the lean as it was before the smooth one).
+    #[default]
+    PerPoint,
+    /// Along the whole pass at once (`strategy/lean.rs`): the leans each point allows,
+    /// then the one near the wall's that changes least from point to point, A's turn capped;
+    /// split where no smooth one goes on.
+    Smooth,
+}
+
+fn is_default_lean(l: &Lean) -> bool {
+    *l == Lean::PerPoint
+}
+
+/// How the gouge check takes an operation's turned poses (the tool off the radius).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PoseCheck {
+    /// Each pose where it ends (as before): the moves between are not checked.
+    #[default]
+    Ends,
+    /// Also the moves between: where the tool turns over 1 degree from one pose to the next,
+    /// the move is cut into 1 degree steps (the tip and A going as the machine takes them) and
+    /// each step checked.
+    Between,
+}
+
+fn is_default_pose_check(p: &PoseCheck) -> bool {
+    *p == PoseCheck::Ends
+}
+
+/// The Y a rotary flowline's blade side is cut from (with the offset worked out): the seed the
+/// turned poses start from, and where the passes' points are found.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SideY {
+    /// One Y for each side, the least that reaches what can be of the whole X range (as before).
+    #[default]
+    One,
+    /// One for each 2 mm stretch of X, its own walls', changing no faster than 0.5 mm a mm: a
+    /// blade that twists or leans more at one end reached all along (survey item 4).
+    PerX,
+}
+
+fn is_default_side_y(s: &SideY) -> bool {
+    *s == SideY::One
 }
 
 /// The blade sides a rotary flowline finishes with the tool off the axis.
