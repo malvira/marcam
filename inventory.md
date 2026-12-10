@@ -36,3 +36,4 @@
 Ports listening now (8060-8099): 8060-8083, 8087, 8089, 8090 (8060-8066 and 8077 are not survey items in items.txt). Ports 8084-8086, 8088, 8091-8094 are planned in survey-work/tools/items.txt but not up yet.
 Items 4, 10 have survey-work folders but no worktree; 12/13/14 have no before/after project (timing/estimate/post only); 25 has a project but no port.
 Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc, proj/run.log (CLI run: time, NC issues, gouge).
+| 17 | feature/survey-17-rotary-rough e1cdbfc | 8096 | seam bar (4 pockets, ribs at 45/135/225/315) | tests/fixtures/rotary_seam/seam_before_after.marcam | before, after |

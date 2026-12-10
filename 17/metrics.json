@@ -1,0 +1,113 @@
+{
+ "before": {
+  "cut_mm": 2983.4578064048487,
+  "cut_n": 3466,
+  "cut_min": 4.146624820433974,
+  "descent_mm": 10.5,
+  "descent_n": 3,
+  "descent_min": 0.10500000000000001,
+  "rapid_mm": 531.8077747143362,
+  "rapid_n": 61,
+  "steep_down_n": 8,
+  "steep_down_mm": 13.938196395490747,
+  "steep_down_at_plunge_n": 3,
+  "steep_down_min": 0.11216128889273795,
+  "retracts": 19,
+  "safe_z": 13.0,
+  "retracts_to_safe": 20,
+  "path_mm": 3525.765581119185,
+  "a_travel_deg": 12434.507,
+  "a_reversals": 721,
+  "y_travel_mm": 0.0,
+  "y_range_mm": [
+   0.0,
+   0.0
+  ],
+  "a_travel_rapid_deg": 3102.99,
+  "total_min": 7.733333333333333,
+  "rapids_min": 1.7833333333333332,
+  "other_min": 1.0499999999999998,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 3,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 4.7789874408656114,
+  "descent_min_est": 0.12101255913438846,
+  "rotary": true,
+  "estimate": "17/work/out/before.nc: 7 min 44 s (cutting 4 min 54 s over 13109 mm, rapids 1 min 47 s over 3175 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 3544: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 3534: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 3539: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 3544: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 1.2000001385276382,
+   "over": [
+    55663,
+    54083,
+    49853,
+    23743
+   ],
+   "unreachable": 54370,
+   "max_unreachable": 1.3000000000000007,
+   "undercut": 0,
+   "points": 372580
+  }
+ },
+ "after": {
+  "cut_mm": 2704.6992301126734,
+  "cut_n": 3172,
+  "cut_min": 3.766711721847572,
+  "descent_mm": 7.001,
+  "descent_n": 2,
+  "descent_min": 0.07001000000000002,
+  "rapid_mm": 428.96171541994744,
+  "rapid_n": 45,
+  "steep_down_n": 5,
+  "steep_down_mm": 9.064480289466166,
+  "steep_down_at_plunge_n": 2,
+  "steep_down_min": 0.07430820077724327,
+  "retracts": 14,
+  "safe_z": 13.0,
+  "retracts_to_safe": 15,
+  "path_mm": 3140.661945532621,
+  "a_travel_deg": 11862.847,
+  "a_reversals": 637,
+  "y_travel_mm": 0.0,
+  "y_range_mm": [
+   0.0,
+   0.0
+  ],
+  "a_travel_rapid_deg": 1773.696,
+  "total_min": 6.583333333333333,
+  "rapids_min": 1.0666666666666667,
+  "other_min": 1.0499999999999996,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 2,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 4.385161841452826,
+  "descent_min_est": 0.081504825213841,
+  "rotary": true,
+  "estimate": "17/work/out/after.nc: 6 min 35 s (cutting 4 min 28 s over 12402 mm, rapids 1 min 04 s over 1891 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 3232: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 3227: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 3232: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 1.2000001385276382,
+   "over": [
+    56645,
+    55458,
+    52513,
+    26657
+   ],
+   "unreachable": 54461,
+   "max_unreachable": 1.1999999999999993,
+   "undercut": 0,
+   "points": 373212
+  }
+ }
+}
