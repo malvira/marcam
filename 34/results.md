@@ -38,3 +38,14 @@ lines. The holes are the same (left3d identical), no gouge, 0 NC issues.
 - My "lifts after cutting" counts rapid climbs after a feed move (180 in both). Both programs
   climb to the safe height only 31 times; the peck retracts in the before go to just over the hole.
 - left3d max 6 mm (720 cells) is the same in both. It is probably hole-wall cells at 0.1 mm.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `holes_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
