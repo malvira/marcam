@@ -283,6 +283,17 @@ square bar's flats, A turning 90 degrees between: 0 at the ends, 2 mm into the c
 `between_poses_on_twisted_blades` (never less found between than at the ends, the same moves counted);
 the same usereye section (Pose check set to between: still clean).
 
+Field passes on picked faces (`passes: morph | geodesic`, survey items 5 and 6): `field.rs`'s unit
+tests (welding and the boundary, refining a long strip down to the edge length with the area and
+the boundary kept, a harmonic field linear on a flat and its level curves on the faces they cross,
+the heat distance near the true one, a linear field's gradient) and `tests/field_finish.rs` on
+twisted, leaning blades with root fillets: `morph_passes_cover_a_picked_blade_side` (a blade's side
+picked: angle, morph, morph with the smooth lean, geodesic; each clean, no gouge, and morph leaving
+no more on the side than angle, measured from the ball centres over points 0.2 mm apart, with the
+smooth lean in fewer moves), `morph_passes_cover_a_picked_channel_floor` (a channel's hub floor,
+whole strips of the hub picked) and `angle_is_as_it_was` (the same moves as with no `passes`);
+usereye's "field passes on picked faces".
+
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program

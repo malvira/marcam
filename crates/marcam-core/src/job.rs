@@ -2088,6 +2088,9 @@ pub struct RotaryFlowline {
     /// stretch of X ([`SideY`]).
     #[serde(default, skip_serializing_if = "is_default_side_y")]
     pub side_y: SideY,
+    /// With picked faces: where the passes run ([`FlowPasses`]).
+    #[serde(default, skip_serializing_if = "is_default_passes")]
+    pub passes: FlowPasses,
     /// For `sides`: once the passes are done, a pencil pass along each wall's foot (its fillet to
     /// the floor), the tool turned to face the fillet as `follow_walls` turns it (A and Y
     /// together), for what the passes across it leave in the corner.
@@ -2413,6 +2416,28 @@ pub enum FlowSides {
 
 fn is_default_sides(s: &FlowSides) -> bool {
     *s == FlowSides::OverAxis
+}
+
+/// Where a rotary flowline's passes run on its picked faces.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowPasses {
+    /// Along the channels, stepped across them by a share of their angle (as before), kept to
+    /// where the tool rests on the picks.
+    #[default]
+    Angle,
+    /// On the picked faces themselves (`strategy/field_finish.rs`, the toolpath survey's item
+    /// 5): the level curves of a harmonic field between the picks' two sides (their boundary cut
+    /// at its front and back, or its two loops), as many as the widest place needs: the passes
+    /// morph from one side to the other and cannot leave the picks or cross.
+    Morph,
+    /// On the picked faces: rings at the stepover from their edge, by geodesic distance (the heat
+    /// method), inward.
+    Geodesic,
+}
+
+fn is_default_passes(p: &FlowPasses) -> bool {
+    *p == FlowPasses::Angle
 }
 
 fn default_flow_sample() -> f64 {

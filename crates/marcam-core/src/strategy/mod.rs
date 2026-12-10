@@ -7,6 +7,7 @@ pub mod custom;
 pub mod edges;
 pub mod engrave;
 mod facing;
+mod field_finish;
 mod flank_chamfer;
 mod helical_knurl;
 mod lean;
@@ -22,6 +23,7 @@ mod rotary_turning;
 mod rotary_wall;
 pub mod three_axis;
 
+pub use field_finish::field_finish;
 pub use flank_chamfer::flank_chamfer;
 pub use helical_knurl::helical_knurl;
 pub use parting::{

@@ -33,6 +33,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | A smooth lean along whole passes for the three that face the walls (survey item 3, `lean: smooth`) | on branch feature/survey-3-lean, for Mar to review (2026-12-09) |
 | Rotary flowline's blade sides: a Y for each stretch of X (survey item 4, `side_y: per_x`) | on branch feature/survey-3-lean, for Mar to review (2026-12-09) |
 | The gouge check between turned poses, in 1 degree steps (survey item 10, `pose_check: between`) | on branch feature/survey-3-lean, for Mar to review (2026-12-09) |
+| Rotary flowline's passes on the picked faces themselves, morph or geodesic, and the field module under them (survey items 5 and 6, `passes`) | on branch feature/survey-5-field (on top of feature/survey-3-lean: it uses its smooth lean), for Mar to review (2026-12-10) |
 
 ## Adaptive surface finishing
 

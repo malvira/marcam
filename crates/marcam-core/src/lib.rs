@@ -22,6 +22,7 @@ pub mod exact_mesh;
 pub mod exact_patch;
 pub mod export;
 pub mod feeds;
+mod field;
 pub mod finish_bar;
 pub mod finish_profile;
 pub mod finish_test;
@@ -2787,7 +2788,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             .into(),
                     );
                 }
-                if o.sides == job::FlowSides::OverAxis {
+                if o.passes != job::FlowPasses::Angle && sel.is_none() {
+                    b.warnings.push(
+                        "rotary flowline: morph and geodesic passes run on picked faces; with none picked, the passes go by angle"
+                            .into(),
+                    );
+                }
+                if let (true, Some(s)) = (o.passes != job::FlowPasses::Angle, sel.as_ref()) {
+                    strategy::field_finish(&mut b, mesh, s, c, safe_r, o)
+                } else if o.sides == job::FlowSides::OverAxis {
                     let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
@@ -4558,7 +4567,10 @@ fn gouge_check_with(
         let off_axis = prog.operations.iter().any(|o| match o {
             Operation::RotaryWall(w) => w.y_offset != 0.0 || w.follow_walls,
             Operation::RotaryAdaptiveFinish(f) => f.follow_walls,
-            Operation::RotaryFlowline(f) => f.sides != job::FlowSides::OverAxis,
+            Operation::RotaryFlowline(f) => {
+                f.sides != job::FlowSides::OverAxis
+                    || (f.passes != job::FlowPasses::Angle && !f.faces.is_empty())
+            }
             _ => false,
         });
         let mut offset_dc: std::collections::HashMap<u32, std::rc::Rc<OffsetDrop>> =
