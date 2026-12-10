@@ -344,6 +344,9 @@ Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other 
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+### A new look, light and dark (2026-12-10)
+
+(Mar asked for SolidCraft's look, phase 1: colours and type only.) The app's colours follow SolidCraft's theme in both colour schemes: a dark top bar, uppercase section strips in the left pane, the selected operation, setup, tool or export filled in the selection colour with its name in bold (no more outline), the 3D view on a gradient (light) or a fine grid (dark), and IBM Plex Sans and Mono (bundled, not fetched) at 12.5 px. The 3D view now shows its ground through (it was always black, so View > Colours > 3D view background had no effect). The layout, the controls and what they do are unchanged.
 
 ### A drag begun on the middle of a rotary part turns the view again (2026-12-10)
 
