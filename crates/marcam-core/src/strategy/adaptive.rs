@@ -132,6 +132,10 @@ pub struct Params {
 
 /// A step taking more than this many times the stepover's width is a slot.
 pub const SLOT_OVER: f64 = 2.0;
+/// (survey item 18) A trochoidal loop's feed share: the full feed (it takes no slot), and how
+/// far each loop moves on, in stepovers (half: its bite under 1.5 x the stepover's width).
+const LOOP_FEED: f64 = 1.0;
+const LOOP_ADVANCE: f64 = 0.5;
 
 /// Approximate Euclidean distance (mm) from each cell to the nearest cell where `src` holds
 /// (chamfer 3-4, two passes); infinite with none.
@@ -421,7 +425,7 @@ impl Level<'_> {
         target: f64,
         s: f64,
     ) -> Option<usize> {
-        let (r, ae, h) = (self.p.r, self.p.ae, self.g.h);
+        let (r, ae, h) = (self.p.r, LOOP_ADVANCE * self.p.ae, self.g.h);
         let side = if self.p.climb { 1.0 } else { -1.0 };
         const N: usize = 16;
         let (u, v) = ([a.dcos(), a.dsin()], [-a.dsin(), a.dcos()]);
@@ -448,15 +452,8 @@ impl Level<'_> {
             if let Some(ring) = ring {
                 let step = std::f64::consts::TAU * rho / N as f64;
                 for q in ring {
-                    let new = self.cut_at(q, r);
-                    self.removed += new;
-                    let want = (target * step / s).max(1.0);
-                    let k = (want / (new as f64).max(1.0)).clamp(SLOT_FEED, 1.0);
-                    heavy.push(if k > 0.95 {
-                        1.0
-                    } else {
-                        (k * 20.0).round() / 20.0
-                    });
+                    self.removed += self.cut_at(q, r);
+                    heavy.push(LOOP_FEED);
                     pts.push(q);
                 }
                 return Some(((N as f64 * step / s).ceil() as usize).max(1));

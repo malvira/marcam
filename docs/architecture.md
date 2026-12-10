@@ -398,4 +398,4 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
 
-Trochoidal slots (survey item 18): `adaptive.rs` `Params::trochoidal` (a pocket's `slots`): a step that must slot (more than `SLOT_OVER` times the stepover's width at the least) goes round a trochoidal loop (`Level::loop_on`, the centre a loop's radius to either side, moving a stepover on over the loop), its radius the most room there is from 0.75 to 0.2 of the tool's.
+Trochoidal slots (survey item 18): `adaptive.rs` `Params::trochoidal` (a pocket's `slots`): a step that must slot (more than `SLOT_OVER` times the stepover's width at the least) goes round a trochoidal loop (`Level::loop_on`, the centre a loop's radius to either side, moving half a stepover on over the loop, `LOOP_ADVANCE`, at the full feed), its radius the most room there is from 0.75 to 0.2 of the tool's.
