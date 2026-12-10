@@ -97,8 +97,8 @@ length go up.
   reads 1.90 mm at its default cells, at X -8.5, identical in both roughed programs. Neither wall
   finish causes it.
 - left3d also reports a small undercut on the walls alone: 9 to 10 points, 1.16 / 1.25 mm, at X
-  -18.6, radius 6.0, A 90, near a blade's root. The same 9 / 1.16 mm is in item 3's own
-  per-point-lean numbers, so it is not caused by the combination. The CLI gouge check reads
-  0.0040 mm. It may be another left3d artefact at the root fillet, like the ridge's; I have not
-  checked it at finer cells.
+  -18.6, radius 6.0, A 90, at a blade root. It is confirmed real (about 1.21 mm) and comes from
+  main's rotary wall finish. It is pre-existing, the same 9 / 1.16 mm is in item 3's per-point-lean
+  numbers, and it is in the bug queue. The combination does not cause it; the CLI gouge check
+  misses it (0.0040 mm).
 - Not checked on the machine.
