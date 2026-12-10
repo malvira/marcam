@@ -44,3 +44,14 @@ a capped load. The stock left is identical (left3d: same to the cell), 0 NC issu
   the Z1's real acceleration may not reach those feeds on short moves (the estimate includes
   acceleration but this is not checked on the machine).
 - The engagement and mm3/s figures are the build session's (README); I did not recompute them.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of the item shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
+- slow: `app/slow_app.png`, `app/slow_left.png`
