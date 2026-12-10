@@ -57,3 +57,13 @@ have 0 NC issues and no gouge beyond 0.0024 mm.
   each class; descents = feed moves at least 30 deg steep going down at no more than 1.35x the
   program's plunge feed (59 here).
 - Rapid time includes the Z1's rapid overheads as the engine estimates them.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of the item shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+- after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_lastop_app.png`, `app/before_left.png`
