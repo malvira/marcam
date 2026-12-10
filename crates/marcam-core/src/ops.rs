@@ -761,6 +761,8 @@ fn types() -> Vec<OperationType> {
                 p("depth", "number", "mm", "Hole depth below the top.").min(0.01),
                 p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
                 p("peck", "number", "mm", "Depth per peck.").min(0.01),
+                p("chip_break", "number", "mm", "Chip breaking: after each peck back up only this much, out of the hole only at its bottom (0: out after every peck).").opt(json!(0.0)).min(0.0).adv(),
+                p("order", "choice", "", "The order the holes are drilled in: as given, or the shortest found (nearest first, then 2-opt).").choices(&["as_given", "shortest"]).opt(json!("as_given")).adv(),
                 p("retract", "number", "mm", "Clearance above the top between pecks.").min(0.0),
                 p("canned", "boolean", "", "Write the holes as a drilling canned cycle (G81, or G83 with pecks; R at the retract height) on a machine whose post has them, in a vise setup; else as the moves.").opt(json!(false)),
                 feed(),

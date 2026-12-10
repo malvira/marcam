@@ -161,7 +161,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   is planned again, its direction changes or the model is replaced), each `tab_width` long
   and `tab_height` high. A rapid that would come straight down into the stock (as the moves
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
-  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
+  whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws.
+  A `drill` (survey item 34) takes its holes `order` "as_given" (the default) or "shortest"
+  (nearest first, then 2-opt), and `chip_break` (as G73: after each peck back up only that much,
+  out of the hole at its bottom; 0, the default, out after every peck). An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
   (as the finish test's own operations have it).
 - The rotary operations that otherwise cut all the way round (`rotary_turning`, `rotary_rough`,

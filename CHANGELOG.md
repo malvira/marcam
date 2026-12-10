@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Hole order and chip breaking (survey item 34, branch feature/survey-34-holes)
+
+- A Drill takes an Order ("shortest": nearest first, then 2-opt; "as given", the default, as
+  before) and a Chip break (mm; 0, the default, out of the hole after every peck as before): each
+  peck backs off that much in the hole instead. On the test plate's 30 holes, 6 deep, 1 mm
+  pecks: 4:47 becomes 4:04 on the Z1 (rapids 1:20 to 0:27).
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

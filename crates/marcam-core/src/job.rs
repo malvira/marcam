@@ -1101,6 +1101,14 @@ pub struct Drill {
     #[serde(default)]
     pub index_a: f64,
     pub points: Vec<[f64; 2]>,
+    /// (survey item 34) The order the holes are drilled in: "as_given" (as before) or
+    /// "shortest": nearest first from where the tool is, then shortened by 2-opt.
+    #[serde(default = "default_hole_order", skip_serializing_if = "is_default_hole_order")]
+    pub order: String,
+    /// (survey item 34) Chip breaking (as G73): after each peck back up only this much (mm), out
+    /// of the hole only at its bottom; 0: out of the hole after every peck (as before).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub chip_break: f64,
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
@@ -1512,6 +1520,14 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+fn default_hole_order() -> String {
+    "as_given".into()
+}
+
+fn is_default_hole_order(v: &String) -> bool {
+    v == "as_given"
 }
 
 fn default_pattern() -> String {

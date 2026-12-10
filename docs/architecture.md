@@ -199,6 +199,10 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Hole order and chip breaking (survey item 34): `three_axis::shortest_order` (nearest first from
+where the tool is, then 2-opt, up to 3000 holes) orders a `drill`'s points with `order =
+"shortest"`; `chip_break` pecks back up only that much (the moves, not a canned G83).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

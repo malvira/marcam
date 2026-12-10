@@ -788,10 +788,18 @@ fn path_pocket(
 pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: bool) {
     let top = op.top.unwrap_or(stock.max[2]);
     let bottom = top - op.depth;
-    if canned && !op.points.is_empty() {
+    let points = if op.order == "shortest" {
+        let from = b.p3.map(|p| [p[0], p[1]]);
+        shortest_order(&op.points, from)
+    } else {
+        op.points.clone()
+    };
+    // (chip breaking: the moves, not G83)
+    let canned = canned && op.chip_break <= 0.0;
+    if canned && !points.is_empty() {
         if let Some(crate::Move::Operation { cycle, .. }) = b.moves.last_mut() {
             *cycle = Some(Box::new(crate::toolpath::DrillCycle {
-                points: op.points.clone(),
+                points: points.clone(),
                 bottom,
                 r: top + op.retract,
                 peck: (op.peck > 1e-9 && op.peck < op.depth - 1e-9).then_some(op.peck),
@@ -803,15 +811,21 @@ pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: b
     b.comment("--- drilling ---");
     // (the operations before it having cut the material down: the pecks start there)
     let from = material_top(top);
-    for &[x, y] in &op.points {
+    for &[x, y] in &points {
         b.rapid3(None, None, Some(safe));
         b.rapid3(Some(x), Some(y), None);
         b.rapid3(None, None, Some(from + op.retract));
         // peck: feed down a peck, rapid back out, rapid down to just above the last depth
+        // (chip breaking: back up only the chip break's height, out at the bottom)
         let mut z = from;
         while z > bottom + 1e-9 {
             let next = (z - op.peck).max(bottom);
             b.line3(x, y, next, UP, op.feed);
+            if op.chip_break > 0.0 && next > bottom + 1e-9 {
+                b.rapid3(None, None, Some(next + op.chip_break));
+                z = next;
+                continue;
+            }
             b.rapid3(None, None, Some(from + op.retract));
             if next > bottom + 1e-9 {
                 b.rapid3(None, None, Some(next + 0.2));
@@ -820,6 +834,53 @@ pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: b
         }
         b.rapid3(None, None, Some(safe));
     }
+}
+
+/// (survey item 34) `points` in a short order: nearest first from `from` (or the first point),
+/// then 2-opt (a stretch of the order reversed wherever that shortens it) until nothing more
+/// does, at most 50 rounds; up to 3000 points (more: nearest first only).
+pub fn shortest_order(points: &[[f64; 2]], from: Option<[f64; 2]>) -> Vec<[f64; 2]> {
+    let n = points.len();
+    if n < 3 {
+        return points.to_vec();
+    }
+    let d = |a: [f64; 2], c: [f64; 2]| (a[0] - c[0]).dhypot(a[1] - c[1]);
+    let mut left: Vec<[f64; 2]> = points.to_vec();
+    let mut at = from.unwrap_or(points[0]);
+    let mut out = Vec::with_capacity(n);
+    while !left.is_empty() {
+        let k = (0..left.len())
+            .min_by(|&i, &j| d(at, left[i]).total_cmp(&d(at, left[j])))
+            .unwrap();
+        at = left.swap_remove(k);
+        out.push(at);
+    }
+    if n > 3000 {
+        return out;
+    }
+    // (the start fixed where the tool is: the path from it, open at the end)
+    let start = from;
+    let prev = |o: &[[f64; 2]], i: usize| if i == 0 { start } else { Some(o[i - 1]) };
+    for _ in 0..50 {
+        let mut better = false;
+        for i in 0..n - 1 {
+            for j in i + 1..n {
+                // reverse out[i..=j]: the edges (i-1, i) and (j, j+1) become (i-1, j), (i, j+1)
+                let a = prev(&out, i);
+                let next = out.get(j + 1).copied();
+                let old = a.map_or(0.0, |a| d(a, out[i])) + next.map_or(0.0, |c| d(out[j], c));
+                let new = a.map_or(0.0, |a| d(a, out[j])) + next.map_or(0.0, |c| d(out[i], c));
+                if new < old - 1e-9 {
+                    out[i..=j].reverse();
+                    better = true;
+                }
+            }
+        }
+        if !better {
+            break;
+        }
+    }
+    out
 }
 
 /// Offset a closed polygon by `dist` (outward for a counter-clockwise polygon when positive),
