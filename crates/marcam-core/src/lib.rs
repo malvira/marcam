@@ -2322,6 +2322,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
         }
         let op_start = b.moves.len();
+        b.reliefs.clear();
         let a_before = b.a;
         let rot_before = (b.x, b.r, b.a);
         if current != Some(number) {
@@ -3881,7 +3882,24 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             )
         {
             if let (Some(mesh), Ok(c)) = (ctx.mesh, cutter_for(number, tool.shape)) {
-                if let Some((x, y, z, top)) = gouge_of(&b.moves[op_start..], mesh, c) {
+                // (survey item 49: the moves out to corner reliefs cut past the walls as asked)
+                let kept: Vec<Move>;
+                let moves = if b.reliefs.is_empty() {
+                    &b.moves[op_start..]
+                } else {
+                    let tip = |x: f64, y: f64| {
+                        b.reliefs
+                            .iter()
+                            .any(|t| (t[0] - x).abs() < 1e-6 && (t[1] - y).abs() < 1e-6)
+                    };
+                    kept = b.moves[op_start..]
+                        .iter()
+                        .filter(|m| !matches!(m, Move::Line3 { x, y, .. } if tip(*x, *y)))
+                        .cloned()
+                        .collect();
+                    &kept
+                };
+                if let Some((x, y, z, top)) = gouge_of(moves, mesh, c) {
                     let hint = match op {
                         Operation::Contour(_) => {
                             "a smaller boundary offset, or less depth: the part is wider lower down"

@@ -397,3 +397,5 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Corner reliefs (survey item 49): `three_axis.rs` `corner_reliefs` adds an excursion and back at the tool-centre point nearest each sharp waste-side corner of the outlines (on its bisector: a pocket's walls' lap, a contour's path), along the bisector (dogbone) or on along the wall (T-bone), until the tool reaches the corner. Their far ends go in `Builder::reliefs`, which the plan's 2.5D gouge check (`lib.rs`) leaves out; the block simulation's gouge check still reports their overcut, by design.

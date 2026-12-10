@@ -281,6 +281,8 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Corner reliefs (survey item 49): `crates/marcam-core/tests/corner_relief.rs` on `tests/fixtures/corners/corner_before_after.marcam` (a square pocket, an outline with a square notch, a 6 mm flat): before, the tool's edge stays over 1.2 mm from each corner; with dogbones and with T-bones within 0.1 mm of all six; no GOUGE in the plan's notes. The usereye section "corner reliefs" opens it.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

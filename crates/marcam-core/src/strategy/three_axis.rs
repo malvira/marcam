@@ -336,6 +336,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             feed: op.feed,
             plunge_feed: op.plunge_feed,
             ramp: 0.0,
+            corner_relief: "none".into(),
             adaptive: false,
             smoothing: None,
             follow_floor: false,
@@ -743,6 +744,146 @@ pub(super) fn cut_loops(
     }
 }
 
+/// Whether `p` is inside the closed polygon `poly` (even-odd).
+fn point_in_poly(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
+    let n = poly.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if x > p[0] {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// A corner sharper than this (its angle on the waste side, degrees) gets a relief; rounder
+/// ones (a polygon's arc) none.
+const RELIEF_MAX_ANGLE: f64 = 150.0;
+
+/// (survey item 49, Kiri:Moto) Into the sharp corners (on the waste side, `true`: inside the
+/// outline) of `outlines` from the tool-centre `loops` (`repeat`: each loop's last point its
+/// first): at each corner, the loop's point on its bisector nearest it (the walls' lap) gets an
+/// excursion and back (the excursions' far ends returned): along the bisector until the tool (radius `r`, as far off the walls as
+/// the lap is) reaches the corner (`dogbone`), or straight on along the wall it came along as far
+/// (`tbone`).
+fn corner_reliefs(
+    loops: &mut [Vec<[f64; 2]>],
+    repeat: bool,
+    outlines: &[(Vec<[f64; 2]>, bool)],
+    r: f64,
+    kind: &str,
+) -> Vec<[f64; 2]> {
+    let unit = |a: [f64; 2], b: [f64; 2]| -> Option<[f64; 2]> {
+        let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
+        (l > 1e-9).then(|| [(b[0] - a[0]) / l, (b[1] - a[1]) / l])
+    };
+    // (loop, its point, the points inserted after it)
+    let mut add: Vec<(usize, usize, [[f64; 2]; 2])> = Vec::new();
+    for (poly, waste_inside) in outlines {
+        let mut poly = poly.clone();
+        while poly.len() > 3 && {
+            let (a, b) = (poly[0], poly[poly.len() - 1]);
+            (a[0] - b[0]).dhypot(a[1] - b[1]) < 1e-9
+        } {
+            poly.pop();
+        }
+        let n = poly.len();
+        if n < 3 {
+            continue;
+        }
+        let area: f64 = (0..n)
+            .map(|i| {
+                let (a, b) = (poly[i], poly[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        let ccw = area > 0.0;
+        for i in 0..n {
+            let (p, v, q) = (poly[(i + n - 1) % n], poly[i], poly[(i + 1) % n]);
+            let (Some(u1), Some(u2)) = (unit(v, p), unit(v, q)) else {
+                continue;
+            };
+            let phi = (u1[0] * u2[0] + u1[1] * u2[1]).clamp(-1.0, 1.0).acos();
+            if phi.to_degrees() > RELIEF_MAX_ANGLE || phi.to_degrees() < 5.0 {
+                continue;
+            }
+            // the smaller angle (between the edges) is on the waste side?
+            let turn = (v[0] - p[0]) * (q[1] - v[1]) - (v[1] - p[1]) * (q[0] - v[0]);
+            let convex = (turn > 0.0) == ccw;
+            if convex != *waste_inside {
+                continue;
+            }
+            let Some(s) = unit([0.0, 0.0], [u1[0] + u2[0], u1[1] + u2[1]]) else {
+                continue;
+            };
+            let half = (0.5 * phi).sin();
+            // the loops' points on the bisector, out to two radii's corner distance
+            let mut best: Option<(f64, usize, usize)> = None;
+            for (li, lp) in loops.iter().enumerate() {
+                let m = if repeat {
+                    lp.len().saturating_sub(1)
+                } else {
+                    lp.len()
+                };
+                for (k, c) in lp.iter().take(m).enumerate() {
+                    let w = [c[0] - v[0], c[1] - v[1]];
+                    let along = w[0] * s[0] + w[1] * s[1];
+                    let off = (w[0] * s[1] - w[1] * s[0]).abs();
+                    if along <= 0.0 || off > 0.1 || along * half > 2.0 * r {
+                        continue;
+                    }
+                    if best.is_none_or(|(a, _, _)| along < a) {
+                        best = Some((along, li, k));
+                    }
+                }
+            }
+            let Some((along, li, k)) = best else {
+                continue;
+            };
+            let c = loops[li][k];
+            // how far off the walls the lap is (the tool's radius, and what is left)
+            let o = along * half;
+            if o < 0.5 * r {
+                continue;
+            }
+            let to = if kind == "tbone" {
+                let lp = &loops[li];
+                let m = if repeat { lp.len() - 1 } else { lp.len() };
+                // (the way it came: from the last point back a fifth of the radius off, past the
+                // offset loops' small chamfer at a corner)
+                let Some(dir) = (1..m)
+                    .map(|j| lp[(k + m - j) % m])
+                    .find(|q| (q[0] - c[0]).dhypot(q[1] - c[1]) > 0.2 * r)
+                    .and_then(|q| unit(q, c))
+                else {
+                    continue;
+                };
+                let l = (v[0] - c[0]) * dir[0] + (v[1] - c[1]) * dir[1];
+                if l < 1e-3 {
+                    continue;
+                }
+                [c[0] + dir[0] * l, c[1] + dir[1] * l]
+            } else {
+                let l = along - o;
+                [c[0] - s[0] * l, c[1] - s[1] * l]
+            };
+            add.push((li, k, [to, c]));
+        }
+    }
+    add.sort_by_key(|a| std::cmp::Reverse((a.0, a.1)));
+    add.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    let tips = add.iter().map(|(_, _, p)| p[0]).collect();
+    for (li, k, pts) in add {
+        let lp = &mut loops[li];
+        lp.splice(k + 1..k + 1, pts);
+    }
+    tips
+}
+
 /// A pocket of any shape: at each depth, the offset loops from the middle out, each entered
 /// from above at the plunge feed and left to the safe height.
 fn path_pocket(
@@ -757,12 +898,32 @@ fn path_pocket(
     let r = d / 2.0;
     // Offset loops keep their corners sharp, so along a corner's diagonal they are √2 times
     // the spacing apart: more than 0.7 diameters would leave material there.
-    let loops = pocket_loops_grown(
+    let mut loops = pocket_loops_grown(
         &op.paths,
         r,
         (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d),
         grow,
     )?;
+    // (survey item 49) the walls' laps into the outline's sharp corners (an island's notches)
+    if op.corner_relief != "none" {
+        let outlines: Vec<(Vec<[f64; 2]>, bool)> = op
+            .paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                // inside an even number of the others: an outline (the waste inside it)
+                let depth = op
+                    .paths
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, q)| j != i && !p.is_empty() && point_in_poly(p[0], q))
+                    .count();
+                (p.clone(), depth % 2 == 0)
+            })
+            .collect();
+        let tips = corner_reliefs(&mut loops, true, &outlines, r, &op.corner_relief);
+        b.reliefs.extend(tips);
+    }
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket (outline) ---");
     let mut at = [f64::NAN; 2];
@@ -907,6 +1068,20 @@ pub fn contour(
     let want_ccw = (op.side == "inside") == climb;
     if (area > 0.0) != want_ccw {
         path.reverse();
+    }
+    // (survey item 49) into the outline's sharp corners on the waste side
+    if op.corner_relief != "none" && op.side != "on" {
+        let mut one = [path];
+        let tips = corner_reliefs(
+            &mut one,
+            false,
+            &[(src0.clone(), op.side == "inside")],
+            r,
+            &op.corner_relief,
+        );
+        b.reliefs.extend(tips);
+        let [p] = one;
+        path = p;
     }
     // with leads: start in the middle of the longest edge, so the arcs lie along a straight
     // wall (from a corner, the lead-in's start would be past the next wall)

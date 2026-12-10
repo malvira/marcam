@@ -238,6 +238,9 @@ pub struct Builder {
     /// Moves being planned in another frame, to be rewritten (an indexed angle's, in the
     /// machine frame at A = index, turned into general moves once done): not told until then.
     pub hold: bool,
+    /// (survey item 49) Where corner reliefs reach (XY): they cut past the part's walls into
+    /// its sharp corners as asked, so the plan's gouge check leaves the moves to them out.
+    pub reliefs: Vec<[f64; 2]>,
 }
 
 impl Default for Builder {
@@ -259,6 +262,7 @@ impl Builder {
             stream: None,
             ticks: 0,
             hold: false,
+            reliefs: Vec::new(),
         }
     }
 

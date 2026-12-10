@@ -1062,6 +1062,11 @@ pub struct Pocket {
     /// this angle (degrees below the horizontal) instead of plunging; 0: plunge.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub ramp: f64,
+    /// (survey item 49, Kiri:Moto) Sharp inside corners the tool's radius leaves round: "none"
+    /// (the default, as before), "dogbone" (into each, along its bisector, until the tool reaches
+    /// the corner) or "tbone" (along one of its walls, as far): a part with square corners fits.
+    #[serde(default = "default_relief", skip_serializing_if = "is_no_relief")]
+    pub corner_relief: String,
     /// Adaptive clearing: the tool cuts at a steady load (the stepover's width) from a helix
     /// out to the walls, instead of the offset loops or the zigzag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1248,6 +1253,11 @@ pub struct Contour {
     /// tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// (survey item 49, Kiri:Moto) Sharp inside corners the tool's radius leaves round: "none"
+    /// (the default, as before), "dogbone" (into each, along its bisector, until the tool reaches
+    /// the corner) or "tbone" (along one of its walls, as far): a part with square corners fits.
+    #[serde(default = "default_relief", skip_serializing_if = "is_no_relief")]
+    pub corner_relief: String,
 }
 
 fn is_true(v: &bool) -> bool {
@@ -1256,6 +1266,14 @@ fn is_true(v: &bool) -> bool {
 
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn default_relief() -> String {
+    "none".into()
+}
+
+fn is_no_relief(s: &String) -> bool {
+    s == "none"
 }
 
 fn is_zero_u32(v: &u32) -> bool {
