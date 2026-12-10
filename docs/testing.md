@@ -281,6 +281,8 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+One index for all angles (survey item 20, a measurement): `crates/marcam-core/tests/one_index.rs`, ignored; `ONE_INDEX_MESH=<an STL along X> cargo test --release -p marcam-core --test one_index -- --ignored --nocapture` prints the eight per-angle 3-axis indexes' build and drop times against one rotary index queried turned (`radius_at_offset`), and the largest difference.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,
