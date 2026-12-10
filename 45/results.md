@@ -61,13 +61,12 @@ for every setup.
   the robust measure: the same 1,020 / 14,134 / ... moves, and their programmed time.
 - In the rotary pairs the steep counts include the shared roughing's moves. The roughing does not
   change, so the time drop is all the finish.
-- left3d reports large undercut figures identical in both members of a pair: 0.57 mm on the
-  ridge adaptive pair, 0.94 mm on the blades pairs, 0 on blades_alone. The CLI run's gouge checks
-  read 0.0004 / 0.0024 / 0.0040 mm. Neither is caused by item 45, since the moves are identical.
-  Both are pre-existing and now in the bug queue. The build session's triage:
-  - Blades, 0.94 mm: a real gouge by the shared rotary roughing alone, confirmed at 1.018 mm at
-    0.05 mm cells (133 points), at the blade's front end (X -8.4) where the roughing's x_range
-    ends. The wall finish and the adaptive finish are not the cause.
+- left3d reports large figures identical in both members of a pair: 0.57 mm on the ridge
+  adaptive pair, 0.94 mm on the blades pairs, 0 on blades_alone. Item 45 does not cause either,
+  since the moves are identical. The CLI run's gouge checks read 0.0004 / 0.0024 / 0.0040 mm.
+  - Blades, 0.94 mm (1.018 mm at 0.05 mm cells, X -8.4, where the shared roughing's x_range ends):
+    unreachable material left under an overhang, not a gouge (exact check: deepest 0.002 mm).
+    left3d calls it an "undercut"; its wording is being fixed on main.
   - Ridge, 0.57 mm: looks like a left3d edge artefact, because the depth shrinks with finer cells.
 - Not checked on the machine: the 1 mm ball fed down walls at the cutting feed is the change's
   whole point, and the first real run should be watched.
