@@ -25,6 +25,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |
+| 3D chamfer and deburr on a vise for edges not at one height (survey item 42; the V-bit's axis through the edge: exact for square edges only; shank and holder not checked) | on branch feature/survey-42-deburr3d, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |

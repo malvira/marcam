@@ -199,6 +199,11 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+3D chamfer on a vise (survey item 42): `rotary_deburr::sharp_edges` (the rotary deburr's edge
+finding, its "looks out from the axis" now a closure) with up for a vise; `edges::part_chamfer`
+follows each chain with the V-bit's axis through it, `width / tan(half)` below, and leaves a
+stretch where the cone over it meets the part higher first.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

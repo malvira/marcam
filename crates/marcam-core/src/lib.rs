@@ -3454,6 +3454,25 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Contour(o) => {
                             t3::contour(&mut b, d, sb, safe_r, o).map_err(err)?
                         }
+                        Operation::Chamfer(o) if o.edges == "part" => {
+                            let half = match tool.shape {
+                                ToolShape::Vbit { angle, .. } => (angle / 2.0).to_radians(),
+                                _ => unreachable!("checked above"),
+                            };
+                            let mesh = ctx.mesh.ok_or_else(|| {
+                                err("chamfering the part's edges needs its model".to_string())
+                            })?;
+                            if !three || index != 0.0 {
+                                return Err(err(
+                                    "chamfering the part's edges in 3D is for a vise setup"
+                                        .to_string(),
+                                ));
+                            }
+                            let c = cutter_for(o.tool, tool.shape)?;
+                            let dc = index_cache::dc3(mesh, None, c);
+                            strategy::edges::part_chamfer(&mut b, mesh, &dc, half, safe_r, o)
+                                .map_err(err)?;
+                        }
                         Operation::Chamfer(o) => {
                             let half = match tool.shape {
                                 ToolShape::Vbit { angle, .. } => (angle / 2.0).to_radians(),

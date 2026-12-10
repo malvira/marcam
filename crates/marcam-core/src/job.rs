@@ -841,6 +841,25 @@ pub struct Chamfer {
     /// Round holes: [x, y, diameter].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<[f64; 3]>,
+    /// (survey item 42) "outline" (the paths and holes at one height, as before) or "part": the
+    /// part's own sharp edges with a face looking up, at any height (a vise; see
+    /// [`crate::strategy::edges::part_chamfer`]).
+    #[serde(
+        default = "default_chamfer_edges",
+        skip_serializing_if = "is_default_chamfer_edges"
+    )]
+    pub edges: String,
+    /// (edges "part") An edge: where the faces turn by this much or more (degrees).
+    #[serde(
+        default = "default_edge_angle",
+        skip_serializing_if = "is_default_edge_angle"
+    )]
+    pub min_angle: f64,
+    /// (edges "part") Only edges within these X and Y (None: all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_range: Option<[f64; 2]>,
     /// The chamfer's width on the top face (mm).
     pub width: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -858,6 +877,22 @@ pub struct Chamfer {
 
 fn default_outside() -> String {
     "outside".into()
+}
+
+fn default_chamfer_edges() -> String {
+    "outline".into()
+}
+
+fn is_default_chamfer_edges(v: &String) -> bool {
+    v == "outline"
+}
+
+fn default_edge_angle() -> f64 {
+    45.0
+}
+
+fn is_default_edge_angle(v: &f64) -> bool {
+    *v == 45.0
 }
 
 fn default_tip_clearance() -> f64 {

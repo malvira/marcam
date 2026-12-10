@@ -44,6 +44,26 @@ fn unit_normal(t: &[[f64; 3]; 3]) -> Option<[f64; 3]> {
 /// polylines (part-frame points): where the faces turn by `min_angle` degrees or more and one
 /// of them looks out from the axis (within 35°).
 pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f64; 3]>> {
+    sharp_edges(mesh, min_angle, &|mid| {
+        if mid[0] < x0 - 1e-9 || mid[0] > x1 + 1e-9 {
+            return None;
+        }
+        let rho = mid[1].hypot(mid[2]);
+        if rho < 1e-6 {
+            return None;
+        }
+        Some([0.0, mid[1] / rho, mid[2] / rho])
+    })
+}
+
+/// The part's sharp convex edges (the faces turning by `min_angle` degrees or more), chained
+/// into polylines, kept where `out` at the edge's middle gives a direction one of its faces
+/// looks along (within 35°): the way the tool comes from (None: not kept).
+pub fn sharp_edges(
+    mesh: &Mesh,
+    min_angle: f64,
+    out: &dyn Fn([f64; 3]) -> Option<[f64; 3]>,
+) -> Vec<Vec<[f64; 3]>> {
     let tris = &mesh.triangles;
     let normals: Vec<Option<[f64; 3]>> = tris.iter().map(unit_normal).collect();
     let mut at: HashMap<VKey, [f64; 3]> = HashMap::new();
@@ -79,14 +99,9 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
         }
         let (pa, pb) = (at[&a], at[&b]);
         let mid = [0, 1, 2].map(|k| 0.5 * (pa[k] + pb[k]));
-        if mid[0] < x0 - 1e-9 || mid[0] > x1 + 1e-9 {
+        let Some(out) = out(mid) else {
             continue;
-        }
-        let rho = mid[1].hypot(mid[2]);
-        if rho < 1e-6 {
-            continue;
-        }
-        let out = [0.0, mid[1] / rho, mid[2] / rho];
+        };
         // (a top: one face looking out from the axis)
         if dot(na, out).max(dot(nb, out)) < cos_out {
             continue;

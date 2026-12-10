@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 3D chamfer on a vise (survey item 42, branch feature/survey-42-deburr3d)
+
+- A Chamfer with Edges "part" chamfers the part's own sharp edges that face up, at whatever
+  height they are, with the V-bit's axis through each edge. The default (the outline at one
+  height) is as before. On the test block (its top sloping 6 mm along X), a 0.5 mm chamfer: at
+  one height the tip runs 0.5 deep at the high end and 5 mm in the air at the low end; on the
+  part's edges it is 0.5 all along. Same time (1:19 on the Z1).
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

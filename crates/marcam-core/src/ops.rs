@@ -781,6 +781,8 @@ fn types() -> Vec<OperationType> {
                 p("paths", "paths", "mm", "Closed outlines whose top edge is chamfered.").opt(json!([])),
                 p("side", "choice", "", "Outside: the part's outline or a boss (the material inside the outline); inside: a pocket's edge.").choices(&["outside", "inside"]).opt(json!("outside")),
                 p("holes", "points3", "mm", "Round holes to chamfer: [[x, y, diameter], ...].").opt(json!([])),
+                p("edges", "choice", "", "Outline: the paths and holes at one height; part: the part's own sharp edges with a face looking up, at any height (a vise).").choices(&["outline", "part"]).opt(json!("outline")).adv(),
+                p("min_angle", "number", "deg", "The part's edges: where the faces turn by this much or more.").opt(json!(45.0)).min(5.0).max(175.0).adv(),
                 p("width", "number", "mm", "The chamfer's width on the top face (0.2 to 0.5: a deburr).").min(0.01),
                 p("top", "number", "mm", "Top of the edges (default: stock top).").opt(Value::Null),
                 p("tip_clearance", "number", "mm", "How much deeper the V-bit's point goes than the chamfer needs (the cone cuts, not the point).").opt(json!(0.2)).min(0.0),
