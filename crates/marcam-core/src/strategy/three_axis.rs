@@ -336,6 +336,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             feed: op.feed,
             plunge_feed: op.plunge_feed,
             ramp: 0.0,
+            slot_feed: 1.0,
             adaptive: false,
             smoothing: None,
             follow_floor: false,
@@ -529,12 +530,28 @@ fn ramp_along(
     feed: f64,
     plunge: f64,
 ) -> (usize, [f64; 2]) {
-    let n = lp.len() - 1;
-    let tan = angle.clamp(0.5, 45.0).to_radians().dtan();
     b.rapid3(None, None, Some(safe));
     b.rapid3(Some(lp[s][0]), Some(lp[s][1]), None);
     b.rapid3(None, None, Some(z_start));
-    let (mut k, mut at, mut zz) = (s, lp[s], z_start);
+    ramp_from(b, lp, s, lp[s], z_start, z, angle, feed, plunge)
+}
+
+/// [`ramp_along`] from where the tool is: `at` (at `z_start`) on the loop's segment `s`.
+#[allow(clippy::too_many_arguments)]
+fn ramp_from(
+    b: &mut Builder,
+    lp: &[[f64; 2]],
+    s: usize,
+    at: [f64; 2],
+    z_start: f64,
+    z: f64,
+    angle: f64,
+    feed: f64,
+    plunge: f64,
+) -> (usize, [f64; 2]) {
+    let n = lp.len() - 1;
+    let tan = angle.clamp(0.5, 45.0).to_radians().dtan();
+    let (mut k, mut at, mut zz) = (s, at, z_start);
     // (a loop shorter than a hair: nothing to ramp along)
     let perimeter: f64 = (0..n)
         .map(|i| (lp[i + 1][0] - lp[i][0]).dhypot(lp[i + 1][1] - lp[i][1]))
@@ -705,7 +722,21 @@ pub(super) fn cut_loops(
     at: &mut [f64; 2],
     plunged: &mut usize,
 ) {
-    for lp in loops {
+    // (survey item 48) the loops cut full width (nothing cut beside them yet at this level)
+    let share = op.slot_feed.clamp(0.1, 1.0);
+    let slots: Vec<Vec<bool>> = if share < 1.0 {
+        slot_segments(loops, d)
+    } else {
+        loops.iter().map(|lp| vec![false; lp.len()]).collect()
+    };
+    for (lp, slot) in loops.iter().zip(&slots) {
+        // (each segment at the slot feed where it is cut full width; the ramp in, where any is)
+        let seg_feed = |i: usize| if slot[i] { op.feed * share } else { op.feed };
+        let feed = if slot.iter().any(|&f| f) {
+            op.feed * share
+        } else {
+            op.feed
+        };
         // start where the last loop ended, as near as the loop allows
         let n = lp.len() - 1;
         let s = (0..n)
@@ -728,19 +759,61 @@ pub(super) fn cut_loops(
             *plunged += 1;
             enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
         } else if op.ramp > 0.0 {
-            from = ramp_along(b, safe, lp, s, z_start, z, op.ramp, op.feed, op.plunge_feed);
+            from = ramp_along(b, safe, lp, s, z_start, z, op.ramp, feed, op.plunge_feed);
         } else {
             enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
         }
         let (k0, p0) = from;
         for k in 1..=n {
             let q = lp[(k0 + k) % n];
-            b.line3(q[0], q[1], z, UP, op.feed);
+            b.line3(q[0], q[1], z, UP, seg_feed((k0 + k - 1) % n));
         }
-        b.line3(p0[0], p0[1], z, UP, op.feed);
+        b.line3(p0[0], p0[1], z, UP, seg_feed(k0));
         leave(b, safe);
         *at = start;
     }
+}
+
+/// (survey item 48) Which segments of a level's loops (in the order they are cut; segment `i`
+/// from point `i` to `i + 1`) are cut full width: any of their points (every quarter
+/// diameter) farther than 0.75 diameters from every loop cut before.
+fn slot_segments(loops: &[Vec<[f64; 2]>], d: f64) -> Vec<Vec<bool>> {
+    use std::collections::HashMap;
+    let h = (0.25 * d).max(1e-3);
+    let near = 0.75 * d;
+    let key = |p: [f64; 2]| ((p[0] / d).floor() as i64, (p[1] / d).floor() as i64);
+    // each segment's points (its end left to the next)
+    let pts = |a: [f64; 2], b: [f64; 2]| -> Vec<[f64; 2]> {
+        let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
+        let m = ((l / h).ceil() as usize).max(1);
+        (0..=m)
+            .map(|k| {
+                let t = k as f64 / m as f64;
+                [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+            })
+            .collect()
+    };
+    let mut grid: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
+    let mut out = Vec::with_capacity(loops.len());
+    for lp in loops {
+        let segs: Vec<Vec<[f64; 2]>> = (0..lp.len())
+            .map(|i| pts(lp[i], lp[(i + 1) % lp.len()]))
+            .collect();
+        let far = |p: &[f64; 2]| {
+            let (i, j) = key(*p);
+            !(i - 1..=i + 1).any(|a| {
+                (j - 1..=j + 1).any(|c| {
+                    grid.get(&(a, c))
+                        .is_some_and(|v| v.iter().any(|q| (q[0] - p[0]).dhypot(q[1] - p[1]) < near))
+                })
+            })
+        };
+        out.push(segs.iter().map(|ps| ps.iter().any(far)).collect());
+        for p in segs.into_iter().flatten() {
+            grid.entry(key(p)).or_default().push(p);
+        }
+    }
+    out
 }
 
 /// A pocket of any shape: at each depth, the offset loops from the middle out, each entered
@@ -1001,6 +1074,43 @@ pub fn contour(
     } else {
         Vec::new()
     };
+    if op.ramp > 0.0 && tabs.is_empty() {
+        // (survey item 48) down along the contour itself, level after level without lifting
+        let f = op.feed * op.slot_feed.clamp(0.1, 1.0);
+        let n = path.len();
+        let mut lp = path.clone();
+        lp.push(path[0]);
+        let mut cur: Option<(usize, [f64; 2], f64)> = None;
+        for z in zs {
+            if crate::budget::over() {
+                break;
+            }
+            let (k, at) = match cur {
+                None => ramp_along(
+                    b,
+                    safe,
+                    &lp,
+                    0,
+                    z + op.step_down.max(0.5),
+                    z,
+                    op.ramp,
+                    f,
+                    op.plunge_feed,
+                ),
+                Some((k, at, zp)) => ramp_from(b, &lp, k, at, zp, z, op.ramp, f, op.plunge_feed),
+            };
+            // a whole lap at the depth, from where it got there back to it
+            for i in 1..=n {
+                let q = lp[(k + i) % n];
+                b.line3(q[0], q[1], z, UP, f);
+            }
+            b.line3(at[0], at[1], z, UP, f);
+            cur = Some((k, at, z));
+        }
+        leave(b, safe);
+        return Ok(());
+    }
+    let lap_feed = op.feed * op.slot_feed.clamp(0.1, 1.0);
     for z in zs {
         if crate::budget::over() {
             break;
@@ -1013,7 +1123,7 @@ pub fn contour(
         }
         if z >= tab_top - 1e-9 || tabs.is_empty() {
             for p in path.iter().skip(1).chain(std::iter::once(&path[0])) {
-                b.line3(p[0], p[1], z, UP, op.feed);
+                b.line3(p[0], p[1], z, UP, lap_feed);
             }
         } else {
             contour_with_tabs(b, &path, &tabs, z, tab_top, op);

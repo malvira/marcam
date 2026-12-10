@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Slot feed and contour ramps (survey item 48, branch feature/survey-48-slotfeed)
+
+- Shaped pockets and contours take Slot feed (advanced): the feed's share on passes cut full
+  width (a pocket's first loops at each level, a contour), 1 as before. Contours take Ramp
+  (advanced): down along the contour itself, level after level without lifting, instead of a
+  plunge at each. On the test plate, full-width passes held at 600 with the rest at 1000 take
+  5:46 against 6:10 for everything at 600, with no plunges.
+
 ### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
 
 Mar: thin light and dark stripes fanned across the impeller's blades in the 3D view, beside the blades' top edges and near the hub. The part was drawn flat, one normal per triangle, so the long thin triangles OpenSCAD's trim leaves on a curved blade, and those of the thinning of a large part for display, each showed a slightly different shade. The part is now shaded smoothly across its curved surfaces and stays sharp at its edges (where the surface turns 30° or more). The normals are worked out by the engine's worker, off the page's thread. A test, `web/tests/shading.test.mjs`, runs in `check.sh`.

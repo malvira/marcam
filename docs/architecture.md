@@ -397,3 +397,5 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Slot feed and contour ramps (survey item 48): `three_axis.rs` `slot_segments` marks the segments of a level's pocket loops cut full width (any point 0.75 D from every loop cut before), cut at `slot_feed` of the feed by `cut_loops`; `contour` with `ramp` > 0 and no tabs goes down `ramp_along`/`ramp_from` the contour itself, a whole lap at each level, no lifting between levels.

@@ -1062,6 +1062,11 @@ pub struct Pocket {
     /// this angle (degrees below the horizontal) instead of plunging; 0: plunge.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub ramp: f64,
+    /// (survey item 48, Kiri:Moto) The feed's share on a pass cut full width (a shaped
+    /// pocket's first loop at each level, nothing beside it cut yet): 1 (the default, as
+    /// before) is the feed.
+    #[serde(default = "one_f64", skip_serializing_if = "is_one_f64")]
+    pub slot_feed: f64,
     /// Adaptive clearing: the tool cuts at a steady load (the stepover's width) from a helix
     /// out to the walls, instead of the offset loops or the zigzag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1248,6 +1253,16 @@ pub struct Contour {
     /// tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// (survey item 48, Kiri:Moto) Down to each level along the contour itself at this angle
+    /// (degrees below the horizontal), from the last level without lifting, instead of
+    /// plunging at each; 0 (the default, as before): plunge. Not with tabs (they plunge); no
+    /// lead-in or lead-out then.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ramp: f64,
+    /// (survey item 48) The feed's share round the contour (cut full width, a slot): 1 (the
+    /// default, as before) is the feed.
+    #[serde(default = "one_f64", skip_serializing_if = "is_one_f64")]
+    pub slot_feed: f64,
 }
 
 fn is_true(v: &bool) -> bool {
@@ -1256,6 +1271,14 @@ fn is_true(v: &bool) -> bool {
 
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn one_f64() -> f64 {
+    1.0
+}
+
+fn is_one_f64(v: &f64) -> bool {
+    *v == 1.0
 }
 
 fn is_zero_u32(v: &u32) -> bool {

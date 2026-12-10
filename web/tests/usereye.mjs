@@ -6154,6 +6154,29 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- slot feed
+  // (survey item 48) its before/after project opened as a person opens it: the after setup plans
+  // clean, its contour with Ramp and Slot feed in its form
+  if (want("slot feed")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "slotfeed", "slot_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 2 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after2'); const r = document.querySelector('#opForm [name=ramp]'); const f = document.querySelector('#opForm [name=slot_feed]'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', op: op ? [op.ramp, op.slot_feed] : null, form: [r ? r.value : null, f ? f.value : null] }; })()`);
+    await shot("slot_after");
+    check("slot feed: the after contour planned, Ramp 3 and Slot feed 0.6 in its form", res.tabs.length >= 1 && !res.error && res.op && res.op[0] === 3 && res.op[1] === 0.6 && Number(res.form[0]) === 3 && Number(res.form[1]) === 0.6, JSON.stringify(res));
+    await clean("slot feed");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,
