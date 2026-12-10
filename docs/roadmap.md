@@ -93,9 +93,9 @@ Steps 3, 5 and 6 wait for Mar.
 - **An operation's limits as handles in the 3D view** (2026-12-08, Mar asked; merged 2026-12-09): X,
   Y and A range ends, a thread's or knurl's X ends, a chamfer's corner, the floor, the tip's radius,
   the top and the depth dragged, written to the operation's fields (`web/rangegizmo.js`).
-- **A limits for the rotary operations that cut all the way round** (Mar said yes 2026-12-09, next):
-  an A window in the engine for rotary turning, roughing, flowline, wall, deburr, knurl, flank chamfer
-  and rotary thread, so they get A handles too.
+- **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; on the
+  branch `feature/rotary-a-limits`): an `a_range` for rotary turning, roughing, flowline, wall,
+  deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 
