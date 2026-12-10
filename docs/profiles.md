@@ -198,6 +198,13 @@ by reference:
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
 
+### Planner queue (survey item 13)
+
+A machine profile's `timing` may give `lookahead_blocks`: how many moves its controller plans
+ahead (Smoothieware, the Carvera's firmware: 32). The time estimate then lets each move leave
+only as fast as the machine could stop by the end of that queue, which slows long runs of short
+moves (fine finishing). Not given: the whole program seen at once (as before).
+
 ## Importing
 
 `marcam profiles import <file-or-url>`, or **Import** in the web app's tool library panel,

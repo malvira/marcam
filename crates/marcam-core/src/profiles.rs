@@ -101,6 +101,10 @@ pub struct Timing {
     /// Seconds for the spindle to start, beyond any programmed dwell (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spindle_start_s: Option<f64>,
+    /// (survey item 13) The controller's planner queue, in blocks (Smoothieware 32): a block
+    /// leaves only as fast as it could stop by the end of the queue. None: unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lookahead_blocks: Option<usize>,
 }
 
 fn default_carries() -> String {

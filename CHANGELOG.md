@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Planner queue in the time estimate (survey item 13, branch feature/survey-13-lookahead)
+
+- A machine profile may give its controller's planner queue (`lookahead_blocks`), and `marcam
+  estimate --lookahead <blocks>` sets one: each move then leaves no faster than it could stop by
+  the end of the queue. Without one, as before (the whole program seen at once). On the test
+  dome: F2000 with 0.05 mm samples, 10:08 either way; F4000 with 0.02 mm samples, 10:32 seen at
+  once against 11:45 with a 32-block queue.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

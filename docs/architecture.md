@@ -263,6 +263,9 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
+  (Survey item 13) `Dynamics::lookahead` (the profile's `timing.lookahead_blocks`, the CLI's
+  `estimate --lookahead`): a planner queue of that many blocks, each leaving only as fast as it
+  could stop by the queue's end (Smoothieware: 32); 0, the default, sees the whole program.
 
 ## Hosts and bindings
 

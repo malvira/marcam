@@ -70,7 +70,7 @@ USAGE:
       accepted tools and geometry; check validates a file's operations.
   marcam profiles list|show|import|export|dir ...
       Machine profiles and tool libraries (`marcam profiles help`).
-  marcam estimate <file.nc> [--machine <id|file|url>]
+  marcam estimate <file.nc> [--machine <id|file|url>] [--lookahead <blocks>]
       Estimate the machining time of any G-code file: feeds as the machine's
       controller reads them (degrees-as-length, linear-only, inverse time), rapids,
       acceleration and corner slow-downs, dwells and tool changes. `run` prints the
@@ -666,7 +666,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "verify" => cmd_verify(&parse(rest, &["plunge", "safe", "ramp"])?),
-        "estimate" => cmd_estimate(&parse(rest, &["machine"])?),
+        "estimate" => cmd_estimate(&parse(rest, &["machine", "lookahead"])?),
         "pickables" => cmd_pickables(&parse(rest, &["setup", "model", "index", "type", "json?"])?),
         "work-zero" => cmd_work_zero(&parse(
             rest,
@@ -1088,10 +1088,14 @@ fn cmd_estimate(o: &Opts) -> Result<ExitCode, String> {
     let reg = profiles_cmd::Registry::load();
     let profile =
         profiles_cmd::resolve_machine(&reg, o.flag("machine").unwrap_or("makera-z1-4axis"))?;
-    let e = marcam::estimate::estimate_gcode(
-        &text,
-        &marcam::estimate::Dynamics::from_profile(&profile),
-    );
+    let mut dy = marcam::estimate::Dynamics::from_profile(&profile);
+    // (survey item 13) the controller's planner queue, in blocks
+    if let Some(v) = o.flag("lookahead") {
+        dy.lookahead = v
+            .parse()
+            .map_err(|_| format!("--lookahead: not a whole number: {v}"))?;
+    }
+    let e = marcam::estimate::estimate_gcode(&text, &dy);
     let fmt = marcam::estimate::format_duration;
     println!("machine: {} ({})", profile.id, profile.name);
     println!(

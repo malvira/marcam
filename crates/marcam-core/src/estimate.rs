@@ -38,6 +38,10 @@ pub struct Dynamics {
     pub surface_radius_pad: f64,
     /// Junction deviation (mm).
     pub junction_deviation: f64,
+    /// (survey item 13) The controller's planner queue (blocks): each block may leave only as
+    /// fast as it could still stop by the end of the blocks queued behind it (Smoothieware: 32).
+    /// 0: the whole program seen at once (as before).
+    pub lookahead: usize,
     pub tool_change_s: f64,
     pub spindle_start_s: f64,
 }
@@ -58,6 +62,7 @@ impl Dynamics {
             feed_mode: p.post.feed_mode,
             surface_radius_pad: p.post.surface_radius_pad,
             junction_deviation: 0.02,
+            lookahead: 0,
             tool_change_s: match p.tool_changer.as_ref().map(|t| t.kind.as_str()) {
                 Some("atc") => 20.0,
                 _ => 60.0,
@@ -99,6 +104,9 @@ impl Dynamics {
             }
             if let Some(v) = t.spindle_start_s {
                 d.spindle_start_s = v;
+            }
+            if let Some(v) = t.lookahead_blocks {
+                d.lookahead = v;
             }
         }
         d
@@ -354,6 +362,21 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
             vj.min(b.v).min(p.v)
         };
     }
+    // (survey item 13) a planner queue of `lookahead` blocks: block i leaves no faster than it
+    // could still stop by the end of the queue behind it (the junctions' limits on the way)
+    if dy.lookahead > 0 {
+        let junction = entry.clone();
+        for i in 0..n {
+            let last = (i + dy.lookahead).min(n) - 1;
+            // backwards from a stop at the end of `last`
+            let mut v = 0.0f64;
+            for j in (i + 1..=last).rev() {
+                let b = &blocks[j];
+                v = junction[j].min((v * v + 2.0 * b.a * b.len).sqrt());
+            }
+            entry[i + 1] = entry[i + 1].min(v);
+        }
+    }
     for i in (0..n).rev() {
         let b = &blocks[i];
         entry[i] = entry[i].min((entry[i + 1].powi(2) + 2.0 * b.a * b.len).sqrt());
@@ -458,6 +481,7 @@ mod tests {
             feed_mode: FeedMode::DegreesAsLength,
             surface_radius_pad: 0.0,
             junction_deviation: 0.02,
+            lookahead: 0,
             tool_change_s: 30.0,
             spindle_start_s: 2.0,
         }
