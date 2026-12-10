@@ -155,6 +155,22 @@ pub fn rotary_finish_on(
     safe_r: f64,
     op: &RotaryFinish,
 ) -> Result<f64, String> {
+    rotary_finish_picked(b, dc, sel, None, r_max, safe_r, op)
+}
+
+/// (survey item 2) [`rotary_finish_on`], with `picked` (each of the part's triangles, in the
+/// mesh's order: one of the picked faces'): with `on_faces_by = "contact"` the tool is on the faces
+/// where the triangle it rests on is picked, or the picked faces alone hold it within the
+/// tolerance, and the moves between two such points are tested along their length too.
+pub fn rotary_finish_picked(
+    b: &mut Builder,
+    dc: &DropCutter,
+    sel: Option<&DropCutter>,
+    picked: Option<&[bool]>,
+    r_max: f64,
+    safe_r: f64,
+    op: &RotaryFinish,
+) -> Result<f64, String> {
     let floor = op.min_radius.max(0.0);
     let cl = |x: f64, a: f64| dc.radius_at(x, a, floor) + op.leave_radial;
     let [x0, x1] = op.x_range;
@@ -177,8 +193,18 @@ pub fn rotary_finish_on(
         );
     };
     // face selection: cut only where the tool rests on the selected faces, lifting between
+    let contact = picked.filter(|_| op.on_faces_by == "contact");
     let inside = |x: f64, a: f64| {
-        sel.is_none_or(|s| on_faces(dc.radius_at(x, a, -1.0), s.radius_at(x, a, -1.0), -1.0))
+        sel.is_none_or(|s| match contact {
+            None => on_faces(dc.radius_at(x, a, -1.0), s.radius_at(x, a, -1.0), -1.0),
+            Some(on) => {
+                // (on them only: not where it rests on their edge as high as on the face
+                // beside, a ball rolling over the edge down a fillet; see on_faces_only)
+                let [mine, rest] = dc.drop_split(x, a, -1.0, on);
+                let _ = s;
+                mine > -1.0 && mine > rest + 1e-6
+            }
+        })
     };
     let lifted = std::cell::Cell::new(false);
     let last = std::cell::Cell::new(None::<(f64, f64)>);
@@ -193,7 +219,29 @@ pub fn rotary_finish_on(
         let prev = last.replace(Some((x, a)));
         let span = |p: (f64, f64)| (x - p.0).abs() + r_max * (a - p.1).to_radians().abs();
         match (lifted.get(), inside(x, a)) {
-            (false, true) => cut(b, x, a),
+            (false, true) => {
+                // (contact: the move tested along its length, about every 0.2 mm: off the
+                // faces between, up over that stretch)
+                let gap = prev.filter(|_| contact.is_some()).and_then(|p| {
+                    let n = (span(p) / 0.2).ceil().min(200.0) as usize;
+                    let at = |k: usize| lerp(p, (x, a), k as f64 / n as f64);
+                    let out0 = (1..n).find(|&k| !in_p(at(k)))?;
+                    let out1 = (out0..n).rev().find(|&k| !in_p(at(k)))?;
+                    Some((at(out0 - 1), at(out0), at(out1), at(out1 + 1)))
+                });
+                match gap {
+                    None => cut(b, x, a),
+                    Some((i0, o0, o1, i1)) => {
+                        let e = boundary(i0, o0, true, &lerp, &in_p, span(i0) + 0.2);
+                        cut(b, e.0, e.1);
+                        b.rapid_r(safe_r);
+                        let f = boundary(o1, i1, false, &lerp, &in_p, 0.2);
+                        b.rapid(Some(f.0), None, Some(f.1));
+                        b.plunge(cl(f.0, f.1), op.plunge_feed);
+                        cut(b, x, a);
+                    }
+                }
+            }
             (true, false) => {}
             (false, false) => {
                 // leaving the faces: cut to their edge, then up

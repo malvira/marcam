@@ -6154,6 +6154,29 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- picked by contact
+  // (survey item 2) its before/after project opened as a person opens it: the after setup's
+  // rotary finish on the painted pad top, On faces by contact, plans clean
+  if (want("picked by contact")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "picked_contact", "contact_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=on_faces_by]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    await shot("picked_contact_after");
+    check("picked by contact: the after finish planned clean, On faces by contact", res.form === "contact" && res.tabs.length >= 1 && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("picked by contact");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

@@ -28,7 +28,7 @@ pub use parting::{
     NECK_MIN as PARTING_NECK_MIN, PLUNGE_MAX as PARTING_PLUNGE_MAX,
 };
 pub use rotary_deburr::{deburr_edges, rotary_deburr};
-pub use rotary_finish::{rotary_finish, rotary_finish_on};
+pub use rotary_finish::{rotary_finish, rotary_finish_on, rotary_finish_picked};
 pub use rotary_flowline::{rotary_flowline, rotary_flowline_sides};
 pub use rotary_pocket::{rotary_pocket, PocketReport};
 pub use rotary_rough::{rotary_rough, Bite, StockNear};

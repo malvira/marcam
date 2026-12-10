@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Picked faces by contact in rotary finishing (survey item 2, branch feature/survey-2-contact)
+
+- Rotary finishing and rotary parallel take On faces by (advanced; height: as before). By contact the tool counts as on the picked faces only where it rests on one of their triangles and on no other as high, so a ball no longer rolls on over a picked face's edge down a tangent fillet (as flowline and adaptive finishing already do, since v4.7.7-v4.7.10), and the moves between two points are tested along their length too. On the test pad (its flat top picked, 3 mm fillets round it) the finish stops at 13.40 degrees either side, the top's edge, not 13.86 (0.1 mm onto the fillet each side); 15:23 becomes 15:00.
+
 ### Rotary deburr chamfers a blade's top where it turns down, without a groove (2026-12-10)
 
 Mar, the impeller: "rotary deburr also takes a weird path". Its edges include the crease across each blade's top where the tip turns steeply down towards the nose. The bit's tip went straight under that crease, buried below the slope, so the cone cut a V-groove across the blade, a slot at that end of each blade's tip, not a chamfer. Where an edge's wall slopes away from the bit, the tip now sits out on the wall, so the cone leaves a single chamfer face. At a corner, where the edge turns onto another wall, each side is a run of its own. `tests/rotary_picked_strip.rs` checks it on the finned hub, whose fins' tips turn down at 56°: every tip is on the part's surface (before: 0.3 mm inside the fin).

@@ -386,6 +386,48 @@ impl DropCutter {
     }
 }
 
+impl DropCutter {
+    /// (survey item 2) [`DropCutter::radius_at`] on two sets of the mesh's triangles at once:
+    /// those `on` marks (by index, the mesh's order) and the rest. The higher of the two is
+    /// the drop on the whole part; the tool rests on the marked ones only where theirs is the
+    /// higher. Not cached ([`crate::prefetch`]).
+    pub fn drop_split(&self, x: f64, a_deg: f64, floor: f64, on: &[bool]) -> [f64; 2] {
+        let a = a_deg.to_radians();
+        let phi = (PI / 2.0 - a).rem_euclid(TAU);
+        let ix = (x - self.x0) / self.bx;
+        if crate::budget::over() || ix < 0.0 || ix >= self.nx as f64 {
+            return [floor; 2];
+        }
+        let j = ((phi / TAU * self.nphi as f64) as usize).min(self.nphi - 1);
+        let (s, c) = a.dsin_cos();
+        let r = self.cutter.radius();
+        let mut both = [floor; 2];
+        let mut looked = 0u64;
+        for &k in &self.bins[ix as usize * self.nphi + j] {
+            let tri = &self.tris[k as usize];
+            let side = usize::from(!on.get(k as usize).copied().unwrap_or(false));
+            if tri.r_max <= both[0].min(both[1]) {
+                break;
+            }
+            let best = both[side];
+            let [mx, my, mz] = tri.mid;
+            let (dx, dy) = ((mx - x).abs(), (my * c - mz * s).abs());
+            let up = my * s + mz * c + tri.ball + 1e-9;
+            if dx > r + tri.ball + 1e-9 || dy > r + tri.ball + 1e-9 || up <= best {
+                continue;
+            }
+            let d = (len2(dx, dy) - tri.ball - 1e-9).max(0.0);
+            if d > r || up - self.cutter.height(d) <= best {
+                continue;
+            }
+            looked += 1;
+            both[side] = drop_turned(&self.cutter, &tri.t, [x, 0.0], [s, c], best);
+        }
+        crate::budget::spend(looked);
+        both
+    }
+}
+
 /// [`DropCutter::radius_at_offset`] for queries one beside another: the triangle last rested on is
 /// looked at first, so that most of the others are passed over at a glance. The answers are the
 /// same.

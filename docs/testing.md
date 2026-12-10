@@ -285,6 +285,12 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Picked faces by contact (survey item 2): `crates/marcam-core/tests/picked_contact.rs` on
+`tests/fixtures/picked_contact/contact_before_after.marcam` (a bar with a pad, its flat top painted,
+tangent 3 mm fillets round it; a ball's rotary finish round the bar): by height the cuts go
+0.2 degrees or more past the top's edge (13.40 degrees), by contact they stop within 0.05 of it.
+The usereye section "picked by contact" opens it.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

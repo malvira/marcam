@@ -18,6 +18,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
 | Rotary flowline / morph: floor, sector, blade sides (either or both), picked faces | done (2026-11-25 to 29) |
+| Rotary finishing / parallel: picked faces by contact (survey item 2) | on branch feature/survey-2-contact, for Mar to review (2026-12-10) |
 | Rotary flowline on blade sides: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary flowline on blade sides: a pencil pass along each blade-to-hub fillet (A + Y) | done (2026-12-04, Mar asked) |
 | Rotary flowline on blade sides: passes round the blades' leading and trailing edges | done (2026-12-04, Mar asked) |

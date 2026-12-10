@@ -1518,6 +1518,14 @@ fn default_pattern() -> String {
     "zigzag".into()
 }
 
+fn default_on_faces_by() -> String {
+    "height".into()
+}
+
+fn is_height_on_faces_by(s: &String) -> bool {
+    s == "height"
+}
+
 fn default_direction() -> String {
     "climb".into()
 }
@@ -1969,6 +1977,15 @@ pub struct RotaryFinish {
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
+    /// (survey item 2) How "rests on the picked faces" is told: "height" (the default, as
+    /// before: dropped on them alone the tool sits as high as on the whole part, to 1e-6 mm) or
+    /// "contact" (it rests on a picked triangle and on no other as high: not rolling off their
+    /// edge down a tangent fillet; the moves between two points are tested along them too).
+    #[serde(
+        default = "default_on_faces_by",
+        skip_serializing_if = "is_height_on_faces_by"
+    )]
+    pub on_faces_by: String,
 
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],

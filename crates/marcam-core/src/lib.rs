@@ -2885,6 +2885,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                     Some(index_cache::rotary(&sub, c, 0.0))
                 };
+                // (survey item 2) which triangles are picked: for on_faces_by = "contact"
+                let picked = if o.faces.is_empty() || o.on_faces_by != "contact" {
+                    None
+                } else {
+                    Some(
+                        face_mask(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
                 // (rotary parallel's tool offset in Y: a ball's, at most its radius; planned
                 // over the axis, the post puts it off it)
                 // (the tool's own ball: the planning's is wider by the axial stock to leave)
@@ -2908,10 +2917,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y, ball_r });
                 }
-                strategy::rotary_finish_on(
+                strategy::rotary_finish_picked(
                     &mut b,
                     &dc,
                     sel.as_deref(),
+                    picked.as_deref(),
                     mesh.max_radius(),
                     safe_r,
                     o,
