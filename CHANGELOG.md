@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A smooth lean for the passes that face the walls (2026-12-10, branch feature/survey-3-lean)
+
+(The toolpath literature survey's item 3) Rotary flowline on blade sides, rotary wall finishing and rotary adaptive finishing have a new field, **Lean**, next to Face the walls. `per_point` is the lean as it was: each point turned toward the wall on its own, as far as the part lets it, so on twisted blades with tight fillets A and Y could rock from one point to the next. `smooth` chooses the lean along the whole pass at once: near the wall's, changing as little as it can, A's turn capped, split only where nothing smooth goes on. On the twisted-blade test part (four blades twisting 2 degrees a mm, leaning 12 degrees, 0.5 mm root fillets, a 2 mm ball): flowline on both blade sides 15,727 → 12,516 moves, A turning back 304 → 184 times, the tool's rocking about its ball 5,619 → 1,104 degrees; wall finishing 1,674 → 465 degrees of rocking; adaptive finishing 109,694 → 86,481 moves, every wall faced. `per_point` stays the default until Mar picks.
+
 ### Hidden toolpaths stay hidden while the project plans (2026-12-10)
 
 Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other paths are generating". The toolpaths drawn live as a plan goes ignored the tree's eyes. Since a replan draws every operation again as it is reached (v4.0.1), hidden ones showed until the plan was done, and an eye shut mid-plan did nothing until then. The live toolpaths now follow the eyes, at once. A user-eye check, "hidden toolpaths stay hidden while it plans", covers both.

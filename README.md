@@ -134,6 +134,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   down the blade (`edge_wrap`, on by default). `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
   (0: from over the axis).
+  How far each point turns is `lean` (in all three, rotary adaptive finishing's steep levels too):
+  `per_point` (the default) turns each point on its own; `smooth` chooses the lean along the whole
+  pass at once, near the wall's and changing as little as it can, A's turn capped, so the tool does
+  not rock from one point to the next on twisted blades and tight fillets.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or

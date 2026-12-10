@@ -2078,6 +2078,9 @@ pub struct RotaryFlowline {
     /// the part lets it; false: one Y for each side.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
+    #[serde(default, skip_serializing_if = "is_default_lean")]
+    pub lean: Lean,
     /// For `sides`: once the passes are done, a pencil pass along each wall's foot (its fillet to
     /// the floor), the tool turned to face the fillet as `follow_walls` turns it (A and Y
     /// together), for what the passes across it leave in the corner.
@@ -2143,6 +2146,9 @@ pub struct RotaryWall {
     /// lets it; false: Y stays at `y_offset`.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
+    #[serde(default, skip_serializing_if = "is_default_lean")]
+    pub lean: Lean,
     /// Point spacing along X (mm).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,
@@ -2185,6 +2191,9 @@ pub struct RotaryAdaptiveFinish {
     /// part lets it; false: over the axis.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
+    #[serde(default, skip_serializing_if = "is_default_lean")]
+    pub lean: Lean,
     /// Slopes (degrees from square to the radius): see [`AdaptiveFinish::slope_shallow`].
     #[serde(default = "default_slope_shallow")]
     pub slope_shallow: f64,
@@ -2319,6 +2328,25 @@ pub enum FlowSpan {
     Floor,
     /// From one wall's top to the next: over the walls too.
     Sector,
+}
+
+/// How a pass that faces the walls (`follow_walls`) chooses the tool's lean, its turn about the
+/// ball's centre (Y and A together) off the radius.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Lean {
+    /// Each point on its own: turned as far toward the wall as the part lets it, trying a whole,
+    /// three quarters, half and a quarter of the turn (the lean as it was before the smooth one).
+    #[default]
+    PerPoint,
+    /// Along the whole pass at once (`strategy/lean.rs`): the leans each point allows,
+    /// then the one near the wall's that changes least from point to point, A's turn capped;
+    /// split where no smooth one goes on.
+    Smooth,
+}
+
+fn is_default_lean(l: &Lean) -> bool {
+    *l == Lean::PerPoint
 }
 
 /// The blade sides a rotary flowline finishes with the tool off the axis.

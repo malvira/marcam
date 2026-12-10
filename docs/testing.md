@@ -266,6 +266,16 @@ wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm s
 and usereye's "wall finishing facing the walls" (its G-code no more than 3 times the upright tool's lines); rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls".
 
+The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
+(point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
+gone round, a split where nothing smooth goes on, the lean measured off the radius) and
+`tests/lean.rs` on twisted blades with 0.5 mm root fillets (`twisted`, written in the test; the same
+part as an OpenSCAD file in `tests/fixtures/twisted_blades/`): `the_smooth_lean_swings_a_less`
+(flowline sides, wall finishing and adaptive finishing, each per point and smooth: clean, no more A
+reversals, less rocking of the tool about its ball) and `per_point_is_as_it_was` (the same moves as
+with no `lean`); usereye's "smooth lean on twisted blades" (Lean in rotary flowline's form, set to
+smooth: clean, A turning back less often in its G-code, fewer lines).
+
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program

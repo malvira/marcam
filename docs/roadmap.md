@@ -30,6 +30,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Iso-scallop spiral | researched, not started |
 | Adaptive finishing on the bar (below) | done (2026-11-30) |
 | Adaptive finishing on the bar: Y along the steep levels, the tool turned to face the walls | done (2026-12-04, Mar asked) |
+| A smooth lean along whole passes for the three that face the walls (survey item 3, `lean: smooth`) | on branch feature/survey-3-lean, for Mar to review (2026-12-10) |
 
 ## Adaptive surface finishing
 

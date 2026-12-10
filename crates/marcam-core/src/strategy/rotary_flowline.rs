@@ -12,7 +12,7 @@ use super::rotary_finish::{boundary, on_faces, refine};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
-use crate::job::{FlowSides, FlowSpan, RotaryFlowline};
+use crate::job::{FlowSides, FlowSpan, Lean, RotaryFlowline};
 use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
@@ -723,8 +723,8 @@ impl Side<'_> {
                 b,
                 self.y,
                 &|p, q, t| {
-                    let m = self.between(p, q, t);
-                    (m, f.pose(self.y, m))
+                    let m = self.between(p.0, q.0, t);
+                    (m, f.pose_between(self.y, m, p.1, q.1, t))
                 },
                 &|o, p, q| self.feed(o, p, q, 0),
                 0,
@@ -738,6 +738,34 @@ impl Side<'_> {
         match f {
             Some(f) => f.pose(self.y, q),
             None => [q[0], self.y, q[1], q[2]],
+        }
+    }
+
+    /// A whole pass's points as they face the wall ([`Facing::poses`]: point by point, or the lean
+    /// chosen along the pass), else as they are; and how often the smooth lean split it.
+    fn facings(&self, f: Option<&Facing>, qs: &[[f64; 3]]) -> (Vec<Pose4>, usize) {
+        match f {
+            Some(f) => f.poses(self.y, qs, &[]),
+            None => (qs.iter().map(|q| [q[0], self.y, q[1], q[2]]).collect(), 0),
+        }
+    }
+
+    /// The pose at `e`, a point on the way from `p` to `q` (posed `p4`, `q4`): as `facing` poses
+    /// it, or with the smooth lean, the lean between theirs.
+    fn facing_at(
+        &self,
+        f: Option<&Facing>,
+        e: [f64; 3],
+        (p, p4): ([f64; 3], Pose4),
+        (q, q4): ([f64; 3], Pose4),
+    ) -> Pose4 {
+        match f {
+            Some(f) if f.smooth => {
+                let d = |u: [f64; 3]| (u[0] - p[0]).hypot(u[1] - p[1]).hypot(u[2] - p[2]);
+                let t = (d(e) / d(q).max(1e-12)).clamp(0.0, 1.0);
+                f.lean_between(self.y, e, p4, q4, t)
+            }
+            _ => self.facing(f, e),
         }
     }
 
@@ -936,6 +964,7 @@ pub fn rotary_flowline_sides(
             op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
         ),
         clear: None,
+        smooth: op.lean == Lean::Smooth,
     });
     let fc = facing.as_ref();
     let ys: Vec<f64> = if op.y_offset > 0.0 {
@@ -1045,7 +1074,7 @@ pub fn rotary_flowline_sides(
                         + safe_r * (q[2] - p[2]).to_radians().abs();
                     boundary(p, q, p_on, &lerp, &on, len)
                 };
-                let mut last: Option<[f64; 3]> = None;
+                let mut last: Option<([f64; 3], Pose4)> = None;
                 // (where it is down: the point at the side's Y, and as it faces the wall)
                 let mut down: Option<([f64; 3], Pose4)> = None;
                 for k in 0..=n {
@@ -1057,13 +1086,19 @@ pub fn rotary_flowline_sides(
                     if k % 2 == 1 {
                         idx.reverse();
                     }
-                    for &i in &idx {
-                        let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
-                        q[2] += turn;
-                        let prev = last.replace(q);
+                    let qs: Vec<[f64; 3]> = idx
+                        .iter()
+                        .map(|&i| {
+                            let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
+                            q[2] += turn;
+                            q
+                        })
+                        .collect();
+                    let (q4s, _) = side.facings(fc, &qs);
+                    for (&q, &q4) in qs.iter().zip(&q4s) {
+                        let prev = last.replace((q, q4));
                         match (down, on(q)) {
                             (Some(p), true) => {
-                                let q4 = side.facing(fc, q);
                                 side.follow(fc, &mut out, p, (q, q4));
                                 lowest = lowest.min(q4[1].hypot(q4[2]));
                                 down = Some((q, q4));
@@ -1071,15 +1106,18 @@ pub fn rotary_flowline_sides(
                             (None, false) => {}
                             (Some(p), false) => {
                                 let e = edge(p.0, q, true);
-                                let e4 = side.facing(fc, e);
+                                let e4 = side.facing_at(fc, e, p, (q, q4));
                                 side.follow(fc, &mut out, p, (e, e4));
                                 out.push(upright(e4[0], e4[1], safe_r, e4[3], None));
                                 at = Some(([e4[0], e4[2], e4[3]], e4[1]));
                                 down = None;
                             }
                             (None, true) => {
-                                let e = prev.map_or(q, |p| edge(p, q, false));
-                                let (e4, q4) = (side.facing(fc, e), side.facing(fc, q));
+                                let e = prev.map_or(q, |p| edge(p.0, q, false));
+                                let e4 = match prev {
+                                    Some(pp) => side.facing_at(fc, e, pp, (q, q4)),
+                                    None => side.facing(fc, e),
+                                };
                                 if let Some((p, py)) = at {
                                     out.push(upright(p[0], py, safe_r, p[2], None));
                                 }
@@ -1100,7 +1138,36 @@ pub fn rotary_flowline_sides(
                 continue;
             }
             let s3 = [start[0], start[1], a0];
-            let s4 = side.facing(fc, s3);
+            // (the first pass's points, posed together: its first point is the start)
+            let pass = |k: usize| -> Vec<[f64; 3]> {
+                let idx: Vec<usize> = if k % 2 == 0 {
+                    (0..c.xs.len()).collect()
+                } else {
+                    (0..c.xs.len()).rev().collect()
+                };
+                idx.iter()
+                    .map(|&i| {
+                        let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
+                        q[2] += turn;
+                        q
+                    })
+                    .collect()
+            };
+            let mut first: Option<(Vec<[f64; 3]>, Vec<Pose4>)> = None;
+            let s4 = match fc {
+                Some(f) if f.smooth => {
+                    let qs = pass(0);
+                    let (q4s, _) = side.facings(fc, &qs);
+                    let s4 = if qs.first() == Some(&s3) {
+                        q4s[0]
+                    } else {
+                        side.facing(fc, s3)
+                    };
+                    first = Some((qs, q4s));
+                    s4
+                }
+                _ => side.facing(fc, s3),
+            };
             out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
             out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
             out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
@@ -1110,15 +1177,15 @@ pub fn rotary_flowline_sides(
                     break;
                 }
                 crate::phase_step("passes", ci * (n + 1) + k, chans.len() * (n + 1));
-                let idx: Vec<usize> = if k % 2 == 0 {
-                    (0..c.xs.len()).collect()
-                } else {
-                    (0..c.xs.len()).rev().collect()
+                let (qs, q4s) = match first.take() {
+                    Some(f) if k == 0 => f,
+                    _ => {
+                        let qs = pass(k);
+                        let (q4s, _) = side.facings(fc, &qs);
+                        (qs, q4s)
+                    }
                 };
-                for &i in &idx {
-                    let mut q = side.on(c.xs[i], &profs[i], k as f64 / n as f64);
-                    q[2] += turn;
-                    let q4 = side.facing(fc, q);
+                for (&q, &q4) in qs.iter().zip(&q4s) {
                     side.follow(fc, &mut out, p, (q, q4));
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
@@ -1132,12 +1199,16 @@ pub fn rotary_flowline_sides(
                 } else {
                     (0..c.xs.len()).collect()
                 };
-                for &i in &idx {
-                    let Some(mut q) = side.foot(c.xs[i], &profs[i]) else {
-                        continue;
-                    };
-                    q[2] += turn;
-                    let q4 = side.facing(fc, q);
+                let qs: Vec<[f64; 3]> = idx
+                    .iter()
+                    .filter_map(|&i| {
+                        let mut q = side.foot(c.xs[i], &profs[i])?;
+                        q[2] += turn;
+                        Some(q)
+                    })
+                    .collect();
+                let (q4s, _) = side.facings(fc, &qs);
+                for (&q, &q4) in qs.iter().zip(&q4s) {
                     side.follow(fc, &mut out, p, (q, q4));
                     lowest = lowest.min(q4[1].hypot(q4[2]));
                     p = (q, q4);
@@ -1202,9 +1273,11 @@ pub fn rotary_flowline_sides(
                         if k % 2 == 1 {
                             pts.reverse();
                         }
-                        for mut q in pts {
+                        for q in &mut pts {
                             q[2] += turn;
-                            let q4 = w.facing(fc, q);
+                        }
+                        let (q4s, _) = w.facings(fc, &pts);
+                        for (&q, &q4) in pts.iter().zip(&q4s) {
                             if !down {
                                 let r = p.1;
                                 out.push(upright(r[0], r[1], safe_r, r[3], None));

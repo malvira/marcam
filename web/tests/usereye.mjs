@@ -7185,6 +7185,87 @@ try {
     check("rotary adaptive finishing: Y offset 0 and Face the walls off: over the axis all along", g2.off === 0 && g2.turns > 1000, JSON.stringify({ g1, g2 }));
     await clean("adaptive finish on the 4th axis");
   }
+  // ---------------------------------------------------------------- smooth lean
+  // (the toolpath survey's item 3) the twisted-blade test part on the 4th axis: rotary flowline on
+  // both blade sides added by its name with a ball; its Lean field found in its form beside Face
+  // the walls, per_point at first; set to smooth: planned again by itself, clean, and A turning
+  // back on itself less often in its G-code than per point
+  if (want("smooth lean on twisted blades")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "twisted_blades", "twisted_blades.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith("Rotary flowline")); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    if (there) {
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+    }
+    // (a new operation starts paused: its badge clicked to plan it)
+    const op = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.type === 'rotary_flowline') || null");
+    const choose = async (name, value) => {
+      await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
+      await click(`#opForm [name=${name}]`);
+      await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      await waitFor(async () => (await op())?.[name] === value || (value === "per_point" && name === "lean" && !(await op())?.lean), `${name} ${value}`, 20000).catch(() => {});
+    };
+    await choose("sides", "both");
+    const field = await read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const e = f?.querySelector('[name=lean]'); const lab = e?.closest('label'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
+    check("smooth lean: Lean in rotary flowline's form, per_point or smooth, per_point at first", field.shown && field.value === "per_point" && field.options.join() === "per_point,smooth" && /^Lean/.test(field.label), JSON.stringify(field));
+    if (await read("document.querySelector('#tree .tree-op .op-state')?.dataset.state === 'paused'")) await click("#tree .tree-op .op-state");
+    await planned();
+    // the G-code's A words in order: how often A turns back on itself (a turn over half a degree)
+    const swings = () => read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(''); const as = [...g.matchAll(/ A(-?[0-9.]+)/g)].map((m) => +m[1]); let back = 0, last = 0, prev = null; for (const a of as) { if (prev !== null) { const d = a - prev; if (Math.abs(d) > 0.5) { if (d * last < 0) back++; last = d; } } prev = a; } return { lines: g.split(String.fromCharCode(10)).length, back, n: as.length }; })()");
+    const cleanPlan = async () => {
+      const lines = [];
+      for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+        await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+        await sleep(800);
+        lines.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:/i.test(l))")));
+      }
+      return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
+    };
+    const before = await swings();
+    const c0 = await cleanPlan();
+    await shot("lean_per_point");
+    await choose("lean", "smooth");
+    await planned();
+    const after = await swings();
+    const c1 = await cleanPlan();
+    await shot("lean_smooth");
+    check("smooth lean: set to smooth, planned again by itself, clean", (await op())?.lean === "smooth" && c0 === "clean" && c1 === "clean", JSON.stringify({ c0, c1 }));
+    check("smooth lean: A turns back on itself less often than per point, in fewer lines", after.back < before.back && after.lines < before.lines, JSON.stringify({ before, after }));
+    await clean("smooth lean on twisted blades");
+  }
   // ---------------------------------------------------------------- finish slider
   // (Mar: the finish slider on the other finishing operations) each one added by its name with a
   // ball: the slider of adaptive finishing in its form, about where its stepover (or step down)
