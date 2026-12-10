@@ -43,3 +43,17 @@ not win here. All 0 NC issues.
   block. The spiral's extra 32,000 cells over 0.05 mm are the plate's corners, which it leaves to
   another op by design. The dome numbers are the branch test's.
 - Rows at other stepovers (branch test): 0.2: 16:50, 0.0082 mm; 0.12: 27:12, 0.0030; 0.1: 32:22, 0.0025.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `round_finish_before_after.marcam`:
+- before: `app/before_app.png`, `app/before_left.png`
+- morph: `app/morph_app.png`, `app/morph_left.png`
+- radial: `app/radial_app.png`, `app/radial_left.png`
+- rowsfine: `app/rowsfine_app.png`, `app/rowsfine_left.png`
+- spiral: `app/spiral_app.png`, `app/spiral_left.png`
