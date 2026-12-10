@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Debug builds check adaptive clearing on large grids less often (2026-12-10)
+
+Nothing changes in the app or its G-code. In debug builds, the ones the full suite's fuzz test runs, adaptive clearing checked its bookkeeping against the whole grid on every pass. That made one too-fine rotary pocket take 632 s and fail the fuzz test's 240 s limit. On grids over 50,000 cells it now checks every 64th pass, and that case takes 57 s.
+
 ### A new rotary operation's A range shows 0, 360 again (2026-12-10)
 
 Since the A limits came in, a new rotary turning, roughing, flowline, wall, deburr, knurl, flank chamfer or rotary thread showed its A range field empty under Advanced. A full turn isn't written in the project, and the form showed a default only for single numbers. It now shows the registry's default for a pair too, so a new operation's A range reads 0, 360. The nightly full run's e2e check that every new form is fully filled caught it. A user-eye check on the knob's rotary turning checks it too.

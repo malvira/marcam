@@ -766,9 +766,14 @@ pub fn clear_level(
         // the next place to start from: along the cleared floor, else from above where it is
         // open, else down a helix (or a plunge)
         lv.refresh(&mut free, &mut front0, &mut fronts);
-        debug_assert!(free == lv.free(false) && front0 == lv.frontier(&free));
-        debug_assert_eq!(fronts, front0.iter().filter(|&&f| f).count());
-        debug_assert_eq!(lv.left, (0..n).filter(|&c| lv.remaining(c)).count());
+        // (the kept-up-to-date sets against them worked out afresh: each a pass over the whole
+        // grid, so on a large one only every 64th run. Full-27's fuzz seed 19, a rotary pocket
+        // of 546,000 cells a level: 632 s in a debug build checking every run, 39 s so)
+        if cfg!(debug_assertions) && (n <= 50_000 || runs % 64 == 1) {
+            debug_assert!(free == lv.free(false) && front0 == lv.frontier(&free));
+            debug_assert_eq!(fronts, front0.iter().filter(|&&f| f).count());
+            debug_assert_eq!(lv.left, (0..n).filter(|&c| lv.remaining(c)).count());
+        }
         // (starts that led nowhere but into a slot: tried last; with none such, the
         // frontier as it is)
         let masked;
