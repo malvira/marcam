@@ -298,6 +298,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `worker.js` | the engine in a worker, results as transferred arrays |
 | `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `viewcube.js` | handles in the 3D view (`rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth), written to its form's fields; `tree.rangeInfo()` says which it has) |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
+| `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
@@ -413,6 +414,17 @@ never fetched from elsewhere. Body text 12.5 px, buttons 13 px, panel titles 14 
 (the left pane's folds, legends) uppercase at 10.5 px, weight 600, letter spacing 0.04em. Mono
 (`--mono`) for G-code and the version string. Controls have 6 px corners. A colour a person picks
 in View > Colours is set on the element itself and wins over these.
+
+Controls follow SolidCraft's compact feature panel. The operation form, the stock pane, the setup's
+form and the tool form are rows: a fixed label column (`--label-w`, 96 px), the control filling the
+rest, 28 px tall (`--ctl-h`) with a 9 px inset and 6 px corners; focus is a primary border and a
+ring in `--sel-bg`. Checkboxes sit two to a row, the box before its name. Groups (More, Advanced,
+Geometry, the stock's and the part's folds) have uppercase 10.5 px headers over a 1 px rule; folded
+ones a chevron, and their state on the header line in a chip (`.state-chip`, e.g. "2 picked"). A
+choice of 2 to 4 options marked `data-seg` is a segmented control (`segmented.js`), the chosen
+segment in the selection colours; longer lists stay dropdowns, and so does the tool list. Number
+fields are plain text boxes. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
+centre of the 3D view, over it, so the view keeps all its room; the view cube stays in its corner.
 
 ## Adding to the architecture
 

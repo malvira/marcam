@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Compact controls (2026-12-10)
+
+(Mar's UI overhaul, phase 2.) The operation form, the stock pane, the setup's form and the tool form line up as rows: names in a fixed column on the left, the fields filling the rest at one height, a soft ring round the one in focus. Checkboxes sit two to a row. More, Advanced and Geometry are headed groups with a chevron, and Geometry says how many picks it has. A choice of two to four (a knurl's pattern, a wall's sides, the units) is a row of buttons, the chosen one lit; the field and what it does are the same. The 3D view's toolbar floats at the bottom centre of the view, as a card over it.
+
 ### A new look, light and dark (2026-12-10)
 
 (Mar asked for SolidCraft's look, phase 1: colours and type only.) The app's colours follow SolidCraft's theme in both colour schemes: a dark top bar, uppercase section strips in the left pane, the selected operation, setup, tool or export filled in the selection colour with its name in bold (no more outline), the 3D view on a gradient (light) or a fine grid (dark), and IBM Plex Sans and Mono (bundled, not fetched) at 12.5 px. The 3D view now shows its ground through (it was always black, so View > Colours > 3D view background had no effect). The layout, the controls and what they do are unchanged.

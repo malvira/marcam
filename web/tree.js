@@ -1283,7 +1283,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           <div class="slider-ends small"><span>${esc(p.slider.ends[0])}</span><span>${esc(p.slider.ends[1])}</span></div>
           <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
-        html += `<label>${label}<select name="${p.name}">${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
+        // (2 to 4 choices: shown as a segmented control, see segmented.js)
+        html += `<label>${label}<select name="${p.name}" data-seg>${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
       } else if (p.kind === "boolean") {
         html += `<label>${label}<input type="checkbox" name="${p.name}" ${(v ?? p.default) ? "checked" : ""}></label>`;
       } else if (p.kind === "string") {
@@ -1334,7 +1335,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       }
     }
     html += svg;
-    if (more) html += `<details class="op-more" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary>${more}</details>`;
+    if (more) html += `<details class="op-more op-group" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary><div class="op-fields">${more}</div></details>`;
     const faces = op.geometry?.find((g) => g.kind === "faces");
     const ax = op.geometry?.find((g) => g.kind === "axial_range");
     if (op.type === "raster3d") html += `<div class="muted small" id="rasterInfo"></div>`;
@@ -1361,7 +1362,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // what it uses (when not picking): a row per pick, × to remove it, hover to see it
       if (!pk && op.picks?.length) {
         const missing = (label) => op.error && op.error.includes(label);
-        html += `<div id="geometryList" class="geometry-list"><div class="small muted">Geometry (${op.picks.length}) <button type="button" id="geomClear" title="Clear every pick">Clear all</button></div>${op.picks
+        html += `<div id="geometryList" class="geometry-list"><div class="group-head">Geometry <span class="state-chip">${op.picks.length} picked</span><span class="spacer"></span><button type="button" id="geomClear" title="Clear every pick">Clear all</button></div>${op.picks
           .map((sg, i) => `<div class="geom-row ${missing(sg.label) ? "missing" : ""}" data-geom="${i}" title="${missing(sg.label) ? "Not on the model now: pick it again" : "Hover to see it on the model"}">${esc(sg.label || sg.kind)}${missing(sg.label) ? " (missing)" : ""}<button type="button" data-ungeom="${i}" aria-label="Remove ${esc(sg.label || sg.kind)}">×</button></div>`)
           .join("")}</div>`;
       }
@@ -1377,7 +1378,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     // face and axial selections bound rotary operations (X/A) and the 3D raster
     if (mode?.legacy) adv += `<label>axial range (mm)<input name="__axial" value="${ax ? ax.x.join(", ") : ""}" placeholder="all"></label>`;
-    if (adv) html += `<details class="op-advanced" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary>${adv}</details>`;
+    if (adv) html += `<details class="op-advanced op-group" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary><div class="op-fields">${adv}</div></details>`;
     const feedy = ty.params.some((p) => ["feed", "rough_feed", "finish_feed", "plunge_feed"].includes(p.name));
     html += `<div id="opErrors" class="error small hidden"></div>${feedy ? '<div id="opFeedsNotes" class="small muted" aria-live="polite">' + (t.feedsNote?.op === op.id ? esc(t.feedsNote.text) : "") + "</div>" : ""}<div class="row">${feedy ? '<button type="button" id="opCalcFeeds" title="Calculate the feeds for this tool, its stepover and depth in the setup\'s material at the setup\'s spindle speed (chip load, chip thinning), within the machine\'s cap">Calculate feeds</button>' : ""}</div></form>`;
     const cur = kept?.el || ed;

@@ -17,6 +17,9 @@ import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { color, colorNum, colorRgb, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
+import { startSegmented } from "./segmented.js";
+// (choices of 2 to 4 options shown as segmented controls: a <select data-seg>, see segmented.js)
+startSegmented();
 
 // Settings saved before the rename (4cam -> marcam) carry over once: "4cam.x" -> "marcam.x".
 try {

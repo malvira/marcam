@@ -48,7 +48,8 @@ main { flex: 1; display: flex; min-height: 0; }
 .row > label:first-child { width: 80px; color: var(--ink2); }
 select, input[type=number], input[type=file] { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: 6px; padding: 3px 6px; }
 input:not([type]), input[type=text], input[type=url], input[type=search], textarea { font-family: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: 6px; }
-select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 0; border-color: var(--accent); }
+/* focus: a primary border and a soft ring in the selection colour */
+select:focus-visible, input:focus-visible, textarea:focus-visible, .seg > button:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--sel-bg); }
 select { flex: 1; min-width: 0; }
 button { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--bg); color: inherit; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
@@ -364,7 +365,8 @@ details.menu[open] > summary { background: rgba(255, 255, 255, 0.16); }
 .left-bar .lb-end { cursor: text; border-bottom: 1px dotted var(--muted); }
 .left-bar .lb-edit { width: 4.5em; font-size: 10px; padding: 0 2px; }
 .left-bar .lb-reset { padding: 0 4px; font-size: 11px; line-height: 1.3; border: none; background: transparent; color: var(--muted); cursor: pointer; }
-.view-toggles { position: absolute; top: 6px; left: 6px; z-index: 6; display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+/* (the viewer's toolbar: a floating card at the bottom centre of the view, over it, taking none of its room) */
+.view-toggles { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 97%, transparent); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(10, 15, 25, 0.22); }
 .view-toggles button { display: inline-flex; align-items: center; gap: 1px; padding: 3px 4px; min-width: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; line-height: 0; }
 .view-toggles button[hidden] { display: none; }
 .view-toggles button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -511,3 +513,57 @@ body[data-wcspick] #view3d canvas { cursor: crosshair; }
 /* (Mar) the release in the lower right corner: small, out of the way, never in front of a click */
 .app-version { position: fixed; right: 6px; bottom: 2px; font: 10px var(--mono); opacity: 0.55; pointer-events: none; z-index: 50; font-variant-numeric: tabular-nums; }
 #version { font-family: var(--mono); }
+
+/* ---- controls (UI overhaul phase 2: SolidCraft's compact feature panel) ----
+   Rows: a fixed label column (--label-w), the control filling the rest; controls 28 px tall with a
+   9 px inset and 6 px corners; checkboxes two to a row; groups under uppercase headers with a rule. */
+:root { --label-w: 96px; --ctl-h: 28px; }
+.opform, .op-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; row-gap: 5px; align-items: center; }
+.opform > *, .op-fields > * { grid-column: 1 / -1; min-width: 0; }
+.opform label, .toolform > label, .stock-pane > label, #setupDialog .sd-grid > label, #setupDialog .sd-dims > label {
+  display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr) auto; align-items: center; column-gap: 8px; color: var(--ink2); font-size: 12.5px; }
+.opform input:not([type=checkbox]):not([type=range]):not([type=file]), .opform select, .opform .seg,
+.toolform > label > input, .toolform > label > select, .stock-pane > label > input, .stock-pane > label > select, .stock-pane > label > .seg,
+#setupDialog .sd-grid > label > input, #setupDialog .sd-grid > label > select, #setupDialog .sd-grid > label > .seg,
+#setupDialog .sd-dims > label > input, #setupDialog .sd-dims > label > select { width: 100%; min-width: 0; }
+.opform input:not([type=checkbox]):not([type=range]):not([type=file]), .opform select, .toolform input:not([type=checkbox]), .toolform select,
+.stock-pane input:not([type=checkbox]), .stock-pane select, #setupDialog input:not([type=checkbox]):not([type=radio]):not([type=color]), #setupDialog select {
+  height: var(--ctl-h); padding: 0 9px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; font-size: 12.5px; }
+.opform textarea { width: 100%; padding: 6px 9px; }
+/* (a label with a note beside its name, or a text box: the name and note on one line, the box under them) */
+.opform label:has(> textarea), .opform label:has(> span.muted) { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.opform label:has(> textarea) > textarea, .opform label:has(> span.muted) > input { flex: 1 0 100%; }
+/* checkboxes: two to a row, the box before its name */
+.opform label:has(> input[type=checkbox]), .op-fields label:has(> input[type=checkbox]) { grid-column: auto; display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 6px; min-height: 22px; color: var(--ink); }
+.opform input[type=checkbox] { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+/* groups: an uppercase header with a rule; folded ones with a chevron, their state on the line */
+.op-group { margin: 4px 0 0; }
+.op-group > summary, .group-head { display: flex; align-items: center; gap: 6px; list-style: none; padding: 6px 0 4px; border-bottom: 1px solid var(--rule); color: var(--ink2); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.op-group > summary::-webkit-details-marker { display: none; }
+.op-group > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin: 0 3px 0 1px; transition: transform 0.12s; }
+.op-group[open] > summary::before { transform: rotate(45deg); }
+.op-group > .op-fields { padding-top: 6px; }
+.group-head .spacer { flex: 1; }
+.group-head button { text-transform: none; letter-spacing: 0; font-weight: 400; padding: 1px 8px; font-size: 11.5px; }
+.state-chip { display: inline-block; padding: 0 7px; border-radius: 999px; border: 1px solid var(--accent); background: var(--sel-bg); color: var(--sel-ink); font-size: 10.5px; font-weight: 600; letter-spacing: 0; text-transform: none; line-height: 16px; }
+.geometry-list { gap: 3px; }
+/* segmented controls (segmented.js): the chosen segment in the selection fill and text */
+.seg-src { display: none !important; }
+.seg { display: flex; min-width: 0; height: var(--ctl-h); padding: 2px; gap: 2px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--bg); }
+.seg > button { flex: 1 1 0; min-width: 0; padding: 0 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--ink2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg > button:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
+.seg > button[aria-checked="true"] { background: var(--sel-bg); color: var(--sel-ink); font-weight: 600; border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.seg > button:disabled { opacity: 0.5; }
+/* the tool form, the stock pane and the setup's form: rows, not columns of floating fields */
+.toolform { gap: 5px; padding: 9px; border-radius: 6px; }
+.stock-pane { gap: 5px; }
+.stock-pane > label > .u { color: var(--muted); opacity: 1; }
+#setupDialog .sd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+#setupDialog .sd-dims { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.stock-pane > label > input[inputmode="decimal"] { width: 100%; }
+/* the tool dialog's New tool: rows, two columns of them */
+.tp-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 16px; margin: 6px 0; }
+.tp-fields > label { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--ink2); }
+.tp-fields > label > input, .tp-fields > label > select, .tp-fields > label > .seg { width: 100%; min-width: 0; }
+.tp-fields input, #toolPick #tpSearch, #toolPick #tpKind, #toolPick #tpNewName { height: var(--ctl-h); padding: 0 9px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.tp-fields > label:first-child { grid-column: 1 / -1; }

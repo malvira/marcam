@@ -2701,7 +2701,7 @@ try {
       await settled();
     }
     await read("document.querySelector('#opForm [name=sides]')?.scrollIntoView({ block: 'center' }), true");
-    const sidesSeen = await where("#opForm [name=sides]");
+    const sidesSeen = await where("#opForm [data-seg-for=sides]");
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
@@ -9856,8 +9856,8 @@ try {
     await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
     const id = await read(`${jobOps}[0].id`);
     // (added, it is selected, its form open: a click on it would close it)
-    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
-    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
     await settled();
@@ -9927,8 +9927,8 @@ try {
     await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
     const id = await read(`${jobOps}[0].id`);
     // (added, it is selected, its form open: a click on it would close it)
-    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
-    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
     await settled();
@@ -9998,8 +9998,8 @@ try {
     await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
     const id = await read(`${jobOps}[0].id`);
     // (added, it is selected, its form open: a click on it would close it)
-    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
-    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
     await settled();

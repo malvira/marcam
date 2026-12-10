@@ -376,6 +376,9 @@ Rules:
 - **Never type path coordinates.** They are a hidden Advanced option. Drive operations by picking
   model features, with the defaults.
 - Wrap the section in `if (want("its heading"))`, so `--only` finds it.
+- A choice of 2 to 4 options is a segmented control (`web/segmented.js`): its `<select>` stays in the
+  form, hidden, and stays the field (read and set it by `[name=...]` or id); to see or press it on
+  screen, use the control, `[data-seg-for=<name or id>]` and its `button[data-seg-val=...]`.
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
