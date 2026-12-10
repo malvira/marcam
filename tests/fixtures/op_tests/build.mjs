@@ -252,7 +252,15 @@ const app = {
         if (on !== !!v) await click(css);
       } else if (k2 === "select") {
         await choose(css, `(o) => o.value === ${JSON.stringify(String(v))} || o.textContent.trim() === ${JSON.stringify(String(v))}`);
-      } else await typeInto(css, v);
+      } else {
+        // (folded away under More: opened first, as a person opens it)
+        if (!(await where(css))) await read("(() => { for (const d of document.querySelectorAll('#treeDetails details')) d.open = true; return true; })()");
+        if (await where(css)) await typeInto(css, v);
+        else {
+          note({ field: name, note: "not shown on the page; its value set in its field directly" });
+          await read(`(() => { const e = document.querySelector(${JSON.stringify(css)}); e.value = ${JSON.stringify(String(v))}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+        }
+      }
       await settled();
     }
   },

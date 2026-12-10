@@ -351,6 +351,14 @@ the programs that were cut, but for the word order of the tool change (`T<n> M6`
 Example and fixture parts are written by `cargo run -p marcam-fixtures`; `-- --check` fails when a
 committed one differs.
 
+The op test parts, [`tests/fixtures/op_tests/`](../tests/fixtures/op_tests/README.md): four small
+OpenSCAD parts (a vise block, a turned bar, a sculpted indexed-then-rotary bar, a small impeller)
+whose features between them take every operation but `rotary_turning` and `custom`, each with a
+`.marcam` project made in the app by `tests/fixtures/op_tests/build.mjs` (it drives the app as a
+person does, over the DevTools protocol, under the PC test lock; `recipes.mjs` says what it does
+for each part). Not run by any suite: open a project to see an operation on a part made for it, or
+`marcam run` / `marcam simulate` one to see that every operation still plans clean.
+
 ## User-eye checks
 
 `web/tests/usereye.mjs` drives the app only as a person does, and believes only what is on the
