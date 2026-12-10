@@ -1,6 +1,6 @@
 # Survey item 20: one drop-cutter index for all angles (measurement only)
 
-Branch `feature/survey-20-one-index`. This is measurement only: there is no project and no
+Branch `feature/survey-20-one-index` at 009fb41. This is measurement only: there is no project and no
 before/after program, so there are no plots or app shots. The numbers are the build session's,
 from `crates/marcam-core/tests/one_index.rs` (ignored by default; run with `ONE_INDEX_MESH=...`).
 
