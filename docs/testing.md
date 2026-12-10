@@ -489,6 +489,12 @@ drawn as planned showed it anyway): the plate, op2 hidden, the dome's stepover t
 lines drawn as planned never shown, op3's eye shut meanwhile hides its lines at once: usereye's
 "hidden toolpaths stay hidden while it plans".
 
+A rotary flowline over the blades' sides facing the walls is given the finishing budget (Mar 2026-12-10:
+refused as too fine on his impeller): `tests/flowline_budget.rs` (`op_limit` for each side setting), and
+usereye's "flowline facing the walls plans" (a copy of Mar's impeller-15 with that flowline alone,
+`impeller-15-face-walls.marcam` in the local fixtures; skipped without it): planned, not refused, Y
+varying along the passes with A.
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and

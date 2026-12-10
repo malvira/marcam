@@ -1788,12 +1788,21 @@ fn too_fine(program: &str, op: &Operation) -> Error {
 }
 
 /// The query work operation `op` may use ([`budget`]): an adaptive finish's slider reaches finer
-/// than the others' settings, at its best end on a fine part ([`budget::FINISH_LIMIT`]).
+/// than the others' settings, at its best end on a fine part ([`budget::FINISH_LIMIT`]). So does a
+/// rotary flowline over the blades' sides facing the walls (Mar, 2026-12-10: refused on his
+/// impeller at normal finish settings; it took 549 million there at a 0.4 finish, 95 s natively,
+/// against 282 million without facing the walls).
 pub fn op_limit(op: &Operation) -> u64 {
     match op {
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => budget::FINISH_LIMIT,
+        Operation::RotaryFlowline(f) if faces_walls(f) => budget::FINISH_LIMIT,
         _ => budget::OP_LIMIT,
     }
+}
+
+/// Whether a rotary flowline turns the tool to face the walls (over the blades' sides, Y worked out).
+fn faces_walls(f: &job::RotaryFlowline) -> bool {
+    f.sides != job::FlowSides::OverAxis && f.follow_walls && f.y_offset == 0.0
 }
 
 /// A program's moves as it is planned, told to the moves hook ([`set_moves_hook`]).

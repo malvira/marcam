@@ -4468,6 +4468,39 @@ try {
     }
     await clean("an opened project plans with its wheels and its lines");
   }
+  // (Mar, 2026-12-10: "Face the walls" on his impeller's flowline over both blade sides refused as
+  // "too fine to plan") a copy of his impeller-15 (a local fixture: its flowline alone, both sides,
+  // Y offset 0, Face the walls on) opened: planned, not refused; Y varies along the passes with A
+  if (want("flowline facing the walls plans")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-15-face-walls.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-15-face-walls.marcam beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      const t0 = Date.now();
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read("/impeller-15/.test(document.title)"), "the project open", 60000).catch(() => {});
+      await settled();
+      await waitFor(() => read("!window.__marcam.state.planning && document.body.dataset.state !== 'busy' && (!!window.__marcam.state.result || !!window.__marcam.state.planError)"), "planned", 900000 * SLACK).catch(() => {});
+      const r = await read(`(() => {
+        const M = window.__marcam; const res = M.state.result;
+        const g = (res?.programs || []).map((p) => p.gcode).join(String.fromCharCode(10));
+        let ys = [], as = [];
+        for (const l of g.split(String.fromCharCode(10))) { if (!/^G1/.test(l)) continue; const y = /Y(-?[0-9.]+)/.exec(l); const a = /A(-?[0-9.]+)/.exec(l); if (y) ys.push(+y[1]); if (a) as.push(+a[1]); }
+        const span = (v) => v.length ? Math.max(...v) - Math.min(...v) : 0;
+        return { error: M.state.planError?.message?.slice(0, 160) || document.getElementById('error')?.textContent?.slice(0, 160) || '', programs: res?.programs?.length || 0, yMoves: ys.length, yDistinct: new Set(ys.map((y) => y.toFixed(2))).size, ySpan: +span(ys).toFixed(2), aSpan: +span(as).toFixed(1) };
+      })()`);
+      r.s = Math.round((Date.now() - t0) / 1000);
+      check(`Mar's impeller flowline, both blade sides facing the walls: planned, not refused (in ${r.s} s)`, r.programs > 0 && !/too fine/.test(r.error), JSON.stringify(r));
+      check("facing the walls: Y varies along the passes with A (many Y values, over a millimetre)", r.yDistinct > 50 && r.ySpan > 1 && r.aSpan > 30, JSON.stringify(r));
+      await clean("flowline facing the walls plans");
+    }
+  }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");
