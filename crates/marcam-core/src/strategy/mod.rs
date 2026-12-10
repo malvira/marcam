@@ -3,6 +3,7 @@
 pub mod adaptive;
 pub mod adaptive_finish;
 pub mod bore;
+mod contour_walls;
 pub mod custom;
 pub mod edges;
 pub mod engrave;

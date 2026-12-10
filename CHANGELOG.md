@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Contour walls (2026-12-10, branch feature/survey-28-contour)
+
+(The toolpath survey's item 28) The 2D contour has new settings, each off by default (the contour as before): Ramp (down to each level along the contour itself, not plunged), XY passes side by side with their XY stepover, a Finishing pass (the levels leave that much on the wall, taken off in one pass at the full depth), a Spring pass, an Overlap past the start, a Tab ramp (tabs wider at the foot) and Open path (an open path traced on it). On the survey's 40 x 20 block cut out on the Z1's vise: straight-down feeds into the stock 10 to none (the two left come down in the slot already cut), the wall finished by one 0.2 mm pass at the full depth, the tabs half as much again at the foot and as high, the groove on top traced as an open path; 2 min 16 s to 4 min 24 s for the extra passes.
+
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 
 After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.

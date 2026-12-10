@@ -48,7 +48,7 @@ impl Drop for LeaveGuard {
     }
 }
 
-fn leave_xy() -> f64 {
+pub(super) fn leave_xy() -> f64 {
     LEAVE_XY.with(|m| m.get())
 }
 
@@ -461,7 +461,7 @@ pub fn pocket(
 /// Down from `z_start` to `z` along the line from `a` to `b` and back, at `angle` degrees below
 /// the horizontal (fed so the tip falls no faster than `plunge`), ending at `a` at depth.
 #[allow(clippy::too_many_arguments)]
-fn ramp_in(
+pub(super) fn ramp_in(
     bld: &mut Builder,
     safe: f64,
     a: [f64; 2],
@@ -865,6 +865,11 @@ pub fn contour(
     safe: f64,
     op: &Contour,
 ) -> Result<(), String> {
+    // (survey item 28) ramps, several passes, a finishing pass, an open path: its own planner;
+    // none of them set, the contour as it was
+    if super::contour_walls::wanted(op) {
+        return super::contour_walls::contour_walls(b, d, stock, safe, op);
+    }
     if op.path.len() < 3 {
         return Err("contour needs a closed path of at least 3 points".into());
     }
@@ -1030,7 +1035,7 @@ pub fn contour(
 
 /// Where tabs go along a closed path: `n` spans of `len` (arc length from the path's first
 /// point), evenly spaced, each centred half a spacing in (none when the path is too short).
-fn tab_spans(path: &[[f64; 2]], n: u32, len: f64) -> Vec<(f64, f64)> {
+pub(super) fn tab_spans(path: &[[f64; 2]], n: u32, len: f64) -> Vec<(f64, f64)> {
     if n == 0 || path.len() < 2 {
         return Vec::new();
     }
@@ -1100,7 +1105,12 @@ fn point_at(path: &[[f64; 2]], f: f64) -> [f64; 2] {
 /// Tabs placed by hand (`at`: fractions of the outline `src` as written) as spans of `len`
 /// along the tool's `path`: each where the path passes nearest its point on the outline. A
 /// span across the path's start is split in two.
-fn placed_spans(src: &[[f64; 2]], path: &[[f64; 2]], at: &[f64], len: f64) -> Vec<(f64, f64)> {
+pub(super) fn placed_spans(
+    src: &[[f64; 2]],
+    path: &[[f64; 2]],
+    at: &[f64],
+    len: f64,
+) -> Vec<(f64, f64)> {
     if src.len() < 2 || path.len() < 2 {
         return Vec::new();
     }
@@ -1129,7 +1139,7 @@ fn placed_spans(src: &[[f64; 2]], path: &[[f64; 2]], at: &[f64], len: f64) -> Ve
 
 /// One pass round `path` at `z`, rising to `tab_top` over each tab span (straight up and
 /// down at the span's ends).
-fn contour_with_tabs(
+pub(super) fn contour_with_tabs(
     b: &mut Builder,
     path: &[[f64; 2]],
     tabs: &[(f64, f64)],

@@ -1248,6 +1248,37 @@ pub struct Contour {
     /// tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// (Survey item 28) down to each level along the contour itself at this angle below the
+    /// horizontal (degrees; 0: plunged as before). Not with a lead-in (that comes in at depth).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ramp: f64,
+    /// (Survey item 28) passes side by side at each level, from the waste side in, `xy_stepover`
+    /// apart (1: one, as before). Outside or inside only.
+    #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
+    pub xy_passes: u32,
+    /// Distance between those passes (mm); None: 0.4 of the tool's diameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xy_stepover: Option<f64>,
+    /// (Survey item 28) stock the levels leave on the wall (mm), taken off afterwards by one
+    /// pass at the full depth (0: none, as before). Outside or inside only.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub finish_pass: f64,
+    /// (Survey item 28) the last pass round again at the full depth, cutting what the tool's
+    /// spring left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spring_pass: bool,
+    /// (Survey item 28) on past the start by this much (mm) before leaving, so the start leaves
+    /// no mark (0: none).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub lead_overlap: f64,
+    /// (Survey item 28) the tool up onto each tab and down from it at this angle (degrees; 0:
+    /// straight up and down, as before): tabs wider at their foot.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub tab_ramp: f64,
+    /// (Survey item 28) the path is open: traced on it (side "on"), each level back the way the
+    /// last came.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
 }
 
 fn is_true(v: &bool) -> bool {
@@ -1256,6 +1287,14 @@ fn is_true(v: &bool) -> bool {
 
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn default_one_u32() -> u32 {
+    1
+}
+
+fn is_one_u32(v: &u32) -> bool {
+    *v == 1
 }
 
 fn is_zero_u32(v: &u32) -> bool {

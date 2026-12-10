@@ -6082,6 +6082,36 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- contour walls
+  // (survey item 28) its before/after project opened as a person opens it: the after setup's
+  // contour shows its new fields as set (ramp, XY passes, finishing and spring pass, overlap,
+  // tab ramp), plans clean with no plunge into the stock, the open groove traced
+  if (want("contour walls")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "contour_walls", "contour_walls_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the project opened", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => { const e = f.elements[n]; return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }; return { ramp: v('ramp'), xy_passes: v('xy_passes'), finish_pass: v('finish_pass'), spring_pass: v('spring_pass'), lead_overlap: v('lead_overlap'), tab_ramp: v('tab_ramp'), open: v('open') }; })()`);
+    const tabAt = await read("(() => { const st = window.__marcam.state; return (st.result?.programs || []).findIndex((p) => (p.toolpath?.ops || []).some((o) => o.id === 'after2')); })()");
+    if (tabAt >= 0) await click(`#tabs button:nth-child(${tabAt + 1})`);
+    await settled();
+    // straight-down feeds below the top in the after program's G-code (the two at the full
+    // depth come down in the slot already cut)
+    const plunges = await read(`(() => { const p = (window.__marcam.state.result?.programs || [])[${tabAt}]; const g = (p?.gcode || '').split(String.fromCharCode(10)); let x = null, y = null, z = null, n = 0; for (const l of g) { const c = l.split('(')[0]; const m = /^G([0-3])\\b/.exec(c); const gx = c.match(/X(-?[0-9.]+)/), gy = c.match(/Y(-?[0-9.]+)/), gz = c.match(/Z(-?[0-9.]+)/); const nx = gx ? +gx[1] : x, ny = gy ? +gy[1] : y, nz = gz ? +gz[1] : z; if (m && m[1] === '1' && z !== null && nz < z - 1e-6 && nz < -0.01 && nx === x && ny === y) n++; if (m) { x = nx; y = ny; z = nz; } } return n; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("contour_walls_after");
+    check("contour walls: the after contour's fields as set (ramp 3, 2 XY passes, finishing 0.2, spring pass, overlap 1, tab ramp 30), planned clean, at most the 2 descents in the cut slot",
+      !!form && +form.ramp === 3 && +form.xy_passes === 2 && +form.finish_pass === 0.2 && form.spring_pass === true && +form.lead_overlap === 1 && +form.tab_ramp === 30 && form.open === false && plunges <= 2 && res.tabs.every((x) => /OK/.test(x)) && (!res.verifier || /0 issues/.test(res.verifier)) && !res.red.length && !res.error, JSON.stringify({ form, plunges, res }));
+    await clean("contour walls");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

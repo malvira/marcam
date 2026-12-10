@@ -56,6 +56,15 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Contour walls (survey item 28): `crates/marcam-core/tests/contour_walls.rs` (not in `--fast`) cuts
+a 40 x 20 outline on a vise as the contour was and with each new setting (ramp, passes side by
+side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside
+the outline the same, the wall reached, the NC clean, no rapid through the stock; ramped, no
+plunge; ramped tabs as high and with more at the foot; `none_set_is_as_it_was` checks the default
+plans the same moves. The usereye section "contour walls" opens
+`tests/fixtures/contour_walls/contour_walls_before_after.marcam` (the part's `.scad` beside it):
+the fields as set, clean, no plunge into the stock.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

@@ -199,6 +199,13 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Contour walls (survey item 28): `strategy/contour_walls.rs` plans a contour when any of `ramp`,
+`xy_passes`, `finish_pass`, `spring_pass`, `lead_overlap`, `tab_ramp` or `open` is set (none set:
+`three_axis::contour` as before). It walks the tool's path by arc length (`Ring`), so a ramp ends
+at the contour's start at depth, held up over the tabs, and a tab's sides can be ramps; passes
+side by side are the outline offset further out on the waste side; the finishing and spring passes
+come down in the slot already cut beside the wall and feed across onto it.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.
