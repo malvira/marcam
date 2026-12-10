@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+(The toolpath survey's item 29, from Kiri:Moto) 3D parallel finishing has Skip flats (advanced, off by default: as before): its passes leave out the flats a flat finish already did (the waterline's Flat finish). On the test part with a hump and three flats the ball's finish takes 7:09 instead of 8:44, the block the same.
+
 ### Flat areas in 3D roughing and waterline (2026-12-10, branch feature/survey-29-flats)
 
 (The toolpath survey's item 29) 3D roughing and waterline have Flat levels (off by default: as before): a level at the height of each flat area of the part too, so a flat between two step-down levels is no longer left with up to a step-down of extra stock. The waterline's Flat finish finishes the flats too, at their height, in passes across them. On the survey's flats part (flats at -0.7, -2.3, -3.4 and -5.6 under 1 mm levels) on the Z1's vise: the roughing's stock on the flats 0.37 to 0.77 mm, now its 0.2 mm everywhere; with the flat finish none left. The extra levels' layers are thin, so the adaptive takes them at a wider stepover. With the block faced to the top flat first (the same in both) and the roughing as rest roughing from it: the roughing 3 min 13 s to 4 min 52 s, the waterline with its flat finish 1 min 16 s to 5 min 31 s (most of it the top flat), the setup 6 min 51 s to 12 min 44 s.

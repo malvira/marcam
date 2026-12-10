@@ -888,6 +888,7 @@ fn types() -> Vec<OperationType> {
             params: {
                 let mut ps = raster_params();
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
+                ps.insert(at, p("skip_flats", "boolean", "", "Leave out the flats (where the tool rests on a level face): a flat finish does them (waterline Flat finish, a face).").opt(json!(false)).adv());
                 ps.insert(at, p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface from this high above it, down along the pass at the ramp angle, instead of plunging onto it (0: plunge).").opt(json!(0.0)).min(0.0));
                 ps.insert(at, p("rest_tool", "integer", "", "Rest finishing: the number of the earlier finish's (larger) tool; the passes cut only where it could not reach (corners, fillets); 0: everywhere.").opt(json!(0)).min(0.0));
                 ps

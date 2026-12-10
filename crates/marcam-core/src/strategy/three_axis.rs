@@ -2287,7 +2287,22 @@ pub fn raster3d_on(
             let deeper = |p: [f64; 2]| {
                 !rough || surf(p[0], p[1]) < level + op.step_down.max(d * 0.05) - 1e-6
             };
-            if sel.is_some()
+            // (survey item 29) a finish leaving out the flats: where the tool rests on a level
+            // face, the same height a third of its radius round
+            let skip = op.skip_flats && !rough;
+            let h = dc.cutter.radius() / 3.0;
+            let flat = |p: [f64; 2]| {
+                let z = [[0.0, 0.0], [h, 0.0], [-h, 0.0], [0.0, h], [0.0, -h]]
+                    .map(|o| surf(p[0] + o[0], p[1] + o[1]));
+                let (lo, hi) = z
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| {
+                        (a.min(v), b.max(v))
+                    });
+                hi - lo < FLAT_SAME
+            };
+            if skip
+                || sel.is_some()
                 || rest.is_some()
                 || bigger.is_some()
                 || (rough && row.iter().any(|&p| !deeper(p)))
@@ -2306,6 +2321,7 @@ pub fn raster3d_on(
                                 && r.bottom_at(p[0], p[1]) < level + op.step_down
                         })
                         && bigger.is_none_or(|g| g.cuts(p[0], p[1]))
+                        && !(skip && flat(p))
                 };
                 // where the levels above cut lower than the block's top: as low as the tool was
                 // here (a row climbing a wall goes straight from one sample to the next, above
@@ -2328,7 +2344,8 @@ pub fn raster3d_on(
                     // at depth)
                     if sel.is_some() { None } else { rest },
                     &mut air,
-                    false,
+                    // (skipping flats: across one at depth or over it, whichever is quicker)
+                    skip,
                     if rough { Some(&was) } else { None },
                 );
                 if rough {
@@ -2835,6 +2852,9 @@ fn on_sel(dc: &DropCutter3, sel: &DropCutter3, x: f64, y: f64) -> bool {
         f64::NEG_INFINITY,
     )
 }
+
+/// (survey item 29) A flat for a finish leaving them out: heights round a point within this (mm).
+const FLAT_SAME: f64 = 0.002;
 
 /// About how fast the machine rapids (mm/min), for choosing between a link at depth and a
 /// lift: a guess on the slow side.

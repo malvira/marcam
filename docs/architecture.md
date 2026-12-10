@@ -407,3 +407,5 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Skip flats (survey item 29, from Kiri:Moto): `raster3d_on` with `skip_flats` (finishing) runs its rows through `masked_row` with the flats left out (the surface the same height, within `FLAT_SAME`, a third of the tool's radius round), crossing a flat at depth or over it, whichever is quicker (`stay`).

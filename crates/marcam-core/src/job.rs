@@ -1318,6 +1318,11 @@ pub struct Raster3d {
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
+    /// (survey item 29, Kiri:Moto) A parallel finish's passes leave out the flats (where the tool
+    /// rests on a level face: the same height a third of its radius round): a flat finish
+    /// (waterline Flat finish, a face) does them. Off (as before): everywhere.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_flats: bool,
     /// Rest roughing (3D roughing on a vise): cut only where the operations before it in
     /// the setup left material, simulated (a smaller tool after a larger one).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

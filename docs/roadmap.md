@@ -26,6 +26,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |
 | Flat areas: levels at the flats in 3D roughing and waterline, the waterline's flat finish (survey item 29) | on branch feature/survey-29-flats, for Mar to review (2026-12-10) |
+| Skip flats in the parallel finish (survey item 29, from Kiri:Moto) | on branch feature/survey-29-flats, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |

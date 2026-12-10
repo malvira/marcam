@@ -42,6 +42,7 @@ fn finish(angle: f64, pattern: &str, direction: &str, scallop: f64) -> Raster3d 
         scallop,
         finish: None,
         faces: Vec::new(),
+        skip_flats: false,
         rest: false,
         lead_in: 0.0,
         min_slope: 0.0,
