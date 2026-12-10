@@ -73,11 +73,17 @@ Dome: `before_paths.png`, `tight_paths.png`, `after_paths.png`. Core: `core_befo
 
 ## App screenshots
 
-I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of the item shares one view. For each program:
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
 - `<program>_app.png`: that program's operations alone, the others hidden
 - `<program>_lastop_app.png`: its last operation alone, where the program has more than one
 - `<program>_left.png`: the app's Material left view for that program alone, resimulated
 
+In `app/`, project `steep_before_after.marcam`:
 - after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
 - before: `app/before_app.png`, `app/before_lastop_app.png`, `app/before_left.png`
 - tight: `app/tight_app.png`, `app/tight_lastop_app.png`, `app/tight_left.png`
+
+In `app_1/`, project `steep_core_before_after.marcam`:
+- after: `app_1/after_app.png`, `app_1/after_lastop_app.png`, `app_1/after_left.png`
+- before: `app_1/before_app.png`, `app_1/before_lastop_app.png`, `app_1/before_left.png`
+- tight: `app_1/tight_app.png`, `app_1/tight_lastop_app.png`, `app_1/tight_left.png`
