@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fillet pencil pass: the rolling ball (2026-12-10, branch feature/survey-8-fillet)
+
+(The toolpath survey's item 8) Rotary flowline on blade sides has a new field, **Fillet pencil finds**. `foot` is as it was: at each X the pencil pass goes to the first point past the wall no steeper than 45 degrees, one of the profile's points, and with picked faces there is no pencil pass. `rolling_ball` takes, at each X, where the tip's line down the wall and its line over the floor meet (the ball touching both), between the profile's points, the one nearest the X before; a jump over a ball's radius lifts the tool. With picked faces it runs where the ball touches them. On a hub with twisted blades and a 1.5 mm fillet at their roots (`tests/fixtures/filleted_hub`), a 2 mm ball leaves over 0.05 mm on 4.0% of the fillets instead of 11.9% (worst 0.069 mm instead of 0.080); with the fillets alone picked, 4.2% instead of 38.3%.
+
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 
 After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.

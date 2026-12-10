@@ -258,7 +258,11 @@ Rotary flowline on blade sides: `tests/flowline_sides.rs` (each plan's G-code ve
 typed offset; `the_passes_turn_to_face_the_walls`: Y along the passes, the tool's angle to the faces) and
 usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off); the pencil pass
 along the blades' feet: `the_fillet_pencil_pass_cleans_the_corners` (what is left in the corners, with and
-without) and usereye's "fillet pencil pass"; round the blades' ends: `the_blade_edges_are_wrapped` (what
+without) and usereye's "fillet pencil pass" (survey item 8: Fillet pencil finds set to rolling_ball,
+clean); the rolling ball (`fillet_find`, survey item 8): `tests/fillet_pencil.rs` (not in `--fast`) on
+`tests/fixtures/filleted_hub` (its `.scad` beside it; twisted blades, a 1.5 mm fillet at their roots),
+foot against rolling_ball: what is left on the fillets with a 2 mm ball, a 4 mm one (bigger than the
+fillet), the fillets alone picked, and `foot_is_as_it_was`; round the blades' ends: `the_blade_edges_are_wrapped` (what
 is left on the edges, with and without; how far the ball's centre comes nearer the faces than its
 radius, the drop checks seeing a blade's height beside its end face), `no_wrap_past_the_part_or_the_x_range`
 (a blade that ends with the hub, a range that cuts one off: the same moves) and usereye's "blade edges

@@ -20,6 +20,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Rotary flowline / morph: floor, sector, blade sides (either or both), picked faces | done (2026-11-25 to 29) |
 | Rotary flowline on blade sides: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary flowline on blade sides: a pencil pass along each blade-to-hub fillet (A + Y) | done (2026-12-04, Mar asked) |
+| The fillet pencil as a rolling ball, followed along X, also on picks (survey item 8, `fillet_find: rolling_ball`) | on branch feature/survey-8-fillet, for Mar to review (2026-12-10) |
 | Rotary flowline on blade sides: passes round the blades' leading and trailing edges | done (2026-12-04, Mar asked) |
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |

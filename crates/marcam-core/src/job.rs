@@ -2083,6 +2083,9 @@ pub struct RotaryFlowline {
     /// together), for what the passes across it leave in the corner.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub fillet_pencil: bool,
+    /// How the fillet pencil pass finds the wall's foot at each X ([`FilletFind`]).
+    #[serde(default, skip_serializing_if = "is_default_fillet_find")]
+    pub fillet_find: FilletFind,
     /// On blade sides (Mar's #17): passes that roll round each blade's ends, its leading and
     /// trailing edges where it ends before the part and the X range do, from one side to the other
     /// at levels down the blade, for edges that come out round, not stepped.
@@ -2288,6 +2291,25 @@ pub struct RotaryDeburr {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+/// How rotary flowline's fillet pencil pass finds the foot of a blade's wall at each X.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FilletFind {
+    /// The first point of the tip's profile, after the wall, no steeper than 45 degrees (as
+    /// before; over the faces as a whole only, not with picks).
+    #[default]
+    Foot,
+    /// The rolling ball (survey item 8): where the tip's curves off the wall and off the floor
+    /// meet (the ball touching both), between the profile's points; followed from one X to the
+    /// next, a jump over a ball's radius lifting the tool; with picks too, where the ball
+    /// touches them.
+    RollingBall,
+}
+
+fn is_default_fillet_find(f: &FilletFind) -> bool {
+    *f == FilletFind::Foot
 }
 
 fn default_deburr_depth() -> f64 {

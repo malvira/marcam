@@ -10073,6 +10073,19 @@ try {
       await waitFor(() => read(`${jobOps}[0].fillet_pencil === false`), "the pencil pass off", 20000).catch(() => {});
     }
     const off = await feeds();
+    // (survey item 8) Fillet pencil finds: foot at first; the pencil on again, rolling_ball: planned
+    // again, more feed moves than without it, clean
+    if (box) {
+      await click("#opForm [name=fillet_pencil]");
+      await waitFor(() => read(`${jobOps}[0].fillet_pencil !== false`), "the pencil pass on", 20000).catch(() => {});
+    }
+    const ff = await read("(() => { const e = document.querySelector('#opForm [name=fillet_find]'); return e ? { value: e.value, options: [...e.options].map((o) => o.textContent.trim()) } : null; })()");
+    await read("(() => { const e = document.querySelector('#opForm [name=fillet_find]'); if (!e) return false; e.scrollIntoView({ block: 'center' }); e.value = 'rolling_ball'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].fillet_find === 'rolling_ball'`), "rolling ball", 20000).catch(() => {});
+    const ball = await feeds();
+    await shot("fillet_pencil_rolling_ball");
+    check("Fillet pencil finds: in its form, foot or rolling_ball, foot at first; rolling_ball: a pencil pass (more feed moves than without), clean",
+      !!ff && ff.value === "foot" && ff.options.join() === "foot,rolling_ball" && ball.n > off.n + 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(ball.verifier) && !ball.gouge, JSON.stringify({ ff, ball }));
     check("rotary flowline on blade sides: \"Fillet pencil pass\" in its form, on", !!box && box.on, JSON.stringify(box));
     check("with the pencil pass, more feed moves (along the blades' feet) than without; verified clean both ways",
       on.n > off.n + 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(on.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(off.verifier) && !on.gouge && !off.gouge, JSON.stringify({ on, off }));

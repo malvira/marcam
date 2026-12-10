@@ -12,7 +12,7 @@ use super::rotary_finish::{boundary, on_faces, refine};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
-use crate::job::{FlowSides, FlowSpan, RotaryFlowline};
+use crate::job::{FilletFind, FlowSides, FlowSpan, RotaryFlowline};
 use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
@@ -791,6 +791,48 @@ impl Side<'_> {
         None
     }
 
+    /// (survey item 8) The rolling ball's places on a profile: each where a wall gives way to a
+    /// floor, the point where the tip's line down the wall (its last steep step) and its line
+    /// over the floor (its first shallow step past the one that turns) meet: the ball touching
+    /// both, between the profile's points (the tip there on the part). X, tip Z, A.
+    fn creases(&self, x: f64, prof: &[(f64, f64, f64)]) -> Vec<[f64; 3]> {
+        let r = self.dc.cutter().radius();
+        let rho = |p: (f64, f64, f64), q: (f64, f64, f64)| self.y.hypot(0.5 * (p.1 + q.1) + r);
+        let steep = |p: (f64, f64, f64), q: (f64, f64, f64)| {
+            (q.1 - p.1).abs() >= rho(p, q) * (q.0 - p.0).to_radians().abs()
+        };
+        let mut out = Vec::new();
+        let mut j = 1;
+        while j + 1 < prof.len() {
+            // (segment j-1 steep, segment j not: the corner in segment j)
+            if steep(prof[j - 1], prof[j]) && !steep(prof[j], prof[j + 1]) {
+                let (w0, w1) = (prof[j - 1], prof[j]);
+                let (f0, f1) = if j + 2 < prof.len() && !steep(prof[j + 1], prof[j + 2]) {
+                    (prof[j + 1], prof[j + 2])
+                } else {
+                    (prof[j], prof[j + 1])
+                };
+                let k = rho(w1, f0).to_radians();
+                // (unrolled: s along the arc, z up; the two lines met)
+                let (ws, wz) = (w0.0 * k, w0.1);
+                let (wds, wdz) = ((w1.0 - w0.0) * k, w1.1 - w0.1);
+                let (fs, fz) = (f0.0 * k, f0.1);
+                let (fds, fdz) = ((f1.0 - f0.0) * k, f1.1 - f0.1);
+                let den = wds * fdz - wdz * fds;
+                let (lo, hi) = (w1.0.min(prof[j + 1].0), w1.0.max(prof[j + 1].0));
+                let a = if den.abs() > 1e-12 {
+                    let t = ((fs - ws) * fdz - (fz - wz) * fds) / den;
+                    ((ws + t * wds) / k).clamp(lo, hi)
+                } else {
+                    w1.0
+                };
+                out.push([x, self.cl(x, a), a]);
+            }
+            j += 1;
+        }
+        out
+    }
+
     /// (Mar's #17) Round a blade's end at the tip height `z`: from `o` (X, A: inside the blade) out
     /// along rays a half turn apart, `dir` the way the end faces along X, the first point each
     /// ray is clear of the part (the tip there). The rays a ball's radius apart at most: the part
@@ -864,6 +906,49 @@ impl Side<'_> {
         }
         [x, self.cl(x, a), a]
     }
+}
+
+/// (survey item 8) The rolling ball's fillet pencil along a channel, its X in the order `idx`:
+/// at each X the place ([`Side::creases`]) nearest the one before; None where there is none, or
+/// where the nearest is more than a ball's radius (`ball`) away: the tool lifts there.
+fn rolling(
+    side: &Side,
+    xs: &[f64],
+    profs: &[Vec<(f64, f64, f64)>],
+    idx: &[usize],
+    ball: f64,
+) -> Vec<Option<[f64; 3]>> {
+    let jump = ball.max(3.0 * side.op.sample_mm);
+    let gap = |p: [f64; 3], q: [f64; 3]| {
+        let rho = side.y.hypot(0.5 * (p[1] + q[1]) + ball);
+        (q[1] - p[1]).hypot(rho * (q[2] - p[2]).to_radians())
+    };
+    let mut out = Vec::with_capacity(idx.len());
+    let mut prev: Option<[f64; 3]> = None;
+    for &i in idx {
+        let cs = side.creases(xs[i], &profs[i]);
+        let pick = match prev {
+            None => cs.first().copied(),
+            Some(p) => cs
+                .iter()
+                .copied()
+                .min_by(|a, b| gap(p, *a).total_cmp(&gap(p, *b))),
+        };
+        match pick {
+            Some(q) => {
+                if prev.is_some_and(|p| gap(p, q) > jump) {
+                    out.push(None);
+                }
+                out.push(Some(q));
+                prev = Some(q);
+            }
+            None => {
+                out.push(None);
+                prev = None;
+            }
+        }
+    }
+    out
 }
 
 /// The flowline passes on the channels' walls, one side or both, the tool upright off the axis
@@ -1093,6 +1178,50 @@ pub fn rotary_flowline_sides(
                         }
                     }
                 }
+                // (survey item 8) the rolling ball's fillet pencil, where the ball touches what is
+                // picked; a jump, or off the picks, lifts the tool
+                if op.fillet_pencil
+                    && op.fillet_find == FilletFind::RollingBall
+                    && !crate::budget::over()
+                {
+                    let idx: Vec<usize> = if n.is_multiple_of(2) {
+                        (0..c.xs.len()).rev().collect()
+                    } else {
+                        (0..c.xs.len()).collect()
+                    };
+                    for q in rolling(&side, &c.xs, &profs, &idx, ball) {
+                        let q = q.map(|mut q| {
+                            q[2] += turn;
+                            q
+                        });
+                        match (down, q.filter(|&q| on(q))) {
+                            (Some(p), Some(q)) => {
+                                let q4 = side.facing(fc, q);
+                                side.follow(fc, &mut out, p, (q, q4));
+                                lowest = lowest.min(q4[1].hypot(q4[2]));
+                                down = Some((q, q4));
+                            }
+                            (Some(p), None) => {
+                                let p4 = p.1;
+                                out.push(upright(p4[0], p4[1], safe_r, p4[3], None));
+                                at = Some(([p4[0], p4[2], p4[3]], p4[1]));
+                                down = None;
+                            }
+                            (None, Some(q)) => {
+                                let q4 = side.facing(fc, q);
+                                if let Some((p, py)) = at {
+                                    out.push(upright(p[0], py, safe_r, p[2], None));
+                                }
+                                out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                                out.push(upright(q4[0], q4[1], q4[2] + 0.5, q4[3], None));
+                                out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                                lowest = lowest.min(q4[1].hypot(q4[2]));
+                                down = Some((q, q4));
+                            }
+                            (None, None) => {}
+                        }
+                    }
+                }
                 if let Some((_, p)) = down {
                     out.push(upright(p[0], p[1], safe_r, p[3], None));
                     at = Some(([p[0], p[2], p[3]], p[1]));
@@ -1126,7 +1255,38 @@ pub fn rotary_flowline_sides(
             }
             // (Mar's #16) back along the wall's foot, its fillet to the floor: the tool turned to
             // face it, A and Y together, for what the passes across it leave in the corner
-            if op.fillet_pencil && !crate::budget::over() {
+            // (survey item 8: the rolling ball's, followed along X; a jump lifts the tool)
+            if op.fillet_pencil
+                && op.fillet_find == FilletFind::RollingBall
+                && !crate::budget::over()
+            {
+                let idx: Vec<usize> = if n.is_multiple_of(2) {
+                    (0..c.xs.len()).rev().collect()
+                } else {
+                    (0..c.xs.len()).collect()
+                };
+                let mut lifted = false;
+                for q in rolling(&side, &c.xs, &profs, &idx, ball) {
+                    let Some(mut q) = q else {
+                        lifted = true;
+                        continue;
+                    };
+                    q[2] += turn;
+                    let q4 = side.facing(fc, q);
+                    if lifted {
+                        let r = p.1;
+                        out.push(upright(r[0], r[1], safe_r, r[3], None));
+                        out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                        out.push(upright(q4[0], q4[1], q4[2] + 0.5, q4[3], None));
+                        out.push(upright(q4[0], q4[1], q4[2], q4[3], Some(op.plunge_feed)));
+                        lifted = false;
+                    } else {
+                        side.follow(fc, &mut out, p, (q, q4));
+                    }
+                    lowest = lowest.min(q4[1].hypot(q4[2]));
+                    p = (q, q4);
+                }
+            } else if op.fillet_pencil && !crate::budget::over() {
                 let idx: Vec<usize> = if n.is_multiple_of(2) {
                     (0..c.xs.len()).rev().collect()
                 } else {
