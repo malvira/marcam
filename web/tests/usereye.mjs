@@ -9662,6 +9662,64 @@ try {
     check("planned: the new toolpaths drawn, the lines drawn as they came gone", after.drawn && after.current && !after.covered && left === 0, JSON.stringify({ after, left }));
     await clean("a replan draws its toolpaths again");
   }
+  // (Mar, 2026-12-10: "The hide toolpaths buttons aren't always hiding the toolpaths while other
+  // paths are generating") the plate, op2's toolpath hidden (its eye), the dome's stepover typed
+  // finer: while it plans again, op2's lines never drawn; op3's eye shut meanwhile: its lines gone
+  // at once; then the eyes opened again
+  if (want("hidden toolpaths stay hidden while it plans")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    const states = () => read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].map((e) => [e.dataset.stateFor, e.dataset.state])))").then(JSON.parse);
+    const allPlanned = async () => {
+      const s = await states();
+      return Object.keys(s).length > 0 && Object.values(s).every((v) => v === "planned") && (await read("document.body.dataset.state !== 'busy'"));
+    };
+    await waitFor(allPlanned, "the plate example planned", 180000 * SLACK);
+    await settled();
+    const eyeOf = (op) => `#tree .tree-op[data-op="${op}"] [data-act=eye]`;
+    await click(eyeOf("op2"));
+    await sleep(500);
+    const hid2 = await read("[...window.__marcam.state.hidden].some((k) => k.endsWith('/op2'))");
+    check("op2's eye shut: its toolpath hidden", hid2);
+    await click(`#tree .tree-op[data-op="op5"] .tree-label`);
+    await settled();
+    await click("#opForm [name=stepover]");
+    await key("a", 2);
+    for (const ch of "0.03") await type(ch);
+    const shownSeen = new Set();
+    let drawnOps = new Set();
+    let op3After = null;
+    let shut3 = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < capWait(90000 * SLACK)) {
+      const s = await states();
+      if (s.op5 === "planning") {
+        for (const o of await read("window.__marcam.partialShown()")) shownSeen.add(o);
+        for (const o of (await read("window.__marcam.partialDrawn()")).ops) drawnOps.add(o);
+        if (!shut3 && drawnOps.has("op3")) {
+          shut3 = true;
+          await click(eyeOf("op3"));
+          await sleep(150);
+          op3After = await read("window.__marcam.partialShown().includes('op3')");
+        }
+      } else if (s.op5 === "planned" && shut3) break;
+      await sleep(100);
+    }
+    check("while it plans again: op2's lines drawn but not shown (its eye shut)", drawnOps.has("op2") && !shownSeen.has("op2"), JSON.stringify({ drawn: [...drawnOps], shown: [...shownSeen] }));
+    check("op3's eye shut while it plans: its lines gone at once", shut3 && op3After === false, JSON.stringify({ shut3, op3After }));
+    await waitFor(allPlanned, "planned again", 180000 * SLACK).catch(() => {});
+    await settled();
+    const end = await read("({ hidden: [...window.__marcam.state.hidden], left: window.__marcam.partialLines() })");
+    check("planned: op2 and op3 still hidden, the lines drawn as planned gone", end.hidden.some((k) => k.endsWith("/op2")) && end.hidden.some((k) => k.endsWith("/op3")) && end.left === 0, JSON.stringify(end));
+    await click(eyeOf("op2"));
+    await sleep(300);
+    await click(eyeOf("op3"));
+    await sleep(300);
+    await clean("hidden toolpaths stay hidden while it plans");
+  }
   if (want("a typed value kept when the form is drawn again")) {
     await read("window.confirm = () => true; true");
     await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");

@@ -483,6 +483,11 @@ another, its toolpaths drawn as they come, then the results' shown: usereye's "a
 plans with its wheels and its lines" (Mar's knob4, a local fixture beside the checkout; skipped
 without it; `MARCAM_EYE_OPEN_FILES` and `MARCAM_EYE_OPEN_QS` pick other files and page options).
 
+A toolpath hidden by its eye stays hidden while the project plans again (Mar 2026-12-10: the lines
+drawn as planned showed it anyway): the plate, op2 hidden, the dome's stepover typed finer; op2's
+lines drawn as planned never shown, op3's eye shut meanwhile hides its lines at once: usereye's
+"hidden toolpaths stay hidden while it plans".
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and

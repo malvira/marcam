@@ -924,6 +924,7 @@ function setHidden(keys, opts = {}) {
   }
   const v = state.three;
   if (v && !v.failed) v.key = null;
+  syncPartialHidden();
   if (state.result) {
     updateView();
     drawSide();
@@ -2546,6 +2547,7 @@ function appendPartial(v, op, isCut, segs) {
       const line = new v.THREE.LineSegments(geo, new v.THREE.LineBasicMaterial({ color: parseInt(hex.slice(1), 16), transparent: true, opacity: isCut ? 0.5 : 0.2 }));
       line.userData.op = op;
       line.frustumCulled = false;
+      line.visible = !partialHidden(op);
       v.groups.partial.add(line);
       e = { op, cut: isCut, line, arr, n: 0 };
       partialLines.push(e);
@@ -2556,6 +2558,17 @@ function appendPartial(v, op, isCut, segs) {
   const pos = e.line.geometry.getAttribute("position");
   pos.needsUpdate = true;
   e.line.geometry.setDrawRange(0, e.n / 3);
+}
+/** (Mar, 2026-12-10: "The hide toolpaths buttons aren't always hiding the toolpaths while other
+ *  paths are generating") whether operation `op`'s lines drawn as planned are hidden: its eye in
+ *  the tree shut, as for its results' toolpaths. */
+function partialHidden(op) {
+  const s = state.tree?.setup;
+  return op != null && s != null && state.hidden.has(`${s}/${op}`);
+}
+/** The lines drawn as planned shown or hidden by the tree's eyes (one changed while it plans). */
+function syncPartialHidden() {
+  for (const e of partialLines) e.line.visible = !partialHidden(e.op);
 }
 /** The lines drawn as a plan went: those of `keep(op)` stay. */
 function dropPartial(keep = () => false) {
@@ -2570,6 +2583,8 @@ function dropPartial(keep = () => false) {
   partialGen++;
 }
 window.__marcam.partialLines = () => partialLines.length;
+/** (tests) the operations whose lines drawn as planned are on the screen (their eyes open). */
+window.__marcam.partialShown = () => [...new Set(partialLines.filter((e) => e.line.visible && e.n > 0).map((e) => e.op))];
 /** (tests) the operations with lines drawn as planned, and how many segments they have. */
 window.__marcam.partialDrawn = () => ({ ops: [...new Set(partialLines.filter((e) => e.cut).map((e) => e.op))], segs: partialLines.reduce((n, e) => n + e.n / 6, 0) });
 window.__marcam.partialBatches = () => partialMoves.batches || 0;

@@ -367,7 +367,8 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   (its swatch's), faint. While a plan streams, the toolpaths of the results before it are not drawn
   (`pathsCovered`: the playback's and the view's lines of those results hidden), so a replan clears
   the toolpaths and draws them again as they come; a plan that fails or stops shows the old ones
-  again. The lines go once the new results' own are drawn (the playback swapped in, `pathsDrawn`),
+  again. An operation whose eye is shut has its lines drawn hidden, and an eye changed while it
+  plans shows or hides them at once (`partialHidden`). The lines go once the new results' own are drawn (the playback swapped in, `pathsDrawn`),
   except a paused operation's (as far as it got), which go once it is planned; a new plan drops
   the lines of the one before and starts again. Planning is the same with
   or without it. Between lines, the badge's progress wheel

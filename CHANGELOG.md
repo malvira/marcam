@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Hidden toolpaths stay hidden while the project plans (2026-12-10)
+
+Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other paths are generating". The toolpaths drawn live as a plan goes ignored the tree's eyes. Since a replan draws every operation again as it is reached (v4.0.1), hidden ones showed until the plan was done, and an eye shut mid-plan did nothing until then. The live toolpaths now follow the eyes, at once. A user-eye check, "hidden toolpaths stay hidden while it plans", covers both.
+
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
