@@ -586,7 +586,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 /* still at its default (or empty, showing it): grey italic */
 .scrub.at-default > input[data-scrub] { color: var(--muted); font-style: italic; }
 .scrub > input[data-scrub]::placeholder { color: var(--muted); font-style: italic; opacity: 1; }
-/* what cannot be taken: red, with the reason under it (over what is below: nothing moves) */
+/* what cannot be taken: red, with the reason under it (over what is below: nothing moves; a click on it, inside the label, is a click on the field) */
 .scrub.bad > input[data-scrub] { color: var(--bad) !important; font-style: normal; border-color: var(--bad) !important; background: var(--bad-bg) !important; }
-.scrub-why { position: absolute; top: calc(100% + 2px); left: 0; z-index: 30; padding: 2px 7px; border: 1px solid var(--bad); border-radius: 4px; background: var(--panel); color: var(--bad); font-size: 11px; font-style: normal; line-height: 16px; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
+.scrub-why { position: absolute; top: calc(100% + 2px); left: 0; z-index: 30; padding: 2px 7px; border: 1px solid var(--bad); border-radius: 4px; background: var(--panel); color: var(--bad); font-size: 11px; font-style: normal; line-height: 16px; white-space: nowrap; cursor: text; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
 .fit-row .scrub { width: 7em; }
