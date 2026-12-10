@@ -6115,6 +6115,29 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- round finishing
+  // (survey item 37) its before/after project opened as a person opens it: the radial
+  // finish's pattern as set, every setup plans clean
+  if (want("round finishing")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "round_finish", "round_finish_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=radial1]')"), "the project opened", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=radial1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { pattern: f?.elements['pattern']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("round_finish_radial");
+    check("round finishing: the radial finish's pattern as set, the project planned clean",
+      form.pattern === "radial" && res.tabs.length >= 4 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("round finishing");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

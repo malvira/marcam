@@ -199,6 +199,15 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Round finishing patterns (survey item 37): `three_axis::round_finish`, called from
+`raster3d_on` for a finish whose `pattern` is "spiral", "radial" or "morph": the XY path round
+the range's middle, its links sampled, every point dropped onto the part and each move refined
+onto it as the rows' are (`line_refined`: no chord under a curve, a steep descent at the plunge
+feed), cut into pieces where it leaves the range or the picked faces, each coming down from the
+block's top (or just over the rest stock) as the rows do. The morph here keeps the
+rectangle's shape by drawing its edge in each turn (item 6's field module, on its own branch,
+is not used: it is not on main).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

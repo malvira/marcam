@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Spiral, radial and morphed-spiral finishing (survey item 37, branch feature/survey-37-round)
+
+- A 3D finish's Pattern takes "spiral", "radial" and "morph" besides the rows ("zigzag", the
+  default, and "one_way", as before). On the test dome (3.175 ball, 0.3 mm apart) on the Z1:
+  rows 11:39 (most left 0.018 mm), morph 9:28 (0.010 mm), spiral 21:51 (0.020 mm: it turns
+  out to the range's corners, lifting over them each turn), radial 36:01 (0.004 mm).
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

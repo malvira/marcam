@@ -2057,9 +2057,9 @@ fn raster_params() -> Vec<ParamSpec> {
             "pattern",
             "choice",
             "",
-            "Back and forth linked at depth, or every pass the same way.",
+            "Back and forth linked at depth, or every pass the same way; a finish also: spiral (out from the range's middle), radial (spokes from it) or morph (a spiral keeping the range's shape).",
         )
-        .choices(&["zigzag", "one_way"]),
+        .choices(&["zigzag", "one_way", "spiral", "radial", "morph"]),
         p(
             "direction",
             "choice",

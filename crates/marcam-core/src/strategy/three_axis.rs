@@ -1790,6 +1790,184 @@ impl RestFinish {
     }
 }
 
+/// (survey item 37) A finish over the op's range round its middle: "spiral" (Archimedean, out
+/// from the middle, `step` apart), "radial" (spokes out and back in, `step` apart at the range's
+/// edge, linked along the edge and round the middle at depth) or "morph" (a spiral that keeps the
+/// range's own shape: each turn the edge drawn in towards the middle, at most `step` apart). Each
+/// point dropped onto the part (as the rows are), `sample` apart; with `sel`, only where the tool
+/// rests on the picked faces. "conventional" turns the other way (clockwise seen from above).
+#[allow(clippy::too_many_arguments)]
+fn round_finish(
+    b: &mut Builder,
+    dc: &DropCutter3,
+    sel: Option<&DropCutter3>,
+    rest: Option<&RestMap>,
+    top: f64,
+    safe: f64,
+    op: &Raster3d,
+    step: f64,
+) -> Result<(), String> {
+    let (xa, xb) = (
+        op.x_range[0].min(op.x_range[1]),
+        op.x_range[0].max(op.x_range[1]),
+    );
+    let (ya, yb) = (
+        op.y_range[0].min(op.y_range[1]),
+        op.y_range[0].max(op.y_range[1]),
+    );
+    let c = [(xa + xb) / 2.0, (ya + yb) / 2.0];
+    let step = step.max(0.01);
+    let sample = op.sample.max(0.01);
+    let turn = if op.direction == "conventional" {
+        -1.0
+    } else {
+        1.0
+    };
+    // the range's edge from the middle at angle t
+    let edge = |t: f64| -> f64 {
+        let (s, co) = t.dsin_cos();
+        let mut r = f64::INFINITY;
+        if co.abs() > 1e-12 {
+            r = r.min(((if co > 0.0 { xb } else { xa }) - c[0]) / co);
+        }
+        if s.abs() > 1e-12 {
+            r = r.min(((if s > 0.0 { yb } else { ya }) - c[1]) / s);
+        }
+        r.max(0.0)
+    };
+    let inside = |p: [f64; 2]| {
+        p[0] >= xa - 1e-9 && p[0] <= xb + 1e-9 && p[1] >= ya - 1e-9 && p[1] <= yb + 1e-9
+    };
+    let rmax = (xb - xa).dhypot(yb - ya) / 2.0;
+    let tau = std::f64::consts::TAU;
+    // the path's points in XY, in order
+    let mut pts: Vec<[f64; 2]> = Vec::new();
+    let at = |r: f64, t: f64| {
+        let (s, co) = (turn * t).dsin_cos();
+        [c[0] + r * co, c[1] + r * s]
+    };
+    match op.pattern.as_str() {
+        "spiral" => {
+            // r = step * t / 2 pi, out to the range's far corners; the angle step keeps the
+            // points `sample` apart
+            let mut t: f64 = 0.0;
+            loop {
+                let r = step * t / tau;
+                if r > rmax + step {
+                    break;
+                }
+                pts.push(at(r, t));
+                t += (sample / r.max(sample)).min(0.5);
+            }
+        }
+        "morph" => {
+            // r = edge(t) * (turns so far / all turns): every turn the same shape, smaller
+            let far = (0..360)
+                .map(|k| edge(k as f64 * tau / 360.0))
+                .fold(0.0, f64::max);
+            let turns = (far / step).ceil().max(1.0);
+            let mut t: f64 = 0.0;
+            while t <= turns * tau + 1e-9 {
+                let tt = t.min(turns * tau);
+                let r = edge(turn * tt) * tt / (turns * tau);
+                pts.push(at(r, tt));
+                t += (sample / r.max(sample)).min(0.5);
+                if tt >= turns * tau {
+                    break;
+                }
+            }
+            // and once round the edge itself
+            let mut t2 = 0.0;
+            while t2 <= tau {
+                pts.push(at(edge(turn * (turns * tau + t2)), turns * tau + t2));
+                t2 += (sample / far.max(sample)).min(0.5);
+            }
+        }
+        _ => {
+            // radial: spokes `step` apart at the far corners, out and back in in turn, from
+            // a circle `step` round the middle
+            let n = ((tau * rmax / step).ceil() as usize).max(8);
+            let r0 = step.min(rmax);
+            for k in 0..=n {
+                let t = tau * k as f64 / n as f64;
+                let r1 = edge(turn * t);
+                if r1 <= r0 {
+                    continue;
+                }
+                let m = (((r1 - r0) / sample).ceil() as usize).max(1);
+                let spoke: Vec<[f64; 2]> = (0..=m)
+                    .map(|i| at(r0 + (r1 - r0) * i as f64 / m as f64, t))
+                    .collect();
+                if k % 2 == 0 {
+                    pts.extend(spoke);
+                } else {
+                    pts.extend(spoke.into_iter().rev());
+                }
+            }
+        }
+    }
+    // the links between points (spokes' ends, along the edge or round the middle) sampled
+    let mut path: Vec<[f64; 2]> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if let Some(&q) = path.last() {
+            let l = (p[0] - q[0]).dhypot(p[1] - q[1]);
+            let k = (l / sample).ceil() as usize;
+            for i in 1..k {
+                let f = i as f64 / k as f64;
+                path.push([q[0] + (p[0] - q[0]) * f, q[1] + (p[1] - q[1]) * f]);
+            }
+        }
+        path.push(p);
+    }
+    b.comment(format!("--- 3D finish ({}) ---", op.pattern));
+    let z = |p: [f64; 2]| dc.z_at(p[0], p[1], op.floor) + op.leave_z;
+    let z_of = |x: f64, y: f64| z([x, y]);
+    // where a descent starts: above the block (as the rows), or just above what is left there
+    let start = |p: [f64; 2], zp: f64| {
+        rest.map_or(top + 1.0, |r| {
+            (r.at(p[0], p[1]) + REST_CLEAR).min(top + 1.0)
+        })
+        .max(zp)
+    };
+    let mut cutting = false;
+    for p in path {
+        let ok = inside(p) && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1]));
+        if !ok {
+            if cutting {
+                leave(b, safe);
+                cutting = false;
+            }
+            continue;
+        }
+        let zp = z(p);
+        if !cutting {
+            if crate::budget::over() {
+                break;
+            }
+            enter(b, safe, p[0], p[1], start(p, zp), zp, op.plunge_feed);
+            cutting = true;
+        } else {
+            // (refined onto the part as the rows are: no chord under a curve, a steep
+            // descent at the plunge feed)
+            let from = b.p3.expect("cutting");
+            line_refined(
+                b,
+                &z_of,
+                from,
+                [p[0], p[1], zp],
+                op.tolerance,
+                false,
+                0,
+                [op.feed, op.plunge_feed],
+            );
+        }
+    }
+    if cutting {
+        leave(b, safe);
+    }
+    Ok(())
+}
+
 /// Material thinner than this (mm) over what a pass leaves is not cut by rest roughing: the
 /// finish takes it.
 pub const REST_MIN: f64 = 0.05;
@@ -2058,6 +2236,9 @@ pub fn raster3d_on(
     let floor = op.floor;
     let d = 2.0 * dc.cutter.radius();
     let step = raster_stepover(op, &dc.cutter);
+    if !rough && matches!(op.pattern.as_str(), "spiral" | "radial" | "morph") {
+        return round_finish(b, dc, sel, rest, stock.max[2], safe, op, step);
+    }
     let one_way = match op.pattern.as_str() {
         "zigzag" => false,
         "one_way" => true,
