@@ -391,7 +391,8 @@ tailstock = false
 For a vise: `kind = "vise"`, `[setups.stock] shape = "box"`, `min = [x, y, z]`, `max = [x, y,
 0.0]`, and `[setups.holding] kind = "vise"`. Other stock: square, hex and rectangular bars,
 `from_previous` (the stock the setup before left, optionally `turn = "y180"` to flip it) and
-`file` (a blank or casting from an STL, 3MF or rendered `.scad`); see `docs/api.md`, "The
+`file` (a blank or casting from an STL, 3MF or rendered `.scad`, beside the project; a fixture
+plate and its blank in one file too: `simulate` cuts it as it is); see `docs/api.md`, "The
 document".
 
 **Machines**: `makera-z1-4axis` (the default), `makera-carvera-4axis`, `makera-carvera-air-4axis`,

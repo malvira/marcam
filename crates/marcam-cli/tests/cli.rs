@@ -780,3 +780,111 @@ fn run_checks_the_jaws_and_the_simulated_block_on_a_vise() {
     );
     std::fs::remove_dir_all(&out).ok();
 }
+
+/// An STL of `tris`.
+fn stl(tris: &[[[f32; 3]; 3]]) -> Vec<u8> {
+    let mut b = vec![b' '; 80];
+    b.extend((tris.len() as u32).to_le_bytes());
+    for t in tris {
+        b.extend([0u8; 12]);
+        t.iter().flatten().for_each(|v| b.extend(v.to_le_bytes()));
+        b.extend([0u8; 2]);
+    }
+    b
+}
+
+/// A prism along X from `x0` to `x1` of the closed outline `yz` (counter-clockwise from +X).
+fn prism(x0: f32, x1: f32, yz: &[[f32; 2]]) -> Vec<u8> {
+    let (c0, c1) = ([x0, 0.0, 0.0], [x1, 0.0, 0.0]);
+    let mut tris = Vec::new();
+    for k in 0..yz.len() {
+        let ([y0, z0], [y1, z1]) = (yz[k], yz[(k + 1) % yz.len()]);
+        let (a, b, c, d) = ([x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]);
+        tris.extend([[a, b, c], [a, c, d], [c0, d, a], [c1, b, c]]);
+    }
+    stl(&tris)
+}
+
+/// The numbers `simulate` printed after "<name>: ... tool positions, " for its cells cut.
+fn cells_cut(stdout: &str) -> Vec<u64> {
+    stdout
+        .lines()
+        .filter_map(|l| {
+            l.split("tool positions, ")
+                .nth(1)?
+                .split(' ')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect()
+}
+
+#[test]
+fn simulate_starts_from_a_stock_from_a_file() {
+    // (Mar, 2026-12-10: a 4th-axis project whose stock is a mesh file, a fixture plate and its
+    // blank: plan read it, simulate did not, "its stock's file ... is not given")
+    let run = |project: &std::path::Path, out: &std::path::Path| {
+        let o = bin()
+            .args(["simulate", "--sim-res", "coarse", "--out"])
+            .arg(out)
+            .arg(project)
+            .output()
+            .unwrap();
+        let s = String::from_utf8_lossy(&o.stdout).to_string();
+        assert!(
+            o.status.success(),
+            "{s}{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        s
+    };
+    // on the 4th axis: the knob's bar as a file, flattened on top (Z 9 instead of 12.5)
+    let dir = out_dir("file-stock-bar");
+    let yz: Vec<[f32; 2]> = (0..96)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / 96.0;
+            [12.5 * a.sin(), (12.5 * a.cos()).min(9.0)]
+        })
+        .collect();
+    std::fs::write(dir.join("blank.stl"), prism(-30.0, 0.0, &yz)).unwrap();
+    let knob = std::fs::read_to_string(root().join("examples/knob/knob_indexed.marcam.toml"))
+        .unwrap()
+        .replace(
+            "shape = \"cylinder\"\nradius = 12.5\nlength = 100.0",
+            "shape = \"file\"\nfile = \"blank.stl\"",
+        );
+    assert!(knob.contains("file = \"blank.stl\""));
+    std::fs::write(dir.join("knob.marcam.toml"), knob).unwrap();
+    let file = cells_cut(&run(&dir.join("knob.marcam.toml"), &dir.join("out")));
+    let bar = cells_cut(&run(
+        &root().join("examples/knob/knob_indexed.marcam.toml"),
+        &dir.join("out-bar"),
+    ));
+    // (the profile turned out of less: the flat already gone)
+    assert_eq!(file.len(), 3, "{file:?}");
+    assert!(
+        file[0] > 0 && file[0] < bar[0],
+        "{file:?} vs the bar's {bar:?}"
+    );
+    // in a vise: the plate's block as a file, 1 mm taller (more faced off)
+    let dir = out_dir("file-stock-block");
+    std::fs::copy(root().join("examples/plate/dome.stl"), dir.join("dome.stl")).unwrap();
+    let block = [[0.0, -10.0], [40.0, -10.0], [40.0, 1.0], [0.0, 1.0]];
+    std::fs::write(dir.join("blank.stl"), prism(0.0, 60.0, &block)).unwrap();
+    let plate = std::fs::read_to_string(root().join("examples/plate/plate.marcam.toml"))
+        .unwrap()
+        .replace(
+            "shape = \"box\"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]",
+            "shape = \"file\"\nfile = \"blank.stl\"",
+        );
+    assert!(plate.contains("file = \"blank.stl\""));
+    std::fs::write(dir.join("plate.marcam.toml"), plate).unwrap();
+    let file = cells_cut(&run(&dir.join("plate.marcam.toml"), &dir.join("out")));
+    let boxed = cells_cut(&run(
+        &root().join("examples/plate/plate.marcam.toml"),
+        &dir.join("out-box"),
+    ));
+    assert_eq!(file.len(), 2, "{file:?}");
+    assert!(file[0] > boxed[0], "{file:?} vs the box's {boxed:?}");
+}

@@ -48,7 +48,8 @@ below; JSON reads too). It holds:
   mesh is sampled as a carried piece is: the simulation, roughing and material left start from it.
   `min` and `max` are its box as placed, kept by the host for when the file is not at hand.
   `project::jobs_from_any_with` puts it on the jobs (`Project::file_stock`); a missing file is
-  an error naming it.
+  an error naming it. On the command line, `plan`, `run`, `simulate`, `left3d` and `toolpath` read
+  it beside the project (or in its bundle).
 
   G-code options per setup: `"post": {"work_offset": "G55", "header": ["M8"], "footer":
   ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,

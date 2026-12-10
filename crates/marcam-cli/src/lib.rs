@@ -209,7 +209,12 @@ fn project_dir(path: &str) -> PathBuf {
 /// each), resolving tool references against the built-in and imported libraries.
 fn load_job(path: &str) -> Result<Job, String> {
     let reg = profiles_cmd::Registry::load();
-    let mut jobs = marcam::project::jobs_from_any(&read(path)?, &reg.libraries())
+    // (Mar, 2026-12-10: simulate on a setup whose stock is a mesh file read no file, as plan
+    // did) the project's files read from beside it, or its bundle: a stock from a file is
+    // that file, the faces picked on a part found
+    let dir = project_dir(path);
+    let meshes = |src: &marcam::job::MeshSource| src.load(&dir).ok();
+    let mut jobs = marcam::project::jobs_from_any_with(&read(path)?, &reg.libraries(), &meshes)
         .map_err(|e| format!("{path}: {e}"))?;
     if jobs.len() > 1 {
         eprintln!(
@@ -1374,7 +1379,8 @@ fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let res =
         simulate_job(&job, &tps, mesh.as_ref(), dx, na, GOUGE_TOL).map_err(|e| e.to_string())?;
     // replay to render the stock after each program
-    let mut stock = sim::RadialMap::of_stock(res.stock.grid, &job.stock);
+    // (the stock it starts from: a file's, or a piece carried in, as the simulation began)
+    let mut stock = sim::RadialMap::of_job(res.stock.grid, &job);
     let cutters = |t: u32| {
         job.tool(t)
             .and_then(|d| marcam::cutter_for(t, d.shape).ok())
