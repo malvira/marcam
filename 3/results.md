@@ -70,3 +70,7 @@ points at 1.16 mm with the lean per point and 10 at 1.25 mm with the smooth lean
 1.25 mm on both flowline programs. This is unreachable material left under an overhang, not a
 gouge (exact check: deepest 0.002 mm). The smooth lean does not cause it, and left3d's wording is
 being fixed on main.
+
+Mesh note (from survey item 22): the twisted-blades test part was exported with 1,328 open edges.
+left3d's overhang readings on the blades (the "undercut" figures above) came from that open mesh.
+The export is fixed on `feature/survey-22-pvec` (a closed solid), and there left3d finds none.
