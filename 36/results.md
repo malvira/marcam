@@ -39,6 +39,6 @@ turned block's own frame), `metrics.json`.
 ## Caveats
 
 - left3d is the same for before and after (the first setup leaves the bottom 4 mm in both, the
-  tabs in the before). It could not measure the flipped setup (exit 2).
+  tabs in the before). It cannot measure the flipped setup on its own: that setup takes its stock from the first.
 - The after's "4:13" is shorter than the before's 6:04 only because the second setup does the
   rest. The total is the fair comparison.
