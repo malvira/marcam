@@ -271,6 +271,10 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Blade symmetry (survey item 25): `crates/marcam-core/tests/symmetry.rs`: the finned hubs found 4-
+and 10-fold, a sector replayed, and `tests/fixtures/symmetry/symmetry_before_after.marcam` (six
+twisted blades, `blades6.scad`): the after's cuts on the before's, at the same radius.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

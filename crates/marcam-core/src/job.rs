@@ -2025,6 +2025,12 @@ pub struct RotaryFinish {
     /// radius): the ball cuts off its tip, where it turns at speed; 0: over the axis.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub y_offset: f64,
+    /// (survey item 25) Blade symmetry: a part that looks the same turned by 360/N about X (an
+    /// impeller's N blades, found by [`crate::symmetry::symmetry_order`]) is planned over one
+    /// sector and the passes replayed round ('line' / 'along' over a full turn, no picked faces,
+    /// no Y offset). false: the whole turn planned (as before).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub symmetry: bool,
 }
 
 /// Rotary flowline (morph): finish the channels between the part's walls (an impeller's

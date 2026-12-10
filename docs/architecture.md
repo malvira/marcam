@@ -397,3 +397,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Blade symmetry (survey item 25): `symmetry.rs`: `symmetry_order` samples the part's radius
+about X (40 places, 2520 angles) and takes the largest N (2 to 24) it repeats under within
+0.02 mm; `replay` repeats one sector's moves turned by 360/N, out to the safe radius between
+sectors. `rotary_finish` / `rotary_parallel` with `symmetry` set plan 360/N with a whole number
+of passes a sector, then replay it.

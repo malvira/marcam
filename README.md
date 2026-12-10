@@ -119,6 +119,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   one full turn at the foot of each wall (`clean_walls`, on by default), because a helix only
   reaches a wall's foot at one angle per turn. If the job has
   no `part.mesh`, `rotary_finish` uses `part.profile`, revolved into a 720-facet mesh.
+  `symmetry` (advanced, off by default; also on `rotary_parallel`): a part the same turned by
+  360/N about X (an impeller's N blades) is planned over one sector and its passes replayed
+  round (`line` / `along` over a full turn, no picked faces, no Y offset).
 - `rotary_parallel`, `rotary_flowline`, `rotary_wall`: 4-axis simultaneous finishing (X and
   A together): passes along X, rings or a spiral; passes that follow the channels between an
   impeller's blades, or its blade sides; waterlines on the blades' faces along their twist. Each

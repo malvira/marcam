@@ -53,6 +53,7 @@ pub mod smoothing;
 pub mod solid_play;
 pub mod strategy;
 pub mod surface;
+pub mod symmetry;
 pub mod toolpath;
 pub mod verify;
 pub mod wizards;
@@ -2841,15 +2842,70 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y, ball_r });
                 }
+                // (survey item 25) blade symmetry: one sector planned, replayed round
+                let sectors = match (o.symmetry, &o.pattern, sel.is_none() && offset.is_none()) {
+                    (true, job::FinishPattern::Line | job::FinishPattern::Along, true)
+                        if o.a_range[1] - o.a_range[0] >= 360.0 - 1e-9 =>
+                    {
+                        symmetry::symmetry_order(mesh, Some(o.x_range), 0.02)
+                    }
+                    _ => 1,
+                };
+                let sector_o;
+                let (o_plan, from) = if sectors > 1 {
+                    // the full turn's passes, as many as a whole number a sector
+                    let step = match (o.stepover_deg, o.stepover_mm) {
+                        (Some(d), _) => d,
+                        (None, Some(mm)) => (mm / mesh.max_radius().max(1e-9)).to_degrees(),
+                        (None, None) => 360.0,
+                    };
+                    let per = ((360.0 / sectors as f64 / step.max(1e-6)).ceil() as usize).max(1);
+                    let step = 360.0 / (per * sectors as usize) as f64;
+                    let mut s = o.clone();
+                    let span = step * (per - 1) as f64 * (1.0 - 1e-9);
+                    s.a_range = [o.a_range[0], o.a_range[0] + span];
+                    s.stepover_deg = Some(step);
+                    s.stepover_mm = None;
+                    b.comment(format!(
+                        "blade symmetry: {sectors} sectors of {:.3} deg, one planned and replayed",
+                        360.0 / sectors as f64
+                    ));
+                    sector_o = s;
+                    (&sector_o, b.moves.len())
+                } else {
+                    (o, b.moves.len())
+                };
                 strategy::rotary_finish_on(
                     &mut b,
                     &dc,
                     sel.as_deref(),
                     mesh.max_radius(),
                     safe_r,
-                    o,
+                    o_plan,
                 )
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                if sectors > 1 {
+                    let sector = b.moves.split_off(from);
+                    b.moves.extend(symmetry::replay(&sector, sectors, safe_r));
+                    // (the builder where the last sector left the tool)
+                    for m in b.moves[from..].iter().rev() {
+                        match *m {
+                            Move::Cut { x, r, a, .. } => {
+                                (b.x, b.r, b.a) = (Some(x), Some(r), a);
+                                break;
+                            }
+                            Move::Rapid {
+                                x: Some(x),
+                                r: Some(r),
+                                a: Some(a),
+                            } => {
+                                (b.x, b.r, b.a) = (Some(x), Some(r), a);
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 if let Some((_, ball_r)) = offset {
                     b.rapid_r(safe_r);
                     b.moves.push(Move::YOffset { y: 0.0, ball_r });
