@@ -2081,6 +2081,9 @@ pub struct RotaryFlowline {
     /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
     #[serde(default, skip_serializing_if = "is_default_lean")]
     pub lean: Lean,
+    /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
+    #[serde(default, skip_serializing_if = "is_default_pose_check")]
+    pub pose_check: PoseCheck,
     /// For `sides` with the offset worked out (`y_offset` 0): one Y for each side, or one for each
     /// stretch of X ([`SideY`]).
     #[serde(default, skip_serializing_if = "is_default_side_y")]
@@ -2153,6 +2156,9 @@ pub struct RotaryWall {
     /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
     #[serde(default, skip_serializing_if = "is_default_lean")]
     pub lean: Lean,
+    /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
+    #[serde(default, skip_serializing_if = "is_default_pose_check")]
+    pub pose_check: PoseCheck,
     /// Point spacing along X (mm).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,
@@ -2198,6 +2204,9 @@ pub struct RotaryAdaptiveFinish {
     /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
     #[serde(default, skip_serializing_if = "is_default_lean")]
     pub lean: Lean,
+    /// How the gouge check takes the tool's turned poses ([`PoseCheck`]).
+    #[serde(default, skip_serializing_if = "is_default_pose_check")]
+    pub pose_check: PoseCheck,
     /// Slopes (degrees from square to the radius): see [`AdaptiveFinish::slope_shallow`].
     #[serde(default = "default_slope_shallow")]
     pub slope_shallow: f64,
@@ -2351,6 +2360,23 @@ pub enum Lean {
 
 fn is_default_lean(l: &Lean) -> bool {
     *l == Lean::PerPoint
+}
+
+/// How the gouge check takes an operation's turned poses (the tool off the radius).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PoseCheck {
+    /// Each pose where it ends (as before): the moves between are not checked.
+    #[default]
+    Ends,
+    /// Also the moves between: where the tool turns over 1 degree from one pose to the next,
+    /// the move is cut into 1 degree steps (the tip and A going as the machine takes them) and
+    /// each step checked.
+    Between,
+}
+
+fn is_default_pose_check(p: &PoseCheck) -> bool {
+    *p == PoseCheck::Ends
 }
 
 /// The Y a rotary flowline's blade side is cut from (with the offset worked out): the seed the

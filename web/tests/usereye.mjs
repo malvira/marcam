@@ -7271,6 +7271,12 @@ try {
     const c2 = await cleanPlan();
     await shot("side_y_per_x");
     check("Side Y: in rotary flowline's form, one or per_x, one at first; per_x planned clean", sy.shown && sy.value === "one" && sy.options.join() === "one,per_x" && (await op())?.side_y === "per_x" && c2 === "clean", JSON.stringify({ sy, c2 }));
+    // (survey item 10) Pose check in the same form, ends at first; between: checked again, clean
+    const pc = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=pose_check]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await choose("pose_check", "between");
+    await planned();
+    const c3 = await cleanPlan();
+    check("Pose check: in rotary flowline's form, ends or between, ends at first; between checked clean", pc.shown && pc.value === "ends" && pc.options.join() === "ends,between" && (await op())?.pose_check === "between" && c3 === "clean", JSON.stringify({ pc, c3 }));
     await clean("smooth lean on twisted blades");
   }
   // ---------------------------------------------------------------- finish slider

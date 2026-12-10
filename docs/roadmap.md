@@ -30,8 +30,9 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Iso-scallop spiral | researched, not started |
 | Adaptive finishing on the bar (below) | done (2026-11-30) |
 | Adaptive finishing on the bar: Y along the steep levels, the tool turned to face the walls | done (2026-12-04, Mar asked) |
-| A smooth lean along whole passes for the three that face the walls (survey item 3, `lean: smooth`) | on branch feature/survey-3-lean, for Mar to review (2026-12-10) |
-| Rotary flowline's blade sides: a Y for each stretch of X (survey item 4, `side_y: per_x`) | on branch feature/survey-3-lean, for Mar to review (2026-12-10) |
+| A smooth lean along whole passes for the three that face the walls (survey item 3, `lean: smooth`) | on branch feature/survey-3-lean, for Mar to review (2026-12-09) |
+| Rotary flowline's blade sides: a Y for each stretch of X (survey item 4, `side_y: per_x`) | on branch feature/survey-3-lean, for Mar to review (2026-12-09) |
+| The gouge check between turned poses, in 1 degree steps (survey item 10, `pose_check: between`) | on branch feature/survey-3-lean, for Mar to review (2026-12-09) |
 
 ## Adaptive surface finishing
 

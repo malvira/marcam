@@ -386,3 +386,107 @@ per X: {b:?} left {l2:.3} mm, {:.1}% over 0.05",
     assert!(l2 <= l1 + 1e-3 && s2 <= s1 + 1e-9, "{l2} {s2}, {l1} {s1}");
     assert!(b.a_travel < a.a_travel && b.moves < a.moves, "{b:?} {a:?}");
 }
+
+/// A square bar 10 mm across, along X from -20 to 0.
+fn square_bar() -> Mesh {
+    let (x0, x1, h) = (-20.0, 0.0, 5.0);
+    let c = |i: usize| -> [f64; 3] {
+        [
+            if i & 1 == 0 { x0 } else { x1 },
+            if i & 2 == 0 { -h } else { h },
+            if i & 4 == 0 { -h } else { h },
+        ]
+    };
+    // (each face's corners in order round it, facing out)
+    let faces = [
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+    ];
+    let mut t = Vec::new();
+    for f in faces {
+        t.push([c(f[0]), c(f[1]), c(f[2])]);
+        t.push([c(f[0]), c(f[2]), c(f[3])]);
+    }
+    Mesh {
+        triangles: t,
+        faces: Vec::new(),
+    }
+}
+
+/// (Survey item 10) two turned poses, the ball on the middle of one flat of a square bar and then
+/// the next: each pose clear, but the move between them, A turning 90 degrees, takes the tool
+/// through the corner. The check of the poses where they end sees nothing; the check between
+/// them, in 1 degree steps, sees the tool 2 mm into the corner.
+#[test]
+fn the_check_between_poses_sees_a_cut_corner() {
+    let mesh = square_bar();
+    let op = json!({"type": "rotary_wall", "tool": 1, "x_range": [-15.0, -5.0],
+        "step_down": 1.0, "sample_mm": 0.5, "tolerance": 0.01, "feed": 375.0, "plunge_feed": 60.0});
+    let depth = |check: &str| {
+        let j = job(with(op.clone(), json!({"pose_check": check})));
+        let mut tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+        let feed = Some(375.0);
+        tps[0].moves = vec![
+            Move::Operation {
+                id: 0,
+                kind: "rotary_wall".into(),
+                arcs: None,
+                cycle: None,
+                verbatim: None,
+            },
+            Move::ToolChange {
+                tool: 1,
+                rpm: 12000,
+            },
+            Move::Pose {
+                tip: [-10.0, 0.0, 5.0],
+                axis: [0.0, 0.0, 1.0],
+                feed,
+            },
+            Move::Pose {
+                tip: [-10.0, 5.0, 0.0],
+                axis: [0.0, 1.0, 0.0],
+                feed,
+            },
+        ];
+        let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+        g[0].max_depth
+    };
+    let (ends, between) = (depth("ends"), depth("between"));
+    eprintln!("ends {ends:.3} mm, between {between:.3} mm");
+    assert!(ends < 0.01, "{ends}");
+    assert!(between > 1.5, "{between}");
+}
+
+/// (Survey item 10) the twisted blades' passes facing the walls, per point and smooth: what the
+/// check between poses finds that the one at their ends does not.
+#[test]
+fn between_poses_on_twisted_blades() {
+    let mesh = twisted(2.0, 12.0, 0.5);
+    let ops = [
+        json!({"type": "rotary_flowline", "tool": 1, "x_range": [-17.0, -9.0],
+            "stepover_mm": 0.4, "sample_mm": 0.25, "wall_height": 1.0, "span": "sector",
+            "sides": "both", "fillet_pencil": false, "edge_wrap": false,
+            "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0}),
+        json!({"type": "rotary_wall", "tool": 1, "x_range": [-17.0, -9.0],
+            "step_down": 0.6, "sample_mm": 0.25, "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0}),
+    ];
+    for op in ops {
+        for lean in ["per_point", "smooth"] {
+            let base = with(op.clone(), json!({"lean": lean}));
+            let tps = marcam::plan_with_mesh(&job(base.clone()), Some(&mesh)).unwrap();
+            let check = |c: &str| {
+                let j = job(with(base.clone(), json!({"pose_check": c})));
+                let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+                (g[0].max_depth, g[0].moves_checked)
+            };
+            let (ends, between) = (check("ends"), check("between"));
+            eprintln!("{} {lean}: ends {ends:?}, between {between:?}", op["type"]);
+            assert!(between.0 >= ends.0 - 1e-9 && between.1 == ends.1);
+        }
+    }
+}

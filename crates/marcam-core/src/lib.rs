@@ -4427,6 +4427,41 @@ pub fn gouge_check_cached(
     out
 }
 
+/// Whether an operation's turned poses are checked between ([`job::PoseCheck::Between`]).
+fn checks_between(o: &Operation) -> bool {
+    let p = match o {
+        Operation::RotaryWall(w) => w.pose_check,
+        Operation::RotaryAdaptiveFinish(f) => f.pose_check,
+        Operation::RotaryFlowline(f) => f.pose_check,
+        _ => return false,
+    };
+    p == job::PoseCheck::Between
+}
+
+/// The steps of a move from one turned pose to the next (machine tip, A, the tool's direction
+/// in the part) where the tool turns over 1 degree: the move cut into steps of at most 1 degree
+/// (at most 64), the tip and A going straight as the machine takes them; the steps inside.
+fn between_poses(
+    (q0, a0, d0): ([f64; 3], f64, [f64; 3]),
+    (q1, a1, d1): ([f64; 3], f64, [f64; 3]),
+) -> Vec<([f64; 3], f64)> {
+    let dot = (d0[0] * d1[0] + d0[1] * d1[1] + d0[2] * d1[2]).clamp(-1.0, 1.0);
+    let turn = dot.acos().to_degrees().max((a1 - a0).abs());
+    if turn <= 1.0 {
+        return Vec::new();
+    }
+    let n = (turn.ceil() as usize).min(64);
+    (1..n)
+        .map(|i| {
+            let s = i as f64 / n as f64;
+            (
+                std::array::from_fn(|k| q0[k] + (q1[k] - q0[k]) * s),
+                a0 + (a1 - a0) * s,
+            )
+        })
+        .collect()
+}
+
 fn gouge_check_with(
     job: &Job,
     tps: &[Toolpath],
@@ -4528,6 +4563,9 @@ fn gouge_check_with(
         });
         let mut offset_dc: std::collections::HashMap<u32, std::rc::Rc<OffsetDrop>> =
             Default::default();
+        // (the turned pose before: machine tip, A and the tool's direction in the part, for an
+        // operation that checks the moves between poses)
+        let mut last_pose: Option<([f64; 3], f64, [f64; 3])> = None;
         // the marks: before each operation's marker (its moves before, each operation as it
         // starts), and at the end; the latest of the run before taken up
         let mut bounds: Vec<(usize, u64)> = Vec::new();
@@ -4611,6 +4649,9 @@ fn gouge_check_with(
                     }
                     bi += 1;
                 }
+                if !matches!(m, Move::Pose { .. }) {
+                    last_pose = None;
+                }
                 if let (Move::Pose { tip, axis, .. }, Some(t), true) = (m, tool, itool.is_none()) {
                     if off_axis {
                         if let Ok(na) = kinematics::solve_a(*axis, a) {
@@ -4629,15 +4670,23 @@ fn gouge_check_with(
                             }
                             if let Some(dc) = offset_dc.get(&t) {
                                 rep.moves_checked += 1;
-                                let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
-                                if deficit > deepest.0 {
-                                    deepest = (deficit, (q[0], na));
+                                let between = cur.is_some_and(|c| checks_between(c.1));
+                                let mut at = vec![(q, na)];
+                                if let (true, Some(l)) = (between, last_pose) {
+                                    at.extend(between_poses(l, (q, na, *axis)));
                                 }
-                                if deficit > rep.max_depth {
-                                    rep.max_depth = deficit;
-                                    rep.at = Some((q[0], na));
+                                for (q, na) in at {
+                                    let deficit = dc.tip(q[0], na, q[1], 0.0) - q[2];
+                                    if deficit > deepest.0 {
+                                        deepest = (deficit, (q[0], na));
+                                    }
+                                    if deficit > rep.max_depth {
+                                        rep.max_depth = deficit;
+                                        rep.at = Some((q[0], na));
+                                    }
                                 }
                             }
+                            last_pose = Some((q, na, *axis));
                         }
                         continue;
                     }

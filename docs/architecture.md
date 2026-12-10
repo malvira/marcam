@@ -255,7 +255,11 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
 ## Verification
 
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.
-- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
+- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation. Turned
+  poses (the tool off the radius) are checked where they end; an operation with `pose_check: between`
+  (`job::PoseCheck`, survey item 10) also has the moves between checked, where the tool turns over 1
+  degree, in 1 degree steps (at most 64) with the tip and A interpolated as the machine moves them
+  (`between_poses`).
 - **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.

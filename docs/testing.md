@@ -277,7 +277,11 @@ with no `lean`); usereye's "smooth lean on twisted blades" (Lean in rotary flowl
 smooth: clean, A turning back less often in its G-code, fewer lines). Side Y per stretch of X (survey
 item 4): `tests/lean.rs`'s `a_y_for_each_stretch_reaches_more` (blades leaning 0 to 28 degrees along X,
 the tool upright: no more left on their sides, measured from the ball's centres, fewer moves, less A
-travel) and the same usereye section (Side Y set to per_x: planned clean).
+travel) and the same usereye section (Side Y set to per_x: planned clean). The check between poses
+(survey item 10): `tests/lean.rs`'s `the_check_between_poses_sees_a_cut_corner` (two clear poses on a
+square bar's flats, A turning 90 degrees between: 0 at the ends, 2 mm into the corner between) and
+`between_poses_on_twisted_blades` (never less found between than at the ends, the same moves counted);
+the same usereye section (Pose check set to between: still clean).
 
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
