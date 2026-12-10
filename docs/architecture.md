@@ -397,3 +397,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Rotary pocket seam (survey item 17): `rotary_pocket.rs` with `seam = "part"` over a full turn
+puts the unrolled level's middle (`a_mid`) half a turn from the angle where the part, summed over
+the X range and its lowest within a tool's radius round, stands highest.

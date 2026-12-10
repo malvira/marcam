@@ -136,7 +136,34 @@ pub fn rotary_pocket(
     };
     let first = b.moves.len();
     let mut report = PocketReport::default();
-    let a_mid = a0 + 0.5 * a_span;
+    // (survey item 17) the seam, a full turn's join, where the part stands highest: half a turn
+    // from the middle of the unrolled level
+    let a_mid = if full && op.seam == "part" {
+        let ins: Vec<usize> = (0..nx)
+            .filter(|&i| {
+                let x = xa(i, 0).0;
+                x >= x0 - 1e-9 && x <= x1 + 1e-9
+            })
+            .collect();
+        // each angle's part, its lowest over the cells a tool's width round it
+        let w = ((r_tool / (espan.to_radians() * r_max) * (na - 1) as f64).ceil() as usize).max(1);
+        let col = |j: usize| -> f64 { ins.iter().map(|&i| part[j * nx + i]).sum::<f64>() };
+        let sums: Vec<f64> = (0..na - 1).map(col).collect();
+        let n = sums.len();
+        let best = (0..n)
+            .max_by(|&p, &q| {
+                let s = |j: usize| {
+                    (0..=2 * w)
+                        .map(|k| sums[(j + n + k - w) % n])
+                        .fold(f64::INFINITY, f64::min)
+                };
+                s(p).total_cmp(&s(q))
+            })
+            .unwrap_or(0);
+        xa(0, best).1 + 180.0
+    } else {
+        a0 + 0.5 * a_span
+    };
     b.comment("--- rotary pocket (adaptive, 4-axis simultaneous) ---");
     let lv = levels(r_max, floor, op.step_down);
     let mut above = r_max;

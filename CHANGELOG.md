@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Rotary pocket seam (survey item 17, branch feature/survey-17-rotary-rough)
+
+- Rotary pocket roughing takes Seam (advanced): over a full turn, where its levels join round
+  the axis: at the A range's start (the default, as before) or on the part, where it stands
+  highest. On the test bar (four pockets round it), 7:44 becomes 6:35 and 19 entries 14; a
+  little more is left beside the rib the seam is on (points over 0.5 mm: 23,743 to 26,657).
+
 ### Debug builds check adaptive clearing on large grids less often (2026-12-10)
 
 Nothing changes in the app or its G-code. In debug builds, the ones the full suite's fuzz test runs, adaptive clearing checked its bookkeeping against the whole grid on every pass. That made one too-fine rotary pocket take 632 s and fail the fuzz test's 240 s limit. On grids over 50,000 cells it now checks every 64th pass, and that case takes 57 s.

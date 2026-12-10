@@ -552,6 +552,7 @@ fn types() -> Vec<OperationType> {
                 p("stepover", "number", "", "The width of material the tool takes, a fraction of its diameter (0.1 to 0.2: a steady, light load).").opt(json!(0.15)).min(0.02).max(1.0),
                 p("leave_radial", "number", "mm", "Stock to leave on the part, radially (for a finish after it).").opt(json!(0.0)).label("Radial"),
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
+                p("seam", "choice", "", "A full turn: where its levels join round the axis (not crossed): at the A range's start, or on the part (where it stands highest, not across a pocket).").choices(&["start", "part"]).opt(json!("start")).adv(),
                 p("helix", "boolean", "", "Down a helix where there is room (else a plunge).").opt(json!(true)),
                 p("rest", "boolean", "", "From the stock as the operations before left it (in 3D), not the whole bar.").opt(json!(false)).label("Rest"),
                 feed(),

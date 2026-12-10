@@ -1518,6 +1518,14 @@ fn default_pattern() -> String {
     "zigzag".into()
 }
 
+fn default_seam() -> String {
+    "start".into()
+}
+
+fn is_start_seam(s: &String) -> bool {
+    s == "start"
+}
+
 fn default_direction() -> String {
     "climb".into()
 }
@@ -2256,6 +2264,12 @@ pub struct RotaryPocket {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 17) Over a full turn, where its unrolled levels join round the axis (the
+    /// clearing does not cross it): "start" (the default, as before) at the A range's start;
+    /// "part" where the part stands highest round the axis (on a blade or a rib, not across a
+    /// pocket, which would be cleared as two halves with an entry each).
+    #[serde(default = "default_seam", skip_serializing_if = "is_start_seam")]
+    pub seam: String,
 }
 
 /// Rotary deburring (4-axis simultaneous): the part's sharp convex edges within `x_range` that
