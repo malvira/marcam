@@ -1,15 +1,15 @@
 {
  "before_flowline": {
-  "cut_mm": 9186.777398478322,
+  "cut_mm": 4809.750009245356,
   "cut_n": 46449,
   "cut_min": 16.377442135748716,
   "descent_mm": 5.4330099771323255,
   "descent_n": 24,
   "descent_min": 0.08636953074643675,
-  "rapid_mm": 340.93601586939354,
+  "rapid_mm": 329.1319333253669,
   "rapid_n": 27,
   "retracts": 8,
-  "path_mm": 9533.146424324848,
+  "path_mm": 5144.314952547855,
   "a_travel_deg": 27641.342000000004,
   "a_reversals": 796,
   "y_travel_mm": 2359.868,
@@ -23,17 +23,31 @@
   "other_min": 1.049999999999999,
   "plunge": 60.0,
   "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
   "cut_min_est": 21.519844374255666,
   "descent_min_est": 0.11348895907766475,
   "rotary": true,
   "estimate": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/before_flowline.nc: 23 min 09 s (cutting 21 min 38 s over 29783 mm, rapids 28 s over 855 mm, tool changes/dwells 1 min 03 s)",
   "verify": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/before_flowline.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
   "verify_issues": [],
-  "left_over_005": 125258,
-  "left_max_undercut": 1.2534171536552325
+  "left3d": {
+   "max_left": 6.069340655841315,
+   "over": [
+    125258,
+    117816,
+    107162,
+    88164
+   ],
+   "unreachable": 11120,
+   "max_unreachable": 0.9997145210823283,
+   "undercut": 10,
+   "max_undercut": 1.2534171536552325,
+   "points": 430820
+  }
  },
  "after_flowline": {
-  "cut_mm": 7362.433482591821,
+  "cut_mm": 4639.539439017823,
   "cut_n": 36298,
   "cut_min": 16.063424295208986,
   "descent_mm": 4.0,
@@ -42,7 +56,7 @@
   "rapid_mm": 291.37122248836124,
   "rapid_n": 27,
   "retracts": 8,
-  "path_mm": 7657.804705080182,
+  "path_mm": 4934.910661506184,
   "a_travel_deg": 17361.724,
   "a_reversals": 492,
   "y_travel_mm": 1195.572,
@@ -56,26 +70,40 @@
   "other_min": 1.0500000000000032,
   "plunge": 60.0,
   "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
   "cut_min_est": 17.64344258417992,
   "descent_min_est": 0.07322408248674675,
   "rotary": true,
   "estimate": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/after_flowline.nc: 19 min 06 s (cutting 17 min 43 s over 18527 mm, rapids 20 s over 606 mm, tool changes/dwells 1 min 03 s)",
   "verify": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/after_flowline.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
   "verify_issues": [],
-  "left_over_005": 125315,
-  "left_max_undercut": 1.2531191712505307
+  "left3d": {
+   "max_left": 6.069340776498143,
+   "over": [
+    125315,
+    117887,
+    107209,
+    88216
+   ],
+   "unreachable": 11114,
+   "max_unreachable": 0.9997214327110532,
+   "undercut": 10,
+   "max_undercut": 1.2531191712505307,
+   "points": 430820
+  }
  },
  "before_wall": {
-  "cut_mm": 5796.416130880477,
+  "cut_mm": 3113.8960685668644,
   "cut_n": 33222,
   "cut_min": 8.777429155617712,
   "descent_mm": 133.58356575837874,
   "descent_n": 681,
   "descent_min": 2.3838436934983154,
-  "rapid_mm": 4186.826470948801,
+  "rapid_mm": 4154.237816258993,
   "rapid_n": 291,
   "retracts": 96,
-  "path_mm": 10116.826167587657,
+  "path_mm": 7401.717450584236,
   "a_travel_deg": 18298.705999999984,
   "a_reversals": 347,
   "y_travel_mm": 1462.2259999999997,
@@ -89,26 +117,40 @@
   "other_min": 1.0333333333333314,
   "plunge": 60.0,
   "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
   "cut_min_est": 11.717632584267662,
   "descent_min_est": 3.18236741573234,
   "rotary": true,
   "estimate": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/before_wall.nc: 20 min 05 s (cutting 14 min 54 s over 19746 mm, rapids 4 min 09 s over 8026 mm, tool changes/dwells 1 min 03 s)",
   "verify": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/before_wall.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
   "verify_issues": [],
-  "left_over_005": 141716,
-  "left_max_undercut": 1.1615000495273777
+  "left3d": {
+   "max_left": 6.069340655895935,
+   "over": [
+    141716,
+    128999,
+    111828,
+    89231
+   ],
+   "unreachable": 12605,
+   "max_unreachable": 0.9997715273404242,
+   "undercut": 9,
+   "max_undercut": 1.1615000495273777,
+   "points": 434342
+  }
  },
  "after_wall": {
-  "cut_mm": 3457.1195209647344,
+  "cut_mm": 3115.2650570329733,
   "cut_n": 25681,
   "cut_min": 6.062437535698594,
   "descent_mm": 383.8636659128767,
   "descent_n": 2325,
   "descent_min": 7.001340386203567,
-  "rapid_mm": 4170.403336589774,
+  "rapid_mm": 4129.256111789398,
   "rapid_n": 291,
   "retracts": 96,
-  "path_mm": 8011.386523467385,
+  "path_mm": 7628.384834735249,
   "a_travel_deg": 7322.66799999998,
   "a_reversals": 166,
   "y_travel_mm": 235.46499999999992,
@@ -122,13 +164,27 @@
   "other_min": 1.0500000000000016,
   "plunge": 60.0,
   "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
   "cut_min_est": 6.643858913168602,
   "descent_min_est": 7.672807753498063,
   "rotary": true,
   "estimate": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/after_wall.nc: 19 min 21 s (cutting 14 min 19 s over 8517 mm, rapids 3 min 59 s over 7786 mm, tool changes/dwells 1 min 03 s)",
   "verify": "C:/Users/malvira/ClaudeCode/survey-work/3/proj/out/after_wall.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
   "verify_issues": [],
-  "left_over_005": 141845,
-  "left_max_undercut": 1.2529482006981743
+  "left3d": {
+   "max_left": 6.069340666546945,
+   "over": [
+    141845,
+    129112,
+    111940,
+    89297
+   ],
+   "unreachable": 12820,
+   "max_unreachable": 0.999416464868132,
+   "undercut": 10,
+   "max_undercut": 1.2529482006981743,
+   "points": 434256
+  }
  }
 }

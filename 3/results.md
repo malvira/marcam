@@ -15,7 +15,7 @@ pass. On the flowline finish this cuts A travel by 37% (27,641 to 17,362 deg), A
 and Y travel by half, and the program runs 4 min quicker (23:09 to 19:06). On the wall finish the
 Y offset almost stops jumping (Y travel 1,462 to 235 mm, A travel 60% less, reversals 52% less;
 see the `_axes.png` traces), so the rotary axis and the Y slide stop rocking the tool on the wall;
-the time is about the same (20:05 to 19:21). Coverage is unchanged: the engine's 3D left map gives
+the time is about the same (20:05 to 19:21). The tool tip covers the same ground (cutting path on the part 4,810 vs 4,640 mm and 3,114 vs 3,115 mm): the saving is all in how much the machine swings to get there. Coverage is unchanged: the engine's 3D left map gives
 the same count of points over 0.05 mm within 0.1%, the gouge check is the same, 0 NC issues.
 
 ## Metrics (Makera Z1 post; each program alone)
@@ -24,7 +24,7 @@ the same count of points over 0.05 mm within 0.1%, the gouge check is the same, 
 | --- | --- | --- | --- | --- |
 | program time (engine estimate) | 23:09 | 19:06 | 20:05 | 19:21 |
 | cutting / plunge-feed descents / rapids | 21:31 / 0:07 / 0:28 | 17:39 / 0:04 / 0:20 | 11:43 / 3:11 / 4:09 | 6:39 / 7:40 / 3:59 |
-| path length, part frame: cutting / descents / rapids (mm) | 9,187 / 5 / 341 | 7,362 / 4 / 291 | 5,796 / 134 / 4,187 | 3,457 / 384 / 4,170 |
+| tool-tip path in the part's frame: cutting / descents / rapids (mm) | 4,810 / 5 / 329 | 4,640 / 4 / 291 | 3,114 / 134 / 4,154 | 3,115 / 384 / 4,129 |
 | retracts | 8 | 8 | 96 | 96 |
 | A travel, feed moves (deg) | 27,641 | 17,362 | 18,299 | 7,323 |
 | A reversals (sign changes over 0.001 deg; build README: 656 / 488 / 314 / 106) | 796 | 492 | 347 | 166 |
