@@ -431,7 +431,7 @@ value moves one fine step every 6 px: a tenth of the value's power of ten (0.01 
 and degrees, 100 for feeds). Ctrl moves whole steps snapped to that grid (0.1 at 0.4), Shift ten
 times finer; whole numbers step 1 (Ctrl 10). The value shows live while it is dragged, with no
 events: the forms see nothing until it is let go, then one `input` and one `change`, so the
-operation plans once. While one is dragged the panel is not drawn again under it (`held()` in
+operation plans once. While one is pressed or dragged the panel is not drawn again under it (`held()` in
 `tree.js`). A click without moving (under 3 px) puts the caret where it was clicked, to type; Enter
 or leaving it sets it, Esc puts it back. What is typed may carry inches (`2in`, `2"`, `1/8 in`) and
 is read into the field's unit before the form reads it; what cannot be read or is outside the

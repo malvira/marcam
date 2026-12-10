@@ -235,6 +235,8 @@ function onDown(ev) {
   const spec = specOf(el);
   const v0 = current(el);
   drag = { el, id: ev.pointerId, x0: ev.clientX, last: ev.clientX, acc: 0, moved: false, v: v0, was: el.value, step: fineStep(v0, spec), spec };
+  // (pressed: the form is not drawn again under it from now, or the drag about to start is lost)
+  boxOf(el)?.classList.add("pressed");
   try {
     el.setPointerCapture(ev.pointerId);
   } catch {}
@@ -282,9 +284,10 @@ function onUp(ev) {
   try {
     d.el.releasePointerCapture(d.id);
   } catch {}
-  boxOf(d.el)?.classList.remove("scrubbing");
+  boxOf(d.el)?.classList.remove("scrubbing", "pressed");
   document.body.classList.remove("scrubbing");
   if (ev.type === "pointercancel") {
+    d.el.dispatchEvent(new CustomEvent("scrubend", { bubbles: true }));
     if (d.moved) d.el.value = d.was;
     return;
   }
@@ -461,8 +464,8 @@ export function enhance(root = document) {
   for (const el of root.querySelectorAll(".scrub > input[data-scrub]")) arm(el);
 }
 
-/** Whether a scrub field is being dragged (in `root`). */
-export const scrubbing = (root = document) => !!root.querySelector?.(".scrub.scrubbing");
+/** Whether a scrub field is pressed or being dragged (in `root`). */
+export const scrubbing = (root = document) => !!root.querySelector?.(".scrub.scrubbing, .scrub.pressed");
 
 /** Markup: an input made a scrub field (its own attributes, and data-scrub). */
 export const scrubWrap = (inputHtml) => `<span class="scrub">${inputHtml}</span>`;
