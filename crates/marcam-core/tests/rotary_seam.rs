@@ -1,6 +1,8 @@
 //! The rotary pocket's seam (survey item 17): on `tests/fixtures/rotary_seam` (four pockets
 //! round a bar, the A range's start in the middle of one), `seam = "part"` puts the full turn's
-//! join on a rib: that pocket is cleared in one piece, not two halves with an entry each.
+//! join on a rib: that pocket is cleared in one piece, not two halves with an entry each. The
+//! clearing stops short of the rib's walls each side of the seam; a pass along each (one entry
+//! each) takes what it left there.
 
 use marcam::mesh::Mesh;
 use marcam::Move;
@@ -39,8 +41,16 @@ fn the_seam_on_the_part_clears_each_pocket_whole() {
                     && matches!(w[1], Move::Plunge { .. } | Move::Cut { .. })
             })
             .count();
-        eprintln!("{setup}: {:.1} min, {entries} entries", secs / 60.0);
-        out.push((secs, entries));
+        let walls = tp
+            .moves
+            .iter()
+            .filter(|m| matches!(m, Move::Comment { text } if text.contains("beside the seam")))
+            .count();
+        eprintln!(
+            "{setup}: {:.1} min, {entries} entries ({walls} the passes beside the seam)",
+            secs / 60.0
+        );
+        out.push((secs, entries - walls));
     }
     assert!(out[1].0 < out[0].0, "{out:?}");
     assert!(out[1].1 <= out[0].1, "{out:?}");

@@ -8,6 +8,11 @@
   the axis: at the A range's start (the default, as before) or on the part, where it stands
   highest. On the test bar (four pockets round it), 7:44 becomes 6:35 and 19 entries 14; a
   little more is left beside the rib the seam is on (points over 0.5 mm: 23,743 to 26,657).
+- (follow-up) On a rib narrower than the tool the seam goes to the rib's middle, and a pass along
+  each of its walls takes what the clearing left there: on the test bar 7:44 becomes 7:36, the
+  clearing's entries 19 become 16 (plus 8 short wall passes), points over 0.5 mm 24,777 (over
+  0.05 mm fewer than before: 55,062 against 55,663). With ribs wider than the tool (5 mm) it is
+  5 s slower (5:50 against 5:45) and leaves less (27,640 against 29,696).
 
 ### Debug builds check adaptive clearing on large grids less often (2026-12-10)
 

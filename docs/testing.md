@@ -283,7 +283,9 @@ short enough to simulate to its end).
 
 Rotary pocket seam (survey item 17): `crates/marcam-core/tests/rotary_seam.rs` on
 `tests/fixtures/rotary_seam/seam_before_after.marcam` (four pockets round a bar): the seam on the
-part is quicker with no more entries. The usereye section "rotary seam" opens it.
+part is quicker with no more entries of the clearing (the passes along the walls beside the seam
+counted apart). The usereye section "rotary seam" opens it. `seam_wide_before_after.marcam`
+(5 mm ribs, wider than the tool) is the same project on a wider-rib bar, for review.
 
 ## Goldens
 

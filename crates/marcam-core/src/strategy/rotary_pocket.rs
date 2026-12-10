@@ -20,6 +20,8 @@ pub struct PocketReport {
     pub left: usize,
     /// The lowest radius it cut at.
     pub floor: f64,
+    /// (survey item 17) Passes along the walls beside a seam on the part.
+    pub seam_passes: usize,
 }
 
 /// The pocket's levels: from just under the stock's top down to its floor, `step` apart, the
@@ -150,14 +152,20 @@ pub fn rotary_pocket(
         let col = |j: usize| -> f64 { ins.iter().map(|&i| part[j * nx + i]).sum::<f64>() };
         let sums: Vec<f64> = (0..na - 1).map(col).collect();
         let n = sums.len();
+        // (a rib narrower than the tool: every window then has the same lowest, the pockets'
+        // floor beside it; the ties go to the rib's middle, the most part over three tools'
+        // widths round it, so the band the seam leaves sits on the rib, not on a pocket's side)
+        let score = |j: usize| {
+            let low = (0..=2 * w)
+                .map(|k| sums[(j + n + k - w) % n])
+                .fold(f64::INFINITY, f64::min);
+            let wide: f64 = (0..=6 * w).map(|k| sums[(j + 2 * n + k - 3 * w) % n]).sum();
+            (low, wide)
+        };
         let best = (0..n)
             .max_by(|&p, &q| {
-                let s = |j: usize| {
-                    (0..=2 * w)
-                        .map(|k| sums[(j + n + k - w) % n])
-                        .fold(f64::INFINITY, f64::min)
-                };
-                s(p).total_cmp(&s(q))
+                let (sp, sq) = (score(p), score(q));
+                sp.0.total_cmp(&sq.0).then(sp.1.total_cmp(&sq.1))
             })
             .unwrap_or(0);
         xa(0, best).1 + 180.0
@@ -221,6 +229,45 @@ pub fn rotary_pocket(
             t
         };
         report.plunges += emit(b, &cl, &g, r, above, &a_of, &top_under, safe_r, op);
+        // (survey item 17) the seam on the part: the clearing stops short of the walls each side
+        // of it (the seam's band, at the grid's ends); a pass along X at each end, the tool's
+        // centre at the allowed cell nearest the seam, where the clearing has cut (at most a
+        // radius of material beside it)
+        if full && op.seam == "part" {
+            for end in [false, true] {
+                let mut run: Vec<[f64; 2]> = Vec::new();
+                let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+                for i in 0..g.nx {
+                    let mut js: Box<dyn Iterator<Item = usize>> = if end {
+                        Box::new((0..g.ny).rev())
+                    } else {
+                        Box::new(0..g.ny)
+                    };
+                    let hit = js.find(|&j| allowed[j * g.nx + i]);
+                    match hit.filter(|&j| cl.cut[j * g.nx + i]) {
+                        Some(j) => run.push(g.point(j * g.nx + i)),
+                        None if run.len() > 1 => runs.push(std::mem::take(&mut run)),
+                        None => run.clear(),
+                    }
+                }
+                if run.len() > 1 {
+                    runs.push(run);
+                }
+                for pts in runs {
+                    b.comment("--- along the wall beside the seam ---");
+                    let q = pts[0];
+                    let e = (top_under(q[0], q[1]).max(above) + 0.5).min(safe_r);
+                    b.rapid_r(safe_r);
+                    b.rapid(Some(q[0]), None, Some(a_of(q[1])));
+                    b.rapid_r(e);
+                    b.plunge(r, op.plunge_feed);
+                    for q in &pts[1..] {
+                        b.cut(q[0], r, a_of(q[1]), op.feed, op.plunge_feed);
+                    }
+                    report.seam_passes += 1;
+                }
+            }
+        }
         // what this level cut, in the (X, A) grid: down to it
         for (c, &cut) in cl.cut.iter().enumerate() {
             if cut {

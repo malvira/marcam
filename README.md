@@ -152,7 +152,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   Over a full turn a rotary pocket's levels join round the axis at a seam the clearing does not
   cross: `seam` (advanced) `start` (the default, as before: at the A range's start) or `part`
   (where the part stands highest round the axis, on a blade or a rib, so no pocket is cleared as
-  two halves).
+  two halves; on a rib narrower than the tool, its middle; a pass along X each side of the seam
+  then takes what the clearing left against the rib's walls there).
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a

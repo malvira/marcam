@@ -400,4 +400,8 @@ profile, no code. A host: use the JSON API, and put what only that host needs in
 
 Rotary pocket seam (survey item 17): `rotary_pocket.rs` with `seam = "part"` over a full turn
 puts the unrolled level's middle (`a_mid`) half a turn from the angle where the part, summed over
-the X range and its lowest within a tool's radius round, stands highest.
+the X range and its lowest within a tool's radius round, stands highest; ties (a rib narrower than
+the tool) go to the most part over three tools' widths, the rib's middle. The clearing stops short
+of the walls at the grid's two ends; after each level a pass along X at each end (the allowed cell
+nearest the seam, where the level cut; a `--- along the wall beside the seam ---` comment) takes it
+(`PocketReport::seam_passes`).
