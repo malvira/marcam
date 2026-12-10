@@ -255,9 +255,11 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
 ## Verification
 
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids. Between a
-  `SOFT_BEGIN` and a `SOFT_END` comment (survey item 45: `raster3d` with `descents = "stock"`,
-  marked by `relax_descents` in `lib.rs` on a 0.05 mm heightmap of the stock as cut so far, next
-  to `guard_descents`) descents are not held to the plunge feed.
+  `SOFT_BEGIN` and a `SOFT_END` comment (survey item 45: operations with `descents = "stock"`,
+  `soft_op` in `lib.rs`; marked by `relax_descents` on a 0.05 mm heightmap of the stock as cut so
+  far, next to `guard_descents`, and on the bar by `relax_descents_bar` on a 0.05 mm dexel stock;
+  a run of descents is checked on the stock before the run) descents are not held to the plunge
+  feed.
 - **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
 - **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose

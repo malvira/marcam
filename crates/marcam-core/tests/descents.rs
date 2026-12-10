@@ -1,5 +1,5 @@
 //! Descents fed by the stock (survey item 45): on `tests/fixtures/descents` (item 38's 45 degree
-//! ridge, item 33's pocket), `descents = "stock"` leaves every move where it was and feeds the
+//! ridge, item 33's pocket; the project's rotary setups on item 3's blades are not planned here), `descents = "stock"` leaves every move where it was and feeds the
 //! descents along the surface at the cutting feed (marked for the NC check), the program clean
 //! and quicker (the NC check's marks: verify.rs's tests).
 
@@ -83,7 +83,7 @@ fn check(before: &str, after: &str, gain: f64) {
 
 #[test]
 fn the_ridge_by_the_stock_is_the_same_cut_quicker() {
-    check("ridge_before", "ridge_after", 0.95);
+    check("ridge_before", "ridge_after", 0.97);
 }
 
 #[test]

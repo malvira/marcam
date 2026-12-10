@@ -4119,14 +4119,26 @@ fn plan_cached(
         .programs
         .iter()
         .flat_map(|p| &p.operations)
-        .any(|o| matches!(o, Operation::Raster3d(r) if r.descents == "stock"))
+        .any(|o| soft_op(o).is_some())
         .then_some(job.stock_box)
         .flatten()
         .map(|sb| sim3::Heightmap3::of_job(job, &sb, SOFT_CELL));
+    // (and on the bar: the 3D stock, finer than the simulation's)
+    let mut bar = (job.stock_box.is_none()
+        && job.carried.is_none()
+        && job
+            .programs
+            .iter()
+            .flat_map(|p| &p.operations)
+            .any(|o| soft_op(o).is_some()))
+    .then(|| dexel::Dexel::bar(job.stock.radius, job.stock.length, SOFT_DEXEL_H));
     for p in &job.programs {
         let mut tp = plan_program(&mut ctx, p, &mut next_op)?;
         if let Some(hm) = fine.as_mut() {
             relax_descents(job, hm, &mut tp);
+        }
+        if let Some(dx) = bar.as_mut() {
+            relax_descents_bar(job, dx, &mut tp);
         }
         if let Some(hm) = block.as_mut() {
             guard_descents(job, hm, &mut tp);
@@ -4149,27 +4161,72 @@ const GUARD_CELL: f64 = 0.25;
 /// (survey item 45) The cells of the stock `descents = "stock"` reads (mm).
 const SOFT_CELL: f64 = 0.05;
 
-/// (survey item 45) The descents of operations with `descents = "stock"` ([`job::Raster3d`]):
-/// each one slowed toward the plunge feed (steeper than the ramp) fed at the cutting feed when
-/// the tool's tip, all along it, goes down into no more than [`job::soft_stock`] of the stock
-/// as the moves before left it (`hm`; this program's moves cut into it as they go). Each run
-/// of them is marked by [`verify::SOFT_BEGIN`] and [`verify::SOFT_END`] comments: the NC check
-/// holds the moves between to the cutting feed instead of the plunge feed.
+/// (survey item 45) The bar's 3D stock's rays for `descents = "stock"`, this far apart (mm).
+const SOFT_DEXEL_H: f64 = 0.05;
+
+/// (survey item 45) An operation's cutting feed and the stock it leaves (mm) when its descents
+/// are fed by the stock (`descents = "stock"`); None: at the plunge feed, as before.
+fn soft_op(op: &Operation) -> Option<(f64, f64)> {
+    match op {
+        Operation::Raster3d(o) | Operation::Waterline(o) if o.descents == "stock" => {
+            Some((o.feed, o.leave_z))
+        }
+        Operation::AdaptiveFinish(o) if o.descents == "stock" => Some((o.feed, o.leave_z)),
+        Operation::RotaryWall(o) if o.descents == "stock" => Some((o.feed, o.leave_radial)),
+        Operation::RotaryFlowline(o) if o.descents == "stock" => Some((o.feed, o.leave_radial)),
+        Operation::RotaryAdaptiveFinish(o) if o.descents == "stock" => {
+            Some((o.feed, o.leave_radial))
+        }
+        _ => None,
+    }
+}
+
+/// The part of the tool's end that counts as its bottom (of its radius): stock above it is
+/// what the tool goes down into, not what its side cuts.
+const SOFT_BOTTOM: f64 = 0.5;
+
+/// Places across the bottom of a tool of radius `r` ([`SOFT_BOTTOM`]), `cell` apart: (offset
+/// from its axis, along two directions across it).
+fn bottom_spots(r: f64, cell: f64) -> Vec<(f64, f64)> {
+    let reach = r * SOFT_BOTTOM;
+    let n = (reach / cell).ceil() as i64;
+    let mut out = Vec::new();
+    for i in -n..=n {
+        for j in -n..=n {
+            let (u, v) = (i as f64 * cell, j as f64 * cell);
+            if u * u + v * v <= reach * reach + 1e-12 {
+                out.push((u, v));
+            }
+        }
+    }
+    out
+}
+
+/// (survey item 45) The descents of operations with `descents = "stock"` ([`soft_op`]) on a
+/// vise: each one the planner slowed toward the plunge feed (steeper than the ramp) fed at the
+/// cutting feed when, all along it, the stock as the moves before left it (`hm`; this
+/// program's moves cut into it as they go) stands no more than [`job::soft_stock`] above the
+/// bottom of the tool ([`SOFT_BOTTOM`] of its radius). Marked for the NC check
+/// ([`mark_soft`]).
 fn relax_descents(job: &Job, hm: &mut sim3::Heightmap3, tp: &mut Toolpath) {
     let ops: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
-    let soft = |op: u16| -> Option<(f64, f64)> {
-        match ops.get((op as usize).checked_sub(1)?)? {
-            Operation::Raster3d(o) if o.descents == "stock" => Some((o.feed, o.leave_z)),
-            _ => None,
-        }
-    };
+    let soft = |op: u16| soft_op(ops.get((op as usize).checked_sub(1)?)?);
     let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
     let segs = sim3::segments_of3(&tp.moves, 0);
-    // (move index, fed at the cutting feed, that feed): every slowed descent of such an op
     let mut marks: Vec<(usize, bool, f64)> = Vec::new();
+    // (a run of descents is checked on the stock as it was before the run: a plunge in small
+    // steps, each into what the one before left, is still a plunge)
+    let mut run: Vec<&sim::Segment> = Vec::new();
+    let flush = |hm: &mut sim3::Heightmap3, run: &mut Vec<&sim::Segment>| {
+        for s in run.drain(..) {
+            let c = s.tool.and_then(cutter_of);
+            sim3::apply_segment3(hm, s, c.as_ref(), 2.0 * hm.cell);
+        }
+    };
     for seg in &segs {
         let cut = seg.tool.and_then(cutter_of);
         if seg.rapid {
+            flush(hm, &mut run);
             continue;
         }
         if let (Some((feed, leave)), Some(from), Some(c), Move::Line3 { feed: f, .. }) = (
@@ -4180,28 +4237,108 @@ fn relax_descents(job: &Job, hm: &mut sim3::Heightmap3, tp: &mut Toolpath) {
         ) {
             if *f < feed - 1e-9 && seg.to[2] < from[2] - 1e-9 {
                 let allow = job::soft_stock(leave, 2.0 * c.radius());
+                let spots = bottom_spots(c.radius(), hm.cell);
                 let len = (seg.to[0] - from[0]).hypot(seg.to[1] - from[1]);
                 let n = ((len / hm.cell).ceil() as usize).max(1);
-                let thick = (0..=n)
-                    .map(|k| {
-                        let t = k as f64 / n as f64;
-                        let p: [f64; 3] =
-                            std::array::from_fn(|i| from[i] + (seg.to[i] - from[i]) * t);
-                        hm.at(p[0], p[1]) - p[2]
+                let thick = (1..=n).any(|k| {
+                    let t = k as f64 / n as f64;
+                    let p: [f64; 3] = std::array::from_fn(|i| from[i] + (seg.to[i] - from[i]) * t);
+                    spots.iter().any(|&(u, v)| {
+                        hm.at(p[0] + u, p[1] + v) > p[2] + c.height(u.hypot(v)) + allow
                     })
-                    .fold(f64::NEG_INFINITY, f64::max);
-                marks.push((seg.move_index, thick <= allow, feed));
+                });
+                marks.push((seg.move_index, !thick, feed));
+                run.push(seg);
+                continue;
             }
         }
+        flush(hm, &mut run);
         sim3::apply_segment3(hm, seg, cut.as_ref(), 2.0 * hm.cell);
     }
+    mark_soft(tp, &marks);
+}
+
+/// (survey item 45) [`relax_descents`] on the bar (rotary operations): the stock is the 3D
+/// in-process stock (`dx`), the tool's bottom across its own axis, a descent one that brings
+/// the tip nearer the axis.
+fn relax_descents_bar(job: &Job, dx: &mut dexel::Dexel, tp: &mut Toolpath) {
+    let ops: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
+    let soft = |op: u16| soft_op(ops.get((op as usize).checked_sub(1)?)?);
+    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let segs: Vec<sim::Segment> = sim::segments(&[bar_toolpath(job, &tp.moves)]);
+    let mut marks: Vec<(usize, bool, f64)> = Vec::new();
+    // (a run of descents checked on the stock as it was before the run, as on a vise)
+    let mut run: Vec<sim::Segment> = Vec::new();
+    let tool_of = |t: u32| tool_solid(job, t);
+    for seg in &segs {
+        if seg.rapid {
+            dexel::replay(dx, &std::mem::take(&mut run), &tool_of, 0.25, 0.0);
+            continue;
+        }
+        let f = match tp.moves[seg.move_index] {
+            Move::Pose { feed: Some(f), .. } => Some(f),
+            Move::Cut { feed, .. } | Move::Line3 { feed, .. } => Some(feed),
+            _ => None,
+        };
+        if let (Some((feed, leave)), Some(f), Some(from), Some(c)) =
+            (soft(seg.op), f, seg.from, seg.tool.and_then(cutter_of))
+        {
+            // (machine Z, or the radius of a move written as (x, r, a))
+            let down = if seg.index_a.is_some() {
+                seg.to[2] < from[2] - 1e-9
+            } else {
+                seg.to[1] < from[1] - 1e-9
+            };
+            if f < feed - 1e-9 && down {
+                let allow = job::soft_stock(leave, 2.0 * c.radius());
+                let spots = bottom_spots(c.radius(), dx.h);
+                let thick = dexel::seg_poses(seg, dx.h)
+                    .iter()
+                    .skip(1)
+                    .any(|&(tip, dir)| {
+                        // two directions across the tool's axis
+                        let a = if dir[0].abs() < 0.9 {
+                            [1.0, 0.0, 0.0]
+                        } else {
+                            [0.0, 1.0, 0.0]
+                        };
+                        let u = mesh::cross(dir, a);
+                        let un = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+                        let u = u.map(|k| k / un);
+                        let v = mesh::cross(dir, u);
+                        spots.iter().any(|&(i, j)| {
+                            let up = c.height(i.hypot(j)) + allow;
+                            dx.solid_at(std::array::from_fn(|k| {
+                                tip[k] + u[k] * i + v[k] * j + dir[k] * up
+                            }))
+                        })
+                    });
+                marks.push((seg.move_index, !thick, feed));
+                run.push(*seg);
+                continue;
+            }
+        }
+        run.push(*seg);
+        dexel::replay(dx, &std::mem::take(&mut run), &tool_of, 0.25, 0.0);
+    }
+    dexel::replay(dx, &run, &tool_of, 0.25, 0.0);
+    mark_soft(tp, &marks);
+}
+
+/// (survey item 45) The descents [`relax_descents`] found in thin stock (`marks`: move index,
+/// thin, the cutting feed) fed at the cutting feed, each run of them between
+/// [`verify::SOFT_BEGIN`] and [`verify::SOFT_END`] comments (the NC check holds the moves
+/// between to the cutting feed), and a note of how many.
+fn mark_soft(tp: &mut Toolpath, marks: &[(usize, bool, f64)]) {
     let mut inserts: Vec<(usize, &str)> = Vec::new();
     let mut run: Option<usize> = None;
     let mut last = 0;
-    for &(i, relaxed, feed) in &marks {
+    for &(i, relaxed, feed) in marks {
         if relaxed {
-            if let Move::Line3 { feed: f, .. } = &mut tp.moves[i] {
-                *f = feed;
+            match &mut tp.moves[i] {
+                Move::Line3 { feed: f, .. } | Move::Cut { feed: f, .. } => *f = feed,
+                Move::Pose { feed: f, .. } => *f = Some(feed),
+                _ => {}
             }
             run.get_or_insert(i);
             last = i;
@@ -4214,11 +4351,11 @@ fn relax_descents(job: &Job, hm: &mut sim3::Heightmap3, tp: &mut Toolpath) {
         inserts.push((first, verify::SOFT_BEGIN));
         inserts.push((last + 1, verify::SOFT_END));
     }
-    let n = marks.iter().filter(|m| m.1).count();
     for &(i, text) in inserts.iter().rev() {
         tp.moves.insert(i, Move::Comment { text: text.into() });
     }
-    if n > 0 {
+    let n = marks.iter().filter(|m| m.1).count();
+    if !marks.is_empty() {
         tp.notes.push(format!(
             "(descents by the stock: {n} of {} descents along the surface fed at the cutting feed; {} into the stock at the plunge feed)",
             marks.len(),

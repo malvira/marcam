@@ -284,7 +284,8 @@ short enough to simulate to its end).
 Descents fed by the stock (survey item 45): `crates/marcam-core/tests/descents.rs` on
 `tests/fixtures/descents/descents_before_after.marcam` (item 38's ridge, roughed, then up and
 down its flanks; item 33's pocket, 3.175 then 1 mm ball rows): the same moves, marked descents,
-clean NC, quicker (about 30 s; the ridge's roughing is most of it); `verify.rs`'s
+clean NC, quicker (about 45 s; the ridge's roughing is most of it; the project's rotary setups
+on item 3's blades are checked by the CLI run in the item's README, not here); `verify.rs`'s
 `marked_descents_may_run_at_the_cutting_feed`. The usereye section "descents by stock" opens it.
 
 ## Goldens

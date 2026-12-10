@@ -147,12 +147,14 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   walls (`follow_walls`, on by default) Y varies along the levels, beyond the ball's radius: the tool
   turned to face each point but for 15 degrees, as far as the part, its shank and its holder let it.
   A ball or a tapered ball; roughing before it.
-- `raster3d`'s `descents` (advanced): `plunge` (the default, as before) feeds every descent
-  steeper than the ramp at the plunge feed, also a ball following a finished surface down;
-  `stock` feeds them at the cutting feed unless the tool's tip goes down into more than a
-  finishing allowance of the stock as cut so far (the op's `leave_z` + 0.05 mm, at least a tenth
-  of the tool's diameter): a first level in the raw block, a corner the tools before did not
-  reach. The program marks the descents fed so, and the NC check holds those to the cutting feed.
+- `descents` (advanced) on `raster3d`, `waterline`, `adaptive_finish`, `rotary_wall`,
+  `rotary_flowline` and `rotary_adaptive_finish`: `plunge` (the default, as before) feeds every
+  descent steeper than the ramp at the plunge feed, also a ball following a finished surface
+  down; `stock` feeds them at the cutting feed unless the stock as cut so far stands more than a
+  finishing allowance (the op's leave + 0.05 mm, at least a tenth of the tool's diameter) above
+  the bottom of the tool (half its radius), checked against the stock as it was before each run
+  of descents: a first pass in the raw block, a corner the tools before did not reach. The
+  program marks the descents fed so, and the NC check holds those to the cutting feed.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,

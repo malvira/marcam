@@ -26,7 +26,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
-| Descents fed by the stock (survey item 45; `raster3d` only: waterline, adaptive finish and the rotary walls not done) | on branch feature/survey-45-descent, for Mar to review (2026-12-10) |
+| Descents fed by the stock (survey item 45; 3D finish, waterline, adaptive finish, rotary wall, flowline and adaptive finish; the helical and line rotary finishes not done) | on branch feature/survey-45-descent, for Mar to review (2026-12-10) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |
 | Adaptive finishing on the bar (below) | done (2026-11-30) |

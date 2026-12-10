@@ -1415,6 +1415,14 @@ pub struct AdaptiveFinish {
     /// Smoothing tolerance (mm); None: a small part of the scallop; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 fn default_finish() -> f64 {
     0.5
@@ -2133,6 +2141,14 @@ pub struct RotaryFlowline {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// Rotary wall finishing: finish the walls that radiate from the axis (an impeller's blade
@@ -2186,6 +2202,14 @@ pub struct RotaryWall {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// Rotary adaptive finishing (4-axis simultaneous): the part's surface round the bar finished to
@@ -2242,6 +2266,14 @@ pub struct RotaryAdaptiveFinish {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// Rotary pocket roughing (4-axis simultaneous): a pocket round the bar (between an

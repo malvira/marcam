@@ -470,6 +470,7 @@ fn types() -> Vec<OperationType> {
                 p("rest_tool", "integer", "", "Rest finishing: the number of an earlier finish's bigger ball (a flowline before this one); the passes cut only where this tool reaches deeper than it could (fillets, narrow channel floors), over the axis; 0: everywhere.").opt(json!(0)).min(0.0).label("Rest after tool"),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 smoothing(),
             ],
@@ -496,6 +497,7 @@ fn types() -> Vec<OperationType> {
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 smoothing(),
             ],
@@ -521,6 +523,7 @@ fn types() -> Vec<OperationType> {
                     .slider(finish_slider()),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 p("y_offset", "number", "mm", "Most the tool stands off the axis in Y (at most the ball's radius) where the ball would cut with its tip. Empty: the ball's radius; 0: never.").auto().label("Y offset").adv(),
                 p("follow_walls", "boolean", "", "The levels on steep walls: Y varies along them (past the ball's radius), the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: over the axis.").opt(json!(true)).label("Face the walls"),
@@ -934,7 +937,7 @@ fn types() -> Vec<OperationType> {
                     .slider(finish_slider()),
                 feed(),
                 plunge(),
-                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tip goes down into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tool's bottom goes into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 p("slope_shallow", "number", "deg", "Surfaces shallower than this (from the horizontal) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
                 p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),
@@ -958,6 +961,7 @@ fn types() -> Vec<OperationType> {
             group: "roughing",
             params: {
                 let mut ps = raster_params();
+                ps.retain(|p| p.name != "descents");
                 // adaptive: a steady load, from the outside in or a helix out
                 if let Some(pp) = ps.iter_mut().find(|p| p.name == "pattern") {
                     *pp = p("pattern", "choice", "", "Back and forth linked at depth, every pass the same way, or adaptive: a steady load (the stepover's width, e.g. 0.1 to 0.2 of the tool with a deep step-down) following the material's edge.").choices(&["zigzag", "one_way", "adaptive"]);
@@ -2124,6 +2128,7 @@ fn raster_params() -> Vec<ParamSpec> {
         .min(0.0001),
         feed(),
         plunge(),
+        p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tip goes down into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
         ramp(),
         smoothing(),
     ]
