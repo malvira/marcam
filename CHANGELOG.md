@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Coastline links (survey item 47, branch feature/survey-47-coast)
+
+- 3D parallel finishing on picked faces takes Links (advanced): Lift (the default, as before) or
+  Coast: from where a pass leaves the faces to where the next comes back, along their edge at
+  depth where that is quicker than lifting. On the horseshoe test part 16:33 becomes 14:07, 900
+  rapid lines 498.
+
 ### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
 
 Mar: thin light and dark stripes fanned across the impeller's blades in the 3D view, beside the blades' top edges and near the hub. The part was drawn flat, one normal per triangle, so the long thin triangles OpenSCAD's trim leaves on a curved blade, and those of the thinning of a large part for display, each showed a slightly different shade. The part is now shaded smoothly across its curved surfaces and stays sharp at its edges (where the surface turns 30° or more). The normals are worked out by the engine's worker, off the page's thread. A test, `web/tests/shading.test.mjs`, runs in `check.sh`.

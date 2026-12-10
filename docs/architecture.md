@@ -397,3 +397,5 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Coastline links (survey item 47): `three_axis.rs` `coast_link`, from `masked_row` when a `raster3d` on picked faces has `links = "coast"`: from where a pass leaves the faces to where the next comes on, the shortest way that stays on them (Dijkstra on a grid of `inside`, pulled straight), at depth, taken when it takes at most half (`COAST_SHARE`) the guessed time of lifting.

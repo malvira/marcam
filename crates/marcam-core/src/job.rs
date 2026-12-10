@@ -1318,6 +1318,12 @@ pub struct Raster3d {
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
+    /// (survey item 47, Kiri:Moto's coastline) On picked faces, from where a pass leaves them
+    /// to where the next comes back: "lift" (the default, as before: up to the safe height and
+    /// down again, unless the straight line stays on them) or "coast" (at depth along the
+    /// faces' edge, the shortest way that stays on them, where that is quicker than lifting).
+    #[serde(default = "default_links", skip_serializing_if = "is_lift_links")]
+    pub links: String,
     /// Rest roughing (3D roughing on a vise): cut only where the operations before it in
     /// the setup left material, simulated (a smaller tool after a larger one).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1512,6 +1518,14 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+fn default_links() -> String {
+    "lift".into()
+}
+
+fn is_lift_links(s: &String) -> bool {
+    s == "lift"
 }
 
 fn default_pattern() -> String {

@@ -281,6 +281,8 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Coastline links (survey item 47): `crates/marcam-core/tests/coast.rs` on `tests/fixtures/coast/coast_before_after.marcam` (a horseshoe's domed top picked): the after clean, at least 5% quicker, fewer rapids. The usereye section "coastline links" opens it.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

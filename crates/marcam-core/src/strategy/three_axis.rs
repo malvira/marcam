@@ -2256,6 +2256,7 @@ pub fn raster3d_on(
                     &mut air,
                     false,
                     if rough { Some(&was) } else { None },
+                    sel.is_some() && rest.is_none() && op.links == "coast",
                 );
                 if rough {
                     let now = RowCuts::of(&b.moves[from..], p3, u, w, wk);
@@ -2671,6 +2672,8 @@ fn masked_row(
     stay: bool,
     // (roughing: how low the levels above cut here, so a descent comes in just above it)
     cleared: Option<&dyn Fn([f64; 2]) -> f64>,
+    // (survey item 47) off the faces and back on: along their edge at depth, where quicker
+    coast: bool,
 ) {
     let feeds = [op.feed, op.plunge_feed];
     let rough = cleared.is_some();
@@ -2699,9 +2702,12 @@ fn masked_row(
                     let n = ((dist(a, q) / op.sample.max(0.01)).ceil() as usize).max(1);
                     (1..n).all(|k| inside(lerp(a, q, k as f64 / n as f64)))
                 };
+                let coasted = !link_ok
+                    && coast
+                    && coast_link(b, inside, z_of, from, q, safe, top, op, feeds, rough);
                 if link_ok {
                     line_refined(b, z_of, from, at(q), op.tolerance, rough, 0, feeds);
-                } else {
+                } else if !coasted {
                     leave(b, safe);
                     let z = z_of(q[0], q[1]);
                     enter(b, safe, q[0], q[1], start(q, z), z, op.plunge_feed);
@@ -2715,7 +2721,7 @@ fn masked_row(
                     let from = b.p3.expect("cutting");
                     line_refined(b, z_of, from, at(e), op.tolerance, rough, 0, feeds);
                 }
-                if rest.is_some() || stay {
+                if rest.is_some() || stay || coast {
                     *air = b.p3.map(|p| [p[0], p[1]]);
                 } else {
                     leave(b, safe);
@@ -2784,6 +2790,12 @@ fn masked_row(
                             b.line3(e[0], e[1], z, UP, op.plunge_feed);
                         }
                     }
+                    (Some(_), Some(f), None) if coast => {
+                        if !coast_link(b, inside, z_of, f, e, safe, top, op, feeds, rough) {
+                            leave(b, safe);
+                            enter(b, safe, e[0], e[1], start(e, z), z, op.plunge_feed);
+                        }
+                    }
                     _ => enter(b, safe, e[0], e[1], start(e, z), z, op.plunge_feed),
                 }
                 *lifted = false;
@@ -2799,6 +2811,152 @@ fn masked_row(
         leave(b, safe);
         *lifted = true;
     }
+}
+
+/// (survey item 47) A link at depth instead of a lift only when it takes this share of the lift
+/// at most.
+const COAST_SHARE: f64 = 0.5;
+
+/// (survey item 47) From `from` (the tool at depth, on the faces) to `to` on them: along the
+/// shortest way that stays on them (`inside`; a grid search, the path then pulled straight
+/// where it can be), at depth, when that is quicker than up to the safe height, across and down
+/// again. False: no such way, or lifting is quicker (nothing moved).
+#[allow(clippy::too_many_arguments)]
+fn coast_link(
+    b: &mut Builder,
+    inside: &dyn Fn([f64; 2]) -> bool,
+    z_of: &dyn Fn(f64, f64) -> f64,
+    from: [f64; 3],
+    to: [f64; 2],
+    safe: f64,
+    top: f64,
+    op: &Raster3d,
+    feeds: [f64; 2],
+    rough: bool,
+) -> bool {
+    let a = [from[0], from[1]];
+    let dist = |p: [f64; 2], q: [f64; 2]| ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
+    let straight = dist(a, to);
+    let z = z_of(to[0], to[1]);
+    // lifting: up, across at a rapid, down to above the block, the plunge
+    let lift = ((safe - from[2]) + (safe - (top + 1.0)) + straight) / RAPID_GUESS
+        + 3.0 * RAPID_OVERHEAD
+        + ((top + 1.0) - z).max(0.0) / op.plunge_feed.max(1e-6);
+    // (the guess above is on the slow side: a link at depth is taken only when it takes at most
+    // half of it, so it is quicker on a fast machine too)
+    let lift = COAST_SHARE * lift;
+    let most = lift * op.feed;
+    if straight > most {
+        return false;
+    }
+    let h = (0.5 * op.sample.max(0.05)).max(most / 400.0);
+    let m = 0.5 * (most - straight) + h;
+    let (x0, y0) = (a[0].min(to[0]) - m, a[1].min(to[1]) - m);
+    let nx = (((a[0].max(to[0]) + m - x0) / h).ceil() as usize + 1).min(800);
+    let ny = (((a[1].max(to[1]) + m - y0) / h).ceil() as usize + 1).min(800);
+    let cell = |p: [f64; 2]| -> Option<usize> {
+        let i = ((p[0] - x0) / h).round();
+        let j = ((p[1] - y0) / h).round();
+        (i >= 0.0 && j >= 0.0 && (i as usize) < nx && (j as usize) < ny)
+            .then(|| j as usize * nx + i as usize)
+    };
+    let pt = |c: usize| [x0 + (c % nx) as f64 * h, y0 + (c / nx) as f64 * h];
+    let (Some(s), Some(g)) = (cell(a), cell(to)) else {
+        return false;
+    };
+    // Dijkstra on the 8-neighbour grid over the cells on the faces (the ends always allowed)
+    let mut ok = vec![0u8; nx * ny];
+    let mut best = vec![f64::INFINITY; nx * ny];
+    let mut came = vec![usize::MAX; nx * ny];
+    let mut heap = std::collections::BinaryHeap::new();
+    best[s] = 0.0;
+    heap.push((std::cmp::Reverse(0u64), s));
+    while let Some((std::cmp::Reverse(dk), c)) = heap.pop() {
+        let d = dk as f64 * 1e-6;
+        if c == g {
+            break;
+        }
+        if d > best[c] + 1e-6 || d > most {
+            continue;
+        }
+        let (i, j) = ((c % nx) as i64, (c / nx) as i64);
+        for (di, dj) in [
+            (-1i64, 0i64),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (1, -1),
+            (-1, 1),
+            (1, 1),
+        ] {
+            let (ii, jj) = (i + di, j + dj);
+            if ii < 0 || jj < 0 || ii as usize >= nx || jj as usize >= ny {
+                continue;
+            }
+            let n = jj as usize * nx + ii as usize;
+            if n != s && n != g {
+                if ok[n] == 0 {
+                    ok[n] = if inside(pt(n)) { 1 } else { 2 };
+                }
+                if ok[n] != 1 {
+                    continue;
+                }
+            }
+            let nd = d + h * ((di * di + dj * dj) as f64).sqrt();
+            if nd < best[n] {
+                best[n] = nd;
+                came[n] = c;
+                heap.push((std::cmp::Reverse((nd * 1e6) as u64), n));
+            }
+        }
+    }
+    if !best[g].is_finite() || best[g] > most {
+        return false;
+    }
+    let mut cells = vec![g];
+    while let Some(&c) = cells.last() {
+        if c == s {
+            break;
+        }
+        cells.push(came[c]);
+    }
+    cells.reverse();
+    let mut path: Vec<[f64; 2]> = cells.iter().map(|&c| pt(c)).collect();
+    path[0] = a;
+    *path.last_mut().expect("a path") = to;
+    // pulled straight: from each point, the farthest one it sees along the faces
+    let sees = |p: [f64; 2], q: [f64; 2]| {
+        let n = ((dist(p, q) / (0.5 * h)).ceil() as usize).max(1);
+        (1..n).all(|k| {
+            let t = k as f64 / n as f64;
+            inside([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t])
+        })
+    };
+    let mut pulled = vec![path[0]];
+    let mut k = 0;
+    while k + 1 < path.len() {
+        let mut far = k + 1;
+        for t in (k + 2..path.len()).rev() {
+            if sees(path[k], path[t]) {
+                far = t;
+                break;
+            }
+        }
+        pulled.push(path[far]);
+        k = far;
+    }
+    let len: f64 = pulled.windows(2).map(|w| dist(w[0], w[1])).sum();
+    if len / op.feed.max(1e-6) > lift {
+        return false;
+    }
+    let mut p = from;
+    for q in pulled.into_iter().skip(1) {
+        let q3 = [q[0], q[1], z_of(q[0], q[1])];
+        line_refined(b, z_of, p, q3, op.tolerance, rough, 0, feeds);
+        p = q3;
+    }
+    true
 }
 
 /// A move up or down a wall is split until it goes this far across (mm).
