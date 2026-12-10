@@ -3514,7 +3514,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             safe_r,
                             o,
                             o.canned && job.stock_box.is_some() && o.index_a == 0.0,
-                        ),
+                        )
+                        .map_err(err)?,
                         Operation::Bore(o) => {
                             strategy::bore::bore(&mut b, d, sb, safe_r, o).map_err(err)?
                         }

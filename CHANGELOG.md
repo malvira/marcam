@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A drill with a peck of 0 drills in one pass instead of planning forever (2026-12-10)
+
+A drill operation whose `peck` was 0, set in a project file, on the command line or through the API (the form's least is 0.01), never finished planning: its peck loop never went deeper. A peck of 0 now means no pecking, one pass to the hole's depth, as in other CAM programs (and `G81` as a canned cycle). A negative peck, or one that is not a number, is refused with a message saying so, as is one that would take over 10 000 pecks. `tests/drill_peck.rs` checks 0, negative, not a number and tiny pecks.
+
 ### Large parts keep straight, sharp edges in the view (2026-12-10)
 
 Mar, the impeller: parts over 150,000 triangles are thinned for display, and the blades' edges came out ragged, a saw-tooth along each blade's top. Thinning merges the points in each small cell of a grid into one, which was put at their average: on an edge that pulls the point off both faces. Each cell's point is now put where the planes of its triangles meet (a corner stays on the corner, an edge on the edge, a flat or gently curved surface on the surface). A test thins a 120,000-triangle cube to 3,000: every point stays on the cube's faces and every corner is kept (before: points up to 0.215 mm off). The view's speed and the 150,000 budget are unchanged.

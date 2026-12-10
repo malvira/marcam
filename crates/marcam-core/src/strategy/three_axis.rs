@@ -782,12 +782,41 @@ fn path_pocket(
     Ok(())
 }
 
+/// The most pecks a hole may take: a peck smaller than its depth over this is refused.
+pub const MAX_PECKS: f64 = 10_000.0;
+
 /// Drill `op`'s holes, pecking. With `canned`, the operation's marker also carries them as a
 /// drilling cycle, for a post that writes canned cycles (the moves stay: the simulation and
-/// every other check use them).
-pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: bool) {
+/// every other check use them). A peck of 0 is no pecking: the hole in one pass, to its depth
+/// (a project file, the command line or the API can set it; the form's least is 0.01, and a
+/// peck of 0 never finished planning). A negative peck, or not a number, is refused.
+pub fn drill(
+    b: &mut Builder,
+    stock: &StockBox,
+    safe: f64,
+    op: &Drill,
+    canned: bool,
+) -> Result<(), String> {
+    if !op.peck.is_finite() || op.peck < 0.0 {
+        return Err(format!(
+            "drill: its peck must be 0 (one pass, no pecking) or more, not {}",
+            op.peck
+        ));
+    }
+    if op.peck > 0.0 && op.depth / op.peck > MAX_PECKS {
+        return Err(format!(
+            "drill: a peck of {} mm takes over {MAX_PECKS} pecks to the depth {} mm: use a larger peck, or 0 for one pass",
+            op.peck, op.depth
+        ));
+    }
     let top = op.top.unwrap_or(stock.max[2]);
     let bottom = top - op.depth;
+    // (no pecking: the whole depth at once)
+    let peck = if op.peck > 0.0 {
+        op.peck
+    } else {
+        f64::INFINITY
+    };
     if canned && !op.points.is_empty() {
         if let Some(crate::Move::Operation { cycle, .. }) = b.moves.last_mut() {
             *cycle = Some(Box::new(crate::toolpath::DrillCycle {
@@ -810,7 +839,9 @@ pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: b
         // peck: feed down a peck, rapid back out, rapid down to just above the last depth
         let mut z = from;
         while z > bottom + 1e-9 {
-            let next = (z - op.peck).max(bottom);
+            let next = (z - peck).max(bottom);
+            // (always deeper: a peck too small to move z is the last one, to the bottom)
+            let next = if next < z { next } else { bottom };
             b.line3(x, y, next, UP, op.feed);
             b.rapid3(None, None, Some(from + op.retract));
             if next > bottom + 1e-9 {
@@ -820,6 +851,7 @@ pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: b
         }
         b.rapid3(None, None, Some(safe));
     }
+    Ok(())
 }
 
 /// Offset a closed polygon by `dist` (outward for a counter-clockwise polygon when positive),
