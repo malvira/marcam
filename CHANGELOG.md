@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Corner rest finishing (survey item 33, branch feature/survey-33-corner-rest)
+### Corner rest finishing (survey item 33, branch feature/survey-33-corner)
 
 - A 3D finish with a rest tool takes a Rest pattern (advanced): "parallel", the default, rows as
   before, or "corner": loops along the region the earlier tool could not reach, half a stepover
