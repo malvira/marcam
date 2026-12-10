@@ -126,7 +126,8 @@ export async function startApp(opts = {}) {
   }
   await waitFor(() => httpOk(url), "the web server", 15000);
   url = newOpsRun(url);
-  const profile = mkdtempSync(join(tmpdir(), "marcam-web-"));
+  // (`opts.profile`: a browser profile kept, as a person's is: its GPU program cache too)
+  const profile = opts.profile || mkdtempSync(join(tmpdir(), "marcam-web-"));
   const dport = await freePort();
   await gpuGuard();
   children.push(onGpu(spawn(findBrowser(), [
@@ -212,7 +213,7 @@ export async function startApp(opts = {}) {
       await sleep(300);
       cleanup();
       await sleep(300);
-      try { rmSync(profile, { recursive: true, force: true }); } catch {}
+      if (!opts.profile) try { rmSync(profile, { recursive: true, force: true }); } catch {}
     },
   };
   await app.open();

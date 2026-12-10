@@ -4601,7 +4601,7 @@ try {
         await r2("(() => { window.confirm = () => true; return true; })()");
         // (the GPU from the app up: the sharp picture's programs compiled by its driver as the project loads,
         // the 3D view not drawn meanwhile; the longest it was held)
-        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > 300) (g.spans ||= []).push([Math.round(t), Math.round(d)]); if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
         {
           const doc = await S2("DOM.getDocument");
           const { nodeId } = await S2("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
@@ -4632,8 +4632,8 @@ try {
         await sleep(1500);
         const loadGpu = await r2("(clearInterval(window.__loadGpuTimer), window.__loadGpu.gpu)");
         check("Mar's impeller opened (a new browser): the GPU held up by the sharp picture's programs as it loads for under 6 s at a time (its driver's compile; it was 7.5 s, twice)",
-          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu) }));
-        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu), warm: await r2("window.__marcam.exactWarmLog || null"), build: await r2("window.__marcam.exactBuildLog || null"), worstAt: await r2("window.__loadGpu.at"), spans: await r2("window.__loadGpu.spans") }));
+        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > 300) (g.spans ||= []).push([Math.round(t), Math.round(d)]); if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
         // (every draw of the sharp picture's own programs timed by the GPU's clock, one query each, the
         // view's own timer off meanwhile: one query of a kind at a time. A draw past the driver's 2 s resets
         // the GPU, and the PC bluescreened: each ray's work is bounded, exWorkMax)

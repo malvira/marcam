@@ -1612,9 +1612,11 @@ void main() {
     const rt = castTarget(THREE, 1, 1);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
+    const tc = performance.now();
     const p = Promise.all([q, ...[this.scene, this.reuseScene, this.holeScene].map((sc) => renderer.compileAsync(sc, camera))]);
     renderer.setRenderTarget(prev);
     return p.then(async (x) => {
+      ((globalThis.__marcam ||= {}).exactBuildLog ||= []).push({ at: Math.round(tc), ms: Math.round(performance.now() - tc), stub: this === ExactStock.stub });
       await this.warmDraw(renderer, camera, rt);
       rt.dispose();
       return x;
@@ -1629,7 +1631,10 @@ void main() {
     const gl = renderer.getContext();
     // (one at a time, each waited for: a program's first draw asks the GPU about it, and asked
     // while the GPU compiled the one before, the page stopped until it was done)
+    const times = [];
+    ((globalThis.__marcam ||= {}).exactWarmLog ||= []).push({ at: Math.round(performance.now()), stub: this === ExactStock.stub, times });
     for (const [sc, o] of [[this.scene, this.mesh], [this.reuseScene, this.reuseMesh], [this.holeScene, this.holePts]]) {
+      const t0w = performance.now();
       const prev = renderer.getRenderTarget(), auto = renderer.autoClear, culled = o.frustumCulled;
       o.frustumCulled = false;
       renderer.autoClear = false;
@@ -1649,6 +1654,7 @@ void main() {
         const poll = () => {
           if (gl.isContextLost() || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED || performance.now() - t0 > 60000) {
             gl.deleteSync(sync);
+            times.push(Math.round(performance.now() - t0w));
             done();
           } else setTimeout(poll, 50);
         };
