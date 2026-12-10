@@ -6,6 +6,7 @@
 
 In a vise the block simulation measured how far a cell was cut below the part along Z. A tool that grazed a wall by hundredths of a millimetre cut cells whose centres lay a hair inside it, and each read the wall's whole height, such as "4.0 mm below the part" in 2 cells. Such cells are now measured in 3D against the part, as on the 4th axis already: a gouge only where the cut is inside the part, and as deep as its distance to the part's surface. Real gouges into a wall or a floor read as before. This applies to `marcam run`, `simulate`, `left3d` and the app's CPU simulation. The GPU simulation's numbers are still read along Z.
 
+
 ### Rotary deburr chamfers a blade's top where it turns down, without a groove (2026-12-10)
 
 Mar, the impeller: "rotary deburr also takes a weird path". Its edges include the crease across each blade's top where the tip turns steeply down towards the nose. The bit's tip went straight under that crease, buried below the slope, so the cone cut a V-groove across the blade, a slot at that end of each blade's tip, not a chamfer. Where an edge's wall slopes away from the bit, the tip now sits out on the wall, so the cone leaves a single chamfer face. At a corner, where the edge turns onto another wall, each side is a run of its own. `tests/rotary_picked_strip.rs` checks it on the finned hub, whose fins' tips turn down at 56°: every tip is on the part's surface (before: 0.3 mm inside the fin).
