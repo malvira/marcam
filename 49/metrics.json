@@ -1,0 +1,788 @@
+{
+ "before": {
+  "cut_mm": 2450.8767860860316,
+  "cut_n": 184,
+  "cut_min": 2.4508767860860314,
+  "descent_mm": 10.0,
+  "descent_n": 5,
+  "descent_min": 0.03333333333333333,
+  "rapid_mm": 464.0084592005258,
+  "rapid_n": 39,
+  "steep_down_n": 5,
+  "steep_down_mm": 10.0,
+  "steep_down_at_plunge_n": 5,
+  "steep_down_min": 0.03333333333333333,
+  "retracts": 14,
+  "safe_z": 5.0,
+  "retracts_to_safe": 15,
+  "path_mm": 2924.8852452865576,
+  "total_min": 3.716666666666667,
+  "rapids_min": 0.16666666666666666,
+  "other_min": 1.05,
+  "plunge": 300.0,
+  "nc_issues": 0,
+  "verify_default_issues": 5,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.466454796765416,
+  "descent_min_est": 0.03354520323458422,
+  "rotary": false,
+  "estimate": "49/work/out/before.nc: 3 min 43 s (cutting 2 min 30 s over 2461 mm, rapids 10 s over 417 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 247: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 195: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 208: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 221: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 234: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 247: Z descends at 300.0 mm/min (above plunge limit)"
+  ],
+  "relief": {
+   "levels": [
+    -1.9,
+    -2.0,
+    -3.8,
+    -4.0,
+    -5.7,
+    -6.0,
+    -7.6,
+    -9.5
+   ],
+   "corners": {
+    "pocket (25,15)": {
+     "left_at_corner_mm": 1.2727922061357848,
+     "relief_area_floor_mm2": 0.0,
+     "relief_volume_mm3": 0.0,
+     "relief_depth_into_walls_mm": 0.0
+    },
+    "pocket (55,15)": {
+     "left_at_corner_mm": 1.2727922061357848,
+     "relief_area_floor_mm2": 0.0,
+     "relief_volume_mm3": 0.0,
+     "relief_depth_into_walls_mm": 0.0
+    },
+    "pocket (25,35)": {
+     "left_at_corner_mm": 1.2727922061357835,
+     "relief_area_floor_mm2": 0.0,
+     "relief_volume_mm3": 0.0,
+     "relief_depth_into_walls_mm": 0.0
+    },
+    "pocket (55,35)": {
+     "left_at_corner_mm": 1.2727922061357835,
+     "relief_area_floor_mm2": 0.0,
+     "relief_volume_mm3": 0.0,
+     "relief_depth_into_walls_mm": 0.0
+    },
+    "notch (62,48)": {
+     "left_at_corner_mm": 1.2445079348883272,
+     "relief_area_floor_mm2": 0.0,
+     "relief_volume_mm3": 0.0,
+     "relief_depth_into_walls_mm": 0.0
+    },
+    "notch (78,48)": {
+     "left_at_corner_mm": 1.2445079348883221,
+     "relief_area_floor_mm2": 0.0,
+     "relief_volume_mm3": 0.0,
+     "relief_depth_into_walls_mm": 0.0
+    }
+   },
+   "per_level": {
+    "pocket (25,15)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      0.0
+     ]
+    ],
+    "pocket (55,15)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      0.0
+     ]
+    ],
+    "pocket (25,35)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      0.0
+     ]
+    ],
+    "pocket (55,35)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      0.0
+     ]
+    ],
+    "notch (62,48)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      0.0
+     ],
+     [
+      -7.6,
+      0.0
+     ],
+     [
+      -9.5,
+      0.0
+     ]
+    ],
+    "notch (78,48)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      0.0
+     ],
+     [
+      -7.6,
+      0.0
+     ],
+     [
+      -9.5,
+      0.0
+     ]
+    ]
+   }
+  },
+  "block_sim_relief_cells": 0
+ },
+ "after": {
+  "cut_mm": 2505.7595039266407,
+  "cut_n": 257,
+  "cut_min": 2.5057595039266407,
+  "descent_mm": 10.0,
+  "descent_n": 5,
+  "descent_min": 0.03333333333333333,
+  "rapid_mm": 464.60135329538224,
+  "rapid_n": 39,
+  "steep_down_n": 5,
+  "steep_down_mm": 10.0,
+  "steep_down_at_plunge_n": 5,
+  "steep_down_min": 0.03333333333333333,
+  "retracts": 14,
+  "safe_z": 5.0,
+  "retracts_to_safe": 15,
+  "path_mm": 2980.360857222023,
+  "total_min": 3.783333333333333,
+  "rapids_min": 0.16666666666666666,
+  "other_min": 1.05,
+  "plunge": 300.0,
+  "nc_issues": 0,
+  "verify_default_issues": 5,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.5329713427698524,
+  "descent_min_est": 0.033695323896814115,
+  "rotary": false,
+  "estimate": "49/work/out/after.nc: 3 min 47 s (cutting 2 min 34 s over 2516 mm, rapids 10 s over 418 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 312: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 228: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 249: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 270: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 291: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 312: Z descends at 300.0 mm/min (above plunge limit)"
+  ],
+  "relief": {
+   "levels": [
+    -1.9,
+    -2.0,
+    -3.8,
+    -4.0,
+    -5.7,
+    -6.0,
+    -7.6,
+    -9.5
+   ],
+   "corners": {
+    "pocket (25,15)": {
+     "left_at_corner_mm": 0.028284271247461298,
+     "relief_area_floor_mm2": 4.5792,
+     "relief_volume_mm3": 27.4752,
+     "relief_depth_into_walls_mm": 0.879999999999999
+    },
+    "pocket (55,15)": {
+     "left_at_corner_mm": 0.028284271247458786,
+     "relief_area_floor_mm2": 4.5792,
+     "relief_volume_mm3": 27.4752,
+     "relief_depth_into_walls_mm": 0.879999999999999
+    },
+    "pocket (25,35)": {
+     "left_at_corner_mm": 0.028284271247458786,
+     "relief_area_floor_mm2": 4.5792,
+     "relief_volume_mm3": 27.4752,
+     "relief_depth_into_walls_mm": 0.8800000000000026
+    },
+    "pocket (55,35)": {
+     "left_at_corner_mm": 0.028284271247456274,
+     "relief_area_floor_mm2": 4.5792,
+     "relief_volume_mm3": 27.4752,
+     "relief_depth_into_walls_mm": 0.8800000000000026
+    },
+    "notch (62,48)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 4.7264,
+     "relief_volume_mm3": 44.9008,
+     "relief_depth_into_walls_mm": 0.8799999999999955
+    },
+    "notch (78,48)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 4.7264,
+     "relief_volume_mm3": 44.9008,
+     "relief_depth_into_walls_mm": 0.8799999999999955
+    }
+   },
+   "per_level": {
+    "pocket (25,15)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      4.58
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      4.58
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      4.58
+     ]
+    ],
+    "pocket (55,15)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      4.58
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      4.58
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      4.58
+     ]
+    ],
+    "pocket (25,35)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      4.58
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      4.58
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      4.58
+     ]
+    ],
+    "pocket (55,35)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      4.58
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      4.58
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      4.58
+     ]
+    ],
+    "notch (62,48)": [
+     [
+      -1.9,
+      4.73
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      4.73
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      4.73
+     ],
+     [
+      -6.0,
+      0.0
+     ],
+     [
+      -7.6,
+      4.73
+     ],
+     [
+      -9.5,
+      4.73
+     ]
+    ],
+    "notch (78,48)": [
+     [
+      -1.9,
+      4.73
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      4.73
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      4.73
+     ],
+     [
+      -6.0,
+      0.0
+     ],
+     [
+      -7.6,
+      4.73
+     ],
+     [
+      -9.5,
+      4.73
+     ]
+    ]
+   }
+  },
+  "block_sim_relief_cells": 174
+ },
+ "tbone": {
+  "cut_mm": 2583.7125293475333,
+  "cut_n": 215,
+  "cut_min": 2.583712529347533,
+  "descent_mm": 10.0,
+  "descent_n": 5,
+  "descent_min": 0.03333333333333333,
+  "rapid_mm": 469.57624995681056,
+  "rapid_n": 39,
+  "steep_down_n": 5,
+  "steep_down_mm": 10.0,
+  "steep_down_at_plunge_n": 5,
+  "steep_down_min": 0.03333333333333333,
+  "retracts": 14,
+  "safe_z": 5.0,
+  "retracts_to_safe": 15,
+  "path_mm": 3063.2887793043437,
+  "total_min": 3.8833333333333333,
+  "rapids_min": 0.16666666666666666,
+  "other_min": 1.0666666666666667,
+  "plunge": 300.0,
+  "nc_issues": 0,
+  "verify_default_issues": 5,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.6162469295655195,
+  "descent_min_est": 0.0337530704344806,
+  "rotary": false,
+  "estimate": "49/work/out/tbone.nc: 3 min 53 s (cutting 2 min 39 s over 2594 mm, rapids 10 s over 423 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 276: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 216: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 231: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 246: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 261: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 276: Z descends at 300.0 mm/min (above plunge limit)"
+  ],
+  "relief": {
+   "levels": [
+    -1.9,
+    -2.0,
+    -3.8,
+    -4.0,
+    -5.7,
+    -6.0,
+    -7.6,
+    -9.5
+   ],
+   "corners": {
+    "pocket (25,15)": {
+     "left_at_corner_mm": 0.06324555320336961,
+     "relief_area_floor_mm2": 13.7172,
+     "relief_volume_mm3": 82.3032,
+     "relief_depth_into_walls_mm": 2.9800000000000004
+    },
+    "pocket (55,15)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 13.8368,
+     "relief_volume_mm3": 83.02080000000001,
+     "relief_depth_into_walls_mm": 3.0
+    },
+    "pocket (25,35)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 13.8368,
+     "relief_volume_mm3": 83.02080000000001,
+     "relief_depth_into_walls_mm": 3.0
+    },
+    "pocket (55,35)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 13.8368,
+     "relief_volume_mm3": 83.02080000000001,
+     "relief_depth_into_walls_mm": 3.0
+    },
+    "notch (62,48)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 13.8368,
+     "relief_volume_mm3": 131.4496,
+     "relief_depth_into_walls_mm": 3.0
+    },
+    "notch (78,48)": {
+     "left_at_corner_mm": 0.0,
+     "relief_area_floor_mm2": 13.8368,
+     "relief_volume_mm3": 131.4496,
+     "relief_depth_into_walls_mm": 3.0
+    }
+   },
+   "per_level": {
+    "pocket (25,15)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      13.72
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      13.72
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      13.72
+     ]
+    ],
+    "pocket (55,15)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      13.84
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      13.84
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      13.84
+     ]
+    ],
+    "pocket (25,35)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      13.84
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      13.84
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      13.84
+     ]
+    ],
+    "pocket (55,35)": [
+     [
+      -1.9,
+      0.0
+     ],
+     [
+      -2.0,
+      13.84
+     ],
+     [
+      -3.8,
+      0.0
+     ],
+     [
+      -4.0,
+      13.84
+     ],
+     [
+      -5.7,
+      0.0
+     ],
+     [
+      -6.0,
+      13.84
+     ]
+    ],
+    "notch (62,48)": [
+     [
+      -1.9,
+      13.84
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      13.84
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      13.84
+     ],
+     [
+      -6.0,
+      0.0
+     ],
+     [
+      -7.6,
+      13.84
+     ],
+     [
+      -9.5,
+      13.84
+     ]
+    ],
+    "notch (78,48)": [
+     [
+      -1.9,
+      13.84
+     ],
+     [
+      -2.0,
+      0.0
+     ],
+     [
+      -3.8,
+      13.84
+     ],
+     [
+      -4.0,
+      0.0
+     ],
+     [
+      -5.7,
+      13.84
+     ],
+     [
+      -6.0,
+      0.0
+     ],
+     [
+      -7.6,
+      13.84
+     ],
+     [
+      -9.5,
+      13.84
+     ]
+    ]
+   }
+  },
+  "block_sim_relief_cells": 481
+ }
+}

@@ -40,3 +40,5 @@ Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc
 | 22 | feature/survey-22-pvec a1f9ab4 | - (CLI) | ridge, closed twisted blades | tests/fixtures/pvec/vectors_before_after.marcam, vectors_blades_wall.marcam | left3d default vs --vectors |
 | 47 | feature/survey-47-coast cb2c506 | 8099 | horseshoe.scad | tests/fixtures/coast/coast_before_after.marcam | before (links lift), after (links coast) |
 | 48 | feature/survey-48-slotfeed d75ea4e | 8100 | slotplate.scad | tests/fixtures/slotfeed/slot_before_after.marcam | before (F1000), matched (F600), after (slot_feed 0.6, ramp 3 deg) |
+| 49 | feature/survey-49-dogbones 7f50c56 | 8101 | cornerplate.scad | tests/fixtures/corners/corner_before_after.marcam | before (none), after (dogbone), tbone |
+| 50 | feature/survey-50-gcode-op 961e263 | 8102 | slotplate.scad | tests/fixtures/gcodeop/gcode_before_after.marcam | before (2 programs), after (one program with M0) |
