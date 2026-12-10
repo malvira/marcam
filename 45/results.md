@@ -65,9 +65,9 @@ for every setup.
   ridge adaptive pair, 0.94 mm on the blades pairs, 0 on blades_alone. The CLI run's gouge checks
   read 0.0004 / 0.0024 / 0.0040 mm. Neither is caused by item 45, since the moves are identical.
   Both are pre-existing and now in the bug queue. The build session's triage:
-  - Blades, 0.94 mm: likely a real gouge by the shared rotary roughing alone, at the blade's front
-    end (X -8.3) where the roughing's x_range ends. The wall finish and the adaptive finish are not
-    the cause.
+  - Blades, 0.94 mm: a real gouge by the shared rotary roughing alone, confirmed at 1.018 mm at
+    0.05 mm cells (133 points), at the blade's front end (X -8.4) where the roughing's x_range
+    ends. The wall finish and the adaptive finish are not the cause.
   - Ridge, 0.57 mm: looks like a left3d edge artefact, because the depth shrinks with finer cells.
 - Not checked on the machine: the 1 mm ball fed down walls at the cutting feed is the change's
   whole point, and the first real run should be watched.
