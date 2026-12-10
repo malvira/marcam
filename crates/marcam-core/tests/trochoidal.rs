@@ -17,7 +17,7 @@ fn trochoidal_slots_plan_clean() {
     let narrow = Mesh::load(&d.join("narrow.stl")).unwrap();
     let wide = Mesh::load(&d.join("wide.stl")).unwrap();
     let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|s| {
-        Some(if s.contains("wide") {
+        Some(if s.file.contains("wide") {
             wide.clone()
         } else {
             narrow.clone()
