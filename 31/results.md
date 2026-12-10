@@ -41,3 +41,15 @@ three (tabs are not part of the part's mesh here). No gouge, 0 NC issues.
 - left3d reads 0 everywhere: its simulated block does not keep the tabs, so it cannot show them.
 - The JAWS line makes `marcam run` exit 1 on this project. That is intended, but a script that
   runs every fixture should expect it.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `holding_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
+- loose: `app/loose_app.png`, `app/loose_left.png`
