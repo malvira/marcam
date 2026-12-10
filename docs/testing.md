@@ -454,7 +454,7 @@ An operation's limits dragged in the view (Mar: X, Y, Z and A limits set with ha
 parting's): the knob's rotary finishing selected (its X range's ends, its A range's ends and its tip
 radius as handles); X's first end dragged 3 mm, the A range's start 40° round from the top, the
 radius 4 mm out, each set in its field under Advanced and in the operation, the camera unmoved; X
-typed, the handles follow; a drag from the middle of the view turns the view and moves no limit. Then the plate's dome (X, Y and floor handles on its box): Y's end dragged
+typed, the handles follow; a drag from the middle of the view turns the view and moves no limit. The A and X handles double-clicked: the whole turn and the part's ends again. Then the plate's dome (X, Y and floor handles on its box): Y's end dragged
 4 mm in, the floor 1.5 mm up; the bore shows only its top's and depth's: usereye's "an operation's
 limits dragged in the view".
 

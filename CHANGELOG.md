@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A range handle double-clicked: its limit back to its full range (2026-12-10)
+
+(Mar: "there needs to be a way to reset them to full range") Double-click a range handle in the 3D view and its limit goes back to its full range: an A range to the whole turn, an X or Y range to the whole part (or its default), the floor and the tip's radius to their defaults, the top to the stock's. The readout says so, and while a handle is dragged it says "double-click: full".
+
 ### A range's handles kept clear of the X range's end (2026-12-10)
 
 Since the A ends moved past the part's free end (v4.3.1) they could sit right beside the X range's front handle, so a press meant for one could take the other. They now stand about 50 px further along on the screen.

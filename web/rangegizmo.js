@@ -218,6 +218,9 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.ray = new T.Raycaster();
     const el = v.renderer.domElement;
     el.addEventListener("pointerdown", down, true);
+    // (Mar: "there needs to be a way to reset them to full range") a handle double-clicked: its
+    // limit back to its full range
+    el.addEventListener("dblclick", reset, true);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
@@ -484,6 +487,48 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.dragged = false;
   }
 
+  /** A handle double-clicked: its limit back to its full range (the whole turn for A; else the
+   *  field's default, or left empty where it may be (the whole part, the stock's top), or the
+   *  part's extent). A thread's, knurl's or chamfer's X ends and a depth have no full range. */
+  function reset(ev) {
+    if (!g.root?.visible || g.drag) return;
+    rayAt(ev);
+    const picks = g.handles.filter((h) => h.visible && h.parent.visible).map((h) => h.userData.pick);
+    const hit = g.ray.intersectObjects(picks, false)[0];
+    if (!hit) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    const c = g.now ?? current();
+    const info = rangeInfo();
+    if (!c || !info) return;
+    const key = hit.object.parent.userData.key;
+    const field = key === "x_range" && c.xKind !== "range" ? null : key === "depth" ? null : key;
+    if (!field) return;
+    const p = info.params?.[field] || {};
+    const v = state.three;
+    const part = boxOf(v.groups.part) || boxOf(v.groups.stock);
+    let value;
+    if (field === "a_range") value = [0, 360];
+    else if (p.default != null) value = p.default;
+    else if (!p.required) value = "";
+    else if (field === "x_range" && c.ends.length) value = [...c.ends];
+    else if (field === "y_range" && part) value = c.rotary ? [-r2(c.R), r2(c.R)] : [r2(part.min.y), r2(part.max.y)];
+    else if (field === "floor" && part) value = c.rotary ? 0 : r2(part.min.z);
+    else return;
+    write(field, value, true);
+    g.readout.textContent = `${{ x_range: "X", y_range: "Y", a_range: "A", floor: "floor", min_radius: "tip radius", top: "top" }[field] || field}: full range`;
+    const q = new v.THREE.Vector3();
+    hit.object.parent.getWorldPosition(q);
+    q.project(v.camera);
+    const r = v.renderer.domElement.getBoundingClientRect();
+    g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
+    g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
+    g.readout.classList.remove("hidden");
+    clearTimeout(g.readoutOff);
+    g.readoutOff = setTimeout(() => !g.drag && g.readout.classList.add("hidden"), 1500);
+    refresh();
+  }
+
   /** The form's field set as typed: it applies (and plans) by itself. */
   function write(k, value, done) {
     const f = $("opForm");
@@ -590,7 +635,8 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const r = v.renderer.domElement.getBoundingClientRect();
     g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
     g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
-    g.readout.textContent = text;
+    // (how to get the full range back)
+    g.readout.textContent = ["x_range", "y_range", "a_range", "floor", "min_radius", "top"].includes(field) ? `${text} · double-click: full` : text;
     g.readout.classList.remove("hidden");
   }
 

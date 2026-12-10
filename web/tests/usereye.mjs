@@ -10589,6 +10589,25 @@ try {
     const k5 = await look();
     check("a drag begun on the middle of the part turns the view, not a limit: the camera moved, the operation's X, A and radius as they were",
       JSON.stringify(k5.cam) !== JSON.stringify(k4.cam) && JSON.stringify(k5.op) === JSON.stringify(k4.op), JSON.stringify({ k4: { cam: k4.cam, op: k4.op }, k5: { cam: k5.cam, op: k5.op } }));
+    // (Mar: "there needs to be a way to reset them to full range") a handle double-clicked: its
+    // limit back to its full range (A: the whole turn; X: the part's ends)
+    const dbl = async (p) => {
+      for (const n of [1, 2]) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: n });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: n });
+      }
+    };
+    await dbl(k5.at.a_range0);
+    await planned();
+    const k6 = await look();
+    await dbl(k6.at.x_range0);
+    await planned();
+    const k7 = await look();
+    const ends = await read("window.__marcam.rangeHandles.state.now.ends");
+    await shot("limits_reset_full");
+    check("its A range's handle double-clicked: the whole turn again (0, 360); its X range's: the part's ends; in the fields and the operation, nothing in red",
+      JSON.stringify(k6.op.a) === "[0,360]" && k6.field.a === "0, 360" && Array.isArray(k7.op.x) && Math.abs(k7.op.x[0] - ends[0]) < 0.02 && Math.abs(k7.op.x[1] - ends[1]) < 0.02 && JSON.stringify(k7.op.a) === "[0,360]" && !k7.error && !k7.red.length, JSON.stringify({ k5: k5.op, k6: k6.op, k7: k7.op, ends }));
     await clean("an operation's limits on the 4th axis");
     // ---- on a vise: the plate's dome (3D finishing)
     await load("plate");
