@@ -2643,7 +2643,7 @@ fn on_sel(dc: &DropCutter3, sel: &DropCutter3, x: f64, y: f64) -> bool {
 const RAPID_GUESS: f64 = 3000.0;
 /// The feed a hop over what is left goes across at (mm/min): below the safe height it is not a
 /// rapid, but faster than cutting (five times the feed, at most 2000).
-fn air_feed(feed: f64) -> f64 {
+pub(crate) fn air_feed(feed: f64) -> f64 {
     feed.max((5.0 * feed).min(2000.0))
 }
 /// And what each rapid costs besides its length (minutes: about 0.15 s of speeding up and
