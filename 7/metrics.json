@@ -1,0 +1,114 @@
+{
+ "before_deburr": {
+  "cut_mm": 325.4313475729375,
+  "cut_n": 288,
+  "cut_min": 1.0847166857310553,
+  "descent_mm": 100.79999999999998,
+  "descent_n": 144,
+  "descent_min": 1.0079999999999998,
+  "rapid_mm": 2114.283553743777,
+  "rapid_n": 435,
+  "retracts": 144,
+  "path_mm": 2540.5149013167143,
+  "a_travel_deg": 283.3919999999998,
+  "a_reversals": 53,
+  "y_travel_mm": 0.0,
+  "y_range_mm": [
+   0.0,
+   0.0
+  ],
+  "a_travel_rapid_deg": 10005.707999999999,
+  "total_min": 9.083333333333334,
+  "rapids_min": 5.916666666666667,
+  "other_min": 1.0499999999999998,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 144,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 1.0971306661427052,
+  "descent_min_est": 1.019536000523961,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/7/proj/out/before_deburr.nc: 9 min 05 s (cutting 2 min 07 s over 672 mm, rapids 5 min 55 s over 10294 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 1016: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 15: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 21: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 29: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 36: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 42: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 50: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 57: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 63: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 2.003212081205529,
+   "over": [
+    233134,
+    230482,
+    223414,
+    154106
+   ],
+   "unreachable": 32454,
+   "max_unreachable": 1.5745083782672284,
+   "undercut": 80,
+   "max_undercut": 1.611887286775451,
+   "points": 280236
+  }
+ },
+ "after_deburr": {
+  "cut_mm": 325.43134757293757,
+  "cut_n": 288,
+  "cut_min": 1.0847166857310553,
+  "descent_mm": 100.79999999999998,
+  "descent_n": 144,
+  "descent_min": 1.0079999999999998,
+  "rapid_mm": 1176.1683292720504,
+  "rapid_n": 387,
+  "retracts": 144,
+  "path_mm": 1602.3996768449879,
+  "a_travel_deg": 283.3919999999998,
+  "a_reversals": 96,
+  "y_travel_mm": 0.0,
+  "y_range_mm": [
+   0.0,
+   0.0
+  ],
+  "a_travel_rapid_deg": 1621.2480000000032,
+  "total_min": 4.233333333333333,
+  "rapids_min": 1.0666666666666667,
+  "other_min": 1.05,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 144,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 1.0971306661427052,
+  "descent_min_est": 1.019536000523961,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/7/proj/out/after_deburr.nc: 4 min 14 s (cutting 2 min 07 s over 672 mm, rapids 1 min 04 s over 1534 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 1015: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 15: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 22: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 28: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 36: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 43: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 49: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 57: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 64: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 2.003212081205529,
+   "over": [
+    233134,
+    230482,
+    223414,
+    154106
+   ],
+   "unreachable": 32454,
+   "max_unreachable": 1.5745083782672284,
+   "undercut": 80,
+   "max_undercut": 1.611887286775451,
+   "points": 280236
+  }
+ }
+}
