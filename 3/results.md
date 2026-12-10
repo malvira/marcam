@@ -74,3 +74,13 @@ being fixed on main.
 Mesh note (from survey item 22): the twisted-blades test part was exported with 1,328 open edges.
 left3d's overhang readings on the blades (the "undercut" figures above) came from that open mesh.
 The export is fixed on `feature/survey-22-pvec` (a closed solid), and there left3d finds none.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it so that every shot of the item shares one view. For each program there are two shots in `app/`:
+- `app/after_flowline_app.png` / `app/after_flowline_left.png`
+- `app/after_wall_app.png` / `app/after_wall_left.png`
+- `app/before_flowline_app.png` / `app/before_flowline_left.png`
+- `app/before_wall_app.png` / `app/before_wall_left.png`
+
+`<program>_app.png` shows that program's operations alone, with the others hidden. `<program>_left.png` shows the app's Material left view for that program, resimulated on its own.
