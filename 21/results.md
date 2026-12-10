@@ -70,3 +70,14 @@ Dome: `before_paths.png`, `tight_paths.png`, `after_paths.png`. Core: `core_befo
   (04:15). Its times match the build README exactly.
 - The left map's whole-part counts are dominated by the roughing steps (the same in all), so
   they show only small differences. The finish numbers are the branch test's.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of the item shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+- after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_lastop_app.png`, `app/before_left.png`
+- tight: `app/tight_app.png`, `app/tight_lastop_app.png`, `app/tight_left.png`
