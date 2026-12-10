@@ -1315,8 +1315,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // not cut short by the form drawn anew)
         html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" data-driven="${p.driven_by}"></label>`;
       } else {
-        // (a number left at its default, not written in the project: its default shown)
-        const text = v == null ? (typeof p.default === "number" ? p.default : "") : Array.isArray(v) ? v.join(", ") : v;
+        // (a number left at its default, not written in the project: its default shown; so too
+        // a pair, as a full turn's A range [0, 360], left out of the project)
+        const text = v == null ? (typeof p.default === "number" ? p.default : Array.isArray(p.default) && p.default.length ? p.default.join(", ") : "") : Array.isArray(v) ? v.join(", ") : v;
         html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.required ? "required" : ""}"></label>`;
       }
     };

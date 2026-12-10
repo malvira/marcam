@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A new rotary operation's A range shows 0, 360 again (2026-12-10)
+
+Since the A limits came in, a new rotary turning, roughing, flowline, wall, deburr, knurl, flank chamfer or rotary thread showed its A range field empty under Advanced. A full turn isn't written in the project, and the form showed a default only for single numbers. It now shows the registry's default for a pair too, so a new operation's A range reads 0, 360. The nightly full run's e2e check that every new form is fully filled caught it. A user-eye check on the knob's rotary turning checks it too.
+
 ### Rotary adaptive finishing no longer clips a boss's edge (2026-12-10)
 
 On a bar studded with square bosses, rotary adaptive finishing with a 2 mm ball cut 0.15 mm into a boss's top edge where the tool came down off it, and `marcam run` reported a gouge. Rolling off the edge, the ball drops sheer to the bar a short way along the move. The planner checked only the move's middle, which was already down on the bar, so the straight move ran under the edge. It now checks a quarter, half and three quarters of the way along, and goes up, across and down where the part stands in the way. A test on a generated studded bar is part of the fast gate.

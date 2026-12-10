@@ -10720,6 +10720,10 @@ try {
     await click("#tree .tree-op .tree-label", "Rotary turning");
     await settled();
     const t0 = await look();
+    // (full-27: a full turn is left out of the project, and its field stood empty in the form)
+    const aField = await read("document.getElementById('opForm')?.elements.a_range?.value ?? null");
+    check("the knob's rotary turning, cutting all the way round: its A range field reads 0, 360 (the registry's default), not empty",
+      /^0,\s*360$/.test(aField || ""), JSON.stringify({ aField, a: t0.op?.a_range }));
     const aAt = await read("(() => { const g = window.__marcam.rangeHandles.state; const p = new window.__marcam.state.three.THREE.Vector3(); g.ha[0].getWorldPosition(p); return [p.x, Math.hypot(p.y, p.z)]; })()");
     const aTo = await read(`(() => { const v = window.__marcam.state.three; const p = new v.THREE.Vector3(${aAt[0]}, ${aAt[1]} * Math.sin(Math.PI / 3), ${aAt[1]} * Math.cos(Math.PI / 3)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
     if (t0.at.a_range0) {
