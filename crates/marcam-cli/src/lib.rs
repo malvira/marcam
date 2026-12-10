@@ -1325,6 +1325,11 @@ fn left_on_block(
             (d.max_left, d.mean_left, d.max_gouge, d.gouge_cells)
         });
     let cells = res.part.iter().filter(|p| p.is_some()).count();
+    // (where the deepest cell below the part is: X, Y of its centre)
+    let gouge_at = dev
+        .as_ref()
+        .and_then(|d| d.gouge_at)
+        .filter(|_| max_gouge > 0.0);
     if json {
         let v = serde_json::json!({
             "kind": "block",
@@ -1335,6 +1340,7 @@ fn left_on_block(
             "over": over,
             "max_gouge": max_gouge,
             "gouge_cells": gouge_cells,
+            "gouge_at": gouge_at.map(|(x, y)| [x, y]),
             "worst": worst.iter().take(10).collect::<Vec<_>>(),
         });
         println!(
@@ -1348,7 +1354,8 @@ fn left_on_block(
             over[0], over[1], over[2], over[3]
         );
         println!(
-            "below the part: deepest {max_gouge:.3} mm ({gouge_cells} cells over {GOUGE_TOL} mm, holes and engraving left out)"
+            "below the part: deepest {max_gouge:.3} mm{} ({gouge_cells} cells over {GOUGE_TOL} mm, holes and engraving left out)",
+            gouge_at.map_or(String::new(), |(x, y)| format!(" at X {x:.2}, Y {y:.2}"))
         );
         for w in worst.iter().take(10) {
             println!("  {:.3} mm at X {:.2}, Y {:.2}", w[0], w[1], w[2]);

@@ -726,6 +726,21 @@ fn simulate_and_left3d_take_a_block_in_a_vise() {
             && stdout.contains("below the part: deepest 0.0"),
         "{stdout}"
     );
+    // (--json says where the deepest cell below the part is: X, Y, or null with none)
+    let o = bin()
+        .args(["left3d", "examples/plate/plate.marcam.toml", "--json"])
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let at = &v["gouge_at"];
+    assert!(
+        v["kind"] == "block"
+            && (at.is_null() && v["max_gouge"] == 0.0
+                || at.as_array().is_some_and(|a| a.len() == 2
+                    && a.iter()
+                        .all(|c| c.as_f64().is_some_and(|c| (0.0..=100.0).contains(&c))))),
+        "{v}"
+    );
     std::fs::remove_dir_all(&out).ok();
 }
 

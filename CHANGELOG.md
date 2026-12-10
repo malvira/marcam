@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### marcam left3d on a block says where its deepest gouge is (2026-12-10)
+
+On a block in a vise, `marcam left3d` now says where the deepest cell below the part is: "at X …, Y …" in its text, and `gouge_at` ([X, Y], or null with none) in `--json`. The toolpath survey's ridge ("0.94 mm below the part", from cells beside the plate's wall read along Z) reads 0.002 mm since the gouge check measures in 3D. `tests/ridge_gouge.rs` keeps it there.
+
 ### A vise's gouge check reads a graze of a wall as the graze, not the wall's height (2026-12-10)
 
 In a vise the block simulation measured how far a cell was cut below the part along Z. A tool that grazed a wall by hundredths of a millimetre cut cells whose centres lay a hair inside it, and each read the wall's whole height, such as "4.0 mm below the part" in 2 cells. Such cells are now measured in 3D against the part, as on the 4th axis already: a gouge only where the cut is inside the part, and as deep as its distance to the part's surface. Real gouges into a wall or a floor read as before. This applies to `marcam run`, `simulate`, `left3d` and the app's CPU simulation. The GPU simulation's numbers are still read along Z.

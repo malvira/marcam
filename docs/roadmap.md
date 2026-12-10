@@ -122,6 +122,11 @@ Not planned for now, kept possible:
 - engraved and indexed features in the part model (the simulation summary counts them as gouges);
 - conda packages and signed release assets.
 
+- **GPU block simulation's gouges are read along Z** (known gap, 2026-12-10): the app's GPU path
+  (`marcam-wasm`, from the GPU's cells, no mesh at hand) can still show a cell beside a wall as the wall's
+  whole height below the part (a false 4 mm where a tool grazes a wall). The CPU path, `marcam run`,
+  `simulate` and `left3d` measure in 3D (`sim3::deviation3_mesh`). Not changed in the freeze.
+
 ## Staying general
 
 - **Machines.** A profile describes linear axes with travels and zero or more rotary axes, each
