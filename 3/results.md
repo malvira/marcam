@@ -65,7 +65,8 @@ On item 45's branch at 6a2eb8f, the same twisted-blades part was rotary roughed 
 
 The material left and the gouge are identical in both runs. The plots are in `45/blades_*`.
 
-Undercut note: left3d also finds a small undercut on the wall finish at a blade root (X -18.6,
-r 6.0, A 90): 9 points at 1.16 mm with the lean per point, 10 at 1.25 mm with the smooth lean. It
-is confirmed real (about 1.21 mm) and pre-existing in main's rotary wall finish, and it is in the
-bug queue. The smooth lean does not cause it. The CLI gouge check (0.0040 mm) misses it.
+Note on left3d's "undercut": left3d also reports one at a blade root (X -18.6, r 6.0, A 90): 9
+points at 1.16 mm with the lean per point and 10 at 1.25 mm with the smooth lean, plus about
+1.25 mm on both flowline programs. This is unreachable material left under an overhang, not a
+gouge (exact check: deepest 0.002 mm). The smooth lean does not cause it, and left3d's wording is
+being fixed on main.
