@@ -199,6 +199,13 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Flat areas (survey item 29): `three_axis::flat_heights` finds the part's flats facing up in an
+operation's range (triangles within 0.5 degrees of level, by height to 1 um, 1 mm2 or more; each at
+its highest corner, the STL's single precision kept from leaving it uncut), and `with_flats` adds
+them to the step-down's levels of `adaptive_rough`, `raster3d_on` (roughing) and `waterline` when
+`flat_levels` is set. The waterline's `flat_finish` (`flat_pass`) runs zigzag rows across where
+the tool rests at each flat's height, each run's ends found to 0.01 mm.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

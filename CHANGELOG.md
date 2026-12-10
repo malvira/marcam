@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Flat areas in 3D roughing and waterline (2026-12-10, branch feature/survey-29-flats)
+
+(The toolpath survey's item 29) 3D roughing and waterline have Flat levels (off by default: as before): a level at the height of each flat area of the part too, so a flat between two step-down levels is no longer left with up to a step-down of extra stock. The waterline's Flat finish finishes the flats too, at their height, in passes across them. On the survey's flats part (flats at -0.7, -2.3, -3.4 and -5.6 under 1 mm levels) on the Z1's vise: the roughing's stock on the flats 0.37 to 0.77 mm, now its 0.2 mm everywhere; with the flat finish none left; 6 min 15 s to 22 min 34 s, most of it the thin level over the whole top.
+
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 
 After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.

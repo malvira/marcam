@@ -177,6 +177,71 @@ pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
     }
 }
 
+/// (survey item 29) The flat areas' area (mm2) from which each has a level of its own.
+pub const FLAT_MIN_AREA: f64 = 1.0;
+
+/// (survey item 29) The heights of the part's flat areas facing up (triangles within 0.5
+/// degrees of level, those at one height to 1 um summed) whose middles are in the XY range, each
+/// [`FLAT_MIN_AREA`] or more, the highest first.
+pub fn flat_heights(dc: &DropCutter3, xr: [f64; 2], yr: [f64; 2]) -> Vec<f64> {
+    let mut at: std::collections::BTreeMap<i64, (f64, f64)> = std::collections::BTreeMap::new();
+    for t in &dc.tris {
+        let a = [0, 1, 2].map(|k| t[1][k] - t[0][k]);
+        let c = [0, 1, 2].map(|k| t[2][k] - t[0][k]);
+        let n = [
+            a[1] * c[2] - a[2] * c[1],
+            a[2] * c[0] - a[0] * c[2],
+            a[0] * c[1] - a[1] * c[0],
+        ];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if l < 1e-12 || n[2] / l < 0.99996 {
+            continue;
+        }
+        let m = [0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
+        if m[0] < xr[0].min(xr[1])
+            || m[0] > xr[0].max(xr[1])
+            || m[1] < yr[0].min(yr[1])
+            || m[1] > yr[0].max(yr[1])
+        {
+            continue;
+        }
+        // (its highest corner: an STL's single precision puts a flat a hair off its height,
+        // and a level below where the tool rests there would not cut it)
+        let top = t[0][2].max(t[1][2]).max(t[2][2]);
+        let e = at
+            .entry((m[2] * 1000.0).round() as i64)
+            .or_insert((0.0, f64::NEG_INFINITY));
+        e.0 += 0.5 * l;
+        e.1 = e.1.max(top);
+    }
+    let mut v: Vec<f64> = at
+        .into_values()
+        .filter(|&(a, _)| a >= FLAT_MIN_AREA)
+        .map(|(_, z)| z)
+        .collect();
+    v.reverse();
+    v
+}
+
+/// (survey item 29) `zs` (from [`levels`], the highest first) with a level at each of `flats`
+/// (plus `up`) strictly between `bottom` and `top` and not within 0.01 mm of one there, below
+/// the material ([`MATERIAL`]) as [`levels`] keeps them.
+pub fn with_flats(mut zs: Vec<f64>, flats: &[f64], up: f64, top: f64, bottom: f64) -> Vec<f64> {
+    let m = MATERIAL.with(|m| m.get()).unwrap_or(f64::INFINITY);
+    for &f in flats {
+        let z = f + up;
+        if z > bottom + 1e-6
+            && z < top - 1e-6
+            && z < m - 1e-6
+            && zs.iter().all(|&q| (q - z).abs() > 0.01)
+        {
+            zs.push(z);
+        }
+    }
+    zs.sort_by(|a, b| b.total_cmp(a));
+    zs
+}
+
 /// Feed down to `z` at the plunge feed, from the safe height above (x, y).
 pub(super) fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z: f64, plunge: f64) {
     b.rapid3(None, None, Some(safe));
@@ -2159,7 +2224,12 @@ pub fn raster3d_on(
     b.comment("--- 3D raster ---");
     // (roughing) each row's cuts at the last level that cut there
     let mut cut_rows: Vec<RowCuts> = vec![RowCuts::default(); rows.len()];
-    for level in levels(top, floor + op.leave_z, op.step_down.max(d * 0.05)) {
+    let mut zs = levels(top, floor + op.leave_z, op.step_down.max(d * 0.05));
+    if op.flat_levels {
+        let f = flat_heights(dc, op.x_range, op.y_range);
+        zs = with_flats(zs, &f, op.leave_z, top, floor + op.leave_z);
+    }
+    for level in zs {
         if crate::budget::over() {
             break;
         }
@@ -2499,7 +2569,17 @@ pub fn waterline(
     let _ = feeds;
     b.comment("--- 3D waterline ---");
     let mut last: Option<[f64; 2]> = None;
-    for z in levels(top, floor, op.step_down.max(0.01)) {
+    // (survey item 29) flats: a level just above each (its cells on it not above it)
+    let flats = if op.flat_levels || op.flat_finish {
+        flat_heights(dc, op.x_range, op.y_range)
+    } else {
+        Vec::new()
+    };
+    let mut zs = levels(top, floor, op.step_down.max(0.01));
+    if op.flat_levels || op.flat_finish {
+        zs = with_flats(zs, &flats, op.leave_z + FLAT_LIFT, top, floor);
+    }
+    for z in zs {
         if crate::budget::over() {
             break;
         }
@@ -2626,7 +2706,121 @@ pub fn waterline(
             last = run.last().copied();
         }
     }
+    if op.flat_finish {
+        let so = if op.flat_stepover > 0.0 {
+            op.flat_stepover
+        } else {
+            0.8 * dc.cutter.radius()
+        };
+        for &f in &flats {
+            let z = f + op.leave_z;
+            if z < floor - 1e-6 || z > stock.max[2] - 1e-3 || crate::budget::over() {
+                continue;
+            }
+            flat_pass(b, dc, sel, safe, op, z, so, (x0, x1), (y0, y1));
+        }
+    }
     Ok(())
+}
+
+/// The lift of a waterline level at a flat (mm): above it by as little as keeps the flat's own
+/// cells (at its height to rounding) below the level.
+const FLAT_LIFT: f64 = 1e-4;
+
+/// (survey item 29) Passes along X `so` apart across where the tool rests at `z` (its flat,
+/// plus the stock left), zigzag, each run's ends found to 0.01 mm; to the next run at that height
+/// when the straight way there stays on the flat, over it otherwise.
+#[allow(clippy::too_many_arguments)]
+fn flat_pass(
+    b: &mut Builder,
+    dc: &DropCutter3,
+    sel: Option<&DropCutter3>,
+    safe: f64,
+    op: &Raster3d,
+    z: f64,
+    so: f64,
+    (x0, x1): (f64, f64),
+    (y0, y1): (f64, f64),
+) {
+    const ON: f64 = 0.003;
+    let on = |p: [f64; 2]| {
+        (dc.z_at(p[0], p[1], op.floor) + op.leave_z - z).abs() < ON
+            && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1]))
+    };
+    let h = op.sample.max(0.02);
+    let n = ((y1 - y0) / so).ceil().max(1.0) as usize;
+    let nx = ((x1 - x0) / h).ceil().max(1.0) as usize;
+    let edge = |a: [f64; 2], c: [f64; 2]| {
+        // (a on it, c off it)
+        let (mut lo, mut hi) = (0.0, 1.0);
+        while (hi - lo) * (c[0] - a[0]).abs() > 0.01 {
+            let m = 0.5 * (lo + hi);
+            if on([a[0] + (c[0] - a[0]) * m, a[1]]) {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        [a[0] + (c[0] - a[0]) * lo, a[1]]
+    };
+    b.comment(format!("--- flat finish at Z{z:.3} ---"));
+    let mut at: Option<[f64; 2]> = None;
+    let mut forward = true;
+    for k in 0..=n {
+        let y = y0 + (y1 - y0) * k as f64 / n as f64;
+        let px = |i: usize| x0 + (x1 - x0) * i as f64 / nx as f64;
+        let mut runs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        let mut start: Option<[f64; 2]> = None;
+        let mut prev = [px(0), y];
+        for i in 0..=nx {
+            let q = [px(i), y];
+            let here = on(q);
+            match (start, here) {
+                (None, true) => start = Some(if i == 0 { q } else { edge(q, prev) }),
+                (Some(s0), false) => {
+                    runs.push((s0, edge(prev, q)));
+                    start = None;
+                }
+                _ => {}
+            }
+            prev = q;
+        }
+        if let Some(s0) = start {
+            runs.push((s0, prev));
+        }
+        if runs.is_empty() {
+            continue;
+        }
+        if !forward {
+            runs.reverse();
+            for r in runs.iter_mut() {
+                *r = (r.1, r.0);
+            }
+        }
+        forward = !forward;
+        for (a, c) in runs {
+            let link = at.is_some_and(|p| {
+                let m = ((p[0] - a[0]).dhypot(p[1] - a[1]) / h).ceil().max(1.0) as usize;
+                (0..=m).all(|t| {
+                    let t = t as f64 / m as f64;
+                    on([p[0] + (a[0] - p[0]) * t, p[1] + (a[1] - p[1]) * t])
+                })
+            });
+            if link {
+                b.line3(a[0], a[1], z, UP, op.feed);
+            } else {
+                if at.is_some() {
+                    leave(b, safe);
+                }
+                enter(b, safe, a[0], a[1], z + 1.0, z, op.plunge_feed);
+            }
+            b.line3(c[0], c[1], z, UP, op.feed);
+            at = Some(c);
+        }
+    }
+    if at.is_some() {
+        leave(b, safe);
+    }
 }
 
 /// Where the tool rests on the selected faces (see [`super::rotary_finish::on_faces`]).
@@ -3523,7 +3717,12 @@ pub fn adaptive_rough(
     let mut reach_left = 0usize;
     let mut reach_low = f64::INFINITY;
     let mut slow_left = 0usize;
-    for z in levels(top, floor, op.step_down.max(d * 0.05)) {
+    let mut zs = levels(top, floor, op.step_down.max(d * 0.05));
+    if op.flat_levels {
+        let f = flat_heights(dc, op.x_range, op.y_range);
+        zs = with_flats(zs, &f, op.leave_z, top, floor);
+    }
+    for z in zs {
         if crate::budget::over() {
             break;
         }

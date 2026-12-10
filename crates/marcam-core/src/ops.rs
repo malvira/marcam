@@ -909,6 +909,9 @@ fn types() -> Vec<OperationType> {
                     .collect();
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("min_slope", "number", "deg", "Only where the surface is at least this steep (from the horizontal); 0: everywhere.").opt(json!(30.0)).min(0.0).max(90.0));
+                ps.insert(at + 1, p("flat_levels", "boolean", "", "A level at the height of each flat area too, so the wall is finished down to it.").opt(json!(false)).adv());
+                ps.insert(at + 2, p("flat_finish", "boolean", "", "Finish the flat areas as well, at their height, in passes across them.").opt(json!(false)).adv());
+                ps.insert(at + 3, p("flat_stepover", "number", "mm", "The flat finish's stepover; 0: 0.4 of the tool.").opt(json!(0.0)).min(0.0).adv());
                 ps
             },
             tool_shapes: &["ball", "flat", "tapered_ball"],
@@ -972,6 +975,7 @@ fn types() -> Vec<OperationType> {
                 // before the feeds
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("rest", "boolean", "", "Rest roughing (vise): cut only where the operations before it in the setup left material, e.g. a smaller tool after a larger one.").opt(json!(false)));
+                ps.insert(at + 1, p("flat_levels", "boolean", "", "A level at the height of each flat area too (its stock left above it), so no step of up to a step-down is left on a flat.").opt(json!(false)).adv());
                 // (Mar's impeller) on the 4th axis: several angles in turn, indexed 3+1
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("indexes", "numbers", "deg", "4th axis: rough at each of these A angles in turn (indexed 3+1: the tool upright, Y used), adaptive, from the stock the angles before left; empty: one angle (index_a).").opt(json!([])));

@@ -1331,6 +1331,19 @@ pub struct Raster3d {
     /// horizontal); 0: everywhere.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub min_slope: f64,
+    /// (survey item 29) 3D roughing and waterline: a level at the height of each flat area of
+    /// the part in the range besides the step-down's (roughing: its stock left above it), so a
+    /// flat is cut to its height, not left in a step. Off: the levels as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flat_levels: bool,
+    /// (survey item 29) Waterline: the flat areas finished too, at their height, in passes
+    /// across them a stepover apart (`step_over`, or 0.4 of the tool), with the level round
+    /// their walls' foot. Off: as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flat_finish: bool,
+    /// The flat finish's stepover (mm); 0: 0.4 of the tool.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub flat_stepover: f64,
     /// Lead-in (finishing): each pass comes onto the surface from this high above it (mm),
     /// down along the pass at the ramp angle, instead of plunging onto it; 0: plunge.
     #[serde(default, skip_serializing_if = "is_zero_f64")]

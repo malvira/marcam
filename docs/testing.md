@@ -56,6 +56,13 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Flat areas (survey item 29): `crates/marcam-core/tests/flats.rs` (not in `--fast`) roughs and
+waterlines `tests/fixtures/flats` (`flats.scad`: flats at -0.7, -3.4, -2.3 and -5.6 under 1 mm
+levels) as before and with `flat_levels` / `flat_finish`: the roughing leaves only its stock on
+every flat (0.70/0.50/0.37/0.77 mm before, 0.20 after), the flat finish leaves none, the NC clean,
+no new rapid through the stock; `off_is_as_it_was` checks the default plans the same moves. The
+usereye section "flat areas" opens `tests/fixtures/flats/flats_before_after.marcam`.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or
