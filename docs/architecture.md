@@ -120,6 +120,11 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   of their own. Steps a step-down high are left for a finish (the pick's note says so). A flat
   pocket is planned as before, byte for byte; only on a bar, indexed, with the bar standing above its rim
   (`bar_over` in `lib.rs`: the 3D stock the moves before left, in its outline) it is cleared down to the rim first.
+  An adaptive pocket's wall laps (traced on its clearing grid, 0.26 mm for a 3.175 tool) are kept a tool's
+  radius from the walls all along by `offset::keep_clear`: points moved out to it, points added where a
+  straight move would cut across a corner of the part standing into the pocket, and where the lap bends
+  its points stand the smoothing's tolerance farther out, since the smoothing after (chords, blends)
+  always cuts the inner side of a bend.
   A rim pocket on a bar starts at the same measure.
 - *Open at the part's side (`pickables/open.rs`):* from a flat level, all that hangs from it and is seen from
   above, up to the part's outer sides (upright, or drafted up to 27 degrees either way, the outside beyond them in the plan; an opening through the

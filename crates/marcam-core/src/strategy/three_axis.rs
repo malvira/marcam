@@ -3325,11 +3325,17 @@ fn adaptive_pocket(
         helix: if op.ramp > 0.0 { 0.75 * r } else { 0.0 },
     };
     // the walls' laps: climb counter-clockwise round the outline, clockwise round islands
+    // (kept a tool's radius from the walls all along, round convex corners too: the grid's
+    // loop and its simplification cut across them)
+    let walls = crate::engrave::Region::new(&paths, r + 4.0 * h);
+    // (the smoothing the moves get after: within it of them, both ways)
+    let smooth = crate::job::Operation::Pocket(op.clone()).smoothing();
     let laps: Vec<Vec<[f64; 2]>> = field
         .loops(r)
         .into_iter()
         .map(|l| crate::offset::simplify(&l, POCKET_LOOP_TOL))
         .filter(|l| l.len() >= 4)
+        .map(|l| crate::offset::keep_clear(&l, r, smooth, &|p| walls.distance(p, r + 4.0 * h)))
         .collect();
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket (adaptive) ---");

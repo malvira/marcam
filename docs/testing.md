@@ -27,7 +27,8 @@ sh scripts/check.sh --fast
   roughing's rapids, rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
   the gate without it), and rotary adaptive finishing off a boss's edge (`studded_bar.rs`, 3 s: on
   `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
-  0.15 mm under an edge until 2026-12-10);
+  0.15 mm under an edge until 2026-12-10), and an adaptive pocket's wall laps round a corner of the part
+  standing into it (`pocket_corner_clear.rs`, under a second);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line), and the WebAssembly build under Node;
@@ -252,6 +253,9 @@ while 0.3 mm into a wall or a floor is still said. Finishes beside steep walls: 
 the part: counted as the pixels that turn amber, or that turn warmer (redder, less blue) than the same view at rest,
 as the selected pocket's faint blue depth faces are drawn over it (since 2026-12-09; full-27 counted only amber and
 went red).
+An adaptive pocket's wall laps clear a corner
+of the part standing into the pocket by the tool's radius, smoothing included: `tests/pocket_corner_clear.rs`
+(the toolpath survey's L pocket; 0.009 mm into it until 2026-12-10).
 
 Thread milling: `crates/marcam-core/tests/edges.rs` (an M6 thread in a hole; M8 and M6 threads round the bosses of
 `tests/fixtures/threads/boss_and_hole.scad`, its STL and project beside it: outside them, a pitch a turn, clean, no gouge),

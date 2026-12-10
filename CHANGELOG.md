@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### An adaptive pocket's wall lap no longer grazes a corner standing into the pocket (2026-12-10)
+
+Where a corner of the part stood into an adaptive pocket, the wall lap at each level came up to 0.009 mm inside the tool's radius of it. That happened with the 3.175 mm flat and the default 0.01 mm smoothing, and the toolpath survey's narrow plate showed it. The lap was traced on the clearing grid, which cuts across the arc round the corner, and the smoothing after cut across it again. The lap now keeps the tool's radius from the walls all along, and where it rounds a corner it stands the smoothing's tolerance farther out. Straight walls are cut as before.
+
 ### Rotary adaptive finish plans the impeller's body picked: the join fixed (2026-12-11)
 
 The fix above went out inside v4.8.4 (with "Large parts keep straight, sharp edges in the view") and did not work: tidied before it was committed, the join began a level's chains at pieces in its middle, in the order the pieces came, and the impeller was still "too fine to plan" at 0 on :8000 (its usereye section red; the timings above were measured on the build before the tidying). A piece's own start, often nearer its end than the next piece's, no longer counts as where it goes on, and a lead off a pass round the bar is looked at point by point, stopping at the first move into the surface (the same lead, fewer surface checks). Timed one at a time on the PC idle, against the build before the picks were kept to (5f5ed4b): at 0 171 s (153 s), at 0.4 146 s (126 s), at 0.6 138 s (139 s); the whole project, roughing on, at 0 in 149 s (153 s); gouge checks at most 0.005 mm. A unit test joins a level's pieces given out of order (two passes; the v4.8.4 join made four), and `tests/rotary_picked_body.rs` now allows 3,000 ways in and out (2,729; 3,370 as v4.8.4 joined them).
