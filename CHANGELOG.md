@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary deburr chamfers a blade's top where it turns down, without a groove (2026-12-10)
+
+Mar, the impeller: "rotary deburr also takes a weird path". Its edges include the crease across each blade's top where the tip turns steeply down towards the nose. The bit's tip went straight under that crease, buried below the slope, so the cone cut a V-groove across the blade, a slot at that end of each blade's tip, not a chamfer. Where an edge's wall slopes away from the bit, the tip now sits out on the wall, so the cone leaves a single chamfer face. At a corner, where the edge turns onto another wall, each side is a run of its own. `tests/rotary_picked_strip.rs` checks it on the finned hub, whose fins' tips turn down at 56°: every tip is on the part's surface (before: 0.3 mm inside the fin).
+
 ### Rotary wall finishing runs as cleanly along the upper wall as the lower (2026-12-10)
 
 Mar, the impeller: "rotary wall finishing works ok for the lower wall but is terrible for the upper wall". Where a blade leans over its channel, a tool coming down from above meets the floor, then a hair further round jumps up onto the blade's edge. The wall's line was placed between two samples round the axis by a straight line from one to the other, which put it on that jump: along the upper wall the tool climbed the blade and dropped back again at almost every point (on Mar's file three quarters of its moves, spikes up to 3.4 mm, and the jagged, vertical lines). The line is now moved back to where the tool is at its level, just clear of the jump, and checked between its points. Both walls now run flat at their level. `tests/rotary_wall_leaning.rs` checks it on blades with a lip over their channel.

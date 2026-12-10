@@ -69,3 +69,85 @@ fn rotary_flowline_keeps_to_a_picked_strip() {
     let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
     assert!(g.iter().all(|r| r.max_depth < 0.01), "{g:?}");
 }
+
+/// (Mar, 2026-12-10, the impeller: "rotary deburr also takes a weird path", two slots across the
+/// blades' tops where they turn steeply down) the fins' top edges deburred: where a fin's top
+/// turns down its 56° slope, across the fin, the bit's tip was `depth` under the crease, buried
+/// below the slope, and the cone cut a V-groove across the fin. Every tip is on the part's
+/// surface: on a fin's side, or out on its slope.
+#[test]
+fn rotary_deburr_chamfers_a_crease_without_a_groove() {
+    let (mesh, _) = finned();
+    let mut j = job(
+        json!({"type": "rotary_deburr", "tool": 4, "x_range": [-30.0, -4.0],
+        "depth": 0.3, "min_angle": 45.0, "sample_mm": 0.2, "feed": 375.0, "plunge_feed": 60.0}),
+    );
+    let mut v = serde_json::to_value(&j).unwrap();
+    v["tools"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"number": 4, "description": "V-bit 90",
+        "kind": "vbit", "angle": 90.0, "diameter": 4.0, "flute_length": 4.0}));
+    v["stock"]["radius"] = json!(11.05);
+    j = marcam::job::Job::from_json(&v.to_string()).unwrap();
+    let (_, moves) = plan(&j, &mesh);
+    // the tips (every 0.05 mm of the feed moves), and how deep each is inside a fin (its
+    // thickness and its height), at most
+    let mut tips: Vec<[f64; 3]> = Vec::new();
+    let (mut x, mut r, mut a) = (0.0f64, 0.0f64, 0.0f64);
+    let at = |x: f64, r: f64, a: f64| {
+        let (s, c) = a.to_radians().sin_cos();
+        [x, r * s, r * c]
+    };
+    for m in &moves {
+        match *m {
+            marcam::Move::Rapid {
+                x: nx,
+                r: nr,
+                a: na,
+            } => {
+                x = nx.unwrap_or(x);
+                r = nr.unwrap_or(r);
+                a = na.unwrap_or(a);
+            }
+            marcam::Move::Plunge { r: nr, .. } => r = nr,
+            marcam::Move::Cut {
+                x: nx,
+                r: nr,
+                a: na,
+                ..
+            } => {
+                let n = (((nx - x).abs() + (nr - r).abs() + r * (na - a).to_radians().abs()) / 0.05)
+                    .ceil()
+                    .max(1.0) as usize;
+                for k in 1..=n {
+                    let t = k as f64 / n as f64;
+                    tips.push(at(x + (nx - x) * t, r + (nr - r) * t, a + (na - a) * t));
+                }
+                (x, r, a) = (nx, nr, na);
+            }
+            _ => {}
+        }
+    }
+    let mut buried = 0.0f64;
+    let mut across = 0;
+    for p in &tips {
+        for k in 0..3 {
+            let th = (120.0 * k as f64 + TWIST * (p[0] - X[0])).to_radians();
+            let (s, c) = th.sin_cos();
+            let (r, v) = (p[1] * c + p[2] * s, -p[1] * s + p[2] * c);
+            if r > HUB && (-12.2..=-11.8).contains(&p[0]) && v.abs() < 0.3 {
+                across += 1;
+            }
+            let inside = (0.5 * THICK - v.abs()).min(tip(p[0]) - r);
+            buried = buried.max(inside);
+        }
+    }
+    eprintln!(
+        "{} tips, {across} across the crease, buried {buried:.3}",
+        tips.len()
+    );
+    // (the crease chamfered, across each fin)
+    assert!(across > 0, "the crease is left");
+    assert!(buried < 0.03, "a tip {buried:.3} mm inside a fin");
+}
