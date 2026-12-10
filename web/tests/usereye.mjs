@@ -10431,6 +10431,14 @@ try {
     await planned();
     const k4 = await look();
     check("its X range typed (-15, 0.6): the handles there", near(k4.now.x[0], -15, 0.001) && near(k4.now.x[1], 0.6, 0.001) && JSON.stringify(k4.op.x) === "[-15,0.6]", JSON.stringify(k4));
+    // (the Material left thread: a drag begun on the middle of the part, to turn the view, moved
+    // a range handle there) a drag from the middle of the view turns the view; no limit moves
+    const mid = await read("(() => { const r = window.__marcam.state.three.renderer.domElement.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+    await drag(mid, [mid[0] + 80, mid[1] + 30], 12);
+    await settled();
+    const k5 = await look();
+    check("a drag begun on the middle of the part turns the view, not a limit: the camera moved, the operation's X, A and radius as they were",
+      JSON.stringify(k5.cam) !== JSON.stringify(k4.cam) && JSON.stringify(k5.op) === JSON.stringify(k4.op), JSON.stringify({ k4: { cam: k4.cam, op: k4.op }, k5: { cam: k5.cam, op: k5.op } }));
     await clean("an operation's limits on the 4th axis");
     // ---- on a vise: the plate's dome (3D finishing)
     await load("plate");

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A drag begun on the middle of a rotary part turns the view again (2026-12-10)
+
+With a rotary operation that has an A range selected (the impeller's adaptive finish, say), a drag begun on the middle of the part moved the A range's end instead of turning the view: its handles sat over the middle of the part. The A ends and the tip-radius handle are now just past the part's free end.
+
 ### A limits for the rotary operations that cut all the way round (2026-12-09)
 
 (Mar: "add A limits to rotary operations that don't have them") Rotary turning, rotary roughing, flowline, wall, deburr, knurl, flank chamfer and rotary thread take an A range, as rotary finishing does, with A handles in the 3D view. Less than a full turn: only the moves within it are kept, and between them the tool goes out to the safe radius, turns there, comes in fast to just above the stock and feeds in. A full turn (the default) plans exactly as before.

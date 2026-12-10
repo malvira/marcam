@@ -356,10 +356,13 @@ export function rangeHandles({ state, rangeInfo, $ }) {
         h.position.set(...onBar(c.x[i], c.R * 1.3, am));
         h.quaternion.identity();
       });
-      if (c.has.has("a_range")) g.ha.forEach((h, i) => placeA(h, xm, c.R * 1.18, a[i]));
+      // (the A ends and the tip's radius past the part's free end, not over its middle: a drag
+      // begun on the middle of the impeller, to turn the view, grabbed the A range's end there)
+      const xf = Math.max(xhi, c.ends[1] ?? xhi) + 3;
+      if (c.has.has("a_range")) g.ha.forEach((h, i) => placeA(h, xf, c.R * 1.18, a[i]));
       if (c.has.has("min_radius")) {
         if (g.minShell.visible) shell(g.minShell, g.minEdges, xlo, xhi, a[0], a[1], c.minR);
-        g.hr.position.set(...onBar(xlo + (xhi - xlo) * 0.25, Math.max(c.minR, 0.01), am));
+        g.hr.position.set(...onBar(xf, Math.max(c.minR, 0.01), am));
         g.hr.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3(...onBar(0, 1, am)));
       }
       // (radii: engrave, V-carve wrapped round the bar)
