@@ -568,7 +568,10 @@ and angle (and it first says whether the part's mesh is closed), in a vise by X 
 the part's top, with the deepest cell below it (`gouge_at` in `--json`). They say which operation to extend or refine: a front edge (section 5's
 `x_range`), a scallop (a smaller stepover or `finish`; the plate example's fillet needs
 `finish = 0.1`, at 0.5 it left 0.08 mm in its corners). Rest material in corners a ball cannot
-reach is counted apart and is expected.
+reach is counted apart and is expected, and so is what is "left under an overhang" (`undercut*` in
+`--json`): material standing under a blade or ledge that leans over, which no 4-axis tool square to X
+reaches. Both are material left, not cuts into the part: a gouge is what `run` and `simulate`'s gouge
+check report.
 
 To share the whole project as one file (it opens in the web app with the part, and a stock from a
 file, inside):

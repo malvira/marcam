@@ -28,8 +28,9 @@ sh scripts/check.sh --fast
   the gate without it), and rotary adaptive finishing off a boss's edge (`studded_bar.rs`, 3 s: on
   `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
   0.15 mm under an edge until 2026-12-10);
-- the command line (`simulate` starting from a stock from a file, on the 4th axis and in a vise,
-  since 2026-12-10: it said the file was "not given"; `convert --bundle` keeping that file), and the WebAssembly build under Node;
+- the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
+  the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
+  keeping that file; left3d's "left under an overhang" line), and the WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
@@ -225,7 +226,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | Suite | Run it |
 | --- | --- |
 | one Rust test file | `cargo test -p marcam-core --test <name>` |
-| command line | `cargo test --release -p marcam-cli --test cli` |
+| command line | `cargo test --release -p marcam-cli --lib --test cli` |
 | engine in WebAssembly | `node crates/marcam-wasm/js/test.mjs` |
 | JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs`, `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
 | web app | `node web/tests/e2e.mjs` |
@@ -545,6 +546,12 @@ The standard check for any operation that cuts to the part: judge it on the part
   (rotary jobs). On a block in a vise it simulates the block (`simulate_block_job`, `--h` mm cells)
   and measures it against the part's top: exit 1 when more than 0.05 mm is left anywhere on the part
   (inside corners a ball cannot reach included) or it is cut more than 0.02 mm below it.
+- On the 4th axis it counts apart, and does not fail on, what is left where no tool reaches: inside
+  corners narrower than the ball, and faces under an overhang (`undercut`, `max_undercut`,
+  `undercut_at` in `--json`: "left under an overhang"). These are material LEFT on the part, never a
+  cut into it; cuts into the part are the gouge check's (`run`, `simulate`). (2026-12-10: the toolpath
+  survey read 0.94 mm of `undercut` under a twisted blade as a gouge; an exact check of the tool against
+  the mesh found it never entered the part.)
 - In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
 - In the app: Material left, coloured over the part.
 

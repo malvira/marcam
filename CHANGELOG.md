@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `marcam left3d` says "left under an overhang", not "undercut" (2026-12-10)
+
+`marcam left3d` reported the material it could not measure as reachable as "faces no tool square to X reaches (under an overhang) ... deepest 0.94 mm". That read as a cut 0.94 mm into the part, and the toolpath survey took it for a gouge in rotary roughing and rotary wall finishing. It is material left under a blade that leans over, where no 4-axis tool reaches. The line now says "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part) ... most left". The `--json` field names (`undercut`, `max_undercut`, `undercut_at`) stay as they were. The docs and the marcam skill say that cuts into the part come from the gouge check.
+
 ### A selected operation's holes drawn over its range box, not under it (2026-12-11)
 
 A drilling operation selected (a copy of the plate's holes, as made with its copy button): each hole's line lies along an edge of the box of its top and depth (the range handles, v4.2.0), and the box's edges, drawn over everything, hid the holes' paths. The range's shells, boxes and their edges are drawn before the toolpaths now; the handles stay on top. usereye "the view's paths and setups": the copy's colour seen at all its holes (was 8%; red in full-27 and the PC run of ba2f3c8).
@@ -582,7 +586,6 @@ Play and the others) also picked the face under the button. Only a click on the 
 The 3D view's chuck (K) and tailstock (L) toggles were meant to show only on a 4th-axis setup, and the
 tailstock's only when it has one, but the bar's button style kept them on the screen on a vise setup
 too. They are now gone where there is nothing for them to show.
-
 
 
 ### Material left: the stock no longer looks see-through while the view turns; picks not painted over it (2026-12-05)
