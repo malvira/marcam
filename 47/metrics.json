@@ -1,0 +1,210 @@
+{
+ "before": {
+  "cut_mm": 8799.61592013135,
+  "cut_n": 10294,
+  "cut_min": 8.979825147498955,
+  "descent_mm": 1265.0189631527744,
+  "descent_n": 3660,
+  "descent_min": 4.142655220319046,
+  "rapid_mm": 4473.893921677731,
+  "rapid_n": 673,
+  "steep_down_n": 4274,
+  "steep_down_mm": 1423.7973096449218,
+  "steep_down_at_plunge_n": 3660,
+  "steep_down_min": 4.481642794178798,
+  "retracts": 224,
+  "safe_z": 5.0,
+  "retracts_to_safe": 225,
+  "path_mm": 14538.528804961854,
+  "total_min": 16.55,
+  "rapids_min": 2.2333333333333334,
+  "other_min": 1.0499999999999998,
+  "plunge": 301.0,
+  "nc_issues": 0,
+  "verify_default_issues": 4274,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 9.07849306057897,
+  "descent_min_est": 4.188173606087699,
+  "rotary": false,
+  "estimate": "47/work/out/before.nc: 16 min 33 s (cutting 13 min 16 s over 10065 mm, rapids 2 min 14 s over 4407 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 14851: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 14: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 53: Z descends at 296.4 mm/min (above plunge limit)",
+   "  line 54: Z descends at 294.6 mm/min (above plunge limit)",
+   "  line 55: Z descends at 296.1 mm/min (above plunge limit)",
+   "  line 56: Z descends at 296.4 mm/min (above plunge limit)",
+   "  line 57: Z descends at 294.8 mm/min (above plunge limit)",
+   "  line 58: Z descends at 292.6 mm/min (above plunge limit)",
+   "  line 59: Z descends at 289.8 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 14.0,
+   "mean_left": 7.719704631735554,
+   "over": [
+    248000,
+    248000,
+    248000,
+    248000
+   ],
+   "max_gouge": 0.0048990433839937175,
+   "gouge_cells": 0,
+   "worst": [
+    [
+     14.0,
+     0.05,
+     0.05
+    ],
+    [
+     14.0,
+     0.15000000000000002,
+     0.05
+    ],
+    [
+     14.0,
+     0.25,
+     0.05
+    ],
+    [
+     14.0,
+     0.35000000000000003,
+     0.05
+    ],
+    [
+     14.0,
+     0.45,
+     0.05
+    ],
+    [
+     14.0,
+     0.55,
+     0.05
+    ],
+    [
+     14.0,
+     0.65,
+     0.05
+    ],
+    [
+     14.0,
+     0.75,
+     0.05
+    ],
+    [
+     14.0,
+     0.8500000000000001,
+     0.05
+    ],
+    [
+     14.0,
+     0.9500000000000001,
+     0.05
+    ]
+   ]
+  }
+ },
+ "after": {
+  "cut_mm": 8852.42620718083,
+  "cut_n": 10446,
+  "cut_min": 9.034271602348834,
+  "descent_mm": 753.268407625595,
+  "descent_n": 3592,
+  "descent_min": 2.4364167358766875,
+  "rapid_mm": 3108.799344842752,
+  "rapid_n": 373,
+  "steep_down_n": 4219,
+  "steep_down_mm": 913.3736346210069,
+  "steep_down_at_plunge_n": 3592,
+  "steep_down_min": 2.7783405774581436,
+  "retracts": 124,
+  "safe_z": 5.0,
+  "retracts_to_safe": 125,
+  "path_mm": 12714.493959649177,
+  "total_min": 14.116666666666667,
+  "rapids_min": 1.45,
+  "other_min": 1.05,
+  "plunge": 301.0,
+  "nc_issues": 0,
+  "verify_default_issues": 4218,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 9.149243592547482,
+  "descent_min_est": 2.467423074119187,
+  "rotary": false,
+  "estimate": "47/work/out/after.nc: 14 min 07 s (cutting 11 min 37 s over 9606 mm, rapids 1 min 27 s over 3042 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 14534: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 14: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 53: Z descends at 296.4 mm/min (above plunge limit)",
+   "  line 54: Z descends at 294.6 mm/min (above plunge limit)",
+   "  line 55: Z descends at 296.1 mm/min (above plunge limit)",
+   "  line 56: Z descends at 296.4 mm/min (above plunge limit)",
+   "  line 57: Z descends at 294.8 mm/min (above plunge limit)",
+   "  line 58: Z descends at 292.6 mm/min (above plunge limit)",
+   "  line 59: Z descends at 289.8 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 14.0,
+   "mean_left": 7.719492500318662,
+   "over": [
+    248000,
+    248000,
+    248000,
+    248000
+   ],
+   "max_gouge": 0.004873593232244899,
+   "gouge_cells": 0,
+   "worst": [
+    [
+     14.0,
+     0.05,
+     0.05
+    ],
+    [
+     14.0,
+     0.15000000000000002,
+     0.05
+    ],
+    [
+     14.0,
+     0.25,
+     0.05
+    ],
+    [
+     14.0,
+     0.35000000000000003,
+     0.05
+    ],
+    [
+     14.0,
+     0.45,
+     0.05
+    ],
+    [
+     14.0,
+     0.55,
+     0.05
+    ],
+    [
+     14.0,
+     0.65,
+     0.05
+    ],
+    [
+     14.0,
+     0.75,
+     0.05
+    ],
+    [
+     14.0,
+     0.8500000000000001,
+     0.05
+    ],
+    [
+     14.0,
+     0.9500000000000001,
+     0.05
+    ]
+   ]
+  }
+ }
+}

@@ -38,3 +38,5 @@ Items 4, 10 have survey-work folders but no worktree; 12/13/14 have no before/af
 Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc, proj/run.log (CLI run: time, NC issues, gouge).
 | 17 | feature/survey-17-rotary-rough e1cdbfc | 8096 | seam bar (4 pockets, ribs at 45/135/225/315) | tests/fixtures/rotary_seam/seam_before_after.marcam | before, after |
 | 22 | feature/survey-22-pvec a1f9ab4 | - (CLI) | ridge, closed twisted blades | tests/fixtures/pvec/vectors_before_after.marcam, vectors_blades_wall.marcam | left3d default vs --vectors |
+| 47 | feature/survey-47-coast cb2c506 | 8099 | horseshoe.scad | tests/fixtures/coast/coast_before_after.marcam | before (links lift), after (links coast) |
+| 48 | feature/survey-48-slotfeed d75ea4e | 8100 | slotplate.scad | tests/fixtures/slotfeed/slot_before_after.marcam | before (F1000), matched (F600), after (slot_feed 0.6, ramp 3 deg) |
