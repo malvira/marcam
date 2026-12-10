@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary adaptive finish keeps to the faces picked and follows a narrow strip along itself (2026-12-10)
+
+Mar, one blade's tip picked on the impeller: "rotary adaptive finish comes up with crazy over-zealous toolpaths. it should really just machine the picked surface and follow the contour smoothly". Two causes. A ball rolling over the picked faces' edge rests on the edge, which the blade's side shares, and that counted as resting on the picks: the passes went on round the edge and down both sides of the blade (on the impeller, 73% of the cutting moves never touched the tip). Now a place is cut only where the tool is lower on the rest of the part beside the picks than on them. And the tip strip, about a millimetre wide, was cut in short strokes across it (levels where it falls towards the nose, straight rows where it bends), each one entered and left: 1,900 rapids. A narrow strip is now cut along itself, rings at even distances in from its edges linked one to the next: 24 rapids, every cut on the tip. `tests/rotary_picked_strip.rs` checks it on a finned hub with one fin's tip picked.
+
 ### `marcam convert --bundle` keeps a stock from a file (2026-12-10)
 
 `marcam convert --bundle` wrote only the part's files into the bundle. A setup whose stock is a mesh file, such as a fixture plate and its blank, opened in the web app without its stock until the file was added by hand. The bundle now holds every file the project names, the stock's included. A command-line test checks it, and a user-eye check opens such a bundle in the web app and plans it.
