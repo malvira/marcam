@@ -1,0 +1,407 @@
+{
+ "before": {
+  "cut_mm": 2841.7428279347623,
+  "cut_n": 588,
+  "cut_min": 2.841742827934762,
+  "descent_mm": 12.0,
+  "descent_n": 6,
+  "descent_min": 0.04,
+  "rapid_mm": 787.4796562492841,
+  "rapid_n": 77,
+  "steep_down_n": 6,
+  "steep_down_mm": 12.0,
+  "steep_down_at_plunge_n": 6,
+  "steep_down_min": 0.04,
+  "retracts": 27,
+  "safe_z": 5.0,
+  "retracts_to_safe": 28,
+  "path_mm": 3641.222484184046,
+  "total_min": 4.316666666666666,
+  "rapids_min": 0.3333333333333333,
+  "other_min": 1.0499999999999996,
+  "plunge": 300.0,
+  "nc_issues": 0,
+  "verify_default_issues": 6,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.8926172318839125,
+  "descent_min_est": 0.040716101449421074,
+  "rotary": false,
+  "estimate": "48/work/out/before.nc: 4 min 19 s (cutting 2 min 56 s over 2854 mm, rapids 20 s over 746 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 704: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 639: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 652: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 665: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 678: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 691: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 704: Z descends at 300.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 6.0,
+   "mean_left": 0.0016143950222820146,
+   "over": [
+    64,
+    64,
+    64,
+    64
+   ],
+   "max_gouge": 11.5,
+   "gouge_cells": 12,
+   "worst": [
+    [
+     6.0,
+     26.150000000000002,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     29.85,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     50.150000000000006,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     53.85,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     25.150000000000002,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     30.85,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     49.150000000000006,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     54.85,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     23.35,
+     13.950000000000003
+    ],
+    [
+     6.0,
+     47.35,
+     13.950000000000003
+    ]
+   ]
+  },
+  "engagement": {
+   "cut_mm": 1857.3842979273202,
+   "over1": 1314.2638019232406,
+   "over15": 1298.6620459934086,
+   "over2": 975.2152748824288,
+   "slot": 1287.0523921005808,
+   "ang_max": 180.0,
+   "ang_mean": 138.27850398213874,
+   "ang_p95": 180.0,
+   "w_max": 6.0,
+   "w_mean": 4.693052968960939,
+   "mm_over_90deg": 1365.55333093232,
+   "mm_over_120deg": 1293.5939132892686,
+   "nominal_ang": 90.0,
+   "hist": [
+    8.2,
+    91.3,
+    39.1,
+    15.9,
+    22.8,
+    43.7,
+    88.3,
+    73.0,
+    48.2,
+    31.2,
+    22.8,
+    18.0,
+    8.2,
+    10.3,
+    17.4,
+    484.3,
+    75.7,
+    697.8
+   ]
+  }
+ },
+ "matched": {
+  "cut_mm": 2841.7428279347623,
+  "cut_n": 588,
+  "cut_min": 4.736238046557937,
+  "descent_mm": 12.0,
+  "descent_n": 6,
+  "descent_min": 0.04,
+  "rapid_mm": 787.4796562492841,
+  "rapid_n": 77,
+  "steep_down_n": 6,
+  "steep_down_mm": 12.0,
+  "steep_down_at_plunge_n": 6,
+  "steep_down_min": 0.04,
+  "retracts": 27,
+  "safe_z": 5.0,
+  "retracts_to_safe": 28,
+  "path_mm": 3641.222484184046,
+  "total_min": 6.166666666666667,
+  "rapids_min": 0.3333333333333333,
+  "other_min": 1.0500000000000005,
+  "plunge": 300.0,
+  "nc_issues": 0,
+  "verify_default_issues": 6,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 4.74327391178268,
+  "descent_min_est": 0.04005942155065331,
+  "rotary": false,
+  "estimate": "48/work/out/matched.nc: 6 min 10 s (cutting 4 min 47 s over 2854 mm, rapids 20 s over 746 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 704: Z descends at 300.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 639: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 652: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 665: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 678: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 691: Z descends at 300.0 mm/min (above plunge limit)",
+   "  line 704: Z descends at 300.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 6.0,
+   "mean_left": 0.0016143950222820146,
+   "over": [
+    64,
+    64,
+    64,
+    64
+   ],
+   "max_gouge": 11.5,
+   "gouge_cells": 12,
+   "worst": [
+    [
+     6.0,
+     26.150000000000002,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     29.85,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     50.150000000000006,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     53.85,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     25.150000000000002,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     30.85,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     49.150000000000006,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     54.85,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     23.35,
+     13.950000000000003
+    ],
+    [
+     6.0,
+     47.35,
+     13.950000000000003
+    ]
+   ]
+  },
+  "engagement": {
+   "cut_mm": 1857.3842979273202,
+   "over1": 1314.2638019232406,
+   "over15": 1298.6620459934086,
+   "over2": 975.2152748824288,
+   "slot": 1287.0523921005808,
+   "ang_max": 180.0,
+   "ang_mean": 138.27850398213874,
+   "ang_p95": 180.0,
+   "w_max": 6.0,
+   "w_mean": 4.693052968960939,
+   "mm_over_90deg": 1365.55333093232,
+   "mm_over_120deg": 1293.5939132892686,
+   "nominal_ang": 90.0,
+   "hist": [
+    8.2,
+    91.3,
+    39.1,
+    15.9,
+    22.8,
+    43.7,
+    88.3,
+    73.0,
+    48.2,
+    31.2,
+    22.8,
+    18.0,
+    8.2,
+    10.3,
+    17.4,
+    484.3,
+    75.7,
+    697.8
+   ]
+  }
+ },
+ "after": {
+  "cut_mm": 3063.066349465956,
+  "cut_n": 638,
+  "cut_min": 4.410054672817701,
+  "descent_mm": 0,
+  "descent_n": 0,
+  "descent_min": 0,
+  "rapid_mm": 680.3966562492841,
+  "rapid_n": 67,
+  "steep_down_n": 0,
+  "steep_down_mm": 0,
+  "steep_down_at_plunge_n": 0,
+  "steep_down_min": 0,
+  "retracts": 22,
+  "safe_z": 5.0,
+  "retracts_to_safe": 23,
+  "path_mm": 3743.4630057152403,
+  "total_min": 5.766666666666667,
+  "rapids_min": 0.2833333333333333,
+  "other_min": 1.0499999999999998,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 4.433333333333334,
+  "descent_min_est": 0.0,
+  "rotary": false,
+  "estimate": "48/work/out/after.nc: 5 min 46 s (cutting 4 min 26 s over 3063 mm, rapids 17 s over 639 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "48/work/out/after.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5, ramp 30 deg)",
+  "verify_issues": [],
+  "left3d": {
+   "max_left": 6.0,
+   "mean_left": 0.0016143950222820146,
+   "over": [
+    64,
+    64,
+    64,
+    64
+   ],
+   "max_gouge": 11.5,
+   "gouge_cells": 16,
+   "worst": [
+    [
+     6.0,
+     26.150000000000002,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     29.85,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     50.150000000000006,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     53.85,
+     13.150000000000002
+    ],
+    [
+     6.0,
+     25.150000000000002,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     30.85,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     49.150000000000006,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     54.85,
+     13.350000000000001
+    ],
+    [
+     6.0,
+     23.35,
+     13.950000000000003
+    ],
+    [
+     6.0,
+     47.35,
+     13.950000000000003
+    ]
+   ]
+  },
+  "engagement": {
+   "cut_mm": 1853.363793153164,
+   "over1": 1302.2301227596004,
+   "over15": 1276.6630725541336,
+   "over2": 1147.848581102559,
+   "slot": 1164.9974179321493,
+   "ang_max": 180.0,
+   "ang_mean": 138.31413385447448,
+   "ang_p95": 180.0,
+   "w_max": 6.0,
+   "w_mean": 4.6985336195822365,
+   "mm_over_90deg": 1359.6348294499785,
+   "mm_over_120deg": 1295.846744007651,
+   "nominal_ang": 90.0,
+   "hist": [
+    8.6,
+    89.5,
+    39.5,
+    18.0,
+    24.4,
+    42.9,
+    86.1,
+    63.4,
+    60.1,
+    23.8,
+    18.6,
+    21.4,
+    11.2,
+    11.0,
+    19.1,
+    490.5,
+    73.7,
+    690.2
+   ]
+  }
+ },
+ "_engage_feed": "== before\nout/before.nc: cut 1857 mm; full width: 1235 mm at F1000; peak width x feed 8499 mm2/min; straight plunges 6, ramp moves 351 (level moves only measured)\n== matched\nout/matched.nc: cut 1857 mm; full width: 1235 mm at F600; peak width x feed 5100 mm2/min; straight plunges 6, ramp moves 351 (level moves only measured)\n== after\nout/after.nc: cut 1853 mm; full width: 912 mm at F600, 1 mm at F1000; peak width x feed 5668 mm2/min; straight plunges 0, ramp moves 367 (level moves only measured)\n"
+}
