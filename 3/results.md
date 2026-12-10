@@ -64,3 +64,8 @@ On item 45's branch at 6a2eb8f, the same twisted-blades part was rotary roughed 
 | steep-descent time, whole program | 67.9 min | 62.6 min |
 
 The material left and the gouge are identical in both runs. The plots are in `45/blades_*`.
+
+Undercut note: left3d also finds a small undercut on the wall finish at a blade root (X -18.6,
+r 6.0, A 90): 9 points at 1.16 mm with the lean per point, 10 at 1.25 mm with the smooth lean. It
+is confirmed real (about 1.21 mm) and pre-existing in main's rotary wall finish, and it is in the
+bug queue. The smooth lean does not cause it. The CLI gouge check (0.0040 mm) misses it.
