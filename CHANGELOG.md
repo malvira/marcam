@@ -5,8 +5,9 @@
 ### Trochoidal slots in adaptive pockets (survey item 18, branch feature/survey-18-adaptive)
 
 - An adaptive pocket takes Slots (advanced): Straight (the default, as before) or Trochoidal:
-  where it must slot, loops where there is room. On the test pocket (arms 1.3 and 1.6 x the tool
-  wide) it does not lower the load (193 mm at the slot feed against 165) and saves 5 s: no gain.
+  where it must slot, trochoidal loops where there is room. On the test pockets it cuts full
+  slots down (123 to 11 mm, 41 to 7 mm) but takes 42% and 7% longer, and on the wider arms cuts
+  more at over twice the stepover (50 to 115 mm): mixed, no clear gain yet.
 
 ### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
 

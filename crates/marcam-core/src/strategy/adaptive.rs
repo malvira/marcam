@@ -407,9 +407,9 @@ impl Level<'_> {
         (pts, false, heavy)
     }
 
-    /// (survey item 18) One loop of a trochoidal slot from `p` heading `a`: its centre the
-    /// stepover's width ahead and a loop's radius across, round it once and back to the start of
-    /// the next loop, every point where the tool may stand. The loop's radius the most room there
+    /// (survey item 18) One loop of a trochoidal slot from `p` heading `a`: its centre a loop's
+    /// radius across, moving the stepover's width ahead as it goes round once to the start of the
+    /// next loop, every point where the tool may stand. The loop's radius the most room there
     /// is, from three quarters of the tool's radius down to a fifth of it; None: no room (a
     /// straight slot). The points and each one's feed share pushed; how many steps it took.
     fn loop_on(
@@ -427,20 +427,25 @@ impl Level<'_> {
         let (u, v) = ([a.dcos(), a.dsin()], [-a.dsin(), a.dcos()]);
         let mut rho = 0.75 * r;
         while rho >= 0.2 * r {
-            // the loop's centre: `ae` ahead and `rho` to the inside of the turn, so the loop
-            // starts where the tool is
-            let c = [
-                p[0] + 0.5 * ae * u[0] + side * rho * v[0],
-                p[1] + 0.5 * ae * u[1] + side * rho * v[1],
-            ];
-            let phi0 = (p[1] - c[1]).datan2(p[0] - c[0]);
-            let ring: Vec<[f64; 2]> = (1..=N)
-                .map(|k| {
-                    let f = phi0 + side * std::f64::consts::TAU * k as f64 / N as f64;
-                    [c[0] + rho * f.dcos(), c[1] + rho * f.dsin()]
-                })
-                .collect();
-            if ring.iter().all(|&q| self.may(q)) {
+            // the loop's centre `rho` to the inside of the turn (so the loop starts where the
+            // tool is), moving `ae` ahead over the loop: a trochoid, the next loop `ae` on
+            // (either side of the tool, whichever has the room)
+            let ring = [side, -side].iter().find_map(|&w| {
+                let c = [p[0] + w * rho * v[0], p[1] + w * rho * v[1]];
+                let phi0 = (p[1] - c[1]).datan2(p[0] - c[0]);
+                let ring: Vec<[f64; 2]> = (1..=N)
+                    .map(|k| {
+                        let t = k as f64 / N as f64;
+                        let f = phi0 + side * std::f64::consts::TAU * t;
+                        [
+                            c[0] + ae * t * u[0] + rho * f.dcos(),
+                            c[1] + ae * t * u[1] + rho * f.dsin(),
+                        ]
+                    })
+                    .collect();
+                ring.iter().all(|&q| self.may(q)).then_some(ring)
+            });
+            if let Some(ring) = ring {
                 let step = std::f64::consts::TAU * rho / N as f64;
                 for q in ring {
                     let new = self.cut_at(q, r);

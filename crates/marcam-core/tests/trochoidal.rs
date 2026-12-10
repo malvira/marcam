@@ -1,7 +1,7 @@
-//! Trochoidal slots in adaptive clearing (survey item 18): on `tests/fixtures/narrow` (a pocket
-//! with two narrow arms), `slots = "trochoidal"` plans clean, takes no longer, and the arms are
-//! still cleared (the same pocket floor reached). It did not lower the load: see the item's
-//! README (the arms are too narrow for loops big enough to matter).
+//! Trochoidal slots in adaptive clearing (survey item 18): on `tests/fixtures/narrow` (two
+//! plates: a pocket with arms 1.3 and 1.6 x the tool wide, and one with arms 1.9, 2.2 and 2.5 x),
+//! `slots = "trochoidal"` plans clean and no more than half as long again. The load it saves and
+//! costs is in the item's README.
 
 use marcam::mesh::Mesh;
 use std::path::PathBuf;
@@ -14,13 +14,26 @@ fn trochoidal_slots_plan_clean() {
     )
     .unwrap();
     let libs = marcam::profiles::builtin_libraries();
-    let mesh = Mesh::load(&d.join("narrow.stl")).unwrap();
-    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|_| Some(mesh.clone())).unwrap();
+    let narrow = Mesh::load(&d.join("narrow.stl")).unwrap();
+    let wide = Mesh::load(&d.join("wide.stl")).unwrap();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|s| {
+        Some(if s.contains("wide") {
+            wide.clone()
+        } else {
+            narrow.clone()
+        })
+    })
+    .unwrap();
     let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
     let mut t = Vec::new();
-    for setup in ["before", "after"] {
+    for setup in ["before", "after", "wide_before", "wide_after"] {
         let job = &jobs.iter().find(|(s, _)| s == setup).unwrap().1;
-        let tps = marcam::plan_with_mesh(job, Some(&mesh)).unwrap();
+        let mesh = if setup.starts_with("wide") {
+            &wide
+        } else {
+            &narrow
+        };
+        let tps = marcam::plan_with_mesh(job, Some(mesh)).unwrap();
         let issues = marcam::verify_gcode(
             &marcam::post(&tps[0], &m.post),
             &marcam::limits_for(&tps[0], &m.post),
@@ -36,5 +49,5 @@ fn trochoidal_slots_plan_clean() {
         eprintln!("{setup}: {:.2} min", s / 60.0);
         t.push(s);
     }
-    assert!(t[1] <= t[0] * 1.05, "{t:?}");
+    assert!(t[1] <= t[0] * 1.5 && t[3] <= t[2] * 1.5, "{t:?}");
 }
