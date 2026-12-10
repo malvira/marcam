@@ -104,3 +104,16 @@ length go up.
 Mesh note (from survey item 22): the twisted-blades test part was exported with 1,328 open edges.
 left3d's overhang readings on the blades (the "undercut" figures above) came from that open mesh.
 The export is fixed on `feature/survey-22-pvec` (a closed solid), and there left3d finds none.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `lean_descents_combined.marcam`:
+- alone_after: `app/alone_after_app.png`, `app/alone_after_left.png`
+- alone_before: `app/alone_before_app.png`, `app/alone_before_left.png`
+- roughed_after: `app/roughed_after_app.png`, `app/roughed_after_lastop_app.png`, `app/roughed_after_left.png`
+- roughed_before: `app/roughed_before_app.png`, `app/roughed_before_lastop_app.png`, `app/roughed_before_left.png`
