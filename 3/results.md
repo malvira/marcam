@@ -52,3 +52,15 @@ the same count of points over 0.05 mm within 0.1%, the gouge check is the same, 
   build session.
 - My reversal count differs from the build README's (their rule is not recorded); the ratio is
   similar.
+
+## v2 note: wall finish with descents fed by the stock (item 45, 6a2eb8f)
+
+On item 45's branch at 6a2eb8f, the same twisted-blades part was rotary roughed and then wall finished. It used per-point lean, because item 3's smooth lean is not on that branch.
+
+| | plunge-fed descents (before) | stock-fed descents (after) |
+| --- | --- | --- |
+| wall finish op | 20:11 | 15:15 |
+| whole setup | 1:53 | 1:48 |
+| steep-descent time, whole program | 67.9 min | 62.6 min |
+
+The material left and the gouge are identical in both runs. The plots are in `45/blades_*`.
