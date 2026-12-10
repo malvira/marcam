@@ -202,7 +202,11 @@ proposal ([operation-plugins.md](operation-plugins.md)).
 The flip wizard (survey item 36): `wizards::FlipWizard` edits the project as JSON: the setup's
 contours down to the block's bottom or past it stop at the part's bottom (`tabs` 0), and a setup
 `<id>_flip` after it takes `from_previous` stock turned `x180` (Y mirrored, X kept: a stop at the
-jaws' left end finds the block again) with one `face` down to the part's old bottom, less `skin`.
+jaws' left end finds the block again) with one `face` down to the part's old bottom, less `skin`. `register = "dowels"` (`run_xy`, the
+part's X extent): a `drill` `<id>_dowels` through the block at the stock's middle Y (which the
+turn about X keeps) halfway into the margins left and right of the part (each at least 2 mm), in
+the setup's first output; the flipped setup's first operation `<id>_flip_register` drills 1 mm
+at the same points, in an output of its own.
 
 ## Conventions
 

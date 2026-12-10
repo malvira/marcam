@@ -200,7 +200,7 @@ Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundl
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
 | `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles). |
 | `wizards::KnurlWizard` | The knurl wizard. |
-| `wizards::FlipWizard` | (survey item 36) A vise setup's second side: its through cut-outs stop at the part's bottom (no tabs), and a setup after it faces the block turned over about X down to the part's old bottom. |
+| `wizards::FlipWizard` | (survey item 36) A vise setup's second side: its through cut-outs stop at the part's bottom (no tabs), and a setup after it faces the block turned over about X down to the part's old bottom. `register: "dowels"` (with `run_xy`) adds dowel holes on the flip axis and a check in the flipped setup. |
 | `sim::Playback` | Material-removal playback (rotary). |
 | `sim3::Heightmap3` | Material removal for 3-axis programs (a Z heightmap of the block). |
 | `project::simulate_project` | Simulate all setups in order. |

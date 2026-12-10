@@ -26,6 +26,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |
 | Flip wizard for a vise part's second side, CLI `wizard flip` (survey item 36; no button on the page: no UI change asked) | on branch feature/survey-36-flip, for Mar to review (2026-12-10) |
+| Flip wizard register: dowel holes on the flip axis, checked when flipped (survey item 36, from Kiri:Moto) | on branch feature/survey-36-flip, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |

@@ -414,6 +414,12 @@ pub struct FlipWizard {
     pub stop_cut_outs: bool,
     pub face_feed: f64,
     pub plunge_feed: f64,
+    /// (survey item 36, Kiri:Moto's register) "none" (as before) or "dowels": two holes drilled
+    /// through the block on the flip axis (the block's middle in Y, which the turn about X keeps),
+    /// outside the part (halfway into the block's margin left and right of it), with the facing
+    /// tool, and in the flipped setup a check at the same places 1 mm into them first (it cuts
+    /// air when the block is back where it was: pins in them hold it on a fixture plate).
+    pub register: String,
 }
 
 impl Default for FlipWizard {
@@ -425,6 +431,7 @@ impl Default for FlipWizard {
             stop_cut_outs: true,
             face_feed: 800.0,
             plunge_feed: 60.0,
+            register: "none".into(),
         }
     }
 }
@@ -433,6 +440,17 @@ impl FlipWizard {
     /// Change the setup and add the flipped one after it. `part_z`: the part's lowest and highest
     /// Z in the setup (from its model).
     pub fn run(&self, p: &mut Project, part_z: [f64; 2]) -> Result<WizardResult, String> {
+        self.run_xy(p, part_z, None)
+    }
+
+    /// [`FlipWizard::run`], with the part's X extent (`register` "dowels" needs it: the holes
+    /// go in the block's margin beside it).
+    pub fn run_xy(
+        &self,
+        p: &mut Project,
+        part_z: [f64; 2],
+        part_x: Option<[f64; 2]>,
+    ) -> Result<WizardResult, String> {
         let mut v = serde_json::to_value(&*p).map_err(|e| e.to_string())?;
         let setups = v["setups"].as_array_mut().ok_or("flip wizard: no setups")?;
         let k = setups
@@ -501,6 +519,44 @@ impl FlipWizard {
                 .ok_or("flip wizard: no flat tool for the facing (give face_tool)")?
                 as u32
         };
+        // (register) the dowel holes: on the flip axis, halfway into the margins beside the part
+        let mut dowels: Vec<[f64; 2]> = Vec::new();
+        if self.register == "dowels" {
+            let px = part_x.ok_or("flip wizard: register dowels needs the part's X extent")?;
+            let (bx0, bx1) = (num(&stock["min"][0]), num(&stock["max"][0]));
+            let ym = 0.5 * (num(&stock["min"][1]) + num(&stock["max"][1]));
+            let (ml, mr) = (px[0] - bx0, bx1 - px[1]);
+            if ml.min(mr) < 2.0 {
+                return Err(format!(
+                    "flip wizard: register dowels need 2 mm of block beside the part (left {ml:.2}, right {mr:.2})"
+                ));
+            }
+            dowels = vec![
+                [snap(px[0] - 0.5 * ml), snap(ym)],
+                [snap(px[1] + 0.5 * mr), snap(ym)],
+            ];
+            let drill = serde_json::json!({
+                "id": format!("{}_dowels", self.setup), "name": "Dowel holes on the flip axis (register)",
+                "type": "drill", "tool": tool, "points": dowels, "depth": snap(height + 0.5),
+                "peck": 1.0, "retract": 1.0, "feed": self.plunge_feed.max(60.0),
+            });
+            let s = &mut v["setups"][k];
+            s["operations"]
+                .as_array_mut()
+                .ok_or("flip wizard: no operations")?
+                .push(drill);
+            for o in s["outputs"].as_array_mut().into_iter().flatten() {
+                if let Some(ops) = o["operations"].as_array_mut() {
+                    ops.push(serde_json::json!(format!("{}_dowels", self.setup)));
+                    break;
+                }
+            }
+            changed.push(format!("{}_dowels", self.setup));
+            notes.push(format!(
+                "{}_dowels: two holes through the block on the flip axis (Y {:.3}) at X {:.3} and {:.3}",
+                self.setup, ym, dowels[0][0], dowels[1][0]
+            ));
+        }
         let setups = v["setups"].as_array_mut().expect("checked");
         let id = format!("{}_flip", self.setup);
         if setups.iter().any(|s| s["id"] == id.as_str()) {
@@ -523,6 +579,22 @@ impl FlipWizard {
             "feed": self.face_feed, "plunge_feed": self.plunge_feed
         }]);
         s2["outputs"] = serde_json::json!([{"name": id, "title": format!("{} flipped", self.setup), "operations": [op_id]}]);
+        let mut check_id = None;
+        if !dowels.is_empty() {
+            // (the turn about X keeps them where they were: X kept, Y on the axis)
+            let c = format!("{id}_register");
+            s2["operations"].as_array_mut().expect("set").insert(0, serde_json::json!({
+                "id": c, "name": "Register check: 1 mm into the dowel holes (cuts air when aligned)",
+                "type": "drill", "tool": tool, "points": dowels, "depth": 1.0,
+                "peck": 1.0, "retract": 1.0, "feed": self.plunge_feed.max(60.0),
+            }));
+            s2["outputs"] = serde_json::json!([
+                {"name": format!("{id}_register"), "title": format!("{} flipped: register check", self.setup), "operations": [c.clone()]},
+                {"name": id, "title": format!("{} flipped", self.setup), "operations": [op_id]}
+            ]);
+            notes.push(format!("{c}: the flipped block checked at the dowel holes first, its own program: it cuts nothing when the block is back where it was"));
+            check_id = Some(c);
+        }
         if let Some(o) = s2.as_object_mut() {
             o.remove("exports");
         }
@@ -536,7 +608,7 @@ impl FlipWizard {
         }
         *p = serde_json::from_value(v).map_err(|e| e.to_string())?;
         Ok(WizardResult {
-            operations: [changed, vec![op_id]].concat(),
+            operations: [changed, check_id.into_iter().collect(), vec![op_id]].concat(),
             outputs: vec![id],
             notes,
         })

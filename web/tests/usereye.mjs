@@ -6127,7 +6127,14 @@ try {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')"), "the project opened", 60000 * SLACK);
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')"), "the after setup's operation", 60000 * SLACK);
     await click("#tree .tree-op[data-op=after_flip_face] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
@@ -6135,6 +6142,29 @@ try {
     await shot("flip_after");
     check("flip wizard: the project planned", res.tabs.length >= 3 && !res.error, JSON.stringify(res));
     await clean("flip wizard");
+  }
+  // ---------------------------------------------------------------- flip register
+  // (survey item 36, Kiri:Moto's register) the before/after project (the vise stop alone; dowel
+  // holes) opened as a person opens it: the after's flipped setup, its register check first, plans
+  if (want("flip register")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after_flip"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_register]')"), "the register check", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after_flip_register] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flip_register_after");
+    check("flip register: the flipped setup with its register check planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    await clean("flip register");
   }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and

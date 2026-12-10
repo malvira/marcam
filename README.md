@@ -226,7 +226,9 @@ The other commands:
 - `marcam toolpath job.json` prints the machine-neutral toolpath as JSON.
 - `marcam wizard flip project.marcam.toml --setup vise` (survey item 36): the setup's through
   cut-outs stop at the part's bottom (no tabs) and a setup after it faces the block turned over
-  down to the part's old bottom.
+  down to the part's old bottom. With `--params` `{"register": "dowels"}` (Kiri:Moto's register) it
+  also drills two holes through the block on the flip axis beside the part, and the flipped
+  setup checks them first (its own program; pins in them hold the turned block where it was).
 - `marcam mesh-info part.3mf` prints the triangle count, the bounding box and the largest
   radius about X.
 

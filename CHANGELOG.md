@@ -9,6 +9,10 @@
   new setup takes the block turned over about X and faces it down to the part's old bottom. On
   the test block: the before cuts right through with 4 tabs (6:04, then the tabs cut off and filed
   by hand); the after is 4:13 plus 7:05 facing the turned-over block, no tabs, no hand work.
+- Register (Kiri:Moto; `register = "dowels"`, off by default): two dowel holes through the block
+  on the flip axis, beside the part, drilled in the first side (+0:45), and a check 1 mm into them
+  as the flipped side's first program (1:09 with its tool change; it cuts air when the block is
+  back where it was). Pins in them put the turned block back without relying on the vise stop.
 
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 

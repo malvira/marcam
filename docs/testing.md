@@ -60,7 +60,9 @@ The flip wizard (survey item 36): `crates/marcam-core/tests/flip_wizard.rs` on
 `tests/fixtures/flip` (a pocketed plate in a block, cut out through with 4 tabs): after the wizard
 the cut-out is 8 deep without tabs, the flipped setup faces 4 mm, both setups plan; a second run
 or an unknown setup is refused and changes nothing. The usereye section "flip wizard" opens
-`tests/fixtures/flip/flip_before_after.marcam` (the before and the wizard's after side by side).
+`tests/fixtures/flip/flip_before_after.marcam` (the before and the wizard's after side by side). Register: `register_dowels_go_on_the_flip_axis_beside_the_part`
+on `flip_register_before_after.marcam` (before: the vise stop alone; after: dowels), every
+program verified clean; the usereye section "flip register" opens it.
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4

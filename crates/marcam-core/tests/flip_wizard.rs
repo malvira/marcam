@@ -87,3 +87,67 @@ fn a_second_run_or_an_unknown_setup_is_refused() {
     .is_err());
     assert_eq!(q, before());
 }
+
+/// (survey item 36, Kiri:Moto's register) `register = "dowels"`: two holes through the block on
+/// the flip axis beside the part, and the flipped setup checks them first, as its own program.
+/// The fixture `flip_register_before_after.marcam` has both: "before" flipped by the vise stop
+/// alone, "after" with the dowels.
+#[test]
+fn register_dowels_go_on_the_flip_axis_beside_the_part() {
+    let mut p = before();
+    let w = FlipWizard {
+        setup: "vise".into(),
+        register: "dowels".into(),
+        ..Default::default()
+    };
+    assert!(
+        w.run(&mut before(), [-8.0, 0.0]).is_err(),
+        "needs the part's X"
+    );
+    let res = w.run_xy(&mut p, [-8.0, 0.0], Some([0.0, 40.0])).unwrap();
+    eprintln!("{:#?}", res.notes);
+    let v = serde_json::to_value(&p).unwrap();
+    let ops = v["setups"][0]["operations"].as_array().unwrap();
+    let d = ops.iter().find(|o| o["id"] == "vise_dowels").unwrap();
+    // the block -5..45 x -5..35: its middle in Y (kept by the turn about X), the margins' middles
+    assert_eq!(d["points"], serde_json::json!([[-2.5, 15.0], [42.5, 15.0]]));
+    assert!(
+        d["depth"].as_f64().unwrap() > 12.0,
+        "through the block: {d}"
+    );
+    assert!(v["setups"][0]["outputs"][0]["operations"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!("vise_dowels")));
+    let s2 = &v["setups"][1];
+    assert_eq!(s2["operations"][0]["id"], "vise_flip_register");
+    assert_eq!(s2["operations"][0]["points"], d["points"]);
+    assert_eq!(s2["outputs"].as_array().unwrap().len(), 2);
+    let planned = plan_all(&p);
+    assert!(planned.iter().all(|(_, n)| *n > 0), "{planned:?}");
+    // too little block beside the part: refused
+    assert!(w
+        .run_xy(&mut before(), [-8.0, 0.0], Some([-4.0, 40.0]))
+        .is_err());
+    // the fixture plans clean, every program
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(dir().join("flip_register_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let mesh = marcam::mesh::Mesh::load(&dir().join("flip.stl")).unwrap();
+    let libs = marcam::profiles::builtin_libraries();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|_| Some(mesh.clone())).unwrap();
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    assert_eq!(jobs.len(), 4);
+    for (id, job) in &jobs {
+        for tp in marcam::plan_with_mesh(job, Some(&mesh)).unwrap() {
+            let nc = marcam::post(&tp, &m.post);
+            let issues = marcam::verify_gcode(&nc, &marcam::limits_for(&tp, &m.post));
+            assert!(
+                issues.is_empty(),
+                "{id}: {:?}",
+                &issues[..issues.len().min(3)]
+            );
+        }
+    }
+}

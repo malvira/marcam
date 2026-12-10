@@ -64,7 +64,8 @@ USAGE:
       derived from the model's faces (defaults: the Z1 knob).
   marcam wizard flip <project> --setup <id> [--params <p.json>] [--out <file>]
       (survey item 36) The setup's cut-outs stop at the part's bottom; a setup after it takes
-      the block turned over about X and faces it down to the part's old bottom.
+      the block turned over about X and faces it down to the part's old bottom. Params
+      register = dowels (in --params): two holes through the block on the flip axis, checked first.
   marcam ops list | show <type> | check <job-or-project.json>
   marcam ops defaults <type> <job-or-project.json> [--setup id] [--tool n] [--machine id]
       A new operation with every parameter filled from the setup's tools,
@@ -280,12 +281,14 @@ fn cmd_wizard_flip(o: &Opts) -> Result<ExitCode, String> {
         .ok_or(format!("no setup {:?}", w.setup))?;
     // the part's lowest and highest Z: its meshes' bounds
     let mut z = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut x = [f64::INFINITY, f64::NEG_INFINITY];
     for id in &setup.part {
         if let Some(m) = p.models.iter().find(|m| &m.id == id) {
             if let marcam::project::ModelKind::Mesh(src) = &m.kind {
                 let mesh = src.load(&dir).map_err(|e| format!("model {id}: {e}"))?;
                 if let Some((lo, hi)) = mesh.bounds() {
                     z = [z[0].min(lo[2]), z[1].max(hi[2])];
+                    x = [x[0].min(lo[0]), x[1].max(hi[0])];
                 }
             }
         }
@@ -293,7 +296,7 @@ fn cmd_wizard_flip(o: &Opts) -> Result<ExitCode, String> {
     if !z[0].is_finite() {
         return Err("flip wizard: the setup's part has no mesh to find its bottom from".into());
     }
-    let res = w.run(&mut p, z)?;
+    let res = w.run_xy(&mut p, z, x[0].is_finite().then_some(x))?;
     for n in &res.notes {
         eprintln!("note: {n}");
     }
