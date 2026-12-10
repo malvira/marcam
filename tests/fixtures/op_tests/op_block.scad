@@ -9,7 +9,7 @@
 //   waterline       the dome's sides and the pocket's wall (ball)
 //   drill           two 3 mm through holes (drill-3)
 //   bore            an 8 mm through hole, and the M6 tap-drill hole (5 mm, blind, 8 deep)
-//   thread_mill     M6 x 1 inside that hole, and M6 x 1 outside a 6 mm boss on a corner shoulder
+//   thread_mill     M6 x 1 inside that hole, and M6 x 1 outside a 6 mm boss standing in a pocket
 //   chamfer         the 8 mm hole's edge and the part's outline (V-bit deburr)
 //   engrave, vcarve text on the top (marcam's own font, typed in the operation)
 //   contour         the cut-out round the outline, with tabs
@@ -32,11 +32,12 @@ module rrect(x, y, r) { offset(r) offset(-r) square([x, y], center = true); }
 module part_body() {
   difference() {
     translate([x0 + px / 2, y0 + py / 2, bottom]) linear_extrude(top - bottom) rrect(px, py, corner_r);
-    // the shoulder the boss stands on: the corner x 37.., y ..22, 6 deep (open to the sides)
-    translate([37, y0 - 1, top - 6]) cube([px, 22 - y0 + 1, 10]);
+    // the pocket the boss stands in: 18 x 16, corners r 3, 6 deep, 5 mm or more round the boss
+    // of room for the thread mill (an open corner shoulder put its lead-out in the uncut margin)
+    translate([44, 14, top - 6]) linear_extrude(10) rrect(18, 16, 3);
   }
-  // the M6 boss on the shoulder, flush with the top
-  translate([46, 13, top - 6 - eps]) cylinder(d = 6, h = 6 + eps);
+  // the M6 boss in its pocket, flush with the top
+  translate([44, 14, top - 6 - eps]) cylinder(d = 6, h = 6 + eps);
 }
 
 difference() {

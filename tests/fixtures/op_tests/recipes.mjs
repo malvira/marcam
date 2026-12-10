@@ -16,8 +16,15 @@ const T = {
   engrave: "Engraving metal 30.{0,4} x 0\\.2 mm",
   thread60: "Engraving metal 60.{0,4} x 0\\.1",
 };
-// (not one already picked: a second click on it would unpick it)
-const label = (re) => `(x) => new RegExp(${JSON.stringify(re)}).test(x.label) && !window.__marcam.state.tree.pick?.sel?.has(x.id)`;
+// A pick by its label: a regex; "<regex>#n" the n-th (from 0) of those that match. Not one already
+// picked (a second click on it would unpick it).
+const label = (p) => {
+  const m = p.match(/^(.*)#(\d+)$/);
+  const re = JSON.stringify(m ? m[1] : p);
+  return m
+    ? `(x, i, all) => all.filter((y) => new RegExp(${re}).test(y.label)).indexOf(x) === ${m[2]} && !window.__marcam.state.tree.pick?.sel?.has(x.id)`
+    : `(x) => new RegExp(${re}).test(x.label) && !window.__marcam.state.tree.pick?.sel?.has(x.id)`;
+};
 
 /** Every operation planned, then the summary, the simulation and the shots, then saved. */
 async function finish(app, name) {
@@ -33,13 +40,27 @@ async function finish(app, name) {
 }
 
 /** Operation `title` with `tool`, its picks clicked, then fields typed. */
-async function op(app, title, tool, picks = [], fields = {}) {
+async function op(app, title, tool, picks = [], fields = {}, before = {}) {
   await app.addOp(title, tool);
+  // fields the picks depend on (an indexed op's angle), typed first
+  if (Object.keys(before).length) await app.fields(before);
   for (const p of picks) await app.pick(label(p), p);
   if (Object.keys(fields).length) await app.fields(fields);
   await app.settled();
+  const form = await app.form();
+  // a typed field the form does not show afterwards: noted (and typed once more)
+  for (const [k, v] of Object.entries({ ...before, ...fields })) {
+    if (form && k in form && typeof v !== "boolean" && String(form[k]).replace(/\s/g, "") !== String(v).replace(/\s/g, "")) {
+      app.note({ field: k, typed: v, shown: form[k] });
+      await app.fields({ [k]: v });
+      await app.settled();
+    }
+  }
   app.note({ op: title, form: await app.form() });
 }
+
+// the block's top face (its Z as Fit to part puts it), the largest flat face
+const TOP = "^Flat face at Z-[0-9.]+, 10[0-9][0-9]\\.";
 
 export const RECIPES = {
   async op_block(app, { here }) {
@@ -48,24 +69,27 @@ export const RECIPES = {
     await app.stock({ type: "block", margin: 5, fit: true });
     app.note({ after_fit: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate })) });
     await app.shot("imported");
-    await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z-1\\.00, 10"]);
-    await op(app, "Pocket (3-axis)", T.flat, ["^Flat face at Z-7\\.00"]);
+    await op(app, "Facing (3-axis)", T.flat, [TOP]);
+    await op(app, "Pocket (3-axis)", T.flat, ["^Flat face at Z-6\\."]);
     await op(app, "Pocket (3-axis)", T.flat, ["^Pocket 12\\.00 x 10\\.00"], { adaptive: true });
     await op(app, "Pocket (3-axis)", T.flat, ["^Pocket 11\\.99 x 11\\.99.*curved"]);
     await op(app, "3D roughing", T.flat, ["^Pocket 18\\.00 x 18\\.00.*curved"]);
-    await op(app, "Boring (3-axis)", T.flat, ["^Hole 8\\.00", "^Hole 5\\.00"]);
-    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 3\.00", "^Hole 3\.00"]);
-    await op(app, "Adaptive finishing (surface finish)", T.ball, ["^Surface Z-3\\.50"]);
-    await op(app, "3D parallel finishing", T.ball, ["^Surface Z-5\\.00"]);
-    await op(app, "3D waterline finishing", T.ball, ["^Surface Z-5\\.00"]);
+    // (one bore per size: both holes in one bore op bore both at the first one's 8 mm)
+    await op(app, "Boring (3-axis)", T.flat, ["^Hole 8\\.00"]);
+    await op(app, "Boring (3-axis)", T.flat, ["^Hole 5\\.00"]);
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 3\\.00", "^Hole 3\\.00"]);
+    await op(app, "Adaptive finishing (surface finish)", T.ball, ["^Pocket 11\\.99 x 11\\.99.*curved"]);
+    await op(app, "3D parallel finishing", T.ball, ["^Pocket 18\\.00 x 18\\.00.*curved"]);
+    await op(app, "3D waterline finishing", T.ball, ["^Pocket 18\\.00 x 18\\.00.*curved"]);
     await op(app, "Thread milling (3-axis)", T.thread6, ["^Hole 5\\.00"]);
     await op(app, "Thread milling (3-axis)", T.thread6, ["^Boss 6\\.00"]);
-    await op(app, "Chamfer / deburr (3-axis)", T.chamfer4, ["^Hole 8\\.00", "^Edge loop at Z-1\\.00 \\(outline"]);
-    await op(app, "Engrave paths / text", T.engrave, ["^Flat face at Z-1\\.00, 10"], { text: "MARCAM", text_height: 3, text_at: "6, 23" });
-    await op(app, "V-carve", T.engrave, ["^Flat face at Z-1\\.00, 10"], { text: "OK", text_height: 3.5, text_at: "28, 22.5" });
+    await op(app, "Chamfer / deburr (3-axis)", T.chamfer4, ["^Hole 8\\.00", "^Edge loop at Z-0\\.[0-9]+ \\(outline"]);
+    await op(app, "Engrave paths / text", T.engrave, [TOP], { text: "MARCAM", text_height: 3, text_at: "6, 23" });
+    await op(app, "V-carve", T.engrave, [TOP], { paths: "", text: "OK", text_height: 3.5, text_at: "28, 22.5" });
     await op(app, "2D contour (3-axis)", T.flat, ["^Part outline"], { tabs: 4 });
     await finish(app, "op_block");
   },
+
   async op_turned(app, { here }) {
     await app.newProject(join(here, "op_turned.stl"));
     await app.setupKind("rotary");
@@ -74,12 +98,13 @@ export const RECIPES = {
     await app.shot("imported");
     // (Rotary turning works from a revolved profile only, not a mesh: the app's own knob example has it)
     await op(app, "Rotary roughing (mesh)", T.flat);
-    await op(app, "Rotary finishing (mesh)", T.flat);
-    await op(app, "Knurl (diamond or straight)", T.vbit90, ["^Cylinder 13\.00 mm"]);
-    await op(app, "Rotary thread (4-axis)", T.thread60, ["^Cylinder 10\.00 mm"]);
-    await op(app, "V-bit flank chamfer", T.chamfer4, ["^Round edge at X0\.00, 10\.00"]);
+    await op(app, "Rotary finishing (mesh)", T.flat, [], { pattern: "around", stepover_mm: 0.4 });
+    await op(app, "Knurl (diamond or straight)", T.vbit90, ["^Cylinder 13\\.00 mm"]);
+    await op(app, "Rotary thread (4-axis)", T.thread60, ["^Cylinder 10\\.00 mm"]);
+    // (its default edge: the front face's, X0 at 10 mm)
+    await op(app, "V-bit flank chamfer", T.chamfer4);
     await op(app, "Rotary deburr (4-axis simultaneous)", T.chamfer4);
-    await op(app, "Parting (cut-off)", T.flat, ["^Round edge at X-27\.00"]);
+    await op(app, "Parting (cut-off)", T.flat, ["^Shoulder X-27\\.00"], { top: "" });
     await finish(app, "op_turned");
   },
 
@@ -89,18 +114,24 @@ export const RECIPES = {
     await app.stock({ type: "round", fields: { stDia: 14, stLen: 56 } });
     app.note({ stock: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate, axis: m.axis })) });
     await app.shot("imported");
-    await op(app, "Facing (3-axis)", T.flat, ["^Flat face"]);
-    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 3\.00"]);
+    await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"]);
+    // the other flat: the same face label once the op is turned to A180
+    await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"], {}, { index_a: 180 });
+    // (the hole is seen from no view in the app, and picked it reads "blind, 2.40 deep": it goes
+    // right through the flats, Z5 to Z-5, typed)
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, [], { points: "-33.5 0", top: 5, depth: 10.5 });
     await app.planned();
     app.note({ setup1: await app.ops(), summary: await app.summary() });
     await app.shot("indexed");
     await app.addSetup("rotary");
     app.note({ setup2: (await app.job()).setups[1] && { kind: (await app.job()).setups[1].kind, stock: (await app.job()).setups[1].stock } });
     await op(app, "Rotary roughing (mesh)", T.flat);
-    await op(app, "Rotary finishing (mesh)", T.ball, ["^Cylinder 12\.00 mm"]);
-    await op(app, "Rotary parallel (4-axis simultaneous)", T.ball, ["^Revolved surface X-18"]);
-    await op(app, "Rotary adaptive finishing (surface finish)", T.ball, ["^Surface X-29\.00\.\.-20", "^Surface X-29\.00\.\.-20", "^Surface X-29\.00\.\.-20"]);
-    await op(app, "Parting (cut-off)", T.flat, ["^Shoulder X-37\.00"]);
+    // (the picks leave x_range at the whole part, and over the whole part the finish cuts 1.6 mm
+    // into the neck at X-10: typed to the picked sections)
+    await op(app, "Rotary finishing (mesh)", T.ball, ["^Cylinder 12\\.[0-9]+ mm"], { x_range: "-9, 0" });
+    await op(app, "Rotary parallel (4-axis simultaneous)", T.ball, ["^Revolved surface X-18"], { x_range: "-19, -10" });
+    await op(app, "Rotary adaptive finishing (surface finish)", T.ball, [], { x_range: "-29, -20" });
+    await op(app, "Parting (cut-off)", T.flat, ["^Shoulder X-37\\.00"], { top: "" });
     await finish(app, "op_sculpt");
   },
 
@@ -115,8 +146,7 @@ export const RECIPES = {
     await op(app, "Rotary flowline (4-axis simultaneous)", T.ball);
     await op(app, "Rotary wall finishing (4-axis simultaneous)", T.ball);
     await op(app, "Rotary deburr (4-axis simultaneous)", T.chamfer3);
-    await op(app, "Parting (cut-off)", T.flat, ["^Shoulder X-13\.50"]);
+    await op(app, "Parting (cut-off)", T.flat, ["^Shoulder X-13\\.50"], { top: "" });
     await finish(app, "op_impeller");
   },
 };
-
