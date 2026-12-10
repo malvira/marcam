@@ -15,12 +15,33 @@ fn dir() -> PathBuf {
 /// Time (s), the most left on the dome (cells inside 15 mm of its middle, 0.05 mm), the deepest
 /// gouge (both on the finishing tool's simulation after the roughing's).
 fn run(setup: &str) -> (f64, f64, f64) {
+    run_on("steep", setup, false, &|x, y, _| {
+        (x - 25.0).hypot(y - 25.0) < 15.0
+    })
+}
+
+/// The same on the mould core (`steep_core`): its walls and top (the part above Z -8.5: its foot,
+/// where a ball leaves a fillet against the plate, left out), measured across the surface (on
+/// a wall 82 degrees steep a cell's height off it is seven times what is left).
+fn run_core(setup: &str) -> (f64, f64, f64) {
+    run_on("steep_core", setup, true, &|_, _, z| z > -8.5)
+}
+
+/// Time (s), the most left on the cells `on` picks (0.05 mm cells; `normal`: across the surface,
+/// else straight down), the deepest gouge there, for a setup of the project
+/// `<name>_before_after.marcam` on `<name>.stl`.
+fn run_on(
+    name: &str,
+    setup: &str,
+    normal: bool,
+    on: &dyn Fn(f64, f64, f64) -> bool,
+) -> (f64, f64, f64) {
     let (text, _) = marcam::project_file::read_bundle(
-        &std::fs::read(dir().join("steep_before_after.marcam")).unwrap(),
+        &std::fs::read(dir().join(format!("{name}_before_after.marcam"))).unwrap(),
     )
     .unwrap();
     let libs = marcam::profiles::builtin_libraries();
-    let mesh = marcam::mesh::Mesh::load(&dir().join("steep.stl")).unwrap();
+    let mesh = marcam::mesh::Mesh::load(&dir().join(format!("{name}.stl"))).unwrap();
     let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|_| Some(mesh.clone())).unwrap();
     let job = &jobs.iter().find(|(s, _)| s == setup).unwrap().1;
     let tp: Toolpath = plan_with_mesh(job, Some(&mesh)).unwrap().remove(0);
@@ -42,9 +63,19 @@ fn run(setup: &str) -> (f64, f64, f64) {
     for j in 0..hm.ny {
         for i in 0..hm.nx {
             let (x, y) = hm.centre(i, j);
-            if (x - 25.0).hypot(y - 25.0) < 15.0 {
-                if let Some(p) = part[j * hm.nx + i] {
-                    let e = hm.z[j * hm.nx + i] - p;
+            if let Some(p) = part[j * hm.nx + i] {
+                if on(x, y, p) {
+                    let mut e = hm.z[j * hm.nx + i] - p;
+                    if normal {
+                        // (across the surface: the height off it times the cosine of its slope,
+                        // by central differences of the part's heights)
+                        let h = |a: usize, b: usize| part[b * hm.nx + a].unwrap_or(p);
+                        let (i0, i1) = (i.saturating_sub(1), (i + 1).min(hm.nx - 1));
+                        let (j0, j1) = (j.saturating_sub(1), (j + 1).min(hm.ny - 1));
+                        let gx = (h(i1, j) - h(i0, j)) / ((i1 - i0).max(1) as f64 * hm.cell);
+                        let gy = (h(i, j1) - h(i, j0)) / ((j1 - j0).max(1) as f64 * hm.cell);
+                        e /= (1.0 + gx * gx + gy * gy).sqrt();
+                    }
                     most = most.max(e);
                     gouge = gouge.max(-e);
                 }
@@ -74,4 +105,19 @@ fn rows_tightened_reach_the_same_finish() {
     eprintln!("tight rows: {t2:.0} s, most left {w2:.4}, gouge {g2:.4}; split: {t1:.0} s, most left {w1:.4}");
     assert!(w2 <= w1 + 0.001, "{w1} {w2}");
     assert!(g2 < 0.01, "{g2}");
+}
+
+/// The mould core (walls 82 degrees steep, a shallow top): the split leaves under 0.6 of what the
+/// parallel finish leaves, and the parallel finish tightened to a 0.0015 scallop (tight, an
+/// equal-quality before) leaves about as much as the split, in longer. (The split's deepest,
+/// 0.023 mm, is at the top's rounded corners where the waterline turns round them.)
+#[test]
+fn on_near_vertical_walls() {
+    let (t0, w0, g0) = run_core("before");
+    let (t2, w2, g2) = run_core("tight");
+    let (t1, w1, g1) = run_core("after");
+    eprintln!("core: before {t0:.0} s, most left {w0:.4}, gouge {g0:.4}; tight {t2:.0} s, {w2:.4}, {g2:.4}; split {t1:.0} s, {w1:.4}, {g1:.4}");
+    assert!(w1 < 0.6 * w0, "{w0} {w1}");
+    assert!(w2 < w1 + 0.01 && t2 > t1, "{w1} {w2} {t1} {t2}");
+    assert!(g0 < 0.01 && g2 < 0.01 && g1 < 0.03, "{g0} {g2} {g1}");
 }

@@ -61,7 +61,10 @@ Steep/shallow split (survey item 21): `crates/marcam-core/tests/steep_shallow.rs
 both): the parallel finish to 33 degrees with a waterline from 27 leaves under 0.6 of what the
 parallel finish everywhere leaves on the steep sides, and gouges nothing (under 0.01 mm, the
 simulation's cells); its setup "tight" (the parallel finish everywhere at a 0.0045 mm scallop)
-reaches the same finish on the steep sides. The usereye section "steep shallow split" opens it.
+reaches the same finish on the steep sides. `on_near_vertical_walls` runs the same three on
+`steep_core_before_after.marcam` (a mould core, walls drafted to 82 degrees, a shallow top),
+measured across the surface: the split leaves under 0.6 of the parallel finish's, and tight
+(a 0.0015 scallop) as much as the split only in longer. The usereye section "steep shallow split" opens it.
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
