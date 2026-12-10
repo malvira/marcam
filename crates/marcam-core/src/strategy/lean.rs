@@ -20,7 +20,7 @@
 //!
 //! The moves between two points interpolate the lean ([`Facing::lean_between`]).
 
-use super::facing::{Facing, Pose4};
+use super::facing::{Facing, Pose4, YAt};
 
 /// The leans tried at a point, this far apart (degrees).
 pub const STEP_DEG: f64 = 2.0;
@@ -258,12 +258,12 @@ impl Facing<'_> {
     /// The poses of a whole pass at `y` (points X, tip Z, A), each lean chosen with the others
     /// ([`choose`], [`average`]); a point not `free` stays as it is (upright at `y`). Also the
     /// number of stretches the pass was split into past the first.
-    pub fn smooth(&self, y: f64, pts: &[[f64; 3]], free: &[bool]) -> (Vec<Pose4>, usize) {
+    pub fn smooth(&self, y: &YAt, pts: &[[f64; 3]], free: &[bool]) -> (Vec<Pose4>, usize) {
         let mut ch: Vec<Choices> = Vec::with_capacity(pts.len());
         let mut poses: Vec<Vec<Pose4>> = Vec::with_capacity(pts.len());
         let mut last_c: Option<[f64; 3]> = None;
         for (i, q) in pts.iter().enumerate() {
-            let base = [q[0], y, q[1], q[2]];
+            let base = [q[0], y(q[0]), q[1], q[2]];
             let c = self.centre(base);
             let phi = c[2].atan2(c[1]).to_degrees();
             let ds = last_c.map_or(0.0, |p| {
@@ -339,7 +339,7 @@ impl Facing<'_> {
                 if (f[i] - fk).abs() < 1e-9 {
                     return poses[i][k];
                 }
-                let c = self.centre([q[0], y, q[1], q[2]]);
+                let c = self.centre([q[0], y(q[0]), q[1], q[2]]);
                 self.turned(q[0], c, f[i], q[2]).unwrap_or(poses[i][k])
             })
             .collect();

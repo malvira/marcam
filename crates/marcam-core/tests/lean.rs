@@ -10,13 +10,23 @@ use serde_json::{json, Value};
 /// twisting `twist` degrees a mm along X and leaning `lean` degrees, each with a fillet of radius
 /// `fillet` at its root.
 pub fn twisted(twist: f64, lean: f64, fillet: f64) -> Mesh {
+    leaning(twist, [lean, lean], fillet)
+}
+
+/// [`twisted`] with the lean going from `lean[0]` at the blades' front (X -18) to `lean[1]` at
+/// their back (X -8).
+pub fn leaning(twist: f64, lean: [f64; 2], fillet: f64) -> Mesh {
+    bladed(4, twist, lean, fillet)
+}
+
+/// [`leaning`] with `count` blades.
+pub fn bladed(count: usize, twist: f64, lean: [f64; 2], fillet: f64) -> Mesh {
     let hub = marcam::job::Profile {
         points: vec![[-26.0, 4.0], [0.0, 4.0]],
         beyond_front: None,
     };
     let mut t = Mesh::revolve(&hub, 120).triangles;
     let (x0, x1, half): (f64, f64, f64) = (-18.0, -8.0, 0.6);
-    let shear = lean.to_radians().tan();
     // the blade's section (v across it, r out from the axis), one side up, the other down
     let mut sec: Vec<[f64; 2]> = Vec::new();
     let arc = 6;
@@ -33,10 +43,13 @@ pub fn twisted(twist: f64, lean: f64, fillet: f64) -> Mesh {
     sec.extend(right.iter().rev().map(|p| [-p[0], p[1]]));
     let n = sec.len();
     let slices = ((x1 - x0) / 0.5).round() as usize;
-    for b in 0..4 {
+    for b in 0..count {
         let ring = |x: f64| -> Vec<[f64; 3]> {
-            let ang = (b as f64 * 90.0 + twist * (x - x0)).to_radians();
+            let ang = (b as f64 * 360.0 / count as f64 + twist * (x - x0)).to_radians();
             let (s, c) = ang.sin_cos();
+            let shear = (lean[0] + (lean[1] - lean[0]) * (x - x0) / (x1 - x0))
+                .to_radians()
+                .tan();
             sec.iter()
                 .map(|&[v, r]| {
                     let v = v + shear * r;
@@ -253,4 +266,123 @@ fn per_point_is_as_it_was() {
     let a = marcam::plan_with_mesh(&j0, Some(&mesh)).unwrap();
     let b = marcam::plan_with_mesh(&j1, Some(&mesh)).unwrap();
     assert_eq!(format!("{:?}", a[0].moves), format!("{:?}", b[0].moves));
+}
+
+/// The ball's centres along the program (radius `r`), a point at most `step` apart.
+fn centres(tps: &[Toolpath], r: f64, step: f64) -> Vec<[f64; 3]> {
+    let mut c: Vec<[f64; 3]> = Vec::new();
+    let mut prev: Option<[f64; 3]> = None;
+    for m in &tps[0].moves {
+        let p = match m {
+            Move::Pose {
+                tip,
+                axis,
+                feed: Some(_),
+            } => [0, 1, 2].map(|i| tip[i] + r * axis[i]),
+            Move::Cut { x, r: rr, a, .. } => {
+                let (s, co) = (-a).to_radians().sin_cos();
+                [*x, -(rr + r) * s, (rr + r) * co]
+            }
+            _ => {
+                prev = None;
+                continue;
+            }
+        };
+        if let Some(q) = prev {
+            let d = (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt();
+            let n = (d / step).ceil().min(200.0) as usize;
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                c.push([0, 1, 2].map(|i| q[i] + (p[i] - q[i]) * t));
+            }
+        }
+        c.push(p);
+        prev = Some(p);
+    }
+    c
+}
+
+/// What is left on the blades' sides between radius 6 and 9.5 and X `x`: each side face's
+/// triangles' middles, the nearest ball (radius `r`) from each; the worst (mm) and the share of
+/// points with over 0.05 left.
+fn left_on_sides(mesh: &Mesh, tps: &[Toolpath], r: f64, x: [f64; 2]) -> (f64, f64) {
+    let cs = centres(tps, r, 0.05);
+    let cell = 0.5;
+    let key = |p: [f64; 3]| [0, 1, 2].map(|i| (p[i] / cell).floor() as i64);
+    let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
+    for (i, &c) in cs.iter().enumerate() {
+        grid.entry(key(c)).or_default().push(i);
+    }
+    let (mut worst, mut over, mut n) = (0.0f64, 0usize, 0usize);
+    for t in &mesh.triangles {
+        let m = [0, 1, 2].map(|i| (t[0][i] + t[1][i] + t[2][i]) / 3.0);
+        let rad = m[1].hypot(m[2]);
+        if !(6.0..=9.5).contains(&rad) || m[0] < x[0] || m[0] > x[1] {
+            continue;
+        }
+        let u = [0, 1, 2].map(|i| t[1][i] - t[0][i]);
+        let v = [0, 1, 2].map(|i| t[2][i] - t[0][i]);
+        let nn = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let l = (nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]).sqrt();
+        if l < 1e-12 {
+            continue;
+        }
+        // (a side: its normal round the axis, not out along the radius)
+        let round = (nn[2] * m[1] - nn[1] * m[2]) / (l * rad);
+        if round.abs() < 0.6 {
+            continue;
+        }
+        n += 1;
+        let k = key(m);
+        let reach = (r / cell).ceil() as i64 + 2;
+        let mut best = f64::INFINITY;
+        for dx in -reach..=reach {
+            for dy in -reach..=reach {
+                for dz in -reach..=reach {
+                    if let Some(v) = grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]) {
+                        for &i in v {
+                            let c = cs[i];
+                            let d = (0..3).map(|j| (c[j] - m[j]).powi(2)).sum::<f64>().sqrt();
+                            best = best.min(d - r);
+                        }
+                    }
+                }
+            }
+        }
+        let left = best.clamp(0.0, 1.0);
+        worst = worst.max(left);
+        if left > 0.05 {
+            over += 1;
+        }
+    }
+    (worst, over as f64 / n.max(1) as f64)
+}
+
+/// (Survey item 4) blades leaning more at one end, the tool upright (Face the walls off): one Y
+/// for each side, the one the most leaning stretch needs, all along; a Y for each stretch of X
+/// leaves no more on their sides, nothing gouged, with A turning less to reach them. (With Face the
+/// walls on, the poses already turn Y along the passes, Y = rho sin(lean): the seed matters little.)
+#[test]
+fn a_y_for_each_stretch_reaches_more() {
+    let mesh = leaning(1.0, [0.0, 28.0], 0.5);
+    let op = json!({"type": "rotary_flowline", "tool": 1, "x_range": [-17.0, -9.0],
+        "stepover_mm": 0.3, "sample_mm": 0.25, "wall_height": 1.0, "span": "sector",
+        "sides": "both", "fillet_pencil": false, "edge_wrap": false, "follow_walls": false,
+        "tolerance": 0.005, "feed": 375.0, "plunge_feed": 60.0});
+    let (one, a) = plan(with(op.clone(), json!({"side_y": "one"})), &mesh);
+    let (per_x, b) = plan(with(op, json!({"side_y": "per_x"})), &mesh);
+    let (l1, s1) = left_on_sides(&mesh, &one, 1.0, [-17.0, -9.0]);
+    let (l2, s2) = left_on_sides(&mesh, &per_x, 1.0, [-17.0, -9.0]);
+    eprintln!(
+        "one Y: {a:?} left {l1:.3} mm, {:.1}% over 0.05
+per X: {b:?} left {l2:.3} mm, {:.1}% over 0.05",
+        100.0 * s1,
+        100.0 * s2
+    );
+    assert!(l2 <= l1 + 1e-3 && s2 <= s1 + 1e-9, "{l2} {s2}, {l1} {s1}");
+    assert!(b.a_travel < a.a_travel && b.moves < a.moves, "{b:?} {a:?}");
 }

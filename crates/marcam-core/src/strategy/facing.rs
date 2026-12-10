@@ -19,6 +19,8 @@ pub(super) type Pose4 = [f64; 4];
 pub(super) type Pt = ([f64; 3], Pose4);
 /// A pass's own feed move between two of its points (X, tip Z, A).
 pub(super) type Same<'a> = dyn Fn(&mut Vec<Move>, [f64; 3], [f64; 3]) + 'a;
+/// A pass's own Y at an X (one Y all along, or one for each stretch of X).
+pub(super) type YAt<'a> = dyn Fn(f64) -> f64 + 'a;
 
 /// The part, for the walls' normals, and what a pose must keep to.
 pub(super) struct Facing<'a> {
@@ -121,12 +123,12 @@ impl Facing<'_> {
         out: &mut Vec<Move>,
         a: Pt,
         b: Pt,
-        y: f64,
+        y: &YAt,
         between: &dyn Fn(Pt, Pt, f64) -> Pt,
         same: &Same,
         depth: u32,
     ) {
-        let unturned = |p: &Pt| p.1 == [p.0[0], y, p.0[1], p.0[2]];
+        let unturned = |p: &Pt| p.1 == [p.0[0], y(p.0[0]), p.0[1], p.0[2]];
         if unturned(&a) && unturned(&b) {
             same(out, a.0, b.0);
             return;
@@ -162,7 +164,7 @@ impl Facing<'_> {
     /// The poses of a pass's points at `y` (X, tip Z, A): each as [`Facing::pose`] turns it, or
     /// with `smooth`, the lean chosen along the whole pass ([`Facing::smooth`]); a point not
     /// `free` as it is (upright at `y`). Also how many times the smooth lean split the pass.
-    pub fn poses(&self, y: f64, pts: &[[f64; 3]], free: &[bool]) -> (Vec<Pose4>, usize) {
+    pub fn poses(&self, y: &YAt, pts: &[[f64; 3]], free: &[bool]) -> (Vec<Pose4>, usize) {
         if self.smooth {
             return self.smooth(y, pts, free);
         }
@@ -171,9 +173,9 @@ impl Facing<'_> {
             .enumerate()
             .map(|(i, &q)| {
                 if free.get(i).copied().unwrap_or(true) {
-                    self.pose(y, q)
+                    self.pose(y(q[0]), q)
                 } else {
-                    [q[0], y, q[1], q[2]]
+                    [q[0], y(q[0]), q[1], q[2]]
                 }
             })
             .collect();

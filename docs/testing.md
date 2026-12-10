@@ -274,7 +274,10 @@ part as an OpenSCAD file in `tests/fixtures/twisted_blades/`): `the_smooth_lean_
 (flowline sides, wall finishing and adaptive finishing, each per point and smooth: clean, no more A
 reversals, less rocking of the tool about its ball) and `per_point_is_as_it_was` (the same moves as
 with no `lean`); usereye's "smooth lean on twisted blades" (Lean in rotary flowline's form, set to
-smooth: clean, A turning back less often in its G-code, fewer lines).
+smooth: clean, A turning back less often in its G-code, fewer lines). Side Y per stretch of X (survey
+item 4): `tests/lean.rs`'s `a_y_for_each_stretch_reaches_more` (blades leaning 0 to 28 degrees along X,
+the tool upright: no more left on their sides, measured from the ball's centres, fewer moves, less A
+travel) and the same usereye section (Side Y set to per_x: planned clean).
 
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow

@@ -7264,6 +7264,13 @@ try {
     await shot("lean_smooth");
     check("smooth lean: set to smooth, planned again by itself, clean", (await op())?.lean === "smooth" && c0 === "clean" && c1 === "clean", JSON.stringify({ c0, c1 }));
     check("smooth lean: A turns back on itself less often than per point, in fewer lines", after.back < before.back && after.lines < before.lines, JSON.stringify({ before, after }));
+    // (survey item 4) Side Y in the same form, one at first; per_x: planned again, clean
+    const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await choose("side_y", "per_x");
+    await planned();
+    const c2 = await cleanPlan();
+    await shot("side_y_per_x");
+    check("Side Y: in rotary flowline's form, one or per_x, one at first; per_x planned clean", sy.shown && sy.value === "one" && sy.options.join() === "one,per_x" && (await op())?.side_y === "per_x" && c2 === "clean", JSON.stringify({ sy, c2 }));
     await clean("smooth lean on twisted blades");
   }
   // ---------------------------------------------------------------- finish slider

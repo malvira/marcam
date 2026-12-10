@@ -137,7 +137,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   How far each point turns is `lean` (in all three, rotary adaptive finishing's steep levels too):
   `per_point` (the default) turns each point on its own; `smooth` chooses the lean along the whole
   pass at once, near the wall's and changing as little as it can, A's turn capped, so the tool does
-  not rock from one point to the next on twisted blades and tight fillets.
+  not rock from one point to the next on twisted blades and tight fillets. A flowline's blade sides
+  with the offset worked out take `side_y`: `one` (the default) one Y for each side, `per_x` one
+  for each 2 mm of X, that stretch's own, changing gently along X.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or

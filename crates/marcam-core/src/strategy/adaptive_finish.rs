@@ -1524,7 +1524,7 @@ fn face_chain(
                     &mut b.moves,
                     (p, p4),
                     (q, q4),
-                    0.0,
+                    &|_| 0.0,
                     &between,
                     &|o, _, q| {
                         o.push(Move::Cut {
@@ -1635,7 +1635,7 @@ fn smooth_runs(
         if run.len() > 1 {
             let mut free = vec![true; run.len()];
             free[0] = false;
-            let (ps, _) = fc.poses(0.0, run, &free);
+            let (ps, _) = fc.poses(&|_| 0.0, run, &free);
             for (j, &k) in at.iter().enumerate() {
                 out[k] = Some(ps[j + 1]);
             }

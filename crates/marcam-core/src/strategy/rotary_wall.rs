@@ -460,7 +460,7 @@ pub fn rotary_wall_offset(
                                 .collect();
                             let es: Vec<[f64; 3]> = qs.iter().map(|&q| exact(q)).collect();
                             let free: Vec<bool> = idx.iter().map(|&i| !spans(i)).collect();
-                            let (ps, _) = f.poses(y, &es, &free);
+                            let (ps, _) = f.poses(&|_| y, &es, &free);
                             Some(
                                 (0..qs.len())
                                     .map(|j| {
@@ -504,7 +504,7 @@ pub fn rotary_wall_offset(
                                     let e = exact(m);
                                     (m, kept(m, e, f.lean_between(y, e, p.1, q.1, t)))
                                 };
-                                f.follow(&mut out, p, (q, q4), y, &between, &same, 0)
+                                f.follow(&mut out, p, (q, q4), &|_| y, &between, &same, 0)
                             }
                             None => same(&mut out, p.0, q),
                         }

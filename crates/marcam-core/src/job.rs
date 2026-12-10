@@ -2081,6 +2081,10 @@ pub struct RotaryFlowline {
     /// With `follow_walls`: how the tool's lean is chosen along a pass ([`Lean`]).
     #[serde(default, skip_serializing_if = "is_default_lean")]
     pub lean: Lean,
+    /// For `sides` with the offset worked out (`y_offset` 0): one Y for each side, or one for each
+    /// stretch of X ([`SideY`]).
+    #[serde(default, skip_serializing_if = "is_default_side_y")]
+    pub side_y: SideY,
     /// For `sides`: once the passes are done, a pencil pass along each wall's foot (its fillet to
     /// the floor), the tool turned to face the fillet as `follow_walls` turns it (A and Y
     /// together), for what the passes across it leave in the corner.
@@ -2347,6 +2351,23 @@ pub enum Lean {
 
 fn is_default_lean(l: &Lean) -> bool {
     *l == Lean::PerPoint
+}
+
+/// The Y a rotary flowline's blade side is cut from (with the offset worked out): the seed the
+/// turned poses start from, and where the passes' points are found.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SideY {
+    /// One Y for each side, the least that reaches what can be of the whole X range (as before).
+    #[default]
+    One,
+    /// One for each 2 mm stretch of X, its own walls', changing no faster than 0.5 mm a mm: a
+    /// blade that twists or leans more at one end reached all along (survey item 4).
+    PerX,
+}
+
+fn is_default_side_y(s: &SideY) -> bool {
+    *s == SideY::One
 }
 
 /// The blade sides a rotary flowline finishes with the tool off the axis.
