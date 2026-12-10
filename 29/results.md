@@ -42,3 +42,5 @@ gouge, 0 NC issues.
   and I use those. Its per-flat numbers may also be from the older version.
 - Both programs warn of 2 rapid descents that would come down into stock above the op's start;
   the engine stops them 0.5 mm above and feeds the rest (the same in both).
+
+Part 2, Skip flats in the parallel finish (f8e96a6): see `skipflats/results.md`.
