@@ -24,6 +24,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
+| Cylindrical CL map (survey item 19) | measured, parked (2026-12-10): an exact map shared by operations saves 7% on the blades and is 70% slower on the impeller (lock contention); a gridded one changes the moves. The GPU drop map (Kiri item 46) is against computing toolpaths on the CPU only |
 | Rotary deburr | done (2026-11-26) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
