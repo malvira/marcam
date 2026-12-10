@@ -45,3 +45,12 @@ the branch test reports worst left 0.31 to 0.21 mm on the side. No gouge, 0 NC i
   over-threshold counts compare coverage. Morph has more A reversals (126 vs 70) though far less A
   travel: its passes go to and fro across the face.
 - The branch has no README in survey-work/5; the worst-left numbers are from its commit message.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it so that every shot of the item shares one view. For each program there are two shots in `app/`:
+- `app/after_geodesic_app.png` / `app/after_geodesic_left.png`
+- `app/after_morph_app.png` / `app/after_morph_left.png`
+- `app/before_angle_app.png` / `app/before_angle_left.png`
+
+`<program>_app.png` shows that program's operations alone, with the others hidden. `<program>_left.png` shows the app's Material left view for that program, resimulated on its own.
