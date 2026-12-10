@@ -42,3 +42,5 @@ turned block's own frame), `metrics.json`.
   tabs in the before). It cannot measure the flipped setup on its own: that setup takes its stock from the first.
 - The after's "4:13" is shorter than the before's 6:04 only because the second setup does the
   rest. The total is the fair comparison.
+
+Part 2, the dowel register (33f8b08): see `register/results.md`.
