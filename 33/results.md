@@ -24,13 +24,13 @@ have 0 NC issues and no gouge beyond 0.0024 mm.
 | --- | --- | --- |
 | program time (engine estimate) | 2:56:00 | 38:49 |
 | rest op (T2) time (engine) | 2:29:00 | 11:16 |
-| cutting / plunge-feed descents / rapids (min) | 38.5 / 117.5 / 18.7 | 22.6 / 13.3 / 0.8 |
-| path length: cutting / descents / rapids (mm) | 27,333 / 7,002 / 40,775 | 18,504 / 811 / 1,891 |
+| cutting / plunge-feed descents / rapids (min) | 39.1 / 116.9 / 18.7 | 23.1 / 12.8 / 0.8 |
+| path length: cutting / descents / rapids (mm) | 27,376 / 6,959 / 40,775 | 18,546 / 769 / 1,891 |
 | rest op only: cutting / descents / rapids (mm) | 12,989 / 6,341 / 40,544 | 4,159 / 150 / 1,659 |
 | retracts (rapid up after a feed move) | 1,865 | 73 |
 | max left in the pocket (engine test, 0.05 mm cells, 0.3 mm in from the walls) | 0.022 mm | 0.011 mm |
-| mean left, whole part (CLI left3d, 0.1 mm cells) | 0.0037 mm | 0.0055 mm |
-| cells over 0.05 mm (left3d, mostly cells straddling vertical walls) | 1,184 | 1,960 |
+| mean left, whole part (CLI left3d, 0.1 mm cells) | 0.0037 mm | 0.0007 mm |
+| cells over 0.05 / 0.1 / 0.2 / 0.5 mm (left3d, of 240,000) | 1,184 / 596 / 592 / 592 | 8 / 6 / 4 / 4 |
 | deepest gouge (CLI run / left3d) | 0.0024 / 0.0018 mm | 0.0020 / 0.0018 mm |
 | NC check issues (verify.rs: plunge 60, safe Z 5, ramp 30 deg) | 0 | 0 |
 
@@ -47,11 +47,13 @@ have 0 NC issues and no gouge beyond 0.0024 mm.
 ## Caveats
 
 - Max left is the branch's engine test (`crates/marcam-core/tests/corner_rest.rs`), not
-  recomputed; the CLI's `left3d` reads 3.5 mm in both because cells straddling the pocket's
-  vertical walls read their full height. Its whole-part mean and over-0.05 count are higher
-  after (0.0055 vs 0.0037 mm; 1,960 vs 1,184 cells); its worst cells are all within 0.15 mm of
-  the walls, so this is most likely the wall-cell artefact, but I have not ruled out that the
-  loops leave a thin band right at the walls' foot that the rows did not.
+  recomputed: the CLI's `left3d` reads 3.5 mm in both because a few cells straddle the pocket's
+  vertical walls and read their full height. Its whole-part mean and over-0.05 count (1,184 to 8
+  cells) agree with the test.
+- Correction to my first push: left3d run with survey-work/33/marcam.exe (03:38, older than the
+  branch head) gave the after 1,960 cells over 0.05 mm; the branch build (05:07) gives 8. The
+  numbers above are the branch build's.
 - The cut/descent split of the engine's cutting time is pro rata to the programmed-feed time of
-  each class; descents = feed moves going down at no more than 1.35x the plunge feed (60).
+  each class; descents = feed moves at least 30 deg steep going down at no more than 1.35x the
+  program's plunge feed (59 here).
 - Rapid time includes the Z1's rapid overheads as the engine estimates them.
