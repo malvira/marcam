@@ -6212,6 +6212,19 @@ try {
           const [r, g, b] = img.at(x, y);
           if (r > 170 && g > 85 && g < 205 && b < 110 && r - b > 90 && r > g + 25) n++;
         }
+      return { n, img, rect: [x0, y0, w, h] };
+    };
+    /** The pixels `lit` shows warmer than `rest`, the same view (redder and less blue): the
+     * highlight as seen through what is drawn over it. Since 9095196 the selected pocket's depth
+     * faces, faint blue, are drawn over the part, the amber under them blue-grey (full-27). */
+    const warmer = (lit, rest) => {
+      const [x0, y0, w, h] = lit.rect;
+      let n = 0;
+      for (let y = y0; y < y0 + h; y++)
+        for (let x = x0; x < x0 + w; x++) {
+          const [r1, , b1] = lit.img.at(x, y), [r0, , b0] = rest.img.at(x, y);
+          if (r1 - r0 > 30 && b0 - b1 > 30) n++;
+        }
       return n;
     };
     const addOp = async (name, tool, kind) => {
@@ -6267,7 +6280,7 @@ try {
       await sleep(400);
       return {
         said,
-        more: lit - rest,
+        more: Math.max(lit.n - rest.n, warmer(lit, rest)),
         label: await read("document.querySelector('#pickChips .pick-chip')?.textContent.trim().replace(/[ \\n]+/g, ' ') || ''"),
         depth: await read("document.getElementById('opForm')?.elements.depth?.value"),
         fields: await read("[...document.getElementById('opForm').elements].map((e) => e.name).filter(Boolean)"),

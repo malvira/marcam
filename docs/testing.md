@@ -245,7 +245,10 @@ Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated 
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
 any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Flat ones on a bar: `tests/bar_pocket.rs`, usereye's "a flat pocket on a bar, indexed" and "a rim pocket on a faced bar, indexed". (A cell on a wall: `tests/wall_cells.rs`. Finishes beside steep walls: `tests/steep_finish.rs`, on the 4th axis `tests/steep_rotary.rs`; usereye's "finishes beside steep walls" and "a wall on the simulation's cells".) Open ones: `tests/pocket_open.rs` and usereye's
 "pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
-`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed".
+`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed". A pocket picked and its chip hovered must light on
+the part: counted as the pixels that turn amber, or that turn warmer (redder, less blue) than the same view at rest,
+as the selected pocket's faint blue depth faces are drawn over it (since 2026-12-09; full-27 counted only amber and
+went red).
 
 Thread milling: `crates/marcam-core/tests/edges.rs` (an M6 thread in a hole; M8 and M6 threads round the bosses of
 `tests/fixtures/threads/boss_and_hole.scad`, its STL and project beside it: outside them, a pitch a turn, clean, no gouge),
