@@ -388,6 +388,32 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 
+### The look (`style.css`)
+
+The web app's colours and sizes follow SolidCraft's theme tokens (`crates/theme/src/palettes.rs`,
+`Tokens::light()` and `Tokens::dark()`; see [THIRD-PARTY.md](THIRD-PARTY.md)), light or dark as the
+system's colour scheme says (`prefers-color-scheme`). Every colour is a custom property at the top
+of `style.css`; rules use the properties, never a colour of their own (the one exception: the app
+bar's own controls, light on the bar, dark in both schemes).
+
+| Property | What | Light / dark |
+| --- | --- | --- |
+| `--appbar`, `--appbar-ink`, `--appbar-dim`, `--appbar-line` | the top bar (menus, project, examples, status) | `#343840` / `#1C1F26`; text `#E6EAF2` |
+| `--panel`, `--panel-head` | panes and dialogs; the left pane's section strips | `#FAFBFC` / `#272B34`; `#ECEEF2` / `#2F343E` |
+| `--line`, `--rule` | borders; rules between rows | `#D5DBE3` / `#3F4552`; `#E6EAF0` / `#353B47` |
+| `--ink`, `--ink2`, `--muted` | text, labels, dim text | `#1B2430` / `#DEE2E8`, `#4A5868` / `#B4BBC8`, `#6E7480` / `#949BA8` |
+| `--bg`, `--field-line`, `--code-bg` | controls' fill and border (and the G-code's) | `#FFFFFF` / `#1C1F26`, `#C3CBD6` / `#4A5262` |
+| `--accent`, `--hover` | primary; a row under the pointer | `#236EAD` / `#3A88EE` |
+| `--sel-bg`, `--sel-ink` | the selected row or tab: filled, its text in this colour at weight 600 | `#E8F1FA` / `#2A466E`, `#1A507F` / `#9CC7F5` |
+| `--ok`, `--warn`, `--bad` (and `-bg`) | success, warning, error | `#276B2C` / `#7FD1AE`, `#B84A00` / `#F0A27A`, `#A1342C` / `#FF9C98` |
+| `--viewport-bg`, `--viewport` | the 3D view's ground (light: a gradient `#F0F3F7` to `#CBD2DD`; dark: `#2E3440` with a 24 px `#3B414C` grid); its flat colour, the Colours dialog's default | |
+
+Type: IBM Plex Sans and IBM Plex Mono, bundled in `web/fonts/` (SIL OFL 1.1, `web/fonts/OFL.txt`),
+never fetched from elsewhere. Body text 12.5 px, buttons 13 px, panel titles 14 px; section headers
+(the left pane's folds, legends) uppercase at 10.5 px, weight 600, letter spacing 0.04em. Mono
+(`--mono`) for G-code and the version string. Controls have 6 px corners. A colour a person picks
+in View > Colours is set on the element itself and wins over these.
+
 ## Adding to the architecture
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a

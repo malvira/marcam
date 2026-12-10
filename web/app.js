@@ -2253,7 +2253,9 @@ async function makeThree() {
     const THREE = await import("three");
     const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
     const host = $("view3d");
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    // (see-through: the view's ground is the page's, style.css --viewport-bg, or View > Colours)
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+    renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     host.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
@@ -2375,7 +2377,7 @@ function openColors() {
     });
   }
   const fill = () => {
-    const bgDefault = getComputedStyle(document.body).getPropertyValue("--panel").trim() || "#1e2430";
+    const bgDefault = getComputedStyle(document.body).getPropertyValue("--viewport").trim() || "#1e2430";
     dlg.innerHTML = `<h3>Colours</h3><div class="muted small">Kept in this browser.</div><table class="tn-table">${Object.keys(COLOR_DEFAULTS).filter((k) => k in COLOR_LABELS)
       .map((k) => {
         const v = color(k) || (/^#[0-9a-f]{6}$/i.test(bgDefault) ? bgDefault : "#1e2430");
