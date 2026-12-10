@@ -7,6 +7,7 @@
 // on the main thread took over a second at a time, and the view stalled meanwhile.
 import { load } from "./pkg/marcam.js";
 import { waitForAll } from "./aheadpool.js";
+import { creasedNormals } from "./shading.js";
 
 // (where a long call is: told to the page as it goes, for its diagnostics)
 let current = null;
@@ -72,7 +73,7 @@ function vertexNormals(p, ix) {
   return n;
 }
 
-function prepare(cmd, result, transfer) {
+function prepare(cmd, result, transfer, args = []) {
   // (the playback's stock in 3D: its tiles decoded and their normals made here, not on the
   // main thread, where a scrub's tiles held the view 100 ms and more)
   const tiles = cmd === "simSeek" ? result.tiles : cmd === "simOpen" ? result.solid?.tiles : null;
@@ -124,6 +125,13 @@ function prepare(cmd, result, transfer) {
     transfer.push(o[k].buffer);
   };
   if (cmd === "meshTriangles" || cmd === "carriedMesh") floats(result, "triangles");
+  // (the part as the view draws it: smooth where its surface is, its edges sharp; worked out
+  // here, not on the main thread, a part of 150 000 triangles at a time)
+  if (cmd === "meshTriangles" && args[1]?.shade && result.triangles) {
+    if (!(result.triangles instanceof Float32Array)) result.triangles = Float32Array.from(result.triangles);
+    result.normals = creasedNormals(result.triangles, args[1].shade);
+    transfer.push(result.normals.buffer);
+  }
   if (cmd === "simulate" || cmd === "gpuStats") {
     for (const s of result.stocks || []) {
       floats(s, "r");
@@ -162,7 +170,7 @@ self.onmessage = async (ev) => {
       self.postMessage({ id, ok: false, error: result.error });
     } else {
       const transfer = [];
-      if (result && typeof result === "object") prepare(cmd, result, transfer);
+      if (result && typeof result === "object") prepare(cmd, result, transfer, args);
       self.postMessage({ id, ok: true, result, ms: performance.now() - t0 }, transfer);
     }
   } catch (e) {

@@ -391,7 +391,8 @@ tailstock = false
 For a vise: `kind = "vise"`, `[setups.stock] shape = "box"`, `min = [x, y, z]`, `max = [x, y,
 0.0]`, and `[setups.holding] kind = "vise"`. Other stock: square, hex and rectangular bars,
 `from_previous` (the stock the setup before left, optionally `turn = "y180"` to flip it) and
-`file` (a blank or casting from an STL, 3MF or rendered `.scad`); see `docs/api.md`, "The
+`file` (a blank or casting from an STL, 3MF or rendered `.scad`, beside the project; a fixture
+plate and its blank in one file too: `simulate` cuts it as it is); see `docs/api.md`, "The
 document".
 
 **Machines**: `makera-z1-4axis` (the default), `makera-carvera-4axis`, `makera-carvera-air-4axis`,
@@ -564,12 +565,13 @@ included), prints the material left and the deepest gouge per program, and write
 per program; look at them. `left3d` measures what is left after the last program (exit 1 over
 0.05 mm anywhere the tool can reach) and names the worst points: on the 4th axis by X, radius
 and angle (and it first says whether the part's mesh is closed), in a vise by X and Y against
-the part's top. They say which operation to extend or refine: a front edge (section 5's
+the part's top, with the deepest cell below it (`gouge_at` in `--json`). They say which operation to extend or refine: a front edge (section 5's
 `x_range`), a scallop (a smaller stepover or `finish`; the plate example's fillet needs
 `finish = 0.1`, at 0.5 it left 0.08 mm in its corners). Rest material in corners a ball cannot
 reach is counted apart and is expected.
 
-To share the whole project as one file (it opens in the web app with the part inside):
+To share the whole project as one file (it opens in the web app with the part, and a stock from a
+file, inside):
 
 ```bash
 marcam convert work/part.marcam.toml --bundle work/part.marcam

@@ -53,7 +53,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   place jumps the playback there when clicked.
 - **Simulation and playback:** the stock is simulated in the background as soon as it is
   shown, then drawn in 3D (a tri-dexel of the bar), each surface in the colour of the
-  operation that last cut it. The playback simulates the stock as it plays, from ×1 to
+  operation that last cut it. Material left colours it by how much is left over the part
+  instead (a colour bar whose ends can be typed); where the stock is inside the part, an
+  overcut, it is solid fuchsia, whatever the bar's ends (a knurl or an engraving, cut
+  into the part on purpose, is not). The playback simulates the stock as it plays, from ×1 to
   ×1000 of machine time, with a scrubber; the background simulation runs on the GPU where
   there is one.
 - **Machines and tools:** profiles for the Makera Z1, Carvera and Carvera Air (each with

@@ -14,6 +14,68 @@
   the split wins: 0.085 mm left (across the surface) in 45:42, against 0.21 mm in 42:16 for
   the parallel finish and 0.091 mm in 59:39 for the parallel finish tightened to match.
 
+### Material left shows overcuts in fuchsia (2026-12-09)
+
+(Mar: "material left should high light any places where it over cuts is a solid new color like fuscia") With Material left on, wherever the stock is more than 0.02 mm inside the part (an overcut, the simulation's gouge threshold), it is drawn in solid fuchsia, whatever the colour bar's ends are set to. Cuts into the part on purpose, a knurl's or an engraving's, are not overcuts. The colour bar has an "Overcut" swatch under its ramp. It shows in the sharp view at rest, while the view moves, in the playback and on a vise's block; without a GPU the 3D stock shows overcuts deeper than its grid's spacing.
+
+### marcam left3d on a block says where its deepest gouge is (2026-12-10)
+
+On a block in a vise, `marcam left3d` now says where the deepest cell below the part is: "at X …, Y …" in its text, and `gouge_at` ([X, Y], or null with none) in `--json`. The toolpath survey's ridge ("0.94 mm below the part", from cells beside the plate's wall read along Z) reads 0.002 mm since the gouge check measures in 3D. `tests/ridge_gouge.rs` keeps it there.
+
+### A vise's gouge check reads a graze of a wall as the graze, not the wall's height (2026-12-10)
+
+In a vise the block simulation measured how far a cell was cut below the part along Z. A tool that grazed a wall by hundredths of a millimetre cut cells whose centres lay a hair inside it, and each read the wall's whole height, such as "4.0 mm below the part" in 2 cells. Such cells are now measured in 3D against the part, as on the 4th axis already: a gouge only where the cut is inside the part, and as deep as its distance to the part's surface. Real gouges into a wall or a floor read as before. This applies to `marcam run`, `simulate`, `left3d` and the app's CPU simulation. The GPU simulation's numbers are still read along Z.
+
+
+### Rotary deburr chamfers a blade's top where it turns down, without a groove (2026-12-10)
+
+Mar, the impeller: "rotary deburr also takes a weird path". Its edges include the crease across each blade's top where the tip turns steeply down towards the nose. The bit's tip went straight under that crease, buried below the slope, so the cone cut a V-groove across the blade, a slot at that end of each blade's tip, not a chamfer. Where an edge's wall slopes away from the bit, the tip now sits out on the wall, so the cone leaves a single chamfer face. At a corner, where the edge turns onto another wall, each side is a run of its own. `tests/rotary_picked_strip.rs` checks it on the finned hub, whose fins' tips turn down at 56°: every tip is on the part's surface (before: 0.3 mm inside the fin).
+
+### Rotary wall finishing runs as cleanly along the upper wall as the lower (2026-12-10)
+
+Mar, the impeller: "rotary wall finishing works ok for the lower wall but is terrible for the upper wall". Where a blade leans over its channel, a tool coming down from above meets the floor, then a hair further round jumps up onto the blade's edge. The wall's line was placed between two samples round the axis by a straight line from one to the other, which put it on that jump: along the upper wall the tool climbed the blade and dropped back again at almost every point (on Mar's file three quarters of its moves, spikes up to 3.4 mm, and the jagged, vertical lines). The line is now moved back to where the tool is at its level, just clear of the jump, and checked between its points. Both walls now run flat at their level. `tests/rotary_wall_leaning.rs` checks it on blades with a lip over their channel.
+
+### Rotary flowline keeps to the faces picked, not their edges (2026-12-10)
+
+Mar, a blade's tip picked for a rotary flowline on the impeller: "flowline is better, but still machines down off the picked face". A ball rolling over the picked faces' edge rests on the edge, which the blade's side shares, and that counted as resting on the picks: three quarters of the cutting moves on the impeller went over the tip's edge and down the blade's sides. Now a place is cut only where the tool is lower on the rest of the part beside the picks than on them, over the axis and on blade sides alike. Between passes on the picks the tool now lifts half a millimetre and moves over the surface to the next one near by, instead of going up to the safe radius and down again (impeller: 24 rapids, was 70). `tests/rotary_picked_strip.rs` checks it on a finned hub with one fin's tip picked.
+
+### Rotary adaptive finish keeps to the faces picked and follows a narrow strip along itself (2026-12-10)
+
+Mar, one blade's tip picked on the impeller: "rotary adaptive finish comes up with crazy over-zealous toolpaths. it should really just machine the picked surface and follow the contour smoothly". Two causes. A ball rolling over the picked faces' edge rests on the edge, which the blade's side shares, and that counted as resting on the picks: the passes went on round the edge and down both sides of the blade (on the impeller, 73% of the cutting moves never touched the tip). Now a place is cut only where the tool is lower on the rest of the part beside the picks than on them. And the tip strip, about a millimetre wide, was cut in short strokes across it (levels where it falls towards the nose, straight rows where it bends), each one entered and left: 1,900 rapids. A narrow strip is now cut along itself, rings at even distances in from its edges linked one to the next: 24 rapids, every cut on the tip. `tests/rotary_picked_strip.rs` checks it on a finned hub with one fin's tip picked.
+
+### `marcam convert --bundle` keeps a stock from a file (2026-12-10)
+
+`marcam convert --bundle` wrote only the part's files into the bundle. A setup whose stock is a mesh file, such as a fixture plate and its blank, opened in the web app without its stock until the file was added by hand. The bundle now holds every file the project names, the stock's included. A command-line test checks it, and a user-eye check opens such a bundle in the web app and plans it.
+
+### `marcam simulate` starts from a stock from a file (2026-12-10)
+
+On a setup whose stock is a mesh file (`shape = "file"`), `marcam simulate` stopped with "its stock's file ... is not given", though `plan` read the file. `simulate`, `left3d` and `toolpath` now read it beside the project, or in its bundle, and simulate from that stock on the 4th axis and in a vise. A command-line test in the fast gate checks both.
+
+
+### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
+
+Mar: thin light and dark stripes fanned across the impeller's blades in the 3D view, beside the blades' top edges and near the hub. The part was drawn flat, one normal per triangle, so the long thin triangles OpenSCAD's trim leaves on a curved blade, and those of the thinning of a large part for display, each showed a slightly different shade. The part is now shaded smoothly across its curved surfaces and stays sharp at its edges (where the surface turns 30° or more). The normals are worked out by the engine's worker, off the page's thread. A test, `web/tests/shading.test.mjs`, runs in `check.sh`.
+
+### Debug builds check adaptive clearing on large grids less often (2026-12-10)
+
+Nothing changes in the app or its G-code. In debug builds, the ones the full suite's fuzz test runs, adaptive clearing checked its bookkeeping against the whole grid on every pass. That made one too-fine rotary pocket take 632 s and fail the fuzz test's 240 s limit. On grids over 50,000 cells it now checks every 64th pass, and that case takes 57 s.
+
+### A new rotary operation's A range shows 0, 360 again (2026-12-10)
+
+Since the A limits came in, a new rotary turning, roughing, flowline, wall, deburr, knurl, flank chamfer or rotary thread showed its A range field empty under Advanced. A full turn isn't written in the project, and the form showed a default only for single numbers. It now shows the registry's default for a pair too, so a new operation's A range reads 0, 360. The nightly full run's e2e check that every new form is fully filled caught it. A user-eye check on the knob's rotary turning checks it too.
+
+### Rotary adaptive finishing no longer clips a boss's edge (2026-12-10)
+
+On a bar studded with square bosses, rotary adaptive finishing with a 2 mm ball cut 0.15 mm into a boss's top edge where the tool came down off it, and `marcam run` reported a gouge. Rolling off the edge, the ball drops sheer to the bar a short way along the move. The planner checked only the move's middle, which was already down on the bar, so the straight move ran under the edge. It now checks a quarter, half and three quarters of the way along, and goes up, across and down where the part stands in the way. A test on a generated studded bar is part of the fast gate.
+
+### A range handle double-clicked: its limit back to its full range (2026-12-10)
+
+(Mar: "there needs to be a way to reset them to full range") Double-click a range handle in the 3D view and its limit goes back to its full range: an A range to the whole turn, an X or Y range to the whole part (or its default), the floor and the tip's radius to their defaults, the top to the stock's. The readout says so, and while a handle is dragged it says "double-click: full".
+
+### A range's handles kept clear of the X range's end (2026-12-10)
+
+Since the A ends moved past the part's free end (v4.3.1) they could sit right beside the X range's front handle, so a press meant for one could take the other. They now stand about 50 px further along on the screen.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

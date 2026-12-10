@@ -21,7 +21,7 @@ pub mod api {
     }
 
     pub fn version() -> Value {
-        json!({ "name": "marcam", "version": env!("CARGO_PKG_VERSION"), "schema_version": marcam::job::SCHEMA_VERSION })
+        json!({ "name": "marcam", "version": env!("CARGO_PKG_VERSION"), "schema_version": marcam::job::SCHEMA_VERSION, "sim_tolerance": marcam::sim::DEVIATION_TOL })
     }
 
     /// Built-in machine by name, or the default (Makera Z1) for an empty name.
@@ -930,7 +930,14 @@ pub mod api {
         if let Some(sb) = job.stock_box {
             return simulate_xyz(&job, &tps, mesh.as_ref(), &sb, &opts);
         }
-        let res = match simulate_job(&job, &tps, mesh.as_ref(), dx, na, 0.02) {
+        let res = match simulate_job(
+            &job,
+            &tps,
+            mesh.as_ref(),
+            dx,
+            na,
+            marcam::sim::DEVIATION_TOL,
+        ) {
             Ok(r) => r,
             Err(e) => return err(e),
         };
@@ -1534,7 +1541,13 @@ pub mod api {
         opts: &Value,
     ) -> Value {
         // (the engine's, shared with the command line's `simulate`)
-        let res = match marcam::simulate_block_job(job, tps, mesh, cell_for(sb, opts), 0.02) {
+        let res = match marcam::simulate_block_job(
+            job,
+            tps,
+            mesh,
+            cell_for(sb, opts),
+            marcam::sim::DEVIATION_TOL,
+        ) {
             Ok(r) => r,
             Err(e) => return err(e.to_string()),
         };
@@ -1794,7 +1807,7 @@ pub mod api {
             return out;
         }
         let (dx, na) = rotary_res(&opts);
-        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, 0.02) {
+        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, marcam::sim::DEVIATION_TOL) {
             Ok(r) => r,
             Err(e) => return err(e),
         };
@@ -1865,9 +1878,14 @@ pub mod api {
                         &marcam::gpu_input::rotary_keys(start),
                         &keys,
                     );
-                    sim::deviation_with(&st, part, x_range.0, x_range.1, 0.02, &|t| {
-                        intended.contains(&t)
-                    })
+                    sim::deviation_with(
+                        &st,
+                        part,
+                        x_range.0,
+                        x_range.1,
+                        marcam::sim::DEVIATION_TOL,
+                        &|t| intended.contains(&t),
+                    )
                 }
                 GpuSession::Block {
                     start,
@@ -1885,7 +1903,9 @@ pub mod api {
                         &marcam::gpu_input::block_keys(start, *zbase),
                         &keys,
                     );
-                    sim3::deviation3_with(&hm, part, 0.02, &|t| intended.contains(&t))
+                    sim3::deviation3_with(&hm, part, marcam::sim::DEVIATION_TOL, &|t| {
+                        intended.contains(&t)
+                    })
                 }
             };
             json!({
@@ -2046,7 +2066,7 @@ pub mod api {
             return out;
         }
         // grid and part map exactly as the batch simulation builds them
-        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, 0.02) {
+        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, marcam::sim::DEVIATION_TOL) {
             Ok(r) => r,
             Err(e) => return err(e),
         };
@@ -2112,7 +2132,7 @@ pub mod api {
 
     /// The simulated stock's surface in 3D, for the view (rotary: see
     /// [`marcam::left3d::stock_surface`]): its vertices, triangles, and the material left at
-    /// each vertex (NaN past the part's ends). `opts`: as [`simulate`]'s, and `h` (mm, the
+    /// each vertex (NaN past the part's ends; negative inside the part, overcut). `opts`: as [`simulate`]'s, and `h` (mm, the
     /// rays' spacing; by default the finest that keeps the bar under 6 million cells, at
     /// least 0.25).
     pub fn sim_surface(job_json: &str, opts: &str, mesh: &[u8]) -> Value {
@@ -2277,6 +2297,8 @@ pub mod api {
             }
             None => (Vec::new(), Vec::new(), None, 1.0),
         };
+        let mut intended: Vec<u16> = marcam::intended_tags(&job, &tps).into_iter().collect();
+        intended.sort_unstable();
         json!({
             "stock": sc.stock_json(),
             "tools": tools,
@@ -2285,6 +2307,9 @@ pub mod api {
             "segments": segments,
             // (a vise's block: material left only where the part is under it)
             "left_under": job.stock_box.is_some(),
+            // (the operations whose cuts into the part are intended, a knurl's, an engraving's: their
+            // tags, never drawn as an overcut)
+            "intended": intended,
             "pieces": f32s(&pieces),
             "nodes": f32s(&nodes),
             "prims": f32s(&prims),

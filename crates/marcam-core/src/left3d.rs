@@ -346,8 +346,10 @@ pub fn solid(job: &Job, t: u32) -> Option<ToolSolid> {
 }
 
 /// The simulated stock in 3D, for the view: the surface of a tri-dexel of the bar (`h` mm
-/// apart) every program cut, and at each of its vertices what is left over the part (mm; 0 on
-/// the part or inside it, NaN past the part's ends or with no part). Not a radial map: a
+/// apart) every program cut, and at each of its vertices what is left over the part (mm;
+/// negative inside it, overcut, as deep as it is in, to the reach, but 0 where an intended
+/// feature (a knurl, an engraving: `intended_tags`) cut it; NaN past the part's ends or
+/// with no part). Not a radial map: a
 /// blade over a hollow stays a blade and the hollow stays hollow (Mar's impeller: the radial
 /// map's one radius a ray filled under its leaning blades and stepped along their edges).
 pub struct StockSurface {
@@ -359,6 +361,10 @@ pub struct StockSurface {
 /// See [`StockSurface`].
 pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -> StockSurface {
     let mut dx = Dexel::bar(job.stock.radius, job.stock.length, h);
+    // (who cut each place kept: inside the part where a knurl, an engraving or the like cut it is
+    // intended, no overcut; as the simulation's gouges, `intended_tags`)
+    dx.track_ops();
+    let intended = crate::intended_tags(job, tps);
     // (its work: each move replayed, then the surface made and measured, a quarter as much
     // each)
     let segs: Vec<_> = tps
@@ -393,7 +399,11 @@ pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -
                 Some((d, q, n)) => {
                     let n = n.map(|c| c * out_sign);
                     if dot(sub(p, q), n) <= 0.0 {
-                        0.0
+                        if surf.ops.get(v).is_some_and(|o| intended.contains(o)) {
+                            0.0
+                        } else {
+                            -d as f32
+                        }
                     } else {
                         d as f32
                     }
