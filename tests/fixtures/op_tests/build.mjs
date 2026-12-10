@@ -225,6 +225,11 @@ const app = {
     await clickAt(at);
     await sleep(1200);
     let now = await pickedNow();
+    // (a slow pick shows late: a second click before it does would take it off again)
+    for (let i = 0; i < 8 && now === before; i++) {
+      await sleep(1000);
+      now = await pickedNow();
+    }
     if (now === before) {
       await settled();
       await still();

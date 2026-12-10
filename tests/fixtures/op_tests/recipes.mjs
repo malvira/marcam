@@ -70,6 +70,7 @@ export const RECIPES = {
     app.note({ after_fit: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate })) });
     await app.shot("imported");
     await op(app, "Facing (3-axis)", T.flat, [TOP]);
+    // (the shoulder is open to the sides: a boss in a closed pocket could not be picked in the app)
     await op(app, "Pocket (3-axis)", T.flat, ["^Flat face at Z-6\\."]);
     await op(app, "Pocket (3-axis)", T.flat, ["^Pocket 12\\.00 x 10\\.00"], { adaptive: true });
     await op(app, "Pocket (3-axis)", T.flat, ["^Pocket 11\\.99 x 11\\.99.*curved"]);
@@ -115,11 +116,13 @@ export const RECIPES = {
     app.note({ stock: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate, axis: m.axis })) });
     await app.shot("imported");
     await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"]);
-    // the other flat: the same face label once the op is turned to A180
-    await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"], {}, { index_a: 180 });
+    // the other flat, at A180: turned to A180 first, its pick ("Flat face at Z5" too) is seen from
+    // no view, so the flat is picked at A0 and the op turned to A180 after (the same outline)
+    await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"], { index_a: 180, depth: 2 });
     // (the hole is seen from no view in the app, and picked it reads "blind, 2.40 deep": it goes
-    // right through the flats, Z5 to Z-5, typed)
-    await op(app, "Drilling / pecking (3-axis)", T.drill3, [], { points: "-33.5 0", top: 5, depth: 10.5 });
+    // right through the flats, Z5 to Z-5, typed; from Z7, the bar's top, as a drill from the
+    // flat's Z5 rapids across the uncut bar beside it)
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, [], { points: "-33.5 0", top: 7, depth: 12.5 });
     await app.planned();
     app.note({ setup1: await app.ops(), summary: await app.summary() });
     await app.shot("indexed");
