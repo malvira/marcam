@@ -1,57 +1,70 @@
-# Survey item 45: descents fed by the stock (`descents = "stock"`)
+# Survey item 45: descents fed by the stock (`descents = "stock"`), v2
 
-Branch `feature/survey-45-descent` (24a0d90), worktree marcam-survey45 (port to follow). Project
-`tests/fixtures/descents/descents_before_after.marcam`, four setups on the Z1's vise:
-- ridge_before / ridge_after: item 38's 45 deg ridge (`auto_angle.scad`), rough3d (T2 flat, the same
-  in both) then a raster3d finish in passes up and down its flanks (T1 3.175 ball), `descents =
-  "plunge"` (as it was) vs `"stock"` (new)
-- pocket_before / pocket_after: item 33's pocket (`corner_rest.scad`), 3.175 ball rows in 1 mm
-  levels on the raw block, then the 1 mm ball's rest rows; plunge vs stock
+Branch `feature/survey-45-descent` at 6a2eb8f, served on :8095. I regenerated every program with the
+branch's own build (target/release, 06:57). Project
+`tests/fixtures/descents/descents_before_after.marcam`, 11 setups. Each pair has the same moves
+with `descents = "plunge"` (as it was) or `"stock"` (new):
+- ridge: item 38's 45 deg ridge, roughed, then a 3D finish up and down the flanks
+- ridgeaf: the same ridge, adaptive finish
+- pocket: item 33's pocket, 3.175 ball rows in 1 mm levels on the raw block, then 1 mm ball rest rows
+- blades: item 3's twisted blades on the bar, rotary roughed, then rotary wall finishing (per-point
+  lean: item 3's smooth lean is not on this branch); blades_alone: the wall finish from the bar
+- bladesaf: the same blades, rotary adaptive finish
+
+v1 (first version, ridge and pocket only, at 24a0d90) is kept as `results_v1.md`. Its ridge number
+(8:19) is stale: a stricter stock check now gives 14:16.
 
 ## What changed and why it matters
 
-The moves are identical (same 105,981 mm and 75,110 mm of path, same retracts, same material left
-to the cell); only feeds change. Before, every steep descent was held to the plunge feed (about 60
-mm/min) or eased toward it, even where the tip was only skimming down a surface already cut, and
-that was most of the pocket's time: 14,134 steep descents took 1 h 59 min of programmed-feed time
-in pocket_before. Now a descent is fed at the cutting feed when the tip, all along it, is within
-leave + 0.05 mm of the stock as cut so far; only 6 descents into fresh stock keep the plunge feed.
-The pocket program goes from 2 h 56 min to 1 h 08 min (2.6x), the ridge finish from 20:38 to 8:19
-(the whole ridge setup 2 h 16 to 2 h 03, the roughing unchanged). Same gouge (0.0024 / 0.0043 mm),
-0 NC issues: the posted program marks the stock-fed runs so the NC check holds them to the cutting
-feed instead of the plunge feed.
+A steep descent used to be held to the plunge feed (about 60 mm/min) or eased toward it, even
+where the tool only skims down a surface already cut. Now it is fed at the cutting feed when the
+stock as cut so far stands no more than leave + 0.05 mm above the tool's lower half along the
+whole move. Runs are checked against the stock as it was before the run, and only descents into
+uncut stock keep the plunge feed. The moves are identical, so the material left is identical
+(left3d the same to the cell in every pair) and so is the gouge check. The gains:
+- rotary adaptive finish: 3 h 05 to 1 h 19 (setup 4 h 38 to 2 h 52)
+- pocket: 2 h 56 to 1 h 09
+- ridge finish: 20:38 to 14:16
+- ridge adaptive finish: 25:16 to 20:06
+- rotary wall finish (item 3's walls): 20:11 to 15:15
 
-## Metrics (Makera Z1 post)
+All 0 NC issues: the posted program marks the stock-fed runs, and the NC check holds them to the
+cutting feed instead.
 
-| | ridge_before | ridge_after | pocket_before | pocket_after |
-| --- | --- | --- | --- | --- |
-| program time (engine estimate) | 2:16:00 | 2:03:00 | 2:56:00 | 1:08:00 |
-| finish op time(s) (engine) | 20:38 | 8:19 | 27:33 + 2:29:00 | 16:35 + 51:54 |
-| steep (30 deg+) downward feed moves | 1,020 (1,169 mm) | 1,020 (1,169 mm) | 14,134 (7,241 mm) | 14,134 (7,241 mm) |
-| of them at the plunge feed (up to 1.35x) | 335 | 1 | 10,817 | 6 |
-| their time at programmed feed (min) | 13.6 | 1.3 | 118.9 | 11.8 |
-| plunge-feed descents in the plot (mm / min) | 109 / 1.7 | 9 / 0.15 | 6,959 / 115.9 | 13 / 0.2 |
-| path length: cutting / descents / rapids (mm, whole program) | 105,413 / 109 / 459 | 105,513 / 9 / 459 | 27,376 / 6,959 / 40,775 | 34,322 / 13 / 40,775 |
-| retracts | 9 | 9 | 1,865 | 1,865 |
-| left3d max_gouge / mean left / cells over 0.05 mm | 0.0044 / 0.169 / 110,248 | identical | 0.0018 / 0.0037 / 1,184 | identical |
-| gouge (CLI run) | 0.0043 | 0.0043 | 0.0024 | 0.0024 |
-| NC check issues (marcam run) | 0 | 0 | 0 | 0 |
-| build README: descents at the cutting feed | 0 | 1,042 of 1,043 | 0 | 14,158 of 14,164 |
+## Metrics (Makera Z1 post; engine times from `marcam run`)
+
+| pair | op (the same moves) | op time plunge -> stock | setup time plunge -> stock | steep (30 deg+) descents: count, at the plunge feed before -> after | their programmed time (min) before -> after | NC issues | gouge (CLI run) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ridge | 3D finish up/down the flanks | 20:38 -> 14:16 | 2:16 -> 2:09 | 1,020: 335 -> 120 | 13.6 -> 7.2 | 0 / 0 | 0.0043 / 0.0043 |
+| ridgeaf | adaptive finish | 25:16 -> 20:06 | 2:20 -> 2:15 | 1,792: 1,607 -> 13 | 5.5 -> 0.4 | 0 / 0 | 0.0004 / 0.0004 |
+| pocket | rows + rest rows | 27:33 + 2:29:00 -> 16:36 + 52:18 | 2:56 -> 1:09 | 14,134: 10,817 -> 32 | 118.9 -> 12.2 | 0 / 0 | 0.0024 / 0.0024 |
+| blades | rotary wall finish | 20:11 -> 15:15 | 1:53 -> 1:48 | 12,920: 2,203 -> 1,577 (incl. roughing) | 67.9 -> 62.6 | 0 / 0 | 0.0040 / 0.0040 |
+| blades_alone | wall finish from the bar, by stock | 15:35 (vs 20:11 plunge after roughing) | 15:35 | 7,484: 135 at plunge | 1.3 | 0 | 0.0040 |
+| bladesaf | rotary adaptive finish | 3:05:00 -> 1:19:00 | 4:38 -> 2:52 | 90,187: 1,929 -> 1,658 (incl. roughing) | 188.5 -> 70.0 | 0 / 0 | 0.0024 / 0.0024 |
+
+Path length, retracts, A travel (110,339 / 192,708 deg) and Y travel are identical before and after
+in every pair (see `metrics.json`). Build README counts of descents fed at the cutting feed: ridge
+918 of 1,043, ridgeaf 1,860 of 1,860, pocket 14,129 of 14,164, blades 2,789 of 2,848, bladesaf
+95,203 of 95,204.
 
 ## Files
 
-`ridge_*_paths.png` (finish only, roughing T2 hidden) and `pocket_*_paths.png` (both ops), each
-pair at the same view and scale: blue cutting, orange plunge-feed descents, green rapids. The
-orange all but disappears after. `metrics.json` has everything.
+Each pair at the same view and scale (the shared roughing hidden): `ridge_*`, `ridgeaf_*`,
+`pocket_*` (both ops), `blades_*` (+ `blades_alone`), `bladesaf_*` `_paths.png`. The rotary ones
+also have `_axes.png` (A and Y along the program). `metrics.json` holds all numbers, with left3d
+for every setup.
 
 ## Caveats
 
-- The pocket still has 40.8 m of rapids (18 min) in both: the rows lift between every row. Item
-  33's corner loops remove those; 45 and 33 together would take the old 2 h 56 rest program to
-  under 40 min (not measured together).
-- My count of steep descents (moves at least 30 deg down) differs slightly from the build's
-  (14,134 vs 14,164; 1,020 vs 1,043): theirs counts every descent the planner slowed.
-- Not done by this item: waterline, adaptive finishing and rotary paths (item 3's wall finish's
-  extra plunge-feed descents come from rotary_wall.rs's own copy of the descent rule).
-- Not checked on the machine: a 1 mm ball fed down a wall at 600 mm/min is the point of the change
-  and should be watched on the first real run.
+- In the plots, orange "plunge-feed descents" uses each program's own slowest steep feed as the
+  plunge, and after the change that is sometimes not 60. The steep-descent rows in the table are
+  the robust measure: the same 1,020 / 14,134 / ... moves, and their programmed time.
+- In the rotary pairs the steep counts include the shared roughing's moves. The roughing does not
+  change, so the time drop is all the finish.
+- left3d reports large undercut figures identical in both members of a pair: 0.57 mm on the
+  ridge adaptive pair, 0.94 mm on the blades pairs, 0 on blades_alone. The CLI run's gouge checks
+  read 0.0004 / 0.0024 / 0.0040 mm. These are not caused by item 45, since the moves are
+  identical, but the left3d figure on the ridge adaptive finish and the rotary roughing is worth a
+  separate look.
+- Not checked on the machine: the 1 mm ball fed down walls at the cutting feed is the change's
+  whole point, and the first real run should be watched.
