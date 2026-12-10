@@ -840,8 +840,14 @@ impl Ctx<'_> {
             // (round the bar, over a wall: up it, across, down)
             let d = d2(xy(q), xy(p));
             if (p[2] - q[2]).abs() > 2.0 * d + self.tol {
-                let m = [0.5 * (q[0] + p[0]), 0.5 * (q[1] + p[1])];
-                if self.z(m[0], m[1]) > 0.5 * (q[2] + p[2]) + self.tol {
+                // (a survey part, bosses on a bar: off a boss's edge the ball rolls down and
+                // then falls sheer, the edge a quarter of the way along a short move, the
+                // middle already down on the bar; the straight move 0.15 mm under the edge)
+                let under = |t: f64| {
+                    let m = [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * t);
+                    self.z(m[0], m[1]) > m[2] + self.tol
+                };
+                if under(0.25) || under(0.5) || under(0.75) {
                     let top = q[2].max(p[2]);
                     self.feed_to(b, [q[0], q[1], top]);
                     self.feed_to(b, [p[0], p[1], top]);

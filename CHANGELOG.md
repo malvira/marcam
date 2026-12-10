@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing no longer clips a boss's edge (2026-12-10)
+
+On a bar studded with square bosses, rotary adaptive finishing with a 2 mm ball cut 0.15 mm into a boss's top edge where the tool came down off it, and `marcam run` reported a gouge. Rolling off the edge, the ball drops sheer to the bar a short way along the move. The planner checked only the move's middle, which was already down on the bar, so the straight move ran under the edge. It now checks a quarter, half and three quarters of the way along, and goes up, across and down where the part stands in the way. A test on a generated studded bar is part of the fast gate.
+
 ### A range handle double-clicked: its limit back to its full range (2026-12-10)
 
 (Mar: "there needs to be a way to reset them to full range") Double-click a range handle in the 3D view and its limit goes back to its full range: an A range to the whole turn, an X or Y range to the whole part (or its default), the floor and the tip's radius to their defaults, the top to the stock's. The readout says so, and while a handle is dragged it says "double-click: full".

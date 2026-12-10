@@ -24,8 +24,10 @@ sh scripts/check.sh --fast
 
 - format and clippy;
 - the engine's unit tests, goldens, export, gouge, collision and simulation tests, 3D
-  roughing's rapids, and rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
-  the gate without it);
+  roughing's rapids, rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
+  the gate without it), and rotary adaptive finishing off a boss's edge (`studded_bar.rs`, 3 s: on
+  `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
+  0.15 mm under an edge until 2026-12-10);
 - the command line, and the WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
