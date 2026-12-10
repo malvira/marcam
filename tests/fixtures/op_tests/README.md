@@ -8,7 +8,7 @@ part). Made to be cut on a Makera Z1 with its 4th axis, in aluminium, with tools
 
 | Part | Holding, stock | Operations |
 | --- | --- | --- |
-| `op_block.scad` | vise, 60 x 48 x 15 block | face, pocket (flat floor, adaptive; round a boss; curved floor), rough3d, bore, drill, adaptive_finish, raster3d, waterline, thread_mill (inside and outside), chamfer, engrave, vcarve, contour with tabs |
+| `op_block.scad` | vise, 60 x 48 x 15 block | face, pocket (flat floor, adaptive; open shoulder; curved floor), rough3d, bore, drill, adaptive_finish, raster3d, waterline, thread_mill (inside and outside), chamfer, engrave, vcarve, contour with tabs |
 | `op_turned.scad` | 4th axis, Ø14 x 48 bar | rotary_rough, rotary_finish (flat, around), helical_knurl, rotary_thread, flank_chamfer, rotary_deburr, parting |
 | `op_sculpt.scad` | 4th axis, Ø14 x 56 bar | setup 1 indexed (3+1): face, drill; setup 2 rotary, from setup 1's result: rotary_rough, rotary_finish (ball, along), rotary_parallel, rotary_adaptive_finish, parting |
 | `op_impeller.scad` | 4th axis, Ø16 x 34 bar | rotary_rough, rotary_pocket, rotary_flowline, rotary_wall, rotary_deburr, parting |
