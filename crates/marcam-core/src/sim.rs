@@ -13,6 +13,11 @@ use crate::render::{ramp, Canvas, Frame};
 use crate::toolpath::{Move, Toolpath};
 use std::f64::consts::{PI, TAU};
 
+/// How far the simulated stock may differ from the part before it is said (mm): the summary's
+/// deepest gouge, and Material left's overcut in fuchsia (`web/gpu/exact.js`, read from the
+/// engine's `version`).
+pub const DEVIATION_TOL: f64 = 0.02;
+
 /// Grid layout shared by stock and part maps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grid {

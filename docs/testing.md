@@ -423,9 +423,13 @@ letting go, each time; and no draw of the sharp picture over 0.75 s by the GPU's
 draw; 1 s were the ray budget over 100,000), its rays stopped at their budget 3% of the stock at most
 (the share printed).
 Material left turned on in it as saved, with its key: the simulated stock's deepest gouge at the chosen grid
-within 0.02 mm, as the gouge check's (usereye's "the impeller's material left"; the radial map's gouges
-confirmed in 3D: `sim.rs`'s `overhang_tests`); centred, its adaptive finish selected: with Material left on
-its picked faces never painted over the stock (at rest and held mid-drag), with it off shown. Every Material left check and
+within 0.02 mm, as the gouge check's, and no fuchsia (overcut) on it (usereye's "the impeller's material
+left"; the radial map's gouges confirmed in 3D: `sim.rs`'s `overhang_tests`); centred, its adaptive finish selected: with Material left on
+its picked faces never painted over the stock (at rest and held mid-drag), with it off shown.
+The knob with Material left on: no fuchsia; a custom toolpath driven 0.5 mm into it round 60 degrees,
+planned: fuchsia where it cut (more than 150 pixels, round the cut's place on the screen), still fuchsia
+with the colour bar set to 0.3 to 1 mm, and the bar's Overcut swatch (usereye's "an overcut in
+fuchsia"). Every Material left check and
 screenshot is run with the GPU (`MARCAM_E2E_GPU=1`): in software GL (usereye's default) the sharp
 picture is never built and the stock shown is the simulation's own surface.
 

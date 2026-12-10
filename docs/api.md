@@ -209,6 +209,10 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 
 All calls take and return JSON. No wasm-bindgen is needed.
 
+`version()` returns `{name, version, schema_version, sim_tolerance}`; `sim_tolerance` (mm,
+`sim::DEVIATION_TOL`) is how far the simulated stock may differ from the part before it is said:
+the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Material left.
+
 - **Planning and posting:**
   - `planAndPost(doc, machine, mesh, {setup, libraries})` returns G-code, issues, the limit
     check, the gouge check and a toolpath polyline. Polyline points are `[x, r, a, kind]` for

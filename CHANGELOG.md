@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left shows overcuts in fuchsia (2026-12-09)
+
+(Mar: "material left should high light any places where it over cuts is a solid new color like fuscia") With Material left on, wherever the stock is more than 0.02 mm inside the part (an overcut, the simulation's gouge threshold), it is drawn in solid fuchsia, whatever the colour bar's ends are set to. Cuts into the part on purpose, a knurl's or an engraving's, are not overcuts. The colour bar has an "Overcut" swatch under its ramp. It shows in the sharp view at rest, while the view moves, in the playback and on a vise's block; without a GPU the 3D stock shows overcuts deeper than its grid's spacing.
+
 ### marcam left3d on a block says where its deepest gouge is (2026-12-10)
 
 On a block in a vise, `marcam left3d` now says where the deepest cell below the part is: "at X …, Y …" in its text, and `gouge_at` ([X, Y], or null with none) in `--json`. The toolpath survey's ridge ("0.94 mm below the part", from cells beside the plate's wall read along Z) reads 0.002 mm since the gouge check measures in 3D. `tests/ridge_gouge.rs` keeps it there.
