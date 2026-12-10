@@ -123,7 +123,15 @@ pub struct Params {
     pub climb: bool,
     /// Helix radius at most this (mm); 0: no helix (plunge where nothing is open).
     pub helix: f64,
+    /// (survey item 18) Where it must slot (no way round, more than [`SLOT_OVER`] times the
+    /// stepover's width at the least), loops (trochoidal) where there is room for them, so the
+    /// tool takes no more than the stepover's width a loop; false: a straight slot at
+    /// [`SLOT_FEED`] (as before).
+    pub trochoidal: bool,
 }
+
+/// A step taking more than this many times the stepover's width is a slot.
+pub const SLOT_OVER: f64 = 2.0;
 
 /// Approximate Euclidean distance (mm) from each cell to the nearest cell where `src` holds
 /// (chamfer 3-4, two passes); infinite with none.
@@ -362,8 +370,18 @@ impl Level<'_> {
                     // more than twice the target even at the least: a slot
                     let a = dir + side * t.to_radians();
                     let e = self.engagement([p[0] + s * a.dcos(), p[1] + s * a.dsin()]);
-                    if e as f64 > 2.0 * target && !forced {
+                    if e as f64 > SLOT_OVER * target && !forced {
                         return (pts, true, heavy);
+                    }
+                    // (survey item 18) a slot it must cut: in loops, where there is room
+                    if e as f64 > SLOT_OVER * target && self.p.trochoidal {
+                        let a = dir + side * t.to_radians();
+                        if let Some(n) = self.loop_on(&mut pts, &mut heavy, p, a, target, s) {
+                            dir = a;
+                            p = *pts.last().expect("a loop has points");
+                            *steps_left = steps_left.saturating_sub(n);
+                            continue;
+                        }
                     }
                     t
                 }
@@ -387,6 +405,60 @@ impl Level<'_> {
             p = q;
         }
         (pts, false, heavy)
+    }
+
+    /// (survey item 18) One loop of a trochoidal slot from `p` heading `a`: its centre the
+    /// stepover's width ahead and a loop's radius across, round it once and back to the start of
+    /// the next loop, every point where the tool may stand. The loop's radius the most room there
+    /// is, from three quarters of the tool's radius down to a fifth of it; None: no room (a
+    /// straight slot). The points and each one's feed share pushed; how many steps it took.
+    fn loop_on(
+        &mut self,
+        pts: &mut Vec<[f64; 2]>,
+        heavy: &mut Vec<f64>,
+        p: [f64; 2],
+        a: f64,
+        target: f64,
+        s: f64,
+    ) -> Option<usize> {
+        let (r, ae, h) = (self.p.r, self.p.ae, self.g.h);
+        let side = if self.p.climb { 1.0 } else { -1.0 };
+        const N: usize = 16;
+        let (u, v) = ([a.dcos(), a.dsin()], [-a.dsin(), a.dcos()]);
+        let mut rho = 0.75 * r;
+        while rho >= 0.2 * r {
+            // the loop's centre: `ae` ahead and `rho` to the inside of the turn, so the loop
+            // starts where the tool is
+            let c = [
+                p[0] + 0.5 * ae * u[0] + side * rho * v[0],
+                p[1] + 0.5 * ae * u[1] + side * rho * v[1],
+            ];
+            let phi0 = (p[1] - c[1]).datan2(p[0] - c[0]);
+            let ring: Vec<[f64; 2]> = (1..=N)
+                .map(|k| {
+                    let f = phi0 + side * std::f64::consts::TAU * k as f64 / N as f64;
+                    [c[0] + rho * f.dcos(), c[1] + rho * f.dsin()]
+                })
+                .collect();
+            if ring.iter().all(|&q| self.may(q)) {
+                let step = std::f64::consts::TAU * rho / N as f64;
+                for q in ring {
+                    let new = self.cut_at(q, r);
+                    self.removed += new;
+                    let want = (target * step / s).max(1.0);
+                    let k = (want / (new as f64).max(1.0)).clamp(SLOT_FEED, 1.0);
+                    heavy.push(if k > 0.95 {
+                        1.0
+                    } else {
+                        (k * 20.0).round() / 20.0
+                    });
+                    pts.push(q);
+                }
+                return Some(((N as f64 * step / s).ceil() as usize).max(1));
+            }
+            rho -= h.max(0.05 * r);
+        }
+        None
     }
 
     /// Cells where the tool may stand without cutting anything (nothing left within its
@@ -960,6 +1032,7 @@ mod tests {
             ae: 0.9,
             climb: true,
             helix: 0.75 * r,
+            trochoidal: false,
         };
         let out = clear_level(g, &allowed, &stock, &mut open, p, None);
         assert!(

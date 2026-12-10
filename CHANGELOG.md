@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Trochoidal slots in adaptive pockets (survey item 18, branch feature/survey-18-adaptive)
+
+- An adaptive pocket takes Slots (advanced): Straight (the default, as before) or Trochoidal:
+  where it must slot, loops where there is room. On the test pocket (arms 1.3 and 1.6 x the tool
+  wide) it does not lower the load (193 mm at the slot feed against 165) and saves 5 s: no gain.
+
 ### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
 
 Mar: thin light and dark stripes fanned across the impeller's blades in the 3D view, beside the blades' top edges and near the hub. The part was drawn flat, one normal per triangle, so the long thin triangles OpenSCAD's trim leaves on a curved blade, and those of the thinning of a large part for display, each showed a slightly different shade. The part is now shaded smoothly across its curved surfaces and stays sharp at its edges (where the surface turns 30° or more). The normals are worked out by the engine's worker, off the page's thread. A test, `web/tests/shading.test.mjs`, runs in `check.sh`.

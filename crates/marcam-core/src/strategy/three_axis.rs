@@ -337,6 +337,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             plunge_feed: op.plunge_feed,
             ramp: 0.0,
             adaptive: false,
+            slots: "straight".into(),
             smoothing: None,
             follow_floor: false,
             regions: Vec::new(),
@@ -3291,6 +3292,7 @@ fn adaptive_pocket(
         ae: (op.stepover * d).clamp(0.02 * d, d),
         climb,
         helix: if op.ramp > 0.0 { 0.75 * r } else { 0.0 },
+        trochoidal: op.slots == "trochoidal",
     };
     // the walls' laps: climb counter-clockwise round the outline, clockwise round islands
     let laps: Vec<Vec<[f64; 2]>> = field
@@ -3471,6 +3473,7 @@ pub fn adaptive_rough(
         ae: raster_stepover(op, &dc.cutter).clamp(0.02 * d, d),
         climb,
         helix: if op.ramp_angle > 0.0 { 0.75 * r } else { 0.0 },
+        trochoidal: false,
     };
     let mut open = vec![true; n];
     b.comment("--- 3D roughing (adaptive) ---");

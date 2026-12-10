@@ -740,6 +740,7 @@ fn types() -> Vec<OperationType> {
                 p("ramp", "number", "deg", "A rectangle: down to each level back and forth along the first pass at this angle below the horizontal, instead of plunging (0: plunge).").opt(json!(0.0)).min(0.0).max(45.0),
                 p("follow_floor", "picked", "", "The floor is the part's own, of any shape: each level cleared inside the outline only where the part is below it, down to the depth (set by picking a pocket whose floor is not flat).").opt(json!(false)),
                 p("adaptive", "boolean", "", "Adaptive clearing: down a helix (at the ramp's angle) and out to the walls at a steady load, the stepover's width (e.g. 0.1 to 0.2 of the tool, with a deeper step-down), then a lap of the walls.").opt(json!(false)),
+                p("slots", "choice", "", "Adaptive: where it must slot (no way round), a straight full-width slot at a reduced feed, or trochoidal loops a stepover apart where there is room.").choices(&["straight", "trochoidal"]).opt(json!("straight")).adv(),
                 feed(),
                 plunge(),
                 smoothing(),

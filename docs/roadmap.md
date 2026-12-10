@@ -24,6 +24,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
+| Adaptive hardening: trochoidal forced slots (survey item 18; tried, no gain on 1.3-1.6 D arms; the medial-axis pre-pass and minimum radius not done) | on branch feature/survey-18-adaptive, for Mar to review (2026-12-10) |
 | Rotary deburr | done (2026-11-26) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |

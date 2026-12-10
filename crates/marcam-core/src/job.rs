@@ -1078,6 +1078,11 @@ pub struct Pocket {
     /// Several pockets, each cleared in turn (then `paths`/`rect`/`top`/`depth` are unused).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<Region>,
+    /// (survey item 18) Adaptive clearing, where it must slot (a narrow place with no way
+    /// round): "straight" (the default, as before: a full-width slot at a reduced feed) or
+    /// "trochoidal" (loops a stepover apart where there is room for them).
+    #[serde(default = "default_slots", skip_serializing_if = "is_straight_slots")]
+    pub slots: String,
 }
 
 /// 3-axis: holes at `points`, pecking `peck` at a time.
@@ -1516,6 +1521,14 @@ pub struct Vcarve {
 
 fn default_pattern() -> String {
     "zigzag".into()
+}
+
+fn default_slots() -> String {
+    "straight".into()
+}
+
+fn is_straight_slots(s: &String) -> bool {
+    s == "straight"
 }
 
 fn default_direction() -> String {

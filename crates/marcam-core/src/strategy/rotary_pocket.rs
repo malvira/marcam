@@ -133,6 +133,7 @@ pub fn rotary_pocket(
         ae: (op.stepover * d).clamp(0.02 * d, d),
         climb,
         helix: if op.helix { 0.75 * r_tool } else { 0.0 },
+        trochoidal: false,
     };
     let first = b.moves.len();
     let mut report = PocketReport::default();

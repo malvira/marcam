@@ -197,6 +197,7 @@ pub fn pocket_on_floor(
         ae: (op.stepover * d).clamp(0.02 * d, d),
         climb: true,
         helix: if op.ramp > 0.0 { 0.75 * r } else { 0.0 },
+        trochoidal: false,
     };
     let mut open = vec![true; n];
     let (mut plunges, mut plunged, mut cut) = (0, 0usize, false);
