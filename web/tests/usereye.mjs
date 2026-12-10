@@ -2339,6 +2339,21 @@ try {
     const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     check("facing ticked \"clear to stock\" and \"outward only\" (clicks, no typing): its path out at all four corners of the block, round the dome, no gouge",
       op?.type === "face" && op.clear_to_stock === true && op.outward_only === true && at.every((n) => n >= 4) && (!res.gouge || /deepest 0\.0+ mm/.test(res.gouge)) && !res.red.length && !res.error, JSON.stringify({ op: op && { clear: op.clear_to_stock, outward: op.outward_only, depth: op.depth }, at, res }));
+    // (survey item 27) Links in its form, retract at first; stay_down: planned again, fewer
+    // lifts to the safe height (hops over the dome instead), the same clean result
+    const lifts = `(() => { const st = window.__marcam.state; const k = st.result.programs.findIndex((p) => (p.toolpath?.ops || []).some((o) => o.id === st.tree.selected)); const g = (st.result.programs[k]?.gcode || '').split(String.fromCharCode(10)); let z = null, up = 0; for (const l of g) { const c = l.split('(')[0]; const m = c.match(/Z(-?[0-9.]+)/); if (m) { if (/^G0 /.test(c) && z !== null && +m[1] > z + 2) up++; z = +m[1]; } } return up; })()`;
+    const up0 = await read(lifts);
+    const lk = await read(`(() => { const e = document.querySelector('#opForm [name=link]'); return e ? { value: e.value, options: [...e.options].map((o) => o.textContent.trim()) } : null; })()`);
+    await read(`(() => { const e = document.querySelector('#opForm [name=link]'); if (!e) return false; e.scrollIntoView({ block: 'center' }); e.value = 'stay_down'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => read("(() => { const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); return s.operations.find((o) => o.id === st.tree.selected)?.link === 'stay_down'; })()"), "links stay_down", 20000).catch(() => {});
+    await sleep(1500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 120000 * SLACK).catch(() => {});
+    await settled();
+    const up1 = await read(lifts);
+    const res2 = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("facing_clear_to_stock_stay_down");
+    check("Links: in facing's form, retract or stay_down, retract at first; stay_down: fewer lifts to the safe height, no gouge, the NC clean",
+      !!lk && lk.value === "retract" && lk.options.join() === "retract,stay_down" && up1 < up0 && (!res2.gouge || /deepest 0\.0+ mm/.test(res2.gouge)) && (!res2.verifier || /0 issues/.test(res2.verifier)) && !res2.red.length && !res2.error, JSON.stringify({ lk, up0, up1, res2 }));
     // (Mar) the stock's outline: a view toggle, on by default; off, the block is not drawn
     // (the view changes), on again, it is back
     await read("window.__marcam.setView('iso', {})");

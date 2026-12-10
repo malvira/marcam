@@ -3054,16 +3054,30 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     b.rapid3(None, None, Some(safe_r));
                     b.rapid3(None, Some(0.0), None);
                 }
+                // (survey item 27) links that stay down: hops just over the stock's top
+                let hop = |link: job::Link| match stock_box {
+                    Some(sb) if three && link == job::Link::StayDown => {
+                        Some(sb.max[2] + strategy::HOP).filter(|h| *h < safe_r)
+                    }
+                    _ => None,
+                };
                 match op {
                     Operation::Engrave(o) => {
-                        eg::engrave(&mut b, top_of(o.top), safe_r, o).map_err(err)?
+                        eg::engrave(&mut b, top_of(o.top), safe_r, o, hop(o.link)).map_err(err)?
                     }
                     Operation::Vcarve(o) => {
                         let ToolShape::Vbit { angle, .. } = shape else {
                             unreachable!("checked above")
                         };
-                        eg::vcarve(&mut b, top_of(o.top), safe_r, (angle / 2.0).to_radians(), o)
-                            .map_err(err)?
+                        eg::vcarve(
+                            &mut b,
+                            top_of(o.top),
+                            safe_r,
+                            (angle / 2.0).to_radians(),
+                            o,
+                            hop(o.link),
+                        )
+                        .map_err(err)?
                     }
                     _ => unreachable!(),
                 }

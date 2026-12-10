@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Links that stay down (2026-12-10, branch feature/survey-27-linking)
+
+(The toolpath survey's item 27) Pocket, facing, contour, engrave and V-carve have a new setting, Links (`link`): `retract`, the default, goes up to the safe height between every loop, level, span and path as before; `stay_down` goes along the floor where the way is already cleared, comes down from where the last level ended, cuts an open engraving back along its groove, and elsewhere hops just over the cleared stock (up and down in rapid Z, across at the air feed), up to the safe height only where neither is sure or quicker. The same cut, clean NC. On the survey's 60 x 40 plate on the Z1's vise (`tests/fixtures/link_plate`), the whole job 30 min 41 s to 22 min 39 s: facing to the stock's edges round a boss 14 min 38 s to 7 min 50 s, a pocket round two islands 4 min 14 s to 3 min 54 s, engraved text 2 min 03 s to 1 min 42 s, V-carved text 6 min 03 s to 5 min 36 s, the outline with tabs 3 min 43 s to 3 min 38 s.
+
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 
 After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.

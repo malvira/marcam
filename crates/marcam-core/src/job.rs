@@ -1021,6 +1021,9 @@ pub struct Face {
     /// stock's), or shrink it (negative).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// How it gets from one cut to the next ([`Link`], survey item 27).
+    #[serde(default, skip_serializing_if = "is_default_link")]
+    pub link: Link,
 }
 
 /// 3-axis: rectangular pocket `[x0, y0, x1, y1]`, `depth` below `top` (default: stock top).
@@ -1058,6 +1061,9 @@ pub struct Pocket {
     pub stepover: f64,
     pub feed: f64,
     pub plunge_feed: f64,
+    /// How it gets from one cut to the next ([`Link`], survey item 27).
+    #[serde(default, skip_serializing_if = "is_default_link")]
+    pub link: Link,
     /// Ramp in (a rectangle): down to each level along the first pass, back and forth, at
     /// this angle (degrees below the horizontal) instead of plunging; 0: plunge.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -1212,6 +1218,9 @@ pub struct Contour {
     pub step_down: f64,
     pub feed: f64,
     pub plunge_feed: f64,
+    /// How it gets from one cut to the next ([`Link`], survey item 27).
+    #[serde(default, skip_serializing_if = "is_default_link")]
+    pub link: Link,
     /// Smoothing tolerance (mm): fewer, smoother moves within it (see
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1449,6 +1458,9 @@ pub struct Engrave {
     pub step_down: f64,
     pub feed: f64,
     pub plunge_feed: f64,
+    /// How it gets from one cut to the next ([`Link`], survey item 27).
+    #[serde(default, skip_serializing_if = "is_default_link")]
+    pub link: Link,
     /// Descents gentler than this (degrees below the horizontal, along the path) run at
     /// the cutting feed; steeper ones are slowed so the tip falls no faster than
     /// `plunge_feed`. 0: every descent is slowed.
@@ -1458,6 +1470,25 @@ pub struct Engrave {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+/// How a 2D operation (pocket, face, contour, engrave, V-carve) gets from one cut to the next:
+/// between loops, levels, spans and paths.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    /// Up to the safe height and down again every time (as before).
+    #[default]
+    Retract,
+    /// Survey item 27: stay down where the link stays in what is cleared (a pocket's next loop
+    /// a stepover away, a contour's or a closed engraving's next level, an open engraving back
+    /// along its groove), or hop just over the cleared stock ([`crate::strategy::HOP`] above
+    /// it); up to the safe height only where neither is sure.
+    StayDown,
+}
+
+fn is_default_link(l: &Link) -> bool {
+    *l == Link::Retract
 }
 
 fn default_text_weight() -> f64 {
@@ -1503,6 +1534,9 @@ pub struct Vcarve {
     pub tolerance: f64,
     pub feed: f64,
     pub plunge_feed: f64,
+    /// How it gets from one cut to the next ([`Link`], survey item 27).
+    #[serde(default, skip_serializing_if = "is_default_link")]
+    pub link: Link,
     /// Descents gentler than this (degrees below the horizontal, along the path) run at
     /// the cutting feed; steeper ones are slowed so the tip falls no faster than
     /// `plunge_feed`. 0: every descent is slowed.

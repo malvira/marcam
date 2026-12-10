@@ -78,6 +78,18 @@ operation (`finish_profile::driven`); adaptive finishing, which spaces each plac
 tightens the point spacing and the tolerance to the scallop; on the 4th axis, whose moves are split where the surface
 rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
+Links between cuts (survey item 27): the 2D operations (`face`, `pocket`, `contour`, `engrave`,
+`vcarve`) take `link`. `retract` (the default) is the old code, up to the safe height every time.
+`stay_down`: a shaped pocket goes from loop to loop along the floor where every point of the way is
+inside the outline, clear of its walls and islands, and within a stepover of a loop already cut at
+that level (`three_axis::Linker`), else hops just over the level before; a rectangle, a contour
+without leads and a closed engraving go down from where the last level ended; facing comes back the
+way it went; facing to the stock's edges hops just over the part along the way (its drop cutter) and
+the level before; an open engraving cuts back along its groove; between engraved paths and V-carve
+spans a hop goes just over the stock's top (`strategy::HOP`, 1 mm). A hop is up and down in rapid
+Z and across at the air feed (a rapid across, below the safe height, is a low rapid to the G-code's
+check), taken only where it is quicker than going by the safe height; else the old way.
+
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, bands) and fills an operation's fields
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it

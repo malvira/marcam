@@ -316,7 +316,7 @@ pub fn pocket_on_floor(
                     loops
                 }
             };
-            cut_loops(b, d, safe, op, &loops, z, &mut at, &mut plunged);
+            cut_loops(b, d, safe, op, &loops, z, &mut at, &mut plunged, None);
             last = Some((rims, loops));
         }
         above = z;

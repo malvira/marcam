@@ -149,6 +149,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+- `link` (`face`, `pocket`, `contour`, `engrave`, `vcarve`): how the tool gets from one cut to the
+  next. `retract` (the default) up to the safe height every time, as before; `stay_down` along the
+  floor where the way is already cleared (a pocket's next loop, a contour's next level, an open
+  engraving back along its groove) or a hop just over the cleared stock, the safe height only where
+  neither is sure or quicker.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a

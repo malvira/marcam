@@ -56,6 +56,14 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Links between cuts (survey item 27): `crates/marcam-core/tests/linking.rs` (not in `--fast`) plans
+a shaped pocket round two islands, a rectangle, facing, facing to the stock's edges round a boss
+(`tests/fixtures/link_plate`, its `.scad` beside it), contours with tabs and with leads, engraved and
+V-carved text, each with `link` retract and stay_down, and checks the NC is clean, no rapid goes
+through the stock, the simulated block is the same (the volume cut within 0.1%) and staying down is
+never slower. The usereye section "facing to the stock's edge" sets Links to stay_down: fewer lifts,
+no gouge, the NC clean.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

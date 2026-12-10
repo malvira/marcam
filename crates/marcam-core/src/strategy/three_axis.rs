@@ -179,10 +179,137 @@ pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
 
 /// Feed down to `z` at the plunge feed, from the safe height above (x, y).
 pub(super) fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z: f64, plunge: f64) {
+    approach(b, safe, x, y, z_start);
+    b.line3(x, y, z, UP, plunge);
+}
+
+/// To `z_start` above (x, y): by the safe height; or, after a link left the tool over it
+/// ([`Builder::linked`]), straight there.
+fn approach(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64) {
+    if std::mem::take(&mut b.linked) {
+        if b.p3.is_none_or(|p| (p[2] - z_start).abs() > 1e-9) {
+            b.rapid3(Some(x), Some(y), Some(z_start));
+        }
+        return;
+    }
     b.rapid3(None, None, Some(safe));
     b.rapid3(Some(x), Some(y), None);
     b.rapid3(None, None, Some(z_start));
-    b.line3(x, y, z, UP, plunge);
+}
+
+/// Survey item 27: a hop from where the tool is to over (x, y) at `h`, up and down rapid and
+/// across at the air feed (a rapid across below the safe height is a low rapid to the G-code's
+/// check), where that is below the safe height and quicker than going by it; then the next
+/// entry goes down from there ([`Builder::linked`]). False: no hop.
+pub(super) fn hop(b: &mut Builder, safe: f64, x: f64, y: f64, h: f64, feed: f64) -> bool {
+    let Some(p) = b.p3 else {
+        return false;
+    };
+    let h = h.max(p[2]);
+    if h >= safe - 1e-9 {
+        return false;
+    }
+    let dist = (x - p[0]).dhypot(y - p[1]);
+    let lift = (dist + 2.0 * (safe - h)) / RAPID_GUESS + 2.0 * RAPID_OVERHEAD;
+    if dist / air_feed(feed) > lift {
+        return false;
+    }
+    if (p[2] - h).abs() > 1e-9 {
+        b.rapid3(None, None, Some(h));
+    }
+    b.line3(x, y, h, UP, air_feed(feed));
+    b.linked = true;
+    true
+}
+
+/// Where a shaped pocket's links may stay down (survey item 27): the tool's centre inside the
+/// outlines (even-odd) and `clear` or more from them (from the walls and the islands), and for
+/// a link along the floor within a stepover of a loop already cut at that level.
+pub(super) struct Linker {
+    paths: Vec<Vec<[f64; 2]>>,
+    walls: crate::offset::SegIndex,
+    clear: f64,
+    loops: Vec<crate::offset::SegIndex>,
+    step: f64,
+}
+
+impl Linker {
+    /// None where the tool's centre may go past the outlines (`first`, its distance in from
+    /// them, not positive).
+    pub(super) fn new(
+        paths: &[Vec<[f64; 2]>],
+        loops: &[Vec<[f64; 2]>],
+        first: f64,
+        step: f64,
+    ) -> Option<Linker> {
+        if first <= 0.05 {
+            return None;
+        }
+        let paths: Vec<Vec<[f64; 2]>> = paths
+            .iter()
+            .filter(|p| p.len() >= 3)
+            .map(|p| {
+                let mut p = p.clone();
+                if p[0] != p[p.len() - 1] {
+                    p.push(p[0]);
+                }
+                p
+            })
+            .collect();
+        let refs: Vec<&[[f64; 2]]> = paths.iter().map(|p| p.as_slice()).collect();
+        let clear = first - 0.03;
+        Some(Linker {
+            walls: crate::offset::SegIndex::new(&refs, clear + 0.01),
+            paths,
+            clear,
+            loops: loops
+                .iter()
+                .map(|l| crate::offset::SegIndex::new(&[l.as_slice()], step * 1.05))
+                .collect(),
+            step,
+        })
+    }
+
+    fn inside(&self, q: [f64; 2]) -> bool {
+        let mut odd = false;
+        for p in &self.paths {
+            for w in p.windows(2) {
+                let (a, c) = (w[0], w[1]);
+                if (a[1] > q[1]) != (c[1] > q[1])
+                    && q[0] < a[0] + (q[1] - a[1]) * (c[0] - a[0]) / (c[1] - a[1])
+                {
+                    odd = !odd;
+                }
+            }
+        }
+        odd && self.walls.nearest(q) >= self.clear
+    }
+
+    /// Every point of the line from `a` to `c` (0.1 mm apart, its ends left out) passes `ok`.
+    fn along(a: [f64; 2], c: [f64; 2], ok: impl Fn([f64; 2]) -> bool) -> bool {
+        let n = (((c[0] - a[0]).dhypot(c[1] - a[1]) / 0.1).ceil() as usize).max(1);
+        (1..n).all(|k| {
+            let t = k as f64 / n as f64;
+            ok([a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t])
+        })
+    }
+
+    /// Along the floor from `a` to `c`, with loops `..cut` cut at this level: every point in
+    /// the pocket and within a stepover of one of them (the tool takes no more than a pass).
+    fn at_depth(&self, a: [f64; 2], c: [f64; 2], cut: usize) -> bool {
+        cut > 0
+            && Self::along(a, c, |q| {
+                self.inside(q)
+                    && self.loops[..cut]
+                        .iter()
+                        .any(|l| l.nearest(q) <= self.step * 1.05)
+            })
+    }
+
+    /// Over the floor from `a` to `c`: every point in the pocket, clear of its walls.
+    fn over(&self, a: [f64; 2], c: [f64; 2]) -> bool {
+        Self::along(a, c, |q| self.inside(q))
+    }
 }
 
 pub(super) fn leave(b: &mut Builder, safe: f64) {
@@ -193,7 +320,7 @@ pub(super) fn leave(b: &mut Builder, safe: f64) {
 /// `area` is [x0, x1, y0, y1].
 fn zigzag(b: &mut Builder, area: [f64; 4], z: f64, stepover: f64, feed: f64) {
     let [x0, x1, y0, y1] = area;
-    let n = (((y1 - y0) / stepover.max(1e-3)).ceil() as usize).max(1);
+    let n = (((y1 - y0).abs() / stepover.max(1e-3)).ceil() as usize).max(1);
     for k in 0..=n {
         if crate::budget::over() {
             break;
@@ -229,6 +356,27 @@ pub fn face_clear(
     let n = (((y1 - y0) / step.max(1e-3)).ceil() as usize).max(1);
     let m = (((x1 - x0) / 0.25).ceil() as usize).max(1);
     let mut any = false;
+    let stay = op.link == crate::job::Link::StayDown;
+    // (survey item 27) a hop from where the tool is to over (x, y): over the part along the way
+    // and over the level before (`ceil`), unless that is the safe height
+    let hop_to = |b: &mut Builder, x: f64, y: f64, ceil: f64| -> bool {
+        let Some(p) = b.p3 else {
+            return false;
+        };
+        let n = (((x - p[0]).dhypot(y - p[1]) / 0.25).ceil() as usize).max(1);
+        let high = (0..=n)
+            .map(|k| {
+                let t = k as f64 / n as f64;
+                dc.z_at(
+                    p[0] + (x - p[0]) * t,
+                    p[1] + (y - p[1]) * t,
+                    f64::NEG_INFINITY,
+                )
+            })
+            .fold(ceil, f64::max);
+        hop(b, safe, x, y, high + crate::strategy::HOP, op.feed)
+    };
+    let mut ceil = top;
     for z in levels(top, bottom, op.step_down) {
         let mut down = false;
         for k in 0..=n {
@@ -250,8 +398,15 @@ pub fn face_clear(
                 if run.len() >= 2 {
                     let (xa, xb) = (run[0], run[run.len() - 1]);
                     if !*down {
+                        if stay && any {
+                            hop_to(b, xa, y, ceil);
+                        }
                         enter(b, safe, xa, y, z + 1.0, z, op.plunge_feed);
                         *down = true;
+                    } else if stay && hop_to(b, xa, y, ceil) {
+                        b.linked = false;
+                        b.rapid3(None, None, Some(z + 1.0));
+                        b.line3(xa, y, z, UP, op.plunge_feed);
                     } else {
                         // over the part (or to the next row's start): up clear, across, down
                         b.rapid3(None, None, Some(safe));
@@ -273,8 +428,14 @@ pub fn face_clear(
         }
         if down {
             any = true;
-            leave(b, safe);
+            if !stay {
+                leave(b, safe);
+            }
         }
+        ceil = z;
+    }
+    if stay && any {
+        leave(b, safe);
     }
     if !any {
         return Err(
@@ -343,6 +504,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             in_process: op.in_process,
             leave_xy: 0.0,
             leave_z: 0.0,
+            link: op.link,
         };
         b.comment("--- facing (bounded by a face) ---");
         // (outward only: the outline grown, its openings as they are)
@@ -369,13 +531,43 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
         ));
     }
     b.comment("--- facing ---");
-    for z in levels(top, bottom, op.step_down) {
+    let stay = op.link == crate::job::Link::StayDown;
+    // where a level starts: its first row's start and end, and its first and last rows
+    let mut area = [x0, x1, y0, y1];
+    for (i, z) in levels(top, bottom, op.step_down).into_iter().enumerate() {
         if crate::budget::over() {
             break;
         }
-        enter(b, safe, x0 - r - 1.0, y0, z + 1.0, z, op.plunge_feed);
-        b.line3(x0, y0, z, UP, op.feed);
-        zigzag(b, [x0, x1, y0, y1], z, op.stepover * d, op.feed);
+        // (survey item 27) the next level back the way the last one came, from where it ended:
+        // out past the stock's edge along the row just faced, down there, and in
+        let out = |xa: f64, xb: f64| if xa <= xb { xa - r - 1.0 } else { xa + r + 1.0 };
+        if stay && i > 0 {
+            if let Some(p) = b.p3 {
+                let (xe, ye) = (p[0], p[1]);
+                let other = if (xe - x0).abs() < (xe - x1).abs() {
+                    x1
+                } else {
+                    x0
+                };
+                let far = if (ye - y0).abs() < (ye - y1).abs() {
+                    y1
+                } else {
+                    y0
+                };
+                area = [xe, other, ye, far];
+                b.line3(out(xe, other), ye, p[2], UP, op.feed);
+                b.linked = true;
+            }
+        }
+        let [xa, xb, ya, _] = area;
+        enter(b, safe, out(xa, xb), ya, z + 1.0, z, op.plunge_feed);
+        b.line3(xa, ya, z, UP, op.feed);
+        zigzag(b, area, z, op.stepover * d, op.feed);
+        if !stay {
+            leave(b, safe);
+        }
+    }
+    if stay {
         leave(b, safe);
     }
     Ok(())
@@ -427,9 +619,14 @@ pub fn pocket(
     }
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket ---");
-    for z in pocket_levels(top, op, over) {
+    let stay = op.link == crate::job::Link::StayDown;
+    for (i, z) in pocket_levels(top, op, over).into_iter().enumerate() {
         if crate::budget::over() {
             break;
+        }
+        // (survey item 27) the last level's lap ended over this one's start: down from there
+        if stay && i > 0 {
+            b.linked = true;
         }
         // in: down along X, back and forth at the ramp's angle (or straight down at the
         // plunge feed), clear, then one finishing lap of the walls
@@ -453,6 +650,11 @@ pub fn pocket(
         for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)] {
             b.line3(x, y, z, UP, op.feed);
         }
+        if !stay {
+            leave(b, safe);
+        }
+    }
+    if stay {
         leave(b, safe);
     }
     Ok(())
@@ -472,9 +674,7 @@ fn ramp_in(
     feed: f64,
     plunge: f64,
 ) {
-    bld.rapid3(None, None, Some(safe));
-    bld.rapid3(Some(a[0]), Some(a[1]), None);
-    bld.rapid3(None, None, Some(z_start));
+    approach(bld, safe, a[0], a[1], z_start);
     let len = (b[0] - a[0]).dhypot(b[1] - a[1]);
     let drop = len * angle.to_radians().dtan().max(1e-3);
     let mut at = a;
@@ -531,9 +731,7 @@ fn ramp_along(
 ) -> (usize, [f64; 2]) {
     let n = lp.len() - 1;
     let tan = angle.clamp(0.5, 45.0).to_radians().dtan();
-    b.rapid3(None, None, Some(safe));
-    b.rapid3(Some(lp[s][0]), Some(lp[s][1]), None);
-    b.rapid3(None, None, Some(z_start));
+    approach(b, safe, lp[s][0], lp[s][1], z_start);
     let (mut k, mut at, mut zz) = (s, lp[s], z_start);
     // (a loop shorter than a hair: nothing to ramp along)
     let perimeter: f64 = (0..n)
@@ -693,7 +891,9 @@ pub(super) fn offset_loops(
 
 /// One level (at `z`) of a pocket's offset loops, in order: each entered from above at the
 /// plunge feed (or down along itself at the ramp's angle) and left to the safe height. `at`:
-/// where the last one started; `plunged`: the loops too short to ramp along.
+/// where the last one started; `plunged`: the loops too short to ramp along. `link` (survey item
+/// 27): from one loop to the next along the floor, or a hop, where it says so (and then left
+/// down: the caller leaves to the safe height at the end).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cut_loops(
     b: &mut Builder,
@@ -704,8 +904,9 @@ pub(super) fn cut_loops(
     z: f64,
     at: &mut [f64; 2],
     plunged: &mut usize,
+    link: Option<&Linker>,
 ) {
-    for lp in loops {
+    for (i, lp) in loops.iter().enumerate() {
         // start where the last loop ended, as near as the loop allows
         let n = lp.len() - 1;
         let s = (0..n)
@@ -724,7 +925,30 @@ pub(super) fn cut_loops(
         let round: f64 = (0..n)
             .map(|i| (lp[i + 1][0] - lp[i][0]).dhypot(lp[i + 1][1] - lp[i][1]))
             .sum();
-        if op.ramp > 0.0 && round < d {
+        // (survey item 27) from the last loop: along the floor, or a hop over it
+        let mut along = false;
+        if let (Some(lk), Some(p)) = (link, b.p3) {
+            if at[0].is_finite() && p[2] < safe - 1e-9 {
+                let a = [p[0], p[1]];
+                if (p[2] - z).abs() < 1e-9 && lk.at_depth(a, start, i) {
+                    b.line3(start[0], start[1], z, UP, op.feed);
+                    along = true;
+                } else if !(lk.over(a, start)
+                    && hop(
+                        b,
+                        safe,
+                        start[0],
+                        start[1],
+                        z_start + crate::strategy::HOP,
+                        op.feed,
+                    ))
+                {
+                    leave(b, safe);
+                }
+            }
+        }
+        if along {
+        } else if op.ramp > 0.0 && round < d {
             *plunged += 1;
             enter(b, safe, start[0], start[1], z_start, z, op.plunge_feed);
         } else if op.ramp > 0.0 {
@@ -738,7 +962,9 @@ pub(super) fn cut_loops(
             b.line3(q[0], q[1], z, UP, op.feed);
         }
         b.line3(p0[0], p0[1], z, UP, op.feed);
-        leave(b, safe);
+        if link.is_none() {
+            leave(b, safe);
+        }
         *at = start;
     }
 }
@@ -768,11 +994,34 @@ fn path_pocket(
     let mut at = [f64::NAN; 2];
     // loops too short to ramp along (round less than the tool's diameter): plunged
     let mut plunged = 0usize;
+    let link = (op.link == crate::job::Link::StayDown)
+        .then(|| {
+            Linker::new(
+                &op.paths,
+                &loops,
+                r - grow,
+                (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d),
+            )
+        })
+        .flatten();
     for z in pocket_levels(top, op, over) {
         if crate::budget::over() {
             break;
         }
-        cut_loops(b, d, safe, op, &loops, z, &mut at, &mut plunged);
+        cut_loops(
+            b,
+            d,
+            safe,
+            op,
+            &loops,
+            z,
+            &mut at,
+            &mut plunged,
+            link.as_ref(),
+        );
+    }
+    if link.is_some() {
+        leave(b, safe);
     }
     if plunged > 0 {
         b.warnings.push(format!(
@@ -1001,12 +1250,29 @@ pub fn contour(
     } else {
         Vec::new()
     };
-    for z in zs {
+    let stay = op.link == crate::job::Link::StayDown;
+    for (i, z) in zs.into_iter().enumerate() {
         if crate::budget::over() {
             break;
         }
-        // down beside the contour (on the waste side) and in along the arc, or onto it
         let [x, y] = arc_in.first().copied().unwrap_or(p0);
+        // (survey item 27) the next level from the last: straight down in the cut (it ended
+        // where this one starts), or with leads, a hop over the stock from the lead-out
+        if stay && i > 0 {
+            if arc_in.is_empty() && arc_out.is_empty() {
+                b.linked = true;
+            } else {
+                hop(
+                    b,
+                    safe,
+                    x,
+                    y,
+                    stock.max[2].max(top) + crate::strategy::HOP,
+                    op.feed,
+                );
+            }
+        }
+        // down beside the contour (on the waste side) and in along the arc, or onto it
         enter(b, safe, x, y, z + op.step_down.max(0.5), z, op.plunge_feed);
         for q in arc_in.iter().skip(1) {
             b.line3(q[0], q[1], z, UP, op.feed);
@@ -1023,6 +1289,11 @@ pub fn contour(
         for q in &arc_out {
             b.line3(q[0], q[1], zo, UP, op.feed);
         }
+        if !stay {
+            leave(b, safe);
+        }
+    }
+    if stay {
         leave(b, safe);
     }
     Ok(())

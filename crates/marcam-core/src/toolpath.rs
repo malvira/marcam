@@ -238,6 +238,10 @@ pub struct Builder {
     /// Moves being planned in another frame, to be rewritten (an indexed angle's, in the
     /// machine frame at A = index, turned into general moves once done): not told until then.
     pub hold: bool,
+    /// A link (survey item 27, [`crate::job::Link::StayDown`]) has left the tool over the next
+    /// entry, below the safe height: the entry goes straight down from there, not by the safe
+    /// height (taken by the entry).
+    pub linked: bool,
 }
 
 impl Default for Builder {
@@ -259,6 +263,7 @@ impl Builder {
             stream: None,
             ticks: 0,
             hold: false,
+            linked: false,
         }
     }
 

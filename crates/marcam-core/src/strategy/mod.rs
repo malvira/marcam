@@ -1,5 +1,9 @@
 //! Toolpath strategies. Each one appends moves to a [`Builder`].
 
+/// How far a hop between cuts (survey item 27, [`crate::job::Link::StayDown`]) goes above
+/// what was cleared or the stock's top (mm).
+pub const HOP: f64 = 1.0;
+
 pub mod adaptive;
 pub mod adaptive_finish;
 pub mod bore;
