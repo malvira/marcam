@@ -461,7 +461,8 @@ Every operation's limit handles (Mar: each operation has the handles its limits 
 example's every operation selected in turn shows a handle for each limit its type has (X: a range, a
 thread's From and To, a knurl's body ends, a flank chamfer's corner; Y; A; the floor; the tip's
 radius; its top and depth) and none for one it lacks; the knob's knurl's body end dragged 2 mm and
-the plate's pocket's depth 1 mm, each in the operation: usereye's "every operation's limit handles".
+the plate's pocket's depth 1 mm, each in the operation; the knob's turning's A range's start dragged 60°
+round, its cuts then only from there to 360: usereye's "every operation's limit handles".
 
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The

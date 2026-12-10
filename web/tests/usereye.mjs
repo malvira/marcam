@@ -10491,6 +10491,38 @@ try {
     check("the knob's knurl: its body's front end dragged 2 mm along the bar: its body front's X 2 mm less, its radius as it was, the back end as it was",
       Array.isArray(n1.op.body_front) && Math.abs(n1.op.body_front[0] - (n0.op.body_front[0] - 2)) < 0.5 && n1.op.body_front[1] === n0.op.body_front[1] && JSON.stringify(n1.op.body_back) === JSON.stringify(n0.op.body_back), JSON.stringify({ n0: n0.op, n1: n1.op }));
     await clean("the knurl's body end dragged");
+    // (Mar: A limits on the rotary operations that cut all the way round) the knob's turning: its
+    // A range's start dragged 60° round from the top: about 60 to 360 in the operation, its cuts
+    // planned only there
+    await click("#tree .tree-op .tree-label", "Rotary turning");
+    await settled();
+    const t0 = await look();
+    const aAt = await read("(() => { const g = window.__marcam.rangeHandles.state; const p = new window.__marcam.state.three.THREE.Vector3(); g.ha[0].getWorldPosition(p); return [p.x, Math.hypot(p.y, p.z)]; })()");
+    const aTo = await read(`(() => { const v = window.__marcam.state.three; const p = new v.THREE.Vector3(${aAt[0]}, ${aAt[1]} * Math.sin(Math.PI / 3), ${aAt[1]} * Math.cos(Math.PI / 3)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    if (t0.at.a_range0) {
+      await drag(t0.at.a_range0, aTo, 16);
+      await planned();
+    }
+    const t1 = await read(`(() => {
+      const st = window.__marcam.state;
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.id === st.tree.selected);
+      let n = 0, out = 0;
+      const [a0, a1] = op?.a_range || [0, 360];
+      for (const p of st.result?.programs || []) {
+        const ops = (p.toolpath?.ops || []).filter((o) => o.start != null), pts = p.toolpath?.points || [];
+        const k = ops.findIndex((o) => o.id === op?.id);
+        if (k < 0) continue;
+        const end = ops[k + 1]?.start ?? pts.length / 4;
+        // (a cut's point: x, r, A, 1; the first after a link starts where the tool came in)
+        for (let i = ops[k].start + 1; i < end; i++) if (pts[4 * i + 3] === 1 && pts[4 * i - 1] === 1) { n++; const d = ((pts[4 * i + 2] - a0) % 360 + 360) % 360; if (d > a1 - a0 + 0.05) out++; }
+      }
+      const e = document.getElementById('error');
+      return { a: op?.a_range, n, out, error: e && !e.hidden && e.offsetParent ? e.textContent.trim() : '' };
+    })()`);
+    await shot("limits_turning_a_dragged");
+    check("the knob's rotary turning: A handles; its A range's start dragged 60° round: about 60 to 360 in the operation, its cuts planned only there, nothing in red",
+      !!t0.at.a_range0 && !!t0.at.a_range1 && Array.isArray(t1.a) && Math.abs(t1.a[0] - 60) < 8 && t1.a[1] === 360 && t1.n > 0 && t1.out === 0 && !t1.error, JSON.stringify({ t0: t0.at, t1 }));
+    await clean("the turning's A range dragged");
     // the plate's pocket: its depth's handle dragged 1 mm up (less deep)
     await load("plate");
     await click("#tree .tree-op .tree-label", "pocket");
