@@ -708,7 +708,7 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
     // a hex bar's two sizes go together
     if (t.id === "sdAf" && t.value !== "") $("sdAc").value = +((+t.value * 2) / Math.sqrt(3)).toFixed(4);
     if (t.id === "sdAc" && t.value !== "") $("sdAf").value = +((+t.value * Math.sqrt(3)) / 2).toFixed(4);
-    if (t.type === "number") preview();
+    if (t.type === "number" || t.dataset?.scrub != null) preview();
   });
   $("sdFit").addEventListener("click", () => fitTo());
   // this setup's part: another setup's (its triangles from the caller), or a file
