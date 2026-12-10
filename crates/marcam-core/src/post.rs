@@ -732,9 +732,13 @@ pub fn post_lines(
                         if len < 1e-6 && (a - s.a).abs() < 1e-9 {
                             continue;
                         }
-                        let time = len.max(1e-9) / feed;
                         let (dx, dy, dz, da) =
                             (m[0] - prev[0], m[1] - prev[1], m[2] - prev[2], a - s.a);
+                        let mut time = len.max(1e-9) / feed;
+                        // (survey item 14) never turn A faster than the axis can
+                        if let Some(r) = machine.max_a_rate.filter(|r| *r > 0.0) {
+                            time = time.max(da.abs() / r);
+                        }
                         let lin = (dx * dx + dy * dy + dz * dz).sqrt();
                         let fw = match machine.feed_mode {
                             FeedMode::InverseTime => format!("{:.3}", 1.0 / time),
@@ -954,6 +958,10 @@ pub fn post_lines(
                 if dz < 0.0 {
                     // never descend faster than the plunge feed
                     dt = crate::numeric::py_max(dt, -dz / plunge_cap);
+                }
+                // (survey item 14) never turn A faster than the axis can
+                if let Some(m) = machine.max_a_rate.filter(|m| *m > 0.0) {
+                    dt = dt.max(da.abs() / m);
                 }
                 let f = match machine.feed_mode {
                     FeedMode::DegreesAsLength => (dx * dx + dz * dz + da * da).sqrt() / dt,

@@ -262,6 +262,8 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
+- **A's top rate (survey item 14)**: `Machine::max_a_rate` (the profile's post); the post's
+  rotary cuts (`Move::Cut`, and rotary `Line` moves) stretch their time to it. None: as before.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
 
 ## Hosts and bindings

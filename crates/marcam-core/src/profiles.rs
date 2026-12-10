@@ -1719,6 +1719,7 @@ fn fusion_machine(v: &Value, stem: &str) -> Result<Import, String> {
             dwell: Some("G4 P3".into()),
             postamble: vec!["M5".into(), "G0 Z{safe}".into(), "M30".into()],
             axes: Default::default(),
+            max_a_rate: None,
         }
     };
     post.feed_mode = feed_mode;

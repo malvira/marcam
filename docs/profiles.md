@@ -198,6 +198,13 @@ by reference:
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
 
+### A's top rate in the post (survey item 14)
+
+A profile's `post` may give `max_a_rate` (deg/min): a rotary cut that would turn A faster is
+slowed so it does not, and its F (G94 or G93) is written for the time it really takes, so the
+tip's feed and the estimate stay true. Not given: written as before, with the check's warning
+("A turns at up to ...") only.
+
 ## Importing
 
 `marcam profiles import <file-or-url>`, or **Import** in the web app's tool library panel,

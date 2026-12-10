@@ -79,6 +79,11 @@ pub struct Machine {
     /// (filled in when a profile is loaded; identity for the usual XYZ + A about +X).
     #[serde(default, skip_serializing_if = "AxisMap::is_identity")]
     pub axes: AxisMap,
+    /// (survey item 14) The A axis's top rate (deg/min): a rotary cut that would turn A faster
+    /// is slowed so it does not, and its F (G94 or G93) says the time it really takes. None: as
+    /// written before (the check's warning only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_a_rate: Option<f64>,
 }
 
 /// The toolpath works in one convention: X, Y, Z are the tool's motion relative to the work,
