@@ -37,3 +37,11 @@ material left is identical (left3d point counts equal to the point), 0 NC issues
 - Both warn that 230 mm of edges are left where the shank/holder would come within 1 mm of the
   fresh 16 mm stock (unchanged by this item).
 - A reversals rise (53 to 96) as the tour reverses runs; A travel is the same.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it so that every shot of the item shares one view. For each program there are two shots in `app/`:
+- `app/after_deburr_app.png` / `app/after_deburr_left.png`
+- `app/before_deburr_app.png` / `app/before_deburr_left.png`
+
+`<program>_app.png` shows that program's operations alone, with the others hidden. `<program>_left.png` shows the app's Material left view for that program, resimulated on its own.
