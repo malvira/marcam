@@ -2718,7 +2718,7 @@ pub fn plan(
     let ball = match *cutter {
         Cutter::Ball { radius } => Some(radius),
         Cutter::TaperedBall { tip_radius, .. } => Some(tip_radius),
-        Cutter::Flat { .. } => None,
+        Cutter::Flat { .. } | Cutter::Bull { .. } => None,
         Cutter::Cone { .. } => {
             return Err(
                 "adaptive finishing takes a ball, a tapered ball or (flats only) a flat tool"

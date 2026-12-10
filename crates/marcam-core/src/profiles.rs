@@ -649,6 +649,7 @@ impl LibTool {
             holder_diameter: None,
             holder_length: None,
             finish: None,
+            corner_radius: None,
         })
     }
 }
@@ -866,6 +867,8 @@ pub fn resolve_job_tools(job: &mut Value, libraries: &[ToolLibrary]) -> Result<(
         if let Some(d) = t.get("description").and_then(Value::as_str) {
             jt.description = d.to_string();
         }
+        // (survey item 41) the project's corner radius for it (a bull nose)
+        jt.corner_radius = t.get("corner_radius").and_then(Value::as_f64);
         *t = serde_json::to_value(jt).map_err(|e| e.to_string())?;
     }
     Ok(())

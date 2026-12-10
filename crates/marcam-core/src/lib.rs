@@ -592,7 +592,7 @@ fn material_in_way(
 /// (Mar's impeller) The bar as the programs before left it (the carried bar, or the job's),
 /// for [`indexed_stock`] to go on cutting with this program's moves.
 fn indexed_bar(job: &Job, prior: &[Vec<Move>]) -> sim::RadialMap {
-    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutter_of = |t: u32| tool_cutter(job, t);
     let mut map = sim::RadialMap::of_job(carry::bar_grid(&job.stock), job);
     if let Some(carry::Carried::Bar(c)) = job.carried.as_deref() {
         map = c.clone();
@@ -634,7 +634,7 @@ fn bar_after_on(
 ) -> sim::RadialMap {
     let mut st = sim::RadialMap::of_job(grid, job);
     let moves: Vec<Move> = prior.iter().flatten().chain(before).cloned().collect();
-    let cutter = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutter = |t: u32| tool_cutter(job, t);
     let sg = sim::segments(&[bar_toolpath(job, &moves)]);
     for seg in sg {
         if !seg.rapid {
@@ -742,7 +742,7 @@ fn indexed_stock(
     cell: f64,
     index: f64,
 ) -> Result<(sim3::Heightmap3, Vec<f64>), String> {
-    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutter_of = |t: u32| tool_cutter(job, t);
     for seg in sim::segments(&[bar_toolpath(job, before)]) {
         if seg.move_index < *applied {
             continue;
@@ -994,7 +994,7 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
 /// A tool's solid for the 3D in-process stock (its flutes and shank: what may not pass
 /// through the stock).
 fn tool_solid(job: &Job, t: u32) -> Option<dexel::ToolSolid> {
-    let c = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok())?;
+    let c = tool_cutter(job, t)?;
     Some(dexel::ToolSolid::of_cutter(&c, 40.0))
 }
 
@@ -1271,7 +1271,7 @@ fn cut_heightmap(
     radius: f64,
     what: &str,
 ) -> Result<sim3::Heightmap3, String> {
-    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutter_of = |t: u32| tool_cutter(job, t);
     let mut segs: Vec<sim::Segment> = Vec::new();
     for (p, moves) in prior.iter().map(Vec::as_slice).chain([before]).enumerate() {
         segs.extend(sim3::segments_of3(moves, p as u16));
@@ -1607,6 +1607,20 @@ fn x_on_part(
         n(to)
     );
     Ok((out, Some(why)))
+}
+
+/// (survey item 41) The cutter of the job's tool `t`, as planned and simulated: a flat tool with
+/// a corner radius is a bull nose ([`cutter_for`] of its shape otherwise).
+pub fn tool_cutter(job: &Job, t: u32) -> Option<Cutter> {
+    let d = job.tool(t)?;
+    let c = cutter_for(t, d.shape).ok()?;
+    Some(match (c, d.corner_radius) {
+        (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
+            radius,
+            corner: cr.min(radius),
+        },
+        (c, _) => c,
+    })
 }
 
 pub fn cutter_for(number: u32, shape: ToolShape) -> Result<Cutter, Error> {
@@ -3550,6 +3564,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             };
                             let turned = (index != 0.0).then_some(index);
                             let c = cutter.expect("set above");
+                            // (survey item 41) a flat tool with a corner radius: a bull nose
+                            let c = match (c, job.tool(o.tool).and_then(|t| t.corner_radius)) {
+                                (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
+                                    radius,
+                                    corner: cr.min(radius),
+                                },
+                                (c, _) => c,
+                            };
                             let c = c.grown(o.leave_xy).ok_or_else(|| {
                                 err(format!(
                                     "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
@@ -3645,6 +3667,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             };
                             let turned = (index != 0.0).then_some(index);
                             let c = cutter.expect("set above");
+                            // (survey item 41) a flat tool with a corner radius: a bull nose
+                            let c = match (c, job.tool(o.tool).and_then(|t| t.corner_radius)) {
+                                (Cutter::Flat { radius }, Some(cr)) if cr > 0.0 => Cutter::Bull {
+                                    radius,
+                                    corner: cr.min(radius),
+                                },
+                                (c, _) => c,
+                            };
                             // (the walls' stock to leave: the tool wider by it)
                             let c = c.grown(o.leave_xy).ok_or_else(|| {
                                 err(format!(
@@ -3653,6 +3683,23 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 ))
                             })?;
                             let dc = index_cache::dc3(mesh, turned, c);
+                            // (survey item 41) a bull nose's stepover for its scallop, by
+                            // dropping it on the part: the floors' D_f + 2 sqrt(2 r h) at most
+                            let bull_o;
+                            let o = if matches!(c, Cutter::Bull { .. })
+                                && o.scallop > 0.0
+                                && matches!(op, Operation::Raster3d(_))
+                            {
+                                let point =
+                                    index_cache::dc3(mesh, turned, Cutter::Flat { radius: 1e-4 });
+                                let mut a = o.clone();
+                                a.stepover = t3::bull_stepover(&dc, &point, o);
+                                a.scallop = 0.0;
+                                bull_o = a;
+                                &bull_o
+                            } else {
+                                o
+                            };
                             // 3D roughing in a vise: a range that ends at the part's outline
                             // clears on to the block's edges
                             let wide = (three
@@ -4149,7 +4196,7 @@ const INTO: f64 = 0.01;
 /// fed the rest of the way down at the program's plunge feed (else a third of the next cut's).
 /// Said in a warning.
 fn guard_descents(job: &Job, hm: &mut sim3::Heightmap3, tp: &mut Toolpath) {
-    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutter_of = |t: u32| tool_cutter(job, t);
     let segs = sim3::segments_of3(&tp.moves, 0);
     // the stock's highest under the tool at (x, y): the cells within its radius less a cell
     // (a pocket's or a contour's walls, a tool's radius off, are beside it, not under it)
@@ -4511,7 +4558,7 @@ fn gouge_check_with(
             let (Some(t), Some((_, o))) = (loaded, cur) else {
                 return (None, None);
             };
-            let Some(c) = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok()) else {
+            let Some(c) = tool_cutter(job, t) else {
                 return (None, None);
             };
             if is_checked(o) {
@@ -4630,9 +4677,7 @@ fn gouge_check_with(
                             (x, r) = (Some(q[0]), Some(q[2]));
                             if let std::collections::hash_map::Entry::Vacant(e) = offset_dc.entry(t)
                             {
-                                if let Some(c) =
-                                    job.tool(t).and_then(|d| cutter_for(t, d.shape).ok())
-                                {
+                                if let Some(c) = tool_cutter(job, t) {
                                     e.insert(index_cache::offset(surface, c));
                                 }
                             }
@@ -4819,7 +4864,7 @@ fn gouge_ahead(
         if !checked(o) {
             return None;
         }
-        let c = job.tool(t).and_then(|d| cutter_for(t, d.shape).ok())?;
+        let c = tool_cutter(job, t)?;
         if let Some(k) = dcs.iter().position(|d| d.0 == t) {
             return Some(k);
         }
@@ -5060,7 +5105,7 @@ pub fn simulate_job(
     }
     let part = part_fn(grid);
     let mut stock = sim::RadialMap::of_job(grid, job);
-    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutters = |t: u32| tool_cutter(job, t);
     let intended = intended_tags(job, tps);
     let bodies = |t: u32| job.tool(t).map(collision::ToolBody::of);
     let bar = (job.stock.radius, -job.stock.length, 0.0);
@@ -5159,7 +5204,7 @@ pub fn simulate_block_job(
     let part = mesh
         .map(|m| sim3::part_top(&hm, m))
         .unwrap_or_else(|| vec![None; hm.z.len()]);
-    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutters = |t: u32| tool_cutter(job, t);
     let bodies = |t: u32| job.tool(t).map(collision::ToolBody::of);
     let step = (hm.cell * 0.5).min(0.1);
     let intended = intended_tags(job, tps);
@@ -5743,7 +5788,7 @@ fn collision_pass(
     marks: Option<PassMarks<'_>>,
 ) -> Result<Vec<collision::CollisionReport>, Error> {
     let res = sim::Resolution::preset("coarse").expect("built in");
-    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let cutters = |t: u32| tool_cutter(job, t);
     // stamps 0.4 mm apart: the cusps left between them are a few hundredths of a mm
     let step = 0.4;
     let mut out = Vec::new();

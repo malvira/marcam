@@ -672,6 +672,12 @@ pub struct Tool {
     /// library: see [`crate::finish_profile`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<Box<crate::finish_profile::FinishProfile>>,
+    /// (survey item 41) A flat tool's corner radius (mm): a bull nose. The 3D finishes and
+    /// roughing then drop it as one (the flat across its middle, the torus round it) and a
+    /// scallop sets its stepover as the flat's width plus its corner's cusp. None: a square
+    /// corner (as before). The simulation and checks cut with it too ([`crate::tool_cutter`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radius: Option<f64>,
 }
 
 impl Tool {
@@ -692,6 +698,7 @@ impl Tool {
             holder_diameter: None,
             holder_length: None,
             finish: None,
+            corner_radius: None,
         }
     }
 }

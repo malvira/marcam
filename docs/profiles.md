@@ -198,6 +198,12 @@ by reference:
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
 
+### Corner radius (survey item 41)
+
+A project's flat tool (library or inline) may give `corner_radius` (mm): a bull nose. The 3D
+finishes and roughing drop it as one and a scallop sets its stepover; nothing else changes (the
+simulation still draws it square). Without one, a flat tool is square-cornered, as before.
+
 ## Importing
 
 `marcam profiles import <file-or-url>`, or **Import** in the web app's tool library panel,

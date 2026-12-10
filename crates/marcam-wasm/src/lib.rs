@@ -1519,10 +1519,7 @@ pub mod api {
     }
 
     fn cutters_of(job: &Job) -> impl Fn(u32) -> Option<marcam::dropcutter::Cutter> + '_ {
-        move |t| {
-            job.tool(t)
-                .and_then(|d| marcam::cutter_for(t, d.shape).ok())
-        }
+        move |t| marcam::tool_cutter(job, t)
     }
 
     /// Batch simulation of a 3-axis (box stock) job: the block after each program.

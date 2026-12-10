@@ -81,7 +81,7 @@ fn kind_of(c: &Cutter) -> (u32, f64) {
         Cutter::Ball { .. } => (1, 0.0),
         Cutter::Cone { half_angle, .. } => (2, 1.0 / half_angle.dtan()),
         // refused before any position is written (see `cpu_only`)
-        Cutter::TaperedBall { .. } => (u32::MAX, 0.0),
+        Cutter::TaperedBall { .. } | Cutter::Bull { .. } => (u32::MAX, 0.0),
     }
 }
 
@@ -89,7 +89,7 @@ fn kind_of(c: &Cutter) -> (u32, f64) {
 fn cpu_only(tps: &[Toolpath], cutter_for: &dyn Fn(u32) -> Option<Cutter>) -> Result<(), String> {
     let tapered = tps.iter().flat_map(|tp| &tp.moves).any(|m| {
         matches!(m, crate::Move::ToolChange { tool, .. }
-            if matches!(cutter_for(*tool), Some(Cutter::TaperedBall { .. })))
+            if matches!(cutter_for(*tool), Some(Cutter::TaperedBall { .. } | Cutter::Bull { .. })))
     });
     if tapered {
         return Err("tapered ball tools are simulated on the CPU".into());

@@ -199,6 +199,16 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Bull nose (survey item 41): `Cutter::Bull { radius, corner }` (dropcutter.rs: its profile, contact
+distance, scallop width `2 (R - r) + 2 sqrt(h (2r - h))` and growth), made from a flat tool with a
+`corner_radius` for the 3D finishes and roughing; `three_axis::bull_stepover` finds a raster's
+stepover for its scallop by dropping it along lines at 15 x 15 places and measuring the cusp
+that passes a stepover apart leave over what passes 0.02 mm apart leave (every pass in the tool's
+reach counts; a hollow its flat cannot reach at any stepover does not). `tool_cutter(job, t)` is
+the tool's cutter as planned, a bull nose included, for the CPU simulation, the gouge and holder
+checks and the exact view (`cutter_for` is the shape's alone). The GPU simulation has no bull
+nose (it is simulated on the CPU).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

@@ -56,6 +56,13 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Bull nose (survey item 41): `crates/marcam-core/tests/bullnose.rs` on
+`tests/fixtures/bullnose/bullnose_before_after.marcam` (a plate with a shallow dish): cut with
+the real bull nose in the simulation, the bull-nose plan gouges nothing, leaves less than the
+flat-model plan, and no more than 0.02 over passes 0.1 apart (the dish's hollow, 0.05 deep under
+the 4 mm flat, no stepover reaches); the profile and floor scallop formula. The usereye section
+"bull nose" opens the same project.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

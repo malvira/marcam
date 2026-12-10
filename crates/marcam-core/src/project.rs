@@ -67,6 +67,9 @@ pub enum ToolEntry {
         /// [`crate::profiles::pick_preset`]).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         cutting: Vec<crate::profiles::Preset>,
+        /// (survey item 41) The tool's corner radius (a bull nose).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corner_radius: Option<f64>,
     },
     Inline(Tool),
 }
@@ -1963,7 +1966,7 @@ pub fn simulate_project(
         };
         let mesh = mesh_for(job);
         let tps = crate::plan_with_mesh(job, mesh.as_ref()).map_err(|e| e.to_string())?;
-        let cutters = |t: u32| job.tool(t).and_then(|d| crate::cutter_for(t, d.shape).ok());
+        let cutters = |t: u32| crate::tool_cutter(job, t);
         let mut s = start;
         let mut hits = 0;
         for tp in &tps {
@@ -2246,6 +2249,7 @@ mod tests {
             tool: "spiral-o-metal-3.175x12".into(),
             description: None,
             cutting: vec![],
+            corner_radius: None,
         };
         let text = serde_json::to_string(&p).unwrap();
         let (p2, _) = Project::from_json_any(&text).unwrap();

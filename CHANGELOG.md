@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Bull-nose cutters (survey item 41, branch feature/survey-41-bullnose)
+
+- A flat tool takes a corner radius in the project (`corner_radius`, mm): the 3D finishes and
+  roughing drop it as a bull nose, a scallop sets its stepover by dropping it on the part, and the
+  simulation and gouge checks cut with it. Without one, as before. On the test plate with a dish
+  (a 6 mm cutter, 1 mm corners, 0.01 scallop asked): as a square flat it leaves up to 0.38 mm in
+  3:12 on the Z1; as a bull nose 0.056 (0.05 of it the dish's hollow, which the 4 mm flat cannot
+  reach at any stepover) in 9:25.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

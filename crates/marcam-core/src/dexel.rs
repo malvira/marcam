@@ -268,7 +268,8 @@ impl ToolSolid {
             tip: 0.0,
         };
         match *c {
-            Cutter::Flat { radius } => flat(radius),
+            // (survey item 41: a bull nose simulated square, as before)
+            Cutter::Flat { radius } | Cutter::Bull { radius, .. } => flat(radius),
             Cutter::Ball { radius } => ToolSolid {
                 ball: true,
                 ..flat(radius)

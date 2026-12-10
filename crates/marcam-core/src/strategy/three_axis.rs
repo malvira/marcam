@@ -1790,6 +1790,118 @@ impl RestFinish {
     }
 }
 
+/// (survey item 41) The widest stepover (mm) at which a bull nose (`dc`'s cutter) leaves cusps
+/// no higher than `op.scallop` on the part in the op's range: on a floor the flat's width plus
+/// its corner's cusp ([`Cutter::scallop_width`]); on slopes less, found by dropping the tool at
+/// 15 x 15 places a stepover apart across the passes and measuring the cusp between them against
+/// what passes packed 0.02 mm apart leave (so a crease or an edge no stepover reaches does not
+/// count; `point` is unused), halving the bracket 12 times.
+pub fn bull_stepover(dc: &DropCutter3, point: &DropCutter3, op: &Raster3d) -> f64 {
+    let c = dc.cutter;
+    let h = op.scallop;
+    let Some(most) = c.scallop_width(h) else {
+        return op.stepover;
+    };
+    let r = c.radius();
+    let (sa, ca) = op.angle.to_radians().dsin_cos();
+    let w = [-sa, ca];
+    let (xa, xb) = (
+        op.x_range[0].min(op.x_range[1]),
+        op.x_range[0].max(op.x_range[1]),
+    );
+    let (ya, yb) = (
+        op.y_range[0].min(op.y_range[1]),
+        op.y_range[0].max(op.y_range[1]),
+    );
+    let n = 15;
+    let places: Vec<[f64; 2]> = (0..n)
+        .flat_map(|i| {
+            (0..n).map(move |j| {
+                [
+                    xa + (xb - xa) * (i as f64 + 0.5) / n as f64,
+                    ya + (yb - ya) * (j as f64 + 0.5) / n as f64,
+                ]
+            })
+        })
+        .collect();
+    let at = |p: [f64; 2], t: f64| [p[0] + w[0] * t, p[1] + w[1] * t];
+    let e = |d: f64| {
+        if d.abs() <= r {
+            c.height(d.abs())
+        } else {
+            f64::INFINITY
+        }
+    };
+    // what passes packed close would leave along each place's line (the tool dropped every
+    // 0.02 mm): the cusp is measured over it, not the part, so a crease or an edge the tool
+    // cannot reach at any stepover does not count
+    let fine = 0.02;
+    let lo_t = -r;
+    let nf = ((most + 2.0 * r) / fine).ceil() as usize + 1;
+    let dense: Vec<Vec<f64>> = places
+        .iter()
+        .map(|&p| {
+            (0..nf)
+                .map(|k| {
+                    let q = at(p, lo_t + k as f64 * fine);
+                    dc.z_at(q[0], q[1], op.floor)
+                })
+                .collect()
+        })
+        .collect();
+    let reach = |pi: usize, t: f64| -> f64 {
+        let row = &dense[pi];
+        let k0 = (((t - r - lo_t) / fine).floor().max(0.0)) as usize;
+        let k1 = ((((t + r - lo_t) / fine).ceil()) as usize).min(nf - 1);
+        (k0..=k1)
+            .map(|k| row[k] + e(lo_t + k as f64 * fine - t))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let _ = point;
+    // the tool's tip height a distance t along a place's line (between the 0.02 mm drops)
+    let tip = |pi: usize, t: f64| -> f64 {
+        let u = ((t - lo_t) / fine).clamp(0.0, (nf - 1) as f64);
+        let k = (u.floor() as usize).min(nf - 2);
+        let f = u - k as f64;
+        dense[pi][k] * (1.0 - f) + dense[pi][k + 1] * f
+    };
+    // the highest cusp over what close passes leave, with passes `s` apart through each place
+    // (every pass whose tool reaches the point counts, not only the two beside it: on a slope a
+    // pass further down can cut under its neighbours)
+    let worst = |s: f64| -> f64 {
+        let mut worst: f64 = 0.0;
+        let nj = (r / s).ceil() as i64 + 1;
+        for pi in 0..places.len() {
+            let k = 20;
+            for m in 1..k {
+                let t = s * m as f64 / k as f64;
+                let mut env = f64::INFINITY;
+                for jj in -nj..=nj {
+                    let tj = jj as f64 * s;
+                    if (tj - t).abs() <= r && tj >= lo_t && tj <= most + r {
+                        env = env.min(tip(pi, tj) + e(tj - t));
+                    }
+                }
+                worst = worst.max(env - reach(pi, t));
+            }
+        }
+        worst
+    };
+    if worst(most) <= h {
+        return most;
+    }
+    let (mut lo, mut hi) = (0.0f64, most);
+    for _ in 0..12 {
+        let mid = 0.5 * (lo + hi);
+        if worst(mid) <= h {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo.max(0.01)
+}
+
 /// Material thinner than this (mm) over what a pass leaves is not cut by rest roughing: the
 /// finish takes it.
 pub const REST_MIN: f64 = 0.05;

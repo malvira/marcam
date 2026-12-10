@@ -348,10 +348,7 @@ fn carry_stock_with(
                     planned
                         .map_err(|e| format!("setup {:?} (its stock goes on): {e}", jobs[p].0))?,
                 );
-                let cutters = |t: u32| {
-                    prev.tool(t)
-                        .and_then(|d| crate::cutter_for(t, d.shape).ok())
-                };
+                let cutters = |t: u32| crate::tool_cutter(&prev, t);
                 let l = match prev.stock_box {
                     Some(sb) => {
                         let cell = block_cell(&sb);
