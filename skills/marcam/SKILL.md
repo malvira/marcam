@@ -570,7 +570,8 @@ the part's top. They say which operation to extend or refine: a front edge (sect
 `finish = 0.1`, at 0.5 it left 0.08 mm in its corners). Rest material in corners a ball cannot
 reach is counted apart and is expected.
 
-To share the whole project as one file (it opens in the web app with the part inside):
+To share the whole project as one file (it opens in the web app with the part, and a stock from a
+file, inside):
 
 ```bash
 marcam convert work/part.marcam.toml --bundle work/part.marcam

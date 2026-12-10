@@ -29,7 +29,7 @@ sh scripts/check.sh --fast
   `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
   0.15 mm under an edge until 2026-12-10);
 - the command line (`simulate` starting from a stock from a file, on the 4th axis and in a vise,
-  since 2026-12-10: it said the file was "not given"), and the WebAssembly build under Node;
+  since 2026-12-10: it said the file was "not given"; `convert --bundle` keeping that file), and the WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
@@ -477,6 +477,11 @@ the plate's pocket's depth 1 mm, each in the operation; the knob's turning's A r
 round, its cuts then only from there to 360 (and before it, its A range field reading 0, 360: a full
 turn is left out of the project, and its field stood empty until 2026-12-10): usereye's "every
 operation's limit handles".
+
+A bundle from the command line with a stock from a file (Mar, 2026-12-10: `marcam convert --bundle` left
+the stock's file out): the plate with its block from a file, bundled by the release CLI (`MARCAM_BIN`, or
+`target/release`, built when missing) and opened with File > Open, its stock the file's, drawn, planned
+clean: usereye's "a bundle from the command line with a stock from a file".
 
 Toolpaths drawn as they are planned (a finer stepover typed, its lines in the view while it plans,
 its wheel clicked: they stay; resumed: gone): usereye's "toolpaths drawn as they are planned". The

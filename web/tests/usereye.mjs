@@ -11048,6 +11048,59 @@ try {
     check("Stock from a file: a saved project keeps its file, and its stock as it was", bundle.names.includes(bundle.stock.file) && bundle.stock.shape === "file" && bundle.stock.place === "centred", JSON.stringify(bundle));
     await clean("stock from a file");
   }
+  // ---------------------------------------------------------------- a CLI bundle with a stock from a file
+  // (Mar, 2026-12-10: `marcam convert --bundle` left the stock's file out, and the bundle opened
+  // without its stock) the plate with its block from a file, 1 mm taller, bundled by the release
+  // command line and opened with File > Open: the stock the file's, its solid drawn, planned clean
+  if (want("a bundle from the command line with a stock from a file")) {
+    const exe = process.env.MARCAM_BIN || join(root, "target", "release", process.platform === "win32" ? "marcam.exe" : "marcam");
+    if (!existsSync(exe)) spawnSync("cargo", ["build", "--release", "-p", "marcam-cli"], { cwd: root, stdio: "inherit" });
+    const dir = mkdtempSync(join(tmpdir(), "marcam-clibundle-"));
+    writeFileSync(join(dir, "dome.stl"), readFileSync(join(root, "examples", "plate", "dome.stl")));
+    // the block, X 0 to 60, Y 0 to 40, Z -10 to 1
+    const B = [[0, -10], [40, -10], [40, 1], [0, 1]];
+    const T = [];
+    for (let k = 0; k < B.length; k++) {
+      const [y0, z0] = B[k], [y1, z1] = B[(k + 1) % B.length];
+      T.push([[0, y0, z0], [60, y0, z0], [60, y1, z1]], [[0, y0, z0], [60, y1, z1], [0, y1, z1]]);
+      T.push([[0, 0, 0], [0, y1, z1], [0, y0, z0]], [[60, 0, 0], [60, y0, z0], [60, y1, z1]]);
+    }
+    writeFileSync(join(dir, "blank.stl"), stl({ triangles: () => T }));
+    const text = readFileSync(join(root, "examples", "plate", "plate.marcam.toml"), "utf8").replace(/\r\n/g, "\n")
+      .replace('shape = "box"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]', 'shape = "file"\nfile = "blank.stl"');
+    writeFileSync(join(dir, "plate.marcam.toml"), text);
+    const bundle = join(dir, "plate.marcam");
+    const cv = spawnSync(exe, ["convert", join(dir, "plate.marcam.toml"), "--bundle", bundle], { encoding: "utf8" });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [bundle], nodeId });
+    }
+    await waitFor(() => read("/blank\\.stl/.test(document.getElementById('job').value)"), "the bundle open", 30000).catch(() => {});
+    await settled();
+    await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the stock's solid", 60000 * SLACK).catch(() => {});
+    await waitFor(() => read("document.body.dataset.state === 'done' && (window.__marcam.state.result?.programs || []).length > 0"), "planned", 120000 * SLACK).catch(() => {});
+    await sleep(800);
+    await shot("cli_bundle_stock");
+    const got = await read(`(() => {
+      const vis = ${VISIBLE};
+      const st = JSON.parse(document.getElementById('job').value).setups[0].stock;
+      const e = window.__marcam.state.extraMeshes.get(st.file);
+      return { converted: ${JSON.stringify(cv.status === 0 ? "" : (cv.stderr || "failed").slice(0, 200))}, shape: st.shape, file: st.file, bytes: e?.bytes?.length || 0,
+        solid: window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried),
+        tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent),
+        error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' };
+    })()`);
+    check("a bundle from the command line with a stock from a file: opened, its stock the file's (in the bundle), its solid drawn",
+      !got.converted && got.shape === "file" && got.file === "blank.stl" && got.bytes > 0 && got.solid && !got.error, JSON.stringify(got));
+    check("a bundle from the command line with a stock from a file: planned from it, every program OK",
+      got.tabs.length > 0 && got.tabs.every((x) => /OK/.test(x)), JSON.stringify(got.tabs));
+    await clean("a bundle from the command line with a stock from a file");
+  }
   // ---------------------------------------------------------------- a click while a plan runs
   // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the plan
   // spinners spinning forever") the plate example, every plan holding its worker 20 s longer

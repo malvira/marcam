@@ -39,7 +39,7 @@ USAGE:
   marcam convert <file> [--out <file.marcam.toml>] [--json] [--bundle <file.marcam>]
       A project or job (TOML, JSON, or a .marcam bundle) as a TOML project (the format
       marcam writes); --json writes JSON instead; --bundle writes a single-file bundle with
-      the part files it names.
+      the files it names (the parts' and a stock's from a file).
   marcam upgrade <job.json> [--out <project.marcam.toml>] [--json]
       Convert a 0.1 job to a 0.2 project (models, tools, setups, operations).
       run/simulate/toolpath accept either version.
@@ -585,15 +585,26 @@ fn cmd_convert(o: &Opts) -> Result<ExitCode, String> {
         .map_err(|e| format!("{path}: {e}"))?;
     let v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
     if let Some(out) = o.flag("bundle") {
-        // the project and the part files it names, from beside it (or from its bundle)
+        // the project and the files it names, from beside it (or from its bundle)
         let dir = project_dir(path);
         let mut files = Vec::new();
-        for m in &p.models {
-            if let marcam::project::ModelKind::Mesh(src) = &m.kind {
-                let bytes =
-                    std::fs::read(dir.join(&src.file)).map_err(|e| format!("{}: {e}", src.file))?;
-                files.push((src.file.replace('\\', "/"), bytes));
+        // (Mar, 2026-12-10: a setup's stock from a file was left out, and the bundle opened
+        // without it) the parts' files and the stocks', each once
+        let parts = p.models.iter().filter_map(|m| match &m.kind {
+            marcam::project::ModelKind::Mesh(src) => Some(&src.file),
+            _ => None,
+        });
+        let stocks = p.setups.iter().filter_map(|s| match &s.stock {
+            marcam::project::StockDef::File { file, .. } => Some(file),
+            _ => None,
+        });
+        for file in parts.chain(stocks) {
+            let name = file.replace('\\', "/");
+            if files.iter().any(|(n, _)| *n == name) {
+                continue;
             }
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            files.push((name, bytes));
         }
         let toml = marcam::project_file::project_to_toml(&p)?;
         std::fs::write(out, marcam::project_file::write_bundle(&toml, &files))

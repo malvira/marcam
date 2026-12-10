@@ -179,8 +179,8 @@ An export's header carries the program's notes and the warnings of the operation
 Every function below that takes a document takes it as TOML text, JSON text or a parsed
 object. Rust: `marcam::project_file` (`to_json_text`, `project_to_toml`, `write_bundle`,
 `read_bundle`); WebAssembly: `toToml(doc)`, `bundleWrite(doc, files)`, `bundleRead(bytes)`;
-Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundle x.marcam]`
-(and `marcam upgrade` writes TOML unless `--json`).
+Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundle x.marcam]` (the bundle with every file the
+project names: the parts' and a stock's from a file) (and `marcam upgrade` writes TOML unless `--json`).
 
 ## Rust (`marcam` crate)
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### `marcam convert --bundle` keeps a stock from a file (2026-12-10)
+
+`marcam convert --bundle` wrote only the part's files into the bundle. A setup whose stock is a mesh file, such as a fixture plate and its blank, opened in the web app without its stock until the file was added by hand. The bundle now holds every file the project names, the stock's included. A command-line test checks it, and a user-eye check opens such a bundle in the web app and plans it.
+
 ### `marcam simulate` starts from a stock from a file (2026-12-10)
 
 On a setup whose stock is a mesh file (`shape = "file"`), `marcam simulate` stopped with "its stock's file ... is not given", though `plan` read the file. `simulate`, `left3d` and `toolpath` now read it beside the project, or in its bundle, and simulate from that stock on the 4th axis and in a vise. A command-line test in the fast gate checks both.
