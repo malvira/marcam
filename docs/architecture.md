@@ -199,6 +199,12 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Waterline levels from a scallop (survey item 30): with `scallop` > 0 `waterline` takes its
+levels from `three_axis::cusp_levels`: the shallowest wall (cell slopes at or above `min_slope`,
+on the faces picked) in 0.02 mm bands, and each level as far below the last as `cusp_step`
+allows on the shallowest wall between them (a ball, or a tapered ball's tip: `2 sin(slope)
+sqrt(2rh - h^2)`; a flat or cone end: `h / cos(slope)`), between 0.01 and `step_down`.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

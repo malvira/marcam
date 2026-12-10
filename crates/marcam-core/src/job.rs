@@ -734,11 +734,11 @@ pub struct Program {
 }
 
 /// A waterline's fields: a [`Raster3d`]'s without the pass direction, pattern and spacing
-/// (it cuts levels, `step_down` apart).
+/// (it cuts levels, `step_down` apart; its `scallop`, survey item 30, sets them when > 0).
 fn waterline_fields<S: serde::Serializer>(r: &Raster3d, s: S) -> Result<S::Ok, S::Error> {
     let mut v = serde_json::to_value(r).map_err(serde::ser::Error::custom)?;
     if let Some(m) = v.as_object_mut() {
-        for k in ["angle", "pattern", "stepover", "scallop"] {
+        for k in ["angle", "pattern", "stepover"] {
             m.remove(k);
         }
     }
@@ -1306,6 +1306,8 @@ pub struct Raster3d {
     pub direction: String,
     /// Target scallop height (mm). When > 0 it sets the stepover from the tool shape
     /// (ball or V-bit); `stepover` is used otherwise.
+    /// (A waterline, survey item 30: its levels from it, each as far below the last as the
+    /// shallowest wall between them allows, `step_down` apart at most.)
     #[serde(default)]
     pub scallop: f64,
     /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's

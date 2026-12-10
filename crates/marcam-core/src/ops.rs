@@ -909,6 +909,7 @@ fn types() -> Vec<OperationType> {
                     .collect();
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("min_slope", "number", "deg", "Only where the surface is at least this steep (from the horizontal); 0: everywhere.").opt(json!(30.0)).min(0.0).max(90.0));
+                ps.insert(at + 1, p("scallop", "number", "mm", "Levels from a scallop height: each as far below the last as the shallowest wall between them allows for this scallop, the step-down at most; 0: the step-down apart.").opt(json!(0.0)).min(0.0).adv());
                 ps
             },
             tool_shapes: &["ball", "flat", "tapered_ball"],
@@ -1930,8 +1931,10 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                         v.insert("sample".into(), json!(nice((0.05 * d).max(0.05), 0.01)));
                         v.insert("leave_z".into(), json!(0.0));
                         v.insert("min_slope".into(), json!(30.0));
+                        // (survey item 30) the levels from a scallop: off
+                        v.insert("scallop".into(), json!(0.0));
                         // levels, not passes: no pass direction, pattern or spacing
-                        for k in ["angle", "pattern", "stepover", "scallop"] {
+                        for k in ["angle", "pattern", "stepover"] {
                             v.remove(k);
                         }
                     } else if kind == "rough3d" {

@@ -56,6 +56,15 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Waterline levels from a scallop (survey item 30): `crates/marcam-core/tests/cusp_levels.rs`
+(not in `--fast`) cuts `tests/fixtures/cusp_dome` (a dome of radius 12 and a round boss) with
+a 3.175 ball as before (levels 0.1 apart) and with `scallop` 0.004: the worst scallop on the
+dome (two balls on the sphere, worked out exactly) and on the boss's wall within the target,
+fewer levels, less time; `levels_as_fine_as_the_scallop_take_longer` runs the equal-quality
+before (levels 0.12 apart, about the same worst scallop): more levels, longer;
+`off_is_as_it_was` checks a 0 scallop keeps the step-down's levels.
+The usereye section "waterline scallop" opens `tests/fixtures/cusp_dome/cusp_levels_before_after.marcam`.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

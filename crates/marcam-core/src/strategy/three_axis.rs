@@ -177,6 +177,78 @@ pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
     }
 }
 
+/// (survey item 30) How far apart two waterline levels may be on a wall `slope` degrees from
+/// the horizontal for `cutter` to leave a scallop `h` high between them: a ball's (a tapered
+/// ball's tip) arc between its two touches; a flat (or a cone) end's corner stair, `h` across.
+pub fn cusp_step(cutter: Cutter, slope: f64, h: f64) -> f64 {
+    let t = slope.clamp(0.5, 90.0).to_radians();
+    match cutter {
+        Cutter::Ball { radius: r } | Cutter::TaperedBall { tip_radius: r, .. } => {
+            let h = h.min(r);
+            t.dsin() * 2.0 * (2.0 * r * h - h * h).max(0.0).sqrt()
+        }
+        _ => {
+            let c = t.dcos();
+            if c < 1e-9 {
+                f64::INFINITY
+            } else {
+                h / c
+            }
+        }
+    }
+}
+
+/// (survey item 30) Waterline levels from `top` down to `bottom` for a scallop `h`: each as
+/// far below the last as [`cusp_step`] allows on the shallowest of `walls` (each a grid cell's
+/// lowest and highest height, and its slope) between them, at most `step` and at least 0.01
+/// apart, ending exactly at `bottom`; those wholly above the material left out as [`levels`].
+pub fn cusp_levels(
+    top: f64,
+    bottom: f64,
+    step: f64,
+    h: f64,
+    cutter: Cutter,
+    walls: &[(f64, f64, f64)],
+) -> Vec<f64> {
+    if bottom >= top - 1e-9 {
+        return vec![bottom];
+    }
+    // the shallowest wall in 0.02 mm bands
+    const BAND: f64 = 0.02;
+    let nb = ((top - bottom) / BAND).ceil() as usize + 1;
+    let mut least = vec![90.0f64; nb];
+    let band = |z: f64| (((z - bottom) / BAND).floor().max(0.0) as usize).min(nb - 1);
+    for &(lo, hi, s) in walls {
+        for k in band(lo.max(bottom))..=band(hi.min(top)) {
+            least[k] = least[k].min(s);
+        }
+    }
+    let step = step.max(0.01);
+    let mut out = Vec::new();
+    let mut z = top;
+    while z > bottom + 1e-9 && out.len() < 100_000 {
+        let mut dz = step;
+        for _ in 0..4 {
+            let s = (band((z - dz).max(bottom))..=band(z))
+                .map(|k| least[k])
+                .fold(90.0f64, f64::min);
+            dz = cusp_step(cutter, s, h).clamp(0.01, step).min(dz);
+        }
+        z -= dz;
+        if z < bottom + 0.005 {
+            z = bottom;
+        }
+        out.push(z);
+    }
+    match MATERIAL.with(|m| m.get()) {
+        Some(m) => out
+            .into_iter()
+            .filter(|&q| q < m - 1e-6 || (q - bottom).abs() < 1e-9)
+            .collect(),
+        None => out,
+    }
+}
+
 /// Feed down to `z` at the plunge feed, from the safe height above (x, y).
 pub(super) fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z: f64, plunge: f64) {
     b.rapid3(None, None, Some(safe));
@@ -2499,7 +2571,41 @@ pub fn waterline(
     let _ = feeds;
     b.comment("--- 3D waterline ---");
     let mut last: Option<[f64; 2]> = None;
-    for z in levels(top, floor, op.step_down.max(0.01)) {
+    // (survey item 30) a scallop target: each level as far below the last as the shallowest
+    // wall cut between them leaves that scallop, at most the step-down apart
+    let zs = if op.scallop > 0.0 {
+        let mut slopes: Vec<(f64, f64, f64)> = Vec::new();
+        for j in 0..ny - 1 {
+            for i in 0..nx - 1 {
+                let c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if hi - lo < 1e-6 || hi <= floor + 1e-9 {
+                    continue;
+                }
+                let s = steep(i, j);
+                if s < op.min_slope.max(1.0) {
+                    continue;
+                }
+                let ij = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                if !ij.iter().any(|&(a, bb)| picked(a, bb)) {
+                    continue;
+                }
+                slopes.push((lo, hi, s));
+            }
+        }
+        cusp_levels(
+            top,
+            floor,
+            op.step_down.max(0.01),
+            op.scallop,
+            dc.cutter,
+            &slopes,
+        )
+    } else {
+        levels(top, floor, op.step_down.max(0.01))
+    };
+    for z in zs {
         if crate::budget::over() {
             break;
         }
