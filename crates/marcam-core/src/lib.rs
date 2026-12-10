@@ -52,6 +52,7 @@ pub mod sim3;
 pub mod smoothing;
 pub mod solid_play;
 pub mod strategy;
+pub mod suggest;
 pub mod surface;
 pub mod toolpath;
 pub mod verify;

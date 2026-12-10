@@ -226,6 +226,9 @@ The other commands:
 - `marcam toolpath job.json` prints the machine-neutral toolpath as JSON.
 - `marcam mesh-info part.3mf` prints the triangle count, the bounding box and the largest
   radius about X.
+- `marcam suggest part.stl` (survey item 35) prints the smallest block for the part, laid flat
+  and rounded up to stock sizes, and the fewest 3-axis setups that reach its faces (`--reach`:
+  the tool's flute length), and what none reaches.
 
 Built-in machines are `makera-z1-4axis` (the default), `makera-carvera-4axis`,
 `makera-carvera-air-4axis` and `linuxcnc-4axis`. The short names `makera-z1`, `carvera`,

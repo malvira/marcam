@@ -199,6 +199,15 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Stock and setup suggestions (survey item 35): `suggest.rs`. `suggest_stock` tries each of the
+part's six sides down and each of its six largest flat areas down (`flat_normals`, `down_for`: a
+part drawn turned has no side on an axis), turned about Z every degree over a quarter turn, the box with a margin
+rounded up (thickness to `THICKNESSES`, sides to 5 mm): the least volume, the lowest, the long
+side along X. `suggest_setups` marks for each triangle the directions (of +/-X, Y, Z) it faces or
+is a wall along, unblocked out of the part that way (a ray, boxes first) and within `reach` of
+the part's extent, then picks directions greedily by the area each adds facing it (a wall it sees edge on counts a
+thousandth: from the side every top and bottom is edge on, yet no side setup cuts them).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

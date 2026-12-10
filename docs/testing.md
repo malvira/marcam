@@ -56,6 +56,14 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Stock and setup suggestions (survey item 35): `crates/marcam-core/tests/suggest.rs` on
+`tests/fixtures/suggest` (a block with a top pocket, a bottom recess and a hole along X, drawn on
+its side and turned 30 degrees): the stock laid flat, 55 x 35 x 15, under half the drawn box;
+setups from the top and the bottom first and one along X, nothing unreached; a 4 mm reach leaves
+some. The before/after project `tests/fixtures/suggest/suggest_before_after.marcam` (the part as
+drawn in its box, and laid flat in the suggested block) is opened by the usereye section "stock
+suggestion".
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

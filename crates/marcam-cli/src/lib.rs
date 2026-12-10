@@ -94,6 +94,9 @@ USAGE:
       Exits 1 when more than 0.05 mm is left anywhere it can reach.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
+  marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]
+      The smallest block for the part (laid flat, rounded up to stock sizes) and the fewest
+      3-axis setups that reach its faces (--reach: the tool's flute length; 0: any depth).
 ";
 
 /// The `marcam` command: its arguments from the command line. (The `marcam-step` command of
@@ -693,6 +696,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             cmd_wizard_knurl(&parse(more, &["params", "out"])?)
         }
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
+        "suggest" => cmd_suggest(&parse(rest, &["margin", "reach", "json?"])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
         "left3d" => cmd_left3d(&parse(rest, &["h", "reach", "json?"])?),
         "help" | "-h" | "--help" => {
@@ -1534,6 +1538,61 @@ fn simulate_block(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// (survey item 35) Stock and setups for a part: [`marcam::suggest`].
+fn cmd_suggest(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let mesh = Mesh::load(Path::new(path)).map_err(|e| e.to_string())?;
+    let num = |k: &str, d: f64| -> Result<f64, String> {
+        o.flag(k).map_or(Ok(d), |v| {
+            v.parse().map_err(|_| format!("--{k}: not a number: {v}"))
+        })
+    };
+    let (margin, reach) = (num("margin", 2.0)?, num("reach", 0.0)?);
+    let stock =
+        marcam::suggest::suggest_stock(&mesh, margin).ok_or("the model has no triangles")?;
+    // (the setups found as the part lies in the block)
+    let turned = Mesh {
+        triangles: mesh
+            .triangles
+            .iter()
+            .map(|t| {
+                let m = marcam::carry_mesh::rotation(stock.rotate);
+                [0, 1, 2].map(|k| marcam::carry_mesh::apply(m, t[k]))
+            })
+            .collect(),
+        faces: Vec::new(),
+    };
+    let setups = marcam::suggest::suggest_setups(&turned, reach);
+    if o.flag("json").is_some() {
+        let v = serde_json::json!({"stock": stock, "setups": setups});
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "stock: {:.0} x {:.0} x {:.0} mm (the part {:.2} x {:.2} x {:.2}, turned X{:.0} Y{:.0} Z{:.0} deg; {:.1}x its box)",
+        stock.size[0], stock.size[1], stock.size[2], stock.part[0], stock.part[1], stock.part[2],
+        stock.rotate[0], stock.rotate[1], stock.rotate[2], stock.waste
+    );
+    for (k, s) in setups.setups.iter().enumerate() {
+        println!(
+            "setup {}: from {} ({:.0} mm2 more, {:.1}% of the part reached)",
+            k + 1,
+            s.from,
+            s.area,
+            100.0 * s.covered
+        );
+    }
+    println!(
+        "no setup reaches: {:.0} mm2 ({:.1}%)",
+        setups.unreached_area,
+        100.0 * setups.unreached
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_mesh_info(o: &Opts) -> Result<ExitCode, String> {
