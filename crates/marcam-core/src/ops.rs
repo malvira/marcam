@@ -353,6 +353,7 @@ fn types() -> Vec<OperationType> {
                 p("grid", "number", "mm", "X spacing of the tool-radius table.").opt(json!(0.02)).min(0.001),
                 p("footprint_step", "number", "mm", "Sampling of the flat tool's footprint.").opt(json!(0.01)).min(0.001),
                 p("x_range", "vec2", "mm", "Turn only this X span of the profile (e.g. picked bands); empty: all of it.").opt(Value::Null),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
             ],
             tool_shapes: &["flat"],
             geometry: &["profile"],
@@ -367,6 +368,7 @@ fn types() -> Vec<OperationType> {
             params: vec![
                 tool(),
                 p("x_range", "vec2", "mm", "Axial extent of the tool tip [start, end].").min(-10000.0),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("step_down", "number", "mm", "Radial depth per level.").min(0.01),
                 p("step_x", "number", "mm/rev", "X advance per turn.").min(0.01),
                 p("leave_radial", "number", "mm", "Stock to leave on the bar, radially (for a finish after it).").opt(json!(0.0)).label("Radial"),
@@ -452,6 +454,7 @@ fn types() -> Vec<OperationType> {
             params: vec![
                 tool(),
                 p("x_range", "vec2", "mm", "Axial extent of the tool tip [front, back]."),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("stepover_mm", "number", "mm", "Distance between passes across a channel's floor (at its widest).").min(0.001),
                 p("wall_height", "number", "mm", "A wall: where the surface stands more than this above the lowest at that X; the channels are what is lower.").opt(json!(1.0)).min(0.01),
                 p("span", "choice", "", "Floor: each channel's floor, between its walls. Sector: from one wall's top to the next, the passes climbing the walls along their twist.").choices(&["floor", "sector"]).opt(json!("floor")),
@@ -483,6 +486,7 @@ fn types() -> Vec<OperationType> {
             params: vec![
                 tool(),
                 p("x_range", "vec2", "mm", "Axial extent of the tool tip [front, back]."),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("step_down", "number", "mm", "Radial distance between waterlines (a 3.175 ball at 0.3: a scallop of 0.007 mm on the wall).").min(0.01),
                 p("y_offset", "number", "mm", "The tool upright this far off the axis in Y, to one side for each wall's one face and to the other for its other face: its shank leans off the radius, clear of a wall leaning over the face it cuts (an impeller's blades near the hub). 0: over the axis.").opt(json!(0.0)).min(0.0).label("Y offset"),
                 p("follow_walls", "boolean", "", "With a ball: Y varies along the passes, from the Y offset, the tool turned to face each point of the wall (but for 15 degrees, off its tip) as far as the part lets it. Off: Y stays at the offset.").opt(json!(true)).label("Face the walls"),
@@ -568,6 +572,7 @@ fn types() -> Vec<OperationType> {
             params: vec![
                 tool(),
                 p("x_range", "vec2", "mm", "Axial extent of the edges [front, back]."),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("depth", "number", "mm", "How far below the edge the tip goes: the chamfer down the wall (across the top, times the tan of the V's half angle).").opt(json!(0.3)).min(0.01),
                 p("min_angle", "number", "deg", "An edge: where the faces turn by this much or more.").opt(json!(45.0)).min(5.0).max(175.0).label("Edge angle"),
                 p("sample_mm", "number", "mm", "Point spacing along the edges.").opt(json!(0.2)).min(0.02),
@@ -590,6 +595,7 @@ fn types() -> Vec<OperationType> {
                 tool(),
                 p("body_back", "vec2", "mm", "[x, r] of the body's back edge."),
                 p("body_front", "vec2", "mm", "[x, r] of the body's front edge."),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("count", "integer", "", "Grooves per family (diamonds around).").min(1.0),
                 p("pattern", "choice", "", "Diamond: helical grooves crossing (the helix angle and families below); Straight: grooves along the axis.").choices(&["diamond", "straight"]).opt(json!("diamond")).label("Pattern"),
                 p("helix_angle", "number", "deg", "Groove angle from the X axis (diamond).").min(0.0).max(89.0),
@@ -617,6 +623,7 @@ fn types() -> Vec<OperationType> {
             params: vec![
                 tool(),
                 p("edge", "vec2", "mm", "[x, r] of the chamfer's outer corner."),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("tip_offset", "number", "mm", "Axial distance from the edge to the V-bit tip."),
                 p("passes", "numbers", "mm", "Extra radial stock per pass (last normally 0)."),
                 p("revolutions", "number", "", "Turns per pass.").opt(json!(2.0)).min(0.1),
@@ -640,6 +647,7 @@ fn types() -> Vec<OperationType> {
                 tool(),
                 p("x_start", "number", "mm", "Where the thread starts along the bar.").label("From X"),
                 p("x_end", "number", "mm", "Where it ends (either way round). Past a free end the V runs out in the air; at a shoulder it stops short and lifts out.").label("To X"),
+                p("a_range", "vec2", "deg", "The angles round the axis it cuts within [from, to] (0 to 360: all round; less: the tool lifted outside them).").opt(json!([0.0, 360.0])).label("A range"),
                 p("diameter", "number", "mm", "The thread's major (nominal) diameter, e.g. 10 for M10: the bar turned to it first.").min(0.1),
                 p("pitch", "number", "mm", "Thread pitch, e.g. 1.5 for M10.").min(0.05),
                 p("starts", "integer", "", "Threads side by side (multi-start): the lead is the pitch times this.").opt(json!(1)).min(1.0).max(12.0),

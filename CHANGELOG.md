@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A limits for the rotary operations that cut all the way round (2026-12-09)
+
+(Mar: "add A limits to rotary operations that don't have them") Rotary turning, rotary roughing, flowline, wall, deburr, knurl, flank chamfer and rotary thread take an A range, as rotary finishing does, with A handles in the 3D view. Less than a full turn: only the moves within it are kept, and between them the tool goes out to the safe radius, turns there, comes in fast to just above the stock and feeds in. A full turn (the default) plans exactly as before.
+
 ### Play works again after the simulation is cancelled from its progress ring (2026-12-09)
 
 Mar: "canceling the sim by clicking the progress wheel makes it so you can't click the play button and regen the sim". A click on the simulation's progress ring closed the playback, and the play button stayed greyed out until something was planned again, so the simulation could not be run. The play button now stays enabled while there are toolpaths to play. A press makes the playback again, simulating the stock along if it is shown, and plays it. A user-eye check, "play after the simulation is cancelled from its ring", cancels from the ring and presses play.

@@ -610,6 +610,7 @@ mod tests {
         );
         let dc = DropCutter::new(&part, Cutter::Flat { radius: 1.5 });
         let op = RotaryRough {
+            a_range: [0.0, 360.0],
             tool: 1,
             leave_axial: 0.0,
             x_range: [-20.0, 0.0],
@@ -674,6 +675,7 @@ mod tests {
         };
         let cl = |x: f64, _a: f64| wall(x);
         let op = RotaryRough {
+            a_range: [0.0, 360.0],
             tool: 1,
             leave_axial: 0.0,
             x_range: [-40.0, -30.0],
@@ -776,6 +778,7 @@ mod tests {
         let bar = Dexel::bar(10.0, 20.0, 0.2);
         let cl = |_x: f64, _a: f64| 7.0;
         let op = RotaryRough {
+            a_range: [0.0, 360.0],
             tool: 1,
             leave_axial: 0.0,
             x_range: [-15.0, -5.0],
@@ -888,6 +891,7 @@ mod tests {
         cut(&mut bar);
         let cl = |_x: f64, _a: f64| 7.0;
         let op = RotaryRough {
+            a_range: [0.0, 360.0],
             tool: 1,
             leave_axial: 0.0,
             x_range: [-15.0, -5.0],
