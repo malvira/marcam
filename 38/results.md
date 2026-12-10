@@ -41,3 +41,16 @@ stock) is exactly that: it cuts this same ridge's descent-bound finish from 20:3
 
 - Each finish runs on the raw block, so left3d's counts are mostly uncut block (equal within 0.6%).
 - Combined with item 45 the auto angle might win. I have not measured that combination.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `auto_angle_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
+- grain: `app/grain_app.png`, `app/grain_left.png`
+- rowsfine: `app/rowsfine_app.png`, `app/rowsfine_left.png`
