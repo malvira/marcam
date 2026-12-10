@@ -56,6 +56,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+The flip wizard (survey item 36): `crates/marcam-core/tests/flip_wizard.rs` on
+`tests/fixtures/flip` (a pocketed plate in a block, cut out through with 4 tabs): after the wizard
+the cut-out is 8 deep without tabs, the flipped setup faces 4 mm, both setups plan; a second run
+or an unknown setup is refused and changes nothing. The usereye section "flip wizard" opens
+`tests/fixtures/flip/flip_before_after.marcam` (the before and the wizard's after side by side).
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

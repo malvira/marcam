@@ -1,0 +1,67 @@
+# Survey item 36 before/after: the flip wizard. Setup "vise": a pocket and a cut-out right
+# through the 50 x 40 x 12 block with 4 tabs (as before: the tabs then cut or sawn off by hand,
+# their marks filed). Run `marcam wizard flip flip_before.marcam.toml --setup vise` for the after:
+# the cut-out stops at the part's bottom, no tabs, and a setup "vise_flip" faces the turned-over
+# block down to the part's old bottom.
+schema_version = "0.2"
+name = "flip_before"
+
+[[models]]
+id = "part"
+name = "flip.stl"
+kind = "mesh"
+file = "flip.stl"
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "vise"
+name = "Top side"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [-5.0, -5.0, -12.0]
+max = [45.0, 35.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "pocket"
+name = "Pocket"
+type = "pocket"
+tool = 1
+rect = [8.0, 8.0, 32.0, 22.0]
+depth = 3.0
+step_down = 1.0
+stepover = 1.2
+feed = 600.0
+plunge_feed = 60.0
+
+[[setups.operations]]
+id = "cutout"
+name = "Cut-out (through, 4 tabs)"
+type = "contour"
+tool = 1
+path = [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]]
+side = "outside"
+depth = 12.5
+step_down = 1.0
+feed = 600.0
+plunge_feed = 60.0
+tabs = 4
+tab_width = 4.0
+tab_height = 1.5
+
+[[setups.outputs]]
+name = "vise"
+title = "Top side"
+operations = ["pocket", "cutout"]

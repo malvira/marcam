@@ -62,6 +62,9 @@ USAGE:
   marcam wizard knurl <job-or-project.json> [--params <p.json>] [--out <file>]
       Add turning, a diamond knurl on the body face and a V-bit front chamfer,
       derived from the model's faces (defaults: the Z1 knob).
+  marcam wizard flip <project> --setup <id> [--params <p.json>] [--out <file>]
+      (survey item 36) The setup's cut-outs stop at the part's bottom; a setup after it takes
+      the block turned over about X and faces it down to the part's old bottom.
   marcam ops list | show <type> | check <job-or-project.json>
   marcam ops defaults <type> <job-or-project.json> [--setup id] [--tool n] [--machine id]
       A new operation with every parameter filled from the setup's tools,
@@ -250,6 +253,51 @@ fn cmd_wizard_knurl(o: &Opts) -> Result<ExitCode, String> {
     let text = serde_json::to_string_pretty(&p).map_err(|e| e.to_string())?
         + "
 ";
+    match o.flag("out") {
+        Some(out) => std::fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,
+        None => print!("{text}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// (survey item 36) The flip wizard: [`marcam::wizards::FlipWizard`].
+fn cmd_wizard_flip(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let (mut p, _) = marcam::project::Project::from_json_any(&read(path)?)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let mut w: marcam::wizards::FlipWizard = match o.flag("params") {
+        Some(f) => serde_json::from_str(&read(f)?).map_err(|e| format!("{f}: {e}"))?,
+        None => Default::default(),
+    };
+    if let Some(s) = o.flag("setup") {
+        w.setup = s.to_string();
+    }
+    let dir = project_dir(path);
+    let setup = p
+        .setups
+        .iter()
+        .find(|s| s.id == w.setup)
+        .ok_or(format!("no setup {:?}", w.setup))?;
+    // the part's lowest and highest Z: its meshes' bounds
+    let mut z = [f64::INFINITY, f64::NEG_INFINITY];
+    for id in &setup.part {
+        if let Some(m) = p.models.iter().find(|m| &m.id == id) {
+            if let marcam::project::ModelKind::Mesh(src) = &m.kind {
+                let mesh = src.load(&dir).map_err(|e| format!("model {id}: {e}"))?;
+                if let Some((lo, hi)) = mesh.bounds() {
+                    z = [z[0].min(lo[2]), z[1].max(hi[2])];
+                }
+            }
+        }
+    }
+    if !z[0].is_finite() {
+        return Err("flip wizard: the setup's part has no mesh to find its bottom from".into());
+    }
+    let res = w.run(&mut p, z)?;
+    for n in &res.notes {
+        eprintln!("note: {n}");
+    }
+    let text = serde_json::to_string_pretty(&p).map_err(|e| e.to_string())? + "\n";
     match o.flag("out") {
         Some(out) => std::fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,
         None => print!("{text}"),
@@ -686,11 +734,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "wizard" => {
             let (name, more) = rest
                 .split_first()
-                .ok_or("wizard knurl <file> [--params p.json] [--out file]")?;
-            if name != "knurl" {
-                return Err(format!("unknown wizard {name:?} (available: knurl)"));
+                .ok_or("wizard knurl|flip <file> [--params p.json] [--out file]")?;
+            match name.as_str() {
+                "knurl" => cmd_wizard_knurl(&parse(more, &["params", "out"])?),
+                "flip" => cmd_wizard_flip(&parse(more, &["setup", "params", "out"])?),
+                _ => Err(format!("unknown wizard {name:?} (available: knurl, flip)")),
             }
-            cmd_wizard_knurl(&parse(more, &["params", "out"])?)
         }
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),

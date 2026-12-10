@@ -395,3 +395,150 @@ mod tests {
             .contains("not a cone"));
     }
 }
+
+/// (survey item 36) The flip wizard: a vise setup's second side. The setup's cut-outs (its
+/// contours down to the block's bottom or past it) stop at the part's bottom, so the block below
+/// holds the part (no tabs to cut off); then a new setup after it takes its stock turned over
+/// about X (`x180`: Y mirrored, X kept, so a stop at the jaws' left end finds it again) and faces
+/// the new top down to the part's old bottom, `skin` above it, freeing the part.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FlipWizard {
+    /// The setup to flip (a block in a vise).
+    pub setup: String,
+    /// The facing tool; 0: the first flat tool the setup uses.
+    pub face_tool: u32,
+    /// Left on the part's bottom by the facing (mm), for a finish after it.
+    pub skin: f64,
+    /// Stop the setup's cut-outs at the part's bottom.
+    pub stop_cut_outs: bool,
+    pub face_feed: f64,
+    pub plunge_feed: f64,
+}
+
+impl Default for FlipWizard {
+    fn default() -> Self {
+        FlipWizard {
+            setup: String::new(),
+            face_tool: 0,
+            skin: 0.0,
+            stop_cut_outs: true,
+            face_feed: 800.0,
+            plunge_feed: 60.0,
+        }
+    }
+}
+
+impl FlipWizard {
+    /// Change the setup and add the flipped one after it. `part_z`: the part's lowest and highest
+    /// Z in the setup (from its model).
+    pub fn run(&self, p: &mut Project, part_z: [f64; 2]) -> Result<WizardResult, String> {
+        let mut v = serde_json::to_value(&*p).map_err(|e| e.to_string())?;
+        let setups = v["setups"].as_array_mut().ok_or("flip wizard: no setups")?;
+        let k = setups
+            .iter()
+            .position(|s| s["id"] == self.setup.as_str())
+            .ok_or(format!("flip wizard: no setup {:?}", self.setup))?;
+        let s1 = setups[k].clone();
+        let stock = &s1["stock"];
+        if stock["shape"] != "box" {
+            return Err("flip wizard: the setup's stock is not a block".into());
+        }
+        let num = |x: &serde_json::Value| x.as_f64().unwrap_or(0.0);
+        let (bot, top) = (num(&stock["min"][2]), num(&stock["max"][2]));
+        let height = top - bot;
+        let (pb, pt) = (part_z[0], part_z[1]);
+        if !(pb > bot - 1e-9 && pt <= top + 1e-9 && pb < pt) {
+            return Err(format!(
+                "flip wizard: the part (Z {pb:.3} to {pt:.3}) is not in the block (Z {bot:.3} to {top:.3})"
+            ));
+        }
+        let mut notes = Vec::new();
+        let mut changed = Vec::new();
+        if self.stop_cut_outs {
+            for o in setups[k]["operations"].as_array_mut().into_iter().flatten() {
+                if o["type"] != "contour" {
+                    continue;
+                }
+                let o_top = o["top"].as_f64().unwrap_or(top);
+                let depth = num(&o["depth"]);
+                if o_top - depth <= bot + 1e-6 {
+                    let stop = o_top - pb;
+                    o["depth"] = serde_json::json!(snap(stop));
+                    // (no tabs needed: the block below holds it)
+                    o["tabs"] = serde_json::json!(0);
+                    o["tab_at"] = serde_json::json!([]);
+                    changed.push(o["id"].as_str().unwrap_or("").to_string());
+                    notes.push(format!(
+                        "{}: stops at the part's bottom, {:.3} deep (was {depth:.3}), no tabs",
+                        o["id"].as_str().unwrap_or(""),
+                        stop
+                    ));
+                }
+            }
+        }
+        let tool = if self.face_tool > 0 {
+            self.face_tool
+        } else {
+            let tools = v["tools"].as_array().cloned().unwrap_or_default();
+            let used: Vec<u64> = s1["operations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| o["tool"].as_u64())
+                .collect();
+            let flat = |t: &serde_json::Value| {
+                t["kind"] == "flat"
+                    || t["tool"]
+                        .as_str()
+                        .is_some_and(|n| !n.contains("ball") && !n.contains("vbit"))
+            };
+            tools
+                .iter()
+                .filter(|t| used.contains(&t["number"].as_u64().unwrap_or(0)) && flat(t))
+                .chain(tools.iter().filter(|t| flat(t)))
+                .find_map(|t| t["number"].as_u64())
+                .ok_or("flip wizard: no flat tool for the facing (give face_tool)")?
+                as u32
+        };
+        let setups = v["setups"].as_array_mut().expect("checked");
+        let id = format!("{}_flip", self.setup);
+        if setups.iter().any(|s| s["id"] == id.as_str()) {
+            return Err(format!("flip wizard: there is a setup {id:?} already"));
+        }
+        // the block turned over: its old bottom on top; down to the part's old bottom
+        let face_depth = snap((pb - bot - self.skin).max(0.0));
+        let op_id = format!("{id}_face");
+        let mut s2 = s1.clone();
+        s2["id"] = serde_json::json!(id);
+        s2["name"] = serde_json::json!(format!(
+            "{} (flipped)",
+            s1["name"].as_str().unwrap_or(&self.setup)
+        ));
+        s2["stock"] =
+            serde_json::json!({"shape": "from_previous", "from": self.setup, "turn": "x180"});
+        s2["operations"] = serde_json::json!([{
+            "id": op_id, "name": "Face the bottom (the part's old bottom)", "type": "face", "tool": tool,
+            "depth": face_depth, "step_down": 1.0_f64.min(face_depth.max(0.1)), "stepover": 0.6,
+            "feed": self.face_feed, "plunge_feed": self.plunge_feed
+        }]);
+        s2["outputs"] = serde_json::json!([{"name": id, "title": format!("{} flipped", self.setup), "operations": [op_id]}]);
+        if let Some(o) = s2.as_object_mut() {
+            o.remove("exports");
+        }
+        setups.insert(k + 1, s2);
+        notes.push(format!(
+            "{id}: the block turned over about X (Y mirrored, X kept: a stop at the jaws' left end holds it where it was), faced {face_depth:.3} down to the part's old bottom{}",
+            if self.skin > 0.0 { format!(", {:.3} left", self.skin) } else { String::new() }
+        ));
+        if face_depth > 0.0 && height - (pt - pb) < 1e-6 {
+            notes.push("the part is as tall as the block: nothing below it to face".into());
+        }
+        *p = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        Ok(WizardResult {
+            operations: [changed, vec![op_id]].concat(),
+            outputs: vec![id],
+            notes,
+        })
+    }
+}

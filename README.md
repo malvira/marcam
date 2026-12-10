@@ -224,6 +224,9 @@ The other commands:
   `JAWS:`) and simulates the block as `simulate` does, at the normal cell, for gouges below the
   part (`GOUGE:`); either makes it exit 1.
 - `marcam toolpath job.json` prints the machine-neutral toolpath as JSON.
+- `marcam wizard flip project.marcam.toml --setup vise` (survey item 36): the setup's through
+  cut-outs stop at the part's bottom (no tabs) and a setup after it faces the block turned over
+  down to the part's old bottom.
 - `marcam mesh-info part.3mf` prints the triangle count, the bounding box and the largest
   radius about X.
 

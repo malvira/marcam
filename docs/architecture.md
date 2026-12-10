@@ -199,6 +199,11 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+The flip wizard (survey item 36): `wizards::FlipWizard` edits the project as JSON: the setup's
+contours down to the block's bottom or past it stop at the part's bottom (`tabs` 0), and a setup
+`<id>_flip` after it takes `from_previous` stock turned `x180` (Y mirrored, X kept: a stop at the
+jaws' left end finds the block again) with one `face` down to the part's old bottom, less `skin`.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.
