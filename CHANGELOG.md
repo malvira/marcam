@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Descents fed by the stock (survey item 45, branch feature/survey-45-descent)
+
+- 3D finishing takes Descents (advanced): Plunge feed (the default, as before) or By the stock:
+  descents along the surface at the cutting feed, unless the tool's tip goes down into more than
+  a finishing allowance of the stock as cut so far; those keep the plunge feed. The same moves.
+  On item 33's pocket: 2 h 56 becomes 1 h 08 (the 1 mm rest rows 2 h 29 → 52 min); on item 38's
+  ridge, passes up and down the flanks: 20:38 → 8:19.
+
 ### Debug builds check adaptive clearing on large grids less often (2026-12-10)
 
 Nothing changes in the app or its G-code. In debug builds, the ones the full suite's fuzz test runs, adaptive clearing checked its bookkeeping against the whole grid on every pass. That made one too-fine rotary pocket take 632 s and fail the fuzz test's 240 s limit. On grids over 50,000 cells it now checks every 64th pass, and that case takes 57 s.

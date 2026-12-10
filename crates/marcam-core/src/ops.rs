@@ -934,6 +934,7 @@ fn types() -> Vec<OperationType> {
                     .slider(finish_slider()),
                 feed(),
                 plunge(),
+                p("descents", "choice", "", "Descents along the surface: at the plunge feed (as before), or by the stock: at the cutting feed unless the tip goes down into more than a finishing allowance of the stock as cut so far.").choices(&["plunge", "stock"]).opt(json!("plunge")).adv(),
                 ramp(),
                 p("slope_shallow", "number", "deg", "Surfaces shallower than this (from the horizontal) are cut in rows.").opt(json!(35.0)).min(0.0).max(90.0).adv(),
                 p("slope_steep", "number", "deg", "Surfaces steeper than this are cut in levels; between the two, whichever is shorter.").opt(json!(55.0)).min(0.0).max(90.0).adv(),

@@ -1354,6 +1354,16 @@ pub struct Raster3d {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) How its descents along the surface are fed. "plunge" (the default,
+    /// as before): every descent steeper than the ramp at the plunge feed. "stock": at the
+    /// cutting feed, unless the tool's tip goes down into more than [`soft_stock`] of the stock
+    /// as cut so far (the block's first levels, a corner the tools before did not reach): those
+    /// keep the plunge feed. The program marks the descents fed so, for the NC check.
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// 3-axis: the part's surface finished to one scallop height, region by region (see
@@ -1516,6 +1526,21 @@ pub struct Vcarve {
 
 fn default_pattern() -> String {
     "zigzag".into()
+}
+
+fn default_descents() -> String {
+    "plunge".into()
+}
+
+fn is_plunge_descents(d: &String) -> bool {
+    d == "plunge"
+}
+
+/// (survey item 45) The stock (mm) a tool's tip may go down into at the cutting feed, with
+/// `descents = "stock"`: a finishing allowance, `leave` mm left on the part plus 0.05, and at
+/// least a tenth of the tool's diameter.
+pub fn soft_stock(leave: f64, diameter: f64) -> f64 {
+    (leave.max(0.0) + 0.05).max(0.1 * diameter)
 }
 
 fn default_direction() -> String {

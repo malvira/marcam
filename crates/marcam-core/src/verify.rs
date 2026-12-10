@@ -185,6 +185,14 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
     out
 }
 
+/// (survey item 45) A comment opening descents fed at the cutting feed along the surface (the
+/// tool's tip in no more than a finishing allowance of stock, see `descents = "stock"`): until
+/// [`SOFT_END`], descents steeper than the ramp are not held to the plunge feed.
+pub const SOFT_BEGIN: &str = "descents along the surface: cutting feed";
+
+/// (survey item 45) The comment closing [`SOFT_BEGIN`].
+pub const SOFT_END: &str = "descents: plunge feed";
+
 /// Check G-code text; returns the issues found (empty means clean).
 pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
     let mut issues = Vec::new();
@@ -195,7 +203,13 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
     // F as the program reads it: the machine's way, or units per minute after G94 (canned
     // cycles), inverse time after G93
     let mut mode = limits.feed_mode;
+    let mut soft = false;
     for (idx, line) in expand_cycles(text) {
+        if line.contains(SOFT_BEGIN) {
+            soft = true;
+        } else if line.contains(SOFT_END) {
+            soft = false;
+        }
         let w = words(&line);
         let mut nx = None;
         let mut ny = None;
@@ -306,7 +320,7 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                         } else {
                             f64::INFINITY
                         };
-                        if !gentle && rate > limits.plunge_feed * SLACK {
+                        if !gentle && !soft && rate > limits.plunge_feed * SLACK {
                             issues.push(Issue {
                                 line: idx + 1,
                                 kind: IssueKind::FastDescent { rate },
@@ -345,6 +359,25 @@ mod tests {
     fn clean_program_passes() {
         let g = "G0 Z15.500\nG0 X-5.000 A10.000\nG1 Z10.000 F60\nG1 X-4.000 Z10.000 A20.000 F500\nG0 Z15.500\n";
         assert!(verify(g, &limits()).is_empty());
+    }
+
+    /// (survey item 45) a fast descent between the marks of descents fed by the stock is not
+    /// flagged; the same after them is.
+    #[test]
+    fn marked_descents_may_run_at_the_cutting_feed() {
+        let g = format!(
+            "G0 Z15.500
+G0 X0.000
+G1 Z10.000 F60
+({SOFT_BEGIN})
+G1 X0.5 Z9.000 F500
+({SOFT_END})
+G1 X1 Z8.000 F500
+"
+        );
+        let issues = verify(&g, &limits());
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].line, 7);
     }
 
     #[test]
