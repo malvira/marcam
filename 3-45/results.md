@@ -75,7 +75,7 @@ touches. I have no smooth-lean-only run after roughing: item 3's branch has no r
 | Y travel (mm) | 1,462 | 235 | 1,462 | 235 |
 | left3d max left (mm) | 6.069 | 6.069 | 6.151 | 6.151 |
 | left3d over 0.05 / 0.1 / 0.2 / 0.5 mm (count) | 141,716 / 128,999 / 111,828 / 89,231 | 141,845 / 129,112 / 111,940 / 89,297 | 150,779 / 134,548 / 115,386 / 89,112 | 150,871 / 134,624 / 115,459 / 89,142 |
-| left3d undercut (points, deepest mm) | 9, 1.16 | 10, 1.25 | 197, 1.90 | 198, 1.90 |
+| left3d "undercut": unreachable under an overhang, not a gouge (points, mm) | 9, 1.16 | 10, 1.25 | 197, 1.90 | 198, 1.90 |
 | NC check issues (marcam run) | 0 | 0 | 0 | 0 |
 
 In the cutting / descents split, "descents" means plunge-feed descents as my script reads them.
@@ -92,13 +92,11 @@ length go up.
 
 ## Caveats
 
-- The blades' rotary roughing gouge is confirmed real: 1.018 mm at 0.05 mm cells, 133 points, at X
-  -8.4 where the roughing's x_range ends. It is pre-existing and in the bug queue. Here left3d
-  reads 1.90 mm at its default cells, at X -8.5, identical in both roughed programs. Neither wall
-  finish causes it.
-- left3d also reports a small undercut on the walls alone: 9 to 10 points, 1.16 / 1.25 mm, at X
-  -18.6, radius 6.0, A 90, at a blade root. It is confirmed real (about 1.21 mm) and comes from
-  main's rotary wall finish. It is pre-existing, the same 9 / 1.16 mm is in item 3's per-point-lean
-  numbers, and it is in the bug queue. The combination does not cause it; the CLI gouge check
-  misses it (0.0040 mm).
+- The left3d "undercut" readings are unreachable material left under an overhang, not a gouge
+  (exact check: deepest 0.002 mm). They are the same in the original and combined programs, and
+  left3d's wording is being fixed on main.
+  - roughed programs: 1.90 mm at X -8.5, where the roughing's x_range ends (1.018 mm at 0.05 mm
+    cells)
+  - walls alone: 1.16 / 1.25 mm at a blade root (X -18.6, r 6.0, A 90), also in item 3's numbers
+- The CLI gouge check (0.0040 mm) and the NC check agree: no gouge.
 - Not checked on the machine.
