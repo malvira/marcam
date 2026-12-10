@@ -500,6 +500,13 @@ The finish slider of the finishing operations: `tests/finish_slider.rs` and user
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and
 from "Show chart" in its grades: usereye's "bar finish test and its grades".
 
+## Firmware timing programs
+
+`tests/firmware-timing/` (survey item 12): G-code programs that time moves of X and A together on
+the Z1 at three radii, in G94 and G93, spindle off in the air, and a how-to with the times each
+way of reading F gives (`feed_mode` in [profiles.md](profiles.md)) and a table for the results.
+They are run by hand on the machine; nothing in the suites runs them.
+
 ## Ports
 
 Test instances never use ports 8000 and 8001: those are Mar's. The suites pick a random free port
