@@ -6115,6 +6115,26 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- short links
+  // (survey item 16) its before/after project opened as a person opens it: both setups plan
+  if (want("short links")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "links", "links_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the project opened", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("links_after");
+    check("short links: the project planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    await clean("short links");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

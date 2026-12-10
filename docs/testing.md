@@ -56,6 +56,11 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Short links (survey item 16): `crates/marcam-core/tests/short_links.rs` on
+`tests/fixtures/links/links_before_after.marcam` (a plate with 12 pins, zigzag roughing): fewer
+rapids up to the safe height, quicker, no rapid cuts, the same stock left. The usereye section
+"short links" opens the project.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

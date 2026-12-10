@@ -199,6 +199,13 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Short links (survey item 16): `short_links` (lib.rs), after each program is planned on a vise,
+before the descents' guard, for its `rough3d` operations with `short_links`: the program's feed
+moves cut in turn on a copy of the stock as the program finds it, and each run of rapids
+between two cuts under three diameters apart replaced by up to 1 mm over the highest stock
+under the tool on the straight way (a rapid up), across at the operation's feed (a rapid below the
+safe height is flagged by the NC check), and down where the run ended.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

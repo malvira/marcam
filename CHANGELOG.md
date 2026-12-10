@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Short links in 3D roughing (survey item 16, branch feature/survey-16-links)
+
+- 3D roughing on a vise takes Short links (advanced; off, the default, as before): a link to a
+  cut under three tool diameters away rises only 1 mm over the stock left between them and goes
+  across at the cutting feed, not up to the safe height. On the test plate with 12 pins: 313
+  links to the safe height become 9; 9:54 becomes 9:34 on the Z1.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

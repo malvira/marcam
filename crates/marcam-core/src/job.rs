@@ -1354,6 +1354,11 @@ pub struct Raster3d {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 16, roughing on a vise) Short links: a link between cuts less than three
+    /// tool diameters apart rises only a millimetre over the stock left between them (as the
+    /// program has cut it), not to the safe height. false: to the safe height (as before).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub short_links: bool,
 }
 
 /// 3-axis: the part's surface finished to one scallop height, region by region (see

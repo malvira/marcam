@@ -4114,8 +4114,13 @@ fn plan_cached(
     let mut block = job
         .stock_box
         .map(|sb| sim3::Heightmap3::of_job(job, &sb, GUARD_CELL));
+    // (survey item 16) the operations in id order, for their links
+    let all_ops: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
     for p in &job.programs {
         let mut tp = plan_program(&mut ctx, p, &mut next_op)?;
+        if let Some(hm) = block.as_ref() {
+            short_links(job, &all_ops, hm.clone(), &mut tp.moves);
+        }
         if let Some(hm) = block.as_mut() {
             guard_descents(job, hm, &mut tp);
         }
@@ -4129,6 +4134,167 @@ fn plan_cached(
         toolpath::short_turns(&mut tp.moves);
     }
     Ok(tps)
+}
+
+/// (survey item 16) Links this many tool diameters long at most are shortened.
+const SHORT_LINK_DIAMETERS: f64 = 3.0;
+/// (survey item 16) How far over the stock left a short link goes (mm).
+const SHORT_LINK_CLEAR: f64 = 1.0;
+
+/// (survey item 16) Short links: in the 3D roughing operations with `short_links`, each run of
+/// rapids between two cuts whose ends are less than [`SHORT_LINK_DIAMETERS`] tool diameters apart
+/// (and over the block) goes up only [`SHORT_LINK_CLEAR`] over the highest stock under the tool
+/// on the straight way between them, the stock as the program has cut it so far (`hm`, the
+/// block as the program finds it, cut along every feed move in turn), then across and down to
+/// where the run ended. A run that would go no lower is left.
+pub fn short_links(job: &Job, ops: &[&Operation], mut hm: sim3::Heightmap3, moves: &mut Vec<Move>) {
+    let wants =
+        |id: u32| matches!(ops.get(id as usize), Some(Operation::Rough3d(o)) if o.short_links);
+    if !moves
+        .iter()
+        .any(|m| matches!(m, Move::Operation { id, .. } if wants(*id)))
+    {
+        return;
+    }
+    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    // the stock's highest under the tool at (x, y)
+    let top_under = |hm: &sim3::Heightmap3, x: f64, y: f64, r: f64| {
+        let n = (r / hm.cell).ceil() as i64;
+        let mut top = f64::NEG_INFINITY;
+        for i in -n..=n {
+            for j in -n..=n {
+                let (dx, dy) = (i as f64 * hm.cell, j as f64 * hm.cell);
+                if dx * dx + dy * dy <= (r + hm.cell) * (r + hm.cell) {
+                    top = top.max(hm.at(x + dx, y + dy));
+                }
+            }
+        }
+        top
+    };
+    let (bx0, by0) = (hm.x0, hm.y0);
+    let (bx1, by1) = (
+        hm.x0 + hm.nx as f64 * hm.cell,
+        hm.y0 + hm.ny as f64 * hm.cell,
+    );
+    let mut out: Vec<Move> = Vec::with_capacity(moves.len());
+    let mut at: [Option<f64>; 3] = [None; 3];
+    let mut tool: Option<Cutter> = None;
+    let mut on = false;
+    let mut feed = 0.0;
+    let mut i = 0;
+    while i < moves.len() {
+        match moves[i] {
+            Move::ToolChange { tool: t, .. } => tool = cutter_of(t),
+            Move::Operation { id, .. } => {
+                on = wants(id);
+                if let Some(Operation::Rough3d(o)) = ops.get(id as usize) {
+                    feed = o.feed;
+                }
+            }
+            Move::Line3 { x, y, z, .. } => {
+                if let ([Some(fx), Some(fy), Some(fz)], Some(c)) = (at, tool.as_ref()) {
+                    let len = (x - fx).hypot(y - fy).hypot(z - fz);
+                    let k = ((len / (0.5 * hm.cell)).ceil() as usize).max(1);
+                    for s in 0..=k {
+                        let t = s as f64 / k as f64;
+                        hm.stamp(
+                            c,
+                            fx + (x - fx) * t,
+                            fy + (y - fy) * t,
+                            fz + (z - fz) * t,
+                            0,
+                        );
+                    }
+                }
+                at = [Some(x), Some(y), Some(z)];
+            }
+            Move::Rapid3 { .. } => {
+                // the run of rapids (comments among them kept after it)
+                let j = (i..moves.len())
+                    .find(|&k| !matches!(moves[k], Move::Rapid3 { .. } | Move::Comment { .. }))
+                    .unwrap_or(moves.len());
+                let mut end = at;
+                let mut high = f64::NEG_INFINITY;
+                for m in &moves[i..j] {
+                    if let Move::Rapid3 { x, y, z } = *m {
+                        end = [x.or(end[0]), y.or(end[1]), z.or(end[2])];
+                        high = high.max(z.unwrap_or(f64::NEG_INFINITY));
+                    }
+                }
+                let next_cuts = matches!(moves.get(j), Some(Move::Line3 { .. }));
+                let mut done = false;
+                if let (
+                    [Some(px), Some(py), Some(pz)],
+                    [Some(qx), Some(qy), Some(qz)],
+                    Some(c),
+                    true,
+                    true,
+                ) = (at, end, tool.as_ref(), on, next_cuts)
+                {
+                    let r = c.radius();
+                    let span = (qx - px).hypot(qy - py);
+                    let over = |x: f64, y: f64| {
+                        x - r >= bx0 && x + r <= bx1 && y - r >= by0 && y + r <= by1
+                    };
+                    if feed > 0.0
+                        && span <= SHORT_LINK_DIAMETERS * 2.0 * r
+                        && over(px, py)
+                        && over(qx, qy)
+                    {
+                        let k = ((span / hm.cell).ceil() as usize).max(1);
+                        let mut hop = pz.max(qz);
+                        for s in 0..=k {
+                            let t = s as f64 / k as f64;
+                            hop = hop.max(
+                                top_under(&hm, px + (qx - px) * t, py + (qy - py) * t, r)
+                                    + SHORT_LINK_CLEAR,
+                            );
+                        }
+                        if hop < high - 1e-6 {
+                            out.push(Move::Rapid3 {
+                                x: None,
+                                y: None,
+                                z: Some(hop),
+                            });
+                            // (across at the cutting feed: a rapid below the safe height is not
+                            // the controller's to take across the stock)
+                            out.push(Move::Line3 {
+                                x: qx,
+                                y: qy,
+                                z: hop,
+                                axis: [0.0, 0.0, 1.0],
+                                feed,
+                            });
+                            if (qz - hop).abs() > 1e-9 {
+                                out.push(Move::Rapid3 {
+                                    x: None,
+                                    y: None,
+                                    z: Some(qz),
+                                });
+                            }
+                            out.extend(
+                                moves[i..j]
+                                    .iter()
+                                    .filter(|m| matches!(m, Move::Comment { .. }))
+                                    .cloned(),
+                            );
+                            done = true;
+                        }
+                    }
+                }
+                if !done {
+                    out.extend(moves[i..j].iter().cloned());
+                }
+                at = end;
+                i = j;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(moves[i].clone());
+        i += 1;
+    }
+    *moves = out;
 }
 
 /// The cells of the stock the rapid descents of a 3-axis job are checked on (mm).
