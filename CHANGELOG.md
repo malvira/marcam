@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Automatic raster angle (survey item 38, branch feature/survey-38-angle)
+
+- A 3D finish takes an Angle mode (advanced): "auto" (the passes up and down the part's slopes)
+  or "auto_grain" (along or across a grain); "fixed", the default, is the angle as given, as
+  before. On the test ridge (45 degree flanks) auto leaves less on the flanks at the same
+  stepover (0.020 mm against 0.029) but takes 21:30 against 10:40, most of it the descents down
+  the flanks slowed to the plunge feed; passes at 0 degrees 0.3 apart leave 0.017 in 13:48.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

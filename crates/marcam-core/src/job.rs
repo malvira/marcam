@@ -1297,6 +1297,15 @@ pub struct Raster3d {
     /// Pass direction, degrees from +X (0: passes along X, stepping in Y).
     #[serde(default)]
     pub angle: f64,
+    /// (survey item 38) "fixed": the passes at `angle` (as before); "auto": up and down the
+    /// part's main slope in the range (or on the picked faces); "auto_grain": `angle` is the
+    /// wood's grain, and the passes run along it or across it, whichever is nearer the slope.
+    /// A 3D finish on a vise only.
+    #[serde(
+        default = "default_angle_mode",
+        skip_serializing_if = "is_default_angle_mode"
+    )]
+    pub angle_mode: String,
     /// "zigzag" (back and forth, linked at depth) or "one_way" (every pass the same way,
     /// re-entering from above the stock).
     #[serde(default = "default_pattern")]
@@ -1512,6 +1521,14 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+fn default_angle_mode() -> String {
+    "fixed".into()
+}
+
+fn is_default_angle_mode(v: &String) -> bool {
+    v == "fixed"
 }
 
 fn default_pattern() -> String {

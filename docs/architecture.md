@@ -199,6 +199,11 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Automatic raster angle (survey item 38): `three_axis::auto_raster_angle` averages the slope
+directions of the triangles in the range (or the picked faces) as axes (doubled angles), each
+weighted by its side-on area; `plan` sets a `raster3d`'s `angle` from it on a vise when
+`angle_mode` is not "fixed" (no slope: the angle as set).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

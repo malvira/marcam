@@ -56,6 +56,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Automatic raster angle (survey item 38): `crates/marcam-core/tests/auto_angle.rs` on
+`tests/fixtures/auto_angle` (a ridge at 30 degrees): the angle found is 120 (and 90 or 150 by a
+grain), auto leaves under 80% of angle 0's most on the flanks, "fixed" is as it was. The usereye
+section "auto raster angle" opens `tests/fixtures/auto_angle/auto_angle_before_after.marcam`. `rows_at_0_as_fine_as_auto` (ignored; `--ignored`) prints passes at 0 degrees 0.35 to
+0.25 apart, for the equal-quality comparison.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

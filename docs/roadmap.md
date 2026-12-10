@@ -25,6 +25,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |
+| Automatic raster angle and wood grain (survey item 38; one angle per op, not per region inside it; curvature-based not done) | on branch feature/survey-38-angle, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |

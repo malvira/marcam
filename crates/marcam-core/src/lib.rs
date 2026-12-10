@@ -3653,6 +3653,31 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 ))
                             })?;
                             let dc = index_cache::dc3(mesh, turned, c);
+                            // (survey item 38) the passes' angle from the part's slopes
+                            let auto_o;
+                            let o = if o.angle_mode != "fixed"
+                                && matches!(op, Operation::Raster3d(_))
+                                && three
+                                && turned.is_none()
+                            {
+                                let sub = if o.faces.is_empty() {
+                                    None
+                                } else {
+                                    Some(faces_up(mesh, &o.faces, index).map_err(err)?)
+                                };
+                                let tris = sub.as_ref().map_or(&mesh.triangles, |s| &s.triangles);
+                                let grain = (o.angle_mode == "auto_grain").then_some(o.angle);
+                                let mut a = o.clone();
+                                if let Some(ang) =
+                                    t3::auto_raster_angle(tris, o.x_range, o.y_range, grain)
+                                {
+                                    a.angle = ang;
+                                }
+                                auto_o = a;
+                                &auto_o
+                            } else {
+                                o
+                            };
                             // 3D roughing in a vise: a range that ends at the part's outline
                             // clears on to the block's edges
                             let wide = (three

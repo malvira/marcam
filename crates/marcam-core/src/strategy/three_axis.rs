@@ -1790,6 +1790,68 @@ impl RestFinish {
     }
 }
 
+/// (survey item 38) The passes' angle (degrees, 0 to 180) for a 3D finish over `xr` x `yr`: up
+/// and down the main slope, so the steep faces are crossed, not run along (where the stepover
+/// opens up on them). Each triangle in the range pulls towards its slope's direction by its
+/// area seen from the side (its area times the normal's horizontal part); the directions are
+/// averaged as axes (doubled angles). `grain`: the passes along it or across it, whichever is
+/// nearer. None: no slope in the range (the angle as set).
+pub fn auto_raster_angle(
+    tris: &[crate::mesh::Triangle],
+    xr: [f64; 2],
+    yr: [f64; 2],
+    grain: Option<f64>,
+) -> Option<f64> {
+    let (xa, xb) = (xr[0].min(xr[1]), xr[0].max(xr[1]));
+    let (ya, yb) = (yr[0].min(yr[1]), yr[0].max(yr[1]));
+    let (mut sc, mut ss, mut total) = (0.0, 0.0, 0.0);
+    for t in tris {
+        let cx = (t[0][0] + t[1][0] + t[2][0]) / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) / 3.0;
+        if cx < xa || cx > xb || cy < ya || cy > yb {
+            continue;
+        }
+        let e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+        let e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+        let n = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        // (twice the area times the normal's horizontal part: the side-on area, twice)
+        let h = n[0].dhypot(n[1]);
+        if h < 1e-12 {
+            continue;
+        }
+        let phi = n[1].datan2(n[0]);
+        let (s2, c2) = (2.0 * phi).dsin_cos();
+        sc += h * c2;
+        ss += h * s2;
+        total += h;
+    }
+    if total < 1e-9 || sc.dhypot(ss) < 0.05 * total {
+        return None;
+    }
+    let along = (0.5 * ss.datan2(sc)).to_degrees().rem_euclid(180.0);
+    Some(match grain {
+        None => along,
+        Some(g) => {
+            let g = g.rem_euclid(180.0);
+            // the axis distance (0 to 90) from the slope's to the grain's and to across it
+            let off = |a: f64| {
+                let d = (a - along).rem_euclid(180.0);
+                d.min(180.0 - d)
+            };
+            let across = (g + 90.0).rem_euclid(180.0);
+            if off(g) <= off(across) {
+                g
+            } else {
+                across
+            }
+        }
+    })
+}
+
 /// Material thinner than this (mm) over what a pass leaves is not cut by rest roughing: the
 /// finish takes it.
 pub const REST_MIN: f64 = 0.05;
