@@ -528,6 +528,7 @@ The standard check for any operation that cuts to the part: judge it on the part
   and measures it against the part's top: exit 1 when more than 0.05 mm is left anywhere on the part
   (inside corners a ball cannot reach included) or it is cut more than 0.02 mm below it.
 - In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
+- Point vectors (survey item 22): `marcam left3d <project> --vectors`; `cargo test -p marcam-core --test pvec` on `tests/fixtures/pvec/vectors_before_after.marcam` (the ridge's adaptive finish and the blades' roughing: nothing below the part, the ridge's inside corners left). CLI only: no usereye section.
 - In the app: Material left, coloured over the part.
 
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,

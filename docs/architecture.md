@@ -260,7 +260,7 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
-- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts. `pvec.rs` (survey item 22, `left3d --vectors`): point-vector clipping, the surface sampled into points each with a segment along its normal (2 mm out, 2 mm in, inward no further than the part goes), clipped by the tool's own shape at every pose 0.05 mm apart; left and gouges with no cells, rotary and vise alike. Points on faces inside the part (a mesh not closed) are left out.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
 

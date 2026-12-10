@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Material left by point vectors (survey item 22, branch feature/survey-22-pvec)
+
+- `marcam left3d <project> --vectors`: material left and gouges by point vectors (a segment
+  along each surface point's normal, clipped by every tool pose), on rotary and vise jobs. On
+  the ridge's adaptive finish it reads 0.005 mm below the part where the cell check reads 0.57
+  mm (an edge artefact); on the blades it agrees with the exact tool checks (nothing below), in
+  14-24 s against 62-195 s.
+
 ### Fix: the part's curved surfaces no longer show stripes (2026-12-10)
 
 Mar: thin light and dark stripes fanned across the impeller's blades in the 3D view, beside the blades' top edges and near the hub. The part was drawn flat, one normal per triangle, so the long thin triangles OpenSCAD's trim leaves on a curved blade, and those of the thinning of a large part for display, each showed a slightly different shade. The part is now shaded smoothly across its curved surfaces and stays sharp at its edges (where the surface turns 30° or more). The normals are worked out by the engine's worker, off the page's thread. A test, `web/tests/shading.test.mjs`, runs in `check.sh`.
