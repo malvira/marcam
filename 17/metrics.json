@@ -34,7 +34,7 @@
   "cut_min_est": 4.7789874408656114,
   "descent_min_est": 0.12101255913438846,
   "rotary": true,
-  "estimate": "17/work/out/before.nc: 7 min 44 s (cutting 4 min 54 s over 13109 mm, rapids 1 min 47 s over 3175 mm, tool changes/dwells 1 min 03 s)",
+  "estimate": "17/work_e991/out/before.nc: 7 min 44 s (cutting 4 min 54 s over 13109 mm, rapids 1 min 47 s over 3175 mm, tool changes/dwells 1 min 03 s)",
   "verify": "  line 3544: Z descends at 100.0 mm/min (above plunge limit)",
   "verify_issues": [
    "  line 3534: Z descends at 100.0 mm/min (above plunge limit)",
@@ -50,64 +50,140 @@
     23743
    ],
    "unreachable": 54370,
-   "max_unreachable": 1.3000000000000007,
-   "undercut": 0,
-   "points": 372580
+   "max_unreachable": 1.3000000000000007
+  },
+  "stock_surface_ribs": {
+   "over0.5": 44710,
+   "over0.2": 89810,
+   "rib45": {
+    "over0.5": 8469,
+    "max": 1.114,
+    "mean_over0.2": 0.493
+   },
+   "rib135": {
+    "over0.5": 4977,
+    "max": 1.09,
+    "mean_over0.2": 0.436
+   },
+   "rib225": {
+    "over0.5": 9915,
+    "max": 1.278,
+    "mean_over0.2": 0.527
+   },
+   "rib315": {
+    "over0.5": 13590,
+    "max": 1.248,
+    "mean_over0.2": 0.583
+   }
   }
  },
  "after": {
-  "cut_mm": 2704.6992301126734,
-  "cut_n": 3172,
-  "cut_min": 3.766711721847572,
-  "descent_mm": 7.001,
-  "descent_n": 2,
-  "descent_min": 0.07001000000000002,
-  "rapid_mm": 428.96171541994744,
-  "rapid_n": 45,
-  "steep_down_n": 5,
-  "steep_down_mm": 9.064480289466166,
-  "steep_down_at_plunge_n": 2,
-  "steep_down_min": 0.07430820077724327,
-  "retracts": 14,
+  "cut_mm": 2811.469667929062,
+  "cut_n": 3190,
+  "cut_min": 3.894268312645049,
+  "descent_mm": 29.558999999999997,
+  "descent_n": 12,
+  "descent_min": 0.29559,
+  "rapid_mm": 632.7522231556939,
+  "rapid_n": 75,
+  "steep_down_n": 15,
+  "steep_down_mm": 31.761920101328062,
+  "steep_down_at_plunge_n": 12,
+  "steep_down_min": 0.3055341737027462,
+  "retracts": 24,
   "safe_z": 13.0,
-  "retracts_to_safe": 15,
-  "path_mm": 3140.661945532621,
-  "a_travel_deg": 11862.847,
-  "a_reversals": 637,
+  "retracts_to_safe": 25,
+  "path_mm": 3473.780891084756,
+  "a_travel_deg": 11937.507,
+  "a_reversals": 590,
   "y_travel_mm": 0.0,
   "y_range_mm": [
    0.0,
    0.0
   ],
-  "a_travel_rapid_deg": 1773.696,
-  "total_min": 6.583333333333333,
-  "rapids_min": 1.0666666666666667,
-  "other_min": 1.0499999999999996,
+  "a_travel_rapid_deg": 2972.631,
+  "total_min": 7.6,
+  "rapids_min": 1.7333333333333334,
+  "other_min": 1.0499999999999998,
   "plunge": 100.0,
   "nc_issues": 0,
-  "verify_default_issues": 2,
+  "verify_default_issues": 14,
   "nc_issues_source": "marcam run (job limits)",
-  "cut_min_est": 4.385161841452826,
-  "descent_min_est": 0.081504825213841,
+  "cut_min_est": 4.476856011088391,
+  "descent_min_est": 0.3398106555782752,
   "rotary": true,
-  "estimate": "17/work/out/after.nc: 6 min 35 s (cutting 4 min 28 s over 12402 mm, rapids 1 min 04 s over 1891 mm, tool changes/dwells 1 min 03 s)",
-  "verify": "  line 3232: Z descends at 100.0 mm/min (above plunge limit)",
+  "estimate": "17/work_e991/out/after.nc: 7 min 36 s (cutting 4 min 49 s over 12575 mm, rapids 1 min 44 s over 3098 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 3298: Z descends at 100.0 mm/min (above plunge limit)",
   "verify_issues": [
-   "  line 3227: Z descends at 100.0 mm/min (above plunge limit)",
-   "  line 3232: Z descends at 100.0 mm/min (above plunge limit)"
+   "  line 1311: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 1317: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 2080: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 2136: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 2387: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 2393: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 3260: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 3266: Z descends at 100.0 mm/min (above plunge limit)"
   ],
   "left3d": {
-   "max_left": 1.2000001385276382,
+   "max_left": 1.2000007645397506,
    "over": [
-    56645,
-    55458,
-    52513,
-    26657
+    55062,
+    53496,
+    49401,
+    24777
    ],
-   "unreachable": 54461,
-   "max_unreachable": 1.1999999999999993,
-   "undercut": 0,
-   "points": 373212
+   "unreachable": 53697,
+   "max_unreachable": 1.2954643781108957
+  },
+  "stock_surface_ribs": {
+   "over0.5": 44415,
+   "over0.2": 88747,
+   "rib45": {
+    "over0.5": 7152,
+    "max": 1.102,
+    "mean_over0.2": 0.483
+   },
+   "rib135": {
+    "over0.5": 5822,
+    "max": 1.029,
+    "mean_over0.2": 0.439
+   },
+   "rib225": {
+    "over0.5": 9636,
+    "max": 1.201,
+    "mean_over0.2": 0.52
+   },
+   "rib315": {
+    "over0.5": 13460,
+    "max": 1.256,
+    "mean_over0.2": 0.582
+   }
+  }
+ },
+ "v1_after_e1cdbfc": {
+  "stock_surface_ribs": {
+   "over0.5": 48089,
+   "over0.2": 93535,
+   "rib45": {
+    "over0.5": 8824,
+    "max": 1.162,
+    "mean_over0.2": 0.492
+   },
+   "rib135": {
+    "over0.5": 10372,
+    "max": 1.219,
+    "mean_over0.2": 0.533
+   },
+   "rib225": {
+    "over0.5": 9869,
+    "max": 1.225,
+    "mean_over0.2": 0.522
+   },
+   "rib315": {
+    "over0.5": 11020,
+    "max": 1.2,
+    "mean_over0.2": 0.538
+   }
   }
  }
 }
