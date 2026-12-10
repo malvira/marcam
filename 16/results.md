@@ -39,3 +39,13 @@ cell), no gouge, 0 NC issues.
   low rapid to marcam's NC check (linking by rapid would be 9:06 with 152 NC-check flags).
 - My count of climbs to the safe height (158 / 6) differs from the README's link count (313 / 9):
   mine counts rapid moves ending at the program's highest rapid Z.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of the item shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
