@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A parallel finish down steep walls keeps off the top's rounded corners (2026-12-12)
+
+The toolpath survey (item 21), a mould core with 82-degree walls 8 mm high and a domed top with rounded corners: the 3D parallel finish (`raster3d`) cut 0.013 mm into the top's corners (read in 3D against the mesh). A straight move down a wall from just past the corner was split only where the surface stood off it at its middle or quarters, and a 7 mm descent passed up to 0.7 mm under the corner between them. A finish's move is now split wherever the surface rises above it by more than the path's tolerance, looked at every 0.05 mm across or up the move, whichever is more. The core reads 0.0050 mm, the tolerance itself (a straight move's sag under a rounded corner between two points on it). `tests/steep_core_corners.rs` (the core as `tests/fixtures/steep/steep_core.scad`).
+
 ### Rotary finishing of picked faces no longer turns A round in the air between strips (2026-12-10)
 
 Rotary finishing limited to picked faces, as a helix ("around" or "spiral"), came down onto each strip of the faces at the helix's own angle, a turn on from where the tool had left. Between strips 27 degrees wide A rapided on 333 degrees, the program ended at A 24 494, and rapids took 12 min 44 s of a 15 min 23 s program (the toolpath survey's contact pads). The tool now comes down at the nearest turn of that angle: the same program takes 3 min 53 s, its rapids 1 min 13 s, A within ±14 degrees. Flowline already linked that way.
