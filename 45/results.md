@@ -74,3 +74,23 @@ for every setup.
 Mesh note (from survey item 22): the twisted-blades test part was exported with 1,328 open edges.
 left3d's overhang readings on the blades (the "undercut" figures above) came from that open mesh.
 The export is fixed on `feature/survey-22-pvec` (a closed solid), and there left3d finds none.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `descents_before_after.marcam`:
+- blades_after: `app/blades_after_app.png`, `app/blades_after_lastop_app.png`, `app/blades_after_left.png`
+- blades_alone: `app/blades_alone_app.png`, `app/blades_alone_left.png`
+- blades_before: `app/blades_before_app.png`, `app/blades_before_lastop_app.png`, `app/blades_before_left.png`
+- bladesaf_after: `app/bladesaf_after_app.png`, `app/bladesaf_after_lastop_app.png`, `app/bladesaf_after_left.png`
+- bladesaf_before: `app/bladesaf_before_app.png`, `app/bladesaf_before_lastop_app.png`, `app/bladesaf_before_left.png`
+- pocket_after: `app/pocket_after_app.png`, `app/pocket_after_lastop_app.png`, `app/pocket_after_left.png`
+- pocket_before: `app/pocket_before_app.png`, `app/pocket_before_lastop_app.png`, `app/pocket_before_left.png`
+- ridge_after: `app/ridge_after_app.png`, `app/ridge_after_lastop_app.png`, `app/ridge_after_left.png`
+- ridge_before: `app/ridge_before_app.png`, `app/ridge_before_lastop_app.png`, `app/ridge_before_left.png`
+- ridgeaf_after: `app/ridgeaf_after_app.png`, `app/ridgeaf_after_lastop_app.png`, `app/ridgeaf_after_left.png`
+- ridgeaf_before: `app/ridgeaf_before_app.png`, `app/ridgeaf_before_lastop_app.png`, `app/ridgeaf_before_left.png`
