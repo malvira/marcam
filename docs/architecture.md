@@ -199,6 +199,11 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+2D rest machining (survey item 43): `three_axis::rest_pocket`: on the pocket's distance field,
+the big tool's centres (distance >= its radius) and what it covers from them (chamfer distance:
+a cell called covered is); the rest is the inside not covered; the small tool's own offset loops
+are cut to the stretches within its radius of the rest, entered at the plunge feed.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

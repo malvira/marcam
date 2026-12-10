@@ -1066,6 +1066,11 @@ pub struct Pocket {
     /// out to the walls, instead of the offset loops or the zigzag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub adaptive: bool,
+    /// (survey item 43) 2D rest machining: the number of the (larger, flat) tool an earlier
+    /// pocket cleared this one with; only what it could not reach (the corners narrower than
+    /// it) is cut, on the offset loops that reach that. 0: the whole pocket (as before).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub rest_tool: u32,
     /// Smoothing tolerance (mm): fewer, smoother moves within it (see
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]

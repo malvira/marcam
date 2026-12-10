@@ -341,6 +341,7 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             follow_floor: false,
             regions: Vec::new(),
             in_process: op.in_process,
+            rest_tool: 0,
             leave_xy: 0.0,
             leave_z: 0.0,
         };
@@ -778,6 +779,117 @@ fn path_pocket(
         b.warnings.push(format!(
             "pocket: {plunged} loop(s) too short to ramp along (round less than the {d} mm tool): plunged at the plunge feed"
         ));
+    }
+    Ok(())
+}
+
+/// (survey item 43) 2D rest machining: what a flat tool `rest_d` across, clearing the same
+/// pocket, could not reach (where no circle of its size inside the outline covers: the corners
+/// and slots narrower than it), cut with this one (`d`) along its own offset loops, only the
+/// stretches whose tool reaches that, level by level. Each stretch is entered at the plunge
+/// feed (it starts beside what the bigger tool cleared).
+#[allow(clippy::too_many_arguments)]
+pub fn rest_pocket(
+    b: &mut Builder,
+    d: f64,
+    rest_d: f64,
+    stock: &StockBox,
+    safe: f64,
+    op: &Pocket,
+    over: Option<f64>,
+) -> Result<(), String> {
+    use crate::strategy::adaptive::{distance, Grid};
+    let paths: Vec<Vec<[f64; 2]>> = if !op.paths.is_empty() {
+        op.paths.clone()
+    } else if op.rect != [0.0; 4] {
+        let [x0, y0, x1, y1] = op.rect;
+        vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+    } else {
+        return Err("a pocket needs a rect or closed paths".into());
+    };
+    let r = d / 2.0 + leave_xy();
+    let big = rest_d / 2.0 + leave_xy();
+    let field = crate::offset::DistanceField::padded(&paths, POCKET_FIELD_CELL, f64::INFINITY, 0.0);
+    let g = Grid {
+        x0: field.x0,
+        y0: field.y0,
+        h: field.h,
+        nx: field.nx,
+        ny: field.ny,
+    };
+    // where the big tool's centre could go, and what its edge covered from there (the chamfer
+    // distance is never under the true one: a cell called covered is)
+    let centres: Vec<bool> = field.d.iter().map(|&v| v >= big).collect();
+    let to_centre = distance(&g, &centres);
+    let rest: Vec<bool> = field
+        .d
+        .iter()
+        .zip(&to_centre)
+        .map(|(&v, &c)| v > 0.0 && c > big)
+        .collect();
+    let to_rest = distance(&g, &rest);
+    let near = |p: [f64; 2]| -> bool {
+        let i = (((p[0] - g.x0) / g.h).round().max(0.0) as usize).min(g.nx - 1);
+        let j = (((p[1] - g.y0) / g.h).round().max(0.0) as usize).min(g.ny - 1);
+        // (half a cell more: the cell's centre against the point)
+        to_rest[j * g.nx + i] <= r + g.h
+    };
+    let loops = pocket_loops_grown(&paths, r, (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d), 0.0)?;
+    // each loop resampled, cut into the stretches near the rest
+    let sample = (0.5 * g.h).max(0.02);
+    let mut pieces: Vec<Vec<[f64; 2]>> = Vec::new();
+    for lp in &loops {
+        if lp.len() < 2 {
+            continue;
+        }
+        let mut pts: Vec<[f64; 2]> = Vec::new();
+        for k in 0..lp.len() - 1 {
+            let (a, c) = (lp[k], lp[k + 1]);
+            let n = (((c[0] - a[0]).dhypot(c[1] - a[1]) / sample).ceil() as usize).max(1);
+            for t in 0..n {
+                let f = t as f64 / n as f64;
+                pts.push([a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f]);
+            }
+        }
+        pts.push(*lp.last().unwrap());
+        // (a closed loop: start where it is away from the rest, so a stretch is not split)
+        let closed = lp.len() > 2 && (lp[0][0] - lp[lp.len() - 1][0]).abs() < 1e-9
+            && (lp[0][1] - lp[lp.len() - 1][1]).abs() < 1e-9;
+        if closed {
+            if let Some(s) = pts.iter().position(|&p| !near(p)) {
+                pts.pop();
+                pts.rotate_left(s);
+                pts.push(pts[0]);
+            }
+        }
+        let mut cur: Vec<[f64; 2]> = Vec::new();
+        for p in pts {
+            if near(p) {
+                cur.push(p);
+            } else if !cur.is_empty() {
+                pieces.push(std::mem::take(&mut cur));
+            }
+        }
+        if !cur.is_empty() {
+            pieces.push(cur);
+        }
+    }
+    let top = op.top.unwrap_or(stock.max[2]);
+    b.comment(format!("--- pocket (rest of a {rest_d} mm tool) ---"));
+    if pieces.is_empty() {
+        return Ok(());
+    }
+    for z in pocket_levels(top, op, over) {
+        if crate::budget::over() {
+            break;
+        }
+        for pc in &pieces {
+            enter(b, safe, pc[0][0], pc[0][1], z + op.step_down.max(0.5), z, op.plunge_feed);
+            for q in &pc[1..] {
+                b.line3(q[0], q[1], z, UP, op.feed);
+            }
+            leave(b, safe);
+        }
     }
     Ok(())
 }

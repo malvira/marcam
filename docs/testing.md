@@ -56,6 +56,11 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+2D rest machining (survey item 43): `crates/marcam-core/tests/rest_pocket.rs` on
+`tests/fixtures/rest2d/rest2d_before_after.marcam` (a pocket with sharp corners and a 4 mm slot,
+6 mm then 2 mm): the rest pocket leaves no more than the whole one, in under half its time. The
+usereye section "rest pocket" opens the same project.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

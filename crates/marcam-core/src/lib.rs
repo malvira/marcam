@@ -3436,6 +3436,24 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             )
                             .map_err(err)?
                         }
+                        Operation::Pocket(o) if o.rest_tool > 0 => {
+                            // (survey item 43) what the bigger tool left
+                            let t = job.tool(o.rest_tool).ok_or_else(|| {
+                                err(format!(
+                                    "rest_tool {}: the project has no such tool",
+                                    o.rest_tool
+                                ))
+                            })?;
+                            let big = cutter_for(o.rest_tool, t.shape)?.radius() * 2.0;
+                            if big <= d + 1e-9 {
+                                return Err(err(format!(
+                                    "rest_tool {} ({big} mm) is no bigger than this pocket's {d} mm tool",
+                                    o.rest_tool
+                                )));
+                            }
+                            let over = over_bar(&ctx.prior, o).map_err(err)?;
+                            t3::rest_pocket(&mut b, d, big, sb, safe_r, o, over).map_err(err)?
+                        }
                         Operation::Pocket(o) => {
                             let over = over_bar(&ctx.prior, o).map_err(err)?;
                             t3::pocket(&mut b, d, sb, safe_r, o, over).map_err(err)?
