@@ -163,8 +163,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws.
   `rough3d` and `waterline` take `flat_levels` (survey item 29, off by default): a level at the
-  height of each flat area of the part too (the roughing's stock left above it), so no step of up
-  to a step-down is left on a flat; a `waterline`'s `flat_finish` finishes the flats as well, at
+  height of each flat area of the part too (the roughing's stock left above it, cleared only round
+  the flat, a thin layer at a wider stepover), so no step of up to a step-down is left on a flat; a `waterline`'s `flat_finish` finishes the flats as well, at
   their height, in passes across them `flat_stepover` apart (0: 0.4 of the tool). An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
   (as the finish test's own operations have it).

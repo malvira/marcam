@@ -4,7 +4,7 @@
 
 ### Flat areas in 3D roughing and waterline (2026-12-10, branch feature/survey-29-flats)
 
-(The toolpath survey's item 29) 3D roughing and waterline have Flat levels (off by default: as before): a level at the height of each flat area of the part too, so a flat between two step-down levels is no longer left with up to a step-down of extra stock. The waterline's Flat finish finishes the flats too, at their height, in passes across them. On the survey's flats part (flats at -0.7, -2.3, -3.4 and -5.6 under 1 mm levels) on the Z1's vise: the roughing's stock on the flats 0.37 to 0.77 mm, now its 0.2 mm everywhere; with the flat finish none left; 6 min 15 s to 22 min 34 s, most of it the thin level over the whole top.
+(The toolpath survey's item 29) 3D roughing and waterline have Flat levels (off by default: as before): a level at the height of each flat area of the part too, so a flat between two step-down levels is no longer left with up to a step-down of extra stock. The waterline's Flat finish finishes the flats too, at their height, in passes across them. On the survey's flats part (flats at -0.7, -2.3, -3.4 and -5.6 under 1 mm levels) on the Z1's vise: the roughing's stock on the flats 0.37 to 0.77 mm, now its 0.2 mm everywhere; with the flat finish none left. Each extra level clears only round its flats, where stock is left, at a wider stepover for the thin layer: the roughing 4 min 58 s to 12 min 22 s (17 min 04 s before that), most of it the level at the top flat, which covers most of the block; the setup 6 min 15 s to 17 min 54 s.
 
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 

@@ -226,6 +226,14 @@ pub fn flat_heights(dc: &DropCutter3, xr: [f64; 2], yr: [f64; 2]) -> Vec<f64> {
 /// (survey item 29) `zs` (from [`levels`], the highest first) with a level at each of `flats`
 /// (plus `up`) strictly between `bottom` and `top` and not within 0.01 mm of one there, below
 /// the material ([`MATERIAL`]) as [`levels`] keeps them.
+/// (survey item 29) A flat's cells: the tool's surface within this of the level (mm).
+const FLAT_NEAR: f64 = 0.003;
+/// (survey item 29) A level at a flat clears this far past the tool resting on it (mm).
+const FLAT_MARGIN: f64 = 0.5;
+/// (survey item 29) A level at a flat only (a layer thinner than a step-down): its adaptive
+/// stepover at most this share of the tool.
+const FLAT_LEVEL_AE: f64 = 0.6;
+
 pub fn with_flats(mut zs: Vec<f64>, flats: &[f64], up: f64, top: f64, bottom: f64) -> Vec<f64> {
     let m = MATERIAL.with(|m| m.get()).unwrap_or(f64::INFINITY);
     for &f in flats {
@@ -2224,15 +2232,57 @@ pub fn raster3d_on(
     b.comment("--- 3D raster ---");
     // (roughing) each row's cuts at the last level that cut there
     let mut cut_rows: Vec<RowCuts> = vec![RowCuts::default(); rows.len()];
-    let mut zs = levels(top, floor + op.leave_z, op.step_down.max(d * 0.05));
+    let base = levels(top, floor + op.leave_z, op.step_down.max(d * 0.05));
+    let mut zs = base.clone();
     if op.flat_levels {
         let f = flat_heights(dc, op.x_range, op.y_range);
         zs = with_flats(zs, &f, op.leave_z, top, floor + op.leave_z);
     }
+    let mut above = top;
     for level in zs {
         if crate::budget::over() {
             break;
         }
+        // (survey item 29, Mar: "restrict each extra flat level to the region around that flat
+        // area") a level at a flat only: where the tool rests on the flat at this level, grown
+        // by its radius and a margin, and only where material is left above it
+        let flat_only = rough && !base.iter().any(|&q| (q - level).abs() < 1e-9);
+        let level_above = above;
+        above = level;
+        let near_flat: Option<(crate::strategy::adaptive::Grid, Vec<f64>)> = flat_only.then(|| {
+            let h = (d / 8.0).max(op.sample).max(0.05);
+            let (gx0, gx1) = (
+                op.x_range[0].min(op.x_range[1]) - d,
+                op.x_range[0].max(op.x_range[1]) + d,
+            );
+            let (gy0, gy1) = (
+                op.y_range[0].min(op.y_range[1]) - d,
+                op.y_range[0].max(op.y_range[1]) + d,
+            );
+            let g = crate::strategy::adaptive::Grid {
+                x0: gx0,
+                y0: gy0,
+                h,
+                nx: ((gx1 - gx0) / h).ceil() as usize + 1,
+                ny: ((gy1 - gy0) / h).ceil() as usize + 1,
+            };
+            let on: Vec<bool> = (0..g.nx * g.ny)
+                .map(|c| {
+                    let q = g.point(c);
+                    (surf(q[0], q[1]) - level).abs() < FLAT_NEAR
+                })
+                .collect();
+            let dist = crate::strategy::adaptive::distance(&g, &on);
+            (g, dist)
+        });
+        let by_flat = |p: [f64; 2]| {
+            near_flat.as_ref().is_none_or(|(g, dist)| {
+                let i = ((p[0] - g.x0) / g.h).round().clamp(0.0, (g.nx - 1) as f64) as usize;
+                let j = ((p[1] - g.y0) / g.h).round().clamp(0.0, (g.ny - 1) as f64) as usize;
+                dist[j * g.nx + i] <= d / 2.0 + FLAT_MARGIN + g.h
+                    && surf(p[0], p[1]) < level_above - 1e-6
+            })
+        };
         // a level that holds the tool up nowhere is the surface pass itself: every deeper
         // level would cut exactly the same path again, so it is the last
         let held = std::cell::Cell::new(false);
@@ -2286,6 +2336,7 @@ pub fn raster3d_on(
             if sel.is_some()
                 || rest.is_some()
                 || bigger.is_some()
+                || flat_only
                 || (rough && row.iter().any(|&p| !deeper(p)))
             {
                 // on the selected faces, (rest roughing) where material is left above the
@@ -2295,6 +2346,7 @@ pub fn raster3d_on(
                 // let its links at depth cut 0.3 mm into a part)
                 let inside = |p: [f64; 2]| {
                     (rest.is_some() || deeper(p))
+                        && by_flat(p)
                         && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1]))
                         && rest.is_none_or(|r| {
                             r.at(p[0], p[1]) > z_of(p[0], p[1]) + REST_MIN
@@ -3717,15 +3769,43 @@ pub fn adaptive_rough(
     let mut reach_left = 0usize;
     let mut reach_low = f64::INFINITY;
     let mut slow_left = 0usize;
-    let mut zs = levels(top, floor, op.step_down.max(d * 0.05));
+    let base = levels(top, floor, op.step_down.max(d * 0.05));
+    let mut zs = base.clone();
     if op.flat_levels {
         let f = flat_heights(dc, op.x_range, op.y_range);
         zs = with_flats(zs, &f, op.leave_z, top, floor);
     }
+    let mut above = top;
     for z in zs {
         if crate::budget::over() {
             break;
         }
+        // (survey item 29) a level at a flat only: only round the flat (where the tool rests on
+        // it, and a tool's radius and a cell round that), the stepover widened as the layer is
+        // thinner than a step-down (at most FLAT_LEVEL_AE of the tool: a thin layer takes a
+        // wide cut)
+        let flat_only = !base.iter().any(|&q| (q - z).abs() < 1e-9);
+        let thick = (above - z).max(1e-3);
+        above = z;
+        let params = if flat_only {
+            Params {
+                ae: (params.ae * op.step_down.max(d * 0.05) / thick)
+                    .min(FLAT_LEVEL_AE * d)
+                    .max(params.ae),
+                ..params
+            }
+        } else {
+            params
+        };
+        let near_flat: Vec<bool> = if flat_only {
+            let on: Vec<bool> = surf.iter().map(|&s| (s - z).abs() < 0.003).collect();
+            crate::strategy::adaptive::distance(&g, &on)
+                .into_iter()
+                .map(|dd| dd <= r + g.h)
+                .collect()
+        } else {
+            Vec::new()
+        };
         // (material in this level's layer: above it and not all of it below)
         let layer = op.step_down.max(d * 0.05);
         // (the overhang fixture past the part's end: the tool came along a level into stock
@@ -3785,6 +3865,11 @@ pub fn adaptive_rough(
                         reach_left += 1;
                     }
                 }
+            }
+        }
+        if flat_only {
+            for (al, &nf) in allowed.iter_mut().zip(&near_flat) {
+                *al &= nf;
             }
         }
         let mut cl = clear_level(g, &allowed, &stock_here, &mut open, params, None);

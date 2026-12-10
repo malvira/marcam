@@ -203,7 +203,11 @@ Flat areas (survey item 29): `three_axis::flat_heights` finds the part's flats f
 operation's range (triangles within 0.5 degrees of level, by height to 1 um, 1 mm2 or more; each at
 its highest corner, the STL's single precision kept from leaving it uncut), and `with_flats` adds
 them to the step-down's levels of `adaptive_rough`, `raster3d_on` (roughing) and `waterline` when
-`flat_levels` is set. The waterline's `flat_finish` (`flat_pass`) runs zigzag rows across where
+`flat_levels` is set. A level at a flat only (not one of the step-down's) clears only round
+its flats: the 3D roughing's tool centres within the tool's radius and `FLAT_MARGIN` (0.5 mm) of
+where the tool rests on a flat at that height, and only where stock is left above it (the
+adaptive's allowed cells, the raster roughing's `by_flat`); the adaptive's stepover there widened
+by step-down / layer, to at most `FLAT_LEVEL_AE` (0.6) of the tool. The waterline's `flat_finish` (`flat_pass`) runs zigzag rows across where
 the tool rests at each flat's height, each run's ends found to 0.01 mm.
 
 ## Conventions
