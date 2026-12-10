@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The registry gives a typical size for numbers that are often 0 (2026-12-10)
+
+An operation type's number parameter may carry `typical`, its usual size, for a form's step when the value is 0 (the stock left on walls, floors and the bar: 0.1 mm). Nothing plans differently.
+
 ### Compact controls (2026-12-10)
 
 (Mar's UI overhaul, phase 2.) The operation form, the stock pane, the setup's form and the tool form line up as rows: names in a fixed column on the left, the fields filling the rest at one height, a soft ring round the one in focus. Checkboxes sit two to a row. More, Advanced and Geometry are headed groups with a chevron, and Geometry says how many picks it has. A choice of two to four (a knurl's pattern, a wall's sides, the units) is a row of buttons, the chosen one lit; the field and what it does are the same. The 3D view's toolbar floats at the bottom centre of the view, as a card over it.
