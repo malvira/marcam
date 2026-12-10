@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary finishing of picked faces no longer turns A round in the air between strips (2026-12-10)
+
+Rotary finishing limited to picked faces, as a helix ("around" or "spiral"), came down onto each strip of the faces at the helix's own angle, a turn on from where the tool had left. Between strips 27 degrees wide A rapided on 333 degrees, the program ended at A 24 494, and rapids took 12 min 44 s of a 15 min 23 s program (the toolpath survey's contact pads). The tool now comes down at the nearest turn of that angle: the same program takes 3 min 53 s, its rapids 1 min 13 s, A within ±14 degrees. Flowline already linked that way.
+
 
 ### Rotary adaptive finishing goes from one level to the next along the surface (2026-12-12)
 
