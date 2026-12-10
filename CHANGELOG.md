@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Spiral, radial and morphed-spiral finishing (survey item 37, branch feature/survey-37-round)
+### Spiral, radial and morphed-spiral finishing (survey item 37, branch feature/survey-37-spiral)
 
 - A 3D finish's Pattern takes "spiral", "radial" and "morph" besides the rows ("zigzag", the
   default, and "one_way", as before). On the test dome (3.175 ball, 0.3 mm apart) on the Z1:
