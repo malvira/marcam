@@ -4127,8 +4127,83 @@ fn plan_cached(
     cut_off_warnings(job, &mut tps);
     for tp in &mut tps {
         toolpath::short_turns(&mut tp.moves);
+        feed_guard(job, &mut tp.moves);
     }
     Ok(tps)
+}
+
+/// (survey item 39) The least chip a cutting edge of radius r takes cleanly, as a share of r:
+/// thinner, it rubs and ploughs (published 0.2 to 0.4 of r for carbide).
+pub const MIN_CHIP: f64 = 0.3;
+/// Feed per tooth kept at least this many times the least chip.
+pub const CHIP_MARGIN: f64 = 1.5;
+/// Runout over this share of the feed per tooth: one flute takes it all (the guard counts one).
+pub const RUNOUT_ONE_FLUTE: f64 = 0.5;
+
+/// (survey item 39) The micro-tool feed guard: for a tool with an `edge_radius`, a cutting move
+/// (one that goes sideways) slower than [`CHIP_MARGIN`] x [`MIN_CHIP`] x the edge radius per
+/// tooth (its `flutes`, 2 when not given; one when its `runout` is over [`RUNOUT_ONE_FLUTE`] of
+/// the feed per tooth) at the spindle's speed is fed at that instead, and a comment after the
+/// tool change says so. Tools without an edge radius: nothing changes.
+pub fn feed_guard(job: &Job, moves: &mut Vec<Move>) {
+    // (tool, least feed) for the tool in the spindle; where its change is; moves raised
+    let mut least: Option<(u32, f64)> = None;
+    let mut at: Option<usize> = None;
+    let mut raised = 0usize;
+    let mut notes: Vec<(usize, String)> = Vec::new();
+    let note = |at: Option<usize>, least: Option<(u32, f64)>, n: usize| {
+        let (k, (tool, f)) = (at?, least?);
+        (n > 0).then(|| {
+            (
+                k + 1,
+                format!("feed guard: T{tool} fed no slower than {f:.0} mm/min ({n} moves raised): thinner chips rub"),
+            )
+        })
+    };
+    let (mut px, mut py) = (f64::NAN, f64::NAN);
+    for (i, m) in moves.iter_mut().enumerate() {
+        match m {
+            Move::ToolChange { tool, rpm } => {
+                notes.extend(note(at, least, raised));
+                raised = 0;
+                at = Some(i);
+                least = job.tool(*tool).and_then(|t| {
+                    let e = t.edge_radius.filter(|&e| e > 0.0)?;
+                    let rpm = *rpm as f64;
+                    if rpm <= 0.0 {
+                        return None;
+                    }
+                    let h = CHIP_MARGIN * MIN_CHIP * e;
+                    // (runout against that chip: one flute takes it all)
+                    let z = if t.runout.unwrap_or(0.0) > RUNOUT_ONE_FLUTE * h {
+                        1.0
+                    } else {
+                        t.flutes.unwrap_or(2).max(1) as f64
+                    };
+                    Some((*tool, h * z * rpm))
+                });
+            }
+            Move::Rapid3 { x, y, .. } => {
+                px = x.unwrap_or(px);
+                py = y.unwrap_or(py);
+            }
+            Move::Line3 { x, y, feed, .. } => {
+                let sideways = (*x - px).abs() > 1e-9 || (*y - py).abs() > 1e-9;
+                (px, py) = (*x, *y);
+                if let Some((_, f)) = least {
+                    if sideways && *feed < f - 1e-9 {
+                        *feed = f;
+                        raised += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    notes.extend(note(at, least, raised));
+    for (k, text) in notes.into_iter().rev() {
+        moves.insert(k, Move::Comment { text });
+    }
 }
 
 /// The cells of the stock the rapid descents of a 3-axis job are checked on (mm).

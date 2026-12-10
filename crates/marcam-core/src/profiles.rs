@@ -649,6 +649,9 @@ impl LibTool {
             holder_diameter: None,
             holder_length: None,
             finish: None,
+            edge_radius: None,
+            runout: None,
+            flutes: None,
         })
     }
 }
@@ -865,6 +868,13 @@ pub fn resolve_job_tools(job: &mut Value, libraries: &[ToolLibrary]) -> Result<(
         let mut jt = lt.to_job_tool(number)?;
         if let Some(d) = t.get("description").and_then(Value::as_str) {
             jt.description = d.to_string();
+        }
+        // (survey item 39) the project's edge radius and runout for it, and then the library's
+        // flute count (the feed guard's)
+        jt.edge_radius = t.get("edge_radius").and_then(Value::as_f64);
+        jt.runout = t.get("runout").and_then(Value::as_f64);
+        if jt.edge_radius.is_some() {
+            jt.flutes = lt.flutes;
         }
         *t = serde_json::to_value(jt).map_err(|e| e.to_string())?;
     }

@@ -198,6 +198,15 @@ by reference:
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
 
+### Edge radius and runout (survey item 39)
+
+A project's tool entry (library or inline) may give `edge_radius` (its cutting edges' radius,
+mm: a few microns for carbide) and `runout` (measured in the spindle, mm). With an edge radius,
+planning feeds every sideways cut at least 1.5 x 0.3 x the edge radius per tooth (the library's
+`flutes`, 2 if not known; one when the runout is over half that chip) at the spindle's speed,
+so a micro tool takes a chip instead of rubbing; a `feed guard:` comment in the program says so.
+Without one nothing changes.
+
 ## Importing
 
 `marcam profiles import <file-or-url>`, or **Import** in the web app's tool library panel,

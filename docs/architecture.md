@@ -199,6 +199,13 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+The micro-tool feed guard (survey item 39): `feed_guard` (lib.rs), the last step of `plan`:
+for a tool with an `edge_radius`, every sideways `Line3` slower than `CHIP_MARGIN` x `MIN_CHIP`
+x the edge radius per tooth (its `flutes`, one when its `runout` is over `RUNOUT_ONE_FLUTE` of
+that chip) at the tool change's rpm is raised to it, with a `feed guard:` comment after the tool
+change. A library tool takes `edge_radius` and `runout` in the project's tool entry, and then
+the library's `flutes`.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

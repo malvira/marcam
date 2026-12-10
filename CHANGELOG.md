@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Micro-tool feed guard (survey item 39, branch feature/survey-39-microfeed)
+
+- A tool may give its cutting edge's radius (`edge_radius`, mm) and its runout (`runout`, mm):
+  its sideways cuts are then fed fast enough for a chip at least 1.5 x 0.3 x the edge radius a
+  tooth (one flute counted when the runout is over half the chip), so thinner chips do not rub;
+  the program says so. Without them, as before. On the test pocket (a 0.8 mm cutter at 12000
+  rpm, F30): F43 at least, 43:54 becomes 31:00 on the Z1.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

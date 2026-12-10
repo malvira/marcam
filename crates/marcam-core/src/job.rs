@@ -672,6 +672,18 @@ pub struct Tool {
     /// library: see [`crate::finish_profile`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<Box<crate::finish_profile::FinishProfile>>,
+    /// (survey item 39) Its cutting edges' radius (mm, a few microns: 0.002 to 0.005 for
+    /// carbide): with it set, cuts are fed fast enough for a clean chip (see
+    /// [`crate::feed_guard`]). None: no guard (as before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_radius: Option<f64>,
+    /// (survey item 39) Its runout in the spindle (mm, measured): over half the guard's chip,
+    /// one flute is counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runout: Option<f64>,
+    /// Its number of flutes (from the tool library when the edge radius is set; 2 if not known).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flutes: Option<u32>,
 }
 
 impl Tool {
@@ -692,6 +704,9 @@ impl Tool {
             holder_diameter: None,
             holder_length: None,
             finish: None,
+            edge_radius: None,
+            runout: None,
+            flutes: None,
         }
     }
 }

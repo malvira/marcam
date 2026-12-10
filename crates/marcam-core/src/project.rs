@@ -67,6 +67,11 @@ pub enum ToolEntry {
         /// [`crate::profiles::pick_preset`]).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         cutting: Vec<crate::profiles::Preset>,
+        /// (survey item 39) The tool's edge radius and runout (mm): the feed guard's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edge_radius: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runout: Option<f64>,
     },
     Inline(Tool),
 }
@@ -2246,6 +2251,8 @@ mod tests {
             tool: "spiral-o-metal-3.175x12".into(),
             description: None,
             cutting: vec![],
+            edge_radius: None,
+            runout: None,
         };
         let text = serde_json::to_string(&p).unwrap();
         let (p2, _) = Project::from_json_any(&text).unwrap();
