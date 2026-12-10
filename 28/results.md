@@ -43,3 +43,14 @@ mean left 0.139 to 0.006 mm, because the groove and the wall's finishing stock a
 - Part of the left-map improvement is the groove itself (the before has no groove op); the rest is
   the finishing pass. I did not separate the two.
 - left3d max 1.0 mm in both: the tabs.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `contour_walls_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
