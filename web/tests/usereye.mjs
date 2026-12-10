@@ -6132,7 +6132,7 @@ try {
     await settled();
     const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("steep_after");
-    check("steep shallow split: the project planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    check("steep shallow split: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
     await clean("steep shallow split");
   }
   // ---------------------------------------------------------------- pockets of any floor
