@@ -170,6 +170,7 @@ impl KnurlWizard {
                 picks: None,
                 error: None,
                 op: Operation::RotaryTurning(RotaryTurning {
+                    a_range: [0.0, 360.0],
                     leave_radial: 0.0,
                     leave_axial: 0.0,
                     tool: self.flat_tool,
@@ -201,6 +202,7 @@ impl KnurlWizard {
             picks: None,
             error: None,
             op: Operation::HelicalKnurl(HelicalKnurl {
+                a_range: [0.0, 360.0],
                 leave_radial: 0.0,
                 tool: self.vbit_tool,
                 body_back,
@@ -238,6 +240,7 @@ impl KnurlWizard {
                 picks: None,
                 error: None,
                 op: Operation::FlankChamfer(FlankChamfer {
+                    a_range: [0.0, 360.0],
                     leave_radial: 0.0,
                     tool: self.vbit_tool,
                     edge: [snap(front), snap(face.r[1])],

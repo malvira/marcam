@@ -4,6 +4,7 @@
 //! [`Machine`] profile -> G-code, which [`verify_gcode`] can sanity-check.
 
 pub mod archive;
+pub mod awindow;
 pub mod body;
 pub mod budget;
 pub mod carry;
@@ -3849,6 +3850,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 prog.name,
                 op_name(op)
             )));
+        }
+        // (Mar, 2026-12-09) a rotary operation that cuts all the way round, given an A window:
+        // its moves cut to it, the tool lifted between
+        if let Some(window) = op.a_window() {
+            let tail = b.moves.split_off(op_start);
+            let (kept, (x, r, a)) =
+                awindow::clip(tail, window, rot_before, safe_r, job.stock.radius);
+            b.moves.extend(kept);
+            (b.x, b.r, b.a) = (x, r, a);
         }
         // (Mar's knob3: an outside contour 5 mm out and 10 mm down cut 8.9 mm into the knob's
         // wider body below its picked edge, said only by the simulation's numbers) a vise's

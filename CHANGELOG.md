@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A limits for the rotary operations that cut all the way round (2026-12-09)
+
+(Mar: "add A limits to rotary operations that don't have them") Rotary turning, rotary roughing, flowline, wall, deburr, knurl, flank chamfer and rotary thread take an A range, as rotary finishing does, with A handles in the 3D view. Less than a full turn: only the moves within it are kept, and between them the tool goes out to the safe radius, turns there, comes in fast to just above the stock and feeds in. A full turn (the default) plans exactly as before.
+
 ### Planning in step across the browser's workers (2026-12-09)
 
 (Mar: ":8010 is good to merge") In the app, the planner and up to three of the pool's workers now plan the same project in step: at each set of pieces a finishing operation (flowline, rotary parallel, adaptive finish) or the gouge check asks ahead, each worker asks its share of the drop-cutter's questions and all of them get every answer. The toolpaths, warnings, refusals and checks are the same bit for bit. Mar's impeller: its last operation edited 16.3 → 12.6 s, its first 43.2 → 33.6 s. It needs the page cross-origin isolated, so `:8000` and `:8001` are now served with `scripts/serve.py --isolated` (the deploy, the promotion and the "marcam servers" watchdog start them that way). Each helping worker holds as much memory as the planner (the impeller: about 785 MB). Natively, planning on every core shipped in v1.2.0.

@@ -164,6 +164,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
   (as the finish test's own operations have it).
+- The rotary operations that otherwise cut all the way round (`rotary_turning`, `rotary_rough`,
+  `rotary_flowline`, `rotary_wall`, `rotary_deburr`, `helical_knurl`, `flank_chamfer`,
+  `rotary_thread`) take an `a_range` [from, to] (degrees, 0 to 360 by default): with less than a
+  turn they cut only there, the tool lifted to the safe radius to turn between.
 - `custom`: a toolpath from your own G-code (or JSON moves), checked and posted like
   marcam's own. See [docs/custom-toolpaths.md](docs/custom-toolpaths.md).
 

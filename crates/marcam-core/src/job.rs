@@ -1541,6 +1541,23 @@ impl Operation {
         }
     }
 
+    /// The A window of a rotary operation that otherwise cuts all the way round (None: a full
+    /// turn, or an operation that keeps to its own A range).
+    pub fn a_window(&self) -> Option<[f64; 2]> {
+        let a = match self {
+            Operation::RotaryTurning(o) => o.a_range,
+            Operation::HelicalKnurl(o) => o.a_range,
+            Operation::FlankChamfer(o) => o.a_range,
+            Operation::RotaryThread(o) => o.a_range,
+            Operation::RotaryFlowline(o) => o.a_range,
+            Operation::RotaryWall(o) => o.a_range,
+            Operation::RotaryDeburr(o) => o.a_range,
+            Operation::RotaryRough(o) => o.a_range,
+            _ => return None,
+        };
+        (!is_full_turn(&a)).then_some(a)
+    }
+
     /// The ramp angle of an operation that descends along its path (None: plunges only).
     pub fn ramp_angle(&self) -> Option<f64> {
         match self {
@@ -1638,6 +1655,11 @@ impl Operation {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryTurning {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the bar, radially (mm): for a finish after it (Mar).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
@@ -1675,6 +1697,11 @@ pub struct RotaryTurning {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HelicalKnurl {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the bar, radially (mm): for a finish after it (Mar).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
@@ -1716,6 +1743,11 @@ pub struct HelicalKnurl {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FlankChamfer {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the bar, radially (mm): for a finish after it (Mar).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
@@ -1749,6 +1781,11 @@ pub struct FlankChamfer {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryThread {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the thread's flanks, radially (mm): a shallower thread.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_radial: f64,
@@ -1996,6 +2033,11 @@ pub struct RotaryFinish {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryFlowline {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the faces across the bar, along X (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
@@ -2074,6 +2116,11 @@ pub struct RotaryFlowline {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryWall {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the faces across the bar, along X (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
@@ -2219,6 +2266,11 @@ pub struct RotaryPocket {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryDeburr {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Axial extent `[start, end]` of the edges.
     pub x_range: [f64; 2],
     /// How far below the edge the tip goes (mm).
@@ -2309,6 +2361,11 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryRough {
     pub tool: u32,
+    /// The angles round the axis it cuts within (degrees, [from, to]); a full turn by default.
+    /// Less than a turn: its moves outside are left out, the tool lifted between (see
+    /// [`crate::awindow`]).
+    #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
+    pub a_range: [f64; 2],
     /// Stock to leave on the faces across the bar, along X (mm): for a finish after it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
@@ -2361,6 +2418,9 @@ fn default_rough_sample_deg() -> f64 {
 
 fn default_a_range() -> [f64; 2] {
     [0.0, 360.0]
+}
+fn is_full_turn(a: &[f64; 2]) -> bool {
+    (a[1] - a[0]).abs() >= 360.0 - 1e-9
 }
 fn default_tolerance() -> f64 {
     0.005

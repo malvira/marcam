@@ -457,3 +457,34 @@ fn wall_finishing_facing_the_walls_writes_the_moves_it_needs() {
         );
     }
 }
+
+#[test]
+fn an_a_window_keeps_it_to_the_channels_there() {
+    // (Mar, 2026-12-09: A limits on the rotary operations) A 0 to 180: the cuts only there,
+    // clean of the part, fewer than all round
+    let mesh = finned();
+    let all = marcam::plan_with_mesh(&job(json!({})), Some(&mesh)).unwrap();
+    let j = job(json!({"a_range": [0.0, 180.0]}));
+    let tps = marcam::plan_with_mesh(&j, Some(&mesh)).unwrap();
+    let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
+    let deepest = g.iter().map(|r| r.max_depth).fold(0.0, f64::max);
+    assert!(deepest < 0.01, "{deepest} mm into the part");
+    let cuts = |t: &marcam::Toolpath| {
+        t.moves
+            .iter()
+            .filter_map(|m| match *m {
+                Move::Cut { a, .. } => Some(a),
+                _ => None,
+            })
+            .collect::<Vec<f64>>()
+    };
+    let (n, kept) = (cuts(&all[0]).len(), cuts(&tps[0]));
+    assert!(
+        !kept.is_empty() && kept.len() < n,
+        "{} cuts, all round {n}",
+        kept.len()
+    );
+    for a in kept {
+        assert!(a.rem_euclid(360.0) <= 180.0 + 1e-6, "a cut at A {a}");
+    }
+}
