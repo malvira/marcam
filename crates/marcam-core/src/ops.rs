@@ -1045,7 +1045,7 @@ fn types() -> Vec<OperationType> {
                 tool(),
                 p("gcode", "gcode", "", "The program: G0 G1 G2 G3 (G17/G18/G19, I J K or R), G90/G91, G20/G21, F S A T M3/M5/M6, G54..G59 (the setup's WCS). What it can't read is listed with its line numbers.").opt(json!("")),
                 p("moves", "moves", "", "Instead of G-code: JSON moves [{rapid?, x?, y?, z?, a?, f?}], absolute, mm and degrees.").opt(json!([])).adv(),
-                p("verbatim", "boolean", "", "Post the program's own lines as given (still simulated and checked), not re-posted through the machine's post.").opt(json!(false)),
+                p("verbatim", "boolean", "", "Post the program's own lines as given (still simulated and checked), not re-posted through the machine's post. Verbatim, lines alone (an M0 to stop and look) are written between the operations before and after it.").opt(json!(false)),
                 p("feed", "number", "mm/min", "Feed of feed moves before the program's first F.").min(0.1),
                 p("plunge_feed", "number", "mm/min", "On the 4th axis: the fastest descent towards the axis.").min(0.1),
             ],

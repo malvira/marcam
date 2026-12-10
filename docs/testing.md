@@ -282,6 +282,8 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+G-code operation (survey item 50): `crates/marcam-core/tests/gcode_op.rs` on `tests/fixtures/gcodeop/gcode_before_after.marcam`: an `M0` between a pocket and a cut-out in one program, quicker than the two programs it took before; not verbatim, still refused. The usereye section "g-code operation" opens it.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

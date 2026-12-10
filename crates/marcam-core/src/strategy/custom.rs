@@ -33,7 +33,10 @@ pub fn plan(
     if !p.errors.is_empty() {
         return Err(p.errors.join("; "));
     }
-    if p.steps.iter().all(|s| s.rapid) {
+    // (survey item 50, Kiri:Moto's G-code operation) posted as given, lines alone (an M0 to
+    // stop and look, a coolant or vacuum switch, a probe call between operations) are kept:
+    // written where it comes, between the operations before and after it
+    if p.steps.iter().all(|s| s.rapid) && !o.verbatim {
         return Err("the program has no feed moves (G1, G2, G3)".into());
     }
     // (they become G-code comments: no parentheses inside them)

@@ -153,7 +153,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
-  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `custom` operation posted `verbatim` may be lines alone (an `M0` to stop and look between two operations; survey item 50). A `pocket` is cleared to a flat floor, or
   (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
   machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the

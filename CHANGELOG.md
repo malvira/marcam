@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### G-code operation (survey item 50, branch feature/survey-50-gcode-op)
+
+- A custom toolpath posted verbatim may be lines alone, with no moves: an M0 to stop and check
+  a pocket before the cut-out, a coolant switch. They are written between the operations around
+  it, in one program (it was refused: "no feed moves"). On the test plate one program takes
+  4:19 against 5:21 for the two it took before.
+
 ### `marcam simulate` starts from a stock from a file (2026-12-10)
 
 On a setup whose stock is a mesh file (`shape = "file"`), `marcam simulate` stopped with "its stock's file ... is not given", though `plan` read the file. `simulate`, `left3d` and `toolpath` now read it beside the project, or in its bundle, and simulate from that stock on the 4th axis and in a vise. A command-line test in the fast gate checks both.

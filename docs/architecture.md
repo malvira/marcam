@@ -397,3 +397,5 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+G-code operation (survey item 50): `strategy/custom.rs` accepts a verbatim program with no feed moves (lines alone); planned as the move to the safe height and back, which the post replaces by the lines (`post.rs`, at the operation's first motion), so they stand between the operations around it.

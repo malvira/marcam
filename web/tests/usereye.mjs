@@ -6154,6 +6154,29 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- g-code operation
+  // (survey item 50) its before/after project opened as a person opens it: the after setup's
+  // M0-only custom operation plans with no error (it was refused: no feed moves)
+  if (want("g-code operation")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "gcodeop", "gcode_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after3]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after3] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after3'); const t = document.getElementById('tree').textContent; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', g: op ? op.gcode : null, refused: /no feed moves/.test(t + (vis(document.getElementById('error')) ? document.getElementById('error').textContent : '')) }; })()`);
+    await shot("gcode_after");
+    check("g-code operation: the M0-only operation planned, not refused", res.tabs.length >= 1 && !res.error && !res.refused && /M0/.test(res.g || ""), JSON.stringify(res));
+    await clean("g-code operation");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,
