@@ -3158,6 +3158,18 @@ try {
     await shot("rotary_deburr");
     check("rotary deburr, offered in the menu and picked with the 90° V-bit on the finned hub: the fins' top edges followed (X and A together), clean",
       offeredW && wallR.xa > 50 && wallR.plunges >= 4 && wallR.tabs.length && wallR.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallR.verifier) && !wallR.error, JSON.stringify({ offeredW, wallR }));
+    // (survey item 7) Order in its form, nearest at first; tour: the same edges, planned again, clean
+    const ord = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=order]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await read(`document.querySelector('#opForm [name=order]')?.scrollIntoView({ block: 'center' }), true`);
+    await read(`(() => { const e = document.querySelector('#opForm [name=order]'); if (!e) return false; e.value = 'tour'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_deburr')?.order === 'tour'"), "order tour", 20000).catch(() => {});
+    await sleep(1500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const wallT = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rotary_deburr_tour");
+    check("Order: in rotary deburr's form, nearest or tour, nearest at first; tour: the same edges followed, clean",
+      ord.shown && ord.value === "nearest" && ord.options.join() === "nearest,tour" && wallT.plunges === wallR.plunges && wallT.xa > 50 && wallT.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallT.verifier) && !wallT.error, JSON.stringify({ ord, wallT }));
     await clean("rotary deburr");
   }
   // ---------------------------------------------------------------- rotary pocket roughing (4-axis simultaneous)

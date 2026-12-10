@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Order: pieces cut in a short tour (2026-12-10, branch feature/survey-7-order)
+
+(The toolpath survey's item 7) Rotary deburr, adaptive finishing and rotary adaptive finishing have a new field, **Order**. `nearest` is as it was: rotary deburr cuts its edges in the order it finds them, and the adaptive finishes go to the nearest chain of levels on the steep walls next, one at a time. `tour` plans the order as a whole: nearest next first, then runs of one to three pieces moved to where they add least travel, for as long as that shortens the tour. Rotary deburr's edges are also cut from whichever end is nearer, and A starts from the turn nearest where it is. On a bar studded with 48 small bosses (`tests/fixtures/studded_bar`), deburring their edges took 9 min 05 s (5 min 55 s of rapids); in a tour, the same cuts take 4 min 14 s (1 min 04 s of rapids). On the finned hub, the fins' edges take 1 s less, and the adaptive finish of its fins about the same (its chains were already well ordered).
+
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 
 After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.

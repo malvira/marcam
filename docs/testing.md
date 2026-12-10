@@ -271,6 +271,14 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+The order pieces are cut in (survey item 7): `crates/marcam-core/tests/order.rs` (not in `--fast`)
+plans rotary deburr and rotary adaptive finishing with `order` nearest and tour and compares the
+programs' estimates: the same cuts, clean, the tour never slower; on the studded bar
+(`tests/fixtures/studded_bar`, its `.scad` beside it) deburring in a tour takes under two thirds of
+the time. `nearest_is_as_it_was` checks the default plans the same moves as before. The usereye
+section "rotary deburr (4-axis simultaneous)" sets Order to tour: the same edges, clean.
+`strategy/order.rs` has its own unit tests.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

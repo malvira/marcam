@@ -149,6 +149,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+- `order` (rotary deburr, adaptive finishing and rotary adaptive finishing): the order their pieces
+  (the edges to deburr, the chains of levels on steep walls) are cut in. `nearest` (the default) as
+  before; `tour` a tour short as a whole, with less travel between the pieces.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a

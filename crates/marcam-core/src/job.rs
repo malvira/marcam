@@ -1405,6 +1405,9 @@ pub struct AdaptiveFinish {
     /// Smoothing tolerance (mm); None: a small part of the scallop; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The order its pieces are cut in ([`ChainOrder`]).
+    #[serde(default, skip_serializing_if = "is_default_order")]
+    pub order: ChainOrder,
 }
 fn default_finish() -> f64 {
     0.5
@@ -2217,6 +2220,9 @@ pub struct RotaryAdaptiveFinish {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The order its pieces are cut in ([`ChainOrder`]).
+    #[serde(default, skip_serializing_if = "is_default_order")]
+    pub order: ChainOrder,
 }
 
 /// Rotary pocket roughing (4-axis simultaneous): a pocket round the bar (between an
@@ -2288,6 +2294,26 @@ pub struct RotaryDeburr {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The order its pieces are cut in ([`ChainOrder`]).
+    #[serde(default, skip_serializing_if = "is_default_order")]
+    pub order: ChainOrder,
+}
+
+/// The order an operation's pieces (adaptive finishing's chains of levels on steep walls, the
+/// edges to deburr) are cut in.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ChainOrder {
+    /// The nearest next, one at a time (as before; for deburring, the edges as they were found).
+    #[default]
+    Nearest,
+    /// A tour short as a whole (`strategy/order.rs`, survey item 7): nearest next, then runs of
+    /// pieces moved to where they add least (Or-opt); edges to deburr turned round where shorter.
+    Tour,
+}
+
+fn is_default_order(o: &ChainOrder) -> bool {
+    *o == ChainOrder::Nearest
 }
 
 fn default_deburr_depth() -> f64 {

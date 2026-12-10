@@ -1348,22 +1348,51 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     let faced_stop = &mut false;
     // (each chain its share of the walls; faced, told move by move: see face_chain)
     let all_chains = chains.len().max(1);
+    // (`order: tour`, survey item 7: the chains in a tour short as a whole, each from its top;
+    // else the nearest next, one at a time)
+    let mut toured: Option<std::collections::VecDeque<usize>> =
+        (cx.op.order == crate::job::ChainOrder::Tour).then(|| {
+            let pieces: Vec<super::order::Piece<[f64; 2]>> = chains
+                .iter()
+                .map(|c| super::order::Piece {
+                    start: xy(c[0].pts[0]),
+                    end: c
+                        .last()
+                        .and_then(|p| p.pts.last())
+                        .map_or(xy(c[0].pts[0]), |&q| xy(q)),
+                    turns: false,
+                })
+                .collect();
+            let from = cx.here(b).map_or([f.x0, f.y0], xy);
+            super::order::tour(from, &pieces, &|p, q| f.gap(q, p))
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect()
+        });
+    let mut chains: Vec<Option<Vec<Pass>>> = chains.into_iter().map(Some).collect();
+    let mut left = chains.len();
     crate::prefetch::using(ahead, || {
-        while !chains.is_empty() && !crate::budget::over() {
-            let done = all_chains - chains.len();
+        while left > 0 && !crate::budget::over() {
+            let done = all_chains - left;
             crate::step_span(Some((
                 WALLS_FROM + (WALLS_TO - WALLS_FROM) * done / all_chains,
                 WALLS_FROM + (WALLS_TO - WALLS_FROM) * (done + 1) / all_chains,
             )));
             crate::phase_step("walls", 0, 1);
             let from = cx.here(b).map_or([f.x0, f.y0], xy);
-            let k = (0..chains.len())
-                .min_by(|&p, &q| {
-                    let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
-                    d(p).total_cmp(&d(q))
-                })
-                .expect("not empty");
-            let chain = chains.remove(k);
+            let k = match toured.as_mut() {
+                Some(t) => t.pop_front().expect("one a chain"),
+                None => (0..chains.len())
+                    .filter(|&k| chains[k].is_some())
+                    .min_by(|&p, &q| {
+                        let d =
+                            |k: usize| f.gap(xy(chains[k].as_ref().expect("left")[0].pts[0]), from);
+                        d(p).total_cmp(&d(q))
+                    })
+                    .expect("not empty"),
+            };
+            let chain = chains[k].take().expect("not cut yet");
+            left -= 1;
             let (s, from) = (b.moves.len(), (b.x, b.r, b.a));
             emit_chain(b, cx, &chain, first);
             if let Part::Bar(Bar {
@@ -3025,6 +3054,7 @@ pub fn plan_bar(
         plunge_feed: op.plunge_feed,
         ramp_angle: op.ramp_angle,
         smoothing: None,
+        order: op.order,
     };
     let grown = stock.map(|s| grow(s, dc.cutter().radius()));
     let over = grown.as_ref().map(|m| {

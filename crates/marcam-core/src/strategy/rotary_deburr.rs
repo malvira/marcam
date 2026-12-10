@@ -170,6 +170,8 @@ pub fn rotary_deburr(
     let step = op.sample_mm.max(0.02);
     let mut done = 0;
     let mut skipped = 0usize;
+    // the runs along the edges (X, tip radius, A), cut in the order found, or in a tour
+    let mut runs: Vec<Vec<(f64, f64, f64)>> = Vec::new();
     for chain in &chains {
         // resampled along the edge
         let mut pts: Vec<[f64; 3]> = vec![chain[0]];
@@ -184,18 +186,9 @@ pub fn rotary_deburr(
         // each point: X, its radius and the A that puts it under the tool (continuous)
         let mut a_prev: Option<f64> = None;
         let mut run: Vec<(f64, f64, f64)> = Vec::new();
-        let flush = |b: &mut Builder, run: &mut Vec<(f64, f64, f64)>, done: &mut usize| {
+        let flush = |runs: &mut Vec<Vec<(f64, f64, f64)>>, run: &mut Vec<(f64, f64, f64)>| {
             if run.len() >= 2 {
-                let (x, r, a) = run[0];
-                b.rapid_r(safe_r);
-                b.rapid(Some(x), None, Some(a));
-                b.rapid_r(r + op.depth + 0.5);
-                b.plunge(r, op.plunge_feed);
-                for &(x, r, a) in run.iter().skip(1) {
-                    b.cut(x, r, a, op.feed, op.plunge_feed);
-                }
-                b.rapid_r(safe_r);
-                *done += 1;
+                runs.push(std::mem::take(run));
             }
             run.clear();
         };
@@ -217,12 +210,60 @@ pub fn rotary_deburr(
                 skipped += 1;
             }
             if first > rho + 0.05 || p[0] < back_clear || blocked {
-                flush(b, &mut run, &mut done);
+                flush(&mut runs, &mut run);
                 continue;
             }
             run.push((p[0], rho - op.depth, a));
         }
-        flush(b, &mut run, &mut done);
+        flush(&mut runs, &mut run);
+    }
+    // (`order: tour`, survey item 7: the runs in a tour short as a whole, each from whichever
+    // end is nearer, A from the turn nearest where it is; the cost of going between two: the
+    // rapid along X and round together, A's degrees counted as mm as the controller counts them)
+    let tour = op.order == crate::job::ChainOrder::Tour;
+    if tour && runs.len() > 1 {
+        let gap = |p: (f64, f64), q: (f64, f64)| {
+            let da = (q.1 - p.1) - ((q.1 - p.1) / 360.0).round() * 360.0;
+            (q.0 - p.0).hypot(da)
+        };
+        let end = |r: &(f64, f64, f64)| (r.0, r.2);
+        let pieces: Vec<super::order::Piece<(f64, f64)>> = runs
+            .iter()
+            .map(|r| super::order::Piece {
+                start: end(&r[0]),
+                end: end(&r[r.len() - 1]),
+                turns: true,
+            })
+            .collect();
+        let order = super::order::tour((x1, b.a), &pieces, &gap);
+        runs = order
+            .into_iter()
+            .map(|(k, back)| {
+                let mut r = runs[k].clone();
+                if back {
+                    r.reverse();
+                }
+                r
+            })
+            .collect();
+    }
+    for mut run in runs {
+        if tour {
+            let shift = 360.0 * ((b.a - run[0].2) / 360.0).round();
+            for p in &mut run {
+                p.2 += shift;
+            }
+        }
+        let (x, r, a) = run[0];
+        b.rapid_r(safe_r);
+        b.rapid(Some(x), None, Some(a));
+        b.rapid_r(r + op.depth + 0.5);
+        b.plunge(r, op.plunge_feed);
+        for &(x, r, a) in run.iter().skip(1) {
+            b.cut(x, r, a, op.feed, op.plunge_feed);
+        }
+        b.rapid_r(safe_r);
+        done += 1;
     }
     if skipped > 0 {
         b.warnings.push(format!(
