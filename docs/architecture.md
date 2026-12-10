@@ -199,6 +199,8 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Arcs at one A (survey item 26): a rotary finish or parallel with `arc_fit` sets its operation marker's `arcs` (its tolerance); `post.rs`'s `fit_arc_xz` takes the longest run of `Cut` moves from the last point at the same A and feed, none descending faster than its plunge cap allows, on one circle in (X, radius) (`fit_arc_pts`, shared with the vise's `fit_arc`), and writes `G18 G2|G3 X Z I K` (counter-clockwise in X-Z seen from the front is G2), `G17` again at the next operation or the end. `verify.rs` and `estimate.rs` read G18 arcs (their length from the centre at I, K); `gcode_in.rs` already did.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

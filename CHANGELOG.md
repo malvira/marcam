@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Arcs at one A in rotary finishing (survey item 26, branch feature/survey-26-arcs)
+
+- Rotary finishing and rotary parallel take Arc fit (advanced, off by default: as before): runs of moves at one A that lie on a circle along the bar (a bead, a cove) are written as G2/G3 arcs in G18. On the test bar the program is 1,815 lines instead of 5,534, the same path and time (4:05). The checks and the time estimate read G18 arcs. Not yet run on a Z1.
+
 ### Rotary deburr chamfers a blade's top where it turns down, without a groove (2026-12-10)
 
 Mar, the impeller: "rotary deburr also takes a weird path". Its edges include the crease across each blade's top where the tip turns steeply down towards the nose. The bit's tip went straight under that crease, buried below the slope, so the cone cut a V-groove across the blade, a slot at that end of each blade's tip, not a chamfer. Where an edge's wall slopes away from the bit, the tip now sits out on the wall, so the cone leaves a single chamfer face. At a corner, where the edge turns onto another wall, each side is a run of its own. `tests/rotary_picked_strip.rs` checks it on the finned hub, whose fins' tips turn down at 56°: every tip is on the part's surface (before: 0.3 mm inside the fin).

@@ -288,6 +288,12 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Arcs at one A (survey item 26): `crates/marcam-core/tests/rotary_arcs.rs` on
+`tests/fixtures/rotary_arcs/arcs_before_after.marcam` (a turned bar, two beads and a cove; a ball's
+rotary finish along X): with `arc_fit` under half the lines, verified clean, and read back by
+`gcode_in` the same path (the same length within 0.2 %, every point within 0.01 mm). The usereye
+section "arcs at one A" opens it.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

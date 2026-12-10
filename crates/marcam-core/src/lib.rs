@@ -2336,6 +2336,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         b.warnings.extend(x_warning);
         let op_number = *next_op;
         b.operation(*next_op, op_name(op));
+        // (survey item 26) rotary finishing's runs at one A on a circle in X-Z: arcs
+        if let Operation::RotaryFinish(o) | Operation::RotaryParallel(o) = op {
+            if o.arc_fit {
+                if let Some(Move::Operation { arcs, .. }) = b.moves.last_mut() {
+                    *arcs = Some(o.tolerance.max(1e-4));
+                }
+            }
+        }
         // boring on a vise (not indexed): the post writes its circles as arcs
         if let Operation::Bore(o) = op {
             if o.arcs && o.index_a == 0.0 {

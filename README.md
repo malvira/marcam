@@ -119,6 +119,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   one full turn at the foot of each wall (`clean_walls`, on by default), because a helix only
   reaches a wall's foot at one angle per turn. If the job has
   no `part.mesh`, `rotary_finish` uses `part.profile`, revolved into a 720-facet mesh.
+  `arc_fit` (advanced, off by default; survey item 26; also `rotary_parallel`): runs of moves at
+  one A on a circle in X-Z (a bead's or a cove's profile), within `tolerance`, are written as
+  G2/G3 arcs in G18 (back to G17 after), not straight segments.
 - `rotary_parallel`, `rotary_flowline`, `rotary_wall`: 4-axis simultaneous finishing (X and
   A together): passes along X, rings or a spiral; passes that follow the channels between an
   impeller's blades, or its blade sides; waterlines on the blades' faces along their twist. Each

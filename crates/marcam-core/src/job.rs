@@ -1969,6 +1969,10 @@ pub struct RotaryFinish {
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
+    /// (survey item 26) Write runs of moves at one A that lie on a circle in X-Z (within the
+    /// tolerance) as G2/G3 arcs in G18, not straight segments. Off: straight moves (as before).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arc_fit: bool,
 
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],

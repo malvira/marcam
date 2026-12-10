@@ -109,7 +109,42 @@ fn fit_arc(p0: [f64; 3], moves: &[Move], tol: f64) -> Option<Arc> {
             _ => break,
         }
     }
-    let feed = feed?;
+    fit_arc_pts(&pts, feed?, tol)
+}
+
+/// (survey item 26) The longest run of rotary `Cut` moves from `p0` (X, radius) at the same A
+/// and feed, none descending faster than `plunge` allows at that feed, that lies on one circle
+/// in the X-Z plane within `tol` (an arc in G18; the circle's first coordinate X, its second Z).
+fn fit_arc_xz(p0: [f64; 2], a: f64, moves: &[Move], tol: f64) -> Option<Arc> {
+    let mut pts = vec![[p0[0], p0[1], 0.0]];
+    let mut feed = None;
+    for m in moves {
+        match m {
+            Move::Cut {
+                x,
+                r,
+                a: ma,
+                feed: f,
+                plunge_cap,
+            } if (ma - a).abs() < 1e-9 && feed.is_none_or(|g| g == *f) && pts.len() < 2000 => {
+                let q = pts[pts.len() - 1];
+                let (dx, dz) = (x - q[0], r - q[1]);
+                // (a descent the plunge cap would slow: as its own move)
+                if dz < 0.0 && -dz / plunge_cap > dx.hypot(dz) / f {
+                    break;
+                }
+                feed = Some(*f);
+                pts.push([*x, *r, 0.0]);
+            }
+            _ => break,
+        }
+    }
+    fit_arc_pts(&pts, feed?, tol)
+}
+
+/// [`fit_arc`] on points (the circle in their first two coordinates, the third linear in the
+/// angle).
+fn fit_arc_pts(pts: &[[f64; 3]], feed: f64, tol: f64) -> Option<Arc> {
     let circle = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| -> Option<([f64; 2], f64)> {
         let d = 2.0 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
         if d.abs() < 1e-12 {
@@ -561,6 +596,9 @@ pub fn post_lines(
     let word_fn = |k: usize, v: f64| word(k, v);
     // inside an operation that asks for arcs: its tolerance; moves folded into an arc
     let mut arc_tol: Option<f64> = None;
+    // (survey item 26) rotary arcs at one A, and whether G18 is on
+    let mut xz_tol: Option<f64> = None;
+    let mut plane_xz = false;
     let mut skip = 0usize;
     // a custom toolpath posted verbatim: its lines, written at its first motion
     let mut verbatim_lines: Option<&Vec<String>> = None;
@@ -621,6 +659,12 @@ pub fn post_lines(
                 marks.push((*id, kind.clone(), out.len()));
                 verbatim_lines = verbatim.as_deref();
                 arc_tol = *fit;
+                // (rotary: the arcs are in X-Z, at one A; back to G17 for the next operation)
+                xz_tol = if rotary { *fit } else { None };
+                if plane_xz {
+                    out.push("G17".into());
+                    plane_xz = false;
+                }
                 if let Some(c) = cycle {
                     if machine.canned_cycles && machine.axes.is_identity() {
                         // the holes as one drilling cycle, from the safe height and back to
@@ -935,6 +979,36 @@ pub fn post_lines(
                     [true, false, true, true],
                 );
                 let (x0, z0) = (s.x.unwrap_or(*x), s.z.unwrap_or(*r));
+                // (survey item 26) a run at one A on a circle in X-Z: one G2/G3 in G18
+                if let Some(tol) = xz_tol.filter(|_| s.x.is_some() && s.z.is_some()) {
+                    if let Some(arc) = (|| {
+                        ((a - s.a).abs() < 1e-9).then_some(())?;
+                        fit_arc_xz([x0, z0], *a, &tp.moves[mi..], tol)
+                    })() {
+                        let fw = match machine.feed_mode {
+                            FeedMode::InverseTime => format!("{:.3}", arc.feed / arc.length),
+                            FeedMode::LinearOnly => fine_feed(arc.feed),
+                            _ => format!("{:.0}", arc.feed),
+                        };
+                        // (in X-Z seen from the front, counter-clockwise is G2 in G18)
+                        out.push(format!(
+                            "{}{} {} {} I{} K{} F{fw}",
+                            if plane_xz { "" } else { "G18 " },
+                            if arc.ccw { "G2" } else { "G3" },
+                            word(0, arc.end[0]),
+                            word(2, arc.end[1]),
+                            num(arc.center[0] - x0),
+                            num(arc.center[1] - z0)
+                        ));
+                        plane_xz = true;
+                        s.x = Some(arc.end[0]);
+                        s.z = Some(arc.end[1]);
+                        s.known[0] = true;
+                        s.known[2] = true;
+                        skip = arc.moves - 1;
+                        continue;
+                    }
+                }
                 // G93 feeds are per move: time the move the controller will actually run,
                 // i.e. between the printed (rounded) coordinates
                 let q = |v: f64| {
@@ -1022,6 +1096,9 @@ pub fn post_lines(
                 s.known[3] = true;
             }
         }
+    }
+    if plane_xz {
+        out.push("G17".into());
     }
     before.push(out.len());
     let tool = tp.tool.as_ref().map_or(0, |t| t.0);
