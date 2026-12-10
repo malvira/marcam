@@ -1791,7 +1791,7 @@ impl RestFinish {
 }
 
 /// (survey item 37) A finish over the op's range round its middle: "spiral" (Archimedean, out
-/// from the middle, `step` apart), "radial" (spokes out and back in, `step` apart at the range's
+/// from the middle, `step` apart, to the largest circle in the range), "radial" (spokes out and back in, `step` apart at the range's
 /// edge, linked along the edge and round the middle at depth) or "morph" (a spiral that keeps the
 /// range's own shape: each turn the edge drawn in towards the middle, at most `step` apart). Each
 /// point dropped onto the part (as the rows are), `sample` apart; with `sel`, only where the tool
@@ -1848,12 +1848,14 @@ fn round_finish(
     };
     match op.pattern.as_str() {
         "spiral" => {
-            // r = step * t / 2 pi, out to the range's far corners; the angle step keeps the
-            // points `sample` apart
+            // r = step * t / 2 pi, out to the largest circle in the range (a round part's
+            // silhouette: turning out into the range's corners only lifted over them each turn;
+            // the morph covers the whole range); the angle step keeps the points `sample` apart
+            let rin = (xb - xa).min(yb - ya) / 2.0;
             let mut t: f64 = 0.0;
             loop {
                 let r = step * t / tau;
-                if r > rmax + step {
+                if r > rin {
                     break;
                 }
                 pts.push(at(r, t));

@@ -6,8 +6,8 @@
 
 - A 3D finish's Pattern takes "spiral", "radial" and "morph" besides the rows ("zigzag", the
   default, and "one_way", as before). On the test dome (3.175 ball, 0.3 mm apart) on the Z1:
-  rows 11:39 (most left 0.018 mm), morph 9:28 (0.010 mm), spiral 21:51 (0.020 mm: it turns
-  out to the range's corners, lifting over them each turn), radial 36:01 (0.004 mm).
+  rows 11:39 (most left 0.018 mm), spiral 4:30 (0.020 mm; it stops at the largest circle in the
+  range), morph 9:28 (0.010 mm), radial 36:01 (0.004 mm; rows as fine, 0.15 apart, take 22:01).
 
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 

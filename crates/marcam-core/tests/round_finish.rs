@@ -11,6 +11,10 @@ fn dir() -> PathBuf {
 }
 
 fn job(pattern: &str) -> Job {
+    job_at(pattern, 0.3)
+}
+
+fn job_at(pattern: &str, stepover: f64) -> Job {
     let text = format!(
         r#"
 schema_version = "0.2"
@@ -42,7 +46,7 @@ type = "raster3d"
 tool = 1
 x_range = [7.0, 43.0]
 y_range = [7.0, 43.0]
-stepover = 0.3
+stepover = {stepover}
 sample = 0.1
 step_down = 20.0
 floor = -8.5
@@ -66,7 +70,11 @@ operations = ["f"]
 /// Time (s), and the material left over the dome (mean, most; 0.05 mm cells, away from its
 /// foot), and the deepest gouge.
 fn run(pattern: &str) -> (f64, f64, f64, f64) {
-    let job = job(pattern);
+    run_at(pattern, 0.3)
+}
+
+fn run_at(pattern: &str, stepover: f64) -> (f64, f64, f64, f64) {
+    let job = job_at(pattern, stepover);
     let mesh = load_mesh(&job, &dir()).unwrap();
     let tps = plan_with_mesh(&job, mesh.as_ref()).unwrap();
     let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
@@ -128,4 +136,14 @@ fn rows_are_as_they_were() {
     let text = serde_json::to_string(&job("zigzag")).unwrap();
     assert!(!text.contains("spiral"));
     assert!(!a[0].moves.is_empty());
+}
+
+/// (equal quality) rows close enough to leave what the radial spokes leave, and their time
+#[test]
+#[ignore]
+fn rows_as_fine_as_radial() {
+    for so in [0.2, 0.15, 0.12, 0.1] {
+        let (t, m, w, g) = run_at("zigzag", so);
+        eprintln!("rows {so}: {t:.0} s, left mean {m:.4} most {w:.4} mm, gouge {g:.4}");
+    }
 }

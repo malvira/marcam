@@ -58,7 +58,8 @@ first failure.
 
 Round finishing (survey item 37): `crates/marcam-core/tests/round_finish.rs` on
 `tests/fixtures/round_finish` (a dome on a plate): rows against spiral, radial and morph, a 3.175
-ball 0.3 apart; none gouges or leaves more than the rows, radial leaves less on average. The
+ball 0.3 apart; none gouges or leaves more than the rows, radial leaves less on average. `rows_as_fine_as_radial` (ignored; run with
+`--ignored`) prints rows 0.2 to 0.1 apart, for the equal-quality comparison. The
 usereye section "round finishing" opens `tests/fixtures/round_finish/round_finish_before_after.marcam`.
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
