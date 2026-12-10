@@ -6115,6 +6115,29 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- corner rest
+  // (survey item 33) its before/after project opened as a person opens it: the after rest finish
+  // shows its passes along the corners, the project plans clean
+  if (want("corner rest")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "corner_rest", "corner_rest_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the project opened", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const mode = await read("document.getElementById('opForm')?.elements['rest_mode']?.value ?? null");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("corner_rest_after");
+    check("corner rest: the after rest finish's passes along the corners, the project planned clean",
+      mode === "corner" && res.tabs.length >= 2 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ mode, res }));
+    await clean("corner rest");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

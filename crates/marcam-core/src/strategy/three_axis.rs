@@ -1684,6 +1684,9 @@ pub struct RestFinish {
     nx: usize,
     ny: usize,
     cut: Vec<bool>,
+    /// (survey item 33) What the earlier tool leaves at each point (the top of the material
+    /// left there; the part's top where it left none).
+    left: Vec<f64>,
 }
 
 impl RestFinish {
@@ -1726,6 +1729,7 @@ impl RestFinish {
         // what it leaves: at each point the lowest of the balls over it
         let k = (big / h).ceil() as isize;
         let mut left_over = vec![false; nx * ny];
+        let mut left = vec![f64::NEG_INFINITY; nx * ny];
         for j in 0..ny as isize {
             for i in 0..nx as isize {
                 let mut low = f64::INFINITY;
@@ -1746,6 +1750,7 @@ impl RestFinish {
                 let t = top[j as usize * nx + i as usize];
                 left_over[j as usize * nx + i as usize] =
                     t.is_finite() && low - t > REST_FINISH_MIN;
+                left[j as usize * nx + i as usize] = if low.is_finite() { low.max(t) } else { t };
             }
         }
         // the small tool cuts there with any part of it: widened by its radius
@@ -1776,7 +1781,28 @@ impl RestFinish {
             nx,
             ny,
             cut,
+            left,
         }
+    }
+
+    /// (survey item 33) The highest material the earlier tool leaves within `r` of (x, y).
+    fn left_near(&self, x: f64, y: f64, r: f64) -> f64 {
+        let k = (r / self.h).ceil() as isize;
+        let (ci, cj) = (
+            ((x - self.x0) / self.h).round() as isize,
+            ((y - self.y0) / self.h).round() as isize,
+        );
+        let mut most = f64::NEG_INFINITY;
+        for dj in -k..=k {
+            for di in -k..=k {
+                let (a, c) = (ci + di, cj + dj);
+                if a < 0 || c < 0 || a >= self.nx as isize || c >= self.ny as isize {
+                    continue;
+                }
+                most = most.max(self.left[c as usize * self.nx + a as usize]);
+            }
+        }
+        most
     }
 
     /// Whether the rest finish cuts with its tool over (x, y).
@@ -1788,6 +1814,116 @@ impl RestFinish {
         }
         self.cut[j as usize * self.nx + i as usize]
     }
+}
+
+/// (survey item 33) Rest finishing along the corners: the region where the earlier tool could
+/// not reach ([`RestFinish`]) as a distance in from its edge, its loops there half a `stepover`
+/// apart from a quarter of one in (and one at the middle of each part: the pencil pass), the innermost
+/// first, each point dropped onto the part (with `leave_z`), sampled `sample` apart.
+fn corner_rest(
+    b: &mut Builder,
+    dc: &DropCutter3,
+    rf: &RestFinish,
+    safe: f64,
+    op: &Raster3d,
+) -> Result<(), String> {
+    use crate::strategy::adaptive::{distance, Grid};
+    let g = Grid {
+        x0: rf.x0,
+        y0: rf.y0,
+        h: rf.h,
+        nx: rf.nx,
+        ny: rf.ny,
+    };
+    // inside positive: the distance to the nearest cell outside, less half a cell
+    let outside: Vec<bool> = rf.cut.iter().map(|&c| !c).collect();
+    let dist = distance(&g, &outside);
+    let d: Vec<f64> = dist
+        .iter()
+        .zip(&rf.cut)
+        .map(|(&v, &c)| if c { v - 0.5 * rf.h } else { -0.5 * rf.h })
+        .collect();
+    let field = crate::offset::DistanceField {
+        x0: rf.x0,
+        y0: rf.y0,
+        h: rf.h,
+        nx: rf.nx,
+        ny: rf.ny,
+        d,
+    };
+    let widest = field.max();
+    if widest <= 0.0 {
+        return Ok(());
+    }
+    // (half the rows' stepover: the region is the fillets and corners, steep, where a step
+    // across is longer along the surface; at a stepover the corners where three fillets meet
+    // were left 0.1 mm proud)
+    let step = 0.5 * raster_stepover(op, &dc.cutter).max(0.01);
+    let mut at_levels = Vec::new();
+    let mut l = 0.5 * step;
+    while l < widest - 0.25 * rf.h {
+        at_levels.push(l);
+        l += step;
+    }
+    at_levels.push(widest - 0.25 * rf.h);
+    b.comment("--- 3D rest finish (along the corners) ---");
+    let sample = op.sample.max(0.01);
+    let z = |p: [f64; 2]| dc.z_at(p[0], p[1], op.floor) + op.leave_z;
+    for &lv in at_levels.iter().rev() {
+        if crate::budget::over() {
+            break;
+        }
+        for lp in field.loops(lv) {
+            if lp.len() < 2 {
+                continue;
+            }
+            // the loop resampled, closed
+            let mut pts: Vec<[f64; 2]> = Vec::new();
+            for k in 0..lp.len() {
+                let (a, c) = (lp[k], lp[(k + 1) % lp.len()]);
+                let n = (((c[0] - a[0]).dhypot(c[1] - a[1]) / sample).ceil() as usize).max(1);
+                for t in 0..n {
+                    let f = t as f64 / n as f64;
+                    pts.push([a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f]);
+                }
+            }
+            pts.push(pts[0]);
+            let z0 = z(pts[0]);
+            // (down to just above what the earlier tool left round it, rapid)
+            let over = rf
+                .left_near(pts[0][0], pts[0][1], dc.cutter.radius())
+                .max(z0)
+                + 1.0;
+            enter(
+                b,
+                safe,
+                pts[0][0],
+                pts[0][1],
+                over.min(safe),
+                z0,
+                op.plunge_feed,
+            );
+            // (refined onto the part, a steep descent at the plunge feed, as the rows)
+            let z_of = |x: f64, y: f64| z([x, y]);
+            let mut from = [pts[0][0], pts[0][1], z0];
+            for q in &pts[1..] {
+                let to = [q[0], q[1], z(*q)];
+                line_refined(
+                    b,
+                    &z_of,
+                    from,
+                    to,
+                    op.tolerance,
+                    false,
+                    0,
+                    [op.feed, op.plunge_feed],
+                );
+                from = to;
+            }
+            leave(b, safe);
+        }
+    }
+    Ok(())
 }
 
 /// Material thinner than this (mm) over what a pass leaves is not cut by rest roughing: the
@@ -2051,6 +2187,9 @@ pub fn raster3d_on(
     rough: bool,
     wide: Option<&ToBlock>,
 ) -> Result<(), String> {
+    if let Some(rf) = bigger.filter(|_| op.rest_mode == "corner" && !rough) {
+        return corner_rest(b, dc, rf, safe, op);
+    }
     let [x0, x1] = op.x_range;
     let [y0, y1] = op.y_range;
     // the operation's own Y extent; past it (`wide`) the tip stays above the jaws

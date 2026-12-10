@@ -1327,6 +1327,15 @@ pub struct Raster3d {
     /// fillets); 0: everywhere.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub rest_tool: u32,
+    /// (survey item 33) Rest finishing's passes: "parallel" (rows at `angle` over where the
+    /// earlier tool could not reach, as before) or "corner": along the corners, loops round that
+    /// region `stepover` apart from its edge in, the last its middle (a pencil pass), each
+    /// dropped onto the part.
+    #[serde(
+        default = "default_rest_mode",
+        skip_serializing_if = "is_default_rest_mode"
+    )]
+    pub rest_mode: String,
     /// Waterline: only where the surface is at least this steep (degrees from the
     /// horizontal); 0: everywhere.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -1512,6 +1521,14 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+fn default_rest_mode() -> String {
+    "parallel".into()
+}
+
+fn is_default_rest_mode(v: &String) -> bool {
+    v == "parallel"
 }
 
 fn default_pattern() -> String {

@@ -199,6 +199,14 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Corner rest finishing (survey item 33): with `rest_mode = "corner"` `raster3d_on` hands a rest
+finish to `three_axis::corner_rest`: the `RestFinish` region's distance in from its edge (the
+adaptive grid's chamfer distance) as an `offset::DistanceField`, its loops half a `stepover`
+apart (the region is steep: a step across is longer along the surface) from a quarter of one in
+and one at its widest (the pencil pass), the innermost first, dropped onto the part and refined
+as the rows are (`line_refined`: a steep descent at the plunge feed); each loop comes down to
+1 mm over the highest the earlier tool left round its start (`RestFinish::left_near`).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

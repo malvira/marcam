@@ -56,6 +56,13 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Corner rest finishing (survey item 33): `crates/marcam-core/tests/corner_rest.rs` (not in
+`--fast`): a pocket filleted 0.6 mm finished by a 3.175 ball and rest-finished by a 1 mm ball in
+rows and along the corners, simulated at 0.05 mm against the part (0.3 mm in from the walls: a
+cell straddling a vertical wall reads its full height): no more left, less time;
+`parallel_is_as_it_was`. The usereye section "corner rest" opens
+`tests/fixtures/corner_rest/corner_rest_before_after.marcam`.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or
