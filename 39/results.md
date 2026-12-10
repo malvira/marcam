@@ -38,3 +38,15 @@ three (1,281 mm of cutting) and so is the stock left. Plunges are not raised. 0 
 ## Caveats
 
 - Not checked on the machine: the gain (a chip, not rubbing) is the build's model, not measured.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `microfeed_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
+- runout: `app/runout_app.png`, `app/runout_left.png`
