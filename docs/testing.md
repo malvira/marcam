@@ -477,6 +477,12 @@ it stayed greyed out, the simulation could not be run again): the playback made 
 the playhead moving: usereye's "play after the simulation is cancelled from its ring" (the plate, its
 simulation answered late with `?testSimDelayMs`).
 
+A big project opened and planned in step across the workers (Mar 2026-12-10: the progress wheels
+jumped about, operations shown planned before they were): its operations' wheels go on one after
+another, its toolpaths drawn as they come, then the results' shown: usereye's "an opened project
+plans with its wheels and its lines" (Mar's knob4, a local fixture beside the checkout; skipped
+without it; `MARCAM_EYE_OPEN_FILES` and `MARCAM_EYE_OPEN_QS` pick other files and page options).
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and

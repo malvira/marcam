@@ -84,7 +84,11 @@ function startWorker(which = "main") {
       // operation's own: the engine names the one it is at ([id ...]); those it has gone past are
       // planned, the one it is at filled as far as it has got, the ones after it not begun. (A plan
       // superseded but still running on the worker: not this run's progress.)
-      if (p.cmd !== "planAndPost" || (p.run != null && p.run !== state.genRun)) return;
+      // (Mar, 2026-12-10: "the generation wheels just seem a little broken on the latest") the
+      // planning worker's own: a plan in step with the pool's helpers (see planInStep) has each of
+      // them walking the operations too, at its own pace, and their places taken as the plan's
+      // moved the wheels back and forth and marked operations planned before they were
+      if (p.cmd !== "planAndPost" || p.worker !== "main" || (p.run != null && p.run !== state.genRun)) return;
       const m = /\[op (\d+)\/(\d+)\](?: \[angle (\d+)\/(\d+)\])?(?: \[[a-z ]+ (\d+)\/(\d+)\])?/.exec(ev.data.phase);
       const was = window.__marcam.planProgress;
       const pp = was && was.run === p.run ? was : { run: p.run, done: new Set(), op: null };

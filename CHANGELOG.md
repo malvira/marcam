@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The planning progress wheels go in turn again (2026-12-10)
+
+Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+
 ### A drag begun on the middle of a rotary part turns the view again (2026-12-10)
 
 With a rotary operation that has an A range selected (the impeller's adaptive finish, say), a drag begun on the middle of the part moved the A range's end instead of turning the view: its handles sat over the middle of the part. The A ends and the tip-radius handle are now just past the part's free end.

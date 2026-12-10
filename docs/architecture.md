@@ -381,7 +381,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   chain and, faced from the side on the 4th axis, move by move (to 960). The WebAssembly module adds
   `[id <op>]`, the operation's project id, so each badge shows its own: the one at `[op i/n]` filled to
   `(k - 1 + j/l)/m`, the ones after it empty, the ones before it planned (each finishes in turn); without
-  the id (a plan not streamed) every badge shows the whole plan's share, `(i - 1 + (k - 1 + j/l)/m)/n`.
+  the id (a plan not streamed) every badge shows the whole plan's share, `(i - 1 + (k - 1 + j/l)/m)/n`. Only the
+  planning worker's own phases move the badges: a plan in step has the pool's helpers walking the
+  operations too, at their own pace (Mar 2026-12-10: their places taken as the plan's moved the wheels).
 - **Badges by place.** An operation shows as current when it, and every operation planned before
   it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
   moved leaves the ones before it current, never every badge "being planned".

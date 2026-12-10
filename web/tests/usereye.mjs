@@ -4416,6 +4416,58 @@ try {
   // Mar's impeller (a copy, where it is beside the checkout) opened and planned by the planner and the
   // pool's workers in step (sets of answers handed between them), then opened again with
   // ?testNoStep, planned by one worker: the same G-code
+  // (Mar, 2026-12-10: "if you load a project with planned toolpaths, they might not show up and the
+  // progress wheels while regenerating don't work") Mar's knob (a local fixture), opened: planned on
+  // opening, in step across the workers; while it plans its toolpaths drawn as they come and its
+  // operations' wheels going on one after another; then the results' toolpaths drawn
+  if (want("an opened project plans with its wheels and its lines")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    for (const name of (process.env.MARCAM_EYE_OPEN_FILES || "knob4.marcam").split(",")) {
+      const file = join(local, name);
+      if (!existsSync(file)) { console.log(`      (skipped: no ${name} beside the checkout)`); continue; }
+      for (const q of (process.env.MARCAM_EYE_OPEN_QS || "").split(",")) {
+        const u = q ? url + (url.includes("?") ? "&" : "?") + q : url;
+        await S("Page.navigate", { url: u });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        const probe = `(() => { const M = window.__marcam; const pp = M.planProgress; const pd = M.partialDrawn(); const ring = [...document.querySelectorAll('#tree .tree-op .op-state')].map((e) => e.dataset.stateFor + ':' + e.dataset.state + (e.style.getPropertyValue('--p') ? '@' + e.style.getPropertyValue('--p') : '')).join(' '); return { t: Math.round(performance.now()), planning: !!M.state.planning, busy: document.body.dataset.state, pp: pp ? { op: pp.op, done: pp.done.size, f: pp.f == null ? null : +pp.f.toFixed(3), opF: pp.opF == null ? null : +pp.opF.toFixed(3) } : null, segs: Math.round(pd.segs), lineOps: pd.ops.length, step: M.lastStep ? { sets: M.lastStep.sets, inStep: M.lastStep.inStep, alone: M.lastStep.alone, waitedMs: Math.round(M.lastStep.waitedMs || 0) } : null, ring, result: !!M.state.result, paths: !!M.state.three?.groups?.path?.visible }; })()`;
+        const line = [];
+        const t0 = Date.now();
+        let started = false;
+        for (let i = 0; i < 2400; i++) {
+          const x = await read(probe);
+          line.push(x);
+          started ||= x.planning;
+          if (started && !x.planning && x.busy !== "busy" && (await read("window.__marcam.planIdle()"))) break;
+          await sleep(250);
+        }
+        await settled();
+        const end = await read(probe);
+        const shownNow = await read("(() => { const m = window.__marcam.state.machining; const v = window.__marcam.state.three; return { machiningPaths: !!m?.pathsOf, covered: !!window.__marcam.pathsCovered?.(m?.pathsOf), legacy: !!v?.groups?.path?.visible, partial: window.__marcam.partialLines() }; })()");
+        const planning = line.filter((x) => x.planning);
+        const ppSeen = planning.filter((x) => x.pp).length;
+        const segsMax = Math.max(0, ...planning.map((x) => x.segs));
+        const ops = [...new Set(planning.map((x) => x.pp?.op).filter(Boolean))];
+        console.log(`      [${name} ${q || "in step"}] ${((Date.now() - t0) / 1000).toFixed(1)} s, ${planning.length} samples planning, progress in ${ppSeen}, ops named ${ops.length}, lines max ${segsMax} segs; end ${JSON.stringify(end)} ${JSON.stringify(shownNow)}`);
+        for (const x of line.filter((_, i) => i % 8 === 0).slice(0, 60)) console.log("        " + JSON.stringify(x).slice(0, 400));
+        // (the old wheels: a helper's place taken as the plan's, the one at work shown planned, or
+        // the plan going back to an operation it had left)
+        const stateOf = (x, op) => (x.ring.split(" ").find((r) => r.startsWith(op + ":")) || "").split(":")[1]?.split("@")[0];
+        const atButDone = planning.filter((x) => x.pp?.op && stateOf(x, x.pp.op) !== "planning").map((x) => `${x.t}:${x.pp.op}:${stateOf(x, x.pp.op)}`);
+        const order = [];
+        for (const x of planning) if (x.pp?.op && order[order.length - 1] !== x.pp.op) order.push(x.pp.op);
+        const back = order.filter((o, i) => order.indexOf(o) !== i);
+        check(`${name} (${q || "in step"}) opened: while it plans, its operations' wheels go on in turn (the one at work planning, never back to one it left)`, planning.length > 0 && ppSeen > planning.length / 3 && ops.length > 1 && !atButDone.length && !back.length, JSON.stringify({ samples: planning.length, ppSeen, order, atButDone: atButDone.slice(0, 8), back }));
+        check(`${name} (${q || "in step"}) opened: while it plans, its toolpaths drawn as they come`, segsMax > 0, String(segsMax));
+        check(`${name} (${q || "in step"}) opened: planned, its toolpaths shown`, end.result && !shownNow.covered && (shownNow.machiningPaths || shownNow.legacy), JSON.stringify({ end, shownNow }));
+      }
+    }
+    await clean("an opened project plans with its wheels and its lines");
+  }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");
