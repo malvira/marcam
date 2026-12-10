@@ -277,7 +277,7 @@ wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm s
 and usereye's "wall finishing facing the walls" (its G-code no more than 3 times the upright tool's lines); rotary adaptive finishing's steep levels:
 `adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls".
 
-A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge.
+A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing).
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program

@@ -2821,13 +2821,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryFlowline(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let sel = if o.faces.is_empty() {
-                    None
+                // (the picks, and the rest of the part beside them: on the picks only, not over
+                // their edge, see faces_and_beside)
+                let (sel, beside) = if o.faces.is_empty() {
+                    (None, None)
                 } else {
-                    Some(
-                        face_subset(mesh, &o.faces)
-                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
-                    )
+                    let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    (Some(s), Some(b))
                 };
                 // (Mar: rest finishing after a flowline with a bigger ball) where that ball rests
                 let big = if o.rest_tool > 0 {
@@ -2849,11 +2850,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 }
                 if o.sides == job::FlowSides::OverAxis {
                     let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+                    let by = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
-                    strategy::rotary_flowline(&mut b, &dc, on.as_deref(), big.as_deref(), safe_r, o)
+                    strategy::rotary_flowline(
+                        &mut b,
+                        &dc,
+                        on.as_deref().zip(by.as_deref()),
+                        big.as_deref(),
+                        safe_r,
+                        o,
+                    )
                 } else {
-                    strategy::rotary_flowline_sides(&mut b, mesh, sel.as_ref(), c, safe_r, o)
+                    strategy::rotary_flowline_sides(
+                        &mut b,
+                        mesh,
+                        sel.as_ref().zip(beside.as_ref()),
+                        c,
+                        safe_r,
+                        o,
+                    )
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary flowline keeps to the faces picked, not their edges (2026-12-10)
+
+Mar, a blade's tip picked for a rotary flowline on the impeller: "flowline is better, but still machines down off the picked face". A ball rolling over the picked faces' edge rests on the edge, which the blade's side shares, and that counted as resting on the picks: three quarters of the cutting moves on the impeller went over the tip's edge and down the blade's sides. Now a place is cut only where the tool is lower on the rest of the part beside the picks than on them, over the axis and on blade sides alike. Between passes on the picks the tool now lifts half a millimetre and moves over the surface to the next one near by, instead of going up to the safe radius and down again (impeller: 24 rapids, was 70). `tests/rotary_picked_strip.rs` checks it on a finned hub with one fin's tip picked.
+
 ### Rotary adaptive finish keeps to the faces picked and follows a narrow strip along itself (2026-12-10)
 
 Mar, one blade's tip picked on the impeller: "rotary adaptive finish comes up with crazy over-zealous toolpaths. it should really just machine the picked surface and follow the contour smoothly". Two causes. A ball rolling over the picked faces' edge rests on the edge, which the blade's side shares, and that counted as resting on the picks: the passes went on round the edge and down both sides of the blade (on the impeller, 73% of the cutting moves never touched the tip). Now a place is cut only where the tool is lower on the rest of the part beside the picks than on them. And the tip strip, about a millimetre wide, was cut in short strokes across it (levels where it falls towards the nose, straight rows where it bends), each one entered and left: 1,900 rapids. A narrow strip is now cut along itself, rings at even distances in from its edges linked one to the next: 24 rapids, every cut on the tip. `tests/rotary_picked_strip.rs` checks it on a finned hub with one fin's tip picked.
