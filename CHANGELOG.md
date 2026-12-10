@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Roughness readout and Ra target (survey item 40, branch feature/survey-40-roughness)
+
+- Each ball finish's surface is estimated (scallop from the stepover, feed marks from the feed
+  per tooth: Rz and Ra), written in the program and printed by `marcam run`. A 3D finish takes an
+  Ra target (advanced, um; 0, the default, the stepover as given): its stepover set from it. On
+  the test plate a 0.3 mm stepover is Ra 1.86 um (7.1 um scallop, 6.9 simulated) in 4:15 on the
+  Z1; Ra 0.5 sets 0.152 mm (1.8 um scallop, 1.8 simulated) in 7:15.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

@@ -703,6 +703,38 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+/// (survey item 40) Each 3D parallel finish's roughness, estimated from its tool, stepover
+/// and feed ([`marcam::roughness`]).
+fn surface_readout(job: &marcam::Job) {
+    for p in &job.programs {
+        for op in &p.operations {
+            let marcam::job::Operation::Raster3d(o) = op else {
+                continue;
+            };
+            let Some(c) = job
+                .tool(o.tool)
+                .and_then(|t| marcam::cutter_for(o.tool, t.shape).ok())
+            else {
+                continue;
+            };
+            let fz = marcam::roughness::feed_per_tooth(o.feed, job.spindle_rpm as f64);
+            let mut o = o.clone();
+            if o.ra > 0.0 {
+                if let Some(h) = marcam::roughness::scallop_for_ra(&c, o.ra, fz) {
+                    o.scallop = h;
+                }
+            }
+            let step = marcam::strategy::three_axis::raster_stepover(&o, &c);
+            if let Some(r) = marcam::roughness::roughness(&c, step, fz) {
+                println!(
+                    "surface {}: stepover {:.3} mm, scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um (estimate)",
+                    p.name, step, r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
+                );
+            }
+        }
+    }
+}
+
 fn cmd_run(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
     let reg = profiles_cmd::Registry::load();
@@ -762,6 +794,7 @@ fn run_setup(
     // (the indexes planning made, kept for the gouge check: see marcam::index_cache)
     let indexes = marcam::index_cache::scope();
     let (tps, mesh) = plan_job_with_mesh(&job, job_path)?;
+    surface_readout(&job);
     let gouges = gouge_check(&job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
     drop(indexes);
     let collisions = marcam::collision_check(&job, &tps, &machine).map_err(|e| e.to_string())?;

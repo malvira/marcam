@@ -199,6 +199,11 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Roughness (survey item 40): `roughness.rs` estimates a finish's scallop (the inverse of
+`Cutter::scallop_width`), its feed marks (fz^2 / 8 R, 2 flutes assumed: the project's tools do
+not carry their flute count on main), Rz (their sum) and Ra (0.257 Rz, uncalibrated). `plan`
+sets a `raster3d`'s `scallop` from `ra` when given, with a `surface estimate:` comment.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

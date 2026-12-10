@@ -1308,6 +1308,11 @@ pub struct Raster3d {
     /// (ball or V-bit); `stepover` is used otherwise.
     #[serde(default)]
     pub scallop: f64,
+    /// (survey item 40) A finish's target roughness Ra (microns): sets the scallop (and so the
+    /// stepover) from it, less the feed marks at the feed and spindle speed (see
+    /// [`crate::roughness`]); the program says the estimate. 0: the scallop or stepover as set.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ra: f64,
     /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
     /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
     /// spacing as given.

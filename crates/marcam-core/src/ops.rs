@@ -890,6 +890,8 @@ fn types() -> Vec<OperationType> {
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface from this high above it, down along the pass at the ramp angle, instead of plunging onto it (0: plunge).").opt(json!(0.0)).min(0.0));
                 ps.insert(at, p("rest_tool", "integer", "", "Rest finishing: the number of the earlier finish's (larger) tool; the passes cut only where it could not reach (corners, fillets); 0: everywhere.").opt(json!(0)).min(0.0));
+                let after = ps.iter().position(|p| p.name == "scallop").map_or(ps.len(), |k| k + 1);
+                ps.insert(after, p("ra", "number", "um", "Target roughness Ra (microns): sets the scallop from it, less the feed marks at this feed and spindle speed (an estimate; ball or V-bit). 0: the scallop or stepover as set.").opt(json!(0.0)).min(0.0).adv());
                 ps
             },
             tool_shapes: &["ball", "flat", "vbit", "tapered_ball"],

@@ -200,6 +200,7 @@ Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundl
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
 | `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles). |
 | `wizards::KnurlWizard` | The knurl wizard. |
+| `roughness::roughness` / `roughness::scallop_for_ra` | (survey item 40) A finish's estimated scallop, feed marks, Rz and Ra from its tool, stepover and feed per tooth; and the scallop for a target Ra. |
 | `sim::Playback` | Material-removal playback (rotary). |
 | `sim3::Heightmap3` | Material removal for 3-axis programs (a Z heightmap of the block). |
 | `project::simulate_project` | Simulate all setups in order. |
