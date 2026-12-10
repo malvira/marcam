@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Large parts keep straight, sharp edges in the view (2026-12-10)
+
+Mar, the impeller: parts over 150,000 triangles are thinned for display, and the blades' edges came out ragged, a saw-tooth along each blade's top. Thinning merges the points in each small cell of a grid into one, which was put at their average: on an edge that pulls the point off both faces. Each cell's point is now put where the planes of its triangles meet (a corner stays on the corner, an edge on the edge, a flat or gently curved surface on the surface). A test thins a 120,000-triangle cube to 3,000: every point stays on the cube's faces and every corner is kept (before: points up to 0.215 mm off). The view's speed and the 150,000 budget are unchanged.
+
 ### Rotary adaptive finish plans the impeller's body picked again (2026-12-11)
 
 The nightly full run's usereye: the impeller's rotary adaptive finish, its body picked, "too fine to plan" at 0, 0.4 and 0.6 on the slider since the finishing keeps to the picks (2026-12-10). Where the ball rolls over the blades' tips (not picked) it is no longer cut, and each level along a blade's side broke at that edge into one long piece and some forty of two points, each led in and out: 10,000 passes at 0.4, the plan's billion surface checks spent before the levels were done (before: 1,345 passes, 772 million). A level's pieces are now joined end to start where one stops within two grid cells of where the next begins, the tool going on over the gap on the surface: 1,876 passes at 0.4. Planned in about the time it took before the picks were kept to (at 0: 216 s, was 224 s; at 0.4: 76 s, was 80 s; at 0.6: 70 s, was 72 s), still on the picks only, the gouge check at most 0.003 mm. `tests/rotary_picked_body.rs` checks it on the finned hub, all but one fin's tip picked: 3,370 ways in and out (5,353 unjoined), nothing cut off the picks, no gouge.
