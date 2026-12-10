@@ -1,0 +1,143 @@
+{
+ "before_angle": {
+  "cut_mm": 319.81221668889066,
+  "cut_n": 3249,
+  "cut_min": 0.897584267530871,
+  "descent_mm": 9.0,
+  "descent_n": 18,
+  "descent_min": 0.15,
+  "rapid_mm": 474.91145788809274,
+  "rapid_n": 57,
+  "retracts": 18,
+  "path_mm": 803.7236745769834,
+  "a_travel_deg": 1645.449,
+  "a_reversals": 70,
+  "y_travel_mm": 149.256,
+  "y_range_mm": [
+   0.0,
+   9.079
+  ],
+  "a_travel_rapid_deg": 326.105,
+  "total_min": 2.75,
+  "rapids_min": 0.26666666666666666,
+  "other_min": 1.05,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 1.2280992470036969,
+  "descent_min_est": 0.20523408632963672,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/5/proj/out/before_angle.nc: 2 min 45 s (cutting 1 min 26 s over 1830 mm, rapids 16 s over 546 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "C:/Users/malvira/ClaudeCode/survey-work/5/proj/out/before_angle.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
+  "verify_issues": [],
+  "left3d": {
+   "max_left": 6.036570891576839,
+   "over": [
+    128472,
+    127239,
+    121289,
+    103923
+   ],
+   "unreachable": 990,
+   "max_unreachable": 0.9913840289907119,
+   "undercut": 0,
+   "max_undercut": 0.0,
+   "points": 357760
+  }
+ },
+ "after_morph": {
+  "cut_mm": 361.0281613707295,
+  "cut_n": 2003,
+  "cut_min": 1.1327056100634003,
+  "descent_mm": 7.756591099238631,
+  "descent_n": 29,
+  "descent_min": 0.1369104965576574,
+  "rapid_mm": 100.3296850601342,
+  "rapid_n": 6,
+  "retracts": 1,
+  "path_mm": 469.1144375301023,
+  "a_travel_deg": 830.7559999999996,
+  "a_reversals": 126,
+  "y_travel_mm": 54.86999999999998,
+  "y_range_mm": [
+   0.0,
+   9.121
+  ],
+  "a_travel_rapid_deg": 269.552,
+  "total_min": 2.466666666666667,
+  "rapids_min": 0.1,
+  "other_min": 1.05,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 1.174682419464569,
+  "descent_min_est": 0.14198424720209757,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/5/proj/out/after_morph.nc: 2 min 28 s (cutting 1 min 19 s over 936 mm, rapids 6 s over 181 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "C:/Users/malvira/ClaudeCode/survey-work/5/proj/out/after_morph.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
+  "verify_issues": [],
+  "left3d": {
+   "max_left": 6.036570891576839,
+   "over": [
+    125456,
+    123871,
+    117875,
+    100993
+   ],
+   "unreachable": 882,
+   "max_unreachable": 0.9962085865375617,
+   "undercut": 0,
+   "max_undercut": 0.0,
+   "points": 359512
+  }
+ },
+ "after_geodesic": {
+  "cut_mm": 315.5136127710036,
+  "cut_n": 1984,
+  "cut_min": 0.8123953931581012,
+  "descent_mm": 9.041444903126513,
+  "descent_n": 32,
+  "descent_min": 0.16239820791465986,
+  "rapid_mm": 183.78152602775734,
+  "rapid_n": 18,
+  "retracts": 5,
+  "path_mm": 508.33658370188743,
+  "a_travel_deg": 643.0550000000001,
+  "a_reversals": 78,
+  "y_travel_mm": 30.705999999999992,
+  "y_range_mm": [
+   0.0,
+   9.036
+  ],
+  "a_travel_rapid_deg": 294.855,
+  "total_min": 2.2,
+  "rapids_min": 0.15,
+  "other_min": 1.0500000000000003,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 0.8334024682394914,
+  "descent_min_est": 0.16659753176050862,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/5/proj/out/after_geodesic.nc: 2 min 12 s (cutting 1 min 00 s over 730 mm, rapids 9 s over 280 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "C:/Users/malvira/ClaudeCode/survey-work/5/proj/out/after_geodesic.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 14.5, ramp 30 deg)",
+  "verify_issues": [],
+  "left3d": {
+   "max_left": 6.289078936894397,
+   "over": [
+    124937,
+    123511,
+    117591,
+    100703
+   ],
+   "unreachable": 839,
+   "max_unreachable": 0.9957314151562665,
+   "undercut": 0,
+   "max_undercut": 0.0,
+   "points": 359516
+  }
+ }
+}
