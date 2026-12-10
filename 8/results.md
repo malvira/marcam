@@ -38,3 +38,11 @@ made no pencil pass at all (38.3% over 0.05 mm); now 4.2%. No gouge, 0 NC issues
 - The fillet numbers are the branch's test (`tests/fillet_pencil.rs`, points 0.2 mm apart, X -22..-8);
   left3d's whole-part max (6.26 mm) is stock outside the blade sides.
 - A 4 mm ball (bigger than the fillet) leaves the same either way (100% over 0.05 mm), as expected.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it so that every shot of the item shares one view. For each program there are two shots in `app/`:
+- `app/after_rolling_ball_app.png` / `app/after_rolling_ball_left.png`
+- `app/before_foot_app.png` / `app/before_foot_left.png`
+
+`<program>_app.png` shows that program's operations alone, with the others hidden. `<program>_left.png` shows the app's Material left view for that program, resimulated on its own.
