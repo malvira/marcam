@@ -314,7 +314,7 @@ The CLI covers the same features:
   does: the verifier, machine limits, holder and shank, gouges and rapids through the stock, found
   as the app's simulation finds them, and first the operations against their types as `ops check`
   does; any of them exits 1. `simulate` and `toolpath` say the operations' problems as warnings);
-- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
+- `left3d` (what is left on a rotary part, in 3D, in the part's own frame when its stock is from a file: a flat panel on a fixture; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));

@@ -1338,6 +1338,9 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             "stock surface points on the part's length: {} (grid {h} mm)",
             l.points
         );
+        if l.part_frame {
+            println!("measured in the part's frame: the stock from its file (not a round bar), the fixture and the uncut blank outside the part's box left out");
+        }
         let m = l.mesh;
         if m.sound() {
             println!(
@@ -1355,7 +1358,11 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             l.max_left,
             l.max_at
                 .map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                + &l.max_xyz
+                    .filter(|_| l.part_frame)
+                    .map(|p| format!(" (X {:.2}, Y {:.2}, Z {:.2})", p[0], p[1], p[2]))
+                    .unwrap_or_default(),
             l.over[0],
             l.over[1],
             l.over[2],

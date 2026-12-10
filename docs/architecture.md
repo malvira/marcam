@@ -281,8 +281,11 @@ mesh at hand there) are still along Z.
   a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
 - **Rotary links in A**: a pass coming back onto picked faces (rotary finishing's helix, flowline's
   passes) comes down at the turn of its angle nearest where A is, never on round a turn in the air.
-- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts,
-  replayed from the setup's stock (a bar, or a file's or carried solid: `Dexel::carve`).
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts:
+  the bar's tri-dexel, or (a stock from a file, or carried as a solid) the bar carved to that solid
+  (`Dexel::carve`, even-odd along each ray) and measured in the part's frame (the solid's own uncut
+  surface outside the part's box, the fixture, left out). The app's Material left view
+  (`stock_surface`) starts from the same stock.
   On the 4th axis the most left (`sim::deviation_with`) is, for a mesh part, the stock point's
   distance to the part's surface, not its height over the part along the ray (beside a wall
   that runs out nearly along the ray that reads many times what is on it); cells are measured

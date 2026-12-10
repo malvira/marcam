@@ -44,6 +44,12 @@ pub struct Left3d {
     /// shank along the radius meets the part) but one offset in Y can; the most left there.
     pub needs_offset: usize,
     pub max_needs_offset: f64,
+    /// Measured in the part's frame: the stock started from a file's solid (or one carried),
+    /// not a round bar, and only its points inside the part's box were measured (a flat part on
+    /// a fixture: the fixture and the bar round it are not material left on the part).
+    pub part_frame: bool,
+    /// Where the most left is, in the part's frame (X, Y, Z).
+    pub max_xyz: Option<[f64; 3]>,
     /// The part's mesh as the measure needs it (outward faces): its edges not shared by
     /// two faces (0: closed), its shared edges whose two faces run them the same way (0:
     /// consistently wound), and its volume by the faces' winding (negative: inside out, read
@@ -360,26 +366,42 @@ pub struct StockSurface {
     pub h: f64,
 }
 
-/// See [`StockSurface`].
 /// The stock a rotary job starts from, as a tri-dexel of `h` mm: its bar, or (a stock from a
-/// file, or carried as a solid) only what is inside that solid. (26f's ruled blades, a stock
-/// from a file 0.3 mm over the part: from a round bar every gap between the blades read about
-/// 5 mm left.)
-fn start(job: &Job, h: f64) -> Dexel {
+/// file, or carried as a solid: a flat blank on a fixture) only what is inside that solid, and
+/// the solid (None: a round bar).
+fn start(job: &Job, h: f64) -> (Dexel, Option<std::sync::Arc<Mesh>>) {
     let mut dx = Dexel::bar(job.stock.radius, job.stock.length, h);
-    if let Some(m) = job
+    let solid = job
         .carried
         .as_ref()
         .and_then(|c| crate::carry::solid_of(c))
-        .filter(|m| !m.triangles.is_empty())
-    {
-        dx.carve(&m);
+        .filter(|m| !m.triangles.is_empty());
+    if let Some(m) = &solid {
+        dx.carve(m);
     }
-    dx
+    (dx, solid)
 }
 
+/// Whether a stock point is measured against the part: on its own X length (`slack` mm either
+/// way), and (a stock not a round bar: `stock`, its starting solid) not a point of that solid's
+/// own surface, uncut, outside the part's box: the fixture and the blank round the part, which
+/// no operation was to cut, are not material left on it. (Cut there, it is: a floor left high
+/// over the part's top.)
+fn on_part(p: [f64; 3], lo: [f64; 3], hi: [f64; 3], stock: Option<&Near>, slack: f64) -> bool {
+    if p[0] < lo[0] - slack || p[0] > hi[0] + slack {
+        return false;
+    }
+    let Some(s) = stock else { return true };
+    let in_box = (1..3).all(|k| p[k] >= lo[k] - 0.05 && p[k] <= hi[k] + 0.05);
+    in_box || s.nearest_within(p, 0.01).is_none_or(|(d, _, _)| d > UNCUT)
+}
+
+/// A stock point this near its starting solid's surface (mm) is uncut: the rays end on it.
+const UNCUT: f64 = 1e-3;
+
+/// See [`StockSurface`].
 pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -> StockSurface {
-    let mut dx = start(job, h);
+    let (mut dx, from_solid) = start(job, h);
     // (who cut each place kept: inside the part where a knurl, an engraving or the like cut it is
     // intended, no overcut; as the simulation's gouges, `intended_tags`)
     dx.track_ops();
@@ -406,12 +428,13 @@ pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -
             1.0
         };
         let (lo, hi) = m.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
+        let stock = from_solid.as_deref().map(|s| Near::new(s, 1.0, 0.01));
         for (v, l) in left.iter_mut().enumerate() {
             if v % per == 0 {
                 crate::work(1);
             }
             let p = [0, 1, 2].map(|k| surf.positions[3 * v + k] as f64);
-            if p[0] < lo[0] - h || p[0] > hi[0] + h {
+            if !on_part(p, lo, hi, stock.as_ref(), h) {
                 continue;
             }
             *l = match near.nearest(p) {
@@ -443,7 +466,7 @@ pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -
 /// left on `mesh`'s surfaces. `reach_r`: the finishing ball's radius, for the inside corners
 /// it cannot reach.
 pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64) -> Left3d {
-    let mut dx = start(job, h);
+    let (mut dx, from_solid) = start(job, h);
     for tp in tps {
         let segs = crate::sim::segments(std::slice::from_ref(tp));
         replay(&mut dx, &segs, &|t| solid(job, t), h, 0.15);
@@ -469,11 +492,14 @@ pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64
         needs_offset: 0,
         max_needs_offset: 0.0,
         mesh: check,
+        part_frame: from_solid.is_some(),
+        max_xyz: None,
     };
     let mut worst: Vec<[f64; 4]> = Vec::new();
+    let stock = from_solid.as_deref().map(|s| Near::new(s, 1.0, 0.01));
     for p in dx.surface_points() {
         // (the part's own length: not the bar behind it, nor the face the parting leaves)
-        if p[0] < lo[0] + 0.05 || p[0] > hi[0] - 0.05 {
+        if !on_part(p, lo, hi, stock.as_ref(), -0.05) {
             continue;
         }
         out.points += 1;
@@ -550,6 +576,7 @@ pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64
         if d > out.max_left {
             out.max_left = d;
             out.max_at = Some(at);
+            out.max_xyz = Some(p);
         }
         worst.push([d, at[0], at[1], at[2]]);
     }

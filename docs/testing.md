@@ -586,7 +586,13 @@ The standard check for any operation that cuts to the part: judge it on the part
 - `marcam left3d <project>` replays every program through a tri-dexel of the setup's stock (the bar,
   or a stock from a file or carried: only what is inside its solid, `Dexel::carve`) and measures the
   stock's surface to the part's mesh; exit 1 when more than 0.05 mm is left where a tool can reach
-  (rotary jobs). On a block in a vise it simulates the block (`simulate_block_job`, `--h` mm cells)
+  (rotary jobs). A rotary job whose stock is from a file (a flat blank on a fixture, a 4th-axis
+  panel) is measured in the part's frame: the tri-dexel starts from that file's solid, not the bar
+  round it, and the fixture and the uncut blank outside the part's box are left out (a cut surface
+  there still counts: a floor left high over the part's top); `part_frame` and `max_xyz` (X, Y, Z)
+  in `--json` (`tests/cli.rs`' `left3d_measures_a_flat_part_on_a_fixture_in_its_own_frame`: a panel
+  faced to its top leaves nothing, a floor planted 0.3 mm high is said over the whole top). On a
+  block in a vise it simulates the block (`simulate_block_job`, `--h` mm cells)
   and measures it against the part's top: exit 1 when more than 0.05 mm is left anywhere on the part
   (inside corners a ball cannot reach included) or it is cut more than 0.02 mm below it.
 - On the 4th axis it counts apart, and does not fail on, what is left where no tool reaches: inside

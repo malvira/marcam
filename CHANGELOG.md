@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left in the part's frame on the 4th axis (2026-12-12)
+
+Since the fix before, `marcam left3d` and the app's Material left start from a stock from a file. For a flat panel on a fixture the fixture and the uncut blank round the part still counted as left: Mar's dovetailed side read their whole surface. They are now left out (the stock solid's own uncut surface outside the part's box); a cut surface there still counts (a floor left high over the top). The same panel reads 0.064 mm in 29 points. `--json` says `part_frame` and the worst point's `max_xyz` (X, Y, Z). Round parts on a bar read as before.
+
 ### The Makera Z1's feeds on moves with A as the machine reads them (2026-12-12)
 
 The Z1 profile wrote F on moves with A as if the controller counted degrees as millimetres along the (X, Z, A) vector. Timed on Mar's Z1 (the toolpath survey, item 12), it does not: a turn alone reads F as degrees per minute, and a move with X and A takes the longer of its linear travel and its A arc at the tool tip's distance from the axis, over F, with no pad (X60 A180 F600 took 5.9 s, as X60 alone; X5 A360 F600 at radius 25, 15.8 s, its 157 mm arc). So a rotary finish around the bar ran at about four times its feed: the knob's profile, 300 mm/min at radius 13, was written F1323 and cut at 1323 mm/min. The Z1 profile now has its own feed mode, `linear_or_arc`, and the post writes F so the tool's feed holds under that rule (the knob's profile: F300), and the time estimate and the checks of the G-code read F the same way. The knob's golden programs change in their F words on moves with A, nothing else; their time as the Z1 reads them is now what is estimated. `tests/timing.rs` checks each timed program.
