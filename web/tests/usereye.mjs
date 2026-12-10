@@ -2429,6 +2429,45 @@ try {
       chuck?.shown && !chuck.on && pressed === "true" && diffC > seenC * 0.01 && tail && !tail.shown, JSON.stringify({ tg, pressed, diffC, seenC }));
     await clean("roughing round a flat piece");
   }
+  // ---------------------------------------------------------------- the part shaded smoothly
+  // (Mar: thin light and dark stripes fanned across the impeller's blades, next to their top
+  // edges and near the hub) the part was drawn flat, one normal a triangle; its curved
+  // surfaces are now smooth and its edges sharp. Mar's small impeller (fixtures-local) put in
+  // a new project, looked at close up by a blade's top edge
+  if (want("the part shaded smoothly")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const small = join(local, "impeller-small.stl");
+    if (!existsSync(small)) console.log("      (skipped: no impeller-small.stl beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile");
+      await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+      await settled();
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+        await S("DOM.setFileInputFiles", { files: [small], nodeId });
+      }
+      await waitFor(() => partDrawn(), "the impeller drawn", 120000 * SLACK);
+      await settled();
+      // the part's mesh as drawn: where two triangles meet and turn less than 30 deg, how far
+      // their normals at the shared points are apart (drawn flat: the angle they turn)
+      const m = await read(`(() => { const v = window.__marcam.state.three; let g = null; v.groups.part.traverse((o) => { if (o.isMesh && o.geometry?.attributes?.position?.count > (g?.attributes.position.count || 0)) g = o.geometry; }); if (!g) return null; const P = g.attributes.position.array, N = g.attributes.normal.array, nt = P.length / 9; const fn = (t) => { const o = 9 * t; const u = [P[o+3]-P[o], P[o+4]-P[o+1], P[o+5]-P[o+2]], w = [P[o+6]-P[o], P[o+7]-P[o+1], P[o+8]-P[o+2]]; const c = [u[1]*w[2]-u[2]*w[1], u[2]*w[0]-u[0]*w[2], u[0]*w[1]-u[1]*w[0]]; const l = Math.hypot(...c) || 1; return c.map((x) => x / l); }; const dg = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0]*b[0] + a[1]*b[1] + a[2]*b[2]))) * 180 / Math.PI; const cn = (c) => [N[3*c], N[3*c+1], N[3*c+2]]; const key = (c) => P[3*c] + ',' + P[3*c+1] + ',' + P[3*c+2]; const at = new Map(); let smoothEdges = 0, stepped = 0, flatStepped = 0; for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) { const c0 = 3*t+e, c1 = 3*t+(e+1)%3, k0 = key(c0), k1 = key(c1), k = k0 < k1 ? k0 + '|' + k1 : k1 + '|' + k0; const o = at.get(k); if (!o) { at.set(k, [t, c0, c1]); continue; } at.delete(k); const turn = dg(fn(t), fn(o[0])); if (turn >= 30) continue; smoothEdges++; if (turn > 3) flatStepped++; const s0 = key(o[1]) === k0 ? o[1] : o[2], s1 = s0 === o[1] ? o[2] : o[1]; if (Math.max(dg(cn(c0), cn(s0)), dg(cn(c1), cn(s1))) > 3) stepped++; } return { triangles: nt, smoothEdges, stepped, flatStepped }; })()`);
+      // (thinned for display past 150 000 triangles, its crumpled triangles leave some steps
+      // where a point has triangles each side of the crease: 1928 against flat's 16 719)
+      check("the impeller's curved surfaces shaded smoothly: a fifth of the steps in shading or fewer where its triangles meet (drawn flat, thousands)",
+        !!m && m.smoothEdges > 1000 && m.stepped * 5 < m.flatStepped, JSON.stringify(m));
+      // close up by a blade's top edge, as Mar saw it (the shot for the eye)
+      const b = await read("(() => { const v = window.__marcam.state.three; const box = new v.THREE.Box3().setFromObject(v.groups.part); const c = box.getCenter(new v.THREE.Vector3()), s = box.getSize(new v.THREE.Vector3()); return { c: c.toArray(), s: s.toArray() }; })()");
+      await read(`(() => { const v = window.__marcam.state.three; const [cx, cy, cz] = ${JSON.stringify(b.c)}, [sx, sy, sz] = ${JSON.stringify(b.s)}; const m = Math.max(sx, sy, sz); v.controls.target.set(cx, cy, cz); v.camera.position.set(cx + 0.9 * m, cy - 0.9 * m, cz + 0.7 * m); v.camera.lookAt(cx, cy, cz); v.controls.update(); return true; })()`);
+      await sleep(1500);
+      await shot("impeller_shaded");
+      await clean("the part shaded smoothly");
+    }
+  }
   // ---------------------------------------------------------------- under an overhang
   // (Mar's impeller: 1700 "gouged" cells 10.7 mm deep where the gouge check found none) a
   // hub with two ledges standing out past a gap (tests/fixtures/overhang_ledge.py) on the 4th

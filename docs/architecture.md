@@ -295,7 +295,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `tree.js` | the project tree, operation forms (from the registry), picking |
 | `project.js`, `setupdialog.js`, `stockpane.js`, `fixturepresets.js` | open, save, import, setups, stock (a file's too: kept with the part files and saved in the bundle, its box asked of the engine as the project is written, `fileStockBoxes` in `app.js`), part and fixture (its presets kept in the browser, `marcam.fixtures`: copied into a project when picked, never linked; the engine never sees them) |
 | `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say; its bar's operation strip and marks from the path's operation tags, `opMarks`, snapping, ⏮ ⏭ and the keys), the sharp stock, the GPU simulation |
-| `worker.js` | the engine in a worker, results as transferred arrays |
+| `worker.js`, `shading.js` | the engine in a worker, results as transferred arrays; the part's normals for the view (`meshTriangles` with `shade`: smooth across a surface, sharp where it turns 30° or more, `creasedNormals`) worked out there |
 | `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `viewcube.js` | handles in the 3D view (`rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth), written to its form's fields; `tree.rangeInfo()` says which it has) |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |

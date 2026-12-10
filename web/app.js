@@ -345,6 +345,9 @@ const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults", "bundleWrite
 // added meanwhile was in the project but not in the tree until that was done, its check
 // queued behind it)
 const mainBusy = () => [...pending.values()].some((p) => p.worker === "main" && !EDIT_CMDS.has(p.cmd));
+/** Where the part's shading keeps an edge (degrees between two triangles' normals): see
+ *  shading.js. */
+const PART_CREASE_DEG = 30;
 function engine(cmd, ...args) {
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : EDIT_CMDS.has(cmd) && mainBusy() ? "edit" : "main", cmd, ...args);
 }
@@ -2665,14 +2668,17 @@ async function drawModel() {
       v.drawing = (v.drawing || 0) + 1;
       let result;
       try {
-        ({ result } = await engine("meshTriangles", doc, { max_triangles: 150000, setup: setup?.id }, state.partLook?.file === mesh.file ? state.partLook.bytes : state.mesh));
+        ({ result } = await engine("meshTriangles", doc, { max_triangles: 150000, setup: setup?.id, shade: PART_CREASE_DEG }, state.partLook?.file === mesh.file ? state.partLook.bytes : state.mesh));
       } finally {
         v.drawing--;
       }
       if (v.modelKey !== key) return; // superseded meanwhile
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(result.triangles, 3));
-      g.computeVertexNormals();
+      // (smooth across its curved surfaces, sharp at its edges: see shading.js. Flat, one
+      // normal a triangle, Mar's impeller was striped where thin triangles fan across a blade)
+      if (result.normals?.length === result.triangles.length) g.setAttribute("normal", new THREE.BufferAttribute(result.normals, 3));
+      else g.computeVertexNormals();
       const meshMat = partMat.clone();
       meshMat.side = THREE.DoubleSide; // a user's mesh may have inconsistent winding
       partNew.push(new THREE.Mesh(g, meshMat));

@@ -118,6 +118,7 @@ if [ "$1" = "--fast" ]; then
   step "WebAssembly build" sh scripts/build-wasm.sh
   step "engine in WebAssembly" node crates/marcam-wasm/js/test.mjs
   step "meshes" node web/tests/meshes.test.mjs
+  step "the part's shading" node web/tests/shading.test.mjs
   step "projects" node web/tests/project.test.mjs
   step "the person's tool libraries, to every command that reads the project's tools" node web/tests/libraries.test.mjs
   step "surface picking" node web/tests/surfacepick.test.mjs
@@ -180,6 +181,7 @@ PART=engine
 step "engine in WebAssembly" $RETRY crates/marcam-wasm/js/test.mjs
 step "Python wheel" sh scripts/test-python.sh
 step "meshes" $RETRY web/tests/meshes.test.mjs
+step "the part's shading" $RETRY web/tests/shading.test.mjs
 step "projects" $RETRY web/tests/project.test.mjs
 step "the person's tool libraries, to every command that reads the project's tools" $RETRY web/tests/libraries.test.mjs
 step "surface picking" $RETRY web/tests/surfacepick.test.mjs
