@@ -70,3 +70,7 @@ for every setup.
   - Ridge, 0.57 mm: looks like a left3d edge artefact, because the depth shrinks with finer cells.
 - Not checked on the machine: the 1 mm ball fed down walls at the cutting feed is the change's
   whole point, and the first real run should be watched.
+
+Mesh note (from survey item 22): the twisted-blades test part was exported with 1,328 open edges.
+left3d's overhang readings on the blades (the "undercut" figures above) came from that open mesh.
+The export is fixed on `feature/survey-22-pvec` (a closed solid), and there left3d finds none.
