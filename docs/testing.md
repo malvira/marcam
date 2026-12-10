@@ -56,6 +56,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Steep/shallow split (survey item 21): `crates/marcam-core/tests/steep_shallow.rs` on
+`tests/fixtures/steep/steep_before_after.marcam` (a dome to 53 degrees, roughed the same in
+both): the parallel finish to 33 degrees with a waterline from 27 leaves under 0.6 of what the
+parallel finish everywhere leaves on the steep sides, and gouges nothing (under 0.01 mm, the
+simulation's cells). The usereye section "steep shallow split" opens it.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

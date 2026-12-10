@@ -199,6 +199,12 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Steep/shallow split (survey item 21): `Raster3d::max_slope`; in `raster3d_on` (finishing) a
+point is cut only where the tool's dropped surface, by central differences a sample apart, is
+at most that steep; the waterline's `min_slope` is the steep side. A row's shallow pieces are
+linked across the steep band on the surface (`masked_row`'s `stay`) where that is quicker than
+lifting over it.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

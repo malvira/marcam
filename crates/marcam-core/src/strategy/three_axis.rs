@@ -2213,9 +2213,21 @@ pub fn raster3d_on(
             let deeper = |p: [f64; 2]| {
                 !rough || surf(p[0], p[1]) < level + op.step_down.max(d * 0.05) - 1e-6
             };
+            // (survey item 21) the shallow side of a steep/shallow split: where the tool's
+            // surface is at most `max_slope` steep
+            let shallow = |p: [f64; 2]| {
+                if rough || op.max_slope <= 0.0 {
+                    return true;
+                }
+                let e = op.sample.max(0.05);
+                let gx = (surf(p[0] + e, p[1]) - surf(p[0] - e, p[1])) / (2.0 * e);
+                let gy = (surf(p[0], p[1] + e) - surf(p[0], p[1] - e)) / (2.0 * e);
+                gx.dhypot(gy).datan().to_degrees() <= op.max_slope
+            };
             if sel.is_some()
                 || rest.is_some()
                 || bigger.is_some()
+                || (!rough && op.max_slope > 0.0)
                 || (rough && row.iter().any(|&p| !deeper(p)))
             {
                 // on the selected faces, (rest roughing) where material is left above the
@@ -2225,6 +2237,7 @@ pub fn raster3d_on(
                 // let its links at depth cut 0.3 mm into a part)
                 let inside = |p: [f64; 2]| {
                     (rest.is_some() || deeper(p))
+                        && shallow(p)
                         && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1]))
                         && rest.is_none_or(|r| {
                             r.at(p[0], p[1]) > z_of(p[0], p[1]) + REST_MIN
@@ -2254,7 +2267,9 @@ pub fn raster3d_on(
                     // at depth)
                     if sel.is_some() { None } else { rest },
                     &mut air,
-                    false,
+                    // (survey item 21: the shallow side's pieces of a row linked across the
+                    // steep band on the surface when that is quicker than lifting over it)
+                    !rough && op.max_slope > 0.0 && sel.is_none(),
                     if rough { Some(&was) } else { None },
                 );
                 if rough {

@@ -1331,6 +1331,11 @@ pub struct Raster3d {
     /// horizontal); 0: everywhere.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub min_slope: f64,
+    /// (survey item 21) 3D finish: only where the surface is at most this steep (degrees from
+    /// the horizontal), the shallow side of a steep/shallow split (a waterline's `min_slope` a
+    /// few degrees under it: the overlap band); 0: everywhere.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub max_slope: f64,
     /// Lead-in (finishing): each pass comes onto the surface from this high above it (mm),
     /// down along the pass at the ramp angle, instead of plunging onto it; 0: plunge.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
