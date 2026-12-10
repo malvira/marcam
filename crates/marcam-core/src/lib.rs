@@ -2680,14 +2680,29 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let reach = body.holder_radius.max(body.shank_radius) + 1.0;
                 let left = bar_after(job, &ctx.prior, &b.moves, x0 - reach, x1 + reach);
                 let mesh = ctx.surface(&prog.name)?;
-                let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+                // (with the bisector, survey item 9: the tool off the axis in Y, its drops
+                // reaching that far)
+                let reach = if o.tool_axis == job::DeburrAxis::Bisector {
+                    mesh.max_radius()
+                } else {
+                    0.0
+                };
+                let dc = index_cache::rotary(mesh, cutter.expect("set above"), reach);
                 // (each as the near-miss check has it: fatter by a near miss)
                 let (rs, rh) = (
                     body.shank_radius + collision::NEAR_MISS,
                     body.holder_radius + collision::NEAR_MISS,
                 );
-                let shank = index_cache::rotary(mesh, Cutter::Flat { radius: rs }, 0.0);
-                let holder = index_cache::rotary(mesh, Cutter::Flat { radius: rh }, 0.0);
+                let shank = index_cache::rotary(mesh, Cutter::Flat { radius: rs }, reach);
+                let holder = index_cache::rotary(mesh, Cutter::Flat { radius: rh }, reach);
+                let sel = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(
+                        face_subset(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
                 let stock_under = |x: f64, a: f64, rad: f64, at_r: f64| -> f64 {
                     let g = left.grid;
                     let half = (rad / at_r.max(1.0)).min(std::f64::consts::PI).to_degrees();
@@ -2707,12 +2722,28 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     top
                 };
                 let m = 2.0 * collision::NEAR_MISS;
-                let clear = |x: f64, a: f64, tip: f64| {
+                let clear = |x: f64, a: f64, y: f64, tip: f64| {
                     let (s_at, h_at) = (tip + body.flute_length, tip + body.stickout);
-                    shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
-                        && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
+                    if y == 0.0 {
+                        shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
+                            && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at))
+                                <= h_at - m
+                    } else {
+                        // (off the axis: the stock's top over the radius it stands at, a bar's
+                        // round below it)
+                        let st = |rad: f64, at: f64| {
+                            let s = stock_under(x, a, rad, at.hypot(y));
+                            if s > y.abs() {
+                                (s * s - y * y).sqrt()
+                            } else {
+                                0.0
+                            }
+                        };
+                        shank.radius_at_offset(x, a, y, 0.0).max(st(rs, s_at)) <= s_at - m
+                            && holder.radius_at_offset(x, a, y, 0.0).max(st(rh, h_at)) <= h_at - m
+                    }
                 };
-                strategy::rotary_deburr(&mut b, mesh, &dc, &clear, safe_r, o)
+                strategy::rotary_deburr(&mut b, mesh, sel.as_ref(), &dc, &clear, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
             (Operation::RotaryPocket(o), _) => {

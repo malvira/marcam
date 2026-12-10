@@ -3170,6 +3170,19 @@ try {
     await shot("rotary_deburr_tour");
     check("Order: in rotary deburr's form, nearest or tour, nearest at first; tour: the same edges followed, clean",
       ord.shown && ord.value === "nearest" && ord.options.join() === "nearest,tour" && wallT.plunges === wallR.plunges && wallT.xa > 50 && wallT.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallT.verifier) && !wallT.error, JSON.stringify({ ord, wallT }));
+    // (survey item 9) Tool axis in its form, over_axis at first; bisector: planned again, the tool
+    // off the axis in Y along the edges (turned poses), clean
+    const tax = await read(`(() => { const e = document.querySelector('#opForm [name=tool_axis]'); return e ? { value: e.value, options: [...e.options].map((o) => o.textContent.trim()) } : null; })()`);
+    await read(`(() => { const e = document.querySelector('#opForm [name=tool_axis]'); if (!e) return false; e.scrollIntoView({ block: 'center' }); e.value = 'bisector'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_deburr')?.tool_axis === 'bisector'"), "tool axis bisector", 20000).catch(() => {});
+    await sleep(1500);
+    await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const wallB = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const ys = await read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); return [...g.matchAll(/ Y(-?[0-9.]+)/g)].filter((m) => Math.abs(+m[1]) > 0.05).length; })()");
+    await shot("rotary_deburr_bisector");
+    check("Tool axis: in rotary deburr's form, over_axis or bisector, over_axis at first; bisector: the edges followed off the axis in Y, clean",
+      !!tax && tax.value === "over_axis" && tax.options.join() === "over_axis,bisector" && wallB.plunges >= 4 && ys > 20 && wallB.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallB.verifier) && !wallB.error, JSON.stringify({ tax, ys, wallB }));
     await clean("rotary deburr");
   }
   // ---------------------------------------------------------------- rotary pocket roughing (4-axis simultaneous)

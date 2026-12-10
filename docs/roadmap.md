@@ -25,6 +25,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
 | Rotary deburr | done (2026-11-26) |
+| Rotary deburr along each edge's bisector, chains through corners, picked faces (survey item 9, `tool_axis: bisector`) | on branch feature/survey-9-deburr (on survey-7-order), for Mar to review (2026-12-10) |
 | Pieces cut in a short tour: deburr edges, adaptive finishing's steep chains (survey item 7, `order: tour`) | on branch feature/survey-7-order, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |

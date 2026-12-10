@@ -149,6 +149,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
   cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+- `tool_axis` (rotary deburr): where the V-bit points. `over_axis` (the default) over the axis
+  through the edge, as before; `bisector` along each edge's bisector (at most 40 degrees off the
+  radius, the tool off the axis in Y): an even chamfer, edges a tool over the axis cannot reach,
+  chains going on through corners. Rotary deburr also takes picked faces (`faces`): their edges
+  alone.
 - `order` (rotary deburr, adaptive finishing and rotary adaptive finishing): the order their pieces
   (the edges to deburr, the chains of levels on steep walls) are cut in. `nearest` (the default) as
   before; `tour` a tour short as a whole, with less travel between the pieces.

@@ -2297,6 +2297,12 @@ pub struct RotaryDeburr {
     /// The order its pieces are cut in ([`ChainOrder`]).
     #[serde(default, skip_serializing_if = "is_default_order")]
     pub order: ChainOrder,
+    /// Where the V-bit's axis points ([`DeburrAxis`]).
+    #[serde(default, skip_serializing_if = "is_default_deburr_axis")]
+    pub tool_axis: DeburrAxis,
+    /// Picked faces: only their edges (empty: every edge found).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
 }
 
 /// The order an operation's pieces (adaptive finishing's chains of levels on steep walls, the
@@ -2314,6 +2320,24 @@ pub enum ChainOrder {
 
 fn is_default_order(o: &ChainOrder) -> bool {
     *o == ChainOrder::Nearest
+}
+
+/// Where rotary deburring's V-bit points.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DeburrAxis {
+    /// Over the axis, through the edge (as before): the chamfer's legs as the faces lie to the
+    /// radius; an edge's chain stops where more than two edges meet.
+    #[default]
+    OverAxis,
+    /// Along the edge's bisector (survey item 9: the two faces' normals added, in the YZ plane,
+    /// at most 40 degrees off the radius): the tool off the axis in Y, an even chamfer; a chain
+    /// goes on through a corner along the edge it turns least to.
+    Bisector,
+}
+
+fn is_default_deburr_axis(a: &DeburrAxis) -> bool {
+    *a == DeburrAxis::OverAxis
 }
 
 fn default_deburr_depth() -> f64 {

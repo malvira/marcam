@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary deburr along each edge's bisector; picked faces (2026-12-10, branch feature/survey-9-deburr)
+
+(The toolpath survey's item 9) Rotary deburr has a new field, **Tool axis**. `over_axis` is as it was: the V-bit stands over the axis through the edge. `bisector` points it along the edge's bisector (the two faces' normals added, in the plane square to the axis, at most 40 degrees off the radius), the tool off the axis in Y, A and Y together: the chamfer's two legs come out alike, and edges the cone over the axis cannot reach (the far side of a leaning fin) are deburred too; a chain of edges goes on through a corner along the edge it turns least to. Rotary deburr also takes picked faces: only their edges. On fins leaning 30 degrees (`tests/fixtures/leaning_fins`), over the axis deburrs 30 points of their edges, one leg a quarter wider than the other; along the bisector, 714 points, the legs within 1% of each other on average.
+
 ### Order: pieces cut in a short tour (2026-12-10, branch feature/survey-7-order)
 
 (The toolpath survey's item 7) Rotary deburr, adaptive finishing and rotary adaptive finishing have a new field, **Order**. `nearest` is as it was: rotary deburr cuts its edges in the order it finds them, and the adaptive finishes go to the nearest chain of levels on the steep walls next, one at a time. `tour` plans the order as a whole: nearest next first, then runs of one to three pieces moved to where they add least travel, for as long as that shortens the tour. Rotary deburr's edges are also cut from whichever end is nearer, and A starts from the turn nearest where it is. On a bar studded with 48 small bosses (`tests/fixtures/studded_bar`), deburring their edges took 9 min 05 s (5 min 55 s of rapids); in a tour, the same cuts take 4 min 14 s (1 min 04 s of rapids). On the finned hub, the fins' edges take 1 s less, and the adaptive finish of its fins about the same (its chains were already well ordered).

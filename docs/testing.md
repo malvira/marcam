@@ -279,6 +279,12 @@ the time. `nearest_is_as_it_was` checks the default plans the same moves as befo
 section "rotary deburr (4-axis simultaneous)" sets Order to tour: the same edges, clean.
 `strategy/order.rs` has its own unit tests.
 
+Rotary deburr along the bisector (survey item 9): `crates/marcam-core/tests/deburr_bisector.rs` (not in
+`--fast`) on `tests/fixtures/leaning_fins` (its `.scad` beside it): how alike the chamfer's two legs
+come out and how much of the edges is cut, over the axis and along the bisector; one fin's faces
+picked, its edges alone; `over_the_axis_is_as_it_was`. The usereye section "rotary deburr (4-axis
+simultaneous)" sets Tool axis to bisector: the edges followed off the axis in Y, clean.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

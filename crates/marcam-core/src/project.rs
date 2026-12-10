@@ -1181,6 +1181,15 @@ impl Project {
                     }
                     r.faces = face_ids;
                 }
+                Operation::RotaryDeburr(f) => {
+                    if let Some(x) = b.x {
+                        f.x_range = clamp(f.x_range, x);
+                    }
+                    if let Some(a) = b.a {
+                        f.a_range = clamp(f.a_range, a);
+                    }
+                    f.faces = face_ids;
+                }
                 Operation::RotaryRough(r) => {
                     if let Some(x) = b.x {
                         r.x_range = clamp(r.x_range, x);

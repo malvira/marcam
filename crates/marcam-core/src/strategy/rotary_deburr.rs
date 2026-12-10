@@ -44,6 +44,24 @@ fn unit_normal(t: &[[f64; 3]; 3]) -> Option<[f64; 3]> {
 /// polylines (part-frame points): where the faces turn by `min_angle` degrees or more and one
 /// of them looks out from the axis (within 35°).
 pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f64; 3]>> {
+    deburr_edges_with(mesh, x0, x1, min_angle, false, None)
+        .into_iter()
+        .map(|c| c.into_iter().map(|(p, _)| p).collect())
+        .collect()
+}
+
+/// [`deburr_edges`], each point with the edge's bisector there (the two faces' normals added,
+/// unit: the way a V-bit cuts it evenly). `by_turn` (survey item 9): through a vertex where more
+/// than two sharp edges meet, a chain goes on along the one it turns least to (within 60°), where
+/// [`deburr_edges`] stops; `picked`: only edges of the picked faces (a sub-mesh of the part's).
+pub(crate) fn deburr_edges_with(
+    mesh: &Mesh,
+    x0: f64,
+    x1: f64,
+    min_angle: f64,
+    by_turn: bool,
+    picked: Option<&Mesh>,
+) -> Vec<Vec<([f64; 3], [f64; 3])>> {
     let tris = &mesh.triangles;
     let normals: Vec<Option<[f64; 3]>> = tris.iter().map(unit_normal).collect();
     let mut at: HashMap<VKey, [f64; 3]> = HashMap::new();
@@ -58,12 +76,26 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
             edges.entry(k).or_default().push(i);
         }
     }
+    // (the picked faces' edges)
+    let on_picks: Option<std::collections::HashSet<(VKey, VKey)>> = picked.map(|m| {
+        let mut set = std::collections::HashSet::new();
+        for t in &m.triangles {
+            for e in 0..3 {
+                let (a, b) = (key(&t[e]), key(&t[(e + 1) % 3]));
+                set.insert(if a < b { (a, b) } else { (b, a) });
+            }
+        }
+        set
+    });
     let cos_turn = min_angle.to_radians().cos();
     let cos_out = 35f64.to_radians().cos();
     let centroid = |t: &[[f64; 3]; 3]| [0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
-    let mut sharp: Vec<(VKey, VKey)> = Vec::new();
+    let mut sharp: Vec<(VKey, VKey, [f64; 3])> = Vec::new();
     for (&(a, b), list) in &edges {
         if list.len() != 2 {
+            continue;
+        }
+        if on_picks.as_ref().is_some_and(|s| !s.contains(&(a, b))) {
             continue;
         }
         let (ta, tb) = (list[0], list[1]);
@@ -91,13 +123,15 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
         if dot(na, out).max(dot(nb, out)) < cos_out {
             continue;
         }
-        sharp.push((a, b));
+        let bis = [0, 1, 2].map(|k| na[k] + nb[k]);
+        let l = dot(bis, bis).sqrt().max(1e-12);
+        sharp.push((a, b, bis.map(|c| c / l)));
     }
     // (in an order of their own: the map's changes from run to run, and the G-code with it)
-    sharp.sort_unstable();
+    sharp.sort_unstable_by_key(|p| (p.0, p.1));
     // chained: through vertices two sharp edges share
     let mut by: HashMap<VKey, Vec<usize>> = HashMap::new();
-    for (i, &(a, b)) in sharp.iter().enumerate() {
+    for (i, &(a, b, _)) in sharp.iter().enumerate() {
         by.entry(a).or_default().push(i);
         by.entry(b).or_default().push(i);
     }
@@ -106,47 +140,89 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
     // (from an end where there is one, else anywhere: a loop)
     let mut order: Vec<usize> = (0..sharp.len()).collect();
     order.sort_by_key(|&i| {
-        let (a, b) = sharp[i];
+        let (a, b, _) = sharp[i];
         let ends = (by[&a].len() != 2) as u8 + (by[&b].len() != 2) as u8;
         std::cmp::Reverse(ends)
     });
+    // (with `by_turn`, an end: where one sharp edge ends, not where several meet)
+    let is_end = |v: &VKey| {
+        if by_turn {
+            by[v].len() == 1
+        } else {
+            by[v].len() != 2
+        }
+    };
+    let cos_go = 60f64.to_radians().cos();
     for start in order {
         if used[start] {
             continue;
         }
         used[start] = true;
-        let (a, b) = sharp[start];
-        let (first, mut cur) = if by[&a].len() != 2 { (a, b) } else { (b, a) };
-        let mut chain = vec![at[&first], at[&cur]];
+        let (a, b, n0) = sharp[start];
+        let (first, mut cur) = if is_end(&a) { (a, b) } else { (b, a) };
+        // (each point's bisector: its edges' added)
+        let mut chain = vec![(at[&first], n0), (at[&cur], n0)];
+        let mut prev = first;
         loop {
-            let next = by[&cur]
-                .iter()
-                .copied()
-                .filter(|&e| !used[e])
-                .find(|_| by[&cur].len() == 2);
+            let dir = sub(at[&cur], at[&prev]);
+            let next = if by_turn {
+                let dl = dot(dir, dir).sqrt().max(1e-12);
+                by[&cur]
+                    .iter()
+                    .copied()
+                    .filter(|&e| !used[e])
+                    .map(|e| {
+                        let (p, q, _) = sharp[e];
+                        let o = if p == cur { q } else { p };
+                        let d = sub(at[&o], at[&cur]);
+                        (e, dot(dir, d) / (dl * dot(d, d).sqrt().max(1e-12)))
+                    })
+                    .filter(|&(_, c)| c >= cos_go)
+                    .max_by(|x, y| x.1.total_cmp(&y.1))
+                    .map(|(e, _)| e)
+            } else {
+                by[&cur]
+                    .iter()
+                    .copied()
+                    .filter(|&e| !used[e])
+                    .find(|_| by[&cur].len() == 2)
+            };
             let Some(e) = next else { break };
             used[e] = true;
-            let (p, q) = sharp[e];
+            let (p, q, n) = sharp[e];
+            prev = cur;
             cur = if p == cur { q } else { p };
-            chain.push(at[&cur]);
+            let k = chain.len() - 1;
+            let m = [0, 1, 2].map(|i| chain[k].1[i] + n[i]);
+            let l = dot(m, m).sqrt().max(1e-12);
+            chain[k].1 = m.map(|c| c / l);
+            chain.push((at[&cur], n));
         }
         chains.push(chain);
     }
     chains
 }
 
+/// How far the V-bit's axis leans off the radius towards an edge's bisector (survey item 9,
+/// `tool_axis: bisector`), degrees.
+const LEAN_MOST: f64 = 40.0;
+
 /// Plan the deburring: each chain followed with the V-bit over the axis through it, `depth`
 /// below the edge. `dc` the V-bit's drop-cutter (where the cone over a point first meets the
-/// part: a stretch where that is above the edge is left); `clear(x, a, tip)`: the shank and
-/// holder over a tip there clear of the part (else the stretch is left too).
+/// part: a stretch where that is above the edge is left; with `tool_axis: bisector` it must reach
+/// the Y the tool stands off the axis); `clear(x, a, y, tip)`: the shank and holder over a tip
+/// there (`y` off the axis, the tip that high) clear of the part (else the stretch is left too).
+/// `picked`: the picked faces (a sub-mesh), their edges alone.
 pub fn rotary_deburr(
     b: &mut Builder,
     mesh: &Mesh,
+    picked: Option<&Mesh>,
     dc: &DropCutter,
-    clear: &dyn Fn(f64, f64, f64) -> bool,
+    clear: &dyn Fn(f64, f64, f64, f64) -> bool,
     safe_r: f64,
     op: &RotaryDeburr,
 ) -> Result<usize, String> {
+    use crate::job::DeburrAxis;
     if op.depth <= 0.0 {
         return Err("rotary deburr: the depth must be more than 0".into());
     }
@@ -154,66 +230,103 @@ pub fn rotary_deburr(
         op.x_range[0].min(op.x_range[1]),
         op.x_range[0].max(op.x_range[1]),
     );
+    let bisector = op.tool_axis == DeburrAxis::Bisector;
     // (not the part's back end: the bar goes on past it to the chuck, its edges are not edges
     // of the stock until it is parted off; the holder went into the bar there)
     let back = mesh.bounds().map_or(f64::NEG_INFINITY, |(lo, _)| lo[0]);
     let back_clear = back + 0.25;
-    let chains = deburr_edges(mesh, x0.max(back_clear), x1, op.min_angle);
+    let chains = deburr_edges_with(mesh, x0.max(back_clear), x1, op.min_angle, bisector, picked);
     if chains.is_empty() {
-        b.warnings.push(format!(
+        b.warnings.push(if picked.is_some() {
+            format!("rotary deburr: no sharp edge of the picked faces a tool reaches in X {x0:.1}..{x1:.1}")
+        } else {
+            format!(
             "rotary deburr: no sharp edge a tool over the axis reaches in X {x0:.1}..{x1:.1} (faces turning by {:.0}° or more, one of them looking out from the axis)",
             op.min_angle
-        ));
+        )
+        });
         return Ok(0);
     }
     b.comment("--- rotary deburr (V-bit along the edges, 4-axis simultaneous) ---");
     let step = op.sample_mm.max(0.02);
     let mut done = 0;
     let mut skipped = 0usize;
-    // the runs along the edges (X, tip radius, A), cut in the order found, or in a tour
-    let mut runs: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+    // the runs along the edges ([X, Y, tip Z, A] in the machine's frame: over the axis, Y 0 and
+    // the tip's radius), cut in the order found, or in a tour
+    let mut runs: Vec<Vec<[f64; 4]>> = Vec::new();
+    let flush = |runs: &mut Vec<Vec<[f64; 4]>>, run: &mut Vec<[f64; 4]>| {
+        if run.len() >= 2 {
+            runs.push(std::mem::take(run));
+        }
+        run.clear();
+    };
     for chain in &chains {
-        // resampled along the edge
-        let mut pts: Vec<[f64; 3]> = vec![chain[0]];
+        // resampled along the edge (the bisector between its points too)
+        let mut pts: Vec<([f64; 3], [f64; 3])> = vec![chain[0]];
         for w in chain.windows(2) {
-            let l = dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt();
+            let ((p0, n0), (p1, n1)) = (w[0], w[1]);
+            let l = dot(sub(p1, p0), sub(p1, p0)).sqrt();
             let n = (l / step).ceil().max(1.0) as usize;
             for k in 1..=n {
                 let f = k as f64 / n as f64;
-                pts.push([0, 1, 2].map(|i| w[0][i] + (w[1][i] - w[0][i]) * f));
+                let m = [0, 1, 2].map(|i| n0[i] + (n1[i] - n0[i]) * f);
+                let ml = dot(m, m).sqrt().max(1e-12);
+                pts.push((
+                    [0, 1, 2].map(|i| p0[i] + (p1[i] - p0[i]) * f),
+                    m.map(|c| c / ml),
+                ));
             }
         }
-        // each point: X, its radius and the A that puts it under the tool (continuous)
+        // each point: the A that puts it (over the axis) or its bisector (leant) under the tool,
+        // continuous
         let mut a_prev: Option<f64> = None;
-        let mut run: Vec<(f64, f64, f64)> = Vec::new();
-        let flush = |runs: &mut Vec<Vec<(f64, f64, f64)>>, run: &mut Vec<(f64, f64, f64)>| {
-            if run.len() >= 2 {
-                runs.push(std::mem::take(run));
-            }
-            run.clear();
-        };
-        for p in &pts {
+        let mut run: Vec<[f64; 4]> = Vec::new();
+        for &(p, bis) in &pts {
             let rho = p[1].hypot(p[2]);
             let theta = p[2].atan2(p[1]).to_degrees();
-            let mut a = 90.0 - theta;
+            // (with the bisector: its way in the YZ plane, no further off the radius than
+            // LEAN_MOST)
+            let dir = if bisector && bis[1].hypot(bis[2]) > 0.2 {
+                let phi = bis[2].atan2(bis[1]).to_degrees();
+                let off = (phi - theta) - 360.0 * ((phi - theta) / 360.0).round();
+                theta + off.clamp(-LEAN_MOST, LEAN_MOST)
+            } else {
+                theta
+            };
+            let mut a = 90.0 - dir;
             if let Some(q) = a_prev {
                 a += 360.0 * ((q - a) / 360.0).round();
             }
             a_prev = Some(a);
+            let (x, y, z, edge) = if bisector {
+                let d = dir.to_radians();
+                let tip = [p[0], p[1] - op.depth * d.cos(), p[2] - op.depth * d.sin()];
+                let (t, e) = (
+                    crate::kinematics::to_machine(tip, a),
+                    crate::kinematics::to_machine(p, a),
+                );
+                (t[0], t[1], t[2], e[2])
+            } else {
+                (p[0], 0.0, rho - op.depth, rho)
+            };
             // (the cone over this point meets the part above the edge: something else in the
             // way there; the run stops)
-            let first = dc.radius_at(p[0], a, 0.0);
+            let first = if bisector {
+                dc.radius_at_offset(x, a, y, 0.0)
+            } else {
+                dc.radius_at(p[0], a, 0.0)
+            };
             // (nor where the shank or the holder over it would meet the part: a short V-bit
             // between a hub's fins)
-            let blocked = !clear(p[0], a, rho - op.depth);
+            let blocked = !clear(x, a, y, z);
             if blocked {
                 skipped += 1;
             }
-            if first > rho + 0.05 || p[0] < back_clear || blocked {
+            if first > edge + 0.05 || p[0] < back_clear || blocked {
                 flush(&mut runs, &mut run);
                 continue;
             }
-            run.push((p[0], rho - op.depth, a));
+            run.push([x, y, z, a]);
         }
         flush(&mut runs, &mut run);
     }
@@ -226,7 +339,7 @@ pub fn rotary_deburr(
             let da = (q.1 - p.1) - ((q.1 - p.1) / 360.0).round() * 360.0;
             (q.0 - p.0).hypot(da)
         };
-        let end = |r: &(f64, f64, f64)| (r.0, r.2);
+        let end = |r: &[f64; 4]| (r[0], r[3]);
         let pieces: Vec<super::order::Piece<(f64, f64)>> = runs
             .iter()
             .map(|r| super::order::Piece {
@@ -249,20 +362,39 @@ pub fn rotary_deburr(
     }
     for mut run in runs {
         if tour {
-            let shift = 360.0 * ((b.a - run[0].2) / 360.0).round();
+            let shift = 360.0 * ((b.a - run[0][3]) / 360.0).round();
             for p in &mut run {
-                p.2 += shift;
+                p[3] += shift;
             }
         }
-        let (x, r, a) = run[0];
-        b.rapid_r(safe_r);
-        b.rapid(Some(x), None, Some(a));
-        b.rapid_r(r + op.depth + 0.5);
-        b.plunge(r, op.plunge_feed);
-        for &(x, r, a) in run.iter().skip(1) {
-            b.cut(x, r, a, op.feed, op.plunge_feed);
+        if bisector {
+            // (the tool off the axis in Y: turned poses, back over the axis at the safe height
+            // after)
+            use super::rotary_wall::upright;
+            let [x, y, z, a] = run[0];
+            b.rapid_r(safe_r);
+            b.moves.push(upright(x, 0.0, safe_r, a, None));
+            b.moves.push(upright(x, y, safe_r, a, None));
+            b.moves.push(upright(x, y, z + op.depth + 0.5, a, None));
+            b.moves.push(upright(x, y, z, a, Some(op.plunge_feed)));
+            for &[x, y, z, a] in run.iter().skip(1) {
+                b.moves.push(upright(x, y, z, a, Some(op.feed)));
+            }
+            let [x, y, _, a] = run[run.len() - 1];
+            b.moves.push(upright(x, y, safe_r, a, None));
+            b.moves.push(upright(x, 0.0, safe_r, a, None));
+            b.rapid(Some(x), Some(safe_r), Some(a));
+        } else {
+            let [x, _, r, a] = run[0];
+            b.rapid_r(safe_r);
+            b.rapid(Some(x), None, Some(a));
+            b.rapid_r(r + op.depth + 0.5);
+            b.plunge(r, op.plunge_feed);
+            for &[x, _, r, a] in run.iter().skip(1) {
+                b.cut(x, r, a, op.feed, op.plunge_feed);
+            }
+            b.rapid_r(safe_r);
         }
-        b.rapid_r(safe_r);
         done += 1;
     }
     if skipped > 0 {
