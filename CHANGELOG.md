@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary wall finishing runs as cleanly along the upper wall as the lower (2026-12-10)
+
+Mar, the impeller: "rotary wall finishing works ok for the lower wall but is terrible for the upper wall". Where a blade leans over its channel, a tool coming down from above meets the floor, then a hair further round jumps up onto the blade's edge. The wall's line was placed between two samples round the axis by a straight line from one to the other, which put it on that jump: along the upper wall the tool climbed the blade and dropped back again at almost every point (on Mar's file three quarters of its moves, spikes up to 3.4 mm, and the jagged, vertical lines). The line is now moved back to where the tool is at its level, just clear of the jump, and checked between its points. Both walls now run flat at their level. `tests/rotary_wall_leaning.rs` checks it on blades with a lip over their channel.
+
 ### Rotary flowline keeps to the faces picked, not their edges (2026-12-10)
 
 Mar, a blade's tip picked for a rotary flowline on the impeller: "flowline is better, but still machines down off the picked face". A ball rolling over the picked faces' edge rests on the edge, which the blade's side shares, and that counted as resting on the picks: three quarters of the cutting moves on the impeller went over the tip's edge and down the blade's sides. Now a place is cut only where the tool is lower on the rest of the part beside the picks than on them, over the axis and on blade sides alike. Between passes on the picks the tool now lifts half a millimetre and moves over the surface to the next one near by, instead of going up to the safe radius and down again (impeller: 24 rapids, was 70). `tests/rotary_picked_strip.rs` checks it on a finned hub with one fin's tip picked.
