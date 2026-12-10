@@ -42,5 +42,5 @@ warning. 0 NC issues in all three.
   (28,821 to 22,583), over 0.1 mm up (88 to 437). Its max is 0.15 in both. The branch test at
   0.05 mm cells is the better measure, and I report it. The rise over 0.1 mm should be checked
   against the corner creases at finer cells.
-- left3d could not measure the plug (exit 2: the plug is a separate mirrored part).
+- left3d could not measure the plug: "left3d needs the part's mesh" (the plug has no part mesh of its own).
 - The after has more holder near misses (391 vs 142). None are collisions.
