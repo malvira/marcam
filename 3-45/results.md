@@ -100,3 +100,7 @@ length go up.
   - walls alone: 1.16 / 1.25 mm at a blade root (X -18.6, r 6.0, A 90), also in item 3's numbers
 - The CLI gouge check (0.0040 mm) and the NC check agree: no gouge.
 - Not checked on the machine.
+
+Mesh note (from survey item 22): the twisted-blades test part was exported with 1,328 open edges.
+left3d's overhang readings on the blades (the "undercut" figures above) came from that open mesh.
+The export is fixed on `feature/survey-22-pvec` (a closed solid), and there left3d finds none.
