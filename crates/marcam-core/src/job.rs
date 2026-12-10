@@ -1354,6 +1354,11 @@ pub struct Raster3d {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 15, roughing on a vise) Feed from engagement: each cut's feed set for this
+    /// removal rate (mm3/s) from the stock it really takes (simulated), between a third of the
+    /// feed and twice it, faster in air, eased between moves. 0: the feed as given (as before).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub mrr_cap: f64,
 }
 
 /// 3-axis: the part's surface finished to one scallop height, region by region (see

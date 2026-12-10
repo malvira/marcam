@@ -199,6 +199,13 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Feed from engagement (survey item 15): `feed_schedule` (lib.rs), after each program is planned on
+a vise, for its `rough3d` operations with an `mrr_cap`: their moves cut in turn on a 0.1 mm copy
+of the stock as the program finds it (`Heightmap3::stamp_volume`), each sideways cut's feed set
+to remove `mrr_cap` mm3/s (between a third and twice the feed; air at twice), neighbours eased to
+1.3 times each other, and a "feed schedule:" comment after the operation's marker. A descending
+move is never fed faster than planned (the planner holds a steep one to the plunge feed).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

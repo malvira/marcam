@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Feed from engagement for 3D roughing (survey item 15, branch feature/survey-15-feedsched)
+
+- A 3D roughing on a vise takes a Removal rate cap (`mrr_cap`, mm3/s, advanced; 0, the default,
+  keeps the feed as given): each cut's feed is set from the stock it really takes, heavy cuts
+  slowed to the cap, light cuts and air sped up to twice the feed. On the test dome (6 mm flat,
+  F1500, heaviest cuts 212 mm3/s) a 120 mm3/s cap takes 4:36 on the Z1 against 3:41 as given
+  and 5:02 for the whole operation slowed to F850 (the same peak load).
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

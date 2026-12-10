@@ -56,6 +56,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Feed from engagement (survey item 15): `crates/marcam-core/tests/feed_schedule.rs` on
+`tests/fixtures/feedsched/feedsched_before_after.marcam` (a dome roughed out of a block): as
+given its heaviest cuts remove over 180 mm3/s; with `mrr_cap` 120 no sideways cut much over 120,
+and the same stock left. Its setup "slow" (the feed as given lowered to F850, the same peak
+load) is the equal-load before. The usereye section "feed from engagement" opens the project.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or

@@ -154,7 +154,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
+  A `rough3d` on a vise given an `mrr_cap` (mm3/s, survey item 15) has each cut's feed set from
+  the stock it really takes: slots slowed, light cuts and air sped up (a third of the feed to
+  twice it, eased between moves). A `contour` is cut `climb` (the default, or the
   machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
   app: a fraction of the way round the outline as written, so it stays put when the operation

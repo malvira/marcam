@@ -976,6 +976,8 @@ fn types() -> Vec<OperationType> {
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("indexes", "numbers", "deg", "4th axis: rough at each of these A angles in turn (indexed 3+1: the tool upright, Y used), adaptive, from the stock the angles before left; empty: one angle (index_a).").opt(json!([])));
                 ps.insert(at + 1, p("index_count", "integer", "", "4th axis, no indexes given: that many angles equally apart, the first where the part is lowest (between its blades); 0: none.").opt(json!(0)).min(0.0));
+                // (survey item 15) feed from engagement
+                ps.push(p("mrr_cap", "number", "mm3/s", "Vise: set each cut's feed for this removal rate from the stock it really takes (a third of the feed to twice it, faster in air); 0: the feed as given.").opt(json!(0.0)).min(0.0).adv());
                 ps
             },
             tool_shapes: &["flat", "ball", "tapered_ball"],

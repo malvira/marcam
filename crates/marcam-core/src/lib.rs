@@ -4114,10 +4114,16 @@ fn plan_cached(
     let mut block = job
         .stock_box
         .map(|sb| sim3::Heightmap3::of_job(job, &sb, GUARD_CELL));
+    // (survey item 15) the operations in id order, for their feed schedules
+    let all_ops: Vec<&Operation> = job.programs.iter().flat_map(|p| &p.operations).collect();
     for p in &job.programs {
         let mut tp = plan_program(&mut ctx, p, &mut next_op)?;
+        let before = block.clone();
         if let Some(hm) = block.as_mut() {
             guard_descents(job, hm, &mut tp);
+        }
+        if let Some(hm) = before {
+            feed_schedule(job, &all_ops, &hm, &mut tp.moves);
         }
         if rest {
             ctx.prior.push(tp.moves.clone());
@@ -4129,6 +4135,162 @@ fn plan_cached(
         toolpath::short_turns(&mut tp.moves);
     }
     Ok(tps)
+}
+
+/// (survey item 15) A scheduled feed: at least this share of the op's feed, at most this many
+/// times it; each move's feed at most this many times the one before or after it.
+const SCHEDULE_LEAST: f64 = 1.0 / 3.0;
+const SCHEDULE_MOST: f64 = 2.0;
+const SCHEDULE_EASE: f64 = 1.3;
+/// Cells for measuring what a scheduled move takes (mm).
+const SCHEDULE_CELL: f64 = 0.1;
+
+/// (survey item 15) Ease a run of scheduled feeds (move index, feed) so no neighbour is more
+/// than [`SCHEDULE_EASE`] times another, write them, and say so in a comment after the
+/// operation's marker at `start`.
+fn schedule_run(
+    run: &mut Vec<(usize, f64)>,
+    moves: &mut [Move],
+    notes: &mut Vec<(usize, String)>,
+    start: usize,
+    cap: f64,
+) {
+    let n = run.len();
+    if n == 0 {
+        return;
+    }
+    for k in 1..n {
+        run[k].1 = run[k].1.min(run[k - 1].1 * SCHEDULE_EASE);
+    }
+    for k in (0..n - 1).rev() {
+        run[k].1 = run[k].1.min(run[k + 1].1 * SCHEDULE_EASE);
+    }
+    let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+    for &(i, f) in run.iter() {
+        if let Move::Line3 { feed, .. } = &mut moves[i] {
+            *feed = (f * 10.0).round() / 10.0;
+            lo = lo.min(*feed);
+            hi = hi.max(*feed);
+        }
+    }
+    notes.push((
+        start + 1,
+        format!("feed schedule: {n} cuts fed {lo:.0} to {hi:.0} mm/min for {cap:.0} mm3/s"),
+    ));
+    run.clear();
+}
+
+/// (survey item 15) Feed from engagement: for each 3D roughing operation of the program with an
+/// `mrr_cap`, cut the program's moves on the stock as the program finds it (`hm`) and set each
+/// sideways cut's feed so it removes `mrr_cap` mm3/s (a cut in air: the most), eased between
+/// neighbours. Plunges and steep ramps keep theirs.
+pub fn feed_schedule(job: &Job, ops: &[&Operation], hm: &sim3::Heightmap3, moves: &mut Vec<Move>) {
+    let cap_of = |id: u32| match ops.get(id as usize) {
+        Some(Operation::Rough3d(o)) if o.mrr_cap > 0.0 => Some(o.mrr_cap),
+        _ => None,
+    };
+    if !moves
+        .iter()
+        .any(|m| matches!(m, Move::Operation { id, .. } if cap_of(*id).is_some()))
+    {
+        return;
+    }
+    // finer cells than the guard's, over the same block
+    let (nx, ny) = (
+        ((hm.nx as f64 * hm.cell) / SCHEDULE_CELL).ceil() as usize,
+        ((hm.ny as f64 * hm.cell) / SCHEDULE_CELL).ceil() as usize,
+    );
+    let mut fine = sim3::Heightmap3 {
+        x0: hm.x0,
+        y0: hm.y0,
+        cell: SCHEDULE_CELL,
+        nx,
+        ny,
+        z: vec![0.0; nx * ny],
+        op: vec![0; nx * ny],
+        bottom: hm.bottom,
+        top: hm.top,
+    };
+    for j in 0..ny {
+        for i in 0..nx {
+            let (x, y) = fine.centre(i, j);
+            fine.z[j * nx + i] = hm.at(x, y);
+        }
+    }
+    let cutter_of = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let mut run: Vec<(usize, f64)> = Vec::new();
+    let mut cap: Option<f64> = None;
+    let mut tool: Option<Cutter> = None;
+    let mut at: [Option<f64>; 3] = [None; 3];
+    let mut notes: Vec<(usize, String)> = Vec::new();
+    let mut op_start = 0usize;
+    for i in 0..moves.len() {
+        match moves[i] {
+            Move::ToolChange { tool: t, .. } => tool = cutter_of(t),
+            Move::Operation { id, .. } => {
+                if let Some(c) = cap {
+                    schedule_run(&mut run, moves, &mut notes, op_start, c);
+                }
+                cap = cap_of(id);
+                op_start = i;
+            }
+            Move::Rapid3 { x, y, z } => at = [x.or(at[0]), y.or(at[1]), z.or(at[2])],
+            Move::Line3 { x, y, z, feed, .. } => {
+                let to = [x, y, z];
+                let prev = at;
+                at = [Some(x), Some(y), Some(z)];
+                let ([Some(fx), Some(fy), Some(fz)], Some(c)) = (prev, tool.as_ref()) else {
+                    continue;
+                };
+                let from = [fx, fy, fz];
+                let side = (to[0] - from[0]).hypot(to[1] - from[1]);
+                let len = side.hypot(to[2] - from[2]);
+                if len < 1e-9 {
+                    continue;
+                }
+                let k = ((len / (0.5 * SCHEDULE_CELL)).ceil() as usize).max(1);
+                let mut vol = 0.0;
+                for s in 1..=k {
+                    let t = s as f64 / k as f64;
+                    vol += fine.stamp_volume(
+                        c,
+                        from[0] + (to[0] - from[0]) * t,
+                        from[1] + (to[1] - from[1]) * t,
+                        from[2] + (to[2] - from[2]) * t,
+                    );
+                }
+                let Some(cap) = cap else {
+                    continue;
+                };
+                // (sideways only: plunges and ramps steeper than 45 deg keep their feed)
+                if side < 1e-6 || (to[2] - from[2]).abs() > side {
+                    continue;
+                }
+                // removal rate at feed f (mm/min): vol / len * f / 60 mm3/s
+                let area = vol / len;
+                let f = if area < 1e-6 {
+                    feed * SCHEDULE_MOST
+                } else {
+                    (cap * 60.0 / area).clamp(feed * SCHEDULE_LEAST, feed * SCHEDULE_MOST)
+                };
+                // (a descent never faster than planned: the planner holds a steep one to the
+                // plunge feed)
+                let f = if to[2] < from[2] - 1e-9 {
+                    f.min(feed)
+                } else {
+                    f
+                };
+                run.push((i, f));
+            }
+            _ => {}
+        }
+    }
+    if let Some(c) = cap {
+        schedule_run(&mut run, moves, &mut notes, op_start, c);
+    }
+    for (k, text) in notes.into_iter().rev() {
+        moves.insert(k, Move::Comment { text });
+    }
 }
 
 /// The cells of the stock the rapid descents of a 3-axis job are checked on (mm).
