@@ -123,7 +123,7 @@ try {
         if (A[2][k + 3] !== B[2][k + 3]) r.op++;
         let d = false;
         for (const t of [0, 1, 2]) for (let q = 0; q < 4; q++) if (A[t][k + q] !== B[t][k + q]) d = true;
-        if (d) r.differ++;
+        if (d) { r.differ++; const W = ex().prev.rt.width; (r.tiles ||= {})[Math.floor(((k / 4) % W) / 128) + ',' + Math.floor(k / 4 / W / 128)] = 1; }
         const mm = Math.hypot(A[1][k] - B[1][k], A[1][k + 1] - B[1][k + 1], A[1][k + 2] - B[1][k + 2]);
         const c = Math.abs(A[0][k] - B[0][k]) + Math.abs(A[0][k + 1] - B[0][k + 1]) + Math.abs(A[0][k + 2] - B[0][k + 2]);
         if (c > 0.05) r.colour++;
@@ -132,6 +132,7 @@ try {
       }
       r.worstMm = +r.worstMm.toFixed(5);
       r.worstColour = +r.worstColour.toFixed(4);
+      r.tiles = Object.keys(r.tiles || {}).length;
       return JSON.stringify(r);
     };
     window.__grab0 = () => { window.__g0 = grab(); return true; };
@@ -161,8 +162,13 @@ try {
   // budget; Mar's impeller uncapped holds the GPU near its driver's reset: its default budget instead)
   {
     const b = Number(arg("--resume-budget", "3000")), ref = Number(arg("--resume-ref", "0"));
+    // (Mar, 2026-12-10: "allow whole tiles") the GPU's cast of the knob takes one of two answers tile
+    // by tile, whole 128 px tiles a ten-thousandth of a millimetre apart, the same with no budget at
+    // all and on the shader before this one (v4.3.1): how many pixels differ is not held to the
+    // allowance. Each the stock in both or neither, of the same operation, its colour as the
+    // allowance holds it and its point within 0.001 mm (the tiles differing printed)
     const r = JSON.parse(await js(`await window.__resumed(${b}, ${ref})`));
-    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.differ <= ALLOWED * r.all && r.worstMm <= ALLOWED_MM, r);
+    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.worstMm <= ALLOWED_MM, r);
   }
   // material left on, its extents changed, and off: the same picture back
   const set = async (f) => {

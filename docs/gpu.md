@@ -429,7 +429,11 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   `--cap <budget>` it casts again with that budget and counts the pixels that differ (none may) and
   those stopped. `exact_same` wants no stopped pixel left in a picture at rest, and casts the view
   again with a budget of 3,000 (`--resume-budget`; on the knob an eighth of its rays stop, resumed in
-  4 rounds) against no budget (`--resume-ref`, 0): the same to the bit. Mar's impeller: 2,000
+  4 rounds) against no budget (`--resume-ref`, 0): the same, but for the GPU's two answers tile by
+  tile (Mar, 2026-12-10: "allow whole tiles"): the knob's cast, with no budget too and on the shader
+  before this one, takes one of two answers a 128 px tile at a time, a ten-thousandth of a millimetre
+  apart, so the pixels that differ are not counted; none the stock in one only, none another
+  operation's, the colour within the allowance and every point within 0.001 mm. Mar's impeller: 2,000
   (5,600 rays stopped, 4 rounds) against 80,000, as uncapped it nears the driver's reset. It starts once the plan and its simulation's line are in (the line comes in above the view and makes it shorter). `web/tests/exact_mesh.mjs` holds the mesh to the
   exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
   with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`
