@@ -1,6 +1,6 @@
 # Survey item 49: dogbones and T-bones in sharp inside corners (`corner_relief`)
 
-Branch `feature/survey-49-dogbones` at 7f50c56, served on :8101. I built the CLI from that
+Branch `feature/survey-49-dogbones` at 611c08e (first measured at 7f50c56), served on :8101. I built the CLI from that
 worktree into my own target directory. Its three programs are byte-identical to the build
 session's. The part is `tests/fixtures/corners/cornerplate.scad`, an 80 x 60 x 10 plate cut from a
 100 x 80 block:
@@ -41,7 +41,8 @@ all three versions: grey part, blue cut, red the relief past the walls.
 | relief past the walls, each notch corner: area a level / depth | - | 4.73 mm2 / 0.88 mm | 13.84 mm2 / 3.00 mm |
 | relief volume, each notch corner (9.5 mm deep) | 0 | 44.9 mm3 | 131.4 mm3 |
 | relief, all six corners | 0 | 200 mm3 | 595 mm3 |
-| block-sim cells below the model (= the reliefs, by design) | 0 | 174 | 481 |
+| block-sim gouge (611c08e) | 0 | 0 | 0 |
+| block-sim corner relief cells, reported apart (611c08e) | - | 174 (max 9.5 mm below the model) | 481 (max 9.5 mm) |
 | NC check issues | 0 | 0 | 0 |
 
 The relief rows come from `tools/relief49.py`. It sweeps the tool at every Z level of each program
@@ -59,10 +60,12 @@ depth.
 
 ## Caveats
 
-- The block simulation's "GOUGE" lines for the dogbone (174 cells, 9.5 mm deep) and the T-bone
-  (481 cells) are these reliefs. The model's corners are square, so any relief cuts past its walls
-  there. They are being relabelled on the branch, and I report them as relief, not gouge. The
-  plan's own 2.5D gouge check leaves the reliefs out.
+- At 611c08e the block simulation reports the reliefs apart from gouges. The CLI run now prints
+  "gouge check ... deepest 0.0000 mm below the part" for all three, then for the dogbone "corner
+  relief, as requested: 174 cells, max 9.500 mm below the part (not counted as gouges)" and for the
+  T-bone the same with 481 cells. At 7f50c56 these were GOUGE lines. The NC programs are
+  byte-identical at both commits, so only the report changed. The plan's own 2.5D gouge check leaves
+  the reliefs out too.
 - The build session's README gives 3:47 / 3:53 for the reliefs and 0.88 / 3.00 mm into the walls;
   my measurements agree.
 - Not checked on the machine: whether a 30 x 20 tenon really seats needs a cut part.
