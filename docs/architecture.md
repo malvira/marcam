@@ -261,6 +261,12 @@ impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
+  `left3d::coverage` (survey item 11) is the same face by face: points over each face region (or each
+  pick) about 0.3 mm apart by area, each checked along its normal (Jerard and Drysdale's point-vector
+  check) against the tri-dexel for the stock left, against the balls' centres along the feed moves for
+  gouges, and for the leans a tool square to X may take there (its ball touching, its shank clear of
+  the part, in 10 degree steps round the axis); the triangles left that a tool reaches are returned as
+  one painted id, picks for a rest finish.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
 

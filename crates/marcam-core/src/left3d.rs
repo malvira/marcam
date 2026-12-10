@@ -530,6 +530,244 @@ pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64
     out
 }
 
+/// What is left, face by face (survey item 11): the point-vector check (Jerard and Drysdale)
+/// on each face of the part, and how far a 4-axis tool can lean there.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct FaceCover {
+    /// The face: a face region's id ([`crate::geometry::face_regions`] at 30°) or a pick as
+    /// given.
+    pub id: String,
+    /// Points checked (about `spacing` mm apart over its triangles).
+    pub points: usize,
+    /// The most stock left along a point's normal (mm, at most 1), and the share of its points
+    /// with more than 0.05 mm.
+    pub worst: f64,
+    pub over: f64,
+    /// The deepest a ball went into the part at a point (mm; its centre nearer than its
+    /// radius, along the feed moves).
+    pub gouge: f64,
+    /// How many degrees round the axis a tool square to X may lean at its points and touch
+    /// them with its ball, its shank clear of the part: the median over the face (0: no
+    /// 4-axis pass reaches it), and the share of its points with none.
+    pub lean_deg: f64,
+    pub unreachable: f64,
+}
+
+/// The whole report: each face (worst first), and the faces left for a rest finish.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Coverage {
+    pub faces: Vec<FaceCover>,
+    /// The triangles with a point left over 0.05 mm that a tool reaches, as one painted face id
+    /// (`tri:...`, [`crate::surface::painted_id`]): picks for a rest finishing ("auto rest").
+    pub rest: Option<String>,
+    /// The simulation's grain (mm).
+    pub h: f64,
+}
+
+/// [`Coverage`] of `mesh` after `tps` (a rotary job on its bar, replayed through a tri-dexel of
+/// `h` mm): `faces` the picks to report on (face ids or painted ids; empty: every face region),
+/// `reach_r` the finishing ball's radius (its centre a radius off each point), `spacing` the
+/// points' spacing.
+pub fn coverage(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: &Mesh,
+    faces: &[String],
+    h: f64,
+    reach_r: f64,
+    spacing: f64,
+) -> Result<Coverage, String> {
+    let mut dx = Dexel::bar(job.stock.radius, job.stock.length, h);
+    // (the balls' centres along the feed moves, for the gouges: a point a ball's centre came
+    // nearer than its radius; exact where the tri-dexel's rays, a grain apart, read a face's
+    // edge as cut)
+    let cell = 0.5;
+    let key = |p: [f64; 3]| [0, 1, 2].map(|k| (p[k] / cell).floor() as i64);
+    let mut balls: std::collections::HashMap<[i64; 3], Vec<([f64; 3], f64)>> = Default::default();
+    for tp in tps {
+        let segs = crate::sim::segments(std::slice::from_ref(tp));
+        replay(&mut dx, &segs, &|t| solid(job, t), h, 0.15);
+        for sg in &segs {
+            let (Some(from), Some(t)) = (sg.from, sg.tool.and_then(|t| solid(job, t))) else {
+                continue;
+            };
+            if sg.rapid || !t.ball {
+                continue;
+            }
+            let n = (crate::dexel::seg_len(sg, from) / 0.05)
+                .ceil()
+                .clamp(1.0, 4000.0) as usize;
+            for k in 0..=n {
+                let (tip, dir) = crate::dexel::seg_at(sg, from, k as f64 / n as f64);
+                let c = [0, 1, 2].map(|i| tip[i] + t.radius * dir[i]);
+                balls.entry(key(c)).or_default().push((c, t.radius));
+            }
+        }
+    }
+    let gouge_at = |p: [f64; 3]| {
+        let g = key(p);
+        let mut most = 0.0f64;
+        for dx in -3..=3 {
+            for dy in -3..=3 {
+                for dz in -3..=3 {
+                    if let Some(v) = balls.get(&[g[0] + dx, g[1] + dy, g[2] + dz]) {
+                        for &(c, r) in v {
+                            let d = dot(sub(c, p), sub(c, p)).sqrt();
+                            most = most.max(r - d);
+                        }
+                    }
+                }
+            }
+        }
+        most
+    };
+    let near = Near::new(mesh, 1.0, reach_r + 2.0);
+    let out_sign = if check_mesh(mesh).volume < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let n = mesh.triangles.len();
+    // the faces: (id, its triangles)
+    let groups: Vec<(String, Vec<usize>)> = if faces.is_empty() {
+        let (regions, label) = crate::geometry::face_regions(mesh, 30.0);
+        regions
+            .iter()
+            .enumerate()
+            .map(|(k, r)| (r.id.clone(), (0..n).filter(|&i| label[i] == k).collect()))
+            .collect()
+    } else {
+        let (regions, label) = crate::geometry::face_regions(mesh, 30.0);
+        faces
+            .iter()
+            .map(|id| match crate::surface::painted(id, n) {
+                Some(t) => t.map(|t| (id.clone(), t)),
+                None => regions
+                    .iter()
+                    .position(|r| &r.id == id)
+                    .map(|k| (id.clone(), (0..n).filter(|&i| label[i] == k).collect()))
+                    .ok_or(format!("the part has no face {id:?}")),
+            })
+            .collect::<Result<_, _>>()?
+    };
+    let (lo, hi) = mesh.bounds().unwrap_or(([0.0; 3], [0.0; 3]));
+    let step = (0.5 * h).max(0.01);
+    let mut rest = vec![false; n];
+    let mut out = Vec::new();
+    for (id, tris) in groups {
+        let (mut pts, mut worst, mut over, mut gouge, mut none) =
+            (0usize, 0.0f64, 0usize, 0.0f64, 0usize);
+        let mut leans: Vec<f64> = Vec::new();
+        for &ti in &tris {
+            let t = &mesh.triangles[ti];
+            let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0]));
+            let c = [
+                u[1] * v[2] - u[2] * v[1],
+                u[2] * v[0] - u[0] * v[2],
+                u[0] * v[1] - u[1] * v[0],
+            ];
+            let l = dot(c, c).sqrt();
+            if l < 1e-12 {
+                continue;
+            }
+            let nrm = c.map(|x| x / l * out_sign);
+            // (about `spacing` apart by area, over the triangle evenly: the R2 sequence, folded
+            // back into the triangle; a long thin one no denser than a round one)
+            let count = ((0.5 * l) / (spacing * spacing)).ceil().max(1.0) as usize;
+            let (g1, g2) = (0.754_877_666_246_692_8, 0.569_840_290_998_053_3);
+            for q in 0..count {
+                {
+                    let (mut a, mut b) =
+                        ((0.5 + g1 * q as f64).fract(), (0.5 + g2 * q as f64).fract());
+                    if a + b > 1.0 {
+                        (a, b) = (1.0 - a, 1.0 - b);
+                    }
+                    let p = [0, 1, 2].map(|k| t[0][k] + a * u[k] + b * v[k]);
+                    // (the part's own length: not the bar behind it, nor its parted face)
+                    if p[0] < lo[0] + 0.05 || p[0] > hi[0] - 0.05 {
+                        continue;
+                    }
+                    pts += 1;
+                    let at = |s: f64| [0, 1, 2].map(|k| p[k] + s * nrm[k]);
+                    // stock along the normal, out from the face, and into the part
+                    let mut left = 0.0;
+                    let mut s = step;
+                    while s <= 1.0 && dx.solid_at(at(s)) {
+                        left = s;
+                        s += step;
+                    }
+                    let cut = gouge_at(p);
+                    // (the leans a tool square to X may take: its ball's centre a radius off the
+                    // face, the shank from it clear of the part, the axis no more than square
+                    // to the face)
+                    let cb = at(reach_r);
+                    let ball_clear = near
+                        .nearest_within(cb, reach_r)
+                        .is_none_or(|(d, _, _)| d >= reach_r - 0.02);
+                    let mut lean = 0.0;
+                    if ball_clear {
+                        for k in 0..36 {
+                            let th = (k as f64 * 10.0).to_radians();
+                            let dir = [0.0, th.cos(), th.sin()];
+                            // (the ball touches the point: the axis no further than square to
+                            // its normal)
+                            if dot(dir, nrm) < -0.05 {
+                                continue;
+                            }
+                            let clear = (1..=30).all(|q| {
+                                let s = q as f64 * 0.5;
+                                let r = [cb[0], cb[1] + dir[1] * s, cb[2] + dir[2] * s];
+                                near.nearest_within(r, reach_r)
+                                    .is_none_or(|(d, _, _)| d >= reach_r - 0.02)
+                            });
+                            if clear {
+                                lean += 10.0;
+                            }
+                        }
+                    }
+                    leans.push(lean);
+                    if lean == 0.0 {
+                        none += 1;
+                    }
+                    // (a gouge past a hair, where the part was in the stock)
+                    if cut > 0.01 && p[1].hypot(p[2]) < job.stock.radius {
+                        gouge = gouge.max(cut);
+                    }
+                    worst = worst.max(left);
+                    if left > 0.05 {
+                        over += 1;
+                        if lean > 0.0 {
+                            rest[ti] = true;
+                        }
+                    }
+                }
+            }
+        }
+        if pts == 0 {
+            continue;
+        }
+        leans.sort_by(f64::total_cmp);
+        out.push(FaceCover {
+            id,
+            points: pts,
+            worst,
+            over: over as f64 / pts as f64,
+            gouge,
+            lean_deg: leans[leans.len() / 2],
+            unreachable: none as f64 / pts as f64,
+        });
+    }
+    out.sort_by(|a, b| b.over.total_cmp(&a.over).then(b.worst.total_cmp(&a.worst)));
+    Ok(Coverage {
+        faces: out,
+        rest: rest
+            .iter()
+            .any(|&r| r)
+            .then(|| crate::surface::painted_id(&rest)),
+        h,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

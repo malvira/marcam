@@ -305,7 +305,9 @@ The same JSON API is available from Python as `plan_and_post`, `simulate`, `esti
 The CLI covers the same features:
 
 - `run`, `simulate`, `verify`, `estimate` and `toolpath`;
-- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top);
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top;
+  `--faces`, survey item 11: face by face, each face's stock left along its normals, gouges, how far a 4-axis
+  tool may lean there, and the faces left for a rest finish as one painted id to pick; Rust: `left3d::coverage`);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));

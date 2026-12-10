@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Material left, face by face (2026-12-10, branch feature/survey-11-coverage)
+
+(The toolpath survey's item 11) `marcam left3d <project> --faces` reports each face of the part (or the picks given with `--picks`): how much stock is left along its normals (worst, and the share of its points over 0.05 mm), how deep a ball went into it, and how far round the axis a tool square to X may lean there and still reach it (0: no 4-axis pass reaches that face); and it gives the triangles left that a tool reaches as one painted face id, to pick for a rest finish. On fins leaning 30 degrees (`tests/fixtures/leaning_fins`) after a rotary finish over the axis, the report lists the fins' sides and the hub under them (a quarter of the points under the fins out of reach of any 4-axis tool), and a flowline on the blade sides picked from its rest faces cuts what is left on them from 39% of their points to 15%. Rust: `left3d::coverage`.
+
 ### Fix: Material left: no holes in the picture for a second after a turn (2026-12-08)
 
 After each turn, the sharp picture was shown before its slowest rays were in, those pixels left out: on Mar's impeller the blades showed holes for about a second. The picture the turn left on the screen now stays until every ray is in, then the exact one replaces it.

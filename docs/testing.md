@@ -509,7 +509,14 @@ The standard check for any operation that cuts to the part: judge it on the part
   (rotary jobs). On a block in a vise it simulates the block (`simulate_block_job`, `--h` mm cells)
   and measures it against the part's top: exit 1 when more than 0.05 mm is left anywhere on the part
   (inside corners a ball cannot reach included) or it is cut more than 0.02 mm below it.
-- In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
+- `marcam left3d <project> --faces [--picks <ids>]` (survey item 11) reports face by face: the stock
+  left along each point's normal (the tri-dexel), the deepest a ball's centre came nearer than its
+  radius (the gouge), the degrees round the axis a tool square to X may lean and reach the point, and
+  the triangles left for a rest finish as one painted id; exit 1 when a face has over 0.05 mm left.
+- In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`; the face-by-face report:
+  `--test coverage` (not in `--fast`), on `tests/fixtures/leaning_fins` (its `.scad` beside it): uncut,
+  every face left and none gouged; after a rotary finish, the faces under the fins partly out of reach,
+  and a flowline on the blade sides picked from the report's rest faces leaves far less on them.
 - In the app: Material left, coloured over the part.
 
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
