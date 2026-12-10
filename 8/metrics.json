@@ -1,0 +1,96 @@
+{
+ "before_foot": {
+  "cut_mm": 3855.169111216494,
+  "cut_n": 17529,
+  "cut_min": 7.7776378250344145,
+  "descent_mm": 6.383159183088819,
+  "descent_n": 20,
+  "descent_min": 0.10172756521496709,
+  "rapid_mm": 350.48771885999685,
+  "rapid_n": 34,
+  "retracts": 10,
+  "path_mm": 4212.03998925958,
+  "a_travel_deg": 6914.172,
+  "a_reversals": 245,
+  "y_travel_mm": 712.3279999999999,
+  "y_range_mm": [
+   -10.334,
+   10.334
+  ],
+  "a_travel_rapid_deg": 1436.25,
+  "total_min": 10.35,
+  "rapids_min": 0.45,
+  "other_min": 1.0333333333333325,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 8.752192420721823,
+  "descent_min_est": 0.11447424594484513,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/8/proj/out/before_foot.nc: 10 min 21 s (cutting 8 min 52 s over 8803 mm, rapids 27 s over 805 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "C:/Users/malvira/ClaudeCode/survey-work/8/proj/out/before_foot.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 16.5, ramp 30 deg)",
+  "verify_issues": [],
+  "left3d": {
+   "max_left": 6.257222287406295,
+   "over": [
+    145337,
+    134110,
+    128142,
+    95364
+   ],
+   "unreachable": 0,
+   "max_unreachable": 0.0,
+   "undercut": 0,
+   "max_undercut": 0.0,
+   "points": 443488
+  }
+ },
+ "after_rolling_ball": {
+  "cut_mm": 3852.8159771037767,
+  "cut_n": 17178,
+  "cut_min": 7.773717819196358,
+  "descent_mm": 6.383159183088819,
+  "descent_n": 20,
+  "descent_min": 0.10172756521496709,
+  "rapid_mm": 345.0877611957985,
+  "rapid_n": 34,
+  "retracts": 10,
+  "path_mm": 4204.286897482664,
+  "a_travel_deg": 6656.394,
+  "a_reversals": 223,
+  "y_travel_mm": 675.2949999999998,
+  "y_range_mm": [
+   -10.334,
+   10.334
+  ],
+  "a_travel_rapid_deg": 1436.25,
+  "total_min": 10.3,
+  "rapids_min": 0.45,
+  "other_min": 1.05,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 8.68632991149127,
+  "descent_min_est": 0.11367008850873077,
+  "rotary": true,
+  "estimate": "C:/Users/malvira/ClaudeCode/survey-work/8/proj/out/after_rolling_ball.nc: 10 min 18 s (cutting 8 min 48 s over 8542 mm, rapids 27 s over 798 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "C:/Users/malvira/ClaudeCode/survey-work/8/proj/out/after_rolling_ball.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 16.5, ramp 30 deg)",
+  "verify_issues": [],
+  "left3d": {
+   "max_left": 6.257222287406295,
+   "over": [
+    142425,
+    134037,
+    128081,
+    95327
+   ],
+   "unreachable": 0,
+   "max_unreachable": 0.0,
+   "undercut": 0,
+   "max_undercut": 0.0,
+   "points": 443554
+  }
+ }
+}
