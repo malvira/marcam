@@ -4138,6 +4138,12 @@ fn plan_cached(
 
 /// (survey item 16) Links this many tool diameters long at most are shortened.
 const SHORT_LINK_DIAMETERS: f64 = 3.0;
+/// (survey item 16) The feed a short link goes across at (mm/min): below the safe height it is
+/// not a rapid, but faster than cutting (five times the feed, at most 2000), item 27's air feed
+/// (`three_axis::air_feed` on its branch: whichever lands second uses the other's).
+fn short_link_feed(feed: f64) -> f64 {
+    feed.max((5.0 * feed).min(2000.0))
+}
 /// (survey item 16) How far over the stock left a short link goes (mm).
 const SHORT_LINK_CLEAR: f64 = 1.0;
 
@@ -4256,14 +4262,14 @@ pub fn short_links(job: &Job, ops: &[&Operation], mut hm: sim3::Heightmap3, move
                                 y: None,
                                 z: Some(hop),
                             });
-                            // (across at the cutting feed: a rapid below the safe height is not
-                            // the controller's to take across the stock)
+                            // (across at the air feed: a rapid below the safe height is not the
+                            // controller's to take across the stock)
                             out.push(Move::Line3 {
                                 x: qx,
                                 y: qy,
                                 z: hop,
                                 axis: [0.0, 0.0, 1.0],
-                                feed,
+                                feed: short_link_feed(feed),
                             });
                             if (qz - hop).abs() > 1e-9 {
                                 out.push(Move::Rapid3 {
