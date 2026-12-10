@@ -8,7 +8,8 @@
   "offset", loops round the outline with each sharp corner traced down its bisector. On the test
   arrow (90 degree bit, 1.2 mm deep at most) the walls come out within 0.005 mm of the V's
   instead of 0.114 mm, in 4:43 against 6:58 on the Z1. Inlay "male" cuts the plug of the same
-  outline, mirrored, to fit its pocket with a glue gap.
+  outline, mirrored, to fit its pocket with a glue gap; a plug deeper than the bit's V is
+  warned of when it is planned (its shank would rub the plug's walls).
 
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 

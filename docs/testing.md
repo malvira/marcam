@@ -60,7 +60,8 @@ V-carve upgrades (survey item 32): `crates/marcam-core/tests/vcarve_inlay.rs` (n
 `--fast`): an arrow V-carved in rows and in offset loops, simulated at 0.05 mm (the walls off the
 V by the rows' ridges, true with loops); its male plug turned over in the pocket (no cell lower
 than the floor, the glue gap on the walls); `raster_and_none_are_as_they_were`. The usereye
-section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`.
+section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`. `a_plug_deeper_than_the_v_is_warned_of`: a plug 2.2 mm deep with the 1.59 mm V is
+warned of, 1.5 mm not.
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4

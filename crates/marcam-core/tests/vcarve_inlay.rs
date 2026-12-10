@@ -148,3 +148,21 @@ fn raster_and_none_are_as_they_were() {
     let b = plan(&job(json!({"vcarve_pattern": "raster", "inlay": "none"}))).unwrap();
     assert_eq!(a[0].moves, b[0].moves);
 }
+
+/// A male plug deeper than the bit's V (the 90 degree 3.175 bit: 1.59 mm) is warned of when it is
+/// planned; within it, not.
+#[test]
+fn a_plug_deeper_than_the_v_is_warned_of() {
+    let warned = |s: f64| {
+        let tps = plan(&job(
+            json!({"inlay": "male", "start_depth": s, "glue_gap": 0.1}),
+        ))
+        .unwrap();
+        tps[0]
+            .notes
+            .iter()
+            .any(|w| w.contains("deeper than the bit's"))
+    };
+    assert!(warned(1.0));
+    assert!(!warned(0.3));
+}

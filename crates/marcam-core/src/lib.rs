@@ -3068,9 +3068,21 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         eg::engrave(&mut b, top_of(o.top), safe_r, o).map_err(err)?
                     }
                     Operation::Vcarve(o) => {
-                        let ToolShape::Vbit { angle, .. } = shape else {
+                        let ToolShape::Vbit { angle, diameter } = shape else {
                             unreachable!("checked above")
                         };
+                        // (survey item 32) a male plug deeper than the bit's V: its shank
+                        // rubs the plug's walls
+                        if let Some(dia) = diameter.filter(|_| o.inlay == "male") {
+                            let v = 0.5 * dia / (angle / 2.0).to_radians().dtan();
+                            let deep = o.start_depth + o.max_depth;
+                            if deep > v + 1e-6 {
+                                b.warnings.push(format!(
+                                    "vcarve (#{}): the male plug goes {deep:.2} mm deep (start depth and carve depth), deeper than the bit's {v:.2} mm of V: its shank would rub the plug's walls; lower the start depth or the carve depth",
+                                    *next_op
+                                ));
+                            }
+                        }
                         eg::vcarve(&mut b, top_of(o.top), safe_r, (angle / 2.0).to_radians(), o)
                             .map_err(err)?
                     }

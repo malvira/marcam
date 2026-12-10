@@ -205,7 +205,9 @@ outer flank lies on the wall, then each sharp outside corner of the outline trac
 bisector, deepening with `Region::distance`, to where its walls stop meeting: corner sharpening,
 the crease the loops' corners a step apart would leave short) and `male_plug` (the outline mirrored about its middle, rows across
 it and the V's width round it, the tip `start_depth` plus the distance out from the plug's wall
-down the V). The default rows are `vcarve` as before.
+down the V; `plan_program` warns when the start depth and carve depth together are deeper than
+the bit's V, its diameter's half over the tangent of its half angle). The default rows are
+`vcarve` as before.
 
 ## Conventions
 
