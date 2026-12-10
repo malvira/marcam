@@ -48,3 +48,15 @@ the same within 0.1% in all three. 0 NC issues.
 - Note for the build session: left3d with survey-work/30/marcam.exe (03:35) gave the after up to
   2.5 mm left round the boss. Its convert drops the waterline's scallop (the bug fixed on the
   branch). The branch build (04:48) gives the numbers above.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `cusp_levels_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_lastop_app.png`, `app/before_left.png`
+- even: `app/even_app.png`, `app/even_lastop_app.png`, `app/even_left.png`
