@@ -299,6 +299,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `viewcube.js` | handles in the 3D view (`rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth), written to its form's fields; `tree.rangeInfo()` says which it has) |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
 | `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
+| `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
@@ -422,8 +423,25 @@ ring in `--sel-bg`. Checkboxes sit two to a row, the box before its name. Groups
 Geometry, the stock's and the part's folds) have uppercase 10.5 px headers over a 1 px rule; folded
 ones a chevron, and their state on the header line in a chip (`.state-chip`, e.g. "2 picked"). A
 choice of 2 to 4 options marked `data-seg` is a segmented control (`segmented.js`), the chosen
-segment in the selection colours; longer lists stay dropdowns, and so does the tool list. Number
-fields are plain text boxes. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
+segment in the selection colours; longer lists stay dropdowns, and so does the tool list.
+
+Number fields are scrub fields (`scrub.js`), as in Blender. Dragged sideways on the number, the
+value moves one fine step every 6 px: a tenth of the value's power of ten (0.01 at 0.4, 100 at
+1200), fixed when the drag starts; at 0 a tenth of the registry's `typical` size's (else 1 for mm
+and degrees, 100 for feeds). Ctrl moves whole steps snapped to that grid (0.1 at 0.4), Shift ten
+times finer; whole numbers step 1 (Ctrl 10). The value shows live while it is dragged, with no
+events: the forms see nothing until it is let go, then one `input` and one `change`, so the
+operation plans once. While one is dragged the panel is not drawn again under it (`held()` in
+`tree.js`). A click without moving (under 3 px) puts the caret where it was clicked, to type; Enter
+or leaving it sets it, Esc puts it back. What is typed may carry inches (`2in`, `2"`, `1/8 in`) and
+is read into the field's unit before the form reads it; what cannot be read or is outside the
+field's `min` and `max` stays red with the reason under it ("Highest is 90") and is not applied,
+never clamped. Arrows at the ends, the arrow keys and the wheel nudge one fine step; the wheel only
+once the pointer has rested on the field 300 ms or it has the focus (otherwise the pane scrolls).
+A field at its default is grey italic; an empty Auto field says Auto. Not scrub fields: tools,
+choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, `floor`,
+`index_a`, the ranges, the typed geometry under Advanced), the finish slider, lists and driven
+fields. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
 centre of the 3D view, over it, so the view keeps all its room; the view cube stays in its corner.
 
 ## Adding to the architecture

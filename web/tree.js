@@ -18,6 +18,7 @@ import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
+import { scrubbing, scrubWrap } from "./scrub.js";
 
 /** The types whose geometry is a placeholder until something is picked (a contour round the whole
  *  bar, a pocket's rectangle): a new one is not planned before a pick. */
@@ -249,8 +250,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
 
-  /** Whether a slider of the operation's form is held. */
-  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]);
+  /** Whether a slider of the operation's form is held, or a scrub field in the panel dragged. */
+  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree"));
+  // (Mar's spec) not scrub fields: positions and coordinates (where, not how much), the tool's
+  // number, and lists
+  const NOT_SCRUBBED = new Set(["x", "x_start", "x_end", "top", "floor", "index_a", "rest_tool", "tool"]);
+  /** Whether an operation's field is drawn as a scrub field. */
+  const scrubs = (p, v) => (p.kind === "number" || p.kind === "integer") && !NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name) && !Array.isArray(v) && !Array.isArray(p.default);
   function render() {
     if (held()) return void (t.renderLater = true);
     const box = $("tree");
@@ -1318,7 +1324,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       } else {
         // (a number left at its default, not written in the project: its default shown)
         const text = v == null ? (typeof p.default === "number" ? p.default : "") : Array.isArray(v) ? v.join(", ") : v;
-        html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.required ? "required" : ""}"></label>`;
+        const ph = p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.auto ? "Auto" : p.required ? "required" : "";
+        if (scrubs(p, v)) {
+          // (a scrub field, see scrub.js: dragged, typed, nudged)
+          const data = `data-scrub="${p.kind === "integer" ? "int" : ""}" data-unit="${esc(p.unit || "")}"${p.min != null ? ` data-min="${p.min}"` : ""}${p.max != null ? ` data-max="${p.max}"` : ""}${p.typical != null ? ` data-typical="${p.typical}"` : ""}${typeof p.default === "number" ? ` data-default="${p.default}"` : ""}`;
+          html += `<label title="${esc(p.help)}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;
+        } else html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${ph}"></label>`;
       }
     };
     for (const p of ty.params) {
@@ -3071,6 +3082,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (await wcs.onField(el)) return;
     if (el.dataset?.scad) return applyScad(el);
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
+      // (applied now: not again a moment later, as typed; a scrub field let go sends both)
+      if (el.tagName === "INPUT" && el.dataset?.scrub != null) clearTimeout(paneTimer);
       const s = setup();
       if (!s) return;
       // (Mar #30) X, Y and Z kept equal as they are typed, or not; a scale typed applies as typed
@@ -3326,13 +3339,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (a slider held: the form is not drawn again under it, the drag was lost; drawn, and what it was dragged
   // to applied, once it is let go)
   const letGo = () => {
-    if (!t.sliding) return;
+    if (!t.sliding && !t.renderLater) return;
+    if (scrubbing($("tree"))) return;
     t.sliding = null;
     if (!t.renderLater) return;
     t.renderLater = false;
     setTimeout(render, 0);
   };
-  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, letGo);
+  for (const ev of ["pointerup", "pointercancel", "scrubend"]) addEventListener(ev, letGo);
   addEventListener("blur", (ev) => ev.target === window && letGo());
   // (the operation form's More: kept open or shut as the person left it)
   $("tree").addEventListener("toggle", (ev) => {

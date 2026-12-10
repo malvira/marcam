@@ -379,6 +379,12 @@ Rules:
 - A choice of 2 to 4 options is a segmented control (`web/segmented.js`): its `<select>` stays in the
   form, hidden, and stays the field (read and set it by `[name=...]` or id); to see or press it on
   screen, use the control, `[data-seg-for=<name or id>]` and its `button[data-seg-val=...]`.
+- A number field is a scrub field (`web/scrub.js`): a press on it does not focus it; the click
+  (press and release without moving) does, with the caret where it was clicked. Typing works as
+  before once it has the focus. A drag on it changes it with no events until the release. The
+  section "scrub fields" drives one by its name on the screen. Its step maths and typed values are
+  unit-tested in `web/tests/scrub.test.mjs` (in the fast gate). `--dark` runs the page with the
+  system set to dark.
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)

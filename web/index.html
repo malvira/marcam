@@ -100,18 +100,18 @@
           <option value="tapered_ball">tapered ball</option>
           <option value="drill">drill</option>
           <option value="thread_mill">thread mill</option></select></label>
-        <label>Diameter <input id="tfDiameter" type="number" step="any" required></label>
-        <label>Angle (V) <input id="tfAngle" type="number" step="any"></label>
-        <label>Corner r <input id="tfCorner" type="number" step="any"></label>
-        <label>Tip Ø (tapered) <input id="tfTip" type="number" step="any"></label>
-        <label>Taper °/side <input id="tfTaper" type="number" step="any"></label>
-        <label>Flute length <input id="tfFlute" type="number" step="any"></label>
-        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø <input id="tfNeck" type="number" step="any" min="0" placeholder="auto"></label>
-        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length <input id="tfNeckLen" type="number" step="any" min="0" placeholder="none"></label>
-        <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank Ø <input id="tfShank" type="number" step="any" min="0" placeholder="auto"></label>
-        <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper <input id="tfTaperLen" type="number" step="any" min="0" placeholder="none"></label>
-        <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout <input id="tfStickout" type="number" step="any" min="0" placeholder="auto"></label>
-        <label>Flutes <input id="tfFlutes" type="number" step="1" min="1" placeholder="2"></label>
+        <label>Diameter <span class="scrub"><input id="tfDiameter" type="number" step="any" required data-scrub data-unit="mm"></span></label>
+        <label>Angle (V) <span class="scrub"><input id="tfAngle" type="number" step="any" data-scrub data-unit="deg" data-typical="10"></span></label>
+        <label>Corner r <span class="scrub"><input id="tfCorner" type="number" step="any" data-scrub data-unit="mm"></span></label>
+        <label>Tip Ø (tapered) <span class="scrub"><input id="tfTip" type="number" step="any" data-scrub data-unit="mm"></span></label>
+        <label>Taper °/side <span class="scrub"><input id="tfTaper" type="number" step="any" data-scrub data-unit="deg"></span></label>
+        <label>Flute length <span class="scrub"><input id="tfFlute" type="number" step="any" data-scrub data-unit="mm"></span></label>
+        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø <span class="scrub"><input id="tfNeck" type="number" step="any" min="0" placeholder="auto" data-scrub data-unit="mm"></span></label>
+        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length <span class="scrub"><input id="tfNeckLen" type="number" step="any" min="0" placeholder="none" data-scrub data-unit="mm"></span></label>
+        <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank Ø <span class="scrub"><input id="tfShank" type="number" step="any" min="0" placeholder="auto" data-scrub data-unit="mm"></span></label>
+        <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper <span class="scrub"><input id="tfTaperLen" type="number" step="any" min="0" placeholder="none" data-scrub data-unit="mm"></span></label>
+        <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout <span class="scrub"><input id="tfStickout" type="number" step="any" min="0" placeholder="auto" data-scrub data-unit="mm"></span></label>
+        <label>Flutes <span class="scrub"><input id="tfFlutes" type="number" step="1" min="1" placeholder="2" data-scrub="int"></span></label>
         <label>Number <input id="tfNumber" type="number" step="1"></label>
         <fieldset id="tfCutting" class="tf-cutting"><legend>Cutting data</legend>
           <div class="small muted">Per stock material and operation type. A new operation takes the row that fits best: its type in the setup's material, then any type in that material, then its type in any material; else computed values. Blank: not given.</div>
@@ -285,13 +285,13 @@
         <label>Common sizes <select id="sdCommon" aria-label="Common stock sizes"></select></label>
       </div>
       <div id="sdMargins" class="sd-dims">
-        <label data-for="bar">Margin round the part <input id="sdMargin" type="number" step="any" min="0" value="0.5"> <span class="u">mm</span></label>
-        <label data-for="block">X&minus; side <input id="sdMxl" type="number" step="any" min="0" placeholder="2"> <span class="u">mm</span></label>
-        <label data-for="block">X+ side <input id="sdMxh" type="number" step="any" min="0" placeholder="2"> <span class="u">mm</span></label>
-        <label data-for="block">Y&minus; side <input id="sdMyl" type="number" step="any" min="0" placeholder="2"> <span class="u">mm</span></label>
-        <label data-for="block">Y+ side <input id="sdMyh" type="number" step="any" min="0" placeholder="2"> <span class="u">mm</span></label>
-        <label data-for="block">Below the part <input id="sdMzb" type="number" step="any" min="0" placeholder="2"> <span class="u">mm</span></label>
-        <label data-for="bar">Held in the chuck <input id="sdChuckFit" type="number" step="any" min="0" placeholder="12"> <span class="u">mm</span></label>
+        <label data-for="bar">Margin round the part <span class="scrub"><input id="sdMargin" type="number" step="any" min="0" value="0.5" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">X&minus; side <span class="scrub"><input id="sdMxl" type="number" step="any" min="0" placeholder="2" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">X+ side <span class="scrub"><input id="sdMxh" type="number" step="any" min="0" placeholder="2" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">Y&minus; side <span class="scrub"><input id="sdMyl" type="number" step="any" min="0" placeholder="2" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">Y+ side <span class="scrub"><input id="sdMyh" type="number" step="any" min="0" placeholder="2" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">Below the part <span class="scrub"><input id="sdMzb" type="number" step="any" min="0" placeholder="2" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="bar">Held in the chuck <span class="scrub"><input id="sdChuckFit" type="number" step="any" min="0" placeholder="12" data-scrub></span> <span class="u">mm</span></label>
       </div>
       <div id="sdCarry" class="sd-dims hidden">
         <label title="The setup whose stock (as it left it) this one starts from">From <select id="sdCarryFrom" aria-label="The setup whose stock this one takes"></select></label>
@@ -307,22 +307,22 @@
       </div>
       <div id="sdDims" class="sd-dims">
         <!-- (each shape's own sizes, all of them, with units) -->
-        <label data-for="round">Diameter &Oslash; <input id="sdDia" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="square">Side (across flats) <input id="sdSide" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="rect">Width (Y) <input id="sdW" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="rect">Height (Z) <input id="sdH" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="hex">Across flats <input id="sdAf" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="hex">Across corners <input id="sdAc" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="square rect hex">Turned (a flat on top at 0) <input id="sdAngle" type="number" step="any" value="0"> &deg;</label>
-        <label data-for="round square rect hex">Length (X) <input id="sdLen" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="round square rect hex">Held in the chuck <input id="sdChuck" type="number" step="any" min="0" placeholder="0"> <span class="u">mm</span></label>
-        <label data-for="block">X size <input id="sdBx" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="block">Y size <input id="sdBy" type="number" step="any" min="0"> <span class="u">mm</span></label>
-        <label data-for="block">Z height <input id="sdBz" type="number" step="any" min="0"> <span class="u">mm</span></label>
+        <label data-for="round">Diameter &Oslash; <span class="scrub"><input id="sdDia" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="square">Side (across flats) <span class="scrub"><input id="sdSide" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="rect">Width (Y) <span class="scrub"><input id="sdW" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="rect">Height (Z) <span class="scrub"><input id="sdH" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="hex">Across flats <span class="scrub"><input id="sdAf" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="hex">Across corners <span class="scrub"><input id="sdAc" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="square rect hex">Turned (a flat on top at 0) <span class="scrub"><input id="sdAngle" type="number" step="any" value="0" data-scrub data-unit="deg"></span> &deg;</label>
+        <label data-for="round square rect hex">Length (X) <span class="scrub"><input id="sdLen" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="round square rect hex">Held in the chuck <span class="scrub"><input id="sdChuck" type="number" step="any" min="0" placeholder="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">X size <span class="scrub"><input id="sdBx" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">Y size <span class="scrub"><input id="sdBy" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
+        <label data-for="block">Z height <span class="scrub"><input id="sdBz" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label>
         <label data-for="block" title="Where the part's corner sits on the block (blank: centred)">Part from X&minus; edge <input id="sdPx" type="number" step="any" placeholder="centred"> <span class="u">mm</span></label>
         <label data-for="block" title="Where the part's corner sits on the block (blank: centred)">Part from Y&minus; edge <input id="sdPy" type="number" step="any" placeholder="centred"> <span class="u">mm</span></label>
       </div>
-      <div id="sdJawsRow" class="sd-dims"><label title="How much of the stock the vise's jaws hold, up from its bottom (blank: 3 mm or a third of a block, 40% of a bar)">Gripped by the jaws <input id="sdJaws" type="number" step="any" min="0"> <span class="u">mm</span></label></div>
+      <div id="sdJawsRow" class="sd-dims"><label title="How much of the stock the vise's jaws hold, up from its bottom (blank: 3 mm or a third of a block, 40% of a bar)">Gripped by the jaws <span class="scrub"><input id="sdJaws" type="number" step="any" min="0" data-scrub></span> <span class="u">mm</span></label></div>
       <canvas id="sdEnd" width="170" height="170" aria-label="The stock's section with the part's outline (looking along X)"></canvas>
     </fieldset>
     <div id="sdWarn" class="error hidden" role="alert"></div>

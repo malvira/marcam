@@ -567,3 +567,26 @@ body[data-wcspick] #view3d canvas { cursor: crosshair; }
 .tp-fields > label > input, .tp-fields > label > select, .tp-fields > label > .seg { width: 100%; min-width: 0; }
 .tp-fields input, #toolPick #tpSearch, #toolPick #tpKind, #toolPick #tpNewName { height: var(--ctl-h); padding: 0 9px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 .tp-fields > label:first-child { grid-column: 1 / -1; }
+/* scrub fields (scrub.js): drag sideways on the number, click to type, arrows at the ends to nudge */
+.scrub { position: relative; display: flex; align-items: stretch; width: 100%; min-width: 0; }
+.scrub > input[data-scrub] { flex: 1 1 auto; width: 100%; min-width: 0; padding-left: 18px !important; padding-right: 18px !important; cursor: ew-resize; font-variant-numeric: tabular-nums; }
+.scrub > input[data-scrub]:focus { cursor: text; }
+.scrub > .scrub-dec, .scrub > .scrub-inc { position: absolute; top: 1px; bottom: 1px; z-index: 1; width: 16px; min-width: 0; height: auto; padding: 0; margin: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 0; opacity: 0; cursor: pointer; }
+.scrub > .scrub-dec { left: 1px; }
+.scrub > .scrub-inc { right: 1px; }
+.scrub > .scrub-dec::before, .scrub > .scrub-inc::before { content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; border-left: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; }
+.scrub > .scrub-dec::before { transform: translate(-30%, -50%) rotate(45deg); }
+.scrub > .scrub-inc::before { transform: translate(-70%, -50%) rotate(-135deg); }
+.scrub:hover > .scrub-dec, .scrub:hover > .scrub-inc, .scrub:focus-within > .scrub-dec, .scrub:focus-within > .scrub-inc { opacity: 1; }
+.scrub > .scrub-dec:hover, .scrub > .scrub-inc:hover { background: var(--hover); color: var(--ink); }
+.scrub:hover > input[data-scrub]:not(:focus) { background: var(--hover); }
+/* dragged: the accent border, the resize cursor everywhere until let go */
+.scrub.scrubbing > input[data-scrub] { border-color: var(--accent) !important; background: var(--sel-bg) !important; color: var(--sel-ink) !important; font-style: normal !important; }
+body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: none !important; }
+/* still at its default (or empty, showing it): grey italic */
+.scrub.at-default > input[data-scrub] { color: var(--muted); font-style: italic; }
+.scrub > input[data-scrub]::placeholder { color: var(--muted); font-style: italic; opacity: 1; }
+/* what cannot be taken: red, with the reason under it (over what is below: nothing moves) */
+.scrub.bad > input[data-scrub] { color: var(--bad) !important; font-style: normal; border-color: var(--bad) !important; background: var(--bad-bg) !important; }
+.scrub-why { position: absolute; top: calc(100% + 2px); left: 0; z-index: 30; padding: 2px 7px; border: 1px solid var(--bad); border-radius: 4px; background: var(--panel); color: var(--bad); font-size: 11px; font-style: normal; line-height: 16px; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
+.fit-row .scrub { width: 7em; }

@@ -47,14 +47,14 @@ export function setupToolDialogs({ $, state, readJob, writeJob, userLibraries, e
     <div id="tpList" class="tp-list" role="listbox" aria-label="Library tools"></div>
     <details id="tpNew" class="op-group"><summary>New tool...</summary>
       <div class="tp-fields"><label>Type <select id="tpNewKind" data-seg>${KINDS.slice(0, 3).map((k) => `<option>${k}</option>`).join("")}</select></label>
-        <label>Diameter (mm) <input id="tpNewDia" type="number" step="0.001" value="3.175" size="6"></label>
-        <label>Flute (mm) <input id="tpNewFlute" type="number" step="0.1" value="12" size="5"></label>
-        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø (mm) <input id="tpNewNeck" type="number" step="0.001" min="0" placeholder="auto" size="5"></label>
-        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length (mm) <input id="tpNewNeckLen" type="number" step="0.1" min="0" placeholder="none" size="5"></label>
-        <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank (mm) <input id="tpNewShank" type="number" step="0.001" min="0" placeholder="auto" size="5"></label>
-        <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper (mm) <input id="tpNewTaper" type="number" step="0.1" min="0" placeholder="none" size="5"></label>
-        <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout (mm) <input id="tpNewStickout" type="number" step="0.1" min="0" placeholder="auto" size="5"></label>
-        <label>Angle (deg, V) <input id="tpNewAngle" type="number" step="1" value="90" size="4"></label></div>
+        <label>Diameter (mm) <span class="scrub"><input id="tpNewDia" type="number" step="0.001" value="3.175" size="6" data-scrub data-unit="mm"></span></label>
+        <label>Flute (mm) <span class="scrub"><input id="tpNewFlute" type="number" step="0.1" value="12" size="5" data-scrub data-unit="mm"></span></label>
+        <label title="Across the neck between the flutes and the shank, when it is narrower than the cut. Blank: as wide as the cut">Neck Ø (mm) <span class="scrub"><input id="tpNewNeck" type="number" step="0.001" min="0" placeholder="auto" size="5" data-scrub data-unit="mm"></span></label>
+        <label title="From the tip to where the neck ends and the cone or the shank starts. Blank: the flute length (no neck)">Neck length (mm) <span class="scrub"><input id="tpNewNeckLen" type="number" step="0.1" min="0" placeholder="none" size="5" data-scrub data-unit="mm"></span></label>
+        <label title="Across the shank above the flutes. Blank: the cutting diameter, 3.175 mm for a smaller cutter">Shank (mm) <span class="scrub"><input id="tpNewShank" type="number" step="0.001" min="0" placeholder="auto" size="5" data-scrub data-unit="mm"></span></label>
+        <label title="Length of the cone above the flutes, from the cutting diameter to the shank's. Blank: none, the shank straight from the flutes">Shank taper (mm) <span class="scrub"><input id="tpNewTaper" type="number" step="0.1" min="0" placeholder="none" size="5" data-scrub data-unit="mm"></span></label>
+        <label title="From the tip to the holder. Blank: the flute length and 5 mm">Stickout (mm) <span class="scrub"><input id="tpNewStickout" type="number" step="0.1" min="0" placeholder="auto" size="5" data-scrub data-unit="mm"></span></label>
+        <label>Angle (deg, V) <span class="scrub"><input id="tpNewAngle" type="number" step="1" value="90" size="4" data-scrub data-unit="deg"></span></label></div>
       <div class="row small"><input id="tpNewName" placeholder="Description" aria-label="New tool description"> <button type="button" id="tpNewAdd">Add this tool</button></div>
     </details>
     <div class="muted small">Added as the next free tool number (Tools &gt; Tool numbers to change it).</div>

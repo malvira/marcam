@@ -8,6 +8,7 @@
 import { fitBar, kindOf, lyingBar, parseStl, placePart, stockSpecOf, UP_AXIS } from "./project.js";
 import { applyPreset, matchingPreset, presetsOf } from "./fixturepresets.js";
 import { scaleOf } from "./handles.js";
+import { scrubWrap } from "./scrub.js";
 
 const TYPES = [
   ["block", "Plate"],
@@ -105,7 +106,7 @@ export function stockPane(doc, s, esc, opts = {}) {
   const cur = from ? `cut:${from.id}` : st.shape === "file" ? "file" : spec?.shape;
   const opts1 = TYPES.filter(([k]) => vise || k !== "block").map(([k, n]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${n}</option>`);
   for (const x of doc.setups.slice(0, at)) opts1.push(`<option value="cut:${esc(x.id)}" ${`cut:${x.id}` === cur ? "selected" : ""}>Cut result of ${esc(x.name || x.id)}</option>`);
-  const f = (id, label, v, title = "") => `<label ${title ? `title="${esc(title)}"` : ""}>${label} <input id="${id}" type="text" inputmode="decimal" value="${v == null ? "" : r3(v)}"> <span class="u">mm</span></label>`;
+  const f = (id, label, v, title = "") => `<label ${title ? `title="${esc(title)}"` : ""}>${label} ${scrubWrap(`<input id="${id}" type="text" inputmode="decimal" value="${v == null ? "" : r3(v)}" data-scrub data-unit="mm" data-min="0">`)} <span class="u">mm</span></label>`;
   let html = `<div id="stockPane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Stock <span class="muted">${esc(s.name || s.id)}</span></div>
     <label>Stock <select id="stType" aria-label="The stock's type">${opts1.join("")}</select></label>`;
   if (from) {
@@ -120,7 +121,7 @@ export function stockPane(doc, s, esc, opts = {}) {
         <div class="row small" role="group" aria-label="Which axis of ${name} runs along A"><span class="muted">Along A:</span>${["x", "y", "z"].map((a) => `<button type="button" data-carry-axis="${a}" aria-pressed="${along === a}" class="${along === a ? "on" : ""}" title="${name}'s ${a.toUpperCase()} axis along the 4th axis (A)">${a.toUpperCase()} of ${name}</button>`).join("")}</div>
         <div class="row small"><button type="button" data-carry="flip" title="Turn it end for end: the other end in the chuck">Flip end for end</button>
         <button type="button" data-carry="quarter" title="Turn it a quarter turn about the 4th axis">Turn 90° about A</button></div>
-        <label title="How much of it stands out of the chuck (the rest is held)">Stick out <input id="stStickOut" type="text" inputmode="decimal" value="${opts.length ? r3(Math.max(0, opts.length - (s.holding?.chuck ?? 0))) : ""}" placeholder="${opts.length ? r3(opts.length) : ""}"> <span class="u">mm</span></label>
+        <label title="How much of it stands out of the chuck (the rest is held)">Stick out ${scrubWrap(`<input id="stStickOut" type="text" inputmode="decimal" value="${opts.length ? r3(Math.max(0, opts.length - (s.holding?.chuck ?? 0))) : ""}" placeholder="${opts.length ? r3(opts.length) : ""}" data-scrub data-unit="mm" data-min="0">`)} <span class="u">mm</span></label>
       </div>`;
     }
   } else if (st.shape === "file") {
@@ -144,7 +145,7 @@ export function stockPane(doc, s, esc, opts = {}) {
       if (spec?.shape === "hex") html += f("stAf", "Across flats", d.across_flats);
       if (spec?.shape === "rect") html += f("stW", "Width", d.width) + f("stH", "Height", d.height);
       html += f("stLen", "Length", spec?.length);
-      if (spec?.shape !== "round") html += `<label title="Turned about its own axis (0: a flat on top)">Turned <input id="stAngle" type="text" inputmode="decimal" value="${r3(d.angle || 0)}"> <span class="u">°</span></label>`;
+      if (spec?.shape !== "round") html += `<label title="Turned about its own axis (0: a flat on top)">Turned ${scrubWrap(`<input id="stAngle" type="text" inputmode="decimal" value="${r3(d.angle || 0)}" data-scrub data-unit="deg" data-default="0">`)} <span class="u">°</span></label>`;
       if (vise) {
         const al = s.holding?.along || "x";
         html += `<label title="Which way the bar lies in the vise (Z: standing up)">Axis <select id="stAlong" data-seg>${["x", "y", "z"].map((a) => `<option value="${a}" ${a === al ? "selected" : ""}>${a.toUpperCase()}${a === "z" ? " (standing)" : ""}</option>`).join("")}</select></label>`;
@@ -152,7 +153,7 @@ export function stockPane(doc, s, esc, opts = {}) {
     }
     // (Mar: "Stock margin field must NOT be hidden under More; put it right alongside the Fit to part
     // button") the margin it leaves beside it
-    if (opts.canFit) html += `<div class="row small fit-row"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin beside it">Fit to part</button> <label title="Fit to part leaves this much round the part">Margin <input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}"> <span class="u">mm</span></label></div>`;
+    if (opts.canFit) html += `<div class="row small fit-row"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin beside it">Fit to part</button> <label title="Fit to part leaves this much round the part">Margin ${scrubWrap(`<input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}" data-scrub data-unit="mm" data-min="0" data-typical="1">`)} <span class="u">mm</span></label></div>`;
   }
 
   const typed = [];

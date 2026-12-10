@@ -135,6 +135,8 @@ async function start() {
   await S("Runtime.enable");
   await S("DOM.enable");
   await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+  // (--dark: the page as it looks with the system set to dark)
+  if (process.argv.includes("--dark")) await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await S("Page.setInterceptFileChooserDialog", { enabled: true });
   // reading the page: where visible things are, and what they say (never the app's variables)
   const read = async (expr) => {
@@ -9634,6 +9636,105 @@ try {
     check("a value typed and not applied yet stays when the form is drawn again with another value for it, and is the one applied",
       r.shown === r.was + 123 && applied === r.was + 123, JSON.stringify({ ...r, applied }));
     await clean("a typed value kept when the form is drawn again");
+  }
+  // ---------------------------------------------------------------- scrub fields
+  // (Mar: "lets go with blender sliders") the plate's pocket: a number field found by its name on
+  // the screen, dragged sideways (its value live, nothing planned until it is let go, then one
+  // edit), the wheel over it (the pane scrolls until the pointer has rested on it), a click (the
+  // caret in it, nothing moves), "1/8 in" typed (3.175 mm), and a value under its lowest (red with
+  // the reason, not applied; Esc puts it back)
+  if (want("scrub fields")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.id === 'op2') && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await waitFor(() => read("!!document.querySelector('#opForm .scrub > input[data-scrub]')"), "the pocket's scrub fields", 60000);
+    // a field by the name beside it, as a person finds it: its box's middle and its name
+    const fieldBy = (re) => read(`(() => { const vis = ${VISIBLE}; for (const l of document.querySelectorAll('#opForm label')) { const name = (l.firstChild?.textContent || '').trim(); const e = l.querySelector(':scope > .scrub > input[data-scrub]'); if (!e || !new RegExp(${JSON.stringify(re)}, 'i').test(name)) continue; e.scrollIntoView({ block: 'center' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return { name: e.name, label: name, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: r.left, top: r.top, w: r.width, value: e.value }; } return null; })()`);
+    const inProject = (name) => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2'); return o[${JSON.stringify(name)}] ?? null; })()`);
+    const shown = (name) => read(`document.getElementById('opForm').elements[${JSON.stringify(name)}].value`);
+    const feed = await fieldBy("^feed\\b");
+    check("scrub fields: the pocket's feed is a scrub field, found by its name", !!feed, JSON.stringify(feed));
+    if (feed) {
+      // (every write of the feed to the project, and the plans started, watched)
+      await read(`(() => { const j = document.getElementById('job'); const seen = window.__scrubSeen = []; const at = () => { try { return JSON.parse(j.value).setups[0].operations.find((o) => o.id === 'op2').feed ?? null; } catch { return null; } }; let last = at(); clearInterval(window.__scrubWatch); window.__scrubWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); window.__scrubPlans0 = (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0); return true; })()`);
+      const v0 = +feed.value;
+      const step = 10 ** (Math.floor(Math.log10(Math.abs(v0)) + 1e-9) - 1);
+      // dragged 60 px right: ten fine steps, held there a moment before it is let go
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: feed.x, y: feed.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: feed.x, y: feed.y, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 15; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: feed.x + i * 4, y: feed.y, button: "left", buttons: 1 });
+      await sleep(900);
+      const mid = await read(`({ value: document.getElementById('opForm').elements.feed.value, seen: window.__scrubSeen.length, plans: (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0) - window.__scrubPlans0, dragging: !!document.querySelector('#opForm .scrub.scrubbing') })`);
+      check("scrub fields: dragged 60 px, the field shows ten fine steps more, live", +mid.value === +(v0 + 10 * step).toFixed(6) && mid.dragging, JSON.stringify({ v0, step, ...mid }));
+      check("scrub fields: while it is dragged nothing is applied or planned", mid.seen === 0 && mid.plans === 0, JSON.stringify(mid));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: feed.x + 60, y: feed.y, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = await read(`({ seen: window.__scrubSeen.slice(), shown: document.getElementById('opForm').elements.feed.value, focused: document.activeElement?.name || null })`);
+      check("scrub fields: let go, the operation takes the value once (one edit, one replan)", after.seen.length === 1 && after.seen[0] === +mid.value && +after.shown === +mid.value && after.focused !== "feed", JSON.stringify(after));
+      // the wheel, the pointer just arrived: the pane scrolls, the value stays
+      const f2 = await fieldBy("^feed\\b");
+      const before = await shown("feed");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x - 30, y: f2.y - 40 });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x, y: f2.y });
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f2.x, y: f2.y, deltaX: 0, deltaY: 40 });
+      await sleep(200);
+      const passing = await shown("feed");
+      check("scrub fields: the wheel over it in passing scrolls the pane, the value stays", passing === before, JSON.stringify({ before, passing }));
+      // rested on it 400 ms: the wheel nudges it one fine step (up for a wheel turned up)
+      const f3 = await fieldBy("^feed\\b");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f3.x, y: f3.y });
+      await sleep(450);
+      const v1 = +(await shown("feed"));
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f3.x, y: f3.y, deltaX: 0, deltaY: -100 });
+      await sleep(100);
+      const v2 = +(await shown("feed"));
+      const step1 = 10 ** (Math.floor(Math.log10(Math.abs(v1)) + 1e-9) - 1);
+      check("scrub fields: rested on it, the wheel nudges it one fine step", Math.abs(v2 - (v1 + step1)) < 1e-6, JSON.stringify({ v1, v2, step1 }));
+      await sleep(1200);
+      await settled();
+      check("scrub fields: the nudge applied", (await inProject("feed")) === v2, JSON.stringify({ v2, project: await inProject("feed") }));
+      await read("(() => { clearInterval(window.__scrubWatch); return true; })()");
+    }
+    // a click: the caret in the field, where it was clicked; the field does not move
+    const mm = await read(`(() => { for (const l of document.querySelectorAll('#opForm label')) { const e = l.querySelector(':scope > .scrub > input[data-scrub][data-unit=mm]'); if (e && e.dataset.min != null && +e.dataset.min >= 0 && e.offsetParent) return (l.firstChild?.textContent || '').trim(); } return null; })()`);
+    const reOf = (name) => "^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const field = mm ? await fieldBy(reOf(mm)) : null;
+    check("scrub fields: a mm field found by its name", !!field, JSON.stringify({ mm, field }));
+    if (field) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: field.x, y: field.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: field.x, y: field.y, button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: field.x, y: field.y, button: "left", clickCount: 1 });
+      await sleep(150);
+      const typing = await read(`(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return { name: e.name, value: e.value, caret: e.selectionStart, end: e.selectionEnd, left: r.left, top: r.top, w: r.width }; })()`);
+      check("scrub fields: a click puts the caret in the field, as it was, nothing moved", typing.name === field.name && typing.value === field.value && typing.caret === typing.end && Math.abs(typing.left - field.left) < 0.5 && Math.abs(typing.top - field.top) < 0.5 && Math.abs(typing.w - field.w) < 0.5, JSON.stringify({ field, typing }));
+      // "1/8 in" typed, Enter: 3.175 mm
+      await read("(document.activeElement.select(), true)");
+      for (const ch of "1/8 in") await type(ch);
+      await key("Enter");
+      await sleep(1200);
+      await settled();
+      const got = { shown: await shown(field.name), project: await inProject(field.name) };
+      check("scrub fields: \"1/8 in\" typed in a mm field is 3.175, applied", +got.shown === 3.175 && got.project === 3.175, JSON.stringify(got));
+      // a value under its lowest: red with the reason, not applied, Esc puts it back
+      const f4 = await fieldBy(reOf(mm));
+      for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: f4.x, y: f4.y, button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+      await read("(document.activeElement.select(), true)");
+      for (const ch of "-5") await type(ch);
+      await key("Enter");
+      await sleep(900);
+      const bad = await read(`(() => { const e = document.getElementById('opForm').elements[${JSON.stringify(field.name)}]; const why = e.closest('.scrub').querySelector('.scrub-why'); const vis = ${VISIBLE}; return { value: e.value, red: e.closest('.scrub').classList.contains('bad'), why: why && vis(why) ? why.textContent : null, color: getComputedStyle(e).color }; })()`);
+      check("scrub fields: -5 in a field whose lowest is 0 stays red, with the reason on the screen, not clamped", bad.red && bad.value === "-5" && /^Lowest is 0/.test(bad.why || ""), JSON.stringify(bad));
+      check("scrub fields: what cannot be taken is not applied", (await inProject(field.name)) === 3.175, String(await inProject(field.name)));
+      await key("Escape");
+      await sleep(300);
+      const back = await read(`(() => { const e = document.getElementById('opForm').elements[${JSON.stringify(field.name)}]; return { value: e.value, red: e.closest('.scrub').classList.contains('bad') }; })()`);
+      check("scrub fields: Esc puts back what it was", +back.value === 3.175 && !back.red, JSON.stringify(back));
+    }
+    await clean("scrub fields");
   }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under

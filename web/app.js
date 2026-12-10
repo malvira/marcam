@@ -20,6 +20,9 @@ import { color, colorNum, colorRgb, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange
 import { startSegmented } from "./segmented.js";
 // (choices of 2 to 4 options shown as segmented controls: a <select data-seg>, see segmented.js)
 startSegmented();
+import { startScrub } from "./scrub.js";
+// (number fields dragged, typed and nudged as in Blender: <span class="scrub"><input data-scrub>, see scrub.js)
+startScrub();
 
 // Settings saved before the rename (4cam -> marcam) carry over once: "4cam.x" -> "marcam.x".
 try {
