@@ -136,13 +136,10 @@ fn numbers(tps: &[Toolpath], gouge: f64, ms: u128) -> Numbers {
             Move::Cut { .. } => Some(0.0),
             _ => None,
         };
-        match (lean, here) {
-            (Some(l0), Some(l1)) => {
-                let d = (l1 - l0 + 540.0).rem_euclid(360.0) - 180.0;
-                n.lean_travel += d.abs();
-                n.max_dlean = n.max_dlean.max(d.abs());
-            }
-            _ => {}
+        if let (Some(l0), Some(l1)) = (lean, here) {
+            let d = (l1 - l0 + 540.0).rem_euclid(360.0) - 180.0;
+            n.lean_travel += d.abs();
+            n.max_dlean = n.max_dlean.max(d.abs());
         }
         lean = here;
         let (na, feed) = match m {

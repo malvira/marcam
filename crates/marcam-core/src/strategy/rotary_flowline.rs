@@ -1140,7 +1140,7 @@ pub fn rotary_flowline_sides(
             let s3 = [start[0], start[1], a0];
             // (the first pass's points, posed together: its first point is the start)
             let pass = |k: usize| -> Vec<[f64; 3]> {
-                let idx: Vec<usize> = if k % 2 == 0 {
+                let idx: Vec<usize> = if k.is_multiple_of(2) {
                     (0..c.xs.len()).collect()
                 } else {
                     (0..c.xs.len()).rev().collect()
