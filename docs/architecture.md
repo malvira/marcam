@@ -251,6 +251,11 @@ side by the nearest point's angle-weighted normal), never more than along the ra
 overhang can cross the part five times or more, and one beside a wall running out from the axis meets it
 at a glancing angle; read along the ray, both made gouges of millimetres that were none or microns (Mar's
 impeller: 2.3 mm at Fine where the gouge check said 0.0045 mm). The same measure as the gouge check.
+The block in a vise (`sim3::deviation3_mesh`, `simulate_block_job`: `marcam run`, `simulate`, `left3d` and
+the app's CPU simulation) measures its gouges the same way: along Z a cell beside a wall, its centre a
+hair in it, read the wall's whole height (the toolpath survey: "4.0 mm below the part" for a graze of
+hundredths, 2026-12-10). The GPU block simulation's numbers (`marcam-wasm`, from the GPU's cells, no
+mesh at hand there) are still along Z.
 
 ## Verification
 

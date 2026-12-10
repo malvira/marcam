@@ -1265,11 +1265,11 @@ pub fn deviation(stock: &RadialMap, part: &Part, x_lo: f64, x_hi: f64, tol: f64)
 }
 
 /// A cell read deeper than this below the part (mm) is confirmed in 3D, where the part is a mesh.
-const GOUGE_CONFIRM: f64 = 1e-3;
+pub(crate) const GOUGE_CONFIRM: f64 = 1e-3;
 
 /// How a stock point read below the part is checked against the part's mesh: its nearest point
 /// and which side of the part it is on, as [`crate::left3d`] measures material left.
-struct Confirm<'a> {
+pub(crate) struct Confirm<'a> {
     near: crate::left3d::Near<'a>,
     /// 1, or -1 for a mesh wound inside out (its faces' normals point in).
     out: f64,
@@ -1279,7 +1279,7 @@ impl<'a> Confirm<'a> {
     /// The furthest a gouge is looked for in 3D (mm); deeper, the radial depth stands.
     const REACH: f64 = 3.0;
 
-    fn new(mesh: &'a Mesh) -> Confirm<'a> {
+    pub(crate) fn new(mesh: &'a Mesh) -> Confirm<'a> {
         let mut volume = 0.0;
         for t in &mesh.triangles {
             let (a, b, c) = (t[0], t[1], t[2]);
@@ -1295,7 +1295,7 @@ impl<'a> Confirm<'a> {
 
     /// How deep the stock point `p` is in the part (0: outside it), at most `radial` (its depth
     /// along the ray from the axis).
-    fn depth(&self, p: [f64; 3], radial: f64) -> f64 {
+    pub(crate) fn depth(&self, p: [f64; 3], radial: f64) -> f64 {
         let reach = radial.min(Self::REACH);
         match self.near.nearest_within(p, reach) {
             Some((d, q, n)) if d <= reach => {
