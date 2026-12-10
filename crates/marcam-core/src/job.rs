@@ -1231,6 +1231,14 @@ pub struct Contour {
     /// is planned again, its direction changes or the model is replaced. With `tabs` both.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tab_at: Vec<f64>,
+    /// (survey item 31) Where `tabs` go: "even" (evenly round the outline from its start, as
+    /// before) or "auto" (as near those places as can be, but a tab's length and the tool clear
+    /// of every corner and of the start, where the cut comes down and the leads are).
+    #[serde(
+        default = "default_tab_place",
+        skip_serializing_if = "is_default_tab_place"
+    )]
+    pub tab_place: String,
     /// Each tab's length along the outline (mm, the material left).
     #[serde(default = "default_tab_width")]
     pub tab_width: f64,
@@ -1261,6 +1269,14 @@ fn is_zero_f64(v: &f64) -> bool {
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
+fn default_tab_place() -> String {
+    "even".into()
+}
+
+fn is_default_tab_place(v: &String) -> bool {
+    v == "even"
+}
+
 fn default_tab_width() -> f64 {
     4.0
 }

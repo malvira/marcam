@@ -159,7 +159,12 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
   app: a fraction of the way round the outline as written, so it stays put when the operation
   is planned again, its direction changes or the model is replaced), each `tab_width` long
-  and `tab_height` high. A rapid that would come straight down into the stock (as the moves
+  and `tab_height` high; `tab_place` "auto" (survey item 31; "even" by default, as before) moves
+  each of the `tabs` to the nearest place clear of the outline's corners and of where the cut
+  comes down. A block in a vise is checked for its holding: a grip under 2 mm, jaws touching a
+  carried stock along less than half a Y face, a cut within 0.5 mm of a gripped face below the
+  jaws' top, and a cut right through that leaves the part free of what the jaws hold (no tabs):
+  each a warning beside the cuts into the jaws. A rapid that would come straight down into the stock (as the moves
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set

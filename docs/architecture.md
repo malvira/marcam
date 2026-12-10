@@ -199,6 +199,15 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Workholding check (survey item 31): `holding::holding_check` runs inside `jaw_check` (so its
+warnings reach the CLI and the app where the jaws' do): the grip's depth, a carried block's Y
+faces in the jaws' band (`Carried::bottoms`), cuts within `FACE_KEEP` of a gripped face below
+the jaws' top, and, when a program cuts down to the stock's bottom, the block simulated
+(`simulate3`, 0.25 mm cells) and flooded from its Y faces: material not reached is cut loose
+(`loose_area`). Automatic tabs: `three_axis::auto_tab_spans` (`tab_place = "auto"`): each
+even tab moved to the nearest place clear of the path's corners by half its span and the tool's
+radius (a sharp corner of the tool's path is that far past the part's).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

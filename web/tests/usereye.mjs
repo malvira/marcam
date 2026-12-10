@@ -6115,6 +6115,34 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- workholding
+  // (survey item 31) its before/after project opened as a person opens it: the setup with no
+  // tabs says the part is cut loose; the after setup's tabs are placed auto, no such warning
+  if (want("workholding")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "holding", "holding_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the project opened", 60000 * SLACK);
+    const said = async (op) => {
+      await click(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+      return read("document.getElementById('summary').textContent");
+    };
+    const loose = await said("loose1");
+    await shot("holding_loose");
+    const after = await said("after1");
+    const form = await read("document.getElementById('opForm')?.elements['tab_place']?.value ?? null");
+    await shot("holding_after");
+    check("workholding: no tabs said to be cut loose; the after contour's tabs auto, nothing said loose",
+      /free of what the jaws hold/.test(loose) && !/free of what the jaws hold/.test(after) && form === "auto", JSON.stringify({ loose: (loose.match(/[^.]*free of what the jaws hold[^.]*/) || [""])[0], form }));
+    await clean("workholding");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

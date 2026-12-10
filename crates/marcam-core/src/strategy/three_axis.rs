@@ -931,7 +931,17 @@ pub fn contour(
     let bottom = top - op.depth;
     // tabs: the last levels go over them, at the tab's top, for the tab's length plus the tool
     let tab_top = bottom + op.tab_height;
-    let mut tabs = tab_spans(&path, op.tabs, op.tab_width + d);
+    let mut tabs = if op.tab_place == "auto" {
+        auto_tab_spans(
+            &path,
+            op.tabs,
+            op.tab_width + d,
+            d.max(op.lead_in.max(op.lead_out) * 2.0),
+            d / 2.0,
+        )
+    } else {
+        tab_spans(&path, op.tabs, op.tab_width + d)
+    };
     tabs.extend(placed_spans(&src0, &path, &op.tab_at, op.tab_width + d));
     let mut zs = levels(top, bottom, op.step_down);
     if !tabs.is_empty() && tab_top < top && !zs.iter().any(|z| (z - tab_top).abs() < 1e-6) {
@@ -1049,6 +1059,106 @@ fn tab_spans(path: &[[f64; 2]], n: u32, len: f64) -> Vec<(f64, f64)> {
             let c = gap * (k as f64 + 0.5);
             (c - len / 2.0, c + len / 2.0)
         })
+        .collect()
+}
+
+/// (survey item 31) [`tab_spans`]' tabs each moved to the nearest place (to 0.1 mm of arc) where
+/// it is clear by `len / 2` of every corner (vertices turning, a millimetre apart at most,
+/// more than 20 degrees in all within `len` of arc: a sharp corner, or a tool's offset arc round
+/// one; not a long curve) by `len / 2 + pad` (the tool's radius: a sharp corner of the tool's
+/// path is that far past the part's corner), of the start (where the cut comes down and the
+/// leads are) by `len / 2 + start`, and of the tabs placed before it by `len`; where none is,
+/// as it was.
+pub(super) fn auto_tab_spans(
+    path: &[[f64; 2]],
+    n: u32,
+    len: f64,
+    start: f64,
+    pad: f64,
+) -> Vec<(f64, f64)> {
+    let even = tab_spans(path, n, len);
+    if even.is_empty() {
+        return even;
+    }
+    let m = path.len();
+    let seg = |i: usize| {
+        let (a, b) = (path[i], path[(i + 1) % m]);
+        (b[0] - a[0]).dhypot(b[1] - a[1])
+    };
+    let total: f64 = (0..m).map(seg).sum();
+    // each vertex's arc length and turn (degrees)
+    let mut at = Vec::with_capacity(m);
+    let mut s = 0.0;
+    for i in 0..m {
+        let (p, a, b) = (path[(i + m - 1) % m], path[i], path[(i + 1) % m]);
+        let (u, v) = ([a[0] - p[0], a[1] - p[1]], [b[0] - a[0], b[1] - a[1]]);
+        let (lu, lv) = (u[0].dhypot(u[1]), v[0].dhypot(v[1]));
+        let turn = if lu > 1e-9 && lv > 1e-9 {
+            ((u[0] * v[0] + u[1] * v[1]) / (lu * lv))
+                .clamp(-1.0, 1.0)
+                .dacos()
+                .to_degrees()
+        } else {
+            0.0
+        };
+        at.push((s, turn));
+        s += seg(i);
+    }
+    // the corners: runs of turning vertices (spans of arc)
+    let mut corners: Vec<(f64, f64)> = Vec::new();
+    let mut run: Option<(f64, f64, f64)> = None;
+    for &(sv, t) in &at {
+        if t < 2.0 {
+            continue;
+        }
+        run = match run {
+            Some((a, e, sum)) if sv - e <= 1.0 => Some((a, sv, sum + t)),
+            Some((a, e, sum)) => {
+                if sum > 20.0 && e - a <= len {
+                    corners.push((a, e));
+                }
+                Some((sv, sv, t))
+            }
+            None => Some((sv, sv, t)),
+        };
+    }
+    if let Some((a, e, sum)) = run {
+        if sum > 20.0 && e - a <= len {
+            corners.push((a, e));
+        }
+    }
+    let gap = |a: f64, b: f64| {
+        let d = (a - b).rem_euclid(total);
+        d.min(total - d)
+    };
+    let off = |c: f64, (a, e): (f64, f64)| {
+        if c >= a && c <= e {
+            0.0
+        } else {
+            gap(c, a).min(gap(c, e))
+        }
+    };
+    let mut placed: Vec<f64> = Vec::new();
+    for &(a, b) in &even {
+        let c0 = 0.5 * (a + b);
+        let ok = |c: f64| {
+            corners.iter().all(|&k| off(c, k) >= len / 2.0 + pad)
+                && gap(c, 0.0) >= len / 2.0 + start
+                && placed.iter().all(|&q| gap(c, q) >= len)
+        };
+        let steps = (0.5 * total / 0.1).ceil() as usize;
+        let found = (0..=steps).find_map(|k| {
+            let d = k as f64 * 0.1;
+            [c0 + d, c0 - d]
+                .into_iter()
+                .map(|c| c.rem_euclid(total))
+                .find(|&c| ok(c))
+        });
+        placed.push(found.unwrap_or(c0));
+    }
+    placed
+        .into_iter()
+        .map(|c| (c - len / 2.0, c + len / 2.0))
         .collect()
 }
 

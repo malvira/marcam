@@ -866,6 +866,7 @@ fn types() -> Vec<OperationType> {
                 p("direction", "choice", "", "Climb (the usual on a rigid machine) or conventional milling, spindle clockwise; new operations take the machine's preference.").choices(&["climb", "conventional"]).opt(json!("climb")),
                 p("tabs", "integer", "", "Tabs left to hold the part (0: none), evenly round the outline.").opt(json!(0)).min(0.0).max(64.0),
                 p("tab_at", "numbers", "", "Tabs placed by hand (a click on the outline in the 3D view): each a fraction of the way round the outline as written, so it stays put when replanned or the model is replaced.").opt(json!([])),
+                p("tab_place", "choice", "", "Where the tabs go: evenly round the outline from its start, or auto: as near those places as can be, clear of the corners and of where the cut comes down.").choices(&["even", "auto"]).opt(json!("even")).adv(),
                 p("tab_width", "number", "mm", "Length of each tab along the outline.").opt(json!(4.0)).min(0.1),
                 p("tab_height", "number", "mm", "Height of each tab above the bottom of the cut.").opt(json!(1.0)).min(0.05),
                 p("lead_in", "number", "mm", "Lead-in: a quarter arc of this radius from the waste side onto the contour, tangent to it, instead of plunging on it (0: none; new operations: the tool's radius).").opt(json!(0.0)).min(0.0),

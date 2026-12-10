@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Workholding check and automatic tabs (survey item 31, branch feature/survey-31-holding)
+
+- The jaw check also says when a cut leaves the part loose (cut right through with no tabs), when
+  the vise grips only a thin band of the stock, and when a carried stock is gripped on a face the
+  setup before cut away. A contour's Tab placement (advanced) "auto" moves its tabs clear of the
+  corners and the start ("even", the default, as before): on the test L plate the tab that
+  landed 2.0 mm from a corner is 4.0 mm from it.
+
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 
 Mar: Rotary flowline over both blade sides with "Face the walls" was refused on his impeller as "set too fine to plan", at normal finish settings. Facing the walls really does take about twice the work of a flowline that doesn't: 549 million surface checks against 282 million at a 0.4 finish, 95 s natively. That was over the 300 million every operation may use. It now gets the larger budget the adaptive finishes have. Other operations are unchanged. A test checks the budget for each side setting, and a user-eye check, "flowline facing the walls plans", plans a copy of Mar's impeller-15 flowline and checks that Y varies with A.

@@ -29,6 +29,7 @@ pub mod gcode_in;
 pub mod geom;
 pub mod geometry;
 pub mod gpu_input;
+pub mod holding;
 pub mod index_cache;
 pub mod job;
 pub mod kinematics;
@@ -4373,8 +4374,16 @@ impl GougeReport {
 }
 
 /// Cuts that reach the vise's jaws: a tool below the jaws' top with its edge past the stock's
-/// Y faces, where the jaws stand. One warning per operation, with where.
+/// Y faces, where the jaws stand. One warning per operation, with where. Then the workholding
+/// check's ([`holding::holding_check`]: the grip, the carried stock's faces, cuts thinning them,
+/// a part cut loose).
 pub fn jaw_check(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
+    let mut out = jaw_cuts(job, tps);
+    out.extend(holding::holding_check(job, tps));
+    out
+}
+
+fn jaw_cuts(job: &Job, tps: &[Toolpath]) -> Vec<(String, String)> {
     let (Some(sb), Some(grip)) = (job.stock_box, job.jaws) else {
         return Vec::new();
     };

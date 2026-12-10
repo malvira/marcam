@@ -56,6 +56,13 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Workholding check and automatic tabs (survey item 31): `crates/marcam-core/tests/holding.rs`
+(not in `--fast`): an L-shaped plate cut out right through, with no tabs said to be loose, with
+tabs not; even tabs at its corners, `tab_place = "auto"` clear of them (the tabs found in the
+simulated block); `even_is_as_it_was`; a thin grip, and a block turned over with a step along a
+Y face gripped where it was cut away. The usereye section "workholding" opens
+`tests/fixtures/holding/holding_before_after.marcam`.
+
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4
 jobs a side each, `usereye-1`..`usereye-4` and `stress-1`..`stress-4`, with `MARCAM_USEREYE_SHARD` or
