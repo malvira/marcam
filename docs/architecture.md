@@ -319,7 +319,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   the gouge check and are kept 10 min idle, their plan caches in step with the planner's. Indexes in a
   pool are keyed by what they are made of (`index_id`), so an engine out of step only misses answers.
   Exact either way: an answer is the drop-cutter's own and its cost is counted as if asked. Needs the
-  page cross-origin isolated (`scripts/serve.py --isolated`); otherwise one worker plans, as before.
+  page cross-origin isolated (`scripts/serve.py --isolated`); otherwise one worker plans, as before. Off by
+  default since 2026-12-10 (`?planHelpers=N` turns it on): opening Mar's knob took 25 s in step and 6 s
+  on one worker, the impeller 192 s and 171 s.
   Each helper holds as much memory as the planner (the impeller: ~785 MB).
 - **Live planning.** 500 ms after an edit, never while a mouse button is held, only what the edit
   touched. A newer request supersedes a running one: the planning worker is ended and started

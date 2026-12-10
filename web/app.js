@@ -1233,8 +1233,11 @@ const POOL_MIN_BYTES = 84 + 50 * 20000;
 // toolpaths. Needs SharedArrayBuffer (the page cross-origin isolated); none on one core, for a
 // small part, or with ?testNoStep. Each helper holds as much memory as the planner (the
 // impeller: 650 MB): three at most (?planHelpers=N).
+// (Mar, 2026-12-10: ":8000 is unusable with the current bugs around planning") off unless asked
+// for, ?planHelpers=N: opening Mar's knob took 25 s in step, 6 s on one worker (the impeller 192 s,
+// 171 s). Back on by default once it is faster.
 const STEP_PARAMS = new URLSearchParams(location.search);
-const STEP_HELPERS = globalThis.crossOriginIsolated && typeof Atomics.waitAsync === "function" && !STEP_PARAMS.has("testNoStep") ? Math.min(POOL, Math.max(0, Math.floor(+(STEP_PARAMS.get("planHelpers") ?? 3)) || 0)) : 0;
+const STEP_HELPERS = globalThis.crossOriginIsolated && typeof Atomics.waitAsync === "function" && !STEP_PARAMS.has("testNoStep") ? Math.min(POOL, Math.max(0, Math.floor(+(STEP_PARAMS.get("planHelpers") ?? 0)) || 0)) : 0;
 /** planAndPost on the planner ("main") with STEP_HELPERS of the pool helping in step; their calls
  *  end after the gouge check (nothing after it is asked ahead). A plain plan on the planner when
  *  there is no one to help. (`opts` with the person's libraries, as every plan.) */

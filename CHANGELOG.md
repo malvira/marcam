@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Planning on one worker again by default (2026-12-10)
+
+Mar: ":8000 is unusable with the current bugs around planning". Planning in step across the browser's workers (v4.1.0) turned out slower on opening Mar's projects: 25 s for the knob against 6 s on one worker, and 192 s against 171 s for the impeller. It is off by default until it is faster. `?planHelpers=3` turns it on for testing. The toolpaths are the same either way.
+
 ### Hidden toolpaths stay hidden while the project plans (2026-12-10)
 
 Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other paths are generating". The toolpaths drawn live as a plan goes ignored the tree's eyes. Since a replan draws every operation again as it is reached (v4.0.1), hidden ones showed until the plan was done, and an eye shut mid-plan did nothing until then. The live toolpaths now follow the eyes, at once. A user-eye check, "hidden toolpaths stay hidden while it plans", covers both.

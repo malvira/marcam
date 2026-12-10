@@ -292,7 +292,7 @@ patterns, a too-fine refusal and an adaptive finish on 1, 3 and 7 threads, and w
 (as the browser's workers), and compares toolpaths, gouge
 and collision reports bit for bit. In the app, usereye (its own server started with `--isolated`, as
 `:8000` is served) has "planning in step across the workers": the page cross-origin isolated, Mar's
-impeller (fixtures-local) planned in step, its sets of answers shared, the same G-code as with
+impeller (fixtures-local) planned in step (asked for with `?planHelpers=3`: off by default), its sets of answers shared, the same G-code as with
 `?testNoStep` (one worker). e2e, stress and the harness serve the page without isolation: one worker,
 as an embedder without the headers gets.
 

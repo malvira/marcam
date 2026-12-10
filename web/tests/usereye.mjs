@@ -4494,7 +4494,8 @@ try {
           return { ms: ${Date.now() - t0}, programs: progs.length, bytes: text.length, sha: [...new Uint8Array(d)].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join(''), step: window.__marcam.lastStep || null };
         })()`);
       };
-      const inStep = await planOnce(url);
+      // (off by default since 2026-12-10: asked for)
+      const inStep = await planOnce(url + (url.includes("?") ? "&" : "?") + "planHelpers=3");
       const alone = await planOnce(url + (url.includes("?") ? "&" : "?") + "testNoStep");
       check("Mar's impeller planned in step: the pool's workers shared its sets of answers", !!inStep.step && inStep.step.sets > 0 && inStep.step.inStep > 0, JSON.stringify(inStep));
       check("the same G-code as planned by one worker", inStep.programs > 0 && inStep.sha === alone.sha && inStep.bytes === alone.bytes, JSON.stringify({ inStep, alone }));
