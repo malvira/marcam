@@ -344,6 +344,10 @@ Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other 
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+### The registry gives a typical size for numbers that are often 0 (2026-12-10)
+
+An operation type's number parameter may carry `typical`, its usual size, for a form's step when the value is 0 (the stock left on walls, floors and the bar: 0.1 mm). Nothing plans differently.
+
 ### Compact controls (2026-12-10)
 
 (Mar's UI overhaul, phase 2.) The operation form, the stock pane, the setup's form and the tool form line up as rows: names in a fixed column on the left, the fields filling the rest at one height, a soft ring round the one in focus. Checkboxes sit two to a row. More, Advanced and Geometry are headed groups with a chevron, and Geometry says how many picks it has. A choice of two to four (a knurl's pattern, a wall's sides, the units) is a row of buttons, the chosen one lit; the field and what it does are the same. The 3D view's toolbar floats at the bottom centre of the view, as a card over it.
