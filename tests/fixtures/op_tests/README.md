@@ -37,3 +37,9 @@ node tests/fixtures/op_tests/build.mjs --url http://127.0.0.1:8060/web/ --out <d
 `build.mjs` drives the app over the Chrome DevTools protocol; `recipes.mjs` says what it does for
 each part. It writes `<part>.marcam`, a log of each step (what was picked, the form, each
 program's summary) and screenshots of the toolpaths and the simulated stock.
+
+What the projects show (2026-12-10, `marcam run` / `simulate` on each): every operation plans,
+the verifier finds no issue, and no gouge over 0.01 mm. Left on purpose as findings, not hidden:
+op_block's outside thread on the boss leads out over the shoulder's open side into the stock
+round the part, not cut yet (holder check: 3 moves); rotary deburr on op_turned and op_impeller
+leaves edges its holder would come too near (a warning).
