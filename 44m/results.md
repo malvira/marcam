@@ -64,4 +64,35 @@ hole, can appear there.
 
 - `pickables_cli.png`: the four pick lists, with what is new marked.
 - `metrics.json`: the run, the pick lists, and the detected-vs-.scad comparison.
-- `app/`: the real-app shots, when the capture has run.
+- `app/`: the real-app shots (below).
+
+## App shots (`app/`, v4.8.4-6-g4bd6f6b on :8112, under the PC lock)
+
+**`<setup>_detected.png`: the setup panel's Detected buttons.**
+
+| setup | Detected |
+| --- | --- |
+| before / after (block) | Drill 1 × 5.50 through, Bore 1 × 10.00 blind, Pocket 30.00 x 6.00, 4.00 deep (the same) |
+| ibefore (shaft) | Drill 1 × 5.00 through |
+| iafter (shaft) | Drill 1 × 5.00 through, **Drill 1 × 4.00 mm blind** (the side hole, new) |
+
+As expected, the block's buttons don't change: they list only hole groups and blind pockets. The
+shaft gains the side hole as a one-click Drill button.
+
+**`<setup>_hover_<feature>.png`: hover-highlight attempts.** I selected an operation, which turns
+picking on, and moved the pointer by CDP onto the feature's 3D point. These shots show each
+operation's editor and the part, but not a clear hover highlight:
+- **Slot and step:** the panel's line reads the face under the pointer ("Flat face at Z0.00" and
+  "Flat face at Z-5.00"), in both before and after. That is because those operations pick faces.
+- **Counterbore (bore op):** it reads "click hole / counterbore".
+- **iafter2:** it shows its pick chip, "Hole 4.00 mm blind, 6.00 deep", with 1 picked.
+
+I'm not counting these as showing the new hover highlight on the part. That would need picking
+each feature by hand-tuned screen points.
+
+**Fixture note.** The project's operations hold no pick records, only the coordinates the picks
+gave. The names, such as "Bore (picked: Counterbore 10.00 x 4.00)", say where the coordinates came
+from. So in the app, `after4` opens with "Nothing picked. Pick a hole or counterbore on the part".
+The claim that one counterbore pick fills both the drill and the bore therefore shows in the
+fields: `after3` drills (20, 12) from -4, and `after4` bores Ø10 × 4. It doesn't show as a shared
+pick chip.
