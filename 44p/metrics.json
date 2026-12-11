@@ -6,7 +6,7 @@
  },
  "after": {
   "time": "1:45",
-  "lines": 89,
+  "lines": 93,
   "nc_issues": 0,
   "probe_block_lines": "7-30",
   "diff": "title + 24 added lines; cutting from T1 M6 identical to before and to v1"
@@ -20,15 +20,14 @@
   "feed": 100,
   "g10": "L20 P2"
  },
- "commit": "293ba78",
+ "commit": "85765db",
  "variants": {
-  "grip13": "Y skipped (jaws Z-2)",
-  "grip11": "Y probed with 0.015 mm clearance over the jaw (jaws Z-4, ball bottom Z-3.985)",
-  "grip11.02": "Y skipped (jaws Z-3.98)",
-  "grip9": "Y probed",
-  "ynone": "Y left out",
-  "high": "X50.985 / Y40.985 from the high faces",
-  "tool9": "T9 M6 starts the block",
-  "nocal": "X-1 / Y-1"
+  "grip9": "Y probed (jaws Z-6, 3 mm under the tip)",
+  "grip10": "Y probed (2 mm)",
+  "grip10.5": "Y probed (1.5 mm)",
+  "grip11": "Y probed (1.0 mm, the boundary)",
+  "grip11.01": "Y skipped (0.99 mm)",
+  "grip13": "Y skipped, with comment",
+  "tool9": "T9 M6 first; stops say jog/check/probing done, the next tool change puts the probe away"
  }
 }
