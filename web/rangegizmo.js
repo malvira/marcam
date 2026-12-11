@@ -211,6 +211,10 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       o.renderOrder = 890;
       o.userData.guide = true;
     });
+    // (the range's shells, boxes and their edges drawn before the toolpaths, not over them: a
+    // hole's line lies along the edge of its top and depth box; the handles stay on top)
+    for (const o of [g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box]) o.traverse((c) => (c.renderOrder = -1));
+    for (const h of g.handles) h.traverse((c) => (c.renderOrder = 890));
     // (one of the view's groups, as every other thing drawn in it)
     v.groups.rangeHandles = root;
     v.scene.add(root);
