@@ -118,6 +118,10 @@ fn shaft_hole_in_its_side() {
     assert!(old
         .iter()
         .any(|p| p.kind == "surface" && p.faces == h.faces[..1]));
+    // what was there stays: the surfaces the hole was among them
+    for p in &old {
+        assert!(new.iter().any(|q| q.id == p.id), "{} kept", p.id);
+    }
     let v = fill("drill", &[h], 4.0);
     eprintln!("side drill {}", Value::Object(v.clone()));
     assert_eq!(v["index_a"], json!(90.0));
@@ -178,4 +182,46 @@ fn the_setting_is_the_setups_and_the_programs_are_the_same() {
     };
     assert_eq!(nc("before"), nc("after"));
     assert_eq!(nc("ibefore"), nc("iafter"));
+}
+
+#[test]
+fn a_project_picking_the_side_holes_surface_still_resolves() {
+    // a 3D raster that picked the side hole's wall as a surface (as before the setting), in
+    // the shaft's after setup (features = "more"): its pick is found again
+    let mesh = Mesh::load(&dir().join("shaft.stl")).unwrap();
+    let old = picks(&mesh, true, false);
+    let new = picks(&mesh, true, true);
+    let h = new
+        .iter()
+        .find(|p| p.kind == "hole" && p.data["index_a"].is_number())
+        .unwrap();
+    let surf = old
+        .iter()
+        .find(|p| p.kind == "surface" && p.faces == h.faces[..1])
+        .unwrap();
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(dir().join("more_features_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let mut doc: Value =
+        serde_json::from_str(&marcam::project_file::to_json_text(&text).unwrap()).unwrap();
+    let iafter = doc["setups"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["id"] == "iafter")
+        .unwrap();
+    iafter["operations"].as_array_mut().unwrap().push(json!({
+        "id": "isurf", "name": "3D raster on the side hole's wall", "type": "raster3d",
+        "tool": 3, "angle": 0.0, "direction": "climb", "feed": 300.0, "floor": 0.0,
+        "index_a": 0.0, "lead_in": 1.25, "leave_xy": 0.0, "leave_z": 0.0, "pattern": "zigzag",
+        "plunge_feed": 60.0, "ramp_angle": 30.0, "rest_tool": 0, "sample": 0.5, "scallop": 0.0,
+        "smoothing": 0.005, "step_down": 2.5, "stepover": 0.75, "tolerance": 0.005,
+        "x_range": [-60.0, 0.0], "y_range": [-12.0, 12.0],
+        "picks": [surf.signature]
+    }));
+    let mesh_of = |src: &marcam::job::MeshSource| src.load(&dir()).map_err(|e| e.to_string());
+    let (_, report) = marcam::replace::resolve(&doc, &mesh_of, &|_, _| Some(4.0)).unwrap();
+    let r = report.iter().find(|r| r.op == "isurf").unwrap();
+    assert!(r.ok, "{r:?}");
 }

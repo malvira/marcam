@@ -206,7 +206,7 @@ with no island, at least twice as long as wide, its area a stadium's within 3 %)
 up face open on part of its edge), and in indexed setups (`side_holes`) holes square to the
 rotary axis: each region whose normals are all square to one axis in the YZ plane is looked
 at with the part turned to the A index bringing that axis up (`atan2(uy, uz)`, and +180), and
-kept if the hole recogniser finds it there; `index_a` in its data, the surface it was dropped.
+kept if the hole recogniser finds it there; `index_a` in its data (the surfaces it was stay).
 The features they are made of stay, so earlier picks are found again. `apply` fills a drill
 from a counterbore's floor, a bore with its wide part, and `index_a` from a side hole.
 

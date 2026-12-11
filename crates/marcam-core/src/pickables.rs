@@ -242,7 +242,7 @@ fn round_edges(mesh: &Mesh, infos: &[FaceRegion], of: &[usize]) -> Vec<Pickable>
 /// (survey item 44) Holes in the part's sides (indexed): concave cylinders whose axis is
 /// square to the rotary axis and not up at `index_a`, each found as a hole with the part
 /// turned to the A index that brings its opening up; `index_a` in its data. A through hole is
-/// taken from the lower of its two indexes (0..360). The surfaces they were are dropped.
+/// taken from the lower of its two indexes (0..360). The surfaces they were stay.
 fn side_holes(
     mesh: &Mesh,
     infos: &[FaceRegion],
@@ -316,9 +316,7 @@ fn side_holes(
             found.push(h);
         }
     }
-    let faces: std::collections::HashSet<String> =
-        found.iter().flat_map(|h| h.faces.clone()).collect();
-    out.retain(|p| !(p.kind == "surface" && p.faces.iter().any(|f| faces.contains(f))));
+    // (the surfaces they were stay: picks of them in existing projects are found again)
     out.extend(found);
 }
 

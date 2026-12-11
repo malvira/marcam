@@ -297,7 +297,7 @@ hole; `shaft.scad`: a cross hole and a hole into its side): without the setting 
 new kinds; with it one slot (its ends), one step, one counterbore, one side hole at A90, the
 old pickables all still there; each new pick fills its operation as the old pick (or the typed
 side hole) did; the before/after project's setups set the frame, and their programs are the
-same. The usereye section "more features" opens the project and checks the after setups plan.
+same; a raster picking the side hole's wall as a surface still resolves with the setting. The usereye section "more features" opens the project and checks the after setups plan.
 
 ## Goldens
 
