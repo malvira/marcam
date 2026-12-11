@@ -289,6 +289,11 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Rotary pocket walls (survey item 51): `tests/rotary_wall_pass.rs` on
+`tests/fixtures/wall_pass/wall_pass_before_after.marcam` (a bar, a groove split by four ribs 5 mm
+wide, `ribs.scad`): with `walls = "pass"` the points left more than 0.5 mm (left3d) fall to under
+a third of the clearing alone's (29,696 to 6,393) and the most left too, with no NC check issue.
+The usereye section "wall pass" opens the project and checks both setups plan.
 
 ## Goldens
 

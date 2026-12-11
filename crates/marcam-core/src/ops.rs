@@ -554,6 +554,7 @@ fn types() -> Vec<OperationType> {
                 p("min_radius", "number", "mm", "The tip never goes below this radius.").opt(json!(0.0)).min(0.0),
                 p("helix", "boolean", "", "Down a helix where there is room (else a plunge).").opt(json!(true)),
                 p("rest", "boolean", "", "From the stock as the operations before left it (in 3D), not the whole bar.").opt(json!(false)).label("Rest"),
+                p("walls", "choice", "", "Current: the clearing alone, which reaches each wall to within a cell of its grid (an eighth of the tool). Pass: a pass along every wall at each level, the tool touching it, so the stock left on the walls is even.").choices(&["current", "pass"]).opt(json!("current")).label("Walls").adv(),
                 feed(),
                 plunge(),
                 ramp(),

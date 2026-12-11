@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rotary pocket: a pass along every wall (survey item 51, branch feature/survey-51-wall-pass)
+
+- A rotary pocket takes Walls (advanced): Current, the default, clears as before; Pass adds a pass
+  along every wall at each level, the tool touching it. The clearing alone reaches a wall to
+  within a cell of its grid (0.4 mm for a 3.175 tool), and where its cells fall against a wall
+  moves with where the level starts: on a bar with four ribs 5 mm wide, up to 0.8 mm more or
+  less on a wall. With the passes the points left more than 0.5 mm fall from 29,696 to 6,393
+  and the most left from 1.30 to 1.10 mm, for 2:22 more (5:45 to 8:07 on the Z1).
+
 ### A selected operation's holes drawn over its range box, not under it (2026-12-11)
 
 A drilling operation selected (a copy of the plate's holes, as made with its copy button): each hole's line lies along an edge of the box of its top and depth (the range handles, v4.2.0), and the box's edges, drawn over everything, hid the holes' paths. The range's shells, boxes and their edges are drawn before the toolpaths now; the handles stay on top. usereye "the view's paths and setups": the copy's colour seen at all its holes (was 8%; red in full-27 and the PC run of ba2f3c8).

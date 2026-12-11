@@ -199,6 +199,14 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Rotary pocket walls (survey item 51): with `walls = "pass"`, after each level's clearing
+`rotary_pocket.rs`'s `wall_runs` finds, in the unrolled grid, each cut cell next to one the part
+stands over (inside the range), and between their centres (bisected on the part's radius) where
+the tool touches the wall; across the arc that gives passes along X, along X passes round (the
+range's ends inside it). Neighbouring rows join into runs; the runs are cut nearest first, one
+that starts within two tools' widths over cut cells (round a pocket's corner) on at depth, the
+rest each from above (`PocketReport::wall_passes` counts those).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

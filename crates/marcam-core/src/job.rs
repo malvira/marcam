@@ -2256,6 +2256,22 @@ pub struct RotaryPocket {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 51) "current": the clearing alone, which reaches each wall to within a cell
+    /// of its grid; "pass": a pass along every wall at each level, the tool's centre where it
+    /// touches the wall.
+    #[serde(
+        default = "default_walls_current",
+        skip_serializing_if = "is_walls_current"
+    )]
+    pub walls: String,
+}
+
+fn default_walls_current() -> String {
+    "current".into()
+}
+
+fn is_walls_current(s: &String) -> bool {
+    s == "current"
 }
 
 /// Rotary deburring (4-axis simultaneous): the part's sharp convex edges within `x_range` that

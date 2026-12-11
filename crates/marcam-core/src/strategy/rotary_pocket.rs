@@ -20,6 +20,8 @@ pub struct PocketReport {
     pub left: usize,
     /// The lowest radius it cut at.
     pub floor: f64,
+    /// (survey item 51) Passes along the walls.
+    pub wall_passes: usize,
 }
 
 /// The pocket's levels: from just under the stock's top down to its floor, `step` apart, the
@@ -194,6 +196,67 @@ pub fn rotary_pocket(
             t
         };
         report.plunges += emit(b, &cl, &g, r, above, &a_of, &top_under, safe_r, op);
+        // (survey item 51) a pass along every wall: the clearing reaches a wall to within a cell
+        // of its grid, and where its cells fall against a wall moves with the level's start (on
+        // a bar with 5 mm ribs, up to 0.8 mm more or less on a wall)
+        if op.walls == "pass" {
+            let part_r = |x: f64, a: f64| {
+                (dc.radius_at(x, a, op.min_radius) + op.leave_radial).max(op.min_radius)
+            };
+            let mut runs = wall_runs(&g, &allowed, &cl.cut, x0, x1, &|x, s| part_r(x, a_of(s)), r);
+            // in turn, the nearest end next; one that starts within two tools' widths of where
+            // the last ended (round a pocket's corner) runs on from it at depth
+            let mut at: Option<[f64; 2]> = None;
+            while !runs.is_empty() {
+                let d =
+                    |p: [f64; 2]| at.map_or(0.0, |q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]));
+                let (k, rev) = (0..runs.len())
+                    .flat_map(|k| [(k, false), (k, true)])
+                    .min_by(|&(k, rk), &(l, rl)| {
+                        let e = |k: usize, rv: bool| {
+                            if rv {
+                                runs[k][runs[k].len() - 1]
+                            } else {
+                                runs[k][0]
+                            }
+                        };
+                        d(e(k, rk)).total_cmp(&d(e(l, rl)))
+                    })
+                    .unwrap();
+                let mut pts = runs.swap_remove(k);
+                if rev {
+                    pts.reverse();
+                }
+                let q = pts[0];
+                // (on at depth: the way there all on cells the clearing cut, so the tool's
+                // side stays in what it opened)
+                let clear = |p: [f64; 2]| {
+                    let n = ((d(p) / (0.5 * cell)).ceil() as usize).max(1);
+                    let o = at.unwrap_or(p);
+                    // (its ends are where the tool touches a wall: their cells may be the wall's)
+                    (1..n).all(|k| {
+                        let t = k as f64 / n as f64;
+                        g.cell([o[0] + (p[0] - o[0]) * t, o[1] + (p[1] - o[1]) * t])
+                            .is_some_and(|c| allowed[c] && cl.cut[c])
+                    })
+                };
+                if at.is_some() && (d(q) <= 2.0 * cell || (d(q) <= 4.0 * r_tool && clear(q))) {
+                    b.cut(q[0], r, a_of(q[1]), op.feed, op.plunge_feed);
+                } else {
+                    b.comment("--- along a wall ---");
+                    let e = (top_under(q[0], q[1]).max(above) + 0.5).min(safe_r);
+                    b.rapid_r(safe_r);
+                    b.rapid(Some(q[0]), None, Some(a_of(q[1])));
+                    b.rapid_r(e);
+                    b.plunge(r, op.plunge_feed);
+                    report.wall_passes += 1;
+                }
+                for q in &pts[1..] {
+                    b.cut(q[0], r, a_of(q[1]), op.feed, op.plunge_feed);
+                }
+                at = Some(pts[pts.len() - 1]);
+            }
+        }
         // what this level cut, in the (X, A) grid: down to it
         for (c, &cut) in cl.cut.iter().enumerate() {
             if cut {
@@ -208,6 +271,99 @@ pub fn rotary_pocket(
     b.rapid_r(safe_r);
     keep_out(&mut b.moves, first, dc);
     Ok(report)
+}
+
+/// (survey item 51) The passes along a level's walls, in the unrolled grid `g` (X, arc): where a
+/// cell the clearing cut (`cut`, `allowed`) has a neighbour the part stands over (`part(x, s)`
+/// above the level `r`), the tool's centre where it touches the wall, found between the two
+/// cells' centres. Walls met across the arc give passes along X, walls met along X (the range's
+/// ends inside it) passes round; each a run of neighbouring rows (or columns), split where the
+/// wall turns more than a cell between them.
+fn wall_runs(
+    g: &Grid,
+    allowed: &[bool],
+    cut: &[bool],
+    x0: f64,
+    x1: f64,
+    part: &dyn Fn(f64, f64) -> f64,
+    r: f64,
+) -> Vec<Vec<[f64; 2]>> {
+    let h = g.h;
+    // between `p` (the tool fits) and `q` (it does not): where it touches
+    let touch = |p: [f64; 2], q: [f64; 2]| -> [f64; 2] {
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        for _ in 0..14 {
+            let t = 0.5 * (lo + hi);
+            if part(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) <= r + 1e-9 {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        [p[0] + (q[0] - p[0]) * lo, p[1] + (q[1] - p[1]) * lo]
+    };
+    // a wall between cells c (cut) and its neighbour k (the part above the level, inside the range)
+    let wall = |c: usize, k: usize| -> Option<[f64; 2]> {
+        if !(allowed[c] && cut[c]) || allowed[k] {
+            return None;
+        }
+        let q = g.point(k);
+        if q[0] < x0 - 1e-9 || q[0] > x1 + 1e-9 || part(q[0], q[1]) <= r + 1e-9 {
+            return None;
+        }
+        Some(touch(g.point(c), q))
+    };
+    let mut out = Vec::new();
+    // across the arc (each column of X), then along X (each row of arc)
+    for along_x in [true, false] {
+        let (lines, len) = if along_x { (g.nx, g.ny) } else { (g.ny, g.nx) };
+        let cell = |line: usize, k: usize| {
+            if along_x {
+                k * g.nx + line
+            } else {
+                line * g.nx + k
+            }
+        };
+        // open runs: (side, the last line, its points)
+        let mut open: Vec<(bool, usize, Vec<[f64; 2]>)> = Vec::new();
+        for line in 0..lines {
+            let mut found: Vec<(bool, [f64; 2])> = Vec::new();
+            for k in 0..len.saturating_sub(1) {
+                let (c, d) = (cell(line, k), cell(line, k + 1));
+                if let Some(p) = wall(c, d) {
+                    found.push((true, p));
+                }
+                if let Some(p) = wall(d, c) {
+                    found.push((false, p));
+                }
+            }
+            let mut next = Vec::new();
+            for (side, p) in found {
+                let along = |q: [f64; 2]| if along_x { q[1] } else { q[0] };
+                let k = open.iter().position(|(sd, l, pts)| {
+                    *sd == side
+                        && *l + 1 == line
+                        && (along(p) - along(pts[pts.len() - 1])).abs() < 1.5 * h
+                });
+                match k {
+                    Some(k) => {
+                        let (_, _, mut pts) = open.swap_remove(k);
+                        pts.push(p);
+                        next.push((side, line, pts));
+                    }
+                    None => next.push((side, line, vec![p])),
+                }
+            }
+            for (_, _, pts) in open.drain(..) {
+                if pts.len() > 1 {
+                    out.push(pts);
+                }
+            }
+            open = next;
+        }
+        out.extend(open.into_iter().map(|o| o.2).filter(|p| p.len() > 1));
+    }
+    out
 }
 
 /// The cuts from `first` on kept out of the part: on a grid of cells a pass may have a point a cell
