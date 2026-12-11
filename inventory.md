@@ -53,3 +53,4 @@ Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc
 | 26t | feature/survey-26-tool-sequence | :8111 | tray.scad | tests/fixtures/tool_sequence/tool_sequence_before_after.marcam | Before: T3 alone / After: T1+T3 (wizard) + my T2+T3, T1+T2+T3 (4c5cc5d) |
 | 44m | feature/survey-44-more-features | :8112 | block.scad, shaft.scad | tests/fixtures/more_features/more_features_before_after.marcam | Before: as it was / After: features = more (1b855d2) |
 | 44f | feature/survey-44-truetype | :8113 | plaque.scad | tests/fixtures/font_text/font_text_before_after.marcam | Before: built-in font / After: DejaVu Sans via text-paths (b12e13e) |
+| 44e | feature/survey-44-projected-engrave | :8114 | arch.scad, arch_stock.scad | tests/fixtures/projected_engrave/projected_engrave_before_after.marcam | Before: project off / After: project on (22dccf4) |

@@ -1,0 +1,130 @@
+{
+ "before": {
+  "cut_mm": 131.98505198944062,
+  "cut_n": 44,
+  "cut_min": 0.43995017329813546,
+  "descent_mm": 14.3,
+  "descent_n": 11,
+  "descent_min": 0.23833333333333334,
+  "rapid_mm": 170.87566347931562,
+  "rapid_n": 34,
+  "steep_down_n": 11,
+  "steep_down_mm": 14.3,
+  "steep_down_at_plunge_n": 11,
+  "steep_down_min": 0.23833333333333334,
+  "retracts": 11,
+  "safe_z": 5.5,
+  "retracts_to_safe": 12,
+  "path_mm": 317.1607154687563,
+  "total_min": 1.8166666666666667,
+  "rapids_min": 0.1,
+  "other_min": 1.0333333333333332,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 0.44322560622682966,
+  "descent_min_est": 0.24010772710650372,
+  "rotary": false,
+  "estimate": "44e/work/out/before.nc: 1 min 49 s (cutting 41 s over 146 mm, rapids 6 s over 151 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "44e/work/out/before.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5.5, ramp 30 deg)",
+  "verify_issues": []
+ },
+ "after": {
+  "cut_mm": 132.97078110066815,
+  "cut_n": 63,
+  "cut_min": 0.4432359370022272,
+  "descent_mm": 25.3,
+  "descent_n": 11,
+  "descent_min": 0.42166666666666663,
+  "rapid_mm": 192.27666347931563,
+  "rapid_n": 34,
+  "steep_down_n": 11,
+  "steep_down_mm": 25.3,
+  "steep_down_at_plunge_n": 11,
+  "steep_down_min": 0.42166666666666663,
+  "retracts": 11,
+  "safe_z": 5.5,
+  "retracts_to_safe": 12,
+  "path_mm": 350.5474445799838,
+  "total_min": 2.0166666666666666,
+  "rapids_min": 0.1,
+  "other_min": 1.0499999999999998,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 0.44413996493835783,
+  "descent_min_est": 0.42252670172830886,
+  "rotary": false,
+  "estimate": "44e/work/out/after.nc: 2 min 01 s (cutting 52 s over 158 mm, rapids 6 s over 173 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "44e/work/out/after.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5.5, ramp 30 deg)",
+  "verify_issues": []
+ },
+ "depth_below_arch": {
+  "before": {
+   "points": 2658,
+   "depth_min": -4.078511346782531,
+   "depth_max": 0.3,
+   "depth_mean": -1.2691962624333,
+   "in_air": 0.7475545522949586,
+   "within_0p3_pm0p05": 0.11399548532731377,
+   "deeper_than_0p35": 0.0,
+   "x_range": [
+    7.5,
+    51.5
+   ]
+  },
+  "after": {
+   "points": 2684,
+   "depth_min": 0.29959952260570777,
+   "depth_max": 0.3055852123894172,
+   "depth_mean": 0.30181824517421807,
+   "in_air": 0.0,
+   "within_0p3_pm0p05": 1.0,
+   "deeper_than_0p35": 0.0,
+   "x_range": [
+    7.5,
+    51.5
+   ]
+  }
+ },
+ "gouge3d": [
+  {
+   "setup": "before",
+   "program": "before",
+   "cell": 0.025,
+   "max_gouge": 0.0049,
+   "gouge_cells": 0,
+   "max_left": 0.6103,
+   "mean_left": 0.52202
+  },
+  {
+   "setup": "before",
+   "program": "before",
+   "cell": 0.05,
+   "max_gouge": 0.0047,
+   "gouge_cells": 0,
+   "max_left": 0.6033,
+   "mean_left": 0.52194
+  },
+  {
+   "setup": "after",
+   "program": "after",
+   "cell": 0.025,
+   "max_gouge": 0.005,
+   "gouge_cells": 0,
+   "max_left": 0.6103,
+   "mean_left": 0.51832
+  },
+  {
+   "setup": "after",
+   "program": "after",
+   "cell": 0.05,
+   "max_gouge": 0.005,
+   "gouge_cells": 0,
+   "max_left": 0.6033,
+   "mean_left": 0.51883
+  }
+ ]
+}
