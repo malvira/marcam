@@ -416,7 +416,12 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   waited for by a fence polled from a timer (`warmDraw`): asked about a program while the GPU still
   compiled the one before (three's checks at a program's first use), the page stopped until it was
   done. The quad that shows the picture is built there too. The browser keeps that compile as well:
-  on a later visit none of it takes time. That compile holds the GPU (the 3D view not drawn) for as
+  on a later visit none of it takes time. It is done at a quiet moment soon after the page loads
+  (`prewarmWhenQuiet` in `web/machining.js`: the 3D view made, the page shown, no key, button or
+  wheel for 1.5 s), not as the playback first opens, so the stop lands before the stock is looked
+  at rather than as Mar starts to (phase 3; the opening still asks, the same build, where it comes
+  first). In a CPU's D3D11 (WARP, `MARCAM_E2E_WARP=1`, the same ANGLE): the cast built off the page
+  in 4.75 s and then its first draw 4.56 s; the same program with one output 4.50 s and 42 ms. That compile holds the GPU (the 3D view not drawn) for as
   long as FXC takes, so the rule holds still: the swept-volume test (`exHolds`), the tool's profile
   (`exSdTool`, one polygon or box measured), its straight piece's parts (`exHoldsStraight`, a loop over
   them), the part's normal and outline (`exLeftAt`, `exLeftHere`) each called in one place, and a loop

@@ -52,6 +52,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     hiddenTags: new Set(), // operations hidden in the tree (view only): cuts in grey, no tool
   };
   state.machining = m;
+  prewarmWhenQuiet();
   // bumped by reset(): an open() still waiting on the engine then drops its result
   let epoch = 0;
 
@@ -1639,6 +1640,29 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     } finally {
       m.busy = false;
     }
+  }
+
+  /** The exact stock's programs built and first drawn (ExactStock.prewarm: seconds of the GPU's
+   *  driver compile the first time on Windows, the page's frames held meanwhile) at a quiet moment
+   *  soon after the page loads: its 3D view made, the page shown and no key, button or wheel for 1.5 s; rather than as
+   *  the playback first opens, just as the stock is looked at. The opening still asks for it (one
+   *  build: the same promise) where it comes first. `window.__marcam.noEarlyPrewarm` for the tests. */
+  function prewarmWhenQuiet() {
+    let last = performance.now();
+    const seen = () => (last = performance.now());
+    const evs = ["pointerdown", "pointermove", "keydown", "wheel"];
+    for (const e of evs) addEventListener(e, seen, { passive: true, capture: true });
+    const done = () => {
+      for (const e of evs) removeEventListener(e, seen, { capture: true });
+    };
+    const tick = () => {
+      if (window.__marcam?.noEarlyPrewarm || ExactStock.warm) return done();
+      // (the 3D view made by the page as it is, never for this)
+      if (!state.three || document.visibilityState !== "visible" || performance.now() - last < 1500) return setTimeout(tick, 250);
+      done();
+      getThree().then((v) => v && !v.failed && v.renderer.capabilities.isWebGL2 && !softwareGl(v) && ExactStock.prewarm(v.THREE, v.renderer, v.camera, v.scene)).catch(() => {});
+    };
+    setTimeout(tick, 250);
   }
 
   /** Open (or open again, at the same place) the playback. `opts.auto`: by itself after a
