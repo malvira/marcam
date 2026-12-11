@@ -96,3 +96,17 @@ from. So in the app, `after4` opens with "Nothing picked. Pick a hole or counter
 The claim that one counterbore pick fills both the drill and the bore therefore shows in the
 fields: `after3` drills (20, 12) from -4, and `after4` bores Ø10 × 4. It doesn't show as a shared
 pick chip.
+
+## Recheck at 4bd6f6b and 38f84df (served on :8112)
+
+**4bd6f6b** ("keep the surfaces a side hole is made of pickable") fixes what I noted above. The
+shaft's after list now has 8 pickables: the side hole, plus its two surfaces f0b515445 and
+f37c356bf back again. Every program is byte-identical to 1b855d2. The block's lists are unchanged.
+
+**38f84df** is the fixture fix: pocket and face stepovers within 0.05..1.
+- Block before and after: now 517 lines and 7:20 each. They still differ only in the title
+  comment.
+- Shaft: 47 lines and 2:47, byte-identical to 1b855d2.
+- All four lists of pickables are identical to 4bd6f6b's, so every detected dimension above
+  stands.
+- 0 NC issues in all four, holder clear, no gouge.
