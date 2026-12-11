@@ -1004,6 +1004,9 @@ async function resetProject(msg, actions) {
   window.__marcam.machining?.reset();
   window.__marcam.tree?.reset();
   window.__marcam.project?.dropUndo();
+  // (an operation's limit handles and the parting's: out of the view until one is selected)
+  window.__marcam.rangeHandles?.drop();
+  window.__marcam.partingHandles?.drop();
   // (the setups' own part files go with the project)
   state.extraMeshes = new Map();
   state.meshesGen++;

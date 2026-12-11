@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### An operation's range handles are one of the view's groups (2026-12-11)
+
+The handles that set an operation's limits in the 3D view (v4.2.0) and the parting's starting depth were added to the scene beside the view's groups, and the range handles' shapes not yet drawn had no points at all. The full suite's view checks counted them as drawn outside the view groups (`viewmonkey`, seed 1 from its select step on), and the e2e's full reset stopped on them while counting the scene's triangles. Both are the view's groups now (`rangeHandles`, `partingHandle`), and a shape not yet drawn has an empty list of points. A new project takes them out of the view and frees what their shapes held there (they come back when an operation is next selected): the e2e's full reset found the scene and the renderer's geometries grown after New.
+
 ### Material left shows overcuts in fuchsia (2026-12-09)
 
 (Mar: "material left should high light any places where it over cuts is a solid new color like fuscia") With Material left on, wherever the stock is more than 0.02 mm inside the part (an overcut, the simulation's gouge threshold), it is drawn in solid fuchsia, whatever the colour bar's ends are set to. Cuts into the part on purpose, a knurl's or an engraving's, are not overcuts. The colour bar has an "Overcut" swatch under its ramp. It shows in the sharp view at rest, while the view moves, in the playback and on a vise's block; without a GPU the 3D stock shows overcuts deeper than its grid's spacing.
