@@ -594,6 +594,7 @@ impl FinishTestWizard {
             unindexed: Vec::new(),
             setups: Vec::new(),
             finish_test: None,
+            features: Vec::new(),
         };
         // the tools as they are cut with
         let shapes = p.tool_shapes(libraries)?;

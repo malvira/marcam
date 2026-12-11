@@ -36,6 +36,13 @@ USAGE:
       features are gone (or match ambiguously) are put in error: kept, left out of
       the G-code until picked again. Writes the project (--out, else in place) and
       prints each operation's outcome; exits 1 when some are in error.
+  marcam features <project> adopt|list|repick [<feature-id> <pickable-id>...] [--out <file>] [--json]
+      Machining features (STEP-NC-style): adopt gives operations that picked the same
+      features one shared feature each (found again once when the model is replaced);
+      list prints each feature with the operations that cut it (--json: the listing as
+      JSON); repick sets a feature to the pickables named (ids from `marcam pickables`)
+      and derives its operations again. adopt and repick write the project (--out, else
+      in place, as JSON).
   marcam convert <file> [--out <file.marcam.toml>] [--json] [--bundle <file.marcam>]
       A project or job (TOML, JSON, or a .marcam bundle) as a TOML project (the format
       marcam writes); --json writes JSON instead; --bundle writes a single-file bundle with
@@ -579,6 +586,116 @@ fn cmd_replace_model(o: &Opts) -> Result<ExitCode, String> {
     })
 }
 
+/// `marcam features`: adopt, list or repick (survey item 44).
+fn cmd_features(o: &Opts) -> Result<ExitCode, String> {
+    let (path, what, rest) = match o.positional.as_slice() {
+        [p, w, rest @ ..] => (p, w.as_str(), rest),
+        _ => return Err(format!("expected <project> adopt|list|repick\n\n{USAGE}")),
+    };
+    let dir = project_dir(path);
+    let (p, _) = marcam::project::Project::from_json_any(&read(path)?)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let project = serde_json::to_value(&p).map_err(|e| e.to_string())?;
+    let write = |v: &serde_json::Value| -> Result<String, String> {
+        let target = o.flag("out").unwrap_or(path).to_string();
+        let text = serde_json::to_string_pretty(v).map_err(|e| e.to_string())? + "\n";
+        std::fs::write(&target, text).map_err(|e| format!("{target}: {e}"))?;
+        Ok(target)
+    };
+    match what {
+        "adopt" => {
+            let (out, made) = marcam::features::adopt(&project)?;
+            let target = write(&out)?;
+            println!(
+                "{} new feature(s): {}; wrote {target}",
+                made.len(),
+                made.join(", ")
+            );
+        }
+        "list" => {
+            let l = marcam::features::listing(&project, &|_, _| None);
+            if o.has("json") {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&l).map_err(|e| e.to_string())?
+                );
+            } else {
+                for f in l["features"].as_array().into_iter().flatten() {
+                    println!(
+                        "{} {} ({}, {} in setup {}){}",
+                        f["id"].as_str().unwrap_or(""),
+                        f["name"].as_str().unwrap_or(""),
+                        f["kind"].as_str().unwrap_or(""),
+                        f["count"],
+                        f["setup"].as_str().unwrap_or(""),
+                        f["error"]
+                            .as_str()
+                            .map(|e| format!(": ERROR {e}"))
+                            .unwrap_or_default()
+                    );
+                    for w in f["workingsteps"].as_array().into_iter().flatten() {
+                        println!(
+                            "  {} {} (T{}){}",
+                            w["type"].as_str().unwrap_or(""),
+                            w["name"].as_str().unwrap_or(""),
+                            w["tool"],
+                            w["error"]
+                                .as_str()
+                                .map(|e| format!(": ERROR {e}"))
+                                .unwrap_or_default()
+                        );
+                    }
+                }
+                let n = l["other_operations"].as_array().map_or(0, Vec::len);
+                println!("{n} operation(s) cut no feature");
+            }
+        }
+        "repick" => {
+            let [id, picks @ ..] = rest else {
+                return Err("expected repick <feature-id> <pickable-id>...".into());
+            };
+            let f = p
+                .features
+                .iter()
+                .find(|f| &f.id == id)
+                .ok_or_else(|| format!("no feature {id}"))?;
+            let (_, part, frame) =
+                marcam::pickables::setup_part(&p, Some(&f.setup), None, f.index_a, &|src| {
+                    src.load(&dir).map_err(|e| e.to_string())
+                })?;
+            let list = marcam::pickables::pickables(&part, frame);
+            let sigs = picks
+                .iter()
+                .map(|k| {
+                    list.iter()
+                        .find(|x| &x.id == k)
+                        .map(|x| x.signature.clone())
+                        .ok_or_else(|| format!("no pickable {k} in setup {}", f.setup))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let v = marcam::features::repick(&project, id, sigs)?;
+            let (out, report) = marcam::replace::resolve(
+                &v,
+                &|src| src.load(&dir).map_err(|e| e.to_string()),
+                &marcam::replace::inline_tool_diameter,
+            )?;
+            let target = write(&out)?;
+            for r in report
+                .iter()
+                .filter(|r| r.feature.as_deref() == Some(id.as_str()))
+            {
+                match &r.error {
+                    None => println!("  {}/{}: derived again", r.setup, r.op),
+                    Some(e) => println!("  {}/{}: ERROR {e}", r.setup, r.op),
+                }
+            }
+            println!("wrote {target}");
+        }
+        other => return Err(format!("features {other}: adopt, list or repick")),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_convert(o: &Opts) -> Result<ExitCode, String> {
     let path = o.one_input()?;
     let (p, upgraded) = marcam::project::Project::from_json_any(&read(path)?)
@@ -692,6 +809,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "upgrade" => cmd_upgrade(&parse(rest, &["out", "json?"])?),
         "convert" => cmd_convert(&parse(rest, &["out", "json?", "bundle"])?),
         "replace-model" => cmd_replace_model(&parse(rest, &["out", "json?"])?),
+        "features" => cmd_features(&parse(rest, &["out", "json?"])?),
         "add-custom" => cmd_add_custom(&parse(
             rest,
             &["tool", "verbatim?", "name", "out", "json?"],

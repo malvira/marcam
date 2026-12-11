@@ -104,6 +104,13 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   `toolpaths.json` too: `{"engine": <SHA-256 of marcam.wasm>, "ops": [[key, op], ...]}`, the
   plan cache's entries as `seedPlanCache` takes them). Any zip tool opens it.
 
+Machining features (survey item 44, STEP-NC-style; optional): a top-level `[[features]]`
+table, each `id`, `name`, `kind` (the pickables' kind, or "mixed"), `setup`, `index_a` (when
+not 0), `signatures` (as an operation's `picks`) and `error` (when the model no longer has
+it); an operation names the one it cuts with `feature = "<id>"`. Its picks are then the
+feature's, found again once for all its operations when the model is replaced. A project
+without features is read and written exactly as before (neither key is written).
+
 A short one:
 
 ```toml
@@ -205,6 +212,7 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `sim::Playback` | Material-removal playback (rotary). |
 | `sim3::Heightmap3` | Material removal for 3-axis programs (a Z heightmap of the block). |
 | `project::simulate_project` | Simulate all setups in order. |
+| `features::adopt` / `features::repick` / `features::listing` | Machining features (survey item 44, STEP-NC-style): operations with the same picks given one shared feature; a feature picked again; each feature with the operations that cut it (JSON, not ISO 14649 Part 21). `replace::resolve` finds each feature once and derives its operations from it (`OpReport::feature` names it). |
 
 ## WebAssembly (`web/pkg/marcam.js`)
 
@@ -321,6 +329,8 @@ The CLI covers the same features:
 - `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
+- `features <project> adopt|list|repick <feature> <pickable>...` (machining features,
+  STEP-NC-style: `list --json` is the process listing);
 - `wizard knurl`;
 - `profiles list|show|import|export`;
 - `mesh-info`.

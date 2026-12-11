@@ -199,6 +199,14 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Machining features (survey item 44, STEP-NC-style): `Project::features` (`project::Feature`)
+and `ProjectOp::feature`, both optional and unwritten when unset. `features.rs` adopts
+(operations with the same picks in a setup share one feature), re-picks and lists them;
+`replace::resolve` finds each feature's signatures once on the new part, rewrites them, and
+derives each operation on it from what was found (`take`, as for its own picks, its `picks`
+rewritten as a copy the app reads); `replace::moved` refreshes them from their operations.
+Planning does not read features: an operation's fields are already derived.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

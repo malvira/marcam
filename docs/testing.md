@@ -291,6 +291,16 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Machining features (survey item 44): `tests/feature_layer.rs` on
+`tests/fixtures/feature_layer/feature_layer_before_after.marcam` (a plate, four holes spotted,
+drilled and chamfered; `plate.scad`). The model replaced by `plate_b.stl` (a pocket added
+elsewhere): all six operations found again, 12 signature lookups before against 4 after, the
+operations' fields the same either way. By `plate_c.stl` (a hole gone): three operations in
+error each way; after, the feature is re-picked once and all three are derived again; the
+listing names the feature's three workingsteps. Every fixture project without features saves
+with no feature key, the same text twice. `make_fixture` (ignored) writes the project. The
+usereye section "feature layer" opens the project in the app and checks the after setup plans.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,
