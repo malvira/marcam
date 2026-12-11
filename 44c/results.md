@@ -77,3 +77,22 @@ I took these in the real app on the item's branch server, in headless Chromium u
 In `app/`, project `changer_fit_before_after.marcam`:
 - after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
 - before: `app/before_app.png`, `app/before_lastop_app.png`, `app/before_left.png`
+
+## Recheck at 02386b5 (fixture fix: stepovers within 0.05..1), served on :8108
+
+I built it from a clean archive.
+
+| | b025ad2 | 02386b5 |
+| --- | --- | --- |
+| before | 356 lines, 7:37, T7/T8 errors | 455 lines, 8:58, the same T7/T8 errors (CLI exit 1, by design) |
+| after | 362 lines, 7:37 | 461 lines, 8:58, no machine-check error |
+
+Only op 1 (face, 0:39 → 1:21), op 2 (pocket, 1:27 → 2:03) and op 6 (pocket, 0:45 → 0:48) take
+longer: their stepovers are now in range.
+
+**The changer fit is unchanged.**
+- Tool changes, the same as before:
+  - before: `T1..T8, T2`
+  - after: `T1 T2 T3 T4 T5 T6 T1 T3 T2`
+- The before/after diff is the same 12 lines as at b025ad2. So between changes the toolpaths are
+  still byte-identical.
