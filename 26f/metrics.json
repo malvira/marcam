@@ -193,5 +193,25 @@
   "  warning: flank cutting: the walls twist under the tool's diameter: it stays up to 0.382 mm off them there (a smaller tool, or the waterlines, leave less\n",
   "  time: 2 min 20 s (cutting 1 min 01 s, rapids 15 s, tool changes/dwells 1 min 03 s)\n",
   "estimated machining time: 52 min 39 s\n"
- ]
+ ],
+ "rerun_093b1a0": {
+  "after": "1334 lines, 3:05, 0 issues",
+  "rapid_clearance_old": -0.29,
+  "rapid_clearance_new": 1.048,
+  "simulate_normal": {
+   "old": "8 rapids through stock, max left 1.668",
+   "new": "0 rapids, max left 1.668"
+  },
+  "simulate_fine_new_max_left": 2.587,
+  "high_cells": "X 0-1 beside each blade",
+  "my_left_x0to1": {
+   "mean": 0.0148,
+   "most": 0.0513
+  },
+  "faces": {
+   "mean": 0.014212513967002433,
+   "most": 0.01790819254816256,
+   "least": 0.009615242099801247
+  }
+ }
 }
