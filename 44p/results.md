@@ -95,3 +95,21 @@ The fixture `tests/fixtures/probe_zero/probe_zero_before_after.marcam` sets `ste
 but the registry (`ops.rs`) allows 0.05 to 1.0 for a pocket. The CLI run doesn't flag it, and
 the programs plan and verify clean. It doesn't touch the probing being compared. Still, it
 belongs in the fixture: `stepover = 1.0` or less would clear the box.
+
+## Recheck at 64c1855 (fixture fix: stepovers within 0.05..1), served on :8110
+
+The build session set the fixture's pocket stepovers inside the registry's range; nothing in
+the engine changed. I built from a clean archive of 64c1855 and reran it:
+
+| program | 85765db | 64c1855 |
+| --- | --- | --- |
+| op 1 (the top) | | 169 lines, 3:50 |
+| before (zeroed by hand) | 65 lines | 89 lines, 1:53 |
+| after (probed) | 93 lines | 117 lines, 2:01 |
+
+All three have 0 NC issues, the holder clear and no gouge.
+
+**The probing is unchanged.** Everything up to the first `M6` (the probe block, its check
+comments and the M0s) is identical to 85765db, for before and after. The `G38`, `G10` and `M0`
+lines are identical too, 6 `G38` in the after. Only the pocket's own passes grew, since the
+stepover is now 1.0 instead of 1.2.
