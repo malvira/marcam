@@ -294,9 +294,10 @@ Probing the work zero (survey item 44): `tests/probe_zero.rs` on
 `tests/fixtures/probe_zero/probe_zero_before_after.marcam` (a block with a pocket in each side,
 `twosided.scad`; op 2 turned over in G55): with `post.probe` the program sets the jogged spot
 (`G10 L20 P2 X0 Y0 Z5`) before any move, has three `G38.2`, two `G38.3` descents, Z 0 and X, Y
--0.985 (the calibrated radius), two stops and the "MACHINE CHECK NEEDED" comment, the cutting
-after it the same line for line, no NC check issue; with the probe as T9 and jaws above the
-descent, its tool change and the Y face left out with a comment; and the check reads `G10` and
+-0.985 (the calibrated radius), four stops (fit, a check after each descent, done) and the
+"MACHINE CHECK NEEDED" comment, the cutting
+after it the same line for line, no NC check issue; with the probe as T9 and jaws less than 1
+mm under the descent, its tool change, the Y face left out with a comment, no "fit the probe"; and the check reads `G10` and
 `G38.2` lines without a false issue. The usereye section "probe zero" opens the project and
 checks the after setup plans.
 

@@ -8,9 +8,9 @@
   form yet). The program then starts by probing the work zero: the probe's tool change (or a
   note that its length offset must be active), a stop to jog it above the block's corner, that
   spot made the corner + 5 mm (G10 L20) so no move uses an old offset, the top and the chosen X
-  and Y faces touched (G38.3 down beside the block, G38.2 at the face), the work offset set from
-  them with the calibrated ball radius, and a stop to take the probe out. A Y face under a
-  vise's jaws is left out, with a comment. MACHINE CHECK NEEDED: written to the usual probing G-code
+  and Y faces touched (G38.3 down beside the block with a stop to check it went all the way, G38.2 at the face), the work offset set from
+  them with the calibrated ball radius, and a stop to take the probe out. A Y face is left out,
+  with a comment, unless a vise's jaws are at least 1 mm under the probing depth. MACHINE CHECK NEEDED: written to the usual probing G-code
   but not yet run on a machine; the program says so. The NC check now reads G10 and G38 lines.
 
 ### Rotary adaptive finish plans the impeller's body picked again (2026-12-11)

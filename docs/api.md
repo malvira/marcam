@@ -63,9 +63,12 @@ below; JSON reads too). It holds:
   that spot made the corner + 5 mm (`G10 L20 P<n>`, the work offset's number, 0 without one)
   so nothing moves from an old offset, the top touched 5 mm in (`G38.2`) and Z set there, then
   each face asked for (`x`, `y`: "low", "high" or "none") touched `depth` below the top: down
-  beside it with `G38.3` (it stops at a touch), the face with `G38.2`, the axis set past the
+  beside it with `G38.3` (it stops at a touch) then a stop (`M0`) to check it went all the way
+  down, the face with `G38.2` (the firmware alarms if it touches nothing), the axis set past the
   ball's radius (`radius` as calibrated, else half `diameter`). A Y face is left out, with a
-  comment, when a vise's jaws stand above the descent. A stop to take the probe out ends it. A drill operation with
+  comment, unless a vise's jaws are at least 1 mm under the descent. A stop ends it (to take the
+  probe out; with `tool`, the next tool change puts it away). The first things to test on the
+  machine: that a `G38.2` touching nothing alarms, and the stop after each descent. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck, then `G80`) on a machine whose post has
   `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;

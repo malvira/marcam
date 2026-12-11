@@ -61,23 +61,32 @@ fn op_2_probes_its_zero() {
     ] {
         at(set);
     }
-    assert_eq!(count(a, "M0"), 2);
+    // the two stops, and one after each descent to check it went all the way down
+    assert_eq!(count(a, "M0"), 4);
+    assert_eq!(
+        a.matches("went down to Z-3.000 without touching").count(),
+        2
+    );
     assert!(a.contains("MACHINE CHECK NEEDED"));
     assert!(a.contains("tool length offset must be the active one"));
     // the cutting the same, from the tool change on
     let from = |nc: &str| nc[nc.find("T1 M6").unwrap()..].to_string();
     assert_eq!(from(a), from(b));
 
-    // the probe as its own tool, and jaws gripping up to 1 mm under the top: its length
+    // the probe as its own tool, and jaws gripping up to 2.5 mm under the top: its length
     // measured at its own tool change; the Y faces (the jaws') left out, said so
     let mut job = jobs.iter().find(|(s, _)| s == "after").unwrap().1.clone();
     let sb = job.stock_box.unwrap();
-    job.jaws = Some(sb.max[2] - sb.min[2] - 1.0);
+    // (the descent to 3 mm under the top; the jaws 2.5 mm under: less than 1 mm clear)
+    job.jaws = Some(sb.max[2] - sb.min[2] - 2.5);
     job.post.as_mut().unwrap().probe.as_mut().unwrap().tool = Some(9);
     let tp = marcam::plan_with_mesh(&job, Some(&mesh)).unwrap().remove(0);
     let nc = marcam::post(&tp, &m.post);
     assert!(nc.lines().any(|l| l.starts_with("T9 M6")), "{nc}");
     assert_eq!(count(&nc, "G38.3"), 1);
+    assert!(
+        !nc.contains("fit the probe") && nc.contains("the next tool change puts the probe away")
+    );
     assert!(nc.contains("the low Y face is not probed"), "{nc}");
     assert!(!nc.contains("G10 L20 P2 Y"));
     assert!(marcam::verify_gcode(&nc, &marcam::limits_for(&tp, &m.post)).is_empty());

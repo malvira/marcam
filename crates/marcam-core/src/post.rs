@@ -208,9 +208,10 @@ fn fit_arc(p0: [f64; 3], moves: &[Move], tol: f64) -> Option<Arc> {
 /// work offset's corner + 5 mm (`G10 L20 P<n>`, the work offset's number, 0 the current one),
 /// so the moves after it go from where it was jogged, not from an old offset; the top touched
 /// 5 mm in (`G38.2`) and Z set there; the X and Y faces asked for each touched `depth` below the
-/// top, the descent beside the block a `G38.3` (it stops at a touch), the face a `G38.2`, the
+/// top, the descent beside the block a `G38.3` (it stops at a touch) and a stop to check it
+/// reached its depth, the face a `G38.2` (an alarm if it touches nothing), the
 /// axis set to the face past the ball's radius (calibrated, else half the diameter); a stop
-/// to take the probe out. A Y face is left out when a vise's jaws stand above the descent.
+/// to take the probe out. A Y face is left out unless a vise's jaws are 1 mm under the descent.
 fn probe_lines(
     p: &crate::job::ProbeZero,
     origin: [f64; 3],
@@ -259,7 +260,8 @@ fn probe_lines(
     }
     out.extend([
         comment(&format!(
-            "fit the probe, jog it to about 5 mm above the block's low X, low Y corner (it becomes X{} Y{} Z{}), then cycle start",
+            "{}jog its tip to 5 mm above the block's low X, low Y corner, no higher (it becomes X{} Y{} Z{}; the Z touch searches 10 mm down from there and every G38.2 that touches nothing alarms), then cycle start",
+            if p.tool.is_some() { "" } else { "fit the probe, " },
             num(lo[0]),
             num(lo[1]),
             num(up)
@@ -285,9 +287,10 @@ fn probe_lines(
         };
         if k == 1 {
             if let Some(jt) = p.jaw_top.map(|z| z - origin[2]) {
-                if jt > low_z - r {
+                // (at least 1 mm between the jaws' top and the ball's bottom)
+                if jt > low_z - 1.0 {
                     out.push(comment(&format!(
-                        "the vise's jaws stand at Z{}, above the probing depth (Z{}): the {face} Y face is not probed, set Y by hand",
+                        "the vise's jaws stand at Z{}, less than 1 mm under the probing depth (Z{}): the {face} Y face is not probed, set Y by hand",
                         num(jt),
                         num(low_z)
                     )));
@@ -305,12 +308,23 @@ fn probe_lines(
         };
         out.push(format!("G0 X{} Y{}", num(sx), num(sy)));
         out.push(format!("G38.3 Z{} F{f}", num(low_z)));
+        // (a touch on the way down is something in the way: no G-code reads that on every
+        // firmware, so a stop to look)
+        out.push(comment(&format!(
+            "check: the probe went down to Z{} without touching; if it stopped short, something is under it: stop the program here",
+            num(low_z)
+        )));
+        out.push("M0".into());
         out.push(format!("G38.2 {axis}{} F{f}", num(edge + dir * 3.0)));
         out.push(format!("G10 L20 P{n} {axis}{}", num(edge - dir * r)));
         out.push(format!("G1 {axis}{} F{f}", num(out_at)));
         out.push(format!("G0 Z{}", num(up)));
     }
-    out.push(comment("take the probe out, then cycle start"));
+    out.push(comment(if p.tool.is_some() {
+        "probing done: the next tool change puts the probe away; cycle start"
+    } else {
+        "take the probe out, then cycle start"
+    }));
     out.push("M0".into());
     out
 }
