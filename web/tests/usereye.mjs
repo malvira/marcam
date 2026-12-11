@@ -9220,7 +9220,9 @@ try {
     await click("#opForm [name=stepover]");
     await key("a", 2);
     for (const ch of "0.03") await type(ch);
-    // while it is planned: its lines grow on the screen, sampled as a person looks again
+    // while it is planned: its lines grow on the screen, sampled as a person looks again (from
+    // what is drawn when first seen: a replan clears every toolpath first, 31ddd03, and the
+    // outline's purple, the draft's hue, counted before is gone)
     const seen = [];
     let caught = false;
     const t0 = Date.now();
@@ -9243,7 +9245,7 @@ try {
       } else if (s.op5 === "planned" && seen.length) break;
       await sleep(150);
     }
-    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > seen[0] + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
     if (caught) {
       await sleep(1500);
       await settled();
