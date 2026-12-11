@@ -442,12 +442,7 @@ pub fn rotary_rough(
         ));
     }
     let top_at = |x: f64| stock_at.map_or(stock_r, |f| f(x));
-    let mut levels = Vec::new();
-    let mut level = stock_r - op.step_down;
-    while level > z_min - op.step_down + 1e-6 {
-        levels.push(py_max(level, z_min));
-        level -= op.step_down;
-    }
+    let levels = rough_levels(stock_r, z_min, op.step_down);
 
     let tol = op.tolerance.max(1e-4);
     let feeds = (op.feed, op.plunge_feed);
@@ -589,9 +584,33 @@ pub fn rotary_rough(
         .fold(f64::INFINITY, f64::min))
 }
 
+/// The roughing's levels: `step` under the stock's top `stock_r` down to the floor `z_min`, the
+/// floor the last. A level within [`super::three_axis::LEVEL_TOL`] of the floor is the floor (a
+/// stock a few microns over whole steps took a pass 0.003 mm under the one before).
+fn rough_levels(stock_r: f64, z_min: f64, step: f64) -> Vec<f64> {
+    let mut levels = Vec::new();
+    let mut level = stock_r - step;
+    while level > z_min + super::three_axis::LEVEL_TOL {
+        levels.push(level);
+        level -= step;
+    }
+    if stock_r > z_min + 1e-6 {
+        levels.push(z_min);
+    }
+    levels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rough_levels_take_no_sliver_over_the_floor() {
+        let l = rough_levels(12.003, 9.0, 1.0);
+        assert_eq!(l, vec![11.003, 10.003, 9.0]);
+        assert_eq!(rough_levels(12.5, 9.0, 1.0), vec![11.5, 10.5, 9.5, 9.0]);
+        assert_eq!(rough_levels(9.0, 9.0, 1.0), Vec::<f64>::new());
+    }
 
     /// (thread milling: "rotary_rough can leave up to one step-down above the part") a stepped
     /// part, 7.5 round on one end and 8.7 on the other, in a bar 10 round, 1 mm a level: the
