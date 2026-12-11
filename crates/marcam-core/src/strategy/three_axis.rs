@@ -3874,6 +3874,11 @@ mod tests {
         assert_eq!(*l.last().unwrap(), 0.0);
         // (and 0.02 over: a fifth)
         assert_eq!(levels(4.02, 0.0, 1.0).len(), 5);
+        // exactly 4 steps: 4, the last at the bottom; and the last always the bottom
+        assert_eq!(levels(4.0, 0.0, 1.0), vec![3.0, 2.0, 1.0, 0.0]);
+        for top in [4.0, 4.003, 4.02] {
+            assert_eq!(*levels(top, 0.0, 1.0).last().unwrap(), 0.0, "{top}");
+        }
     }
 
     #[test]

@@ -130,6 +130,29 @@ pub fn rotary_pocket(
             }
         }
     }
+    // (v4.8.8, the survey's seam part: a groove's floor of radius 7 meshed with 180 facets is
+    // 6.999 at its lowest, between the facets' corners at 7; a level there takes only the cells
+    // the part is under, next to none, and the floor was left a whole step-down high. Before,
+    // a level that fell on 7 cut it by chance; a stock not whole steps over it left the floor
+    // as high.) The floor's level at its highest within LEVEL_TOL of its lowest: every cell of
+    // a faceted floor under it, none cut into
+    let floor = {
+        let mut top_of = floor;
+        for j in 0..na {
+            for i in 0..nx {
+                let (x, a) = xa(i, j);
+                let p = part[j * nx + i];
+                if x >= x0 - 1e-9
+                    && x <= x1 + 1e-9
+                    && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                    && p <= floor + super::three_axis::LEVEL_TOL
+                {
+                    top_of = top_of.max(p);
+                }
+            }
+        }
+        top_of
+    };
     let climb = true;
     let params = Params {
         r: r_tool,
@@ -503,5 +526,15 @@ mod tests {
         assert_eq!(*l.last().unwrap(), 10.0);
         assert!(l.windows(2).all(|w| w[0] - w[1] > 0.5), "{l:?}");
         assert_eq!(levels(13.5, 10.0, 1.0).len(), 4);
+    }
+
+    #[test]
+    fn whole_steps_take_that_many_levels_the_last_at_the_floor() {
+        // exactly 3 steps, 0.003 over (3) and 0.02 over (4): the floor always the last
+        assert_eq!(levels(10.0, 7.0, 1.0), vec![9.0, 8.0, 7.0]);
+        let l = levels(10.003, 7.0, 1.0);
+        assert_eq!((l.len(), *l.last().unwrap()), (3, 7.0), "{l:?}");
+        let l = levels(10.02, 7.0, 1.0);
+        assert_eq!((l.len(), *l.last().unwrap()), (4, 7.0), "{l:?}");
     }
 }

@@ -612,6 +612,16 @@ mod tests {
         assert_eq!(rough_levels(9.0, 9.0, 1.0), Vec::<f64>::new());
     }
 
+    #[test]
+    fn rough_levels_whole_steps_take_that_many_the_last_at_the_floor() {
+        // exactly 3 steps, 0.003 over (3) and 0.02 over (4): the floor always the last
+        assert_eq!(rough_levels(12.0, 9.0, 1.0), vec![11.0, 10.0, 9.0]);
+        let l = rough_levels(12.003, 9.0, 1.0);
+        assert_eq!((l.len(), *l.last().unwrap()), (3, 9.0), "{l:?}");
+        let l = rough_levels(12.02, 9.0, 1.0);
+        assert_eq!((l.len(), *l.last().unwrap()), (4, 9.0), "{l:?}");
+    }
+
     /// (thread milling: "rotary_rough can leave up to one step-down above the part") a stepped
     /// part, 7.5 round on one end and 8.7 on the other, in a bar 10 round, 1 mm a level: the
     /// 8.7 end is between the levels at 9 and 8; roughing takes it down to the part, not 9.
