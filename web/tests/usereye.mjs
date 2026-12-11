@@ -7100,16 +7100,19 @@ try {
       return read("document.getElementById('pickInfo')?.textContent || ''");
     })();
     // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    // (the pocket's own colour, the top hovered, against it hovered: since its curves are shaded
+    // smoothly (6f4f21f) its floor is lit less, and the lit colour is not 40 off the top's)
     const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
-    const before = near(await shot("rounded_top_hover"), top);
     const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    const first = await shot("rounded_top_hover");
+    const before = near(first, top), unlit = near(first, floor);
     await move([floor[0] - 1, floor[1]]);
     await move(floor);
     await sleep(800);
     const img = await shot("rounded_floor_hover");
     const after = near(img, top), lit = near(img, floor);
     const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
-    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, unlit) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, unlit, lit, hoverTop }));
     await move(top);
     await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
