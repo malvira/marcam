@@ -5,21 +5,30 @@
   "nc_issues": 0
  },
  "after": {
-  "time": "2:08",
-  "lines": 88,
+  "time": "1:45",
+  "lines": 89,
   "nc_issues": 0,
-  "probe_block_lines": "7-29",
-  "diff": "title + 23 added lines only"
+  "probe_block_lines": "7-30",
+  "diff": "title + 24 added lines; cutting from T1 M6 identical to before and to v1"
  },
  "probe": {
-  "axes": "xyz",
+  "x": "low",
+  "y": "low",
+  "depth": 3,
   "diameter": 2.0,
+  "radius": 0.985,
   "feed": 100,
-  "work_offset": "G55",
-  "g10": "L20 P2",
-  "z_travel": 10,
-  "xy_travel": 8,
-  "overtravel_z": 5,
-  "overtravel_xy": 3
+  "g10": "L20 P2"
+ },
+ "commit": "293ba78",
+ "variants": {
+  "grip13": "Y skipped (jaws Z-2)",
+  "grip11": "Y probed with 0.015 mm clearance over the jaw (jaws Z-4, ball bottom Z-3.985)",
+  "grip11.02": "Y skipped (jaws Z-3.98)",
+  "grip9": "Y probed",
+  "ynone": "Y left out",
+  "high": "X50.985 / Y40.985 from the high faces",
+  "tool9": "T9 M6 starts the block",
+  "nocal": "X-1 / Y-1"
  }
 }

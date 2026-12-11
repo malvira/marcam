@@ -1,106 +1,108 @@
 # Survey item 44p: probing the work zero for a part's second side (`post.probe`)
 
-Branch `feature/survey-44-probe-zero` at fcf24fd, served on :8110 (version.txt v4.8.3-2-gfcf24fd).
-I built the CLI from a clean `git archive` of fcf24fd. Nothing here has run on a machine.
-
-## The part and the setups
+Branch `feature/survey-44-probe-zero` at **293ba78**, the safety fixes, served on :8110 (version.txt
+v4.8.3-3-g293ba78). The first version, fcf24fd, and my review of it are in `44p/v1/` (1259be9). I
+built the CLI from a clean `git archive` of 293ba78. Nothing here has run on a machine.
 
 The part is `tests/fixtures/probe_zero/twosided.scad`: a 50 × 40 × 15 block with a pocket in each
-side.
-- **Op 1** cuts the top.
-- **Op 2** turns the block over front to back (`turn = "x180"`) and cuts the underside's pocket in
-  G55. Two versions of it:
-  - **before:** G55 is set by hand, as it was.
-  - **after:** the setup's G-code option `[setups.post.probe]` with axes `xyz`, diameter 2 and
-    feed 100. It is set in the project file only; there is no UI field for it.
+side. Op 2 turns it over front to back and cuts the underside's pocket in G55.
+- **before:** G55 set by hand.
+- **after:** the setup's `[setups.post.probe]`: x low, y low, depth 3, diameter 2, calibrated
+  radius 0.985, feed 100. It is set in the project file only; there is no UI field for it.
 
 ## Result
 
-Both programs have 0 NC-check issues, a clear holder check and no gouge. The CLI estimates 1:37
-for before and 2:08 for after; the 31 s is the probing moves, with the two M0 stops not timed.
+Both programs have 0 NC-check issues, a clear holder check and no gouge. before.nc is
+byte-identical to v1's. after.nc differs from before.nc only in its title plus 24 lines after
+`G55`. From `T1 M6` on, it is identical to before (and so to v1), so the cutting is unchanged.
+`nc_probe_block.png` shows the block with a note per line: the fixes in brown and the one open
+question in red.
 
-`diff before.nc after.nc`: only the title line, plus 23 lines added after `G55` (lines 7-29). From
-`T1 M6` on, every line is identical, so the cutting is unchanged. `nc_probe_block.png` shows the
-block with my notes per line.
+## My five concerns from v1, re-checked
 
-The block runs in this order:
-1. A "MACHINE CHECK NEEDED" comment and an M0 to fit the probe and jog it to about 5 mm above
-   X0 Y0.
-2. One G38.2 down onto the top, 5 mm in from the corner, then `G10 L20 P2 Z0`.
-3. G38.2 in +X onto the low-X face, 3 mm down, then `G10 L20 P2 X-1`.
-4. G38.2 in +Y onto the low-Y face, then `G10 L20 P2 Y-1`.
-5. M0 to take the probe out.
+1. **The approach in the old G55: fixed.** `G10 L20 P2 X0 Y0 Z5` comes right after the first M0
+   and G90, before any move. From then on every move is bounded relative to the jogged point.
+   - `G0 X5 Y5` at the jogged height
+   - `G38.2 Z-5`: at most 10 mm down
+   - Z is set from the touch, then `G0 Z5` puts the probe 5 mm above the real top
+   - the side approaches are 5 mm outside the faces (the faces still as jogged), each descent at
+     most 8 mm, each side touch at most 8 mm
+   - `G0` sideways moves happen only at Z5
+   No move depends on G55's earlier value.
+2. **The descents beside the faces: fixed.** They are now `G38.3 Z-3`: probe toward, stop on
+   contact, no error if none. The normal case, no contact, reaches Z-3 and goes on. For the case
+   with contact, see "New" below.
+3. **Probe tool length: fixed with an option.**
+   - With no `tool`, the block opens with a comment that the probe's tool length offset must be
+     the active one, measured as a tool.
+   - With `tool = 9` (my variant), it opens with `T9 M6`, so the machine measures the probe as it
+     measures the tools after it.
+4. **The jaw face: fixed, but with no margin.** In a vise the Y face is touched only if the jaws'
+   top is below the ball's bottom at the probing depth, Z-3 - 0.985 = Z-3.985. Otherwise the block
+   leaves it out with a comment ("set Y by hand"). Variants I ran on the jaws' grip (from the
+   block's bottom):
 
-All of this matches the build session.
+   | grip | jaws' top | Y face |
+   | --- | --- | --- |
+   | 3 (default) | Z-12 | probed |
+   | 9 | Z-6 | probed |
+   | 11 | Z-4.000 | **probed, 0.015 mm over the jaw** |
+   | 11.02 | Z-3.98 | skipped, with the comment |
+   | 13 | Z-2 | skipped, with the comment |
 
-## Safety review, line by line
+   The check is `jaw_top > depth - r`, with no clearance. A real jaw a few hundredths higher than
+   the model, or a jog a little low, puts the `G38.3` descent onto the jaw. It would stop there
+   (it's G38.3), but the Y touch would then start triggered (see below). A margin would close
+   this, e.g. skip unless the jaws are at least 1 mm below the ball.
+5. **The calibrated radius: fixed.** The offsets use `radius` when set: `X-0.985` / `Y-0.985`
+   here. Without it they use half the diameter: `X-1` / `Y-1` in my `nocal` variant.
 
-**What is right:**
-- **Which WCS:** every G10 is `L20 P2`, and P2 = G55, the work offset that op 2 runs in (line 6).
-  The post maps G54-G59 to P1-P6 (and `G54.1 Pn` to n) in `post.rs::probe_lines`.
-- **Z0 is the flipped stock's top:** the Z touch is at (5, 5), on the face that was op 1's
-  underside and is now the top. Op 1's pocket (now underneath) and op 2's pocket (15-35 × 14-26,
-  not yet cut) are both clear of it. `G10 L20 P2 Z0` makes the touched point Z0, which matches the
-  setup's "Z0 = top of the stock".
-- **X and Y offsets:** the probe touches the low-X face moving +X from X-5, and the low-Y face
-  moving +Y from Y-5. At contact the probe's centre is one radius (1 mm, from diameter 2) outside
-  the face. So `X-1` / `Y-1` put the face at X0 / Y0, with the sign right for touching from the
-  minus side.
-- **Probe travel limits:** each G38.2 has a bounded target.
-  - Z: from Z5 to Z-5, 10 mm, 5 mm past the expected top.
-  - X and Y: from -5 to +3, 8 mm, 3 mm past the expected face.
-  - The feed is F100.
-- **Retracts:** after each side touch the probe backs off at F100 along the probed axis, away from
-  the face (`G1 X-5` / `G1 Y-5`), then rises (`G0 Z5`). It moves sideways only at Z5. There is no
-  sideways move at probing height toward the stock.
-- **Modes:** the block sets G90 (line 10) and stays in it throughout. G38.2 and G10 targets are
-  absolute, and the cutting after it expects G90. There is no G91 anywhere, so nothing to restore.
-  G21, G94 and G17 come from the header and are unchanged. F100 is modal, but every cutting move
-  after carries its own F. The spindle is off throughout (M3 comes after T1 M6).
+## Other variants
 
-**Concerns, most serious first:**
-1. **The approach is in the old G55.** The comment asks the operator to jog the probe to about
-   5 mm above X0 Y0, but the next moves are absolute in whatever G55 holds before probing:
-   `G0 Z5` and `G0 X5 Y5`. The jog doesn't change G55. If G55 is stale (left from another job), or
-   if it is still op 1's zero, `G0 Z5` can rapid down, and `G0 X5 Y5` rapid anywhere. Every later
-   probe distance is relative to that old G55 too, so the "5 mm past" limits only hold when G55
-   was already within a few mm. A fix would set G55 at the jogged point first (`G10 L20 P2 X0 Y0
-   Z5` right after the first M0), or make the approach moves G91 relative to the jogged point.
-2. **The descents beside the faces are plain G1.** `G1 Z-3` at X-5 and at Y-5 (lines 17, 23) are
-   not probe moves. If G55 is off by more than about 4 mm toward the stock, the stylus comes down
-   onto the stock's top and the controller does not stop. Most probing cycles use `G38.3` (probe
-   toward, no error if no contact) for this kind of protected move.
-3. **No probe tool or tool length.** The block never selects a probe tool or applies the probe's
-   length offset. `G10 L20 P2 Z0` is set with whatever tool length offset is active, then `T1 M6`
-   measures T1. So Z0 is only right if the controller treats the probe's length consistently with
-   the tool-length measurement, e.g. Carvera's own wireless probe as its tool. Otherwise the zero
-   is off by the difference between the probe's length and the active tool length. This needs a
-   check on the machine.
-4. **The low-Y face is a jaw face.** The vise jaws stand beside the Y faces. The project's grip is
-   the default, the bottom 3 mm, so the jaws' top is at Z-12, and touching at Z-3 is 9 mm above
-   them. On a real vise holding more of the block, the jaw can stand above Z-3. Then the
-   unprotected `G1 Z-3` at Y-5 would land on the jaw, or the probe would touch the jaw instead of
-   the stock.
-5. **Stylus calibration.** The offsets use the nominal radius (1 mm). Real probes have an
-   effective trigger radius, after pre-travel, that differs by a few hundredths. That is fine for
-   most second-side work, but it should be said.
+- **`y = "none"`:** the Y touch is left out entirely; X and Z only.
+- **`x = "high"`, `y = "high"`:** the high faces are touched from outside, moving -X / -Y.
+  - The approaches are X55 and Y45, 5 mm past the faces at X50 / Y40.
+  - The offsets are `X50.985` / `Y40.985`, so the zero stays at the low corner, 50 and 40 mm in
+    from the touched faces. That relies on the block's nominal size; it is right only if the
+    stock is that size.
+  - The rapid out to X55 is 55 mm from the jog, at Z5, still bounded.
+- **`tool = 9`:** `T9 M6` comes before the "fit the probe, jog it" M0.
+
+## New
+
+- **G38.3 that touches (red in the figure).** If the side descent touches something (the stock's
+  top, when the jog was more than about 4 mm off toward the stock, or a jaw), it stops there
+  without an alarm, which is right. But the next line is `G38.2` toward the face with the stylus
+  already deflected.
+  - Grbl alarms on that ("probe not in expected initial state").
+  - Smoothieware, the Carvera's base, reports a probe already triggered before the move.
+  - I can't confirm whether either firmware then halts the program or goes on.
+  - If it goes on, the following `G10 L20 P2 X…` would set X at the wrong place without a word.
+  The same question applies to a `G38.2` that misses. **This needs the machine check before the
+  first real use.** The program's own "step through it with a hand on the stop" covers it.
+- **The Z touch if the jog is far off.** If the jog is more than 5 mm outside the block,
+  `G38.2 Z-5` misses the top and goes down to 5 mm below it, beside the block. If a jaw stood
+  there within that reach (jaws above Z-5), it would touch the jaw and set Z0 on it. With the
+  default grip the jaws are at Z-12, out of reach.
+- **`tool = N` on a Carvera:** the M0 that follows says "fit the probe", and the last one says
+  "take the probe out". With a changer, the T9 M6 already put the probe in, and the next M6 would
+  return it to its slot. So those two stops should say only "check" in that case, or the probe
+  ends up handled twice. A wording issue.
 
 ## Firmware (not verified here)
 
-- **Carvera:** its firmware is Smoothieware-based. It supports G38.2 (its own probing uses it) and
-  G10 L20 Pn. On a G38.2 that doesn't touch, Smoothieware halts with an alarm rather than going
-  on, which is what you want here.
-- **Z1:** I have no firmware reference for G38.2 or G10 L20, so both need a machine check.
-- **Tool length after the probe on a Carvera:** whether M6's tool length measurement after an M0
-  hand-removal of the probe keeps the Z0 just set, given how Carvera handles the probe as a tool.
+- **Carvera:** Smoothieware-based. G38.2 and G38.3 are in Smoothieware's probing, and so is
+  G10 L20 Pn.
+- **Z1:** I have no firmware reference for any of the three.
+- **What to confirm on the machine:** how a G38.2 that starts triggered, or misses, ends.
 
 ## Files
 
-- `nc_probe_block.png`: `after.nc` lines 6-30 with the added lines marked and a note per line
-  (concerns in red).
-- `metrics.json`: the run's numbers and the probe parameters.
+- `nc_probe_block.png`: after.nc lines 6-31 at 293ba78, with notes.
+- `metrics.json`: the run's numbers, the probe parameters and the variants.
+- `v1/`: the fcf24fd review (1259be9).
 
 ## Caveats
 
-- This is a reading of the G-code and the post code, not a run. Everything above needs the
-  "step through it with a hand on the stop" check the program itself asks for.
+- This is a reading of the G-code and of `post.rs::probe_lines`, plus variant runs of the CLI. It
+  is not a machine run.
