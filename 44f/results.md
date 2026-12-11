@@ -75,3 +75,14 @@ deep at its edge. `counters_closeup.png` shows the a and the 4: each counter sta
 - `before_paths.png` / `after_paths.png`: toolpaths.
 - `metrics.json`: the run, the contour nesting, the counters, the containment and the 3D gouge.
 - `app/`: the real-app shots in top view, when the capture has run.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `font_text_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
