@@ -78,3 +78,6 @@ I took these in the real app on the item's branch server, in headless Chromium u
 - `<program>_lastop_app.png`: its last operation alone, where the program has more than one
 - `<program>_left.png`: the app's Material left view for that program alone, resimulated
 
+In `app/`, project `rest_levels_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_left.png`
