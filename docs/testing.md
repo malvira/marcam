@@ -291,6 +291,14 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Flank cutting of ruled walls (survey item 26): `tests/ruled_flank.rs` on
+`tests/fixtures/ruled_blades/ruled_blades_before_after.marcam` (a hub with four blades twisted
+10 degrees over 40 mm, the stock 0.3 over each face): the waterlines with a 3.175 ball against
+`flank` with a 6 mm flat. It measures each blade-face point's distance from the nearest place
+the tool's surface reached: the flank program under a tenth of the time, nothing over 0.03 mm
+left and nothing cut into; no NC issue for either. The usereye section "flank cut" opens the
+project and checks the after setup plans clean.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

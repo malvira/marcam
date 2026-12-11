@@ -199,6 +199,17 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Flank cutting (survey item 26): `strategy::rotary_flank`, for a `rotary_wall` with `flank`
+and a flat end mill. At each X sample the part's section across the axis is taken; its edges
+running out from the axis are chained into one straight line a wall face (foot to top, the
+normal from the triangles), and faces are followed from section to section by their nearest
+line. The tool's axis is that line moved off the face by the radius, the stock to leave, the
+most the faceted face stands out of its line and 0.01 mm; then by as much more as the face
+within the tool's radius either side in X, turned by its twist, would come inside the
+cylinder the tool fills (a straight tool cannot follow a twisted wall exactly); its tip at the
+foot, raised until its end clears the hub. Poses (`Move::Pose`, A at most 1 degree a step),
+checked like the offset wall finish's (`off_axis`).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

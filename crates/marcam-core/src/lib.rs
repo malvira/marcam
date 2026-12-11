@@ -2588,7 +2588,34 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                if o.y_offset != 0.0 || o.follow_walls {
+                if o.flank {
+                    // (survey item 26: the walls cut with the side of a flat end mill)
+                    let Cutter::Flat { radius } = cutter.expect("set above") else {
+                        return Err(wrong("flat"));
+                    };
+                    let rep = strategy::rotary_flank(&mut b, mesh, radius, safe_r, o)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    if rep.off_line > o.tolerance.max(0.01) {
+                        b.warnings.push(format!(
+                            "flank cutting: a wall is up to {:.3} mm off a straight line from its foot to its top (not ruled across the axis): the side of the tool keeps clear of it, leaving up to that much",
+                            rep.off_line
+                        ));
+                    }
+                    if rep.twist_left > o.tolerance.max(0.025) {
+                        b.warnings.push(format!(
+                            "flank cutting: the walls twist under the tool's diameter: it stays up to {:.3} mm off them there (a smaller tool, or the waterlines, leave less)",
+                            rep.twist_left
+                        ));
+                    }
+                    let tb = collision::ToolBody::of(tool);
+                    if rep.flute_needed > tb.flute_length + 1e-6 {
+                        b.warnings.push(format!(
+                            "flank cutting: the walls need {:.1} mm of flute and the tool has {:.1} mm",
+                            rep.flute_needed, tb.flute_length
+                        ));
+                    }
+                    Ok(0.0)
+                } else if o.y_offset != 0.0 || o.follow_walls {
                     // (the tool upright off the axis: the drop along its own line; facing the
                     // walls, as far as Y may go)
                     let most = if o.follow_walls {
@@ -4598,7 +4625,7 @@ fn gouge_check_with(
         // (rotary wall finishing with the tool upright off the axis: its poses dropped on
         // along the tool's own line)
         let off_axis = prog.operations.iter().any(|o| match o {
-            Operation::RotaryWall(w) => w.y_offset != 0.0 || w.follow_walls,
+            Operation::RotaryWall(w) => w.y_offset != 0.0 || w.follow_walls || w.flank,
             Operation::RotaryAdaptiveFinish(f) => f.follow_walls,
             Operation::RotaryFlowline(f) => f.sides != job::FlowSides::OverAxis,
             _ => false,

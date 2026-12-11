@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Flank cutting of ruled walls (survey item 26, branch feature/survey-26-flank)
+
+- Rotary wall finishing takes "Flank cut" (advanced, off by default): with a flat end mill,
+  each blade face that is straight from hub to tip at every X is cut by the side of the tool in
+  one pass along X, instead of waterlines with a ball. On the test part: 2 min 20 s instead of
+  54 min 41 s, 0.015 mm left on the faces instead of 0.005.
+
 ### A drill with a peck of 0 drills in one pass instead of planning forever (2026-12-10)
 
 A drill operation whose `peck` was 0, set in a project file, on the command line or through the API (the form's least is 0.01), never finished planning: its peck loop never went deeper. A peck of 0 now means no pecking, one pass to the hole's depth, as in other CAM programs (and `G81` as a canned cycle). A negative peck, or one that is not a number, is refused with a message saying so, as is one that would take over 10 000 pecks. `tests/drill_peck.rs` checks 0, negative, not a number and tiny pecks.

@@ -2144,6 +2144,12 @@ pub struct RotaryWall {
     /// lets it; false: Y stays at `y_offset`.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub follow_walls: bool,
+    /// (Survey item 26) cut each wall with the side of a flat end mill in one pass along X,
+    /// its axis along the wall's straight line from foot to top (ruled walls, see
+    /// [`crate::strategy::rotary_flank`]); `leave_radial` is then the stock left on the walls.
+    /// Off (the default): the waterlines.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flank: bool,
     /// Point spacing along X (mm).
     #[serde(default = "default_flow_sample")]
     pub sample_mm: f64,

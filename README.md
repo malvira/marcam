@@ -136,7 +136,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   where it ends before the part and the X range do, from one side to the other, a stepover apart
   down the blade (`edge_wrap`, on by default). `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
-  (0: from over the axis).
+  (0: from over the axis). With `flank` and a flat end mill (survey item 26) it cuts each wall
+  with the side of the tool instead, in one pass along X, the tool's axis along the wall's
+  straight line from foot to top (walls ruled across the axis), its end at the foot clear of the
+  hub; where the wall twists under the tool's diameter it is kept clear, leaving that much
+  (with a warning past 0.025 mm), and `leave_radial` is the stock left on the walls.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or
