@@ -1,0 +1,25 @@
+{
+ "before": {
+  "time": "1:37",
+  "lines": 65,
+  "nc_issues": 0
+ },
+ "after": {
+  "time": "2:08",
+  "lines": 88,
+  "nc_issues": 0,
+  "probe_block_lines": "7-29",
+  "diff": "title + 23 added lines only"
+ },
+ "probe": {
+  "axes": "xyz",
+  "diameter": 2.0,
+  "feed": 100,
+  "work_offset": "G55",
+  "g10": "L20 P2",
+  "z_travel": 10,
+  "xy_travel": 8,
+  "overtravel_z": 5,
+  "overtravel_xy": 3
+ }
+}
