@@ -89,12 +89,10 @@ In `app/`, project `probe_zero_before_after.marcam`:
 - before: `app/before_app.png`, `app/before_left.png`
 - op1: `app/op1_app.png`, `app/op1_left.png`
 
-**Fixture note, from the app shots at 85765db.** The app's project check shows a red box for
-all three pockets (`op1a`, `before1`, `after1`): "pocket: stepover = 1.2 is outside 0.05..1".
-The fixture `tests/fixtures/probe_zero/probe_zero_before_after.marcam` sets `stepover = 1.2`,
-but the registry (`ops.rs`) allows 0.05 to 1.0 for a pocket. The CLI run doesn't flag it, and
-the programs plan and verify clean. It doesn't touch the probing being compared. Still, it
-belongs in the fixture: `stepover = 1.0` or less would clear the box.
+In `app_85765db/`:
+- after: `app_85765db/after_app.png`, `app_85765db/after_left.png`
+- before: `app_85765db/before_app.png`, `app_85765db/before_left.png`
+- op1: `app_85765db/op1_app.png`, `app_85765db/op1_left.png`
 
 ## Recheck at 64c1855 (fixture fix: stepovers within 0.05..1), served on :8110
 
