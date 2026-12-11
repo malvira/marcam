@@ -132,6 +132,19 @@ warning says, and the operation still cuts nothing it shouldn't: no cut-in, and 
   `mine_a60`), and the 60° run.
 - `app/`: the real-app shots, when the capture has run.
 
+## One blade face, before | after (093b1a0)
+
+`face_before_after.png` looks straight at one blade face (the +y face of blade 0) with the twist
+undone, so the face is the grey rectangle: X 0-40 along the part, radius 10 (hub) to 20 (tip).
+Both panels share the view and scale.
+- **before:** the 3.175 ball's centre on that face: 33 waterline passes along X, one above the other
+  up the face (each colour is a pass), and more over the tip.
+- **after:** one flank pass. The tool's tip runs along the hub (blue), and its side (orange, every
+  4th pose, 22 mm of flute) lies along the whole face from hub to past the tip.
+
+`paths_before_after.png` is `before_paths.png` beside `after_paths.png`: the whole programs at
+093b1a0, same view and scale (54:41 and 35.8 m of path before, 3:05 and 1.27 m after).
+
 ## App screenshots
 
 I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
