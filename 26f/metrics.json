@@ -76,5 +76,146 @@
   "estimate": "26f/work2/out/after.nc: 3 min 05 s (cutting 1 min 44 s over 661 mm, rapids 18 s over 707 mm, tool changes/dwells 1 min 03 s)",
   "verify": "26f/work2/out/after.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 23.081, ramp 30 deg)",
   "verify_issues": []
+ },
+ "mine_b10": {
+  "faces": {
+   "mean": 0.03295171142926946,
+   "most": 0.30000000000000004,
+   "least": -0.00010882861091721097,
+   "over_0p03": 0.12745098039215685,
+   "cut_in_cells": 0
+  },
+  "faces_above_r10.5": {
+   "mean": 0.01350040741737632,
+   "most": 0.2313695126597639,
+   "least": -0.00010882861091721097
+  },
+  "corner_ledge": {
+   "area_mm2_mean": 0.2504,
+   "area_mm2_max": 0.2504,
+   "height_max": 1.1140139732783894
+  },
+  "clearance": {
+   "shank": Infinity,
+   "holder": Infinity,
+   "hub_flute": -0.0059611743255458816,
+   "end_to_hub": Infinity,
+   "other_faces": 7.387010748825373,
+   "shank_beyond_part": 6.274134926981423,
+   "holder_beyond_part": 6.274134926981423
+  },
+  "flute_needed": null,
+  "reach": 15.646,
+  "tip_radius": {
+   "min": 9.993999999999998,
+   "max": 20.430431542187257
+  },
+  "flute_needed_mm": 10.006000000000002
+ },
+ "mine_a10": {
+  "faces": {
+   "mean": 0.014784513340164987,
+   "most": 0.05127632915897679,
+   "least": 0.009615242099801247,
+   "over_0p03": 0.00980392156862745,
+   "cut_in_cells": 0
+  },
+  "faces_above_r10.5": {
+   "mean": 0.014212513967002433,
+   "most": 0.01790819254816256,
+   "least": 0.009615242099801247
+  },
+  "corner_ledge": {
+   "area_mm2_mean": 0.01775,
+   "area_mm2_max": 0.0181,
+   "height_max": 0.08150926208699083
+  },
+  "clearance": {
+   "shank": Infinity,
+   "holder": Infinity,
+   "hub_flute": 0.04692568438633515,
+   "end_to_hub": Infinity,
+   "other_faces": 8.738183416749889,
+   "shank_beyond_part": 11.85016427567041,
+   "holder_beyond_part": 20.85016427567041
+  },
+  "flute_needed": null,
+  "reach": 10.069000000000004,
+  "tip_radius": {
+   "min": 10.907101402297494,
+   "max": 11.739463233044345
+  },
+  "flute_needed_mm": 9.092898597702506
+ },
+ "mine_a60": {
+  "faces": {
+   "mean": 0.15623371349663384,
+   "most": 0.30000000000000004,
+   "least": 0.006499469120502699,
+   "over_0p03": 0.9237745098039216,
+   "cut_in_cells": 0
+  },
+  "faces_above_r10.5": {
+   "mean": 0.14732464842077386,
+   "most": 0.30000000000000004,
+   "least": 0.006499469120502699
+  },
+  "corner_ledge": {
+   "area_mm2_mean": 0.2926000000000001,
+   "area_mm2_max": 0.2926,
+   "height_max": 1.1478914860686213
+  },
+  "clearance": {
+   "shank": Infinity,
+   "holder": Infinity,
+   "hub_flute": 0.05755296717028592,
+   "end_to_hub": Infinity,
+   "other_faces": 8.081828646655946,
+   "shank_beyond_part": 11.850198534912636,
+   "holder_beyond_part": 20.850198534912636
+  },
+  "flute_needed": null,
+  "reach": 10.069000000000004,
+  "tip_radius": {
+   "min": 10.907101402297494,
+   "max": 11.887271343752527
+  },
+  "flute_needed_mm": 9.092898597702506
+ },
+ "branch_test": [
+  "before: 55784 lines, 3281 s; left on the faces: mean 0.0043, most 0.0048, 0.0 % over 0.03, least 0.0032",
+  "after: 1326 lines, 140 s; left on the faces: mean 0.0138, most 0.0151, 0.0 % over 0.03, least 0.0124"
+ ],
+ "twist60_run": [
+  "out\\before.nc: 63688 lines, 0 issue(s)\n",
+  "  time: 50 min 19 s (cutting 41 min 27 s, rapids 7 min 50 s, tool changes/dwells 1 min 03 s)\n",
+  "out\\after.nc: 1327 lines, 0 issue(s)\n",
+  "  warning: flank cutting: the walls twist under the tool's diameter: it stays up to 0.382 mm off them there (a smaller tool, or the waterlines, leave less\n",
+  "  time: 2 min 20 s (cutting 1 min 01 s, rapids 15 s, tool changes/dwells 1 min 03 s)\n",
+  "estimated machining time: 52 min 39 s\n"
+ ],
+ "rerun_093b1a0": {
+  "after": "1334 lines, 3:05, 0 issues",
+  "rapid_clearance_old": -0.29,
+  "rapid_clearance_new": 1.048,
+  "simulate_normal": {
+   "old": "8 rapids through stock, max left 1.668",
+   "new": "0 rapids, max left 1.668"
+  },
+  "simulate_fine_new_max_left": 2.587,
+  "high_cells": "X 0-1 beside each blade",
+  "my_left_x0to1": {
+   "mean": 0.0148,
+   "most": 0.0513
+  },
+  "faces": {
+   "mean": 0.014212513967002433,
+   "most": 0.01790819254816256,
+   "least": 0.009615242099801247
+  }
+ },
+ "face_plot": {
+  "before_waterline_passes_on_face": 33,
+  "after_flank_passes_on_face": 1
  }
 }
