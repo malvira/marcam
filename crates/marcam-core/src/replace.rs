@@ -232,7 +232,13 @@ pub fn resolve(
                 let mut r = match found {
                     Ok(list) => {
                         let picks: Vec<&Pickable> = list.iter().collect();
-                        take(
+                        // (the operation's own choices kept: a spot drill's depth is not the
+                        // hole's)
+                        let own: Vec<(&str, Value)> = OWN_FIELDS
+                            .iter()
+                            .filter_map(|k| o.get(*k).map(|v| (*k, v.clone())))
+                            .collect();
+                        let r = take(
                             o,
                             &sid,
                             &id,
@@ -242,7 +248,13 @@ pub fn resolve(
                             &p,
                             list.len(),
                             tool_diameter,
-                        )
+                        );
+                        if r.ok {
+                            for (k, v) in own {
+                                o.insert(k.to_string(), v);
+                            }
+                        }
+                        r
                     }
                     Err(e) => {
                         let e = format!("feature {fid}: {e}");
@@ -661,6 +673,19 @@ pub fn inline_tool_diameter(p: &crate::project::Project, number: u32) -> Option<
             _ => None,
         })
 }
+
+/// The fields an operation on a feature keeps when it is derived again from the feature
+/// (survey item 44): what the person chose for the operation, not where or how big the
+/// feature is (a spot drill's depth, a peck, a chamfer's width).
+const OWN_FIELDS: [&str; 7] = [
+    "depth",
+    "peck",
+    "step_down",
+    "stepover",
+    "width",
+    "leave_z",
+    "leave_xy",
+];
 
 /// Each feature's signatures taken from the first operation that cuts it (their picks, as
 /// [`moved`] left them).

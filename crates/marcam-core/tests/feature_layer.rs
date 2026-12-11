@@ -155,6 +155,12 @@ fn the_holes_found_again_once_and_repicked_once() {
     // a pocket added elsewhere: every operation found again, the same programs either way
     let (doc, rep) = replaced("plate_b.stl");
     assert!(rep.iter().all(|r| r.ok), "{rep:?}");
+    let spot = doc["setups"][1]["operations"][0]["depth"].clone();
+    assert_eq!(
+        spot,
+        json!(1.0),
+        "the spot drill on the feature stays 1 deep"
+    );
     let (bl, al) = (lookups(&doc, "before"), lookups(&doc, "after"));
     eprintln!("pocket added: {bl} lookups before, {al} after; all 6 operations found again");
     assert_eq!((bl, al), (12, 4));
@@ -178,7 +184,9 @@ fn the_holes_found_again_once_and_repicked_once() {
             .find(|o| o["id"] == op)
             .unwrap();
         let mut o = o.clone();
-        for k in ["id", "feature", "picks"] {
+        // (not the operation's own fields: the before setup's are reset by the replace path on
+        // main, a bug of its own, fixed there; the feature's path keeps them, checked below)
+        for k in ["id", "feature", "picks", "depth", "peck", "width"] {
             o.as_object_mut().unwrap().remove(k);
         }
         o
@@ -218,6 +226,48 @@ fn the_holes_found_again_once_and_repicked_once() {
         "{rep:?}"
     );
     assert!(doc["features"][0].get("error").is_none());
+    // the operations' own choices kept: the spot drill 1 deep, its peck, the chamfer's width
+    let after = |op: &str, k: &str| {
+        let s = doc["setups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "after")
+            .unwrap();
+        s["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == op)
+            .unwrap()[k]
+            .clone()
+    };
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(dir().join("feature_layer_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let saved: Value =
+        serde_json::from_str(&marcam::project_file::to_json_text(&text).unwrap()).unwrap();
+    let was = |op: &str, k: &str| {
+        saved["setups"][1]["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == op)
+            .unwrap()[k]
+            .clone()
+    };
+    assert_eq!(after("after1", "depth"), json!(1.0));
+    for (op, k) in [
+        ("after1", "peck"),
+        ("after2", "depth"),
+        ("after2", "peck"),
+        ("after3", "width"),
+    ] {
+        assert_eq!(after(op, k), was(op, k), "{op} {k}");
+    }
+    // and their points the three holes left
+    assert_eq!(after("after1", "points").as_array().unwrap().len(), 3);
     eprintln!(
         "hole gone: before 3 operations in error (3 re-picks), after 1 feature in error (1 re-pick derives all 3)"
     );

@@ -204,7 +204,8 @@ and `ProjectOp::feature`, both optional and unwritten when unset. `features.rs` 
 (operations with the same picks in a setup share one feature), re-picks and lists them;
 `replace::resolve` finds each feature's signatures once on the new part, rewrites them, and
 derives each operation on it from what was found (`take`, as for its own picks, its `picks`
-rewritten as a copy the app reads); `replace::moved` refreshes them from their operations.
+rewritten as a copy the app reads), keeping the operation's own choices (`OWN_FIELDS`: depth,
+peck, step down, stepover, width, leaves: a spot drill's depth is not the hole's); `replace::moved` refreshes them from their operations.
 Planning does not read features: an operation's fields are already derived.
 
 ## Conventions
