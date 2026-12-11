@@ -217,6 +217,7 @@ pub fn resolve(
                 &picks,
                 model,
                 &p,
+                None,
                 sigs.len(),
                 tool_diameter,
             ));
@@ -237,6 +238,7 @@ fn take(
     picks: &[&Pickable],
     model: &str,
     p: &crate::project::Project,
+    before: Option<&crate::project::Project>,
     count: usize,
     tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
 ) -> OpReport {
@@ -274,7 +276,23 @@ fn take(
             model: model.to_string(),
             op: Some(Value::Object(o.clone())),
         };
-        pickables::apply(ty, picks, &cx).map(|(params, _)| merge(o, params))
+        // (what the picks gave when they were made, from their signatures: a field the person
+        // has changed since is theirs, and stays)
+        let was: Vec<Pickable> = o
+            .get("picks")
+            .and_then(Value::as_array)
+            .map(|sigs| sigs.iter().map(as_picked).collect())
+            .unwrap_or_default();
+        // (in the setup as it was: a moved part's stock may have been resized)
+        let cx_was = ApplyContext {
+            stock_top: before.map_or(cx.stock_top, |b| pickables::stock_top(b, sid)),
+            ..cx.clone()
+        };
+        let gave = (was.len() == picks.len())
+            .then(|| pickables::apply(ty, &was.iter().collect::<Vec<_>>(), &cx_was).ok())
+            .flatten()
+            .map(|(m, _)| m);
+        pickables::apply(ty, picks, &cx).map(|(params, _)| merge(o, params, gave.as_ref()))
     };
     let (ok, error) = match applied {
         Ok(()) => {
@@ -486,6 +504,7 @@ pub fn moved(
                 &picks,
                 &part.model,
                 &p,
+                Some(&p0),
                 sigs.len(),
                 tool_diameter,
             ));
@@ -494,13 +513,50 @@ pub fn moved(
     Ok((out, report))
 }
 
-fn merge(o: &mut Map<String, Value>, params: Map<String, Value>) {
+/// The fields `params` the picks give now, set on the operation `o`; but a plain value (a number,
+/// a flag, a word) the person changed from what the picks gave when they were made (`gave`) is
+/// theirs and stays (a spot drill's typed depth of 1 mm, not the new hole's 10.5). The places,
+/// outlines and regions always follow the part.
+fn merge(
+    o: &mut Map<String, Value>,
+    params: Map<String, Value>,
+    gave: Option<&Map<String, Value>>,
+) {
     // a pocket's picked outline replaces its rectangle
     if params.contains_key("paths") && o.get("type").and_then(Value::as_str) == Some("pocket") {
         o.remove("rect");
     }
     for (k, v) in params {
-        o.insert(k, v);
+        let plain = |v: &Value| v.is_number() || v.is_boolean() || v.is_string();
+        let theirs = match (o.get(&k), gave.and_then(|g| g.get(&k))) {
+            (Some(now), Some(was)) if plain(now) && plain(was) => !alike(now, was),
+            _ => false,
+        };
+        if !theirs {
+            o.insert(k, v);
+        }
+    }
+}
+
+/// Two plain values the same (numbers within the 0.1 µm the picks' numbers are rounded to, twice).
+fn alike(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => (x - y).abs() <= 2.5e-4,
+        _ => a == b,
+    }
+}
+
+/// A pick as it was when it was made: its signature as a feature (its numbers summarised as the
+/// signature keeps them: a hole's centre, top, bottom and diameter are all there).
+pub fn as_picked(sig: &Value) -> Pickable {
+    Pickable {
+        id: String::new(),
+        kind: sig["kind"].as_str().unwrap_or("").to_string(),
+        label: sig["label"].as_str().unwrap_or("").to_string(),
+        faces: Vec::new(),
+        similar: String::new(),
+        data: sig["data"].clone(),
+        signature: sig.clone(),
     }
 }
 

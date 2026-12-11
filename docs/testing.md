@@ -34,7 +34,10 @@ sh scripts/check.sh --fast
   a step where the stock was not whole steps over it), and rotary wall finishing on one picked wall
   (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut) and
   rotary deburring of one picked fin (`rotary_deburr_picked.rs`, under a second: the same) and a
-  rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same);
+  rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same), and a replaced model keeping what
+  the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
+  survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
+  2026-12-11);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line), and the WebAssembly build under Node;
