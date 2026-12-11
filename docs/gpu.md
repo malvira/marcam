@@ -360,8 +360,16 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   times the budget (`RESUME_START`), doubles (`resumeMul`, up to 16 times) while the draws take
   under 0.25 s on the GPU's clock, and halves over 0.5 s: the last rays are few, a draw of them far
   quicker than of a tile full, and each round costs a tick or two besides. The job is `complete` (and the view settled) only when
-  a look finds none left; the picture is then shown again, every pixel exact. Moving frames keep the
-  fill (their rays are cast again at rest anyway). The resume code is in the holes' program only:
+  a look finds none left; the picture is then shown again, every pixel exact.
+- **A moving frame's rays bounded too, and resumed before it is shown.** Its rays each do
+  `MOVE_WORK` (5,000) of work a draw at most; once its rows are cast, its stopped rays are resumed
+  (`moveRound`: the same copy, mark and look as at rest, then one draw of them all), a round a tick,
+  and the frame is shown only when none is left. The moving picture is as sharp and exact as at
+  rest, never a stopped pixel filled from a neighbour; while a frame is finished the one before
+  stays shown (Mar, 2026-12-11: sharp, the slow pixels carried over, rather than a coarser
+  picture). Before (phase 3's measure, Mar's impeller, a slow turn with Material left on: frames
+  18 ms at the median but 248 ms at the 95th percentile, worst 390 ms, a quarter of them over
+  100 ms) one draw of rows held the page as long as its slowest ray, up to 20,000 of work. The resume code is in the holes' program only:
   in the cast's, FXC took 0.7 s longer to compile it. Mar's impeller (148,000 pieces, RTX 5080,
   45 mm view): uncapped, one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s (v2.0.0), so
   smaller draws do not help. Phase 1 (v2.0.0's march, budget 80,000): the longest draw 0.44 s, 2 to

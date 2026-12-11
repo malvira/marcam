@@ -23,6 +23,8 @@ const check = (name, ok, detail) => {
   if (gpuResets(T0)) throw new Error("the GPU was reset: stopped");
 };
 try {
+  // (MARCAM_E2E_WARP: D3D11 on the CPU, no GPU touched; the exact picture asked for there anyway)
+  if (process.env.MARCAM_E2E_WARP) await js("(window.__marcam.exactOnSoftware = true)");
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
   const planned = () => waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result && window.__marcam.state.result !== window.__r0 && window.__marcam.planIdle?.() !== false"), "planned", 900000);
   // (the example the app starts with first, so its plan is not taken for the one asked for)
@@ -200,17 +202,25 @@ try {
   await set("setLeftRange(0, 0.5)");
   await set("machining.toggle('left')");
   // turned by a drag, come to rest
+  await js("(window.__marcam.exactResumeStats = true, window.__marcam.exactMoveWork = 300, window.__marcam.state.machining.exact && (window.__marcam.state.machining.exact.moveStopped = [], window.__marcam.state.machining.exact.moveRounds = []), true)");
   const c = await js("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.55]; })()");
   await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
   await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c[0], y: c[1], button: "left", clickCount: 1 });
   for (let i = 1; i <= 20; i++) {
     await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + 4 * i, y: c[1] + i, button: "left", buttons: 1 });
-    await sleep(16);
+    await sleep(process.env.MARCAM_E2E_WARP ? 250 : 16);
   }
   await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c[0] + 80, y: c[1] + 20, button: "left", clickCount: 1 });
   await sleep(500);
   await drawn("come to rest");
   await same("turned, come to rest");
+  {
+    // the moving frames as shown: none with a ray still stopped (each frame's stopped rays resumed
+    // before it is shown; a small budget, so that some stop)
+    const st = JSON.parse(await js("JSON.stringify({ rounds: window.__marcam.state.machining.exact?.moveRounds || [], stopped: window.__marcam.state.machining.exact?.moveStopped || [] })"));
+    check("turned: each moving frame shown with none of its rays stopped (resumed first)", st.stopped.length > 0 && st.stopped.every((n) => n === 0), st);
+    await js("(delete window.__marcam.exactResumeStats, delete window.__marcam.exactMoveWork, true)");
+  }
   // the playback: sought on by little and by much, and back
   await js("(() => { document.getElementById('simOpen')?.click(); return true; })()");
   await waitFor(() => js("(() => { const m = window.__marcam.machining.state; return !!(m.open && m.expanded && m.session && !m.busy); })()"), "the playback", 300000);
