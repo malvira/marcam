@@ -95,3 +95,14 @@ reaches. It is on the base's top, outside the star's walls, not on the part's co
 - The stop-and-go model is mine and deliberately crude. It brackets the effect; it doesn't predict
   the Z1's motion.
 - Not checked on the machine.
+
+## App screenshots
+
+I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
+- `<program>_app.png`: that program's operations alone, the others hidden
+- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
+- `<program>_left.png`: the app's Material left view for that program alone, resimulated
+
+In `app/`, project `corner_arcs_before_after.marcam`:
+- after: `app/after_app.png`, `app/after_lastop_app.png`, `app/after_left.png`
+- before: `app/before_app.png`, `app/before_lastop_app.png`, `app/before_left.png`
