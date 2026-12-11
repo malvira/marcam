@@ -1,0 +1,135 @@
+{
+ "before": {
+  "cut_mm": 1996.8493520818247,
+  "cut_n": 98,
+  "cut_min": 2.2221103029079856,
+  "descent_mm": 61.2,
+  "descent_n": 53,
+  "descent_min": 1.53,
+  "rapid_mm": 764.6440334080256,
+  "rapid_n": 125,
+  "steep_down_n": 53,
+  "steep_down_mm": 61.2,
+  "steep_down_at_plunge_n": 53,
+  "steep_down_min": 1.53,
+  "retracts": 51,
+  "safe_z": 5.0,
+  "retracts_to_safe": 21,
+  "path_mm": 2822.6933854898502,
+  "total_min": 13.616666666666667,
+  "rapids_min": 0.4,
+  "other_min": 9.433333333333334,
+  "plunge": 40.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.240601501725462,
+  "descent_min_est": 1.5427318316078709,
+  "rotary": false,
+  "estimate": "44c/work/out/before.nc: 13 min 37 s (cutting 3 min 47 s over 2058 mm, rapids 24 s over 754 mm, tool changes/dwells 9 min 27 s)",
+  "verify": "44c/work/out/before.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5, ramp 30 deg)",
+  "verify_issues": []
+ },
+ "after": {
+  "cut_mm": 1996.8493520818247,
+  "cut_n": 98,
+  "cut_min": 2.2221103029079856,
+  "descent_mm": 61.2,
+  "descent_n": 53,
+  "descent_min": 1.53,
+  "rapid_mm": 945.7125329131151,
+  "rapid_n": 128,
+  "steep_down_n": 53,
+  "steep_down_mm": 61.2,
+  "steep_down_at_plunge_n": 53,
+  "steep_down_min": 1.53,
+  "retracts": 51,
+  "safe_z": 5.0,
+  "retracts_to_safe": 21,
+  "path_mm": 3003.7618849949395,
+  "total_min": 13.616666666666667,
+  "rapids_min": 0.4,
+  "other_min": 9.433333333333334,
+  "plunge": 40.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.240601501725462,
+  "descent_min_est": 1.5427318316078709,
+  "rotary": false,
+  "estimate": "44c/work/out/after.nc: 13 min 37 s (cutting 3 min 47 s over 2058 mm, rapids 24 s over 754 mm, tool changes/dwells 9 min 27 s)",
+  "verify": "44c/work/out/after.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5, ramp 30 deg)",
+  "verify_issues": []
+ },
+ "verify": {
+  "tools": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   2
+  ],
+  "slots": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   1,
+   3,
+   2
+  ],
+  "bodies_identical": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "swaps": [
+   [
+    242,
+    1,
+    1,
+    7,
+    "M0",
+    "T1 M6 (tool change + tool length measurement)"
+   ],
+   [
+    291,
+    3,
+    3,
+    8,
+    "M0",
+    "T3 M6 (tool change + tool length measurement)"
+   ]
+  ],
+  "consistent": true
+ },
+ "run": {
+  "before": {
+   "time": "7:37",
+   "nc_issues": 0,
+   "machine_check": [
+    "T7: the tool changer has slots 1..6",
+    "T8: the tool changer has slots 1..6"
+   ],
+   "cli_exit": 1
+  },
+  "after": {
+   "time": "7:37",
+   "nc_issues": 0,
+   "machine_check": [],
+   "hand_swaps": 2
+  }
+ }
+}
