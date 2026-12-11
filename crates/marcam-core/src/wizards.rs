@@ -395,3 +395,162 @@ mod tests {
             .contains("not a cone"));
     }
 }
+
+/// (survey item 26) The tool-sequence wizard: which of `tools` to rough a setup's 3D roughing
+/// (`op`, a `rough3d`) with, biggest first and each after it as rest roughing, so that the
+/// whole takes least time and leaves no more than the smallest of them alone does. Every
+/// sequence ending with the smallest tool is planned, timed and simulated (D'Souza 2006 chooses
+/// over a graph of tool pairs; with a handful of tools every path can be tried whole, which
+/// also counts what each rest pass inherits). The operation's stepover scales with each tool's
+/// diameter; the rest of it is kept.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolSequence {
+    pub setup: String,
+    pub op: String,
+    /// The tools to choose from (flat end mills).
+    pub tools: Vec<u32>,
+}
+
+/// One sequence tried: its tools in order, the time (s) and the cells left more than 0.5 mm
+/// over the part (the block simulated at 0.1 mm).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SequenceTried {
+    pub tools: Vec<u32>,
+    pub seconds: f64,
+    pub over: usize,
+}
+
+/// The tool-sequence wizard (see [`ToolSequence`]): the project with the operation replaced by
+/// the chosen sequence's operations (ids `<op>`, `<op>_2`, ...), and every sequence tried, the
+/// chosen one first.
+pub fn tool_sequence(
+    project: &Project,
+    libraries: &[crate::profiles::ToolLibrary],
+    mesh: &crate::Mesh,
+    w: &ToolSequence,
+) -> Result<(Project, Vec<SequenceTried>), String> {
+    let si = project
+        .setups
+        .iter()
+        .position(|s| s.id == w.setup)
+        .ok_or(format!("no setup {:?}", w.setup))?;
+    let setup = &project.setups[si];
+    let oi = setup
+        .operations
+        .iter()
+        .position(|o| o.id == w.op)
+        .ok_or(format!("no operation {:?}", w.op))?;
+    let crate::job::Operation::Rough3d(base) = &setup.operations[oi].op else {
+        return Err(format!("operation {:?} is not a 3D roughing", w.op));
+    };
+    let job = project.setup_job_with(setup, libraries, &|_| Some(mesh.clone()))?;
+    let dia = |t: u32| -> Result<f64, String> {
+        match job.tool(t).map(|x| x.shape) {
+            Some(crate::job::ToolShape::Flat { diameter }) => Ok(diameter),
+            Some(_) => Err(format!("T{t} is not a flat end mill")),
+            None => Err(format!("no tool T{t}")),
+        }
+    };
+    let mut tools = w.tools.clone();
+    tools.dedup();
+    if tools.is_empty() {
+        return Err("no tools to choose from".into());
+    }
+    let mut sized = Vec::new();
+    for &t in &tools {
+        sized.push((dia(t)?, t));
+    }
+    sized.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let base_d = dia(base.tool)?;
+    let (smallest, bigger) = sized.split_last().expect("one at least");
+    let machine = job
+        .machine
+        .as_deref()
+        .and_then(crate::profiles::builtin_machine)
+        .ok_or("the setup's machine is not a built-in one")?;
+    // (with `seq`: the setup's operations, the one replaced)
+    let with = |seq: &[(f64, u32)]| -> Project {
+        let mut p = project.clone();
+        let s = &mut p.setups[si];
+        let old = s.operations[oi].clone();
+        let ops: Vec<crate::project::ProjectOp> = seq
+            .iter()
+            .enumerate()
+            .map(|(k, &(d, t))| {
+                let mut o = old.clone();
+                if k > 0 {
+                    o.id = format!("{}_{}", old.id, k + 1);
+                    o.name = format!("{} (rest, T{t})", old.name);
+                }
+                if let crate::job::Operation::Rough3d(r) = &mut o.op {
+                    r.tool = t;
+                    r.stepover = base.stepover * d / base_d;
+                    r.rest = k > 0 || base.rest;
+                }
+                o
+            })
+            .collect();
+        let ids: Vec<String> = ops.iter().map(|o| o.id.clone()).collect();
+        s.operations.splice(oi..=oi, ops);
+        for out in &mut s.outputs {
+            if let Some(at) = out.operations.iter().position(|x| *x == old.id) {
+                out.operations.splice(at..=at, ids.clone());
+            }
+        }
+        p
+    };
+    let mut tried = Vec::new();
+    for mask in 0..(1u32 << bigger.len()) {
+        let mut seq: Vec<(f64, u32)> = bigger
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| mask & (1 << k) != 0)
+            .map(|(_, &x)| x)
+            .collect();
+        seq.push(*smallest);
+        let p = with(&seq);
+        let job = p.setup_job_with(&p.setups[si], libraries, &|_| Some(mesh.clone()))?;
+        let tps = crate::plan_with_mesh(&job, Some(mesh)).map_err(|e| e.to_string())?;
+        let seconds: f64 = tps
+            .iter()
+            .map(|tp| {
+                crate::estimate::estimate_toolpath(tp, &machine)
+                    .estimate
+                    .total_s
+            })
+            .sum();
+        let res = crate::simulate_block_job(&job, &tps, Some(mesh), 0.1, 0.02)
+            .map_err(|e| e.to_string())?;
+        let over = res
+            .part
+            .iter()
+            .enumerate()
+            .filter(|(k, z)| z.is_some_and(|z| res.stock.z[*k] - z > 0.5))
+            .count();
+        tried.push((
+            seq.clone(),
+            SequenceTried {
+                tools: seq.iter().map(|x| x.1).collect(),
+                seconds,
+                over,
+            },
+        ));
+    }
+    // (no more left than the smallest alone, give or take 2 % and a few cells)
+    let alone = tried[0].1.over;
+    let ok = |t: &SequenceTried| t.over as f64 <= alone as f64 * 1.02 + 50.0;
+    let best = (0..tried.len())
+        .filter(|&k| ok(&tried[k].1))
+        .min_by(|&a, &b| tried[a].1.seconds.total_cmp(&tried[b].1.seconds))
+        .unwrap_or(0);
+    let chosen = with(&tried[best].0);
+    let mut list: Vec<SequenceTried> = vec![tried[best].1.clone()];
+    list.extend(
+        tried
+            .into_iter()
+            .enumerate()
+            .filter(|(k, _)| *k != best)
+            .map(|(_, t)| t.1),
+    );
+    Ok((chosen, list))
+}

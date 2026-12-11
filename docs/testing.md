@@ -291,6 +291,13 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Choosing the roughing tools (survey item 26): `tests/tool_sequence.rs` on
+`tests/fixtures/tool_sequence/tool_sequence_before_after.marcam` (a tray, `tray.scad`: a wide
+pocket with 1.7 mm corners and a 3.6 mm slot): the wizard on the before setup (the 3.175 alone)
+with T1 6 mm, T2 4 mm, T3 3.175 tries 4 sequences and picks T1 then T3 (rest), at least 10 %
+faster than T3 alone with no more left; the operation is replaced by the two. The usereye
+section "tool sequence" opens the project and checks the after setup's rest roughing plans.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

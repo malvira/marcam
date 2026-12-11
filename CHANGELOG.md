@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Choosing the roughing tools (survey item 26, branch feature/survey-26-tool-sequence)
+
+- `marcam wizard tool-sequence` (CLI): given a setup's 3D roughing and the tools to choose
+  from, tries every sequence (biggest first, the rest as rest roughing, ending with the
+  smallest), times and simulates each, and writes the fastest that leaves no more than the
+  smallest tool alone in the operation's place. Nothing changes unless it is run.
+
 ### Large parts keep straight, sharp edges in the view (2026-12-10)
 
 Mar, the impeller: parts over 150,000 triangles are thinned for display, and the blades' edges came out ragged, a saw-tooth along each blade's top. Thinning merges the points in each small cell of a grid into one, which was put at their average: on an edge that pulls the point off both faces. Each cell's point is now put where the planes of its triangles meet (a corner stays on the corner, an edge on the edge, a flat or gently curved surface on the surface). A test thins a 120,000-triangle cube to 3,000: every point stays on the cube's faces and every corner is kept (before: points up to 0.215 mm off). The view's speed and the 150,000 budget are unchanged.

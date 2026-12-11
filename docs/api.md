@@ -321,6 +321,11 @@ The CLI covers the same features:
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
 - `wizard knurl`;
+- `wizard tool-sequence <project> --setup <id> --op <id> --tools <n,n,..> [--out file]` (survey
+  item 26: which of the tools to rough a 3D roughing with, biggest first and the rest as rest
+  roughing; every sequence ending with the smallest planned, timed and simulated, the fastest
+  that leaves no more than the smallest alone written in the operation's place; Rust
+  `wizards::tool_sequence`);
 - `profiles list|show|import|export`;
 - `mesh-info`.
 

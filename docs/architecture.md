@@ -199,6 +199,14 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Choosing the roughing tools (survey item 26): `wizards::tool_sequence` takes a setup's
+`rough3d` and a list of flat end mills, builds each sequence ending with the smallest (the
+operation copied per tool, its stepover scaled with the diameter, the later ones `rest`),
+plans, times (`estimate`) and simulates each (`simulate_block_job`, 0.1 mm cells, cells over
+0.5 mm counted) and keeps the fastest within 2 % (+50 cells) of the smallest tool alone. Every
+path is tried whole, not a graph of tool pairs: a handful of tools, and what each rest pass
+inherits counts. A wizard: it writes ordinary operations, the planner is unchanged.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

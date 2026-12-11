@@ -62,6 +62,11 @@ USAGE:
   marcam wizard knurl <job-or-project.json> [--params <p.json>] [--out <file>]
       Add turning, a diamond knurl on the body face and a V-bit front chamfer,
       derived from the model's faces (defaults: the Z1 knob).
+  marcam wizard tool-sequence <project> --setup <id> --op <id> --tools <n,n,..> [--out <file>]
+      (Survey item 26) Which of the tools to rough a 3D roughing with, biggest first and
+      the rest as rest roughing: every sequence ending with the smallest planned, timed and
+      simulated; the fastest that leaves no more than the smallest alone replaces the
+      operation. Prints each sequence tried; writes the project (--out .toml or .json).
   marcam ops list | show <type> | check <job-or-project.json>
   marcam ops defaults <type> <job-or-project.json> [--setup id] [--tool n] [--machine id]
       A new operation with every parameter filled from the setup's tools,
@@ -257,6 +262,58 @@ fn cmd_wizard_knurl(o: &Opts) -> Result<ExitCode, String> {
 ";
     match o.flag("out") {
         Some(out) => std::fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,
+        None => print!("{text}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_wizard_tool_sequence(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let (p, _) = marcam::project::Project::from_json_any(&read(path)?)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let need = |k: &str| o.flag(k).ok_or(format!("--{k} is needed"));
+    let tools: Vec<u32> = need("tools")?
+        .split(',')
+        .map(|t| t.trim().parse().map_err(|_| format!("--tools: {t}")))
+        .collect::<Result<_, _>>()?;
+    let w = marcam::wizards::ToolSequence {
+        setup: need("setup")?.to_string(),
+        op: need("op")?.to_string(),
+        tools,
+    };
+    let dir = project_dir(path);
+    let setup = p
+        .setups
+        .iter()
+        .find(|s| s.id == w.setup)
+        .ok_or(format!("no setup {:?}", w.setup))?;
+    let mesh = setup
+        .part
+        .iter()
+        .find_map(|id| match &p.models.iter().find(|m| &m.id == id)?.kind {
+            marcam::project::ModelKind::Mesh(src) => src.load(&dir).ok(),
+            _ => None,
+        })
+        .ok_or("the setup's part has no mesh model")?;
+    let reg = profiles_cmd::Registry::load();
+    let (out, tried) = marcam::wizards::tool_sequence(&p, &reg.libraries(), &mesh, &w)?;
+    for (k, t) in tried.iter().enumerate() {
+        let tools: Vec<String> = t.tools.iter().map(|n| format!("T{n}")).collect();
+        eprintln!(
+            "{} {:<16} {:>4.0} min {:02.0} s, {} cells over 0.5 mm",
+            if k == 0 { "chosen:" } else { "       " },
+            tools.join(" then "),
+            (t.seconds / 60.0).floor(),
+            t.seconds % 60.0,
+            t.over
+        );
+    }
+    let text = match o.flag("out") {
+        Some(f) if f.ends_with(".toml") => marcam::project_file::project_to_toml(&out)?,
+        _ => serde_json::to_string_pretty(&out).map_err(|e| e.to_string())? + "\n",
+    };
+    match o.flag("out") {
+        Some(f) => std::fs::write(f, text).map_err(|e| format!("{f}: {e}"))?,
         None => print!("{text}"),
     }
     Ok(ExitCode::SUCCESS)
@@ -703,10 +760,15 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             let (name, more) = rest
                 .split_first()
                 .ok_or("wizard knurl <file> [--params p.json] [--out file]")?;
-            if name != "knurl" {
-                return Err(format!("unknown wizard {name:?} (available: knurl)"));
+            match name.as_str() {
+                "knurl" => cmd_wizard_knurl(&parse(more, &["params", "out"])?),
+                "tool-sequence" => {
+                    cmd_wizard_tool_sequence(&parse(more, &["setup", "op", "tools", "out"])?)
+                }
+                _ => Err(format!(
+                    "unknown wizard {name:?} (available: knurl, tool-sequence)"
+                )),
             }
-            cmd_wizard_knurl(&parse(more, &["params", "out"])?)
         }
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
