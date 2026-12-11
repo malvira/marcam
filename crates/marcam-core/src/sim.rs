@@ -560,6 +560,7 @@ pub fn segments(tps: &[Toolpath]) -> Vec<Segment> {
                     continue;
                 }
                 Move::Comment { .. }
+                | Move::Stop { .. }
                 | Move::Rapid3 { .. }
                 | Move::Line3 { .. }
                 | Move::YOffset { .. }

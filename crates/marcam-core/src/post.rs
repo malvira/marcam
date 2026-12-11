@@ -550,6 +550,12 @@ pub fn post_lines(
         y: None,
         known: [false; 4],
     };
+    // (survey item 44) the tool changes written as the changer's slots
+    let slots = opts
+        .changer_slots
+        .and_then(|k| crate::changer::fit(&crate::changer::changes(&tp.moves), k))
+        .map(|f| f.slot);
+    let mut change_n = 0usize;
     // a program that turns A (rotary moves, or a pose tilted off the vertical): its first
     // moves write A too
     let rotary = tp.reset_a
@@ -611,6 +617,12 @@ pub fn post_lines(
             // (written as the moves it turned into, see [`offset_poses`])
             Move::YOffset { .. } => {}
             Move::Comment { text } => out.push(comment(text)),
+            Move::Stop { text } => {
+                out.push(comment(text));
+                out.push("M0".into());
+                // (the operator may jog: where the machine is, unknown)
+                s.known = [false; 4];
+            }
             Move::Operation {
                 id,
                 kind,
@@ -857,6 +869,11 @@ pub fn post_lines(
                 s.known[..3].fill(true);
             }
             Move::ToolChange { tool, rpm } => {
+                let tool = &slots
+                    .as_ref()
+                    .and_then(|v| v.get(change_n).copied())
+                    .unwrap_or(*tool);
+                change_n += 1;
                 out.push(fill(&machine.tool_change, *tool, *rpm, &safe));
                 out.push(fill(&machine.spindle_on, *tool, *rpm, &safe));
                 if let Some(dw) = &machine.dwell {

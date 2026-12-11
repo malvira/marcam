@@ -52,10 +52,14 @@ below; JSON reads too). It holds:
   it beside the project (or in its bundle).
 
   G-code options per setup: `"post": {"work_offset": "G55", "header": ["M8"], "footer":
-  ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,
+  ["M9"], "line_numbers": true, "no_comments": true, "changer_slots": 6}`. The work offset (`G54`..`G59`,
   `G59.1`..`G59.3`, `G54.1 P<n>`) and the header lines come after the machine's preamble,
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
-  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. A drill operation with
+  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. `changer_slots` (survey
+  item 44) fits the program's tools into a tool changer of that many slots: each tool change
+  written as its slot, the tools to load listed at the top, and a stop (`M0`, its comment saying
+  which tool goes in which slot) before each tool swapped in by hand; the toolpath keeps the
+  tools' own numbers. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck, then `G80`) on a machine whose post has
   `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;

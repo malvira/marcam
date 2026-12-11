@@ -9,6 +9,7 @@ pub mod body;
 pub mod budget;
 pub mod carry;
 pub mod carry_mesh;
+pub mod changer;
 pub mod check_cache;
 pub use check_cache::CheckCache;
 pub mod collision;
@@ -4195,7 +4196,60 @@ fn plan_cached(
     for tp in &mut tps {
         toolpath::short_turns(&mut tp.moves);
     }
+    // (survey item 44) the tools fitted into the tool changer's slots: a stop before each tool
+    // swapped in by hand, saying which, and the tools to load listed (the post writes the slots)
+    if let Some(k) = job.post.as_ref().and_then(|p| p.changer_slots) {
+        for tp in &mut tps {
+            fit_changer(job, tp, k);
+        }
+    }
     Ok(tps)
+}
+
+/// [`changer::fit`] on a program: its notes (the tools to load, the swaps) and a stop before
+/// each swap.
+fn fit_changer(job: &Job, tp: &mut Toolpath, slots: u32) {
+    let Some(f) = changer::fit(&changer::changes(&tp.moves), slots) else {
+        return;
+    };
+    let name = |t: u32| {
+        job.tool(t)
+            .map_or(format!("T{t}"), |x| format!("T{t} {}", x.description))
+    };
+    tp.notes.push(format!(
+        "Tool changer, {slots} slots: load {}",
+        f.loaded
+            .iter()
+            .map(|&(s, t)| format!("slot {s}: {}", name(t)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    ));
+    if !f.swaps.is_empty() {
+        tp.notes.push(format!(
+            "{} tool(s) swapped in by hand during the program: it stops (M0) before each",
+            f.swaps.len()
+        ));
+    }
+    let mut at = Vec::new();
+    let mut n = 0;
+    for (i, m) in tp.moves.iter().enumerate() {
+        if matches!(m, Move::ToolChange { .. }) {
+            if let Some(&(_, s, out, put)) = f.swaps.iter().find(|w| w.0 == n) {
+                at.push((
+                    i,
+                    format!(
+                        "Swap slot {s}: take out {}, put in {}; then cycle start (the change measures it)",
+                        name(out),
+                        name(put)
+                    ),
+                ));
+            }
+            n += 1;
+        }
+    }
+    for (i, text) in at.into_iter().rev() {
+        tp.moves.insert(i, Move::Stop { text });
+    }
 }
 
 /// The cells of the stock the rapid descents of a 3-axis job are checked on (mm).
@@ -4755,6 +4809,7 @@ fn gouge_check_with(
                             on_purpose = text.contains("chamfer");
                         }
                     }
+                    Move::Stop { .. } => {}
                     Move::Rapid {
                         x: nx,
                         r: nr,

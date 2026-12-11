@@ -199,6 +199,15 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Tool changer fit (survey item 44): `changer.rs` places a program's tool changes in a changer of
+`PostOptions::changer_slots` slots: the first tools wanted loaded before it (a tool's own number
+when that slot is free), and when one is wanted with the changer full, the tool wanted furthest
+ahead (or never) gives up its slot ("keep tool needed soonest", Tang and Denardo 1988), never the
+slot of the tool in the spindle. Planning (`fit_changer` in `lib.rs`) adds the program's notes
+(the tools to load) and a `Move::Stop` (a comment and `M0`) before each hand swap; the toolpath
+keeps the tools' own numbers, which the simulation and the checks look the tools up by; the post
+writes each change as its slot (`changer::fit` again on the same changes).
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

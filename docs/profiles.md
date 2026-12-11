@@ -87,7 +87,8 @@ toolpaths:
   - spindle rpm outside the range;
   - stock larger than the rotary envelope;
   - a tool wider than the spindle takes;
-  - a tool number outside the ATC slots;
+  - a tool number outside the ATC slots (unless the setup's G-code options fit the tools into
+    them, `changer_slots`, survey item 44), or `changer_slots` more than the changer has;
   - X or Z travel exceeded;
   - A outside its limits.
 - *Warnings*, which run but not as planned: feeds or A rates above the controller's caps. The

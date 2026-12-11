@@ -290,6 +290,13 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Tool changer fit (survey item 44): `tests/changer_fit.rs` on
+`tests/fixtures/changer_fit/changer_fit_before_after.marcam` (a plate cut with eight tools,
+`plate.scad`, a Carvera): with the tools' own numbers the machine check refuses T7 and T8; with
+`changer_slots = 6` every change is to slot 1-6, two stops (`M0`) for hand swaps (three first in
+first out), the same toolpaths and time, no NC check issue. `changer.rs`'s own tests cover the
+slot choice (never the spindle's). The usereye section "changer fit" opens the project and
+checks the after setup plans with no machine error.
 
 ## Goldens
 

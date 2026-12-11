@@ -88,6 +88,12 @@ pub struct PostOptions {
     /// the G-code's numbers are written from there; nothing planned changes (Mar: the WCS).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub origin: [f64; 3],
+    /// (survey item 44) Fit the program's tools into a tool changer of this many slots (a
+    /// Carvera's 6): each tool change to a slot, the tools loaded before it listed, and a stop
+    /// (`M0`) before each tool to swap in by hand, the one wanted furthest ahead giving up its
+    /// slot. None: the tools' own numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changer_slots: Option<u32>,
 }
 
 impl PostOptions {

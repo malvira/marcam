@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A job's tools fitted into a 6-slot tool changer (survey item 44, branch feature/survey-44-changer-fit)
+
+- A setup's G-code options take `changer_slots` (set in the project file; no field in the app's
+  setup form yet). With it a program using more tools than the changer holds (or numbers past
+  its slots) is written for it: each tool change as its slot, the tools to load listed at the
+  top, and a stop (M0) before each tool swapped in by hand, saying which tool comes out and
+  which goes in. The tool wanted furthest ahead gives up its slot, never the one in the spindle.
+  On a plate cut with eight tools on a Carvera: before, the machine check refuses T7 and T8;
+  after, 2 hand swaps (3 for first in first out), the same toolpaths and time.
+
 ### Rotary adaptive finish plans the impeller's body picked again (2026-12-11)
 
 The nightly full run's usereye: the impeller's rotary adaptive finish, its body picked, "too fine to plan" at 0, 0.4 and 0.6 on the slider since the finishing keeps to the picks (2026-12-10). Where the ball rolls over the blades' tips (not picked) it is no longer cut, and each level along a blade's side broke at that edge into one long piece and some forty of two points, each led in and out: 10,000 passes at 0.4, the plan's billion surface checks spent before the levels were done (before: 1,345 passes, 772 million). A level's pieces are now joined end to start where one stops within two grid cells of where the next begins, the tool going on over the gap on the surface: 1,876 passes at 0.4. Planned in about the time it took before the picks were kept to (at 0: 216 s, was 224 s; at 0.4: 76 s, was 80 s; at 0.6: 70 s, was 72 s), still on the picks only, the gouge check at most 0.003 mm. `tests/rotary_picked_body.rs` checks it on the finned hub, all but one fin's tip picked: 3,370 ways in and out (5,353 unjoined), nothing cut off the picks, no gouge.

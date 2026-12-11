@@ -951,6 +951,17 @@ pub fn check_limits(job: &Job, tps: &[Toolpath], m: &MachineProfile) -> Vec<Limi
         );
     }
     if let Some(tc) = &m.tool_changer {
+        // (survey item 44) fitted into more slots than the changer has
+        if let (Some(k), Some(slots)) = (job.post.as_ref().and_then(|p| p.changer_slots), tc.slots)
+        {
+            if k > slots || k == 0 {
+                push(
+                    "error",
+                    None,
+                    format!("the tools are fitted into {k} slots; the tool changer has {slots}"),
+                );
+            }
+        }
         for t in &job.tools {
             let d = match t.shape {
                 ToolShape::Flat { diameter }
@@ -970,7 +981,14 @@ pub fn check_limits(job: &Job, tps: &[Toolpath], m: &MachineProfile) -> Vec<Limi
                     );
                 }
             }
-            if let (true, Some(slots)) = (tc.kind == "atc", tc.slots) {
+            // (survey item 44: the tools fitted into the slots by the post, no more of them
+            // than there are)
+            let fitted = job
+                .post
+                .as_ref()
+                .and_then(|p| p.changer_slots)
+                .is_some_and(|k| tc.slots.is_none_or(|s| k <= s));
+            if let (true, Some(slots), false) = (tc.kind == "atc", tc.slots, fitted) {
                 if t.number == 0 || t.number > slots {
                     push(
                         "error",
