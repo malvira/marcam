@@ -4,7 +4,7 @@
 
 ### Firmware timing programs (2026-12-10, branch feature/survey-12-timing)
 
-(The toolpath survey's item 12) Eight G-code programs in `tests/firmware-timing/` time moves of X and A together on the Z1 with the tip 10, 20 and 40 mm from the axis, in G94 and G93, spindle off in the air; their README says how to run them and what time each way of reading F gives (60 s against 10 to 42 s for the turns of A alone, 38 s against 12 s or 13 to 28 s with X), and has a table for the results. Nothing in the app changes.
+(The toolpath survey's item 12) Eight G-code programs in `tests/firmware-timing/` time moves of X and A together on the Z1 with the tip 10, 20 and 40 mm from the axis, in G94 and G93, spindle off in the air; their README says how to run them and what time each way of reading F gives (60 s against 10 to 42 s for the turns of A alone, 38 s against 12 s or 13 to 28 s with X), and has a table for the results. Nothing in the app changes. Mar's Z1 results are in it (2026-12-11): A alone is read in degrees per minute; X with A takes the longer of X's travel and A's arc at the tip's radius, over F; G93 is not taken. The X moves are 60 mm now (X 120 passed the Z1's +X soft limit), and three `t5` programs (X 5 with a turn of A) show the arc counting.
 
 ### Flowline facing the walls plans on the impeller again (2026-12-10)
 

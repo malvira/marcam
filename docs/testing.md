@@ -504,8 +504,10 @@ from "Show chart" in its grades: usereye's "bar finish test and its grades".
 
 `tests/firmware-timing/` (survey item 12): G-code programs that time moves of X and A together on
 the Z1 at three radii, in G94 and G93, spindle off in the air, and a how-to with the times each
-way of reading F gives (`feed_mode` in [profiles.md](profiles.md)) and a table for the results.
-They are run by hand on the machine; nothing in the suites runs them.
+way of reading F gives (`feed_mode` in [profiles.md](profiles.md)), and Mar's Z1 results (A alone in
+degrees per minute; X with A the longer of X's travel and A's arc at the tip's radius over F; no
+G93). Their X moves are 60 mm (120 passed the Z1's +X soft limit). They are run by hand on the
+machine; nothing in the suites runs them.
 
 ## Ports
 

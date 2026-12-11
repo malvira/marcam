@@ -1,4 +1,4 @@
-( marcam firmware timing test t2_xa_r20: X 120 with one turn of A, G94 F600 )
+( marcam firmware timing test t2_xa_r20: X 60 with half a turn of A, G94 F600 )
 ( spindle off, nothing cut: run with no stock mounted, the tool well clear )
 ( Z0 on the A axis, Y0 over it: the tip runs 20 mm from the axis )
 G21 G90 G94 G17
@@ -8,7 +8,7 @@ G0 Y0
 G0 X0 A0
 G0 Z20
 G4 P1
-G1 X120 A360 F600
+G1 X60 A180 F600
 G4 P1
 G94
 G0 Z45
