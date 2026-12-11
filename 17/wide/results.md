@@ -1,3 +1,3 @@
-# Survey item 17, wider ribs, at 11fa9f8
+# Survey item 17, wider ribs, at 2309201
 
-See `../results.md`: both projects are measured there together, at 11fa9f8 (the floor regression too). The e9910fe package is kept in `v1_e9910fe/`.
+See `../results.md`: both projects are measured there together. Earlier versions: `v2_11fa9f8/`, `v1_e9910fe/`.

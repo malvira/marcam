@@ -1,24 +1,185 @@
 {
- "left3d_before": {
-  "points": 355802,
-  "over": [
-   80143,
-   77939,
-   73585,
-   51922
-  ],
-  "max_left": 1.3000002756495126,
-  "unreachable": 32939
+ "commit": "2309201",
+ "surface": {
+  "17/work_2309": {
+   "before": {
+    "groove_over0.5": 44805,
+    "groove_over0.2": 89890,
+    "walls_over0.5": 33249,
+    "floor_mean_r_lt_7.2": 0.023,
+    "floor_p95": 0.129,
+    "near_floor_mean_r_lt_8.2": 0.169,
+    "45": {
+     "walls": 4937,
+     "all": 8469,
+     "max": 1.114
+    },
+    "135": {
+     "walls": 3802,
+     "all": 4995,
+     "max": 1.09
+    },
+    "225": {
+     "walls": 8499,
+     "all": 9915,
+     "max": 1.278
+    },
+    "315": {
+     "walls": 10127,
+     "all": 13559,
+     "max": 1.248
+    }
+   },
+   "after": {
+    "groove_over0.5": 44462,
+    "groove_over0.2": 88795,
+    "walls_over0.5": 34306,
+    "floor_mean_r_lt_7.2": 0.023,
+    "floor_p95": 0.13,
+    "near_floor_mean_r_lt_8.2": 0.159,
+    "45": {
+     "walls": 5780,
+     "all": 7152,
+     "max": 1.102
+    },
+    "135": {
+     "walls": 4157,
+     "all": 5846,
+     "max": 1.029
+    },
+    "225": {
+     "walls": 8070,
+     "all": 9636,
+     "max": 1.201
+    },
+    "315": {
+     "walls": 10369,
+     "all": 13456,
+     "max": 1.256
+    }
+   }
+  },
+  "17/wide/work_2309": {
+   "before": {
+    "groove_over0.5": 51866,
+    "groove_over0.2": 85825,
+    "walls_over0.5": 37722,
+    "floor_mean_r_lt_7.2": 0.033,
+    "floor_p95": 0.147,
+    "near_floor_mean_r_lt_8.2": 0.256,
+    "45": {
+     "walls": 8340,
+     "all": 11952,
+     "max": 1.266
+    },
+    "135": {
+     "walls": 6764,
+     "all": 9566,
+     "max": 1.307
+    },
+    "225": {
+     "walls": 11345,
+     "all": 14607,
+     "max": 1.339
+    },
+    "315": {
+     "walls": 6121,
+     "all": 8594,
+     "max": 1.207
+    }
+   },
+   "after": {
+    "groove_over0.5": 50774,
+    "groove_over0.2": 84594,
+    "walls_over0.5": 35620,
+    "floor_mean_r_lt_7.2": 0.035,
+    "floor_p95": 0.151,
+    "near_floor_mean_r_lt_8.2": 0.264,
+    "45": {
+     "walls": 6734,
+     "all": 10680,
+     "max": 1.148
+    },
+    "135": {
+     "walls": 6132,
+     "all": 8852,
+     "max": 1.132
+    },
+    "225": {
+     "walls": 8689,
+     "all": 11664,
+     "max": 1.351
+    },
+    "315": {
+     "walls": 8819,
+     "all": 12393,
+     "max": 1.341
+    }
+   }
+  }
  },
- "left3d_after": {
-  "points": 355774,
-  "over": [
-   79159,
-   76929,
-   71536,
-   49996
+ "levels": {
+  "narrow_before": [
+   1205,
+   1089,
+   813
   ],
-  "max_left": 1.300000413252462,
-  "unreachable": 33580
+  "narrow_after": [
+   1141,
+   948,
+   818
+  ],
+  "wide_before": [
+   939,
+   669,
+   677
+  ],
+  "wide_after": [
+   863,
+   655,
+   533
+  ]
+ },
+ "left3d": {
+  "narrow_before": {
+   "points": 372574,
+   "over": [
+    55730,
+    54150,
+    49920,
+    23810
+   ],
+   "max_left": 1.2000001385276382
+  },
+  "narrow_after": {
+   "points": 372222,
+   "over": [
+    55072,
+    53506,
+    49411,
+    24787
+   ],
+   "max_left": 1.2000007645397506
+  },
+  "wide_before": {
+   "points": 366566,
+   "over": [
+    58616,
+    56197,
+    51825,
+    29696
+   ],
+   "max_left": 1.3000002756495126
+  },
+  "wide_after": {
+   "points": 366238,
+   "over": [
+    57369,
+    54582,
+    49592,
+    27640
+   ],
+   "max_left": 1.300000413252462
+  }
  }
 }
