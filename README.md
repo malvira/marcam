@@ -139,7 +139,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   (0: from over the axis). With `flank` and a flat end mill (survey item 26) it cuts each wall
   with the side of the tool instead, in one pass along X, the tool's axis along the wall's
   straight line from foot to top (walls ruled across the axis), its end at the foot clear of the
-  hub; where the wall twists under the tool's diameter it is kept clear, leaving that much
+  hub, each pass coming in from beyond the part's free end; where the wall twists under the tool's diameter it is kept clear, leaving that much
   (with a warning past 0.025 mm), and `leave_radial` is the stock left on the walls.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the

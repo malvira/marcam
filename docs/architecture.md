@@ -207,7 +207,11 @@ line. The tool's axis is that line moved off the face by the radius, the stock t
 most the faceted face stands out of its line and 0.01 mm; then by as much more as the face
 within the tool's radius either side in X, turned by its twist, would come inside the
 cylinder the tool fills (a straight tool cannot follow a twisted wall exactly); its tip at the
-foot, raised until its end clears the hub. Poses (`Move::Pose`, A at most 1 degree a step),
+foot, raised until its end clears the hub. Each pass runs from the part's free end (+X)
+towards the chuck: it comes down beyond that end, on a ramp at the operation's ramp angle, and
+feeds in along X (a pass that starts inside the part feeds down its own axis at the plunge
+feed); at its end it feeds back up its axis over the part, then lifts: no rapid into the
+stock. Poses (`Move::Pose`, A at most 1 degree a step),
 checked like the offset wall finish's (`off_axis`).
 
 ## Conventions

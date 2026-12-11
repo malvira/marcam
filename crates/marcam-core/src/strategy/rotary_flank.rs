@@ -192,6 +192,11 @@ pub fn rotary_flank(
         .map(|x| x.clamp(x0 + 1e-6, x1 - 1e-6))
         .collect();
     let sections: Vec<Vec<Face>> = xs.iter().map(|&x| walls_at(mesh, x)).collect();
+    // (the part's ends along X and its largest radius: where the passes come in and lift)
+    let (lo, hi) = mesh.bounds().ok_or("an empty part")?;
+    let part_x = (lo[0], hi[0]);
+    let max_r = mesh.max_radius();
+    let ramp_tan = op.ramp_angle.clamp(1.0, 89.0).to_radians().dtan();
     let off_by = radius + op.leave_radial.max(0.0);
     // (the faces followed along X: each pass the face at every X it was found at)
     let mut passes: Vec<Vec<(f64, Face)>> = Vec::new();
@@ -344,15 +349,32 @@ pub fn rotary_flank(
             pts.push([p[0], p[1], p[2], a]);
             a_prev = a;
         }
+        // (cut from the part's free end, +X, towards the chuck: the pass reversed)
+        let pts: Vec<[f64; 4]> = pts.into_iter().rev().collect();
         let s = pts[0];
-        // (from the safe radius over its start, along the tool's own axis, down to it)
-        out.push(upright(s[0], s[1], safe_r, s[3], None));
-        out.push(upright(s[0], s[1], s[2] + 1.0, s[3], None));
-        out.push(upright(s[0], s[1], s[2], s[3], Some(op.plunge_feed)));
+        let e = *pts.last().expect("a pass has points");
+        // (no rapid comes down into the stock. Where the pass starts at the part's free end the
+        // tool comes down beyond it, clear of it by its radius, on a ramp at the operation's
+        // ramp angle away from the part, and feeds in along X; elsewhere it feeds down its own
+        // axis at the plunge feed. At the end it feeds back up its axis, over the part, and
+        // lifts)
+        let above = (max_r + 1.0).min(safe_r).max(s[2]);
+        let from_end = s[0] + radius >= part_x.1 - 1e-6;
+        if from_end {
+            let sx = s[0] + radius + 1.0;
+            let run = (safe_r - s[2]) / ramp_tan;
+            out.push(upright(sx + run, s[1], safe_r, s[3], None));
+            out.push(upright(sx, s[1], s[2], s[3], Some(op.feed)));
+            out.push(upright(s[0], s[1], s[2], s[3], Some(op.feed)));
+        } else {
+            out.push(upright(s[0], s[1], safe_r, s[3], None));
+            out.push(upright(s[0], s[1], above, s[3], Some(op.feed)));
+            out.push(upright(s[0], s[1], s[2], s[3], Some(op.plunge_feed)));
+        }
         for p in &pts[1..] {
             out.push(upright(p[0], p[1], p[2], p[3], Some(op.feed)));
         }
-        let e = *pts.last().expect("a pass has points");
+        out.push(upright(e[0], e[1], above.max(e[2]), e[3], Some(op.feed)));
         out.push(upright(e[0], e[1], safe_r, e[3], None));
         a_was = e[3];
         last = Some(e);

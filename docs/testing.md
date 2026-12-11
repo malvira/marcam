@@ -296,7 +296,9 @@ Flank cutting of ruled walls (survey item 26): `tests/ruled_flank.rs` on
 10 degrees over 40 mm, the stock 0.3 over each face): the waterlines with a 3.175 ball against
 `flank` with a 6 mm flat. It measures each blade-face point's distance from the nearest place
 the tool's surface reached: the flank program under a tenth of the time, nothing over 0.03 mm
-left and nothing cut into; no NC issue for either. The usereye section "flank cut" opens the
+left and nothing cut into; no NC issue for either. `no_rapid_through_the_stock` runs the
+app's simulation (`simulate_job`) on both: no rapid through the stock (the first flank build
+came down G0 beside each blade, 8 through the 0.3 left on it). The usereye section "flank cut" opens the
 project and checks the after setup plans clean.
 
 ## Goldens

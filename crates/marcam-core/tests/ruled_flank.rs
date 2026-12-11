@@ -158,3 +158,41 @@ fn flank_cuts_the_ruled_faces_in_a_fraction_of_the_time() {
     assert!(a.0 < 0.1 * b.0, "time {} vs {}", a.0, b.0);
     assert!(a.1 < 0.03 && a.3 > -0.005, "after: {a:?}");
 }
+
+#[test]
+fn no_rapid_through_the_stock() {
+    // (the coordinator's review in the app: every pass came down G0 beside the blade, its side
+    // 0.28 mm into the 0.3 left on it) the app's own simulation: no rapid through the stock
+    let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ruled_blades");
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(d.join("ruled_blades_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let libs = marcam::profiles::builtin_libraries();
+    let dir = d.clone();
+    let meshes = move |src: &marcam::job::MeshSource| src.load(&dir).ok();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &meshes).unwrap();
+    let mesh = marcam::Mesh::load(&d.join("blades.stl")).unwrap();
+    for setup in ["before", "after"] {
+        let job = &jobs.iter().find(|(s, _)| s == setup).unwrap().1;
+        let tps = marcam::plan_with_mesh(job, Some(&mesh)).unwrap();
+        let sim =
+            marcam::simulate_job(job, &tps, Some(&mesh), 0.1, 720, marcam::sim::DEVIATION_TOL)
+                .unwrap();
+        for (name, st, dev) in &sim.programs {
+            eprintln!(
+            "{name}: {} rapid(s) through the stock, {} grazing; radial map: left max {:.3} mean {:.3}, gouge {:.3}",
+            st.rapid_hits.len(),
+            st.rapid_grazes.len(),
+            dev.max_left,
+            dev.mean_left,
+            dev.max_gouge
+        );
+            assert!(
+                st.rapid_hits.is_empty(),
+                "{name}: rapids through the stock {:?}",
+                st.rapid_hits
+            );
+        }
+    }
+}
