@@ -1,0 +1,184 @@
+{
+ "run": {
+  "before": "111 lines, 4:38, 0 issues",
+  "after": "111 lines, 4:38, 0 issues",
+  "diff": "title comment only"
+ },
+ "features_list_json": {
+  "features": [
+   {
+    "count": 4,
+    "id": "f1",
+    "kind": "hole",
+    "name": "Hole 6.00 mm through, 10.00 deep (x4)",
+    "setup": "after",
+    "workingsteps": [
+     {
+      "name": "Spot the holes",
+      "op": "after1",
+      "setup": "after",
+      "tool": 1,
+      "type": "drill"
+     },
+     {
+      "name": "Drill the holes",
+      "op": "after2",
+      "setup": "after",
+      "tool": 2,
+      "type": "drill"
+     },
+     {
+      "name": "Chamfer the holes",
+      "op": "after3",
+      "setup": "after",
+      "tool": 3,
+      "type": "chamfer"
+     }
+    ]
+   }
+  ],
+  "other_operations": [
+   {
+    "name": "Spot the holes",
+    "op": "before1",
+    "setup": "before",
+    "tool": 1,
+    "type": "drill"
+   },
+   {
+    "name": "Drill the holes",
+    "op": "before2",
+    "setup": "before",
+    "tool": 2,
+    "type": "drill"
+   },
+   {
+    "name": "Chamfer the holes",
+    "op": "before3",
+    "setup": "before",
+    "tool": 3,
+    "type": "chamfer"
+   }
+  ]
+ },
+ "replace_b": [
+  "model plate is now plate_b.stl; wrote proj/pb.json",
+  "  before/before1: 4 pick(s) found again",
+  "  before/before2: 4 pick(s) found again",
+  "  before/before3: 4 pick(s) found again",
+  "  after/after1: 4 pick(s) found again",
+  "  after/after2: 4 pick(s) found again",
+  "  after/after3: 4 pick(s) found again",
+  "6 operation(s) with picks, 0 in error (left out of the G-code until picked again)"
+ ],
+ "replace_c": [
+  "model plate is now plate_c.stl; wrote proj/pc.json",
+  "  before/before1: ERROR Hole 6.00 mm through, 10.00 deep: not on the new model",
+  "  before/before2: ERROR Hole 6.00 mm through, 10.00 deep: not on the new model",
+  "  before/before3: ERROR Hole 6.00 mm through, 10.00 deep: not on the new model",
+  "  after/after1: ERROR feature f1: Hole 6.00 mm through, 10.00 deep: not on the new model",
+  "  after/after2: ERROR feature f1: Hole 6.00 mm through, 10.00 deep: not on the new model",
+  "  after/after3: ERROR feature f1: Hole 6.00 mm through, 10.00 deep: not on the new model",
+  "6 operation(s) with picks, 6 in error (left out of the G-code until picked again)"
+ ],
+ "repick": [
+  "  after/after1: derived again",
+  "  after/after2: derived again",
+  "  after/after3: derived again",
+  "wrote proj/pc_repicked.json"
+ ],
+ "branch_test": [
+  "pocket added: 12 lookups before, 4 after; all 6 operations found again\n",
+  "hole gone: before 3 operations in error (3 re-picks), after 1 feature in error (1 re-pick derives all 3)\n"
+ ],
+ "after_repick_points": {
+  "after1": [
+   [
+    15,
+    30
+   ],
+   [
+    45,
+    10
+   ],
+   [
+    15,
+    10
+   ]
+  ],
+  "after2": [
+   [
+    15,
+    30
+   ],
+   [
+    45,
+    10
+   ],
+   [
+    15,
+    10
+   ]
+  ],
+  "after3_holes": [
+   [
+    15,
+    30,
+    6
+   ],
+   [
+    45,
+    10,
+    6
+   ],
+   [
+    15,
+    10,
+    6
+   ]
+  ]
+ },
+ "pickables_plate_c_holes": {
+  "hole:f10297497": [
+   15,
+   30
+  ],
+  "hole:f3d7fb891": [
+   45,
+   10
+  ],
+  "hole:f963eb2fc": [
+   15,
+   10
+  ]
+ },
+ "spot_depth": {
+  "proj": {
+   "before1": 1.0,
+   "after1": 1.0
+  },
+  "pb (replace, pocket added)": {
+   "before1": 10.5,
+   "after1": 10.5
+  },
+  "pc (replace, hole gone)": {
+   "before1": 1.0,
+   "after1": 1.0
+  },
+  "pc repicked": {
+   "after1": 10.5
+  }
+ },
+ "deepest_z_per_tool": {
+  "after (4 holes)": {
+   "T1": -1.0,
+   "T2": -10.5,
+   "T3": -0.7
+  },
+  "after repicked (3 holes)": {
+   "T1": -10.5,
+   "T2": -10.5,
+   "T3": -0.7
+  }
+ }
+}

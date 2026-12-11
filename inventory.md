@@ -55,3 +55,4 @@ Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc
 | 44f | feature/survey-44-truetype | :8113 | plaque.scad | tests/fixtures/font_text/font_text_before_after.marcam | Before: built-in font / After: DejaVu Sans via text-paths (b12e13e) |
 | 44e | feature/survey-44-projected-engrave | :8114 | arch.scad, arch_stock.scad | tests/fixtures/projected_engrave/projected_engrave_before_after.marcam | Before: project off / After: project on (22dccf4) |
 | 26f | feature/survey-26-flank | :8115 | blades.scad (+ twist 60 variant) | tests/fixtures/ruled_blades/ruled_blades_before_after.marcam | Before: ball waterlines / After: flank cut (5e62eb2) |
+| 44s | feature/survey-44-feature-layer | (CLI only) | plate.scad | tests/fixtures/feature_layer/feature_layer_before_after.marcam | Before: per-op picks / After: one feature f1 (49aeacb) |
