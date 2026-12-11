@@ -1,0 +1,368 @@
+{
+ "before": {
+  "cut_mm": 817.708224583099,
+  "cut_n": 1739,
+  "cut_min": 2.7815798536803995,
+  "descent_mm": 1283.9601577209369,
+  "descent_n": 1923,
+  "descent_min": 20.801679530613676,
+  "rapid_mm": 7197.843399580956,
+  "rapid_n": 1876,
+  "steep_down_n": 1983,
+  "steep_down_mm": 1292.578583150251,
+  "steep_down_at_plunge_n": 1923,
+  "steep_down_min": 20.885416807177634,
+  "retracts": 625,
+  "safe_z": 5.0,
+  "retracts_to_safe": 626,
+  "path_mm": 9299.511781884992,
+  "total_min": 29.45,
+  "rapids_min": 4.783333333333333,
+  "other_min": 1.049999999999999,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.785520149722587,
+  "descent_min_est": 20.83114651694408,
+  "rotary": false,
+  "estimate": "44f/work/out/before.nc: 29 min 27 s (cutting 23 min 37 s over 2102 mm, rapids 4 min 47 s over 7185 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "44f/work/out/before.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5, ramp 30 deg)",
+  "verify_issues": []
+ },
+ "after": {
+  "cut_mm": 629.9908874341914,
+  "cut_n": 1577,
+  "cut_min": 2.2424893464965567,
+  "descent_mm": 961.1097241731585,
+  "descent_n": 1492,
+  "descent_min": 15.514382277771965,
+  "rapid_mm": 5585.976965029791,
+  "rapid_n": 1447,
+  "steep_down_n": 1592,
+  "steep_down_mm": 980.4390213630296,
+  "steep_down_at_plunge_n": 1492,
+  "steep_down_min": 15.718223870122175,
+  "retracts": 482,
+  "safe_z": 5.0,
+  "retracts_to_safe": 483,
+  "path_mm": 7177.077576637141,
+  "total_min": 22.5,
+  "rapids_min": 3.6666666666666665,
+  "other_min": 1.0499999999999985,
+  "plunge": 60.0,
+  "nc_issues": 0,
+  "verify_default_issues": 0,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 2.2458311570318563,
+  "descent_min_est": 15.53750217630148,
+  "rotary": false,
+  "estimate": "44f/work/out/after.nc: 22 min 30 s (cutting 17 min 47 s over 1591 mm, rapids 3 min 40 s over 5566 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "44f/work/out/after.nc: 0 issue(s) (plunge limit 60 mm/min, safe Z 5, ramp 30 deg)",
+  "verify_issues": []
+ },
+ "contours": [
+  {
+   "i": 0,
+   "closed": true,
+   "area": -15.784,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    4.81,
+    10.3
+   ]
+  },
+  {
+   "i": 1,
+   "closed": true,
+   "area": 3.295,
+   "orient": "ccw",
+   "depth": 1,
+   "parent": 2,
+   "x": [
+    12.34,
+    14.66
+   ]
+  },
+  {
+   "i": 2,
+   "closed": true,
+   "area": -12.478,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    11.6,
+    15.4
+   ]
+  },
+  {
+   "i": 3,
+   "closed": true,
+   "area": -4.651,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    16.89,
+    19.53
+   ]
+  },
+  {
+   "i": 4,
+   "closed": true,
+   "area": -6.189,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    19.8,
+    23.36
+   ]
+  },
+  {
+   "i": 5,
+   "closed": true,
+   "area": 3.295,
+   "orient": "ccw",
+   "depth": 1,
+   "parent": 6,
+   "x": [
+    25.11,
+    27.43
+   ]
+  },
+  {
+   "i": 6,
+   "closed": true,
+   "area": -12.479,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    24.37,
+    28.17
+   ]
+  },
+  {
+   "i": 7,
+   "closed": true,
+   "area": -12.449,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    29.66,
+    36.23
+   ]
+  },
+  {
+   "i": 8,
+   "closed": true,
+   "area": 3.281,
+   "orient": "ccw",
+   "depth": 1,
+   "parent": 9,
+   "x": [
+    40.61,
+    42.66
+   ]
+  },
+  {
+   "i": 9,
+   "closed": true,
+   "area": -13.099,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    39.95,
+    44.32
+   ]
+  },
+  {
+   "i": 10,
+   "closed": true,
+   "area": -1.427,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    45.19,
+    47.35
+   ]
+  },
+  {
+   "i": 11,
+   "closed": true,
+   "area": 3.295,
+   "orient": "ccw",
+   "depth": 1,
+   "parent": 12,
+   "x": [
+    48.99,
+    51.31
+   ]
+  },
+  {
+   "i": 12,
+   "closed": true,
+   "area": -12.478,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    48.25,
+    52.05
+   ]
+  },
+  {
+   "i": 13,
+   "closed": true,
+   "area": -7.375,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    53.04,
+    57.4
+   ]
+  },
+  {
+   "i": 14,
+   "closed": true,
+   "area": -3.331,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    58.45,
+    59.19
+   ]
+  },
+  {
+   "i": 15,
+   "closed": true,
+   "area": -0.693,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    58.45,
+    59.19
+   ]
+  },
+  {
+   "i": 16,
+   "closed": true,
+   "area": -7.315,
+   "orient": "cw",
+   "depth": 0,
+   "parent": null,
+   "x": [
+    60.4,
+    63.84
+   ]
+  }
+ ],
+ "counters": [
+  {
+   "contour": 1,
+   "x": [
+    12.34,
+    14.66
+   ],
+   "cells": 5277,
+   "uncut_frac": 0.813,
+   "deepest": -0.375
+  },
+  {
+   "contour": 5,
+   "x": [
+    25.11,
+    27.43
+   ],
+   "cells": 5283,
+   "uncut_frac": 0.812,
+   "deepest": -0.376
+  },
+  {
+   "contour": 8,
+   "x": [
+    40.61,
+    42.66
+   ],
+   "cells": 5166,
+   "uncut_frac": 0.769,
+   "deepest": -0.371
+  },
+  {
+   "contour": 11,
+   "x": [
+    48.99,
+    51.31
+   ],
+   "cells": 5286,
+   "uncut_frac": 0.811,
+   "deepest": -0.375
+  }
+ ],
+ "containment": {
+  "outside_cells": 42765,
+  "dist_pctl_50_90_99_max": [
+   0.045568629560257416,
+   0.0847010148680699,
+   0.09575901844038331,
+   0.09871469919285124
+  ],
+  "depth_pctl_50_90_max": [
+   0.17542196445915575,
+   0.3158174707530662,
+   0.3784018115025334
+  ],
+  "deepest_at": [
+   34.5125,
+   10.9625
+  ]
+ },
+ "gouge3d": [
+  {
+   "setup": "before",
+   "program": "before",
+   "cell": 0.025,
+   "max_gouge": 0.005,
+   "gouge_cells": 0,
+   "max_left": 0.0,
+   "mean_left": 0.0
+  },
+  {
+   "setup": "before",
+   "program": "before",
+   "cell": 0.05,
+   "max_gouge": 0.005,
+   "gouge_cells": 0,
+   "max_left": 0.0,
+   "mean_left": 0.0
+  },
+  {
+   "setup": "after",
+   "program": "after",
+   "cell": 0.025,
+   "max_gouge": 0.005,
+   "gouge_cells": 0,
+   "max_left": 0.0,
+   "mean_left": 0.0
+  },
+  {
+   "setup": "after",
+   "program": "after",
+   "cell": 0.05,
+   "max_gouge": 0.005,
+   "gouge_cells": 0,
+   "max_left": 0.0,
+   "mean_left": 0.0
+  }
+ ]
+}
