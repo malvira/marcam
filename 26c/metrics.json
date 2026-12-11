@@ -1,0 +1,822 @@
+{
+ "before": {
+  "cut_mm": 23072.677709975003,
+  "cut_n": 12907,
+  "cut_min": 25.88571624449603,
+  "descent_mm": 10.0,
+  "descent_n": 4,
+  "descent_min": 0.1,
+  "rapid_mm": 229.61778422543534,
+  "rapid_n": 23,
+  "steep_down_n": 10,
+  "steep_down_mm": 13.888075390286284,
+  "steep_down_at_plunge_n": 4,
+  "steep_down_min": 0.11966020101902158,
+  "retracts": 8,
+  "safe_z": 5.0,
+  "retracts_to_safe": 9,
+  "path_mm": 23312.29549420044,
+  "total_min": 27.616666666666667,
+  "rapids_min": 0.1,
+  "other_min": 1.050000000000002,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 4,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 26.364815840552634,
+  "descent_min_est": 0.1018508261140291,
+  "rotary": false,
+  "estimate": "26c/work/out/before.nc: 27 min 37 s (cutting 26 min 28 s over 23083 mm, rapids 6 s over 223 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 12942: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 12904: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 12915: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 12927: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 12942: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "blocksim_0.05": {
+   "setup": "before",
+   "cell": 0.05,
+   "tol": 0.005,
+   "over_0_05": 961481,
+   "over_0_2": 961481,
+   "over_0_5": 1409,
+   "over_1": 1409,
+   "max_gouge": 0.0,
+   "gouge_cells": 0,
+   "max_left": 5.0,
+   "mean_left": 0.2049
+  }
+ },
+ "after": {
+  "cut_mm": 23033.36210938906,
+  "cut_n": 12919,
+  "cut_min": 25.836571743763603,
+  "descent_mm": 10.0,
+  "descent_n": 4,
+  "descent_min": 0.1,
+  "rapid_mm": 229.61778422543534,
+  "rapid_n": 23,
+  "steep_down_n": 10,
+  "steep_down_mm": 13.888075390286284,
+  "steep_down_at_plunge_n": 4,
+  "steep_down_min": 0.11966020101902158,
+  "retracts": 8,
+  "safe_z": 5.0,
+  "retracts_to_safe": 9,
+  "path_mm": 23272.979893614498,
+  "total_min": 27.566666666666666,
+  "rapids_min": 0.1,
+  "other_min": 1.0499999999999985,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 4,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 26.314815632044027,
+  "descent_min_est": 0.10185103462264053,
+  "rotary": false,
+  "estimate": "26c/work/out/after.nc: 27 min 34 s (cutting 26 min 25 s over 23043 mm, rapids 6 s over 223 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 12949: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 12904: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 12916: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 12929: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 12949: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "blocksim_0.05": {
+   "setup": "after",
+   "cell": 0.05,
+   "tol": 0.005,
+   "over_0_05": 979567,
+   "over_0_2": 979567,
+   "over_0_5": 1409,
+   "over_1": 1409,
+   "max_gouge": 0.0,
+   "gouge_cells": 0,
+   "max_left": 5.0,
+   "mean_left": 0.2087
+  }
+ },
+ "arcs": {
+  "before": {
+   "arcs": [],
+   "turns": [
+    {
+     "line": 12906,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12907,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12908,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12909,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12910,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12917,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12918,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12919,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12920,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12921,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12929,
+     "deg": 134.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12930,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12931,
+     "deg": 134.185,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12932,
+     "deg": 62.183,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12933,
+     "deg": 134.185,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12934,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12935,
+     "deg": 134.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12936,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12937,
+     "deg": 134.181,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12944,
+     "deg": 134.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12945,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12946,
+     "deg": 134.185,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12947,
+     "deg": 62.183,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12948,
+     "deg": 134.185,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12949,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12950,
+     "deg": 134.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12951,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12952,
+     "deg": 134.181,
+     "into_arc": false,
+     "from_arc": false
+    }
+   ],
+   "path": 438.6098747937972,
+   "g2g3": 0,
+   "turns_over_45": 28,
+   "max_turn_at_arc_ends": 0,
+   "xy_cut_len": 428.61,
+   "stopgo_500": {
+    "seconds": 33.0,
+    "stops": 31,
+    "runs": 32
+   },
+   "stopgo_250": {
+    "seconds": 33.85,
+    "stops": 31,
+    "runs": 32
+   },
+   "stopgo_1000": {
+    "seconds": 32.57,
+    "stops": 31,
+    "runs": 32
+   },
+   "nominal_s": 32.15
+  },
+  "after": {
+   "arcs": [
+    {
+     "line": 12908,
+     "g": 2,
+     "plane": 17,
+     "z": -2.5,
+     "r_start": 1.588,
+     "r_end": 1.587,
+     "r_diff": 0.001,
+     "center": [
+      29.0,
+      29.001
+     ],
+     "vertex": "hole",
+     "vertex_xy": [
+      29,
+      29
+     ],
+     "center_to_vertex": 0.001,
+     "tangent_in_deg": 0.0,
+     "tangent_out_deg": 0.036
+    },
+    {
+     "line": 12920,
+     "g": 2,
+     "plane": 17,
+     "z": -5.0,
+     "r_start": 1.588,
+     "r_end": 1.587,
+     "r_diff": 0.001,
+     "center": [
+      29.0,
+      29.001
+     ],
+     "vertex": "hole",
+     "vertex_xy": [
+      29,
+      29
+     ],
+     "center_to_vertex": 0.001,
+     "tangent_in_deg": 0.0,
+     "tangent_out_deg": 0.036
+    },
+    {
+     "line": 12931,
+     "g": 2,
+     "plane": 17,
+     "z": -2.5,
+     "r_start": 1.5878,
+     "r_end": 1.5872,
+     "r_diff": 0.0006,
+     "center": [
+      50.923,
+      36.798
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      50.9232,
+      36.7984
+     ],
+     "center_to_vertex": 0.0004,
+     "tangent_in_deg": 0.006,
+     "tangent_out_deg": 0.029
+    },
+    {
+     "line": 12934,
+     "g": 2,
+     "plane": 17,
+     "z": -2.5,
+     "r_start": 1.5874,
+     "r_end": 1.5877,
+     "r_diff": 0.0004,
+     "center": [
+      42.932,
+      12.201
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      42.9313,
+      12.2016
+     ],
+     "center_to_vertex": 0.0009,
+     "tangent_in_deg": 0.015,
+     "tangent_out_deg": 0.043
+    },
+    {
+     "line": 12937,
+     "g": 2,
+     "plane": 17,
+     "z": -2.5,
+     "r_start": 1.5872,
+     "r_end": 1.5883,
+     "r_diff": 0.0011,
+     "center": [
+      17.069,
+      12.201
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      17.0687,
+      12.2016
+     ],
+     "center_to_vertex": 0.0007,
+     "tangent_in_deg": 0.012,
+     "tangent_out_deg": 0.007
+    },
+    {
+     "line": 12940,
+     "g": 2,
+     "plane": 17,
+     "z": -2.5,
+     "r_start": 1.588,
+     "r_end": 1.5868,
+     "r_diff": 0.0011,
+     "center": [
+      9.077,
+      36.799
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      9.0768,
+      36.7984
+     ],
+     "center_to_vertex": 0.0006,
+     "tangent_in_deg": 0.006,
+     "tangent_out_deg": 0.009
+    },
+    {
+     "line": 12943,
+     "g": 2,
+     "plane": 17,
+     "z": -2.5,
+     "r_start": 1.5873,
+     "r_end": 1.5873,
+     "r_diff": 0.0,
+     "center": [
+      30.0,
+      52.0
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      30.0,
+      52.0
+     ],
+     "center_to_vertex": 0.0,
+     "tangent_in_deg": 0.004,
+     "tangent_out_deg": 0.004
+    },
+    {
+     "line": 12951,
+     "g": 2,
+     "plane": 17,
+     "z": -5.0,
+     "r_start": 1.5878,
+     "r_end": 1.5872,
+     "r_diff": 0.0006,
+     "center": [
+      50.923,
+      36.798
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      50.9232,
+      36.7984
+     ],
+     "center_to_vertex": 0.0004,
+     "tangent_in_deg": 0.006,
+     "tangent_out_deg": 0.029
+    },
+    {
+     "line": 12954,
+     "g": 2,
+     "plane": 17,
+     "z": -5.0,
+     "r_start": 1.5874,
+     "r_end": 1.5877,
+     "r_diff": 0.0004,
+     "center": [
+      42.932,
+      12.201
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      42.9313,
+      12.2016
+     ],
+     "center_to_vertex": 0.0009,
+     "tangent_in_deg": 0.015,
+     "tangent_out_deg": 0.043
+    },
+    {
+     "line": 12957,
+     "g": 2,
+     "plane": 17,
+     "z": -5.0,
+     "r_start": 1.5872,
+     "r_end": 1.5883,
+     "r_diff": 0.0011,
+     "center": [
+      17.069,
+      12.201
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      17.0687,
+      12.2016
+     ],
+     "center_to_vertex": 0.0007,
+     "tangent_in_deg": 0.012,
+     "tangent_out_deg": 0.007
+    },
+    {
+     "line": 12960,
+     "g": 2,
+     "plane": 17,
+     "z": -5.0,
+     "r_start": 1.588,
+     "r_end": 1.5868,
+     "r_diff": 0.0011,
+     "center": [
+      9.077,
+      36.799
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      9.0768,
+      36.7984
+     ],
+     "center_to_vertex": 0.0006,
+     "tangent_in_deg": 0.006,
+     "tangent_out_deg": 0.009
+    },
+    {
+     "line": 12963,
+     "g": 2,
+     "plane": 17,
+     "z": -5.0,
+     "r_start": 1.5873,
+     "r_end": 1.5873,
+     "r_diff": 0.0,
+     "center": [
+      30.0,
+      52.0
+     ],
+     "vertex": "star",
+     "vertex_xy": [
+      30.0,
+      52.0
+     ],
+     "center_to_vertex": 0.0,
+     "tangent_in_deg": 0.004,
+     "tangent_out_deg": 0.004
+    }
+   ],
+   "turns": [
+    {
+     "line": 12906,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12907,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12908,
+     "deg": 0.0,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12909,
+     "deg": 0.036,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12910,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12911,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12918,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12919,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12920,
+     "deg": 0.0,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12921,
+     "deg": 0.036,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12922,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12923,
+     "deg": 90.0,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12931,
+     "deg": 0.006,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12932,
+     "deg": 0.029,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12933,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12934,
+     "deg": 0.015,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12935,
+     "deg": 0.043,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12936,
+     "deg": 62.187,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12937,
+     "deg": 0.012,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12938,
+     "deg": 0.007,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12939,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12940,
+     "deg": 0.006,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12941,
+     "deg": 0.009,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12942,
+     "deg": 62.182,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12943,
+     "deg": 0.004,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12944,
+     "deg": 0.004,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12951,
+     "deg": 0.006,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12952,
+     "deg": 0.029,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12953,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12954,
+     "deg": 0.015,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12955,
+     "deg": 0.043,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12956,
+     "deg": 62.187,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12957,
+     "deg": 0.012,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12958,
+     "deg": 0.007,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12959,
+     "deg": 62.184,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12960,
+     "deg": 0.006,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12961,
+     "deg": 0.009,
+     "into_arc": false,
+     "from_arc": true
+    },
+    {
+     "line": 12962,
+     "deg": 62.182,
+     "into_arc": false,
+     "from_arc": false
+    },
+    {
+     "line": 12963,
+     "deg": 0.004,
+     "into_arc": true,
+     "from_arc": false
+    },
+    {
+     "line": 12964,
+     "deg": 0.004,
+     "into_arc": false,
+     "from_arc": true
+    }
+   ],
+   "path": 399.2942742078544,
+   "g2g3": 12,
+   "turns_over_45": 16,
+   "max_turn_at_arc_ends": 0.043,
+   "xy_cut_len": 389.29,
+   "stopgo_500": {
+    "seconds": 29.73,
+    "stops": 19,
+    "runs": 20
+   },
+   "stopgo_250": {
+    "seconds": 30.26,
+    "stops": 19,
+    "runs": 20
+   },
+   "stopgo_1000": {
+    "seconds": 29.46,
+    "stops": 19,
+    "runs": 20
+   },
+   "nominal_s": 29.2
+  }
+ },
+ "leftdiff": {
+  "changed": 18086,
+  "more": 18086,
+  "less": 0,
+  "mean_diff": 0.0037679166666666664,
+  "near_corner_frac": 0.6728961627778393
+ }
+}
