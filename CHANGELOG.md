@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary adaptive finish plans the impeller's body picked again (2026-12-11)
+
+The nightly full run's usereye: the impeller's rotary adaptive finish, its body picked, "too fine to plan" at 0, 0.4 and 0.6 on the slider since the finishing keeps to the picks (2026-12-10). Where the ball rolls over the blades' tips (not picked) it is no longer cut, and each level along a blade's side broke at that edge into one long piece and some forty of two points, each led in and out: 10,000 passes at 0.4, the plan's billion surface checks spent before the levels were done (before: 1,345 passes, 772 million). A level's pieces are now joined end to start where one stops within two grid cells of where the next begins, the tool going on over the gap on the surface: 1,876 passes at 0.4. Planned in about the time it took before the picks were kept to (at 0: 216 s, was 224 s; at 0.4: 76 s, was 80 s; at 0.6: 70 s, was 72 s), still on the picks only, the gouge check at most 0.003 mm. `tests/rotary_picked_body.rs` checks it on the finned hub, all but one fin's tip picked: 3,370 ways in and out (5,353 unjoined), nothing cut off the picks, no gouge.
+
 ### `marcam left3d` says "left under an overhang", not "undercut" (2026-12-10)
 
 `marcam left3d` reported the material it could not measure as reachable as "faces no tool square to X reaches (under an overhang) ... deepest 0.94 mm". That read as a cut 0.94 mm into the part, and the toolpath survey took it for a gouge in rotary roughing and rotary wall finishing. It is material left under a blade that leans over, where no 4-axis tool reaches. The line now says "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part) ... most left". The `--json` field names (`undercut`, `max_undercut`, `undercut_at`) stay as they were. The docs and the marcam skill say that cuts into the part come from the gouge check.

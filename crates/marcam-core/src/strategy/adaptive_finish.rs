@@ -1454,6 +1454,7 @@ fn levels(
                 &|c| own[c] as usize == g + 1 && (dist[c] as f64) <= reach,
                 &mut walls,
             );
+            let passes = joined(cx, passes);
             dz = next_level(cx, z, &passes, dz);
             // each ring after the one it lies under
             let mut grown = vec![false; open.len()];
@@ -1485,6 +1486,61 @@ fn levels(
         }
         (open, length, false)
     }
+}
+
+/// A level's open contours joined end to start where one stops less than [`JOIN_CELLS`] cells
+/// before the next begins: the same contour, broken where it skims along the edge of what is
+/// cut (on picked faces, the edge of where the ball rolls over theirs onto the faces beside, a
+/// staircase across the grid). The tool goes on over the gap resting on the surface, not below
+/// it. (Mar's impeller, its body picked, its blades' tips not: each level along a blade's side
+/// came as one contour and 40 pieces of two points, each led in and out, 10 000 in all, and the
+/// finishing too fine to plan at every place on its slider.)
+const JOIN_CELLS: f64 = 2.0;
+
+fn joined(cx: &Ctx, passes: Vec<Pass>) -> Vec<Pass> {
+    let f = &cx.f;
+    let (open, mut out): (Vec<Pass>, Vec<Pass>) = passes.into_iter().partition(|p| !p.closed);
+    let mut open: Vec<Option<Pass>> = open.into_iter().map(Some).collect();
+    let reach = JOIN_CELLS * f.h;
+    // (the piece one ending at `e` goes on to: the nearest start, if near enough)
+    let after = |open: &[Option<Pass>], e: [f64; 2]| -> Option<usize> {
+        (0..open.len())
+            .filter_map(|j| Some((j, f.gap(e, xy(open[j].as_ref()?.pts[0])))))
+            .filter(|&(_, d)| d <= reach)
+            .min_by(|a, c| a.1.total_cmp(&c.1))
+            .map(|(j, _)| j)
+    };
+    let end = |p: &Pass| xy(*p.pts.last().expect("a pass"));
+    // (each chain from a piece no other goes on to, then what is left: rings of pieces)
+    let mut into = vec![false; open.len()];
+    for k in 0..open.len() {
+        let e = end(open[k].as_ref().expect("all there"));
+        if let Some(j) = after(&open, e).filter(|&j| j != k) {
+            into[j] = true;
+        }
+    }
+    let starts: Vec<usize> = (0..open.len()).filter(|&k| !into[k]).collect();
+    for k in starts.into_iter().chain(0..open.len()) {
+        let Some(mut p) = open[k].take() else {
+            continue;
+        };
+        while let Some(j) = after(&open, end(&p)) {
+            let q = open[j].take().expect("found there");
+            let (a, c) = (*p.pts.last().expect("a pass"), q.pts[0]);
+            // (over the gap: on the surface, never under it)
+            let c = {
+                let [x, y] = f.near(xy(c), xy(a));
+                [x, y, c[2]]
+            };
+            let m = [0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1])];
+            let zm = cx.z(m[0], m[1]).max(0.5 * (a[2] + c[2]));
+            p.pts.push([m[0], m[1], zm]);
+            let by = c[1] - q.pts[0][1];
+            p.pts.extend(q.pts.iter().map(|v| [v[0], v[1] + by, v[2]]));
+        }
+        out.push(p);
+    }
+    out
 }
 
 /// The cuts of a chain of levels just written (its moves from `s` on, the tool at `from` before
