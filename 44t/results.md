@@ -58,10 +58,10 @@ before the other side is cut.
   outside's or the bore's by its distance from the tube's centre, and I tracked the deepest Z each
   side has reached. It shows the order, not a force or deflection model: whether 12 mm one-sided
   chatters or bends on a given wall is a machine test.
-- **left3d's 12 mm:** the same 6 points read 12 mm in both programs. They sit on the groove's
-  rounded outer corners near the block's corners, e.g. (2.15, 2.45). The tool's path there is
-  mitred, so this is a reading at the edge of the rounding, unchanged by the order. I didn't trace
-  it further.
+- **left3d's 12 mm:** the same 6 points read 12 mm in both programs, at the groove's rounded
+  outer corners near the block's corners, e.g. (2.15, 2.45). The build session traced it to a grid
+  artefact: the cells are centred on the edge circle of the tool's sweep, 0.05 µm outside it. No
+  real sliver stands there, and the order doesn't change it.
 - **Near misses:** the 10 holder/shank near misses within 0.5 mm are the same count in both
   programs.
 - **Tabs:** with tabs, the contour cuts by region (per the branch).

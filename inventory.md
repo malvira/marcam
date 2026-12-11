@@ -46,3 +46,4 @@ Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc
 | 26 | feature/survey-26-arcs | :8104 | beads.scad | tests/fixtures/rotary_arcs/arcs_before_after.marcam | Before: straight moves / After: Arc fit at one A, G18 (437a9d1) |
 | 51 | feature/survey-51-wall-pass | :8105 | ribs.scad | tests/fixtures/wall_pass/wall_pass_before_after.marcam | Before: Walls Current / After: Walls Pass (140a7fc; v1 2b19bfc in 51/v1) |
 | 44t | feature/survey-44-thin-walls | :8106 | tube.scad | tests/fixtures/thin_walls/thin_walls_before_after.marcam | Before: Order Region / After: Order Level (bf01aa0) |
+| 26s | feature/survey-26-rest-levels | :8107 | terraces.scad | tests/fixtures/rest_levels/rest_levels_before_after.marcam | Before: Rest levels 0 / After: 0.5 mm / Ref: 0.5 mm step-down (mine) (aa69d3b) |
