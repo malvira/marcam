@@ -289,6 +289,12 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Thin walls (survey item 44): `tests/thin_walls.rs` on
+`tests/fixtures/thin_walls/thin_walls_before_after.marcam` (a square tube, walls 2 mm, 12 deep,
+`tube.scad`), one contour of two regions: by region the wall stands 12 mm cut on one side only,
+by level (`order = "level"`) never more than its 1.5 mm level; the same cut length, the time
+within 5 %, no NC check issue. The usereye section "thin walls" opens the project and checks
+both setups plan.
 
 ## Goldens
 

@@ -17,6 +17,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 4-axis simultaneous operation | Status |
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
+| Thin walls: a contour's regions a level at a time (survey item 44; its other parts not started) | on branch feature/survey-44-thin-walls, for Mar to review (2026-12-11) |
 | Rotary flowline / morph: floor, sector, blade sides (either or both), picked faces | done (2026-11-25 to 29) |
 | Rotary flowline on blade sides: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary flowline on blade sides: a pencil pass along each blade-to-hub fillet (A + Y) | done (2026-12-04, Mar asked) |

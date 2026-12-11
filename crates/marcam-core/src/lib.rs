@@ -3471,6 +3471,52 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 }
                             }
                         }
+                        // (survey item 44) every region's level before any goes deeper: each
+                        // region's levels one at a time, as the contour of that one level (the
+                        // same moves as by region, in another order)
+                        Operation::Contour(o)
+                            if o.regions.len() > 1
+                                && o.order == "level"
+                                && o.tabs == 0
+                                && o.tab_at.is_empty() =>
+                        {
+                            let order = job::region_order(&o.regions, [sb.min[0], sb.min[1]]);
+                            let slices: Vec<Vec<(f64, f64)>> = order
+                                .iter()
+                                .map(|&i| {
+                                    let r = &o.regions[i];
+                                    let top = r.top.or(o.top).unwrap_or(sb.max[2]);
+                                    let zs = t3::levels(top, top - r.depth, o.step_down);
+                                    let mut above = top;
+                                    zs.into_iter()
+                                        .map(|z| {
+                                            let s = (above, z);
+                                            above = z;
+                                            s
+                                        })
+                                        .collect()
+                                })
+                                .collect();
+                            let deepest = slices.iter().map(Vec::len).max().unwrap_or(0);
+                            for k in 0..deepest {
+                                for (n, &i) in order.iter().enumerate() {
+                                    let Some(&(top, z)) = slices[n].get(k) else {
+                                        continue;
+                                    };
+                                    let r = &o.regions[i];
+                                    let mut one = o.clone();
+                                    one.regions.clear();
+                                    one.path = r.path.clone();
+                                    if let Some(side) = &r.side {
+                                        one.side = side.clone();
+                                    }
+                                    one.top = Some(top);
+                                    one.depth = top - z;
+                                    one.step_down = top - z;
+                                    t3::contour(&mut b, d, sb, safe_r, &one).map_err(err)?
+                                }
+                            }
+                        }
                         Operation::Contour(o) if !o.regions.is_empty() => {
                             for i in job::region_order(&o.regions, [sb.min[0], sb.min[1]]) {
                                 let r = &o.regions[i];

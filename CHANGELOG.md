@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Thin walls cut on both sides a level at a time (survey item 44, branch feature/survey-44-thin-walls)
+
+- A contour of several regions takes Order (advanced): Region, the default, cuts each to its full
+  depth in turn, as before; Level cuts every region's level before any goes deeper. A thin wall
+  between two regions (a tube's outside and its bore) is then never cut on one side more than a
+  level deeper than the other: on a tube with 2 mm walls 12 mm deep, 1.5 mm instead of 12, for
+  9 s more (4:31 to 4:40 on the Z1: each level comes in from above twice). With tabs, by region.
+
 ### A selected operation's holes drawn over its range box, not under it (2026-12-11)
 
 A drilling operation selected (a copy of the plate's holes, as made with its copy button): each hole's line lies along an edge of the box of its top and depth (the range handles, v4.2.0), and the box's edges, drawn over everything, hid the holes' paths. The range's shells, boxes and their edges are drawn before the toolpaths now; the handles stay on top. usereye "the view's paths and setups": the copy's colour seen at all its holes (was 8%; red in full-27 and the PC run of ba2f3c8).

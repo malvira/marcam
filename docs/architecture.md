@@ -199,6 +199,11 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Thin walls (survey item 44): a contour of several regions with `order = "level"` (and no tabs)
+is planned in `lib.rs` as each region's levels (`three_axis::levels`, as the contour makes them)
+taken one at a time: for each level in turn, each region's contour of that one level (`top` the
+level above, `depth` and `step_down` one level). The same cuts as by region, in another order.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

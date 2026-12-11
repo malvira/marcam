@@ -157,7 +157,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` of several regions takes `order` (advanced; survey item 44): `region` (the
+  default) cuts each to its full depth in turn; `level` cuts every region's level before any goes
+  deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level
+  at a time (with tabs: by region). A `contour` is cut `climb` (the default, or the
   machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
   app: a fraction of the way round the outline as written, so it stays put when the operation

@@ -871,6 +871,7 @@ fn types() -> Vec<OperationType> {
                 p("lead_in", "number", "mm", "Lead-in: a quarter arc of this radius from the waste side onto the contour, tangent to it, instead of plunging on it (0: none; new operations: the tool's radius).").opt(json!(0.0)).min(0.0),
                 p("lead_out", "number", "mm", "Lead-out: a quarter arc of this radius off the contour to the waste side (0: none).").opt(json!(0.0)).min(0.0),
                 p("boundary_offset", "number", "mm", "Move the contour this far out from the outline (negative: in), beyond the tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.").opt(json!(0.0)),
+                p("order", "choice", "", "Several regions: Region, each to its full depth in turn; Level, every region's level before any goes deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level at a time. With tabs: by region.").choices(&["region", "level"]).opt(json!("region")).label("Order").adv(),
                 feed(),
                 plunge(),
                 smoothing(),
