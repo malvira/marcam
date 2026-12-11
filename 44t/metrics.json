@@ -1,0 +1,160 @@
+{
+ "before": {
+  "cut_mm": 2432.016000614298,
+  "cut_n": 64,
+  "cut_min": 3.040020000767872,
+  "descent_mm": 24.0,
+  "descent_n": 16,
+  "descent_min": 0.24,
+  "rapid_mm": 442.0626719342338,
+  "rapid_n": 35,
+  "steep_down_n": 16,
+  "steep_down_mm": 24.0,
+  "steep_down_at_plunge_n": 16,
+  "steep_down_min": 0.24,
+  "retracts": 16,
+  "safe_z": 5.0,
+  "retracts_to_safe": 17,
+  "path_mm": 2898.0786725485314,
+  "total_min": 4.516666666666667,
+  "rapids_min": 0.16666666666666666,
+  "other_min": 1.05,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 16,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 3.0585380577512975,
+  "descent_min_est": 0.24146194224870213,
+  "rotary": false,
+  "estimate": "44t/work/out/before.nc: 4 min 31 s (cutting 3 min 18 s over 2456 mm, rapids 10 s over 390 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 150: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 14: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 23: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 32: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 41: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 50: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 59: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 68: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 77: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 12.0,
+   "over": [
+    6,
+    6,
+    6,
+    6
+   ],
+   "max_gouge": 0.0,
+   "gouge_cells": 0
+  }
+ },
+ "after": {
+  "cut_mm": 2432.016000614298,
+  "cut_n": 64,
+  "cut_min": 3.040020000767872,
+  "descent_mm": 24.0,
+  "descent_n": 16,
+  "descent_min": 0.24,
+  "rapid_mm": 978.9751706675004,
+  "rapid_n": 49,
+  "steep_down_n": 16,
+  "steep_down_mm": 24.0,
+  "steep_down_at_plunge_n": 16,
+  "steep_down_min": 0.24,
+  "retracts": 16,
+  "safe_z": 5.0,
+  "retracts_to_safe": 17,
+  "path_mm": 3434.9911712817984,
+  "total_min": 4.666666666666667,
+  "rapids_min": 0.31666666666666665,
+  "other_min": 1.0500000000000005,
+  "plunge": 100.0,
+  "nc_issues": 0,
+  "verify_default_issues": 16,
+  "nc_issues_source": "marcam run (job limits)",
+  "cut_min_est": 3.0585380577512975,
+  "descent_min_est": 0.24146194224870213,
+  "rotary": false,
+  "estimate": "44t/work/out/after.nc: 4 min 40 s (cutting 3 min 18 s over 2456 mm, rapids 19 s over 927 mm, tool changes/dwells 1 min 03 s)",
+  "verify": "  line 164: Z descends at 100.0 mm/min (above plunge limit)",
+  "verify_issues": [
+   "  line 14: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 24: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 34: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 44: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 54: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 64: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 74: Z descends at 100.0 mm/min (above plunge limit)",
+   "  line 84: Z descends at 100.0 mm/min (above plunge limit)"
+  ],
+  "left3d": {
+   "max_left": 12.0,
+   "over": [
+    6,
+    6,
+    6,
+    6
+   ],
+   "max_gouge": 0.0,
+   "gouge_cells": 0
+  }
+ },
+ "order": {
+  "before": {
+   "max_one_sided": 12.0,
+   "cut_len": 2456.016000614298,
+   "final": [
+    12.0,
+    12.0
+   ]
+  },
+  "after": {
+   "max_one_sided": 1.5,
+   "cut_len": 2456.016000614298,
+   "final": [
+    12.0,
+    12.0
+   ]
+  }
+ },
+ "gouge3d": [
+  {
+   "setup": "before",
+   "program": "before",
+   "cell": 0.025,
+   "max_gouge": 0.0,
+   "gouge_cells": 0,
+   "max_left": 12.0,
+   "mean_left": 2e-05
+  },
+  {
+   "setup": "before",
+   "program": "before",
+   "cell": 0.05,
+   "max_gouge": 0.0002,
+   "gouge_cells": 0,
+   "max_left": 12.0,
+   "mean_left": 0.07001
+  },
+  {
+   "setup": "after",
+   "program": "after",
+   "cell": 0.025,
+   "max_gouge": 0.0,
+   "gouge_cells": 0,
+   "max_left": 12.0,
+   "mean_left": 2e-05
+  },
+  {
+   "setup": "after",
+   "program": "after",
+   "cell": 0.05,
+   "max_gouge": 0.0002,
+   "gouge_cells": 0,
+   "max_left": 12.0,
+   "mean_left": 0.07001
+  }
+ ]
+}
