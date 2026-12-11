@@ -1294,7 +1294,7 @@ void exactCast() {
  *  frame. `data`: simExact's result. `opColor(tag)`: an operation's [r, g, b] (0: uncut). */
 /** A target the cast draws into: its colour, its hit points, their normals and colours before
  *  lighting (all float), and its depth. */
-function castTarget(THREE, w, h) {
+export function castTarget(THREE, w, h) {
   const rt = new THREE.WebGLMultipleRenderTargets(w, h, 3, { type: THREE.FloatType, depthTexture: new THREE.DepthTexture(w, h) });
   for (const t of rt.texture) t.type = THREE.FloatType;
   return rt;
@@ -1325,6 +1325,16 @@ const RESUME_START = 4;
  *  the view (a draw past the driver's 2 s resets the GPU: Mar's PC reset twice, 2026-12-11/12, the
  *  resumed rays' one draw over all their tiles at 4 times WORK_MAX the likeliest). */
 const DRAW_PIXELS = 128 * 128;
+/** A band's stretch along the view (pixels): half a tile's pixels a draw, 16 rows of 512 (on the
+ *  RTX 5080 a stretch of 1,024 across the impeller's blades took 0.42 s against its longest tile's
+ *  0.21 s: a band is mostly blade where a tile is not). */
+const BAND_WIDE = 512;
+/** A moving frame's rays: this much work each a draw (exWorkMax; a test may set
+ *  globalThis.__marcam.exactMoveWork). A ray stopped there is resumed, a round a tick, before the
+ *  frame is shown (moveRound): the moving picture exact, as sharp as at rest, each of its draws short
+ *  (Mar, 2026-12-11: sharp, the slow pixels carried over, rather than a coarser picture). */
+const MOVE_WORK = 5000;
+const moveWork = () => globalThis.__marcam?.exactMoveWork ?? MOVE_WORK;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
 /** A target's colour texture (a cast target's first). */
@@ -2312,6 +2322,7 @@ void main() {
   /** The moving frame being cast given up: what is shown stays, its samples still the ones moved
    *  on next. */
   dropMove() {
+    if (this.mv?.res?.q) (this.deadQueries ||= []).push(this.mv.res.q);
     this.mv = null;
     this.moveAgain = true;
     this.dropped = (this.dropped || 0) + 1;
@@ -2362,7 +2373,11 @@ void main() {
       renderer.autoClear = false;
       const gl = renderer.getContext();
       const timing = this.timeBegin(gl);
+      // (a moving frame's rays: a short budget each, the stopped ones resumed before it is shown)
+      const wm = u.exWorkMax.value;
+      u.exWorkMax.value = moveWork();
       this.withPose(camera, () => this.castHoles(renderer, camera, mv.rt, mv.size, false, mv.y, y), mv.pose);
+      u.exWorkMax.value = wm;
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       [u.exCut.value, u.exReuse.value, u.exBgOn.value] = was;
       u.exDirtyLo.value.copy(box[0]);
@@ -2371,6 +2386,12 @@ void main() {
       renderer.setRenderTarget(pr);
     }
     mv.y = y;
+    // (its stopped rays resumed, a round a tick, before it is shown: sharp and exact, as many ticks
+    // later as it takes)
+    if (y === mv.y1 && moveWork() > 0 && !this.moveRound(renderer, camera, mv)) {
+      this.fenced(renderer, now, "moveResume");
+      return;
+    }
     this.fenced(renderer, now, "move");
     if (mv.y < mv.y1) return;
     this.mv = null;
@@ -2385,6 +2406,87 @@ void main() {
     this.rtCut = mv.cut;
     this.prevExact = false;
     this.showing = true;
+  }
+
+  /** A round of the moving frame's stopped rays resumed: its target copied,
+   *  its finished pixels marked nearer, one look (an occlusion query) for any left, read a tick
+   *  later; then a draw a tile over them, each ray MOVE_WORK of work at most (each a step at least).
+   *  True once none is left. */
+  moveRound(renderer, camera, mv) {
+    const THREE = this.THREE, gl = renderer.getContext(), u = this.uniforms, rt = mv.rt;
+    for (const q of this.deadQueries?.splice(0) || []) gl.deleteQuery(q);
+    const r = (mv.res ||= { phase: "start", rounds: 0 });
+    const bg = this.bgCam || (this.bgCam = new THREE.Camera());
+    if (r.phase === "check") {
+      if (!gl.getQueryParameter(r.q, gl.QUERY_RESULT_AVAILABLE)) return false;
+      const any = gl.getQueryParameter(r.q, gl.QUERY_RESULT);
+      gl.deleteQuery(r.q);
+      r.q = null;
+      if (!any) {
+        // (the rounds the last frames took, for the tests)
+        (this.moveRounds ||= []).push(r.rounds);
+        if (this.moveRounds.length > 32) this.moveRounds.shift();
+        // (a debug: the rays still stopped in the frame as it is shown, read back: none)
+        if (globalThis.__marcam?.exactResumeStats) (this.moveStopped ||= []).push(this.countStopped(renderer, rt)[1]);
+        return true;
+      }
+      r.rounds++;
+      const was = [u.exReuse.value, u.exGridOn.value, u.exIdentity.value, u.exCut.value, u.exBgOn.value, u.exWorkMax.value];
+      u.exReuse.value = 0;
+      u.exGridOn.value = 0;
+      u.exIdentity.value = 0;
+      u.exCut.value = mv.cut;
+      u.exBgOn.value = mv.bgOn;
+      u.exWorkMax.value = moveWork();
+      u.exResume.value = 1;
+      u.exResumeState.value = this.mvResumeSrc.texture[0];
+      u.exResumeNrm.value = this.mvResumeSrc.texture[2];
+      u.exResumePos.value = this.mvResumeSrc.texture[1];
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(rt);
+      const timing = this.timeBegin(gl);
+      // (a draw a tile: never a draw over a tile's pixels, at any size of the view)
+      const sc = rt.scissorTest, size = mv.size;
+      rt.scissorTest = true;
+      this.withPose(camera, () => {
+        this.holePts.matrix.copy(this.mesh.matrix);
+        this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
+        for (let ty = 0; ty < size.y; ty += 128)
+          for (let tx = 0; tx < size.x; tx += 128) {
+            rt.scissor.set(tx, ty, Math.min(128, size.x - tx), Math.min(128, size.y - ty));
+            renderer.setRenderTarget(rt);
+            renderer.render(this.holeScene, camera);
+          }
+      }, mv.pose);
+      rt.scissorTest = sc;
+      if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
+      renderer.autoClear = auto;
+      u.exResume.value = 0;
+      [u.exReuse.value, u.exGridOn.value, u.exIdentity.value, u.exCut.value, u.exBgOn.value, u.exWorkMax.value] = was;
+      r.phase = "start";
+      return false;
+    }
+    if (!this.mvResumeSrc || this.mvResumeSrc.width !== rt.width || this.mvResumeSrc.height !== rt.height) {
+      this.mvResumeSrc?.dispose();
+      this.mvResumeSrc = castTarget(THREE, rt.width, rt.height);
+    }
+    const src = this.mvResumeSrc, auto = renderer.autoClear;
+    renderer.autoClear = false;
+    const c = this.resumeCopy.m.uniforms;
+    [c.tC.value, c.tP.value, c.tN.value] = rt.texture;
+    renderer.setRenderTarget(src);
+    renderer.render(this.resumeCopy.sc, bg);
+    this.resumeMark.m.uniforms.tP.value = src.texture[1];
+    renderer.setRenderTarget(rt);
+    renderer.render(this.resumeMark.sc, bg);
+    r.q = gl.createQuery();
+    gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, r.q);
+    renderer.render(this.resumeCount.sc, bg);
+    gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+    renderer.autoClear = auto;
+    r.phase = "check";
+    return false;
   }
 
   /** The pixels the moves from segment `a` to `b` can change (their tools' sweeps' boxes, on
@@ -2447,8 +2549,8 @@ void main() {
   }
 
   /** The pixels of `rt` no moved sample covers, cast: rows `y0` to `y1` (a pixel of them only, to
-   *  have the program built: `one`), in bands of 16 rows, a draw a band's stretch of a tile's pixels
-   *  (DRAW_PIXELS: never a draw longer than a tile's, a wide view's band split along it). */
+   *  have the program built: `one`), in bands of 16 rows, a draw a band's stretch of BAND_WIDE
+   *  pixels (half a tile's: never a draw longer than a tile's, a wide view's band split along it). */
   castHoles(renderer, camera, rt, size, one = false, y0 = 0, y1 = size.y) {
     this.holePts.matrix.copy(this.mesh.matrix);
     this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
@@ -2459,7 +2561,7 @@ void main() {
     this.uniforms.exGridOn.value = this.grid && !globalThis.__marcam?.exactNoGrid ? 1 : 0;
     const was = rt.scissorTest;
     rt.scissorTest = true;
-    const wide = DRAW_PIXELS / band;
+    const wide = BAND_WIDE;
     for (let y = y0; y < (one ? y0 + 1 : y1); y += band) {
       for (let x = 0; x < (one ? 1 : size.x); x += wide) {
         rt.scissor.set(x, y, one ? 1 : Math.min(wide, size.x - x), one ? 1 : Math.min(band, y1 - y));
