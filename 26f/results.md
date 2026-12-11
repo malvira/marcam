@@ -139,3 +139,28 @@ I took these in the real app on the item's branch server, in headless Chromium u
 In `app/`, project `ruled_blades_before_after.marcam`:
 - after: `app/after_app.png`, `app/after_left.png`
 - before: `app/before_app.png`, `app/before_left.png`
+
+## Finding from the app shots: 8 rapids through the stock
+
+The app's simulation on :8115 flags the after (flank) program in red, "8 rapid(s) through the
+stock", and reads a material left max of 1.668 mm (mean 0.001). The CLI's NC check passes it with
+0 issues.
+
+**The 8 rapids are each pass's approach**, for example lines 9-11 of `after.nc`:
+
+    G0 Z23.081
+    G0 X0.000 Y4.521 A-180.000
+    G0 Z10.934          (rapid down to 1 mm over the pass, then G1 to Z9.934)
+
+At X0 the Ø6 tool spans X 0-3 over the blade. Its rim is at 1.52 off the blade's mid-plane, but
+the stock face is at 1.8. So the G0 descent from Z23 to Z10.93 runs the side of the tool 0.28 mm
+into the 0.3 mm stock layer, over 3 mm of X and about 9 mm of the blade's height.
+
+**The fix** would be one of:
+- approach from beyond the part's end (X < -3) and feed in along X;
+- descend at feed once the tool is within the stock's radius.
+
+The CLI check doesn't see it because it isn't simulating against the stock file.
+
+I haven't looked into the 1.668 mm max left. It is likely at the blades' ends or the hub corner,
+which my face map caps at the 0.3 stock.
