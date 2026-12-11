@@ -86,3 +86,7 @@ I took these in the real app on the item's branch server, in headless Chromium u
 In `app/`, project `font_text_before_after.marcam`:
 - after: `app/after_app.png`, `app/after_left.png`
 - before: `app/before_app.png`, `app/before_left.png`
+
+In `app_oblique/`:
+- after: `app_oblique/after_app.png`, `app_oblique/after_left.png`
+- before: `app_oblique/before_app.png`, `app_oblique/before_left.png`
