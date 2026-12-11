@@ -15,13 +15,20 @@ use crate::toolpath::Builder;
 const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
 /// Where the cut goes: on the vise (Z up) or wrapped round the rotary axis.
-#[derive(Debug, Clone, Copy)]
-pub enum Surface {
+#[derive(Clone, Copy)]
+pub enum Surface<'a> {
     /// Flat top at Z `top`.
     Flat { top: f64 },
     /// Cylinder of radius `top` round X.
     Wrapped { top: f64 },
+    /// (survey item 44) On the vise, onto the part: `z(x, y)` the tool's tip where it rests
+    /// on the part there (a drop-cutter), each point that far down from it.
+    Projected { z: &'a dyn Fn(f64, f64) -> f64 },
 }
+
+/// The longest straight move along a projected path (mm): longer ones are split, so the cut
+/// follows the part between the path's points.
+pub const PROJECTED_STEP: f64 = 0.2;
 
 /// The operation's polylines: its paths plus its text.
 pub fn engrave_paths(op: &Engrave) -> Result<Vec<Path2>, String> {
@@ -46,6 +53,7 @@ fn place(s: Surface, p: [f64; 2], d: f64) -> [f64; 3] {
     match s {
         Surface::Flat { top } => [p[0], p[1], top - d],
         Surface::Wrapped { top } => [p[0], top - d, (p[1] / top).to_degrees()],
+        Surface::Projected { z } => [p[0], p[1], z(p[0], p[1]) - d],
     }
 }
 
@@ -63,12 +71,19 @@ fn go_to(b: &mut Builder, s: Surface, safe: f64, at: [f64; 3], plunge: f64) {
             b.rapid_r(top + 1.0);
             b.plunge(at[1], plunge);
         }
+        Surface::Projected { z } => {
+            b.rapid3(None, None, Some(safe));
+            b.rapid3(Some(at[0]), Some(at[1]), None);
+            // (2 mm over the part: over a finishing allowance left on it too)
+            b.rapid3(None, None, Some((z(at[0], at[1]) + 2.0).min(safe)));
+            b.line3(at[0], at[1], at[2], UP, plunge);
+        }
     }
 }
 
 fn cut(b: &mut Builder, s: Surface, at: [f64; 3], feed: f64, plunge: f64) {
     match s {
-        Surface::Flat { .. } => {
+        Surface::Flat { .. } | Surface::Projected { .. } => {
             // down a V's side no faster than the plunge feed
             let f = b.p3.map_or(feed, |p| {
                 super::three_axis::descent_feed(p, at, feed, plunge, b.ramp_tan)
@@ -81,7 +96,7 @@ fn cut(b: &mut Builder, s: Surface, at: [f64; 3], feed: f64, plunge: f64) {
 
 fn lift(b: &mut Builder, s: Surface, safe: f64) {
     match s {
-        Surface::Flat { .. } => b.rapid3(None, None, Some(safe)),
+        Surface::Flat { .. } | Surface::Projected { .. } => b.rapid3(None, None, Some(safe)),
         Surface::Wrapped { .. } => b.rapid_r(safe),
     }
 }
@@ -101,9 +116,19 @@ pub fn engrave(b: &mut Builder, s: Surface, safe: f64, op: &Engrave) -> Result<(
             }
             let d = -l;
             go_to(b, s, safe, place(s, path[0], d), op.plunge_feed);
-            for q in &path[1..] {
+            for (k, q) in path[1..].iter().enumerate() {
                 // long straight segments stay straight on the vise; wrapped they become
-                // helices on the surface, exactly the straight line in the unrolled view
+                // helices on the surface, exactly the straight line in the unrolled view;
+                // projected, split to follow the part
+                if let Surface::Projected { .. } = s {
+                    let a = path[k];
+                    let n = ((q[0] - a[0]).dhypot(q[1] - a[1]) / PROJECTED_STEP).ceil() as usize;
+                    for i in 1..n {
+                        let t = i as f64 / n as f64;
+                        let m = [a[0] + t * (q[0] - a[0]), a[1] + t * (q[1] - a[1])];
+                        cut(b, s, place(s, m, d), op.feed, op.plunge_feed);
+                    }
+                }
                 cut(b, s, place(s, *q, d), op.feed, op.plunge_feed);
             }
             lift(b, s, safe);
@@ -156,7 +181,12 @@ pub fn vcarve(
         }
         for (x0, x1) in spans {
             let (x0, x1) = if k % 2 == 1 { (x1, x0) } else { (x0, x1) };
-            let m = (((x1 - x0).abs() / op.sample.max(0.005)).ceil() as usize).max(1);
+            // (projected: no longer than a projected step, to follow the part)
+            let sample = match s {
+                Surface::Projected { .. } => op.sample.min(PROJECTED_STEP),
+                _ => op.sample,
+            };
+            let m = (((x1 - x0).abs() / sample.max(0.005)).ceil() as usize).max(1);
             let pts: Vec<[f64; 2]> = (0..=m)
                 .map(|i| [x0 + (x1 - x0) * i as f64 / m as f64, y])
                 .collect();

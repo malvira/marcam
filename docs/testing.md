@@ -291,6 +291,13 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Engraving projected onto a curved face (survey item 44): `tests/projected_engrave.rs` on
+`tests/fixtures/projected_engrave/projected_engrave_before_after.marcam` (an arch, top radius
+60; "MARCAM 44" 0.3 deep with a V-bit): before (below the flat top) under 30 % of the cutting
+points are 0.3 +- 0.05 below the arch and over half are in the air; with `project` over 99 %
+at 0.3 and none in the air; no NC issue. The usereye section "projected engrave" opens the
+project and checks the after setup plans.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

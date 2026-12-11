@@ -3117,7 +3117,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::Engrave(_) | Operation::Vcarve(_), shape) => {
                 use strategy::engrave as eg;
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+                // (survey item 44) projected onto the part: where the tool rests on it
+                let projected = matches!(op, Operation::Engrave(o) if o.project)
+                    || matches!(op, Operation::Vcarve(o) if o.project);
+                let drop = if projected {
+                    if !three {
+                        return Err(err("projecting onto the part is for a vise setup".into()));
+                    }
+                    let c = match cutter {
+                        Some(c) => c,
+                        None => cutter_for(op.tool(), shape).map_err(|e| err(e.to_string()))?,
+                    };
+                    let mesh = ctx.surface(&prog.name)?.clone();
+                    Some(strategy::three_axis::DropCutter3::new(&mesh, c))
+                } else {
+                    None
+                };
+                let floor = stock_box.map_or(-1e3, |sb| sb.min[2]);
+                let z_on = |x: f64, y: f64| drop.as_ref().map_or(0.0, |d| d.z_at(x, y, floor));
                 let top_of = |t: Option<f64>| match stock_box {
+                    Some(_) if drop.is_some() => eg::Surface::Projected { z: &z_on },
                     Some(sb) if three => eg::Surface::Flat {
                         top: t.unwrap_or(sb.max[2]),
                     },

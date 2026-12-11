@@ -166,7 +166,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
-  (as the finish test's own operations have it).
+  (as the finish test's own operations have it). An `engrave` or a `vcarve` on a vise with
+  `project` set (survey item 44) is cut onto the part: each point its depth below where the
+  tool rests on the part there (a curved or sloped face), not below a flat top.
 - The rotary operations that otherwise cut all the way round (`rotary_turning`, `rotary_rough`,
   `rotary_flowline`, `rotary_wall`, `rotary_deburr`, `helical_knurl`, `flank_chamfer`,
   `rotary_thread`) take an `a_range` [from, to] (degrees, 0 to 360 by default): with less than a

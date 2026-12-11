@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Engraving onto curved faces (survey item 44, branch feature/survey-44-projected-engrave)
+
+- Engrave and V-carve take "Project onto the part" (advanced, off by default): on a vise, the
+  text or paths are cut their depth below the part's own face wherever it is (domes, arches,
+  slopes), not below a flat top.
+
 ### A drill with a peck of 0 drills in one pass instead of planning forever (2026-12-10)
 
 A drill operation whose `peck` was 0, set in a project file, on the command line or through the API (the form's least is 0.01), never finished planning: its peck loop never went deeper. A peck of 0 now means no pecking, one pass to the hole's depth, as in other CAM programs (and `G81` as a canned cycle). A negative peck, or one that is not a number, is refused with a message saying so, as is one that would take over 10 000 pecks. `tests/drill_peck.rs` checks 0, negative, not a number and tiny pecks.

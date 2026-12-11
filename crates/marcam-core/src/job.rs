@@ -1459,6 +1459,10 @@ pub struct Engrave {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 44) On a vise: onto the part, each point its depth below where the tool
+    /// rests on the part there (curved and sloped faces), not below the flat `top`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project: bool,
 }
 
 fn default_text_weight() -> f64 {
@@ -1513,6 +1517,10 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 44) On a vise: onto the part, each point its depth below where the tool
+    /// rests on the part there (curved and sloped faces), not below the flat `top`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project: bool,
 }
 
 fn default_pattern() -> String {

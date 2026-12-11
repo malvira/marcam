@@ -199,6 +199,12 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Engraving projected onto the part (survey item 44): `strategy::engrave::Surface::Projected`
+carries the tool's drop-cutter height over the part (`three_axis::DropCutter3::z_at`, made in
+the engrave/vcarve arm of the planner from the tool's cutter and the setup's surface mesh);
+each point is placed that far below it, engraving segments split to `PROJECTED_STEP` (0.2 mm)
+and V-carve rows sampled no coarser, so the cut follows the part. Vise only.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.
