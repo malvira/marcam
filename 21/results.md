@@ -1,6 +1,6 @@
 # Survey item 21: steep/shallow split (raster up to a slope, waterline from it)
 
-Branch `feature/survey-21-steep` (858bc12), served on :8075. Two parts, each roughed the same (3.175 flat,
+Branch `feature/survey-21-steep`, first measured at 858bc12 and rerun at **7e167f2** (rebased on main with v4.7.11's 3D gouge check), served on :8075. At 7e167f2 all six programs are byte-identical to before the rebase, so the times, paths and left maps below stand; only the gouge readings changed (see "Gouges read in 3D"). Two parts, each roughed the same (3.175 flat,
 adaptive, 0.2 left), then finished with a 3.175 ball:
 - dome (`steep.scad`, sides steepening to 53 deg), `tests/fixtures/steep/steep_before_after.marcam`
 - mould core (`steep_core.scad`: 30 mm core, walls 82 deg and 8 mm high, a shallow domed top),
@@ -32,7 +32,7 @@ height on the dome and 59 on the core, against 4. 0 NC issues.
 | lifts after cutting / rapid climbs to the safe height | 3 / 4 | 3 / 4 | 412 / 413 |
 | left3d max / mean left (mm, 0.1 mm cells) | 2.633 / 0.5296 | 2.633 / 0.5279 | 2.633 / 0.5288 |
 | left3d over 0.05 / 0.1 / 0.2 / 0.5 mm (count) | 74,366 / 68,234 / 60,598 / 53,142 | 73,948 / 67,926 / 60,484 / 53,016 | 74,138 / 68,082 / 60,506 / 53,142 |
-| left3d deepest gouge (mm) | 0.0050 | 0.0054 | 0.0078 |
+| left3d deepest gouge (mm, 0.1 mm cells, 7e167f2) | 0.0047 | 0.0051 | 0.0059 |
 | NC check issues (marcam run) | 0 | 0 | 0 |
 | most left on the steep sides (branch test, 0.05 mm cells) | 0.0296 | 0.0140 | 0.0150 |
 | raster / waterline time (build README) | 7:39 / - | 10:43 / - | 7:35 / 8:28 |
@@ -47,10 +47,29 @@ height on the dome and 59 on the core, against 4. 0 NC issues.
 | lifts after cutting / rapid climbs to the safe height | 4 / 5 | 4 / 5 | 59 / 60 |
 | left3d max / mean left (mm, 0.1 mm cells) | 2.150 / 0.4683 | 2.150 / 0.4574 | 2.150 / 0.4557 |
 | left3d over 0.05 / 0.1 / 0.2 / 0.5 mm (count) | 86,322 / 80,256 / 72,124 / 59,962 | 84,418 / 77,246 / 70,398 / 56,856 | 80,842 / 75,938 / 68,688 / 57,086 |
-| left3d deepest gouge (mm) | 0.0134 | 0.0344 | 0.1499 |
+| left3d deepest gouge (mm, 0.1 mm cells, 7e167f2) | 0.0048 | 0.0049 | 0.0109 |
 | NC check issues (marcam run) | 0 | 0 | 0 |
 | most left on walls and top, across the surface (branch test) | 0.214 | 0.091 | 0.085 |
-| deepest gouge across the surface (branch test) / CLI run check (vertical, 0.208 mm cells) | 0.006 / 0.005 | 0.009 / 0.016 | 0.023 / 0.061 (flagged) |
+| CLI run gouge check at 7e167f2 (3D, 0.208 mm cells) | 0.0048 | 0.0048 | 0.0086 (not flagged) |
+
+## Gouges read in 3D (7e167f2)
+
+`sim3::deviation3_mesh` against the part's mesh, through `marcam::simulate_block_job` (the block
+simulation the app runs), per setup, with my own small tool built against the branch
+(`tools/gouge3`). The tolerance is 0.005 mm, as in the branch test.
+
+| deepest gouge (mm), 0.05 mm cells (0.025 mm cells) | before | tight | split (after) |
+| --- | --- | --- | --- |
+| dome | 0.0050 (0.0050) | 0.0051 (0.0053) | 0.0059 (0.0062) |
+| core | 0.0049 (0.0132) | 0.0125 (0.0132) | 0.0118 (0.0203) |
+| cells over 0.005 mm, dome | 2 (8) | 4 (34) | 74 (341) |
+| cells over 0.005 mm, core | 0 (292) | 4 (424) | 124 (636) |
+
+These confirm the build session's readings: the dome's 0.0050 / 0.0051 / 0.0059, and the core's
+0.0049 (0.0132) / 0.0125 (0.0132) / 0.0119 (0.0203), mine reading 0.0118 for the last at 0.05 mm.
+The dome is inside the 0.01 mm bound for all three. On the core every parallel finish, the old one
+included, cuts 0.012 to 0.02 mm into the top's rounded corners. The split there is no deeper than
+the tight finish at 0.05 mm cells and 0.007 mm deeper at 0.025 mm.
 
 ## Files
 
@@ -60,12 +79,14 @@ Dome: `before_paths.png`, `tight_paths.png`, `after_paths.png`. Core: `core_befo
 
 ## Caveats
 
-- **Core gouge:** the CLI run flags the after at 0.061 mm, and the CLI run exits 1. left3d at 0.1
-  mm cells reads 0.150 mm, against 0.013 / 0.034 for before / tight. These are vertical depths at
-  the top's rounded corners over an 82 deg wall, where 0.061 mm down is about 0.008 mm across the
-  surface. The build session found the same 0.061 with the old parallel finish alone at a 0.004
-  scallop. It has been reported as a possible issue in the check, or in finishing convex corners
-  of steep walls. Not resolved here.
+- **Core gouge:** the core's 0.012 to 0.020 mm into the top's rounded corners is a parallel-finish
+  bug on main, not the split. It is in the bug queue. Every parallel finish there does it, the old
+  one included (0.0132 at 0.025 mm cells). The build session traced the deepest move (split, 0.025
+  mm cells): a straight descent down the wall from just past the edge, (11.561, 39.647, -2.007) to
+  (9.891, 39.647, -9.000). `line_refined` splits a finish move only where the surface is off it by
+  a tenth of its drop at the middle or quarters, so this move passes under the corner. The 0.061 mm
+  "flagged" reading of the old vertical check is gone: at 7e167f2 the CLI run's 3D check reads
+  0.0086 mm and doesn't flag it, and left3d reads 0.011 mm, not 0.150.
 - survey-work/21/core/out was empty, so I regenerated the core's G-code with the branch build
   (04:15). Its times match the build README exactly.
 - The left map's whole-part counts are dominated by the roughing steps (the same in all), so

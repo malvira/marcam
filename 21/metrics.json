@@ -322,5 +322,131 @@
    "cell": 0.1,
    "cells": 250000
   }
+ },
+ "gouge3d_7e167f2": {
+  "core": {
+   "before": {
+    "0.025": {
+     "setup": "before",
+     "program": "before",
+     "cell": 0.025,
+     "max_gouge": 0.0132,
+     "gouge_cells": 292,
+     "max_left": 2.15,
+     "mean_left": 0.47111
+    },
+    "0.05": {
+     "setup": "before",
+     "program": "before",
+     "cell": 0.05,
+     "max_gouge": 0.0049,
+     "gouge_cells": 0,
+     "max_left": 2.15,
+     "mean_left": 0.46797
+    }
+   },
+   "tight": {
+    "0.025": {
+     "setup": "tight",
+     "program": "tight",
+     "cell": 0.025,
+     "max_gouge": 0.0132,
+     "gouge_cells": 424,
+     "max_left": 2.15,
+     "mean_left": 0.45929
+    },
+    "0.05": {
+     "setup": "tight",
+     "program": "tight",
+     "cell": 0.05,
+     "max_gouge": 0.0125,
+     "gouge_cells": 4,
+     "max_left": 2.15,
+     "mean_left": 0.45837
+    }
+   },
+   "after": {
+    "0.025": {
+     "setup": "after",
+     "program": "after",
+     "cell": 0.025,
+     "max_gouge": 0.0203,
+     "gouge_cells": 636,
+     "max_left": 2.15,
+     "mean_left": 0.45711
+    },
+    "0.05": {
+     "setup": "after",
+     "program": "after",
+     "cell": 0.05,
+     "max_gouge": 0.0118,
+     "gouge_cells": 124,
+     "max_left": 2.15,
+     "mean_left": 0.45622
+    }
+   }
+  },
+  "dome": {
+   "before": {
+    "0.025": {
+     "setup": "before",
+     "program": "before",
+     "cell": 0.025,
+     "max_gouge": 0.005,
+     "gouge_cells": 8,
+     "max_left": 2.6333,
+     "mean_left": 0.53171
+    },
+    "0.05": {
+     "setup": "before",
+     "program": "before",
+     "cell": 0.05,
+     "max_gouge": 0.005,
+     "gouge_cells": 2,
+     "max_left": 2.6333,
+     "mean_left": 0.52975
+    }
+   },
+   "tight": {
+    "0.025": {
+     "setup": "tight",
+     "program": "tight",
+     "cell": 0.025,
+     "max_gouge": 0.0053,
+     "gouge_cells": 34,
+     "max_left": 2.6333,
+     "mean_left": 0.53005
+    },
+    "0.05": {
+     "setup": "tight",
+     "program": "tight",
+     "cell": 0.05,
+     "max_gouge": 0.0051,
+     "gouge_cells": 4,
+     "max_left": 2.6333,
+     "mean_left": 0.52807
+    }
+   },
+   "after": {
+    "0.025": {
+     "setup": "after",
+     "program": "after",
+     "cell": 0.025,
+     "max_gouge": 0.0062,
+     "gouge_cells": 341,
+     "max_left": 2.6333,
+     "mean_left": 0.53091
+    },
+    "0.05": {
+     "setup": "after",
+     "program": "after",
+     "cell": 0.05,
+     "max_gouge": 0.0059,
+     "gouge_cells": 74,
+     "max_left": 2.6333,
+     "mean_left": 0.52895
+    }
+   }
+  }
  }
 }
