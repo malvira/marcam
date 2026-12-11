@@ -4068,6 +4068,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         post: job.post.clone().map(|p| job::PostOptions {
             origin: zero,
             zero: None,
+            // (the probing starts from the block's corner and top)
+            probe: p.probe.clone().map(|pr| job::ProbeZero {
+                at: job.stock_box.map(|sb| [sb.min[0], sb.min[1], sb.max[2]]),
+                ..pr
+            }),
             ..p
         }),
         origin_comment: work_zero::comment(job, zero).or_else(|| {

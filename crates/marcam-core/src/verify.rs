@@ -203,12 +203,17 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
         let mut na = None;
         let (mut ni, mut nj) = (0.0f64, 0.0f64);
         let mut g92 = false;
+        // (survey item 44, probing) G10 sets an offset: no motion; G38.x probes: a feed move
+        // towards its target for this line only (where it stops is not known before)
+        let (mut g10, mut probe) = (false, false);
         for &(c, v) in &w {
             match c {
                 'G' => {
                     let g = v.round() as u32;
                     match g {
                         0..=3 => motion = Some(g),
+                        10 => g10 = true,
+                        38 => probe = true,
                         92 => g92 = true,
                         93 => mode = FeedMode::InverseTime,
                         94 if limits.feed_mode == FeedMode::InverseTime => {
@@ -233,13 +238,16 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
             }
             continue;
         }
+        if g10 {
+            continue;
+        }
         if nx.is_none() && ny.is_none() && nz.is_none() && na.is_none() {
             continue;
         }
         let tx = nx.or(x);
         let tz = nz.or(z);
         let ta = na.unwrap_or(a);
-        match motion {
+        match if probe { Some(1) } else { motion } {
             Some(0) => {
                 let moves_xa = nx.is_some_and(|v| Some(v) != x)
                     || ny.is_some_and(|v| Some(v) != y)

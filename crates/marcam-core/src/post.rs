@@ -202,6 +202,73 @@ fn fit_arc(p0: [f64; 3], moves: &[Move], tol: f64) -> Option<Arc> {
 /// moves (X along the axis, the radius) only along X: a rotary setup's zero stays on its axis
 /// ([`crate::work_zero::resolve`]). A custom toolpath's own lines are written from the setup's
 /// zero, so they are posted as its moves instead.
+/// (survey item 44) The work zero probed: a stop to fit the probe (jogged to about 5 mm above
+/// the stock's corner), its top touched 5 mm in from the corner and Z set there, then (`xyz`)
+/// its low X face and low Y face touched 3 mm down and X, Y set to the faces less the ball's
+/// radius, and a stop to take the probe out. `G38.2` and `G10 L20 P<n>` (the work offset's
+/// number, 0 the current one). In work coordinates (the stock's corner and top less `origin`).
+fn probe_lines(
+    p: &crate::job::ProbeZero,
+    origin: [f64; 3],
+    work_offset: Option<&str>,
+    num: &dyn Fn(f64) -> String,
+) -> Vec<String> {
+    let Some(at) = p.at else {
+        return vec![comment(
+            "marcam: no block to probe: the probing is left out",
+        )];
+    };
+    let (x0, y0, top) = (at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]);
+    let n = match work_offset {
+        Some("G54") => "1".to_string(),
+        Some("G55") => "2".into(),
+        Some("G56") => "3".into(),
+        Some("G57") => "4".into(),
+        Some("G58") => "5".into(),
+        Some("G59") => "6".into(),
+        Some(w) => w
+            .strip_prefix("G54.1 P")
+            .map_or("0".into(), |k| k.to_string()),
+        None => "0".into(),
+    };
+    let (f, r, up) = (format!("{:.0}", p.feed), p.diameter / 2.0, top + 5.0);
+    let mut out = vec![
+        comment("--- probing the work zero: MACHINE CHECK NEEDED, written by marcam and not yet run on a machine: step through it with a hand on the stop ---"),
+        comment(&format!(
+            "fit the probe, jog it to about 5 mm above the stock's corner (X{} Y{}), then cycle start",
+            num(x0),
+            num(y0)
+        )),
+        "M0".into(),
+        "G90".into(),
+        format!("G0 Z{}", num(up)),
+        format!("G0 X{} Y{}", num(x0 + 5.0), num(y0 + 5.0)),
+        format!("G38.2 Z{} F{f}", num(top - 5.0)),
+        format!("G10 L20 P{n} Z{}", num(top)),
+        format!("G0 Z{}", num(up)),
+    ];
+    if p.axes == "xyz" {
+        for (k, axis) in [(0usize, 'X'), (1, 'Y')] {
+            let (sx, sy) = if k == 0 {
+                (x0 - 5.0, y0 + 5.0)
+            } else {
+                (x0 + 5.0, y0 - 5.0)
+            };
+            let face = if k == 0 { x0 } else { y0 };
+            out.push(format!("G0 X{} Y{}", num(sx), num(sy)));
+            // (beside the block, down and back at the probing feed)
+            out.push(format!("G1 Z{} F{f}", num(top - 3.0)));
+            out.push(format!("G38.2 {axis}{} F{f}", num(face + 3.0)));
+            out.push(format!("G10 L20 P{n} {axis}{}", num(face - r)));
+            out.push(format!("G1 {axis}{} F{f}", num(face - 5.0)));
+            out.push(format!("G0 Z{}", num(up)));
+        }
+    }
+    out.push(comment("take the probe out, then cycle start"));
+    out.push("M0".into());
+    out
+}
+
 pub fn shift_work_zero(tp: &Toolpath, o: [f64; 3]) -> Toolpath {
     let mut t = tp.clone();
     let mut own_lines = false;
@@ -533,6 +600,14 @@ pub fn post_lines(
     }
     for line in &opts.header {
         out.push(fill(line, tool0, 0, &safe));
+    }
+    if let Some(p) = &opts.probe {
+        out.extend(probe_lines(
+            p,
+            opts.origin,
+            opts.work_offset.as_deref(),
+            &num,
+        ));
     }
     for note in &tp.notes {
         out.push(comment(note));

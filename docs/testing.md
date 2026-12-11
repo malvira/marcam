@@ -290,6 +290,13 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Probing the work zero (survey item 44): `tests/probe_zero.rs` on
+`tests/fixtures/probe_zero/probe_zero_before_after.marcam` (a block with a pocket in each side,
+`twosided.scad`; op 2 turned over in G55): with `post.probe` the program has three `G38.2`, the
+three `G10 L20 P2` (Z 0, X and Y -1), two stops and the "MACHINE CHECK NEEDED" comment, the
+cutting after it the same line for line, no NC check issue; and the check reads `G10` and
+`G38.2` lines without a false issue. The usereye section "probe zero" opens the project and
+checks the after setup plans.
 
 ## Goldens
 

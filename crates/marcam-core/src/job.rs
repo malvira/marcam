@@ -88,6 +88,40 @@ pub struct PostOptions {
     /// the G-code's numbers are written from there; nothing planned changes (Mar: the WCS).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub origin: [f64; 3],
+    /// (survey item 44) Probe the work zero at the program's start (a second setup's re-zero):
+    /// a stop to fit the probe, probing moves (`G38.2`) and the work offset set from them
+    /// (`G10 L20`), a stop to take it out. Not yet run on a machine: marked so in the program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<ProbeZero>,
+}
+
+/// How the work zero is probed (see [`PostOptions::probe`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProbeZero {
+    /// "z": the stock's top only; "xyz": its top, then its low X and low Y faces (the corner
+    /// the setup's coordinates start at).
+    #[serde(default = "default_probe_axes")]
+    pub axes: String,
+    /// The probe's ball (mm).
+    #[serde(default = "default_probe_diameter")]
+    pub diameter: f64,
+    /// The probing feed (mm/min).
+    #[serde(default = "default_probe_feed")]
+    pub feed: f64,
+    /// The stock's low X, low Y and top Z (the setup's coordinates), as planning finds them;
+    /// None until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 3]>,
+}
+
+fn default_probe_axes() -> String {
+    "xyz".into()
+}
+fn default_probe_diameter() -> f64 {
+    2.0
+}
+fn default_probe_feed() -> f64 {
+    100.0
 }
 
 impl PostOptions {

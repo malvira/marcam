@@ -55,7 +55,12 @@ below; JSON reads too). It holds:
   ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,
   `G59.1`..`G59.3`, `G54.1 P<n>`) and the header lines come after the machine's preamble,
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
-  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. A drill operation with
+  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. `"probe": {"axes": "xyz",
+  "diameter": 2, "feed": 100}` (survey item 44; machine check needed, not yet run on a machine)
+  starts the program by probing the work zero: a stop (`M0`) to fit the probe jogged to about
+  5 mm above the block's corner, its top touched 5 mm in (`G38.2`) and Z set there (`G10 L20
+  P<n>`, the work offset's number, 0 without one), with `xyz` its low X and low Y faces touched
+  3 mm down and X, Y set to them less the ball's radius, and a stop to take the probe out. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck, then `G80`) on a machine whose post has
   `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;
