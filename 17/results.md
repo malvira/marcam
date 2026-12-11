@@ -1,99 +1,80 @@
-# Survey item 17: rotary pocket seam on the part (`seam = "part"`), at 11fa9f8
+# Survey item 17: rotary pocket seam on the part (`seam = "part"`), at 2309201
 
-Branch `feature/survey-17-rotary-rough` at 11fa9f8, with main v4.8.8 merged, served on :8096
-(v4.8.8-4-g11fa9f8). I built the CLI and my stock-surface map tool (`tools/leftmap17c`) from a
-clean `git archive` of 11fa9f8. Both before and after are recomputed with that build, since
-left3d changed on main; don't compare these figures with the older tables.
+Branch `feature/survey-17-rotary-rough` rebased on main v4.8.9 (the floor fix), at 2309201, served on
+:8096 (v4.8.9-5-g2309201). I built the CLI and my stock-surface map tool from a clean `git archive`
+of 2309201, and recomputed before and after with it. Earlier packages are kept:
+- `v3_11fa9f8/` and `wide/v2_11fa9f8/` (v4.8.8's uncut floor)
+- `v2_e9910fe/` and `wide/v1_e9910fe/`
+- `v1_e1cdbfc/`
 
-The earlier packages are kept:
-- `v2_e9910fe/` and `wide/v1_e9910fe/`, at e9910fe
-- `v1_e1cdbfc/`, at e1cdbfc
+## The floor is cut again
 
-## First: v4.8.8 leaves the groove floor 1 mm high (a regression on main)
+Cutting moves per level (Z = radius from the A axis), all four programs. The groove floor is R7:
 
-The groove runs from the stock's R10 to a floor at R7 (`seam.scad`), with `step_down` 1. Its
-depth is exactly 3 steps. Cutting moves per level (Z = radius, modal), in the before program:
+| program | R9 | R8 | **R7** |
+| --- | --- | --- | --- |
+| 2 mm ribs, before | 1,205 | 1,089 | **813** |
+| 2 mm ribs, after | 1,141 | 948 | **818** |
+| 5 mm ribs, before | 939 | 669 | **677** |
+| 5 mm ribs, after | 863 | 655 | **533** |
 
-| build | levels cut | before program |
-| --- | --- | --- |
-| b26e105 (main just before 780f2a3) | R9 1,205, R8 1,089, **R7 813** | 3,549 lines, 7:44 |
-| **v4.8.8 = 780f2a3** (on :8000 now) | R9 1,205, R8 1,089, **none at R7** | 2,682 lines, 5:45 |
-| 11fa9f8 (this branch) | R9, R8, **none at R7**, in before and after | |
+At 11fa9f8 (v4.8.8) none of the four had an R7 level. On the stock-surface map, the floor itself
+(r < 7.2) now has a mean of 0.023 mm left with the 2 mm ribs, and 0.033-0.035 with the 5 mm ribs,
+95th percentile 0.13-0.15. Before the fix it was 1.0 mm. Near the floor (r < 8.2, wall foot
+included) the mean is 0.169 / 0.159 mm (2 mm ribs, before / after) and 0.256 / 0.264 (5 mm), close
+to the build's 0.165 / 0.155 and 0.253 / 0.261. The small difference is my map's cut-off radius.
 
-The only moves at the floor are single X strokes at Z6.999: 3 in before, the after's wall
-passes. The stock-surface map agrees: in the groove the stock surface sits at R8, and where
-r < 8.2 the left has a median of **1.000 mm** (95th percentile 1.012). At e9910fe it was 0.004 /
-0.57. `left_map.png` shows the floors at 1.0 mm (green), except the X strokes at the floor (dark).
+## Metrics (Makera Z1 post, engine estimate)
 
-780f2a3 ("No extra pass when the stock sits a hair over whole step-downs") makes the rotary loops
-stop a level near the floor, "the floor taking its place". Here the R7 level is stopped but the
-floor isn't added. So the build's "levels 9, 8, 6.999 (no sliver)" is the floor pass gone, not a
-sliver removed. Its times and lines below are programs that stop 1 mm above the floor. I reported
-this to the coordinator for main's owner. I haven't changed anything.
-
-## The rerun (matches the build's numbers)
-
-| | 2 mm ribs, before | 2 mm ribs, after | 5 mm ribs, before | 5 mm ribs, after |
+| | 2 mm, before | 2 mm, after | 5 mm, before | 5 mm, after |
 | --- | --- | --- | --- | --- |
-| program | 2,682 lines, 5:45 | 2,430 lines, 5:43 | 1,958 lines, 4:38 | 1,841 lines, 4:42 |
-| cutting / descents / rapids | 3:25 / 0:07 / 1:10 | 3:03 / 0:17 / 1:20 | 2:18 / 0:05 / 1:11 | 2:18 / 0:13 / 1:08 |
-| lifts / A travel / reversals | 14 / 8,910° / 472 | 18 / 7,846° / 390 | 13 / 5,724° / 429 | 16 / 5,757° / 341 |
-| left3d over 0.05/0.1/0.2/0.5 mm | 103,669/98,781/91,758/63,956 | 101,600/96,014/88,072/60,781 | 80,143/77,939/73,585/51,922 | 79,159/76,929/71,536/49,996 |
+| program | 3,533 lines, 7:18 | 3,272 lines, 7:05 | 2,677 lines, 5:45 | 2,402 lines, 5:50 |
+| cutting / descents / rapids | 4:45 / 0:00 / 1:30 | 4:26 / 0:10 / 1:26 | 3:17 / 0:00 / 1:24 | 3:11 / 0:10 / 1:26 |
+| lifts / A travel / reversals | 16 / 12,435° / 721 | 18 / 11,938° / 590 | 16 / 8,351° / 724 | 18 / 8,080° / 520 |
+| left3d over 0.05/0.1/0.2/0.5 mm | 55,730/54,150/49,920/23,810 | 55,072/53,506/49,411/24,787 | 58,616/56,197/51,825/29,696 | 57,369/54,582/49,592/27,640 |
 | left3d max (mm) | 1.200 | 1.200 | 1.300 | 1.300 |
-| NC issues / gouge (run) | 0 / 0.0010 | 0 / 0.0010 | 0 / 0.0009 | 0 / 0.0009 |
+| NC issues / gouge (run) | 0 / 0.0000 | 0 / 0.0000 | 0 / 0.0000 | 0 / 0.0000 |
 
-The engine warns "feeds reach F5730" (the Z1 caps at 4000) and of 2-4 straight plunges, in all
-four programs.
+All match the build's figures.
 
-## Is the band beside the ribs gone?
+## Stock-surface left, whole groove and beside the ribs
 
-The floor's 1 mm swamps a whole-groove count. So I count stock-surface points over 0.5 mm on the
-**walls only** (r > 8.1), ±30° about each rib, X -28.5 to -11.5. Before / after:
+`left_map.png` (2 mm ribs) and `wide/left_map.png` (5 mm ribs): the groove unrolled, before, after,
+and after minus before. Points over 0.5 mm, before / after:
 
-| rib | 2 mm ribs | 5 mm ribs |
+| | 2 mm ribs | 5 mm ribs |
 | --- | --- | --- |
-| A 45 | 5,064 / 6,508 (+29 %) | 8,331 / 6,734 (-19 %) |
-| **A 135** (the v1 seam's rib) | **3,910 / 4,227 (+8 %)** | 6,763 / 6,138 (-9 %) |
-| A 225 | 9,231 / 9,013 (-2 %) | 11,351 / 8,694 (-23 %) |
-| A 315 | 10,261 / 10,768 (+5 %) | 6,121 / 8,823 (+44 %) |
-| walls, whole groove | 35,256 / 36,783 | 38,869 / 37,022 |
+| whole groove (floor included) | 44,805 / 44,462 | 51,866 / 50,774 |
+| whole groove, over 0.2 mm | 89,890 / 88,795 | 85,825 / 84,594 |
+| walls only (r > 8.1) | 33,249 / 34,306 | 37,722 / 35,620 |
+| rib A 45, ±30° (all / walls) | 8,469 / 7,152 (-16 %) / 4,937 / 5,780 (+17 %) | 11,952 / 10,680 (-11 %) / 8,340 / 6,734 (-19 %) |
+| **rib A 135** (all / walls) | **4,995 / 5,846 (+17 %)** / 3,802 / 4,157 (+9 %) | 9,566 / 8,852 (-7 %) / 6,764 / 6,132 (-9 %) |
+| rib A 225 (all / walls) | 9,915 / 9,636 (-3 %) / 8,499 / 8,070 (-5 %) | 14,607 / 11,664 (-20 %) / 11,345 / 8,689 (-23 %) |
+| rib A 315 (all / walls) | 13,559 / 13,456 (-1 %) / 10,127 / 10,369 (+2 %) | 8,594 / 12,393 (+44 %) / 6,121 / 8,819 (+44 %) |
 
-**2 mm ribs:** the band along the A 135 rib is gone.
-- That rib is at **+8 %**, against +108 % at e1cdbfc and +17 % at e9910fe. Its max, 1.03 mm, is
-  under before's 1.09.
-- In the difference panel, its walls show only the light ±0.2-0.4 shuffle that every wall shows.
-- The walls overall are at +4 %: A 45 has 1,444 more points, and A 225 has fewer.
-- The after has one new red stroke, +0.8 mm, at A ≈ 173, X -25 to -15. It is next to its new
-  floor stroke at A ≈ 200, so it sits on the uncut floor, not beside a rib.
+**2 mm ribs: the band beside the A 135 rib is gone.**
+- With the floor cut, the floors are clean (dark) in both programs. Only the walls and the pockets'
+  ends carry material, about 1 mm at most, as roughing leaves it.
+- The whole groove is slightly better after (44,462 against 44,805 points over 0.5 mm).
+- The A 135 rib's band is +17 % on all points, +9 % on walls only. That is against +108 % at
+  e1cdbfc, and its max (1.03 mm) is under before's 1.09.
+- In the difference panel every wall shows short red and blue strokes, about equal. That is the
+  scallops falling in other places, not a band along one rib.
+- Along the pockets' ends (X ≈ -27.5) some red strokes appear at A 85-110 and 150-190 and blue at
+  A 10-40 and 250-275. They come from the same reshuffle.
 
-**5 mm ribs:** the walls are at -5 % overall.
-- A 315 gains 44 %, as it did at e9910fe; the material moves between ribs.
-- A 45, 135 and 225 lose 12-23 %.
+**5 mm ribs:** after leaves less overall (50,774 against 51,866). The material moves to the A 315
+rib (+44 %), as at the earlier commits; the other three are 9-20 % lower.
 
 ## Caveats
 
-- **The floor:** every count here is on programs that leave the floor 1 mm high (above). Once
-  main restores the floor level, the wall counts should stand: the floor pass cuts at R7 with the
-  tool's end. Both whole-groove counts and the program times will change.
-- **The map:** the ±30° rib bands overlap the pockets' walls on both sides of each rib. Per band,
-  not per wall.
+- The ±30° rib bands overlap the pockets' walls on both sides of each rib. Per band, not per wall.
 - This is roughing, and it hasn't been checked on the machine.
+- The engine warns "feeds reach F5730" (the Z1 caps at 4000) and of straight plunges in all four.
 
 ## Files
 
-- `left_map.png` and `wide/left_map.png`: stock-surface maps, before, after, and after minus
-  before.
-- `before_paths.png` / `after_paths.png` / `*_axes.png` (and the same in `wide/`).
-- `metrics.json`.
-- `app/` and `wide/app/`: when the capture has run.
-
-## App screenshots
-
-I took these in the real app on the item's branch server, in headless Chromium under the PC lock, with the camera left where the project opens it, so every shot of a project shares one view. For each program:
-- `<program>_app.png`: that program's operations alone, the others hidden
-- `<program>_lastop_app.png`: its last operation alone, where the program has more than one
-- `<program>_left.png`: the app's Material left view for that program alone, resimulated
-
-In `app/`, project `seam_before_after.marcam`:
-- after: `app/after_app.png`, `app/after_left.png`
-- before: `app/before_app.png`, `app/before_left.png`
+- `left_map.png`, `wide/left_map.png`
+- `before_paths.png` / `after_paths.png`, `*_axes.png` (and in `wide/`)
+- `metrics.json`
+- `app/`, `wide/app/`: app screenshots, framed on the part
