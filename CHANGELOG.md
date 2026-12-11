@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Rest levels in adaptive 3D roughing (survey item 26, branch feature/survey-26-rest-levels)
+
+- An adaptive 3D roughing takes Rest levels (advanced, 0: none, the default, as before): after
+  its levels, more this far apart between them, each cutting only the terraces the levels left
+  where the part rises above them (shallow slopes keep up to a step-down). On a low dome and a
+  ramp roughed 3 mm a level, rest levels 0.5 mm apart take the cells left more than 0.5 mm from
+  127,018 to 68,720 and the mean left from 0.94 to 0.37 mm, for 16:23 to 31:38 on the Z1; a
+  0.5 mm step-down everywhere leaves the same (69,262, 0.37 mm) in 1 h 50 min.
+
 ### `marcam left3d` says "left under an overhang", not "undercut" (2026-12-10)
 
 `marcam left3d` reported the material it could not measure as reachable as "faces no tool square to X reaches (under an overhang) ... deepest 0.94 mm". That read as a cut 0.94 mm into the part, and the toolpath survey took it for a gouge in rotary roughing and rotary wall finishing. It is material left under a blade that leans over, where no 4-axis tool reaches. The line now says "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part) ... most left". The `--json` field names (`undercut`, `max_undercut`, `undercut_at`) stay as they were. The docs and the marcam skill say that cuts into the part come from the gouge check.

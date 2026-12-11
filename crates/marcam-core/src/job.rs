@@ -1354,6 +1354,11 @@ pub struct Raster3d {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 26, adaptive roughing) Rest levels: after the step-down levels, more this
+    /// far apart between them, cutting only the terraces the levels left on shallow slopes
+    /// (each level stops where the part rises above it, up to a step-down short); 0: none.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub rest_step: f64,
 }
 
 /// 3-axis: the part's surface finished to one scallop height, region by region (see

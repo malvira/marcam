@@ -199,6 +199,12 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Rest levels (survey item 26): an adaptive `rough3d` with `rest_step` runs, after its levels
+(`three_axis::adaptive_rough`), the levels `rest_step` apart that are not among them, from the
+top down, each with the cells to clear limited to those whose material top (`mat_top`, kept per
+cell as the levels cut) stands more than `REST_MIN` above it: the terraces a level leaves where
+the part rises above it. With `rest_step` 0 the levels are as before.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

@@ -290,6 +290,12 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Rest levels (survey item 26): `tests/rest_levels.rs` on
+`tests/fixtures/rest_levels/rest_levels_before_after.marcam` (a low dome and a 1-in-4 ramp,
+`terraces.scad`), adaptive 3D roughing 3 mm a level: with `rest_step = 0.5` the cells left more
+than 0.5 mm over the part (the block simulated at 0.1 mm) fall by more than a third and the mean
+left by half, no gouge, no NC check issue, under twice the time. The usereye section "rest
+levels" opens the project and checks both setups plan.
 
 ## Goldens
 

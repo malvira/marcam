@@ -3523,7 +3523,20 @@ pub fn adaptive_rough(
     let mut reach_left = 0usize;
     let mut reach_low = f64::INFINITY;
     let mut slow_left = 0usize;
-    for z in levels(top, floor, op.step_down.max(d * 0.05)) {
+    // (survey item 26) with rest levels, after the levels: those between them, from the top
+    // down, each cutting only what the levels left standing above it (terraces on shallow
+    // slopes; the material's top per cell, `mat_top`, says where)
+    let coarse = levels(top, floor, op.step_down.max(d * 0.05));
+    let mut zs = coarse.clone();
+    let rest_from = (op.rest_step > 0.0).then_some(coarse.len());
+    if op.rest_step > 0.0 {
+        zs.extend(
+            levels(top, floor, op.rest_step.max(d * 0.02))
+                .into_iter()
+                .filter(|z| coarse.iter().all(|c| (c - z).abs() > 1e-6)),
+        );
+    }
+    for (n_level, z) in zs.into_iter().enumerate() {
         if crate::budget::over() {
             break;
         }
@@ -3546,12 +3559,20 @@ pub fn adaptive_rough(
             .zip(&near_tall)
             .map(|(&s, &dt)| s <= z + 1e-9 && dt > r)
             .collect();
-        let stock_here: Vec<bool> = top_at
+        let mut stock_here: Vec<bool> = top_at
             .iter()
             .zip(&bot_at)
             .zip(&part_at)
             .map(|((&t, &u), &pt)| t > z + 1e-6 && u < z + layer && pt < z + 1e-6)
             .collect();
+        // (a rest level: only what the levels left standing above it, more than a crumb)
+        if rest_from.is_some_and(|k| n_level >= k) {
+            for (s, &t) in stock_here.iter_mut().zip(&mat_top) {
+                if t <= z + REST_MIN {
+                    *s = false;
+                }
+            }
+        }
         // (the lowest the tip may go at each cell for the shank and the holder to clear the
         // stock round it: none needed for a part wholly above everything left)
         let mut need = vec![f64::NEG_INFINITY; n];

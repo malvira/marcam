@@ -972,6 +972,9 @@ fn types() -> Vec<OperationType> {
                 // before the feeds
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("rest", "boolean", "", "Rest roughing (vise): cut only where the operations before it in the setup left material, e.g. a smaller tool after a larger one.").opt(json!(false)));
+                // (survey item 26) the terraces a deep step-down leaves on shallow slopes
+                let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
+                ps.insert(at, p("rest_step", "number", "mm", "Adaptive: after the levels, rest levels this far apart between them, cutting only the terraces the levels left on shallow slopes (up to a step-down thick); 0: none.").opt(json!(0.0)).min(0.0).label("Rest levels").adv());
                 // (Mar's impeller) on the 4th axis: several angles in turn, indexed 3+1
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("indexes", "numbers", "deg", "4th axis: rough at each of these A angles in turn (indexed 3+1: the tool upright, Y used), adaptive, from the stock the angles before left; empty: one angle (index_a).").opt(json!([])));
