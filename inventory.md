@@ -51,3 +51,4 @@ Build-session data reused: survey-work/<N>/README.md, proj/out/{before,after}.nc
 | 26c | feature/survey-26-corner-arcs | :8109 | star.scad | tests/fixtures/corner_arcs/corner_arcs_before_after.marcam | Before: Corners Sharp / After: Round (1602eb8) |
 | 44p | feature/survey-44-probe-zero | :8110 | twosided.scad | tests/fixtures/probe_zero/probe_zero_before_after.marcam | Before: G55 by hand / After: post.probe (293ba78; v1 fcf24fd in 44p/v1) |
 | 26t | feature/survey-26-tool-sequence | :8111 | tray.scad | tests/fixtures/tool_sequence/tool_sequence_before_after.marcam | Before: T3 alone / After: T1+T3 (wizard) + my T2+T3, T1+T2+T3 (4c5cc5d) |
+| 44m | feature/survey-44-more-features | :8112 | block.scad, shaft.scad | tests/fixtures/more_features/more_features_before_after.marcam | Before: as it was / After: features = more (1b855d2) |

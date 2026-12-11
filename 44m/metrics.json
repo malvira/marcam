@@ -1,0 +1,84 @@
+{
+ "run": {
+  "before": "6:57, 435 lines, 0 issues",
+  "after": "6:57, 435 lines, 0 issues",
+  "ibefore": "2:47, 47 lines, 0 issues",
+  "iafter": "2:47, 47 lines, 0 issues"
+ },
+ "programs_identical_except_title": {
+  "block": true,
+  "shaft": true
+ },
+ "pickables": {
+  "before": [
+   "setup before: 18 pickable(s)",
+   "  hole:f059a2ed6                           Hole 5.50 mm through, 16.00 deep",
+   "  hole:fcb37614d                           Hole 10.00 mm blind, 4.00 deep",
+   "  pocket:f86516458                         Pocket 30.00 x 6.00, 4.00 deep",
+   "  flat_face:f288456d5                      Flat face at Z0.00, 1749.4 mm2",
+   "  flat_face:f6512a53b                      Flat face at Z-5.00, 400.0 mm2",
+   "  flat_face:f86516458                      Flat face at Z-4.00, 172.2 mm2",
+   "  edge_loop:f2200842e:0                    Edge loop at Z-20.00 (outline, 200.0 mm)",
+   "  edge_loop:f288456d5:0                    Edge loop at Z0.00 (outline, 180.0 mm)",
+   "  edge_loop:f288456d5:1                    Edge loop at Z0.00 (opening, 66.8 mm)",
+   "  edge_loop:f288456d5:2                    Edge loop at Z0.00 (opening, 31.4 mm)",
+   "  edge_loop:f6512a53b:0                    Edge loop at Z-5.00 (outline, 100.0 mm)",
+   "  edge_loop:f86516458:0                    Edge loop at Z-4.00 (outline, 66.8 mm)",
+   "  outline:f2200842e                        Part outline 60.00 x 40.00 (cut it out)",
+   "  surface:f5a59936b                        Surface Z-20.00..0.00, 1150.0 mm2",
+   "  surface:f6863615a                        Surface Z-20.00..0.00, 800.0 mm2",
+   "  surface:fe620e935                        Surface Z-20.00..-5.00, 600.0 mm2",
+   "  surface:feb14e7f7                        Surface Z-5.00..0.00, 200.0 mm2",
+   "  surface:ff1006a43                        Surface Z-20.00..0.00, 1150.0 mm2"
+  ],
+  "after": [
+   "setup after: 21 pickable(s)",
+   "  counterbore:fcb37614d                    Counterbore 10.00 x 4.00 deep, hole 5.50 mm through",
+   "  hole:f059a2ed6                           Hole 5.50 mm through, 16.00 deep",
+   "  hole:fcb37614d                           Hole 10.00 mm blind, 4.00 deep",
+   "  slot:f86516458                           Slot 6.00 wide, 30.00 long, 4.00 deep",
+   "  pocket:f86516458                         Pocket 30.00 x 6.00, 4.00 deep",
+   "  step:f6512a53b                           Step at Z-5.00, open on part of its edge, 400.0 mm2",
+   "  flat_face:f288456d5                      Flat face at Z0.00, 1749.4 mm2",
+   "  flat_face:f6512a53b                      Flat face at Z-5.00, 400.0 mm2",
+   "  flat_face:f86516458                      Flat face at Z-4.00, 172.2 mm2",
+   "  edge_loop:f2200842e:0                    Edge loop at Z-20.00 (outline, 200.0 mm)",
+   "  edge_loop:f288456d5:0                    Edge loop at Z0.00 (outline, 180.0 mm)",
+   "  edge_loop:f288456d5:1                    Edge loop at Z0.00 (opening, 66.8 mm)",
+   "  edge_loop:f288456d5:2                    Edge loop at Z0.00 (opening, 31.4 mm)",
+   "  edge_loop:f6512a53b:0                    Edge loop at Z-5.00 (outline, 100.0 mm)",
+   "  edge_loop:f86516458:0                    Edge loop at Z-4.00 (outline, 66.8 mm)",
+   "  outline:f2200842e                        Part outline 60.00 x 40.00 (cut it out)",
+   "  surface:f5a59936b                        Surface Z-20.00..0.00, 1150.0 mm2",
+   "  surface:f6863615a                        Surface Z-20.00..0.00, 800.0 mm2",
+   "  surface:fe620e935                        Surface Z-20.00..-5.00, 600.0 mm2",
+   "  surface:feb14e7f7                        Surface Z-5.00..0.00, 200.0 mm2",
+   "  surface:ff1006a43                        Surface Z-20.00..0.00, 1150.0 mm2"
+  ],
+  "ibefore": [
+   "setup ibefore: 7 pickable(s)",
+   "  hole:fd768a4ef                           Hole 5.00 mm through, 24.00 deep",
+   "  surface:f0b515445                        Surface Z-2.00..2.00, 12.5 mm2",
+   "  surface:f37c356bf                        Surface Z-2.00..2.00, 74.2 mm2",
+   "  surface:f66e2b287                        Surface Z-12.00..12.00, 451.7 mm2",
+   "  surface:f6ce327e1                        Surface Z-12.00..12.00, 451.7 mm2",
+   "  surface:fa5b6b013                        Surface Z-12.00..12.00, 4470.0 mm2",
+   "  side_face:f0b515445                      Side face at A90.0, 6.00 from the axis, 12.5 mm2"
+  ],
+  "iafter": [
+   "setup iafter: 6 pickable(s)",
+   "  hole:fd768a4ef                           Hole 5.00 mm through, 24.00 deep",
+   "  hole:f37c356bf@A90                       Hole 4.00 mm blind, 6.00 deep, in the side at A90.0",
+   "  surface:f66e2b287                        Surface Z-12.00..12.00, 451.7 mm2",
+   "  surface:f6ce327e1                        Surface Z-12.00..12.00, 451.7 mm2",
+   "  surface:fa5b6b013                        Surface Z-12.00..12.00, 4470.0 mm2",
+   "  side_face:f0b515445                      Side face at A90.0, 6.00 from the axis, 12.5 mm2"
+  ]
+ },
+ "detected_vs_scad": {
+  "slot": "6 wide, 30 long, 4 deep, ends (10,28),(34,28): scad hull of d6 at x10/34, y28, 4 deep",
+  "step": "Z-5, X50..60 x Y0..40, 400 mm2, open on 3 of 4 sides: scad cube from X50, 5 down",
+  "counterbore": "10 x 4 deep at (20,12), 5.5 through (depth 20): scad d10 h4 + d5.5 through",
+  "side_hole": "4.00 (3.9999) blind 6 deep at X-40, A90, top r12 bottom r6: scad d4 6 deep from +Y at X-40"
+ }
+}
