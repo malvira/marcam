@@ -270,6 +270,9 @@ mesh at hand there) are still along Z.
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
+  `marcam run` and MCP's `plan` find the rapids the same way without the rest of the simulation
+  (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
+  a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.

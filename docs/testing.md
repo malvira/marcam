@@ -40,7 +40,10 @@ sh scripts/check.sh --fast
   2026-12-11);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
-  keeping that file; left3d's "left under an overhang" line), and the WebAssembly build under Node;
+  keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
+  flat's side goes 0.28 mm into the bar and passing it 0.1 mm clear, since 2026-12-11: the
+  toolpath survey's item 26f, red in the app, passed by `run`; MCP `plan`'s rapid count), and the
+  WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both

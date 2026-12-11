@@ -5223,6 +5223,65 @@ pub fn simulate_job(
     })
 }
 
+/// The rapids through the stock of each program of a rotary job, found as [`simulate_job`]
+/// finds them (the web app's simulation): each program on the radial map of the stock the ones
+/// before it left, the tool's cutter swept along each rapid, and those it flags confirmed on the
+/// 3D stock. Only the rapids: no deviation from the part, no collisions, and the 3D replay only
+/// when the radial map flags one (the command line's `run`, which checks the rest itself).
+/// Per program: its name and the moves through the stock.
+pub fn rapids_through_stock(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: Option<&Mesh>,
+    dx: f64,
+    na: usize,
+) -> Result<Vec<(String, Vec<usize>)>, Error> {
+    if job.stock_box.is_some() {
+        return Err(Error::Invalid(
+            "not a rotary setup: a block's rapids are simulate_block_job's".into(),
+        ));
+    }
+    let (x_lo, x_hi) = match (mesh, &job.part.profile) {
+        (Some(m), _) => {
+            let (lo, hi) = m
+                .bounds()
+                .ok_or_else(|| Error::Invalid("empty mesh".into()))?;
+            (lo[0], hi[0])
+        }
+        (None, Some(p)) => {
+            let geom = RevolvedProfile::new(p, job.stock.radius);
+            (geom.x_min(), geom.x_max())
+        }
+        (None, None) => (-job.stock.length, 0.0),
+    };
+    let grid = sim::Grid::new(x_lo - 3.0, x_hi + 3.0, dx, na);
+    if grid.len() > sim::MAX_CELLS {
+        return Err(Error::Invalid(format!(
+            "simulation grid too fine: {} cells (limit {})",
+            grid.len(),
+            sim::MAX_CELLS
+        )));
+    }
+    let mut stock = sim::RadialMap::of_job(grid, job);
+    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let mut stats: Vec<sim::SimStats> = tps
+        .iter()
+        .map(|tp| sim::simulate(&mut stock, tp, &cutters, (dx * 2.0).min(0.1)))
+        .collect();
+    let flagged = stats
+        .iter()
+        .any(|s| !s.rapid_hits.is_empty() || !s.rapid_grazes.is_empty());
+    if flagged && job.carried.is_none() {
+        let mut st: Vec<&mut sim::SimStats> = stats.iter_mut().collect();
+        confirm_rapids_3d(job, tps, &mut st);
+    }
+    Ok(tps
+        .iter()
+        .zip(stats)
+        .map(|(tp, s)| (tp.name.clone(), s.rapid_hits))
+        .collect())
+}
+
 /// A 3-axis (box stock) job simulated: the block after each program, as the web app's batch
 /// simulation shows it ([`simulate_block_job`]).
 pub struct BlockSim {

@@ -310,7 +310,9 @@ The same JSON API is available from Python as `plan_and_post`, `simulate`, `esti
 
 The CLI covers the same features:
 
-- `run`, `simulate`, `verify`, `estimate` and `toolpath`;
+- `run`, `simulate`, `verify`, `estimate` and `toolpath` (`run` checks each program as the app
+  does: the verifier, machine limits, holder and shank, gouges and rapids through the stock, found
+  as the app's simulation finds them; any of them exits 1);
 - `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
