@@ -90,3 +90,11 @@ In `app/`, project `font_text_before_after.marcam`:
 In `app_oblique/`:
 - after: `app_oblique/after_app.png`, `app_oblique/after_left.png`
 - before: `app_oblique/before_app.png`, `app_oblique/before_left.png`
+
+**App shots in top view: not obtained.** The capture clicked the view cube's Top face, and the
+camera reported straight down, (0, 0, 1). The app then refit the view when it selected each
+program, so `app/` shows the usual oblique view.
+- The app's status line confirms the 3D gouge reading: "824 cells cut below the part on purpose
+  (engraving…) not counted", deepest gouge 0.020 mm.
+- `carve_top.png` is the true top view of both carves.
+- The first oblique set is kept as `app_oblique/`.
