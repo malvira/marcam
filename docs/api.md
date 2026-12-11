@@ -296,6 +296,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     `planAndPost` results carry `time` per program (with `ops`) and `time_total_s`;
   - `svgPaths(svgText, {at, height, tolerance})` turns an SVG into polylines (mm, Y up) for
     `engrave`/`vcarve` paths;
+  - `fontPaths(fontBytes, {text, height, at, rotate, tolerance})` (survey item 44) turns a
+    line of text in a TrueType/OpenType font into closed outlines for `vcarve`/`engrave`
+    paths (Rust `engrave::font_text`; cap height `height`; `ttf-parser`);
   - `profileList()` lists the built-in machines and tool libraries;
   - `importProfile(bytes, name)` reads a marcam or Fusion 360 profile file.
 
@@ -322,7 +325,9 @@ The CLI covers the same features:
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
 - `wizard knurl`;
 - `profiles list|show|import|export`;
-- `mesh-info`.
+- `mesh-info`;
+- `text-paths <font.ttf> --text <text> [--height] [--at x,y] [--rotate] [--tolerance]` (survey
+  item 44: a font's outlines of the text as JSON `paths`).
 
 ## Adapters
 

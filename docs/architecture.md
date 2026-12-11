@@ -199,6 +199,13 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Text in a font (survey item 44): `engrave::font_text` reads a TrueType/OpenType file with
+`ttf-parser` (MIT OR Apache-2.0, no dependencies, `std` only), scales it to the cap height
+(the font's, else its H's), advances by the glyphs' widths and `kern` pairs, and flattens the
+quadratic and cubic contours to within a tolerance (`Flatten`, an `OutlineBuilder`). The
+outlines go into an operation's `paths` (`marcam text-paths`, wasm `fontPaths`): no font file
+in projects, the operations unchanged.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

@@ -6265,6 +6265,29 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- font text
+  // (survey item 44) its before/after project opened as a person opens it: the after setup
+  // (the plaque V-carved from DejaVu Sans's outlines) plans clean
+  if (want("font text")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "font_text", "font_text_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's V-carve", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("font_text_after");
+    check("font text: the plaque in DejaVu Sans planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("font text");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,

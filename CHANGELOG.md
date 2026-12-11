@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Text in a TrueType font (survey item 44, branch feature/survey-44-truetype)
+
+- `marcam text-paths <font.ttf> --text "..."` (and `fontPaths` in the engine) turns text in
+  any TrueType/OpenType font into outlines for a V-carve's or an engraving's paths: lower
+  case, accents and every sign the font has, at a set cap height. marcam's own font is as it
+  was.
+
 ### Large parts keep straight, sharp edges in the view (2026-12-10)
 
 Mar, the impeller: parts over 150,000 triangles are thinned for display, and the blades' edges came out ragged, a saw-tooth along each blade's top. Thinning merges the points in each small cell of a grid into one, which was put at their average: on an edge that pulls the point off both faces. Each cell's point is now put where the planes of its triangles meet (a corner stays on the corner, an edge on the edge, a flat or gently curved surface on the surface). A test thins a 120,000-triangle cube to 3,000: every point stays on the cube's faces and every corner is kept (before: points up to 0.215 mm off). The view's speed and the 150,000 budget are unchanged.

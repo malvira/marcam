@@ -2795,6 +2795,44 @@ pub mod api {
         json!({"count": round.len(), "paths": round})
     }
 
+    /// (survey item 44) Text in a TrueType/OpenType font (`font`: its bytes) as closed
+    /// outlines: `opts` {text, height (cap height, mm), at: [x, y], rotate (degrees),
+    /// tolerance}; returns {paths, count}, for a V-carve's or an engraving's `paths`.
+    pub fn font_paths(font: &[u8], opts: &str) -> Value {
+        let o: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        let at = [
+            o["at"][0].as_f64().unwrap_or(0.0),
+            o["at"][1].as_f64().unwrap_or(0.0),
+        ];
+        match marcam::engrave::font_text(
+            font,
+            o["text"].as_str().unwrap_or(""),
+            o["height"].as_f64().unwrap_or(5.0),
+            at,
+            o["rotate"].as_f64().unwrap_or(0.0),
+            o["tolerance"].as_f64().unwrap_or(0.01),
+        ) {
+            Ok(paths) => {
+                let round: Vec<Vec<[f64; 2]>> = paths
+                    .iter()
+                    .map(|p| {
+                        p.iter()
+                            .map(|q| {
+                                [
+                                    (q[0] * 1000.0).round() / 1000.0,
+                                    (q[1] * 1000.0).round() / 1000.0,
+                                ]
+                            })
+                            .collect()
+                    })
+                    .collect();
+                json!({"count": round.len(), "paths": round})
+            }
+            Err(e) => err(e),
+        }
+    }
+
     /// Face regions of a model (`model` id; the mesh bytes for mesh models), plus each
     /// triangle's region index and the triangles themselves (f32 base64) for picking.
     /// (`model` may be `{"model": id, "setup": id}`: the part where that setup holds it, a
@@ -3635,6 +3673,7 @@ pub mod api {
             "gap_fine_keys" => gap_fine_keys(&s(a)),
             "carried_mesh" => carried_mesh(&d(a), &s(b), c),
             "svg_paths" => svg_paths(&s(a), &s(b)),
+            "font_paths" => font_paths(a, &s(b)),
             "estimate_gcode" => estimate_gcode(&s(a), &s(b)),
             "sim_grid" => sim_grid(&d(a), &s(b), c),
             "gpu_open" => gpu_open(&d(a), &s(b), c),

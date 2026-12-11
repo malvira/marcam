@@ -291,6 +291,14 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+Text in a font (survey item 44): `tests/font_text.rs`: marcam's own font draws lower case as
+capitals and has no "&"; with DejaVu Sans installed (Windows' Fonts, the usual Linux paths, or
+`MARCAM_TEST_FONT`; else that part skips) "Marcam 4-axis" is 17 closed contours, the M on the
+baseline and 6 mm high, turned 90 degrees exactly, not-a-font an error, and the after setup's
+paths in `tests/fixtures/font_text/font_text_before_after.marcam` are these; both plaques plan
+with no NC issue. The usereye section "font text" opens the project and checks the after
+setup plans.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

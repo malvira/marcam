@@ -94,6 +94,10 @@ USAGE:
       Exits 1 when more than 0.05 mm is left anywhere it can reach.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
+  marcam text-paths <font.ttf|.otf> --text <text> [--height <mm>] [--at <x,y>]
+                    [--rotate <deg>] [--tolerance <mm>]
+      (Survey item 44) Text in a TrueType/OpenType font as closed outlines (JSON
+      {paths: ...}) for a V-carve's or an engraving's paths.
 ";
 
 /// The `marcam` command: its arguments from the command line. (The `marcam-step` command of
@@ -259,6 +263,42 @@ fn cmd_wizard_knurl(o: &Opts) -> Result<ExitCode, String> {
         Some(out) => std::fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,
         None => print!("{text}"),
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_text_paths(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let font = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let num = |k: &str, d: f64| -> Result<f64, String> {
+        o.flag(k)
+            .map_or(Ok(d), |v| v.parse().map_err(|_| format!("--{k}: {v}")))
+    };
+    let at: Vec<f64> = match o.flag("at") {
+        Some(v) => v
+            .split(',')
+            .map(|x| x.trim().parse().map_err(|_| format!("--at: {v}")))
+            .collect::<Result<_, _>>()?,
+        None => vec![0.0, 0.0],
+    };
+    if at.len() != 2 {
+        return Err("--at x,y".into());
+    }
+    let paths = marcam::engrave::font_text(
+        &font,
+        o.flag("text").ok_or("--text is needed")?,
+        num("height", 5.0)?,
+        [at[0], at[1]],
+        num("rotate", 0.0)?,
+        num("tolerance", 0.01)?,
+    )
+    .map_err(|e| format!("{path}: {e}"))?;
+    let r = |v: f64| (v * 1000.0).round() / 1000.0;
+    let paths: Vec<Vec<[f64; 2]>> = paths
+        .iter()
+        .map(|p| p.iter().map(|q| [r(q[0]), r(q[1])]).collect())
+        .collect();
+    eprintln!("{} outlines", paths.len());
+    println!("{}", serde_json::json!({ "paths": paths }));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -709,6 +749,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             cmd_wizard_knurl(&parse(more, &["params", "out"])?)
         }
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
+        "text-paths" => cmd_text_paths(&parse(
+            rest,
+            &["text", "height", "at", "rotate", "tolerance"],
+        )?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
         "left3d" => cmd_left3d(&parse(rest, &["h", "reach", "json?"])?),
         "help" | "-h" | "--help" => {

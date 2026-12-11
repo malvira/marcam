@@ -1068,6 +1068,166 @@ fn seg_dist(p: [f64; 2], s: [[f64; 2]; 2]) -> f64 {
     (p[0] - a[0] - t * dx).dhypot(p[1] - a[1] - t * dy)
 }
 
+// ------------------------------------------------------------------ TrueType / OpenType text
+
+/// (survey item 44) Text in a TrueType or OpenType font (`font`: the file's bytes) as closed
+/// outlines, for V-carving or engraving round its letters: cap height `height` (mm; the
+/// font's own cap height, else its H's height, else 70 % of its ascender), the first baseline
+/// from `at`, turned by `rotate` degrees about `at`, curves flattened to within `tol` (mm). Lines (`\n`) go down by
+/// the font's line height; letters advance by their widths and kerning (`kern` table) where
+/// the font has it. Even-odd, as the font's contours wind.
+pub fn font_text(
+    font: &[u8],
+    text: &str,
+    height: f64,
+    at: [f64; 2],
+    rotate: f64,
+    tol: f64,
+) -> Result<Vec<Path2>, String> {
+    let face = ttf_parser::Face::parse(font, 0).map_err(|e| format!("not a font: {e}"))?;
+    // (its cap height: the font's own, else its H's, else 70 % of its ascender)
+    let cap = face
+        .capital_height()
+        .filter(|&c| c > 0)
+        .or_else(|| {
+            let h = face.glyph_index('H')?;
+            Some(face.glyph_bounding_box(h)?.y_max).filter(|&c| c > 0)
+        })
+        .map_or(0.7 * face.ascender() as f64, |c| c as f64);
+    if cap <= 0.0 || height.is_nan() || height <= 0.0 {
+        return Err("the font has no height".into());
+    }
+    let s = height / cap;
+    let line = (face.ascender() as f64 - face.descender() as f64 + face.line_gap() as f64) * s;
+    let (sa, ca) = rotate.to_radians().dsin_cos();
+    let tol = tol.max(1e-4);
+    let mut out: Vec<Path2> = Vec::new();
+    for (row, txt) in text.split('\n').enumerate() {
+        let mut pen = 0.0;
+        let mut prev: Option<ttf_parser::GlyphId> = None;
+        for c in txt.chars() {
+            let g = face
+                .glyph_index(c)
+                .ok_or(format!("{c:?} is not in the font"))?;
+            if let Some(p) = prev {
+                pen += kerning(&face, p, g) as f64 * s;
+            }
+            let ox = pen;
+            let oy = -(row as f64) * line;
+            let place = move |x: f64, y: f64| {
+                let (px, py) = (ox + x * s, oy + y * s);
+                [at[0] + ca * px - sa * py, at[1] + sa * px + ca * py]
+            };
+            let mut b = Flatten {
+                place: &place,
+                tol,
+                cur: Vec::new(),
+                out: &mut out,
+                last: [0.0; 2],
+            };
+            face.outline_glyph(g, &mut b);
+            b.finish();
+            pen += face.glyph_hor_advance(g).unwrap_or(0) as f64 * s;
+            prev = Some(g);
+        }
+    }
+    Ok(out)
+}
+
+fn kerning(face: &ttf_parser::Face, a: ttf_parser::GlyphId, b: ttf_parser::GlyphId) -> i16 {
+    face.tables()
+        .kern
+        .and_then(|k| {
+            k.subtables
+                .into_iter()
+                .filter(|t| t.horizontal && !t.variable)
+                .find_map(|t| t.glyphs_kerning(a, b))
+        })
+        .unwrap_or(0)
+}
+
+/// The font's contours (font units) as polylines, placed and flattened.
+struct Flatten<'a> {
+    place: &'a dyn Fn(f64, f64) -> [f64; 2],
+    tol: f64,
+    cur: Path2,
+    out: &'a mut Vec<Path2>,
+    /// The pen in font units.
+    last: [f64; 2],
+}
+
+impl Flatten<'_> {
+    fn finish(&mut self) {
+        if self.cur.len() > 2 {
+            if self.cur.first() != self.cur.last() {
+                let f = self.cur[0];
+                self.cur.push(f);
+            }
+            self.out.push(std::mem::take(&mut self.cur));
+        } else {
+            self.cur.clear();
+        }
+    }
+    fn to(&mut self, x: f64, y: f64) {
+        self.cur.push((self.place)(x, y));
+        self.last = [x, y];
+    }
+    /// Segments enough that a curve bowing `bow` (mm) off its chord stays within `tol`.
+    fn pieces(&self, bow: f64) -> usize {
+        ((bow / self.tol).sqrt().ceil() as usize).clamp(1, 64)
+    }
+}
+
+impl ttf_parser::OutlineBuilder for Flatten<'_> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.finish();
+        self.to(x as f64, y as f64);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.to(x as f64, y as f64);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let (p0, p1, p2) = (self.last, [x1 as f64, y1 as f64], [x as f64, y as f64]);
+        let a = (self.place)(p0[0], p0[1]);
+        let b = (self.place)(p1[0], p1[1]);
+        let c = (self.place)(p2[0], p2[1]);
+        let bow = 0.25 * ((a[0] - 2.0 * b[0] + c[0]).dhypot(a[1] - 2.0 * b[1] + c[1]));
+        let n = self.pieces(bow);
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            let u = 1.0 - t;
+            self.to(
+                u * u * p0[0] + 2.0 * u * t * p1[0] + t * t * p2[0],
+                u * u * p0[1] + 2.0 * u * t * p1[1] + t * t * p2[1],
+            );
+        }
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let p = [
+            self.last,
+            [x1 as f64, y1 as f64],
+            [x2 as f64, y2 as f64],
+            [x as f64, y as f64],
+        ];
+        let q: Vec<[f64; 2]> = p.iter().map(|v| (self.place)(v[0], v[1])).collect();
+        let d1 = (q[0][0] - 2.0 * q[1][0] + q[2][0]).dhypot(q[0][1] - 2.0 * q[1][1] + q[2][1]);
+        let d2 = (q[1][0] - 2.0 * q[2][0] + q[3][0]).dhypot(q[1][1] - 2.0 * q[2][1] + q[3][1]);
+        let n = self.pieces(0.75 * d1.max(d2));
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            let u = 1.0 - t;
+            let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+            self.to(
+                b0 * p[0][0] + b1 * p[1][0] + b2 * p[2][0] + b3 * p[3][0],
+                b0 * p[0][1] + b1 * p[1][1] + b2 * p[2][1] + b3 * p[3][1],
+            );
+        }
+    }
+    fn close(&mut self) {
+        self.finish();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
