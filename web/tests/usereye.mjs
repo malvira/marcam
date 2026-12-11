@@ -7191,60 +7191,40 @@ try {
   // the walls, per_point at first; set to smooth: planned again by itself, clean, and A turning
   // back on itself less often in its G-code than per point
   if (want("smooth lean on twisted blades")) {
+    // (the before/after project opened, as a person opens it: building the operation in a new
+    // project planned the whole part at the app's defaults, past the 5-minute cap, and the
+    // G-code compared was the same both ways)
+    const file = join(root, "tests", "fixtures", "twisted_blades", "lean_before_after.marcam");
     await S("Page.navigate", { url });
-    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
-    await click("#menuFile > summary");
-    await sleep(200);
-    await click("#projectNew");
-    await settled();
     {
       const doc = await S("DOM.getDocument");
-      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
-      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "twisted_blades", "twisted_blades.stl")], nodeId });
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
     }
-    await settled();
-    await click("#tree .tree-setup.active [data-act=setup]");
-    await settled();
-    if (await where("#treeDetails [data-setkind=rotary]")) {
-      await click("#treeDetails [data-setkind=rotary]");
-      await settled();
-    }
-    await click("#tree .tree-setup.active [data-act=stock]");
-    await settled();
-    if (await where("button", "^Fit to part$")) {
-      await click("button", "^Fit to part$");
-      await settled();
-    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
     const planned = async () => {
       await settled();
       await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
       await settled();
     };
-    const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith("Rotary flowline")); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    if (there) {
-      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
-      await click("#treeAdd");
-      const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
-      if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
-      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+    // (a paused operation's badge clicked: planned)
+    for (const id of ["op1", "op2"]) {
+      if (await read(`document.querySelector('#tree .tree-op[data-op=${id}] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op=${id}] .op-state`);
     }
-    // (a new operation starts paused: its badge clicked to plan it)
-    const op = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.type === 'rotary_flowline') || null");
-    const choose = async (name, value) => {
+    await planned();
+    const op = (id) => read(`JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === ${JSON.stringify(id)}) || null`);
+    const choose = async (id, name, value) => {
       await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
       await click(`#opForm [name=${name}]`);
       await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-      await waitFor(async () => (await op())?.[name] === value || (value === "per_point" && name === "lean" && !(await op())?.lean), `${name} ${value}`, 20000).catch(() => {});
+      await waitFor(async () => (await op(id))?.[name] === value, `${name} ${value}`, 20000).catch(() => {});
     };
-    await choose("sides", "both");
-    const field = await read(`(() => { const vis = ${VISIBLE}; const f = document.getElementById('opForm'); const e = f?.querySelector('[name=lean]'); const lab = e?.closest('label'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
-    check("smooth lean: Lean in rotary flowline's form, per_point or smooth, per_point at first", field.shown && field.value === "per_point" && field.options.join() === "per_point,smooth" && /^Lean/.test(field.label), JSON.stringify(field));
-    if (await read("document.querySelector('#tree .tree-op .op-state')?.dataset.state === 'paused'")) await click("#tree .tree-op .op-state");
-    await planned();
-    // the G-code's A words in order: how often A turns back on itself (a turn over half a degree)
-    const swings = () => read("(() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(''); const as = [...g.matchAll(/ A(-?[0-9.]+)/g)].map((m) => +m[1]); let back = 0, last = 0, prev = null; for (const a of as) { if (prev !== null) { const d = a - prev; if (Math.abs(d) > 0.5) { if (d * last < 0) back++; last = d; } } prev = a; } return { lines: g.split(String.fromCharCode(10)).length, back, n: as.length }; })()");
+    // the G-code's A words in order, per program: how often A turns back on itself (a turn over
+    // half a degree)
+    const swings = (name) => read(`(() => { const p = (window.__marcam.state.result?.programs || []).find((p) => p.name === ${JSON.stringify(name)}); const g = p?.gcode || ''; const as = [...g.matchAll(/ A(-?[0-9.]+)/g)].map((m) => +m[1]); let back = 0, last = 0, prev = null; for (const a of as) { if (prev !== null) { const d = a - prev; if (Math.abs(d) > 0.5) { if (d * last < 0) back++; last = d; } } prev = a; } return { lines: g ? g.split(String.fromCharCode(10)).length : 0, back, n: as.length }; })()`);
     const cleanPlan = async () => {
       const lines = [];
       for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
@@ -7254,29 +7234,34 @@ try {
       }
       return lines.filter((l) => /^Verifier/.test(l)).length > 0 && lines.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !lines.some((l) => /GOUGE:/.test(l)) ? "clean" : lines.join(" | ");
     };
-    const before = await swings();
+    // Lean in each operation's form: per point on the before, smooth on the after
+    const lean = async (id) => {
+      await click(`#tree .tree-op[data-op=${id}] .tree-label`);
+      await settled();
+      return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
+    };
+    const l1 = await lean("op1");
+    const l2 = await lean("op2");
+    check("smooth lean: Lean in rotary flowline's form, per_point or smooth: per_point before, smooth after", l1.shown && l1.value === "per_point" && l1.options.join() === "per_point,smooth" && /^Lean/.test(l1.label) && l2.value === "smooth", JSON.stringify({ l1, l2 }));
+    const before = await swings("before_flowline");
+    const after = await swings("after_flowline");
     const c0 = await cleanPlan();
-    await shot("lean_per_point");
-    await choose("lean", "smooth");
-    await planned();
-    const after = await swings();
-    const c1 = await cleanPlan();
-    await shot("lean_smooth");
-    check("smooth lean: set to smooth, planned again by itself, clean", (await op())?.lean === "smooth" && c0 === "clean" && c1 === "clean", JSON.stringify({ c0, c1 }));
+    await shot("lean_before_after");
+    check("smooth lean: both planned, clean", before.n > 0 && after.n > 0 && c0 === "clean", JSON.stringify({ c0 }));
     check("smooth lean: A turns back on itself less often than per point, in fewer lines", after.back < before.back && after.lines < before.lines, JSON.stringify({ before, after }));
-    // (survey item 4) Side Y in the same form, one at first; per_x: planned again, clean
+    // (survey item 4) Side Y in the after's form, one at first; per_x: planned again, clean
     const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
-    await choose("side_y", "per_x");
+    await choose("op2", "side_y", "per_x");
     await planned();
     const c2 = await cleanPlan();
     await shot("side_y_per_x");
-    check("Side Y: in rotary flowline's form, one or per_x, one at first; per_x planned clean", sy.shown && sy.value === "one" && sy.options.join() === "one,per_x" && (await op())?.side_y === "per_x" && c2 === "clean", JSON.stringify({ sy, c2 }));
+    check("Side Y: in rotary flowline's form, one or per_x, one at first; per_x planned clean", sy.shown && sy.value === "one" && sy.options.join() === "one,per_x" && (await op("op2"))?.side_y === "per_x" && c2 === "clean", JSON.stringify({ sy, c2 }));
     // (survey item 10) Pose check in the same form, ends at first; between: checked again, clean
     const pc = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=pose_check]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
-    await choose("pose_check", "between");
+    await choose("op2", "pose_check", "between");
     await planned();
     const c3 = await cleanPlan();
-    check("Pose check: in rotary flowline's form, ends or between, ends at first; between checked clean", pc.shown && pc.value === "ends" && pc.options.join() === "ends,between" && (await op())?.pose_check === "between" && c3 === "clean", JSON.stringify({ pc, c3 }));
+    check("Pose check: in rotary flowline's form, ends or between, ends at first; between checked clean", pc.shown && pc.value === "ends" && pc.options.join() === "ends,between" && (await op("op2"))?.pose_check === "between" && c3 === "clean", JSON.stringify({ pc, c3 }));
     await clean("smooth lean on twisted blades");
   }
   // ---------------------------------------------------------------- finish slider
