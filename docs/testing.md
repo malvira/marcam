@@ -290,6 +290,11 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Corners as arcs (survey item 26): `tests/corner_arcs.rs` on
+`tests/fixtures/corner_arcs/corner_arcs_before_after.marcam` (a star with an L-shaped hole,
+`star.scad`, roughed the same, then one contour): with `corners = "round"` 12 fewer turns over
+45 degrees, a shorter path, G2/G3 written, the walls simulated the same, no gouge, no NC check
+issue. The usereye section "corner arcs" opens the project and checks both setups plan.
 
 ## Goldens
 

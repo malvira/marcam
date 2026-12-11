@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Contour corners as arcs (survey item 26, branch feature/survey-26-corner-arcs)
+
+- A contour takes Corners (advanced): Sharp, the default, as before, runs out to where the
+  offsets meet at each corner it goes round and back; Round goes round them on an arc at the
+  tool's radius, written as G2/G3: the same cut, a shorter path and no sharp turn there (no
+  stop to change direction on a light machine). On a star with an L-shaped hole: the contour
+  429 mm to 389 mm, 28 sharp turns to 16, 41 s to 38 s on the Z1.
+
 ### Rotary adaptive finish plans the impeller's body picked again (2026-12-11)
 
 The nightly full run's usereye: the impeller's rotary adaptive finish, its body picked, "too fine to plan" at 0, 0.4 and 0.6 on the slider since the finishing keeps to the picks (2026-12-10). Where the ball rolls over the blades' tips (not picked) it is no longer cut, and each level along a blade's side broke at that edge into one long piece and some forty of two points, each led in and out: 10,000 passes at 0.4, the plan's billion surface checks spent before the levels were done (before: 1,345 passes, 772 million). A level's pieces are now joined end to start where one stops within two grid cells of where the next begins, the tool going on over the gap on the surface: 1,876 passes at 0.4. Planned in about the time it took before the picks were kept to (at 0: 216 s, was 224 s; at 0.4: 76 s, was 80 s; at 0.6: 70 s, was 72 s), still on the picks only, the gouge check at most 0.003 mm. `tests/rotary_picked_body.rs` checks it on the finned hub, all but one fin's tip picked: 3,370 ways in and out (5,353 unjoined), nothing cut off the picks, no gouge.

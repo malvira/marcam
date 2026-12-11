@@ -199,6 +199,12 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Corners as arcs (survey item 26): `three_axis::offset_polygon_corners` with `round` puts an arc
+about the source corner (radius the offset, points 0.002 mm of chord apart) where two offset
+edges part, instead of their meeting point; a contour with `corners = "round"` offsets with it.
+The post's arc fitting (on for vise operations with smoothing) writes the arcs as G2/G3; verify
+and the estimate already read them.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

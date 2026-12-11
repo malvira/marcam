@@ -825,6 +825,13 @@ pub fn drill(b: &mut Builder, stock: &StockBox, safe: f64, op: &Drill, canned: b
 /// Offset a closed polygon by `dist` (outward for a counter-clockwise polygon when positive),
 /// joining edges with miters.
 pub fn offset_polygon(path: &[[f64; 2]], dist: f64) -> Vec<[f64; 2]> {
+    offset_polygon_corners(path, dist, false)
+}
+
+/// [`offset_polygon`]; with `round`, (survey item 26) the corners it goes round (where the two
+/// offset edges part) as an arc about the corner at `dist`, points 0.002 mm of chord apart at
+/// most, instead of out to where the edges meet.
+pub fn offset_polygon_corners(path: &[[f64; 2]], dist: f64, round: bool) -> Vec<[f64; 2]> {
     let n = path.len();
     let area: f64 = (0..n)
         .map(|i| {
@@ -843,19 +850,42 @@ pub fn offset_polygon(path: &[[f64; 2]], dist: f64) -> Vec<[f64; 2]> {
             ([a[0] + nrm[0], a[1] + nrm[1]], [dx, dy])
         })
         .collect();
-    (0..n)
-        .map(|i| {
-            let (p1, d1) = lines[(i + n - 1) % n];
-            let (p2, d2) = lines[i];
-            let den = d1[0] * d2[1] - d1[1] * d2[0];
-            if den.abs() < 1e-12 {
-                p2
-            } else {
-                let t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den;
-                [p1[0] + t * d1[0], p1[1] + t * d1[1]]
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (p1, d1) = lines[(i + n - 1) % n];
+        let (p2, d2) = lines[i];
+        let den = d1[0] * d2[1] - d1[1] * d2[0];
+        // (the edges part where the corner turns towards the offset's side)
+        if round && den * s > 1e-12 {
+            let c = path[i];
+            let e1 = [p1[0] + d1[0], p1[1] + d1[1]];
+            let (a0, a1) = (
+                (e1[1] - c[1]).datan2(e1[0] - c[0]),
+                (p2[1] - c[1]).datan2(p2[0] - c[0]),
+            );
+            let mut sweep = a1 - a0;
+            // (the short way round, the way the polygon turns)
+            while sweep > std::f64::consts::PI {
+                sweep -= std::f64::consts::TAU;
             }
-        })
-        .collect()
+            while sweep < -std::f64::consts::PI {
+                sweep += std::f64::consts::TAU;
+            }
+            let rr = dist.abs();
+            let step = 2.0 * (1.0 - 0.002 / rr.max(0.002)).clamp(-1.0, 1.0).dacos();
+            let k = ((sweep.abs() / step.max(1e-3)).ceil() as usize).max(1);
+            for m in 0..=k {
+                let t = a0 + sweep * m as f64 / k as f64;
+                out.push([c[0] + rr * t.dcos(), c[1] + rr * t.dsin()]);
+            }
+        } else if den.abs() < 1e-12 {
+            out.push(p2);
+        } else {
+            let t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den;
+            out.push([p1[0] + t * d1[0], p1[1] + t * d1[1]]);
+        }
+    }
+    out
 }
 
 pub fn contour(
@@ -888,10 +918,11 @@ pub fn contour(
             "inside" => -lv,
             _ => 0.0,
         };
+    let round = op.corners == "round";
     let mut path = match op.side.as_str() {
-        "outside" => offset_polygon(&src, if g == 0.0 { r } else { r + g }),
-        "inside" => offset_polygon(&src, if g == 0.0 { -r } else { -r + g }),
-        _ if g != 0.0 => offset_polygon(&src, g),
+        "outside" => offset_polygon_corners(&src, if g == 0.0 { r } else { r + g }, round),
+        "inside" => offset_polygon_corners(&src, if g == 0.0 { -r } else { -r + g }, round),
+        _ if g != 0.0 => offset_polygon_corners(&src, g, round),
         _ => src,
     };
     // Climb milling, spindle clockwise, keeps the wall it cuts on the tool's right: round an
