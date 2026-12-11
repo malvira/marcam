@@ -291,6 +291,14 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
+More mesh features (survey item 44): `tests/more_features.rs` on
+`tests/fixtures/more_features` (`block.scad`: a slot, a step, a counterbore over a through
+hole; `shaft.scad`: a cross hole and a hole into its side): without the setting none of the
+new kinds; with it one slot (its ends), one step, one counterbore, one side hole at A90, the
+old pickables all still there; each new pick fills its operation as the old pick (or the typed
+side hole) did; the before/after project's setups set the frame, and their programs are the
+same. The usereye section "more features" opens the project and checks the after setups plan.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

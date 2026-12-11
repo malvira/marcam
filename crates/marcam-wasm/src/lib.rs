@@ -2963,6 +2963,7 @@ pub mod api {
                 pickables::Frame::Xyz {
                     index_a: o["index_a"].as_f64().unwrap_or(0.0),
                     sides: kind == "indexed",
+                    more: false,
                 }
             };
             let id = s.id.clone();

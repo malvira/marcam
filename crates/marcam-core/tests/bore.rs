@@ -217,6 +217,7 @@ fn bore_takes_holes_from_picking() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let blind: Vec<_> = p

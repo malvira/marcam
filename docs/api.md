@@ -235,7 +235,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
   - `faceRegions(doc, model, mesh)` returns the model's faces with stable ids;
   - `pickables(doc, {setup, model, index_a}, mesh)` returns the features of a setup's part
     an operation can be pointed at (`hole`, `boss` (a round boss or pin: its centre, diameter, top, bottom,
-    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `surface`
+    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `surface` (with the setup's
+    `features = "more"`, survey item 44: also `slot`, `step`, `counterbore`, and in indexed
+    setups holes into the part's sides with their `index_a`)
     on a vise or an indexed setup turned to `index_a`; `cylindrical_band`,
     `revolved_band`, `surface` on a rotary one), each with an `id`, a `label`, the face ids
     it covers, a `similar` key ("select all similar") and its numbers (`data`), plus

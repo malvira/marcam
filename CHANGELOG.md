@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### More mesh features for picking (survey item 44, branch feature/survey-44-more-features)
+
+- A setup's `features = "more"` (set in the project file; no field in the app yet) also
+  recognises slots, steps and counterbores, and in indexed setups holes into the part's sides
+  with the A index that turns each up. A counterbore picked fills both its bore and the drill
+  from its floor; a side hole picked fills the drill's points and index. Without it, as before.
+
 ### Large parts keep straight, sharp edges in the view (2026-12-10)
 
 Mar, the impeller: parts over 150,000 triangles are thinned for display, and the blades' edges came out ragged, a saw-tooth along each blade's top. Thinning merges the points in each small cell of a grid into one, which was put at their average: on an edge that pulls the point off both faces. Each cell's point is now put where the planes of its triangles meet (a corner stays on the corner, an edge on the edge, a flat or gently curved surface on the surface). A test thins a 120,000-triangle cube to 3,000: every point stays on the cube's faces and every corner is kept (before: points up to 0.215 mm off). The view's speed and the 150,000 budget are unchanged.

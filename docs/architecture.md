@@ -199,6 +199,17 @@ says nothing.
 (`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+More mesh features (survey item 44): a setup's `features = "more"` sets `Frame::Xyz.more`
+(`pickables::setup_part`); recognition then also adds, from what it found already
+(`more_features`), counterbores (a blind hole over a narrower one on its axis), slots (a pocket
+with no island, at least twice as long as wide, its area a stadium's within 3 %) and steps (an
+up face open on part of its edge), and in indexed setups (`side_holes`) holes square to the
+rotary axis: each region whose normals are all square to one axis in the YZ plane is looked
+at with the part turned to the A index bringing that axis up (`atan2(uy, uz)`, and +180), and
+kept if the hole recogniser finds it there; `index_a` in its data, the surface it was dropped.
+The features they are made of stay, so earlier picks are found again. `apply` fills a drill
+from a counterbore's floor, a bore with its wide part, and `index_a` from a side hole.
+
 ## Conventions
 
 - A rotates the part about X, in degrees, right-handed about +X.

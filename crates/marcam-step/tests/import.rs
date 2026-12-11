@@ -54,6 +54,7 @@ fn a_box_with_a_hole() {
         marcam::pickables::Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let holes: Vec<_> = picks.iter().filter(|x| x.kind == "hole").collect();

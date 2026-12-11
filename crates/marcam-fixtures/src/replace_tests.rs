@@ -91,6 +91,7 @@ fn feats(m: &Mesh) -> Vec<Pickable> {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     )
 }

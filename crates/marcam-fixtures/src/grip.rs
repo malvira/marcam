@@ -215,6 +215,7 @@ mod picked {
             Frame::Xyz {
                 index_a: 0.0,
                 sides: false,
+                more: false,
             },
         )
     }
@@ -491,6 +492,7 @@ mod real_part {
             Frame::Xyz {
                 index_a: 0.0,
                 sides: false,
+                more: false,
             },
         )
     }

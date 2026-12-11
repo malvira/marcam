@@ -168,6 +168,7 @@ fn a_point_picked_on_the_part_goes_with_it() {
         marcam::pickables::Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     )
     .into_iter()
