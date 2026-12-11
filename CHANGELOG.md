@@ -8,8 +8,11 @@
   along every wall at each level, the tool touching it. The clearing alone reaches a wall to
   within a cell of its grid (0.4 mm for a 3.175 tool), and where its cells fall against a wall
   moves with where the level starts: on a bar with four ribs 5 mm wide, up to 0.8 mm more or
-  less on a wall. With the passes the points left more than 0.5 mm fall from 29,696 to 6,393
-  and the most left from 1.30 to 1.10 mm, for 2:22 more (5:45 to 8:07 on the Z1).
+  less on a wall. With the passes the points left more than 0.5 mm fall from 29,696 to 21
+  and the most left from 1.30 to 0.70 mm, for 2:37 more (5:45 to 8:22 on the Z1).
+- Every wall gets its pass at every level: the walls are found where the clearing came within the
+  tool's radius, against the part's grid, and the tool is then brought to the part itself (the
+  first cut missed two of the 24 rib-wall passes, and the walls at the pocket's ends).
 
 ### A selected operation's holes drawn over its range box, not under it (2026-12-11)
 

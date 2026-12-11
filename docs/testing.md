@@ -292,7 +292,9 @@ short enough to simulate to its end).
 Rotary pocket walls (survey item 51): `tests/rotary_wall_pass.rs` on
 `tests/fixtures/wall_pass/wall_pass_before_after.marcam` (a bar, a groove split by four ribs 5 mm
 wide, `ribs.scad`): with `walls = "pass"` the points left more than 0.5 mm (left3d) fall to under
-a third of the clearing alone's (29,696 to 6,393) and the most left too, with no NC check issue.
+a third of the clearing alone's (29,696 to 21) and the most left too, with no NC check issue,
+and every rib wall has its pass at every level (8 walls, 3 levels: the passes marked "along a
+wall", counted by radius).
 The usereye section "wall pass" opens the project and checks both setups plan.
 
 ## Goldens

@@ -203,7 +203,25 @@ pub fn rotary_pocket(
             let part_r = |x: f64, a: f64| {
                 (dc.radius_at(x, a, op.min_radius) + op.leave_radial).max(op.min_radius)
             };
-            let mut runs = wall_runs(&g, &allowed, &cl.cut, x0, x1, &|x, s| part_r(x, a_of(s)), r);
+            // (where the clearing came within a tool's radius: it stops up to a cell or so short
+            // of a wall, and its swept cells beside the wall are not always the ones next to it;
+            // the cells next to it alone dropped two walls' passes of 24 on the ribbed bar)
+            let mut near = vec![false; g.len()];
+            for (c, &cut) in cl.cut.iter().enumerate() {
+                if cut {
+                    g.disc(g.point(c), r_tool, |k| near[k] = true);
+                }
+            }
+            let mut runs = wall_runs(
+                &g,
+                &allowed,
+                &near,
+                x0,
+                x1,
+                &|x, s| at(&part, x, a_of(s)) > r + 1e-9,
+                &|x, s| part_r(x, a_of(s)),
+                r,
+            );
             // in turn, the nearest end next; one that starts within two tools' widths of where
             // the last ended (round a pocket's corner) runs on from it at depth
             let mut at: Option<[f64; 2]> = None;
@@ -240,10 +258,11 @@ pub fn rotary_pocket(
                             .is_some_and(|c| allowed[c] && cl.cut[c])
                     })
                 };
+                // (each pass marked, those run on to at depth too)
+                b.comment("--- along a wall ---");
                 if at.is_some() && (d(q) <= 2.0 * cell || (d(q) <= 4.0 * r_tool && clear(q))) {
                     b.cut(q[0], r, a_of(q[1]), op.feed, op.plunge_feed);
                 } else {
-                    b.comment("--- along a wall ---");
                     let e = (top_under(q[0], q[1]).max(above) + 0.5).min(safe_r);
                     b.rapid_r(safe_r);
                     b.rapid(Some(q[0]), None, Some(a_of(q[1])));
@@ -274,24 +293,37 @@ pub fn rotary_pocket(
 }
 
 /// (survey item 51) The passes along a level's walls, in the unrolled grid `g` (X, arc): where a
-/// cell the clearing cut (`cut`, `allowed`) has a neighbour the part stands over (`part(x, s)`
-/// above the level `r`), the tool's centre where it touches the wall, found between the two
-/// cells' centres. Walls met across the arc give passes along X, walls met along X (the range's
-/// ends inside it) passes round; each a run of neighbouring rows (or columns), split where the
-/// wall turns more than a cell between them.
+/// cell the clearing reached (`cut`, `allowed`) has a neighbour the part stands over (`blocked`:
+/// the part's grid above the level `r`, as `allowed` was made), the tool's centre where it
+/// touches the wall (`part(x, s)`, the part itself, at `r`), found from the first cell on
+/// (the part's grid is coarser: the wall may lie a cell or two past where it says). Walls met
+/// across the arc give passes along X, walls met along X (the range's ends inside it) passes
+/// round; each a run of neighbouring rows (or columns), split where the wall turns more than a
+/// cell between them.
+#[allow(clippy::too_many_arguments)]
 fn wall_runs(
     g: &Grid,
     allowed: &[bool],
     cut: &[bool],
     x0: f64,
     x1: f64,
+    blocked: &dyn Fn(f64, f64) -> bool,
     part: &dyn Fn(f64, f64) -> f64,
     r: f64,
 ) -> Vec<Vec<[f64; 2]>> {
     let h = g.h;
-    // between `p` (the tool fits) and `q` (it does not): where it touches
+    // from `p` (the tool fits) towards `q`: where it touches (on past `q` a cell at a time, at
+    // most three, while it still fits)
     let touch = |p: [f64; 2], q: [f64; 2]| -> [f64; 2] {
-        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        let fits = |t: f64| part(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) <= r + 1e-9;
+        let mut far = 1.0f64;
+        while far < 4.0 && fits(far) {
+            far += 1.0;
+        }
+        if fits(far) {
+            return [p[0] + (q[0] - p[0]) * far, p[1] + (q[1] - p[1]) * far];
+        }
+        let (mut lo, mut hi) = (far - 1.0, far);
         for _ in 0..14 {
             let t = 0.5 * (lo + hi);
             if part(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) <= r + 1e-9 {
@@ -308,7 +340,7 @@ fn wall_runs(
             return None;
         }
         let q = g.point(k);
-        if q[0] < x0 - 1e-9 || q[0] > x1 + 1e-9 || part(q[0], q[1]) <= r + 1e-9 {
+        if q[0] < x0 - 1e-9 || q[0] > x1 + 1e-9 || !blocked(q[0], q[1]) {
             return None;
         }
         Some(touch(g.point(c), q))
