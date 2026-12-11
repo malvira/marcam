@@ -98,24 +98,45 @@ pub struct PostOptions {
 /// How the work zero is probed (see [`PostOptions::probe`]).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ProbeZero {
-    /// "z": the stock's top only; "xyz": its top, then its low X and low Y faces (the corner
-    /// the setup's coordinates start at).
-    #[serde(default = "default_probe_axes")]
-    pub axes: String,
-    /// The probe's ball (mm).
+    /// Which X face to touch: "low", "high" or "none" (X left as it is).
+    #[serde(default = "default_probe_face")]
+    pub x: String,
+    /// Which Y face to touch: "low", "high" or "none". In a vise the Y faces are the jaws'
+    /// faces: one is touched only above the jaws (see `depth`), else left out with a comment.
+    #[serde(default = "default_probe_face")]
+    pub y: String,
+    /// How far below the top the side faces are touched (mm).
+    #[serde(default = "default_probe_depth")]
+    pub depth: f64,
+    /// The probe's ball (mm, nominal).
     #[serde(default = "default_probe_diameter")]
     pub diameter: f64,
+    /// The ball's radius as calibrated on the machine (mm): the faces are set from it; None
+    /// takes half the nominal diameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
     /// The probing feed (mm/min).
     #[serde(default = "default_probe_feed")]
     pub feed: f64,
-    /// The stock's low X, low Y and top Z (the setup's coordinates), as planning finds them;
-    /// None until then.
+    /// The probe's tool number: a tool change to it starts the block, so the machine measures
+    /// its length as any tool's and Z 0 agrees with the tools after it. None: the block says
+    /// the probe's length offset must be the active one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<[f64; 3]>,
+    pub tool: Option<u32>,
+    /// The stock's box, min x, y, z then max x, y, z (the setup's coordinates), as planning
+    /// finds it; None until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<[f64; 6]>,
+    /// A vise: its jaws' top (the setup's Z), as planning finds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jaw_top: Option<f64>,
 }
 
-fn default_probe_axes() -> String {
-    "xyz".into()
+fn default_probe_face() -> String {
+    "low".into()
+}
+fn default_probe_depth() -> f64 {
+    3.0
 }
 fn default_probe_diameter() -> f64 {
     2.0

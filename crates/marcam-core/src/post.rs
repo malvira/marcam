@@ -202,23 +202,32 @@ fn fit_arc(p0: [f64; 3], moves: &[Move], tol: f64) -> Option<Arc> {
 /// moves (X along the axis, the radius) only along X: a rotary setup's zero stays on its axis
 /// ([`crate::work_zero::resolve`]). A custom toolpath's own lines are written from the setup's
 /// zero, so they are posted as its moves instead.
-/// (survey item 44) The work zero probed: a stop to fit the probe (jogged to about 5 mm above
-/// the stock's corner), its top touched 5 mm in from the corner and Z set there, then (`xyz`)
-/// its low X face and low Y face touched 3 mm down and X, Y set to the faces less the ball's
-/// radius, and a stop to take the probe out. `G38.2` and `G10 L20 P<n>` (the work offset's
-/// number, 0 the current one). In work coordinates (the stock's corner and top less `origin`).
+/// (survey item 44) The work zero probed, in work coordinates (the block less `origin`):
+/// the probe's tool change (with `tool`) or a note that its length offset must be active; a
+/// stop to jog it to about 5 mm above the block's low X, low Y corner, and that spot made the
+/// work offset's corner + 5 mm (`G10 L20 P<n>`, the work offset's number, 0 the current one),
+/// so the moves after it go from where it was jogged, not from an old offset; the top touched
+/// 5 mm in (`G38.2`) and Z set there; the X and Y faces asked for each touched `depth` below the
+/// top, the descent beside the block a `G38.3` (it stops at a touch), the face a `G38.2`, the
+/// axis set to the face past the ball's radius (calibrated, else half the diameter); a stop
+/// to take the probe out. A Y face is left out when a vise's jaws stand above the descent.
 fn probe_lines(
     p: &crate::job::ProbeZero,
     origin: [f64; 3],
     work_offset: Option<&str>,
+    tool_change: &dyn Fn(u32) -> String,
     num: &dyn Fn(f64) -> String,
 ) -> Vec<String> {
-    let Some(at) = p.at else {
+    let Some(bx) = p.block else {
         return vec![comment(
             "marcam: no block to probe: the probing is left out",
         )];
     };
-    let (x0, y0, top) = (at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]);
+    let (lo, hi) = (
+        [bx[0] - origin[0], bx[1] - origin[1]],
+        [bx[3] - origin[0], bx[4] - origin[1]],
+    );
+    let top = bx[5] - origin[2];
     let n = match work_offset {
         Some("G54") => "1".to_string(),
         Some("G55") => "2".into(),
@@ -231,38 +240,75 @@ fn probe_lines(
             .map_or("0".into(), |k| k.to_string()),
         None => "0".into(),
     };
-    let (f, r, up) = (format!("{:.0}", p.feed), p.diameter / 2.0, top + 5.0);
-    let mut out = vec![
-        comment("--- probing the work zero: MACHINE CHECK NEEDED, written by marcam and not yet run on a machine: step through it with a hand on the stop ---"),
+    let (f, up) = (format!("{:.0}", p.feed), top + 5.0);
+    let r = p.radius.unwrap_or(p.diameter / 2.0);
+    let low_z = top - p.depth;
+    let mut out = vec![comment(
+        "--- probing the work zero: MACHINE CHECK NEEDED, written by marcam and not yet run on a machine: step through it with a hand on the stop ---",
+    )];
+    match p.tool {
+        Some(t) => {
+            out.push(comment(&format!(
+                "the probe is T{t}: its length measured at its tool change, as the tools after it"
+            )));
+            out.push(tool_change(t));
+        }
+        None => out.push(comment(
+            "the probe's tool length offset must be the active one (measured as a tool): Z 0 is set from its tip, the tools after it are measured against the same reference",
+        )),
+    }
+    out.extend([
         comment(&format!(
-            "fit the probe, jog it to about 5 mm above the stock's corner (X{} Y{}), then cycle start",
-            num(x0),
-            num(y0)
+            "fit the probe, jog it to about 5 mm above the block's low X, low Y corner (it becomes X{} Y{} Z{}), then cycle start",
+            num(lo[0]),
+            num(lo[1]),
+            num(up)
         )),
         "M0".into(),
         "G90".into(),
-        format!("G0 Z{}", num(up)),
-        format!("G0 X{} Y{}", num(x0 + 5.0), num(y0 + 5.0)),
+        format!(
+            "G10 L20 P{n} X{} Y{} Z{}",
+            num(lo[0]),
+            num(lo[1]),
+            num(up)
+        ),
+        format!("G0 X{} Y{}", num(lo[0] + 5.0), num(lo[1] + 5.0)),
         format!("G38.2 Z{} F{f}", num(top - 5.0)),
         format!("G10 L20 P{n} Z{}", num(top)),
         format!("G0 Z{}", num(up)),
-    ];
-    if p.axes == "xyz" {
-        for (k, axis) in [(0usize, 'X'), (1, 'Y')] {
-            let (sx, sy) = if k == 0 {
-                (x0 - 5.0, y0 + 5.0)
-            } else {
-                (x0 + 5.0, y0 - 5.0)
-            };
-            let face = if k == 0 { x0 } else { y0 };
-            out.push(format!("G0 X{} Y{}", num(sx), num(sy)));
-            // (beside the block, down and back at the probing feed)
-            out.push(format!("G1 Z{} F{f}", num(top - 3.0)));
-            out.push(format!("G38.2 {axis}{} F{f}", num(face + 3.0)));
-            out.push(format!("G10 L20 P{n} {axis}{}", num(face - r)));
-            out.push(format!("G1 {axis}{} F{f}", num(face - 5.0)));
-            out.push(format!("G0 Z{}", num(up)));
+    ]);
+    for (k, axis, face) in [(0usize, 'X', p.x.as_str()), (1, 'Y', p.y.as_str())] {
+        let (edge, dir) = match face {
+            "low" => (lo[k], 1.0),
+            "high" => (hi[k], -1.0),
+            _ => continue,
+        };
+        if k == 1 {
+            if let Some(jt) = p.jaw_top.map(|z| z - origin[2]) {
+                if jt > low_z - r {
+                    out.push(comment(&format!(
+                        "the vise's jaws stand at Z{}, above the probing depth (Z{}): the {face} Y face is not probed, set Y by hand",
+                        num(jt),
+                        num(low_z)
+                    )));
+                    continue;
+                }
+            }
         }
+        // (5 mm outside the face, 5 mm in from the low corner along the other axis)
+        let out_at = edge - dir * 5.0;
+        let other = [lo[1 - k] + 5.0];
+        let (sx, sy) = if k == 0 {
+            (out_at, other[0])
+        } else {
+            (other[0], out_at)
+        };
+        out.push(format!("G0 X{} Y{}", num(sx), num(sy)));
+        out.push(format!("G38.3 Z{} F{f}", num(low_z)));
+        out.push(format!("G38.2 {axis}{} F{f}", num(edge + dir * 3.0)));
+        out.push(format!("G10 L20 P{n} {axis}{}", num(edge - dir * r)));
+        out.push(format!("G1 {axis}{} F{f}", num(out_at)));
+        out.push(format!("G0 Z{}", num(up)));
     }
     out.push(comment("take the probe out, then cycle start"));
     out.push("M0".into());
@@ -602,10 +648,12 @@ pub fn post_lines(
         out.push(fill(line, tool0, 0, &safe));
     }
     if let Some(p) = &opts.probe {
+        let change = |t: u32| fill(&machine.tool_change, t, 0, &safe);
         out.extend(probe_lines(
             p,
             opts.origin,
             opts.work_offset.as_deref(),
+            &change,
             &num,
         ));
     }

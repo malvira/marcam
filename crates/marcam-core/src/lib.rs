@@ -4070,7 +4070,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             zero: None,
             // (the probing starts from the block's corner and top)
             probe: p.probe.clone().map(|pr| job::ProbeZero {
-                at: job.stock_box.map(|sb| [sb.min[0], sb.min[1], sb.max[2]]),
+                block: job.stock_box.map(|sb| {
+                    [
+                        sb.min[0], sb.min[1], sb.min[2], sb.max[0], sb.max[1], sb.max[2],
+                    ]
+                }),
+                jaw_top: job
+                    .stock_box
+                    .zip(job.jaws)
+                    .map(|(sb, grip)| sb.min[2] + grip),
                 ..pr
             }),
             ..p

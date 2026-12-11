@@ -200,9 +200,10 @@ says nothing.
 proposal ([operation-plugins.md](operation-plugins.md)).
 
 Probing the work zero (survey item 44): a setup's `post.probe` (`job::ProbeZero`) is given the
-block's low corner and top as planning makes the toolpath's post options (`at`); the post
-writes the probing block after the header (`post::probe_lines`), in work coordinates. The NC
-check reads `G10` as no move and `G38.x` as a feed move for its line. The estimate leaves the
+block's box and a vise's jaw top as planning makes the toolpath's post options (`block`,
+`jaw_top`); the post writes the probing block after the header (`post::probe_lines`), in work
+coordinates, starting with the jogged spot made the corner + 5 mm (`G10 L20`) so no move uses
+an old offset. The NC check reads `G10` as no move and `G38.x` as a feed move for its line. The estimate leaves the
 probing out (it is the toolpath's moves).
 
 ## Conventions

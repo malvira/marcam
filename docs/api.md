@@ -55,12 +55,17 @@ below; JSON reads too). It holds:
   ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,
   `G59.1`..`G59.3`, `G54.1 P<n>`) and the header lines come after the machine's preamble,
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
-  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. `"probe": {"axes": "xyz",
-  "diameter": 2, "feed": 100}` (survey item 44; machine check needed, not yet run on a machine)
-  starts the program by probing the work zero: a stop (`M0`) to fit the probe jogged to about
-  5 mm above the block's corner, its top touched 5 mm in (`G38.2`) and Z set there (`G10 L20
-  P<n>`, the work offset's number, 0 without one), with `xyz` its low X and low Y faces touched
-  3 mm down and X, Y set to them less the ball's radius, and a stop to take the probe out. A drill operation with
+  `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. `"probe": {"x": "low", "y":
+  "low", "depth": 3, "diameter": 2, "radius": 0.985, "feed": 100, "tool": 9}` (survey item 44;
+  machine check needed, not yet run on a machine) starts the program by probing the work zero:
+  the probe's tool change (`tool`; without it a comment says its length offset must be the
+  active one), a stop (`M0`) to jog it to about 5 mm above the block's low X, low Y corner,
+  that spot made the corner + 5 mm (`G10 L20 P<n>`, the work offset's number, 0 without one)
+  so nothing moves from an old offset, the top touched 5 mm in (`G38.2`) and Z set there, then
+  each face asked for (`x`, `y`: "low", "high" or "none") touched `depth` below the top: down
+  beside it with `G38.3` (it stops at a touch), the face with `G38.2`, the axis set past the
+  ball's radius (`radius` as calibrated, else half `diameter`). A Y face is left out, with a
+  comment, when a vise's jaws stand above the descent. A stop to take the probe out ends it. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck, then `G80`) on a machine whose post has
   `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;

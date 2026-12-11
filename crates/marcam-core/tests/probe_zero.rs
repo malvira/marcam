@@ -1,9 +1,10 @@
 //! Probing the work zero for a part's second side (survey item 44): on
 //! `tests/fixtures/probe_zero` (a block with a pocket in each side, `twosided.scad`), op 2 turns
 //! it over and cuts the underside in G55. Before, the program starts from wherever G55 was set
-//! by hand. With `post.probe` it first stops for the probe, touches the block's top and its low
-//! X and Y faces (`G38.2`), sets G55 from them (`G10 L20 P2`: Z 0, X and Y the faces less the
-//! ball's radius) and stops for the probe to come out; the cutting after it is the same line for
+//! by hand. With `post.probe` it first stops for the probe, makes the jogged spot the corner +
+//! 5 mm, touches the block's top and its low X and Y faces (`G38.3` down beside it, `G38.2` at
+//! the face), sets G55 from them (`G10 L20 P2`: Z 0, X and Y the faces less the calibrated ball
+//! radius) and stops for the probe to come out; the cutting after it is the same line for
 //! line, and the NC check reads it with no issue. The program says the probing needs checking
 //! on the machine: it has not been run on one.
 
@@ -39,20 +40,47 @@ fn op_2_probes_its_zero() {
     }
     let (b, a) = (&out[0], &out[1]);
     let count = |nc: &str, p: &str| nc.lines().filter(|l| l.starts_with(p)).count();
-    assert_eq!(count(b, "G38.2"), 0);
+    assert_eq!(count(b, "G38"), 0);
+    // the top, then each side: down beside it stopping at a touch, then the face
     assert_eq!(count(a, "G38.2"), 3);
+    assert_eq!(count(a, "G38.3"), 2);
+    let at = |l: &str| {
+        a.lines()
+            .position(|x| x == l)
+            .unwrap_or_else(|| panic!("{l}\n{a}"))
+    };
+    // the jogged spot made the corner + 5 mm before any move: nothing from the old G55
+    let jog = at("G10 L20 P2 X0.000 Y0.000 Z5.000");
+    let first_move = a.lines().position(|l| l.starts_with("G0 X")).unwrap();
+    assert!(jog < first_move);
+    // the faces set past the calibrated ball radius (0.985, not the nominal 1)
     for set in [
         "G10 L20 P2 Z0.000",
-        "G10 L20 P2 X-1.000",
-        "G10 L20 P2 Y-1.000",
+        "G10 L20 P2 X-0.985",
+        "G10 L20 P2 Y-0.985",
     ] {
-        assert!(a.lines().any(|l| l == set), "{set}\n{a}");
+        at(set);
     }
     assert_eq!(count(a, "M0"), 2);
     assert!(a.contains("MACHINE CHECK NEEDED"));
+    assert!(a.contains("tool length offset must be the active one"));
     // the cutting the same, from the tool change on
     let from = |nc: &str| nc[nc.find("T1 M6").unwrap()..].to_string();
     assert_eq!(from(a), from(b));
+
+    // the probe as its own tool, and jaws gripping up to 1 mm under the top: its length
+    // measured at its own tool change; the Y faces (the jaws') left out, said so
+    let mut job = jobs.iter().find(|(s, _)| s == "after").unwrap().1.clone();
+    let sb = job.stock_box.unwrap();
+    job.jaws = Some(sb.max[2] - sb.min[2] - 1.0);
+    job.post.as_mut().unwrap().probe.as_mut().unwrap().tool = Some(9);
+    let tp = marcam::plan_with_mesh(&job, Some(&mesh)).unwrap().remove(0);
+    let nc = marcam::post(&tp, &m.post);
+    assert!(nc.lines().any(|l| l.starts_with("T9 M6")), "{nc}");
+    assert_eq!(count(&nc, "G38.3"), 1);
+    assert!(nc.contains("the low Y face is not probed"), "{nc}");
+    assert!(!nc.contains("G10 L20 P2 Y"));
+    assert!(marcam::verify_gcode(&nc, &marcam::limits_for(&tp, &m.post)).is_empty());
 }
 
 #[test]

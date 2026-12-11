@@ -5,9 +5,12 @@
 ### Probing the work zero for a part's second side (survey item 44, branch feature/survey-44-probe-zero)
 
 - A setup's G-code options take `probe` (set in the project file; no field in the app's setup
-  form yet). The program then starts by probing the work zero: a stop to fit the probe, the
-  block's top and its low X and Y faces touched (G38.2), the work offset set from them (G10 L20),
-  and a stop to take the probe out. MACHINE CHECK NEEDED: written to the usual probing G-code
+  form yet). The program then starts by probing the work zero: the probe's tool change (or a
+  note that its length offset must be active), a stop to jog it above the block's corner, that
+  spot made the corner + 5 mm (G10 L20) so no move uses an old offset, the top and the chosen X
+  and Y faces touched (G38.3 down beside the block, G38.2 at the face), the work offset set from
+  them with the calibrated ball radius, and a stop to take the probe out. A Y face under a
+  vise's jaws is left out, with a comment. MACHINE CHECK NEEDED: written to the usual probing G-code
   but not yet run on a machine; the program says so. The NC check now reads G10 and G38 lines.
 
 ### Rotary adaptive finish plans the impeller's body picked again (2026-12-11)
