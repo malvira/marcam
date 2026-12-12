@@ -569,7 +569,7 @@ body[data-wcspick] #view3d canvas { cursor: crosshair; }
 .tp-fields > label:first-child { grid-column: 1 / -1; }
 /* scrub fields (scrub.js): drag sideways on the number, click to type, arrows at the ends to nudge */
 .scrub { position: relative; display: flex; align-items: stretch; width: 100%; min-width: 0; }
-.scrub > input[data-scrub] { flex: 1 1 auto; width: 100%; min-width: 0; padding-left: 18px !important; padding-right: 18px !important; cursor: ew-resize; font-variant-numeric: tabular-nums; }
+.scrub > input[data-scrub] { flex: 1 1 auto; width: 100%; min-width: 0; padding-left: 18px !important; padding-right: 18px !important; cursor: ew-resize; font-variant-numeric: tabular-nums; text-align: center; }
 .scrub > input[data-scrub]:focus { cursor: text; }
 .scrub > .scrub-dec, .scrub > .scrub-inc { position: absolute; top: 1px; bottom: 1px; z-index: 1; width: 16px; min-width: 0; height: auto; padding: 0; margin: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 0; opacity: 0; cursor: pointer; }
 .scrub > .scrub-dec { left: 1px; }

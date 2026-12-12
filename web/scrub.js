@@ -205,10 +205,13 @@ function nudge(el, dir, ev) {
 function caretAt(el, clientX) {
   const cs = getComputedStyle(el);
   const r = el.getBoundingClientRect();
-  const x = clientX - r.left - parseFloat(cs.borderLeftWidth) - parseFloat(cs.paddingLeft) + el.scrollLeft;
   const c = (caretAt.ctx ||= document.createElement("canvas").getContext("2d"));
   c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   const text = el.value;
+  // (the number centred in the box, as Blender has it: where its text starts)
+  const inner = r.width - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const lead = cs.textAlign === "center" ? Math.max(0, (inner - c.measureText(text).width) / 2) : 0;
+  const x = clientX - r.left - parseFloat(cs.borderLeftWidth) - parseFloat(cs.paddingLeft) - lead + el.scrollLeft;
   let best = text.length;
   for (let i = 0; i <= text.length; i++) {
     const w = c.measureText(text.slice(0, i)).width;

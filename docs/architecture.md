@@ -425,7 +425,7 @@ ones a chevron, and their state on the header line in a chip (`.state-chip`, e.g
 choice of 2 to 4 options marked `data-seg` is a segmented control (`segmented.js`), the chosen
 segment in the selection colours; longer lists stay dropdowns, and so does the tool list.
 
-Number fields are scrub fields (`scrub.js`), as in Blender. Dragged sideways on the number, the
+Number fields are scrub fields (`scrub.js`), as in Blender, the number centred. Dragged sideways on the number, the
 value moves one fine step every 6 px: a tenth of the value's power of ten (0.01 at 0.4, 100 at
 1200), fixed when the drag starts; at 0 a tenth of the registry's `typical` size's (else 1 for mm
 and degrees, 100 for feeds). Ctrl moves whole steps snapped to that grid (0.1 at 0.4), Shift ten
