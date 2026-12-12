@@ -68,7 +68,7 @@ Automatic raster angle (survey item 38): `crates/marcam-core/tests/auto_angle.rs
 `tests/fixtures/auto_angle` (a ridge at 30 degrees): the angle found is 120 (and 90 or 150 by a
 grain), auto leaves under 80% of angle 0's most on the flanks, "fixed" is as it was. The usereye
 section "auto raster angle" opens `tests/fixtures/auto_angle/auto_angle_before_after.marcam`. `rows_at_0_as_fine_as_auto` (ignored; `--ignored`) prints passes at 0 degrees 0.35 to
-0.25 apart, for the equal-quality comparison.
+0.25 apart, for the equal-quality comparison. On the op test part: `op_parts_survey38.rs` runs `op_block`'s dome finish with `angle_mode = "auto"`: over its own (round) range no main slope, the G-code unchanged; over the north-east quarter the passes turn to 45 degrees, leaving less on the dome (most 0.0588 to 0.0362 mm) in more time (181 to 217 s), banded.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
