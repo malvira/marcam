@@ -95,3 +95,34 @@ The firmware:
    be safe) above the jaws. The fixture sets no jaw top, so the post's jaw guard does not apply.
 9. The fixture's ball radius is 0.985: it must be Mar's probe's, or X and Y are off by the
    difference.
+
+## 14: the A axis's top rate in the post
+
+What the branch does (feature/survey-14-arate 7102f0a4, post.rs): with `max_a_rate` set, each
+rotary move's time is at least |dA| / max_a_rate, and its F is written from that time in the
+profile's feed mode. The Z1 profile is `degrees_as_length`: F = sqrt(dx2 + dz2 + dA2) / time. The
+estimate reads F back the same way. Fixture: tests/fixtures/a_rate, rings with a 2 mm ball, the
+tip 3 to 4.2 mm from the axis; after = `z1_max_a_rate.machine.json` (max_a_rate 3600).
+
+What the Z1 does (Mar's survey 12 runs, 2026-12-11; the Carvera firmware's `append_milestone`
+has the same shape): A alone, F is deg/min; A with any linear motion, the move takes the longer
+of the linear travel and A's arc at the tip's distance from the axis, over F (mm/min).
+
+**14's cap and estimate do not match the Z1.** 10048 of the program's 10195 feed moves move Z and
+A together (dZ a few hundredths of a mm, dA 2 to 4 degrees). On the Z1 their F is mm/min of arc at
+3 to 4 mm from the axis, so F3600 asks A for about 50000 to 69000 deg/min: only A's own top
+rate in the firmware slows it. Under the Z1 rule (`14/tools/kit14.py`), after the cap A still runs
+over 3600 deg/min on all 10048 of them (fastest asked 68561); the cap holds only on the pure-A
+moves (before: 16 of them over, after: none). The turning part takes about 1:39 if A tops at
+21600 deg/min (the profile's figure, not measured; 0:51 with no limit at all), against marcam's
+11:09 before and 11:51 after. Before and after come out the same on the Z1.
+
+The cause is the Z1 profile's `degrees_as_length`, which survey 12 showed wrong; 14 works through
+it. Bug for the build thread (feature branch not changed): with the Z1's rule a move with A and a
+linear axis needs F = max(linear travel, arc at the tip's radius) / time and a pure A move F =
+|dA| / time, where time = max(path / feed, |dA| / max_a_rate); the estimate must read F the same
+way. Then A never passes the cap. Part C measures it: Studio's times against 12:12 and 12:55.
+
+Checks on the two air files: `marcam verify` 0 issues; `marcam estimate` 12:12 / 12:55 with both
+profiles; `nc_check::run` only "a cut with the spindle off" (intended). The branch's own program
+(gen/after/rings.nc) 0 problems.

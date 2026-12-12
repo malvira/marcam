@@ -1,7 +1,7 @@
 # Z1 machine checks: what to run, in order
 
-Two checks, each in its own folder. Nothing in either part cuts. Do Part A and Part B on
-different days if you like; within a part, do the steps in order and stop at the first STOP.
+Three checks, each in its own folder. Nothing in either part cuts. Do the parts on different days
+if you like; within a part, do the steps in order and stop at the first STOP.
 Every file is G-code you load in Makera Studio as usual.
 
 General, every run:
@@ -118,3 +118,33 @@ find out whether the Z1 does the same. Their answers decide which files you run 
 20. Report: the PRB lines, G55 in Studio before and after, the photos, any alarm text.
 21. After Part B: set G54 Z again before any other job. Any G10 with a Z word makes the probe the
     tool length reference (firmware), so Z set earlier with another tool may be off.
+
+---
+
+## Part C: the A axis's top rate in the post (survey 14), folder `14/`
+
+Air only, spindle off, NO stock in the chuck. Two runs of the same rings program (a 2 mm ball
+finishing a twisted 6 x 6 bar in rings): before the cap, and after it (A held to 3600 deg/min).
+
+### C0. Setup
+
+1. Nothing in the chuck, no tailstock. The tip passes 3 to 4.2 mm from the axis, exactly as in
+   the real job, so the timing is the real one. (Raising it in Z would change the Z1's timing:
+   it counts A's arc at the tip's distance from the axis.)
+2. Zero: Y0 and Z0 on the rotation axis; X0 at least 40 mm in front of the jaw faces (the
+   program stays between X-28 and X0).
+3. Any tool as T1 (the program names a 2 mm ball). A phone stopwatch.
+
+### C1. `01_before_air.nc`, then `02_after_air.nc`
+
+4. Run each. Time from when A starts turning to when it stops (A turns the whole time, 88
+   turns). Also note Studio's total run time.
+5. marcam's estimates: before 12:12, after 12:55 (each with 1:03 of tool change and dwells; the
+   turning part 11:09 and 11:51). My reading of the Z1 rule from survey 12 says the turning part
+   will be much shorter, about 1:40 if A's top rate is 21600 deg/min, and the before and after
+   about the same (findings.md).
+6. Watch and listen: A at its top speed the whole time (a steady high whine is expected), any
+   stutter, A lagging or jerking, any alarm. STOP if A grinds or the 4th axis loses position
+   (an A that ends visibly off where it started: it should end on a whole turn).
+7. Report: the stopwatch time and Studio's time for each, what A sounded like, any alarm text.
+   The two times give A's real top rate (`14/check_report.md` says how).
