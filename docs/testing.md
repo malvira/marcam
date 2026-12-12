@@ -70,7 +70,7 @@ Bull nose (survey item 41): `crates/marcam-core/tests/bullnose.rs` on
 the real bull nose in the simulation, the bull-nose plan gouges nothing, leaves less than the
 flat-model plan, and no more than 0.02 over passes 0.1 apart (the dish's hollow, 0.05 deep under
 the 4 mm flat, no stepover reaches); the profile and floor scallop formula. The usereye section
-"bull nose" opens the same project.
+"bull nose" opens the same project. On the op test part: `op_parts_survey41.rs` finishes `op_block`'s dome (after its rough3d, over a 10 x 10 range round it) with a 3.175 mm cutter with 0.5 mm corners, 0.02 scallop, as a square flat and with `corner_radius = 0.5`: both clean; cut by the real bull nose, most left on the dome 0.314 to 0.0017 mm, 153 to 552 s. (Over the op's own range, with the part's sides and pocket walls in it, the stepover search falls to about 0.02 mm: a 3.7 hour finish.)
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
