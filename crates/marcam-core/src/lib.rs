@@ -1839,11 +1839,14 @@ fn too_fine(program: &str, op: &Operation) -> Error {
 /// than the others' settings, at its best end on a fine part ([`budget::FINISH_LIMIT`]). So does a
 /// rotary flowline over the blades' sides facing the walls (Mar, 2026-12-10: refused on his
 /// impeller at normal finish settings; it took 549 million there at a 0.4 finish, 95 s natively,
-/// against 282 million without facing the walls).
+/// against 282 million without facing the walls). So does rotary wall finishing with the tool off
+/// the axis (a Y offset, or facing the walls): on the full-size test impeller a picked blade side
+/// leaning over its floor is reached that way only, and at a 0.3 mm step it was refused.
 pub fn op_limit(op: &Operation) -> u64 {
     match op {
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => budget::FINISH_LIMIT,
         Operation::RotaryFlowline(f) if faces_walls(f) => budget::FINISH_LIMIT,
+        Operation::RotaryWall(w) if w.y_offset != 0.0 || w.follow_walls => budget::FINISH_LIMIT,
         _ => budget::OP_LIMIT,
     }
 }

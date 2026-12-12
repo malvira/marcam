@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Rotary wall with a Y offset plans at a finishing step (2026-12-12)
+
+On the full-size test impeller, with each blade side picked as its own face, rotary wall finishing
+on a side that leans over its floor touched only its top 4 mm, 2% of it: the tool over the axis
+cannot see under the lean, and facing the walls turns it from there. Upright 4 mm off the axis
+(Y offset 4), facing the walls, it reaches 91% of the side, about all a 2 mm ball can, but at a
+0.3 mm step it was refused as "too fine to plan" (it worked at 0.6). Rotary wall with the tool off
+the axis now gets the finishing budget the facing flowline has: 0.3 mm plans in 16 to 24 s
+natively. Over the axis it keeps the usual one.
+
 ### A parallel finish down steep walls keeps off the top's rounded corners (2026-12-12)
 
 The toolpath survey (item 21), a mould core with 82-degree walls 8 mm high and a domed top with rounded corners: the 3D parallel finish (`raster3d`) cut 0.013 mm into the top's corners (read in 3D against the mesh). A straight move down a wall from just past the corner was split only where the surface stood off it at its middle or quarters, and a 7 mm descent passed up to 0.7 mm under the corner between them. A finish's move is now split wherever the surface rises above it by more than the path's tolerance, looked at every 0.05 mm across or up the move, whichever is more. The core reads 0.0050 mm, the tolerance itself (a straight move's sag under a rounded corner between two points on it). `tests/steep_core_corners.rs` (the core as `tests/fixtures/steep/steep_core.scad`).

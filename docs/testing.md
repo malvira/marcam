@@ -562,6 +562,10 @@ usereye's "flowline facing the walls plans" (a copy of Mar's impeller-15 with th
 `impeller-15-face-walls.marcam` in the local fixtures; skipped without it): planned, not refused, Y
 varying along the passes with A.
 
+Rotary wall finishing with the tool off the axis (a Y offset, or facing the walls) is given the finishing
+budget too (2026-12-12: on the full-size test impeller a picked blade side leaning over its floor is
+reached only that way, and a 0.3 mm step was refused): `tests/wall_budget.rs`.
+
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
 The finish test's chart (which dome and dish got which scallop and feed) from Tools > Finish test chart and
