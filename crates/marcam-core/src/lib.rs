@@ -2609,8 +2609,27 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let Cutter::Flat { radius } = cutter.expect("set above") else {
                         return Err(wrong("flat"));
                     };
-                    let rep = strategy::rotary_flank(&mut b, mesh, radius, safe_r, o)
+                    // (the part's drop for the tool with the stock to leave: no pose stands into it)
+                    let od = index_cache::offset(
+                        mesh,
+                        Cutter::Flat {
+                            radius: radius + o.leave_radial.max(0.0),
+                        },
+                    );
+                    let rep = strategy::rotary_flank(&mut b, mesh, &od, radius, safe_r, o)
                         .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    if rep.shortened > 0 {
+                        b.warnings.push(format!(
+                            "flank cutting: {} wall(s) cut short where the tool would run into the part beyond them (the disc or hub at their ends, or another wall): up to {:.1} mm along X left uncut",
+                            rep.shortened, rep.cut_short_mm
+                        ));
+                    }
+                    if rep.skipped > 0 {
+                        b.warnings.push(format!(
+                            "flank cutting: {} wall(s) left uncut: the tool runs into the part beyond them all along (a smaller tool, or the waterlines)",
+                            rep.skipped
+                        ));
+                    }
                     if rep.off_line > o.tolerance.max(0.01) {
                         b.warnings.push(format!(
                             "flank cutting: a wall is up to {:.3} mm off a straight line from its foot to its top (not ruled across the axis): the side of the tool keeps clear of it, leaving up to that much",

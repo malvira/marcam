@@ -14,6 +14,7 @@
 
 use super::rotary_wall::{upright, MAX_DA};
 use crate::det::Det;
+use crate::dropcutter::OffsetDrop;
 use crate::job::RotaryWall;
 use crate::kinematics::{solve_a, to_machine};
 use crate::mesh::Mesh;
@@ -168,12 +169,27 @@ pub struct FlankReport {
     /// straight across X, the wall turns under it, so it is kept clear of the wall within its
     /// diameter either side and leaves up to this much.
     pub twist_left: f64,
+    /// Walls shortened where the tool would run into the part beyond them (the disc or hub at
+    /// their ends, another blade), and how far along X is left uncut that way at most (mm).
+    pub shortened: usize,
+    pub cut_short_mm: f64,
+    /// Walls not cut at all: the tool runs into the part beyond them all along.
+    pub skipped: usize,
 }
 
-/// Plan the flank passes: `mesh` the part (rotary frame), `radius` the flat end mill's.
+/// How far (mm) the tool may stand into the part at a pose before the pose is given up: the
+/// tool's side only grazes the wall it cuts, by [`CLEAR`].
+const HIT: f64 = 0.005;
+
+/// Plan the flank passes: `mesh` the part (rotary frame), `radius` the flat end mill's, `od` the
+/// part's drop for that flat grown by the stock to leave ([`OffsetDrop`]: the tool upright off
+/// the axis, from its tip up). No pose stands the tool into the part: where it would (its end or
+/// side in the disc or hub beyond the wall, or another blade), the pass is cut short there, and a
+/// wall it cannot reach anywhere is left out.
 pub fn rotary_flank(
     b: &mut Builder,
     mesh: &Mesh,
+    od: &OffsetDrop,
     radius: f64,
     safe_r: f64,
     op: &RotaryWall,
@@ -245,6 +261,9 @@ pub fn rotary_flank(
         off_line: 0.0,
         flute_needed: 0.0,
         twist_left: 0.0,
+        shortened: 0,
+        cut_short_mm: 0.0,
+        skipped: 0,
     };
     let mut out: Vec<Move> = Vec::new();
     let mut a_was = b.a;
@@ -349,36 +368,75 @@ pub fn rotary_flank(
             pts.push([p[0], p[1], p[2], a]);
             a_prev = a;
         }
-        // (cut from the part's free end, +X, towards the chuck: the pass reversed)
-        let pts: Vec<[f64; 4]> = pts.into_iter().rev().collect();
-        let s = pts[0];
-        let e = *pts.last().expect("a pass has points");
-        // (no rapid comes down into the stock. Where the pass starts at the part's free end the
-        // tool comes down beyond it, clear of it by its radius, on a ramp at the operation's
-        // ramp angle away from the part, and feeds in along X; elsewhere it feeds down its own
-        // axis from the safe height at the plunge feed. At the end it feeds back up its axis, over the part, and
-        // lifts)
-        let above = (max_r + 1.0).min(safe_r).max(s[2]);
-        let from_end = s[0] + radius >= part_x.1 - 1e-6;
-        if from_end {
-            let sx = s[0] + radius + 1.0;
-            let run = (safe_r - s[2]) / ramp_tan;
-            out.push(upright(sx + run, s[1], safe_r, s[3], None));
-            out.push(upright(sx, s[1], s[2], s[3], Some(op.feed)));
-            out.push(upright(s[0], s[1], s[2], s[3], Some(op.feed)));
-        } else {
-            // (all the way down at the plunge feed: a descent at the cutting feed breaks the
-            // machine's plunge limit)
-            out.push(upright(s[0], s[1], safe_r, s[3], None));
-            out.push(upright(s[0], s[1], s[2], s[3], Some(op.plunge_feed)));
+        // (no pose stands into the part, nor the move to the next: the tool dropped on along its
+        // own axis, from above, stops no higher than the pose's tip. Where it would be higher,
+        // the tool's end or side runs into the part beyond the wall: the pass is broken there)
+        let deficit = |p: [f64; 4]| od.tip(p[0], p[3], p[1], 0.0) - p[2];
+        let mut ok: Vec<bool> = pts.iter().map(|&p| deficit(p) <= HIT).collect();
+        for k in 1..pts.len() {
+            let (p, q) = (pts[k - 1], pts[k]);
+            let mid = [0, 1, 2, 3].map(|c| 0.5 * (p[c] + q[c]));
+            if deficit(mid) > HIT {
+                ok[k - 1] = false;
+                ok[k] = false;
+            }
         }
-        for p in &pts[1..] {
-            out.push(upright(p[0], p[1], p[2], p[3], Some(op.feed)));
+        let mut runs: Vec<Vec<[f64; 4]>> = Vec::new();
+        let mut run: Vec<[f64; 4]> = Vec::new();
+        for (k, &p) in pts.iter().enumerate() {
+            if ok[k] {
+                run.push(p);
+            } else if !run.is_empty() {
+                runs.push(std::mem::take(&mut run));
+            }
         }
-        out.push(upright(e[0], e[1], above.max(e[2]), e[3], Some(op.feed)));
-        out.push(upright(e[0], e[1], safe_r, e[3], None));
-        a_was = e[3];
-        last = Some(e);
+        if !run.is_empty() {
+            runs.push(run);
+        }
+        runs.retain(|r| r.len() >= 2);
+        let span = |r: &[[f64; 4]]| (r[r.len() - 1][0] - r[0][0]).abs();
+        let kept: f64 = runs.iter().map(|r| span(r)).sum();
+        let whole = span(&pts);
+        if runs.is_empty() {
+            report.skipped += 1;
+            continue;
+        }
+        if whole - kept > 1e-6 {
+            report.shortened += 1;
+            report.cut_short_mm = report.cut_short_mm.max(whole - kept);
+        }
+        // (cut from the part's free end, +X, towards the chuck: the runs reversed)
+        for run in runs.into_iter().rev() {
+            let pts: Vec<[f64; 4]> = run.into_iter().rev().collect();
+            let s = pts[0];
+            let e = *pts.last().expect("a pass has points");
+            // (no rapid comes down into the stock. Where the pass starts at the part's free end the
+            // tool comes down beyond it, clear of it by its radius, on a ramp at the operation's
+            // ramp angle away from the part, and feeds in along X; elsewhere it feeds down its own
+            // axis from the safe height at the plunge feed. At the end it feeds back up its axis, over the part, and
+            // lifts)
+            let above = (max_r + 1.0).min(safe_r).max(s[2]);
+            let from_end = s[0] + radius >= part_x.1 - 1e-6;
+            if from_end {
+                let sx = s[0] + radius + 1.0;
+                let run = (safe_r - s[2]) / ramp_tan;
+                out.push(upright(sx + run, s[1], safe_r, s[3], None));
+                out.push(upright(sx, s[1], s[2], s[3], Some(op.feed)));
+                out.push(upright(s[0], s[1], s[2], s[3], Some(op.feed)));
+            } else {
+                // (all the way down at the plunge feed: a descent at the cutting feed breaks the
+                // machine's plunge limit)
+                out.push(upright(s[0], s[1], safe_r, s[3], None));
+                out.push(upright(s[0], s[1], s[2], s[3], Some(op.plunge_feed)));
+            }
+            for p in &pts[1..] {
+                out.push(upright(p[0], p[1], p[2], p[3], Some(op.feed)));
+            }
+            out.push(upright(e[0], e[1], above.max(e[2]), e[3], Some(op.feed)));
+            out.push(upright(e[0], e[1], safe_r, e[3], None));
+            a_was = e[3];
+            last = Some(e);
+        }
     }
     // back over the axis at the safe height
     if let Some(e) = last {

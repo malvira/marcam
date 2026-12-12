@@ -11,6 +11,11 @@
 - Fix (12-12): a flank pass that starts inside the part (not at its free end) comes down from
   the safe height at the plunge feed; it fed its first 3 mm at the cutting feed, over the
   machine's plunge limit (8 NC checker issues on the op test part `op_impeller`).
+- Fix (12-12): no flank pass runs the tool into the part beyond the wall it cuts. On
+  `op_impeller` the flat's side went 3.03 mm into the back disc at the blades' ends; each pose
+  is now dropped on along the tool's axis and the pass cut short where the tool would hit (there:
+  8 walls, up to 0.9 mm along X left uncut, with a warning); a wall it cannot reach at all is
+  left out with a warning.
 
 ### Rotary wall finishing keeps to the faces picked (2026-12-12)
 
