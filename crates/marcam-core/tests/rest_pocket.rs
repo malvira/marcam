@@ -8,7 +8,10 @@ use std::path::PathBuf;
 
 fn jobs() -> Vec<(String, marcam::Job)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rest2d");
-    let (text, _) = marcam::project_file::read_bundle(&std::fs::read(dir.join("rest2d_before_after.marcam")).unwrap()).unwrap();
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(dir.join("rest2d_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
     let libs = marcam::profiles::builtin_libraries();
     marcam::project::jobs_from_any_with(&text, &libs, &|_| None).unwrap()
 }
@@ -21,19 +24,39 @@ fn run(job: &marcam::Job) -> (f64, f64) {
     let issues = verify_gcode(&post(&tps[0], &m.post), &limits_for(&tps[0], &m.post));
     assert!(issues.is_empty(), "{:?}", &issues[..issues.len().min(3)]);
     let t = marcam::estimate::estimate_toolpath(&tps[0], &m);
-    let small = t.ops.iter().filter(|(id, _, _)| *id == 1).map(|o| o.2).sum::<f64>();
+    let small = t
+        .ops
+        .iter()
+        .filter(|(id, _, _)| *id == 1)
+        .map(|o| o.2)
+        .sum::<f64>();
     let mut hm = Heightmap3::new(job.stock_box.as_ref().unwrap(), 0.05);
     let cutter = |n: u32| cutter_for(n, job.tool(n)?.shape).ok();
     let st = simulate3(&mut hm, &tps[0], &cutter, 0.02);
     assert!(st.rapid_hits.is_empty());
-    let outline = [[10.0, 8.0], [50.0, 8.0], [50.0, 28.0], [32.0, 28.0], [32.0, 38.0], [28.0, 38.0], [28.0, 28.0], [10.0, 28.0]];
-    let field = marcam::offset::DistanceField::new(&[outline.iter().copied().chain([outline[0]]).collect()], 0.05, f64::INFINITY);
+    let outline = [
+        [10.0, 8.0],
+        [50.0, 8.0],
+        [50.0, 28.0],
+        [32.0, 28.0],
+        [32.0, 38.0],
+        [28.0, 38.0],
+        [28.0, 28.0],
+        [10.0, 28.0],
+    ];
+    let field = marcam::offset::DistanceField::new(
+        &[outline.iter().copied().chain([outline[0]]).collect()],
+        0.05,
+        f64::INFINITY,
+    );
     let mut most: f64 = 0.0;
     for j in 0..hm.ny {
         for i in 0..hm.nx {
             let (x, y) = hm.centre(i, j);
-            let fi = (((x - field.x0) / field.h).round() as isize).clamp(0, field.nx as isize - 1) as usize;
-            let fj = (((y - field.y0) / field.h).round() as isize).clamp(0, field.ny as isize - 1) as usize;
+            let fi = (((x - field.x0) / field.h).round() as isize).clamp(0, field.nx as isize - 1)
+                as usize;
+            let fj = (((y - field.y0) / field.h).round() as isize).clamp(0, field.ny as isize - 1)
+                as usize;
             if field.d[fj * field.nx + fi] > 1.05 {
                 most = most.max(hm.z[j * hm.nx + i] - (-4.0));
             }
