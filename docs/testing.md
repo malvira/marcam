@@ -385,6 +385,10 @@ Rules:
   section "scrub fields" drives one by its name on the screen. Its step maths and typed values are
   unit-tested in `web/tests/scrub.test.mjs` (in the fast gate). `--dark` and `--light` run the
   page with the system set to dark or light (neither: as the machine is set).
+- The view's two sets of toggles (planning and the simulation): the user-eye section "view
+  modes" starts from a fresh browser on the plate and reads the toggles' pressed state as a person
+  sees them. It opens and closes the playback, changes a toggle in each mode, and checks that each
+  mode comes back as it was left, with nothing planned and the camera still.
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)

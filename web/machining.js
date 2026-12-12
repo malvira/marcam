@@ -94,7 +94,6 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   // corner, each with a key, remembered. View only: nothing is planned or simulated again
   // for them, except the stock, which shows the background simulation's result (and runs
   // it if there is none yet).
-  const VIEW_KEY = "marcam.view";
   // (leftLo, leftHi: the material-left colour bar's extents, mm)
   const VIEW_DEFAULT = { part: true, stock: false, left: false, leftLo: 0, leftHi: 0.5, paths: "all", rapids: false, tool: true, only: false, chuck: false, tailstock: false, outline: true };
   /** The stock shown: its toggle; (Mar's carry-through) or, in a setup with no model (a cut
@@ -112,17 +111,54 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** An object's own id for keys (made on first asking). */
   const idOf = (o) => (o ? (o.__id ||= Math.random()) : 0);
   const partScreen = () => state.tree?.focus === "part" && !state.tree?.selected;
-  const view = { ...VIEW_DEFAULT };
-  try {
-    const saved = JSON.parse(recall(VIEW_KEY) || "null");
-    if (saved && typeof saved === "object") for (const k of Object.keys(VIEW_DEFAULT)) if (k in saved && typeof saved[k] === typeof VIEW_DEFAULT[k]) view[k] = saved[k];
-  } catch {}
-  if (!["all", "playhead", "off"].includes(view.paths)) view.paths = "all";
-  if (!(view.leftHi > view.leftLo && view.leftLo >= 0 && view.leftHi <= 10)) [view.leftLo, view.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
-  // (Only hides every other operation's path: a view of the moment, never brought back from
-  // an earlier visit)
-  view.only = false;
+  // (Mar, 2026-12-11) planning and the simulation (the playback's controls open) each keep their
+  // own toggles: planning shows the part with its toolpaths, the simulation the simulated stock
+  // left with no toolpaths; switching brings back each one's toggles as it was left. Each set
+  // remembered in this browser; the material-left bar's extents shared by both.
+  const VIEW_KEYS = { plan: "marcam.view.plan", sim: "marcam.view.sim" };
+  const MODE_DEFAULT = { plan: { ...VIEW_DEFAULT }, sim: { ...VIEW_DEFAULT, part: false, stock: true, paths: "off", outline: false } };
+  const loadSet = (mode) => {
+    const v = { ...MODE_DEFAULT[mode] };
+    try {
+      const saved = JSON.parse(recall(VIEW_KEYS[mode]) || "null");
+      if (saved && typeof saved === "object") for (const k of Object.keys(VIEW_DEFAULT)) if (k in saved && typeof saved[k] === typeof VIEW_DEFAULT[k]) v[k] = saved[k];
+    } catch {}
+    if (!["all", "playhead", "off"].includes(v.paths)) v.paths = MODE_DEFAULT[mode].paths;
+    if (!(v.leftHi > v.leftLo && v.leftLo >= 0 && v.leftHi <= 10)) [v.leftLo, v.leftHi] = [VIEW_DEFAULT.leftLo, VIEW_DEFAULT.leftHi];
+    // (Only hides every other operation's path: a view of the moment, never brought back from
+    // an earlier visit)
+    v.only = false;
+    return v;
+  };
+  const viewSets = { plan: loadSet("plan"), sim: loadSet("sim") };
+  let viewMode = "plan";
+  const view = { ...viewSets.plan };
   m.view = view;
+  /** The shown toggles remembered as this mode's (the colour bar's extents for both). */
+  const saveView = () => {
+    viewSets[viewMode] = { ...view };
+    remember(VIEW_KEYS[viewMode], JSON.stringify(view));
+    const other = viewMode === "plan" ? "sim" : "plan";
+    if (viewSets[other].leftLo !== view.leftLo || viewSets[other].leftHi !== view.leftHi) {
+      Object.assign(viewSets[other], { leftLo: view.leftLo, leftHi: view.leftHi });
+      remember(VIEW_KEYS[other], JSON.stringify(viewSets[other]));
+    }
+  };
+  /** Planning or the simulation: the toggles that mode had when it was left (view only:
+   *  nothing planned; the camera stays). Callers lay the layers out after. */
+  function setViewMode(mode) {
+    if (mode === viewMode) return;
+    viewSets[viewMode] = { ...view };
+    viewMode = mode;
+    const stockWas = stockOn();
+    Object.assign(view, viewSets[mode], { only: false });
+    m.viewMode = mode;
+    syncInputs();
+    if (stockOn() !== stockWas || view.left) m.finalKey = null;
+    if (stockOn() && !state.sim && mode === "plan") window.__marcam.statsInBackground?.();
+  }
+  m.viewMode = viewMode;
+  (window.__marcam ||= {}).viewMode = () => viewMode;
   // (the older switches stay as the state the rest of the app reads)
   const syncInputs = () => {
     $("showPart").checked = view.part;
@@ -219,7 +255,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   function setLeftRange(lo, hi) {
     view.leftLo = lo;
     view.leftHi = hi;
-    remember(VIEW_KEY, JSON.stringify(view));
+    saveView();
     m.finalKey = null;
     renderLeftBar();
     applyLayers();
@@ -277,7 +313,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (!(k in view)) return;
     if (k === "paths") view.paths = { all: "playhead", playhead: "off", off: "all" }[view.paths];
     else view[k] = !view[k];
-    remember(VIEW_KEY, JSON.stringify(view));
+    saveView();
     syncInputs();
     renderToggles();
     if (k === "stock" || k === "left") {
@@ -338,6 +374,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
    *  it is on. */
   async function expand() {
     m.expanded = true;
+    setViewMode("sim");
     // (at once: the final stock steps aside for the part while the playback is made again)
     showFinalStock();
     applyLayers();
@@ -362,6 +399,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   function collapse() {
     if (m.playing) $("simPlay").click();
     m.expanded = false;
+    setViewMode("plan");
     showFinalStock();
     applyLayers();
     document.body.dataset.playback = "";
@@ -1851,6 +1889,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // the controls folded away and the small play button hidden: both gone) folded, the play
     // button back to open it again
     m.expanded = false;
+    setViewMode("plan");
     document.body.dataset.playback = "";
     window.__marcam.handles?.refresh?.();
     window.__marcam.partingHandles?.refresh();
@@ -1978,6 +2017,8 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   // (Playback: the controls open, the playback made again at the same place)
   $("simOpen").addEventListener("click", () => {
     m.expanded = true;
+    setViewMode("sim");
+    renderToggles();
     document.body.dataset.playback = "open";
     window.__marcam.handles?.refresh?.();
     window.__marcam.partingHandles?.refresh();

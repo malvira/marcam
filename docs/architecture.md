@@ -444,6 +444,12 @@ choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, 
 fields. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
 centre of the 3D view, over it, so the view keeps all its room; the view cube stays in its corner.
 
+The toggles come in two sets (`machining.js`, `setViewMode`): planning (`marcam.view.plan`: the
+part with its toolpaths by default) and the simulation, which is the playback's controls open
+(`marcam.view.sim`: the simulated stock, no toolpaths). Opening the playback (`expand`, Playback)
+switches to the simulation's set, and folding or closing it switches back. Each set is remembered
+as it was left, and the material-left bar's extents are shared by both.
+
 ## Adding to the architecture
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a

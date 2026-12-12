@@ -9737,6 +9737,66 @@ try {
     }
     await clean("scrub fields");
   }
+  // ---------------------------------------------------------------- view modes
+  // (Mar, 2026-12-11) planning and the simulation each keep their own view toggles: planning the
+  // part with its toolpaths, the simulation the simulated stock with no toolpaths; switching brings
+  // each back as it was left. A fresh browser (both sets forgotten): the plate, the view's
+  // buttons read as a person sees them (pressed or not), the play button, the playback closed,
+  // a toggle changed in each, back and forth; nothing planned, the camera still
+  if (want("view modes")) {
+    await read("localStorage.removeItem('marcam.view.plan'); localStorage.removeItem('marcam.view.sim'); true");
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.length > 0 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    const pressed = () => read(`(() => { const vis = ${VISIBLE}; const o = {}; for (const b of document.querySelectorAll('#viewToggles button[data-v]')) if (vis(b)) o[b.dataset.v] = b.dataset.v === 'paths' ? b.dataset.state : b.getAttribute('aria-pressed') === 'true'; return o; })()`);
+    const cam = () => read("(() => { const c = window.__marcam.state.three.camera; return [...c.position.toArray(), c.zoom].map((x) => +x.toFixed(4)).join(','); })()");
+    const plans = () => read("(window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0)");
+    const plan0 = await pressed();
+    check("view modes: a fresh browser plans with the part and its toolpaths (no simulated stock)", plan0.part === true && plan0.paths === "all" && plan0.stock === false && plan0.left === false, JSON.stringify(plan0));
+    const cam0 = await cam();
+    const p0 = await plans();
+    // the simulation: the play button, then paused
+    await click("#vtPlay");
+    await waitFor(() => read("document.body.dataset.playback === 'open'"), "the playback open", 60000);
+    await sleep(800);
+    await read("(() => { if (window.__marcam.state.machining.playing) document.getElementById('simPlay').click(); return true; })()");
+    const sim0 = await pressed();
+    check("view modes: the simulation shows the simulated stock, no toolpaths", sim0.stock === true && sim0.paths === "off" && sim0.part === false, JSON.stringify(sim0));
+    // a toggle changed there: the part on
+    await click("#viewToggles button[data-v=part]");
+    await sleep(200);
+    await click("#simClose");
+    await waitFor(() => read("document.body.dataset.playback !== 'open'"), "the playback closed", 30000);
+    await sleep(300);
+    const plan1 = await pressed();
+    check("view modes: back to planning, planning's toggles as they were", plan1.part === true && plan1.paths === "all" && plan1.stock === false, JSON.stringify(plan1));
+    // one changed in planning: the rapids on
+    await click("#viewToggles button[data-v=rapids]");
+    await sleep(200);
+    await click("#vtPlay");
+    await waitFor(() => read("document.body.dataset.playback === 'open'"), "the playback open again", 60000);
+    await sleep(800);
+    await read("(() => { if (window.__marcam.state.machining.playing) document.getElementById('simPlay').click(); return true; })()");
+    const sim1 = await pressed();
+    check("view modes: the simulation again as it was left (the part on), planning's rapids not carried", sim1.part === true && sim1.stock === true && sim1.paths === "off" && sim1.rapids === false, JSON.stringify(sim1));
+    await click("#viewToggles button[data-v=part]");
+    await click("#simClose");
+    await waitFor(() => read("document.body.dataset.playback !== 'open'"), "the playback closed again", 30000);
+    await sleep(300);
+    const plan2 = await pressed();
+    check("view modes: planning again with its rapids on", plan2.rapids === true && plan2.part === true && plan2.paths === "all" && plan2.stock === false, JSON.stringify(plan2));
+    await click("#viewToggles button[data-v=rapids]");
+    const p1 = await plans();
+    const cam1 = await cam();
+    check("view modes: switching planned nothing and the camera stayed", p1 === p0 && cam1 === cam0, JSON.stringify({ p0, p1, cam0, cam1 }));
+    const saved = await read("({ plan: JSON.parse(localStorage.getItem('marcam.view.plan') || '{}'), sim: JSON.parse(localStorage.getItem('marcam.view.sim') || '{}') })");
+    check("view modes: each set remembered in this browser", saved.plan.paths === "all" && saved.sim.paths === "off" && saved.sim.stock === true, JSON.stringify(saved));
+    await clean("view modes");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size

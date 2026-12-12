@@ -13,7 +13,7 @@ const OUT = arg("--out", join(root, "web", "tests", "screenshots"));
 const app = await startApp(ROOT ? { root: ROOT } : {});
 const { js } = app;
 try {
-  await js("localStorage.removeItem('marcam.view'); true");
+  await js("localStorage.removeItem('marcam.view.plan'); localStorage.removeItem('marcam.view.sim'); true");
   const ready = async () => {
     await waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result && window.__marcam.planIdle?.() !== false"), "planned", 240000);
     await sleep(2500);

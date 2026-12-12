@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Planning and the simulation each keep their own view (2026-12-11)
+
+The view's toggles are now kept apart for planning and for the simulation (the playback open). Planning starts with the part and its toolpaths; the simulation starts with the simulated stock and no toolpaths. Each mode comes back with its toggles as you left them, and this browser remembers both. Switching between them never plans again and leaves the camera where it is.
+
 ### Number fields you drag, as in Blender (2026-12-10)
 
 (Mar's UI overhaul, phase 3: "lets go with blender sliders".) The number fields of the operation form, the stock pane, the setup's form, the tool form and the tool dialog are scrub fields, the number centred in the box. Drag sideways on the number to change it: one small step every 6 px (a tenth of the value's size: 0.01 at 0.4, 100 at 1200), Ctrl for whole steps (0.1 at 0.4), Shift for ten times finer. The value shows as you drag; the operation plans once, when you let go. A click without dragging puts the caret where you clicked, to type; Enter or leaving the field sets it, Esc puts it back. Type inches in a mm field and they are converted: `2in` or `2"` is 50.8, `1/8 in` is 3.175. A value out of range or that cannot be read stays red with the reason under it ("Highest is 90") and is not applied. The small arrows at the ends, the arrow keys and the wheel nudge it one step; the wheel only once the pointer has rested on the field (or it has the focus), so scrolling the pane past it changes nothing. A field still at its default is grey italic. Positions and coordinates, tools, choices and the finish slider stay as they were.
