@@ -6126,13 +6126,20 @@ try {
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
-    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the project opened", 60000 * SLACK);
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after1]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("feedsched_after");
-    check("feed from engagement: the project planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    check("feed from engagement: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
     await clean("feed from engagement");
   }
   // ---------------------------------------------------------------- pockets of any floor
