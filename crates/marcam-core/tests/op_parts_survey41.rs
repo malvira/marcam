@@ -1,11 +1,13 @@
-//! (survey item 41: bull-nose cutters) on the op test part `op_block`: its dome finished (a copy
-//! of its raster3d over a 10 x 10 range round the dome, after the part's rough3d) with a 3.175 mm
-//! cutter with 0.5 mm corners, a 0.02 mm scallop asked for: as a square flat (as before: the scallop cannot set a flat's stepover,
-//! the passes the op's 0.398 apart, placed for square corners) and with `corner_radius = 0.5`
-//! (dropped as a bull nose, its stepover found by dropping it). Both clean; both simulated with
-//! the real bull nose (0.05 mm cells): as a bull nose it leaves less on the dome. (The range is
-//! the dome's: over the op's own range, the part's sides and the pockets' walls in it, the
-//! stepover search fell to about 0.02 mm, a 3.7 hour finish: reported, not tested here.)
+//! (survey item 41: bull-nose cutters) on the op test part `op_block`: its op10 (the raster3d
+//! finish of the pocket's dome, its faces picked, over its own range: the whole part) after the
+//! part's rough3d, with a 3.175 mm cutter with 0.5 mm corners, a 0.02 mm scallop asked for: as a
+//! square flat (as before: the scallop cannot set a flat's stepover, the passes the op's 0.398
+//! apart, placed for square corners) and with `corner_radius = 0.5` (dropped as a bull nose, its
+//! stepover found by dropping it). Both clean; both simulated with the real bull nose (0.05 mm
+//! cells): as a bull nose it leaves less on the dome. And in a time comparable to the square
+//! flat's: the stepover search once counted the pocket's walls and the part's sides in the range
+//! and fell to about 0.02 mm, a 3.7 hour finish (fixed 12-12: only the part no steeper than 45
+//! degrees, on the faces picked, sets it).
 
 mod op_parts;
 
@@ -18,7 +20,7 @@ const BULL: Cutter = Cutter::Bull {
     corner: 0.5,
 };
 
-/// The most left on the dome (within 3.5 of its middle: the range reaches its foot only in X) and the deepest cut into it, cut with
+/// The most left on the dome (within 3.5 of its middle) and the deepest cut into it, cut with
 /// the real bull nose (the roughing with its own tool).
 fn on_dome(p: &Value, tps: &[marcam::Toolpath]) -> (f64, f64) {
     let mut p = p.clone();
@@ -73,8 +75,6 @@ fn op_block_dome_finished_with_a_bull_nose() {
         let mut f = op_parts::op(&p, "setup1", "op10");
         f["id"] = json!("survey41");
         f["tool"] = json!(9);
-        f["x_range"] = json!([40.0, 50.0]);
-        f["y_range"] = json!([28.0, 38.0]);
         let q = op_parts::only(&q, "setup1", &["op5"], &[f]);
         let r = op_parts::run(&q);
         let what = format!("corner radius {corner:?}");
@@ -89,8 +89,10 @@ fn op_block_dome_finished_with_a_bull_nose() {
         got.push((secs, most));
     }
     let (b, a) = (got[0], got[1]);
-    // (12-12: as a flat 153 s, most left 0.314; as a bull nose 552 s, 0.0017: a change of more
-    // than a fifth in the time is looked at)
-    assert!(b.1 > 0.2 && a.1 < 0.005, "{got:?}");
-    assert!((440.0..665.0).contains(&a.0), "{got:?}");
+    // (12-12: as a flat 589 s, most left 0.301; as a bull nose 927 s, 0.0164 (0.02 asked): a
+    // change of more than a fifth in the time is looked at. The stepover search's collapse made
+    // it 13,464 s: never more than twice the square flat's)
+    assert!(b.1 > 0.2 && a.1 < 0.025, "{got:?}");
+    assert!(a.0 < 2.0 * b.0, "{got:?}");
+    assert!((740.0..1115.0).contains(&a.0), "{got:?}");
 }
