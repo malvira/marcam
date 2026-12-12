@@ -2796,7 +2796,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
                         && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
                 };
-                strategy::rotary_deburr(&mut b, mesh, &dc, &clear, safe_r, o)
+                // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks of a
+                // deburr were dropped too) the edges of the faces picked
+                let picked = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(
+                        face_mask(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
+                strategy::rotary_deburr(&mut b, mesh, picked.as_deref(), &dc, &clear, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
             (Operation::RotaryPocket(o), _) => {

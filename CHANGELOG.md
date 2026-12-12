@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary deburring keeps to the faces picked (2026-12-12)
+
+A pick on a rotary deburr set its faces, but the operation had no `faces` to hold them, as rotary wall finishing had none: they were dropped and every sharp edge in the X range was chamfered. It now keeps them and chamfers only the edges of the faces picked (one of an edge's two faces among them); a pick with no such edge cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one fin's tip picked, only that fin's edges are chamfered (before: all three fins'). `tests/rotary_deburr_picked.rs`.
+
 ### Rotary wall finishing keeps to the faces picked (2026-12-12)
 
 Mar: "It doesn't look like wall stays on the picked surfaces." A pick on a rotary wall finish set its faces, but the operation had no `faces` to hold them: they were dropped (also from the saved project), and every wall in the X range was finished. It now keeps them and finishes only the walls of the picks, where the tool rests on them alone, not on their edges (as the flowline and the adaptive finish since v4.7.7-v4.7.8): over the axis, off them it lifts 0.5 mm and links back low where it comes onto them again within 3 mm; facing the walls, it goes up to the safe radius between. A pick that holds no wall cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one fin's side picked, over the axis, every cut point touches that side alone (before: 30,570 of 36,639 on the other fins and the hub). `tests/rotary_wall_picked.rs`.

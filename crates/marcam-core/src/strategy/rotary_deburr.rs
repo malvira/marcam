@@ -50,7 +50,7 @@ const CORNER_JUMP: f64 = 0.02;
 /// polylines (part-frame points): where the faces turn by `min_angle` degrees or more and one
 /// of them looks out from the axis (within 35°).
 pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f64; 3]>> {
-    edges_and_walls(mesh, x0, x1, min_angle)
+    edges_and_walls(mesh, x0, x1, min_angle, None)
         .into_iter()
         .map(|(c, _)| c)
         .collect()
@@ -60,8 +60,15 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
 type Walled = (Vec<[f64; 3]>, Vec<[f64; 3]>);
 
 /// [`deburr_edges`], each chain with its wall's outward normal along each of its stretches (the
-/// face of the edge that runs down from the top).
-fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled> {
+/// face of the edge that runs down from the top). `picked` (a flag a triangle): only the edges of
+/// the picked faces, one of its two faces picked.
+fn edges_and_walls(
+    mesh: &Mesh,
+    x0: f64,
+    x1: f64,
+    min_angle: f64,
+    picked: Option<&[bool]>,
+) -> Vec<Walled> {
     let tris = &mesh.triangles;
     let normals: Vec<Option<[f64; 3]>> = tris.iter().map(unit_normal).collect();
     let mut at: HashMap<VKey, [f64; 3]> = HashMap::new();
@@ -86,6 +93,9 @@ fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled>
             continue;
         }
         let (ta, tb) = (list[0], list[1]);
+        if picked.is_some_and(|p| !p[ta] && !p[tb]) {
+            continue;
+        }
         let (Some(na), Some(nb)) = (normals[ta], normals[tb]) else {
             continue;
         };
@@ -160,10 +170,13 @@ fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled>
 /// Plan the deburring: each chain followed with the V-bit over the axis through it, `depth`
 /// below the edge. `dc` the V-bit's drop-cutter (where the cone over a point first meets the
 /// part: a stretch where that is above the edge is left); `clear(x, a, tip)`: the shank and
-/// holder over a tip there clear of the part (else the stretch is left too).
+/// holder over a tip there clear of the part (else the stretch is left too). `picked` (a flag a
+/// triangle, from the operation's faces): only the edges of those faces; None: every edge.
+#[allow(clippy::too_many_arguments)]
 pub fn rotary_deburr(
     b: &mut Builder,
     mesh: &Mesh,
+    picked: Option<&[bool]>,
     dc: &DropCutter,
     clear: &dyn Fn(f64, f64, f64) -> bool,
     safe_r: f64,
@@ -180,7 +193,14 @@ pub fn rotary_deburr(
     // of the stock until it is parted off; the holder went into the bar there)
     let back = mesh.bounds().map_or(f64::NEG_INFINITY, |(lo, _)| lo[0]);
     let back_clear = back + 0.25;
-    let chains = edges_and_walls(mesh, x0.max(back_clear), x1, op.min_angle);
+    let chains = edges_and_walls(mesh, x0.max(back_clear), x1, op.min_angle, picked);
+    if chains.is_empty() && picked.is_some() {
+        b.warnings.push(format!(
+            "rotary deburr: no sharp edge of the picked faces a tool over the axis reaches in X {x0:.1}..{x1:.1} (faces turning by {:.0}° or more, one of them looking out from the axis)",
+            op.min_angle
+        ));
+        return Ok(0);
+    }
     if chains.is_empty() {
         b.warnings.push(format!(
             "rotary deburr: no sharp edge a tool over the axis reaches in X {x0:.1}..{x1:.1} (faces turning by {:.0}° or more, one of them looking out from the axis)",
