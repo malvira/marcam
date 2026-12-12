@@ -1,0 +1,71 @@
+# Independent check (tools/kit44p.py)
+
+A small simulator: the turned-over block X0..50 Y0..40 Z-15..0 in G55, the probe's ball radius 0.985, the tip jogged to the spot the macro asks for (and 1 mm off it). Each G38 runs both ways: 'abs' = the words as targets (what marcam writes for), 'rel' = as distances (the Carvera firmware: ZProbe::probe_XYZ calls Robot::delta_move).
+
+01 dry run (jogged 25 mm over the corner): lowest tip Z 15.000 (15 over the top: yes); no probe moves
+
+- 03a_macro_as_exported.nc, G38 abs, jogged at (0.0, 0.0, 5.0): G55 zero off the corner by [0.0, 0.0, -0.0]
+    - line 13 G38.2: touch after 5.00 mm
+    - line 19 G38.3: 8.00 mm, no touch
+    - line 22 G38.2: touch after 4.01 mm
+    - line 29 G38.3: 8.00 mm, no touch
+    - line 32 G38.2: touch after 4.01 mm
+- 03a_macro_as_exported.nc, G38 abs, jogged at (0.0, 0.0, 6.0): G55 zero off the corner by [0.0, 0.0, -0.0]
+    - line 13 G38.2: touch after 6.00 mm
+    - line 19 G38.3: 8.00 mm, no touch
+    - line 22 G38.2: touch after 4.01 mm
+    - line 29 G38.3: 8.00 mm, no touch
+    - line 32 G38.2: touch after 4.01 mm
+- 03a_macro_as_exported.nc, G38 abs, jogged at (1.0, 1.0, 4.0): G55 zero off the corner by [-0.0, -0.0, -0.0]
+    - line 13 G38.2: touch after 4.00 mm
+    - line 19 G38.3: 8.00 mm, no touch
+    - line 22 G38.2: touch after 3.02 mm
+    - line 29 G38.3: 8.00 mm, no touch
+    - line 32 G38.2: touch after 3.02 mm
+- 03a_macro_as_exported.nc, G38 rel, jogged at (0.0, 0.0, 5.0): stops (alarm)
+    - line 13 G38.2: touch after 5.00 mm
+    - line 19 G38.3: 3.00 mm, no touch
+    - line 22 G38.2: 3.00 mm, no touch: ALARM Probe fail
+- 03a_macro_as_exported.nc, G38 rel, jogged at (0.0, 0.0, 6.0): stops (alarm)
+    - line 13 G38.2: 5.00 mm, no touch: ALARM Probe fail
+- 03a_macro_as_exported.nc, G38 rel, jogged at (1.0, 1.0, 4.0): stops (alarm)
+    - line 13 G38.2: touch after 4.00 mm
+    - line 19 G38.3: 3.00 mm, no touch
+    - line 22 G38.2: 3.00 mm, no touch: ALARM Probe fail
+- 03b_macro_relative_g38.nc, G38 abs, jogged at (0.0, 0.0, 5.0): G55 zero off the corner by [0.0, 0.0, -0.0]
+    - line 13 G38.2: touch after 5.00 mm
+    - line 19 G38.3: 13.00 mm, no touch
+    - line 22 G38.2: touch after 4.01 mm
+    - line 29 G38.3: 13.00 mm, no touch
+    - line 32 G38.2: touch after 4.01 mm
+- 03b_macro_relative_g38.nc, G38 abs, jogged at (0.0, 0.0, 6.0): G55 zero off the corner by [0.0, 0.0, -0.0]
+    - line 13 G38.2: touch after 6.00 mm
+    - line 19 G38.3: 13.00 mm, no touch
+    - line 22 G38.2: touch after 4.01 mm
+    - line 29 G38.3: 13.00 mm, no touch
+    - line 32 G38.2: touch after 4.01 mm
+- 03b_macro_relative_g38.nc, G38 abs, jogged at (1.0, 1.0, 4.0): G55 zero off the corner by [-0.0, -0.0, -0.0]
+    - line 13 G38.2: touch after 4.00 mm
+    - line 19 G38.3: 13.00 mm, no touch
+    - line 22 G38.2: touch after 3.02 mm
+    - line 29 G38.3: 13.00 mm, no touch
+    - line 32 G38.2: touch after 3.02 mm
+- 03b_macro_relative_g38.nc, G38 rel, jogged at (0.0, 0.0, 5.0): G55 zero off the corner by [0.0, 0.0, -0.0]
+    - line 13 G38.2: touch after 5.00 mm
+    - line 19 G38.3: 8.00 mm, no touch
+    - line 22 G38.2: touch after 4.01 mm
+    - line 29 G38.3: 8.00 mm, no touch
+    - line 32 G38.2: touch after 4.01 mm
+- 03b_macro_relative_g38.nc, G38 rel, jogged at (0.0, 0.0, 6.0): G55 zero off the corner by [0.0, 0.0, -0.0]
+    - line 13 G38.2: touch after 6.00 mm
+    - line 19 G38.3: 8.00 mm, no touch
+    - line 22 G38.2: touch after 4.01 mm
+    - line 29 G38.3: 8.00 mm, no touch
+    - line 32 G38.2: touch after 4.01 mm
+- 03b_macro_relative_g38.nc, G38 rel, jogged at (1.0, 1.0, 4.0): G55 zero off the corner by [-0.0, -0.0, -0.0]
+    - line 13 G38.2: touch after 4.00 mm
+    - line 19 G38.3: 8.00 mm, no touch
+    - line 22 G38.2: touch after 3.02 mm
+    - line 29 G38.3: 8.00 mm, no touch
+    - line 32 G38.2: touch after 3.02 mm
+

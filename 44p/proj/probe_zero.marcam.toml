@@ -1,0 +1,147 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min unless a
+# key says otherwise. Comments are allowed and ignored. See docs/api.md.
+
+schema_version = "0.2"
+name = "probe_zero_before_after"
+
+[[models]]
+id = "part"
+name = "twosided.stl"
+kind = "mesh"
+file = "twosided.stl"
+axis = "x"
+translate = [0.0, 0.0, 0.0]
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "op1"
+name = "Op 1: the top"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -15.0]
+max = [50.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "op1a"
+name = "Pocket in the top"
+enabled = true
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [10.0, 10.0, 40.0, 30.0]
+depth = 4.0
+step_down = 1.0
+stepover = 0.4
+feed = 800.0
+plunge_feed = 100.0
+
+[[setups.outputs]]
+name = "op1"
+title = "Op 1: the top"
+reset_a = false
+operations = ["op1a"]
+
+[[setups]]
+id = "before"
+name = "Before: op 2, zeroed by hand (as it was)"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "from_previous"
+from = "op1"
+radius = 0.0
+length = 0.0
+turn = "x180"
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "before1"
+name = "Pocket in the underside"
+enabled = true
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [15.0, 14.0, 35.0, 26.0]
+depth = 3.0
+step_down = 1.0
+stepover = 0.4
+feed = 800.0
+plunge_feed = 100.0
+
+[[setups.outputs]]
+name = "before"
+title = "Before: op 2, zeroed by hand (as it was)"
+reset_a = false
+operations = ["before1"]
+
+[setups.post]
+work_offset = "G55"
+
+[[setups]]
+id = "after"
+name = "After: op 2, the zero probed (new)"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "from_previous"
+from = "op1"
+radius = 0.0
+length = 0.0
+turn = "x180"
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "after1"
+name = "Pocket in the underside"
+enabled = true
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [15.0, 14.0, 35.0, 26.0]
+depth = 3.0
+step_down = 1.0
+stepover = 0.4
+feed = 800.0
+plunge_feed = 100.0
+
+[[setups.outputs]]
+name = "after"
+title = "After: op 2, the zero probed (new)"
+reset_a = false
+operations = ["after1"]
+
+[setups.post]
+work_offset = "G55"
+
+[setups.post.probe]
+x = "low"
+y = "low"
+depth = 3.0
+diameter = 2.0
+radius = 0.985
+feed = 100.0
