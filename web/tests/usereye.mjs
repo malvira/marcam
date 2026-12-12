@@ -9861,8 +9861,36 @@ try {
       const after = { ...(await seenNow()), proj: await projX(), field: +(await read("document.getElementById('stX').value")) };
       check("stock live: let go, the stock takes the handle's size once (one edit, planned)", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6 && after.field === mid.field && after.plans >= 1, JSON.stringify(after));
     }
-    await read("(() => { clearInterval(window.__stockWatch); return true; })()");
     check("stock live: the camera stayed where it was", (await cam()) === cam0, `${cam0} -> ${await cam()}`);
+    // (Mar: "are you going to add handles to vise stock?") the plate's stock made a round bar lying
+    // in its vise: its length's and diameter's handles; the length's dragged out, the field and the
+    // bar follow live, one edit after
+    await read("(() => { const e = document.getElementById('stType'); e.value = 'round'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock.radius > 0 && !!document.getElementById('stLen'); } catch { return false; } })()"), "a round bar in the vise", 30000);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await sleep(800);
+    const barShown = await read("({ len: !!window.__marcam.stockHandles?.screenOf('stLen'), dia: !!window.__marcam.stockHandles?.screenOf('stDia') })");
+    check("stock live: a bar in the vise has its length's and diameter's handles", barShown.len && barShown.dia, JSON.stringify(barShown));
+    const hb = barShown.len ? await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh.screenOf('stLen'); const h = sh.state.handles.find((x) => x.visible && x.userData.id === 'stLen'); const v = window.__marcam.state.three; const w = new v.THREE.Vector3(); h.getWorldPosition(w); const ax = h.userData.ax, sg = h.userData.sign; const q = w.clone().add(new v.THREE.Vector3(ax === 'x' ? 10 * sg : 0, ax === 'y' ? 10 * sg : 0, ax === 'z' ? 10 * sg : 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const n = Math.hypot(s[0] - p[0], s[1] - p[1]) || 1; return { p, d: [(s[0] - p[0]) / n, (s[1] - p[1]) / n] }; })()`) : null;
+    if (hb) {
+      const len0 = +(await read("document.getElementById('stLen').value"));
+      const projLen = () => read("JSON.parse(document.getElementById('job').value).setups[0].stock.length");
+      await watch();
+      const [px, py] = hb.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 10; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px + hb.d[0] * 4 * i, y: py + hb.d[1] * 4 * i, button: "left", buttons: 1 });
+      await sleep(500);
+      const mid = { field: +(await read("document.getElementById('stLen').value")), proj: await projLen(), ...(await seenNow()) };
+      check("stock live: the bar's length handle dragged, its field follows live, nothing applied yet", mid.field > len0 && mid.proj === len0 && mid.edits === 0 && mid.plans === 0, JSON.stringify({ len0, ...mid }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px + hb.d[0] * 40, y: py + hb.d[1] * 40, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = { ...(await seenNow()), proj: await projLen() };
+      check("stock live: let go, the bar takes the length once", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6, JSON.stringify(after));
+    }
+    await read("(() => { clearInterval(window.__stockWatch); return true; })()");
     await clean("stock live");
   }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the

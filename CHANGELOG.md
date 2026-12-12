@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Handles for a bar's size in a vise (2026-12-11)
+
+A bar in a vise (lying along X or Y, or standing) now has handles for its length and for its diameter, side or across flats, plus a rectangular bar's width. They work like the block's handles: the fields and the view follow live, and letting go makes one edit. The bar stays seated as it resizes: its top stays at Z0 and its side against the fixed jaw stays put.
+
 ### Handles for the stock's size (2026-12-11)
 
 While the Stock is selected, the 3D view has handles for its size, drawn like an operation's limits:

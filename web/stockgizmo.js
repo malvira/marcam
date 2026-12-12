@@ -2,7 +2,8 @@
 // view, shown while the Stock's pane is (the Stock selected): the handles look and drag as an
 // operation's limits do (rangegizmo.js). A block: its X and Y sides (it grows about its middle, as
 // typed) and its bottom (its top stays: Z0). A bar on the 4th axis: its back end (its length) and
-// its top (its diameter, side, height or across flats), and a rectangular bar's side (its width).
+// its top (its diameter, side, height or across flats), and a rectangular bar's side (its width);
+// a bar lying in a vise (or standing in it): its far end, and its section's free sides.
 // As one is dragged its field in the pane follows and the stock is drawn from it at once (the
 // field's "scrubstep", as when the field is dragged); let go, the field applies as typed: one edit,
 // one plan. Sizes snap to 0.1 mm (Shift: 0.01), never below 0.1.
@@ -26,11 +27,20 @@ export function stockHandles({ state, $ }) {
     if (!box) return null;
     const field = (id) => (document.getElementById(id)?.closest("#stockPane") ? id : null);
     if (st.shape === "box") return { box, list: [["stX", "x", 1, 2], ["stY", "y", 1, 2], ["stZ", "z", -1, 1]].filter(([id]) => field(id)) };
-    // (a bar in a vise: its sizes typed; on the 4th axis, along X)
-    if (vise) return null;
+    // (Mar: "are you going to add handles to vise stock?") a bar lying in a vise (as
+    // project.js lyingBar has it): its far end (its length), the side of its section away from
+    // where it sits (its low Y side at 0, its top at Z0), each moving alone
+    const height = st.shape === "cylinder" || st.radius != null ? "stDia" : field("stSide") ? "stSide" : field("stH") ? "stH" : field("stAf") ? "stAf" : null;
+    if (vise) {
+      const along = s.holding?.along || "x";
+      const [len, wide, high] = along === "y" ? [["y", 1], ["x", 1], ["z", -1]] : along === "z" ? [["z", -1], ["x", 1], ["y", 1]] : [["x", 1], ["y", 1], ["z", -1]];
+      const list = [["stLen", len[0], len[1], 1]];
+      if (height) list.push([height, high[0], high[1], 1]);
+      if (field("stW")) list.push(["stW", wide[0], wide[1], 1]);
+      return { box, list: list.filter(([id]) => field(id)) };
+    }
     const list = [["stLen", "x", -1, 1]];
-    const top = st.shape === "cylinder" || st.radius != null ? "stDia" : field("stSide") ? "stSide" : field("stH") ? "stH" : field("stAf") ? "stAf" : null;
-    if (top) list.push([top, "z", 1, 2]);
+    if (height) list.push([height, "z", 1, 2]);
     if (field("stW")) list.push(["stW", "y", 1, 2]);
     return { box, list: list.filter(([id]) => field(id)) };
   }
