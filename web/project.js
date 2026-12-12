@@ -271,6 +271,69 @@ function turning(tris, map) {
   return none;
 }
 
+/** Where a part that does not turn about X (a flat on one side, a hole off the axis) is round
+ *  about: the centre of the circle its outline across X follows, where it reaches out (a flat
+ *  or a pocket in the side falls inside that circle, and is left out of it), or null where its
+ *  outline is not round enough for one (at most half of it within 0.2% of the circle). (op test
+ *  parts: op_sculpt, a flat on one side, was put on by its box's middle, 0.25 mm off its axis.)
+ *  `map` and the bounds `lo`, `hi` as `turning`'s. */
+function roundAbout(tris, map, lo, hi) {
+  const BINS = 360;
+  const [y0, z0] = [(lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const far = new Array(BINS).fill(null);
+  for (let i = 0; i < tris.length / 3; i++) {
+    const q = map([tris[3 * i], tris[3 * i + 1], tris[3 * i + 2]]);
+    const [y, z] = [q[1] - y0, q[2] - z0];
+    const r = Math.hypot(y, z);
+    const k = Math.min(BINS - 1, Math.floor((((Math.atan2(z, y) * 180) / Math.PI) + 360) % 360));
+    if (!far[k] || far[k][2] < r) far[k] = [y, z, r];
+  }
+  let pts = far.filter(Boolean);
+  if (pts.length < BINS / 4) return null;
+  // (Kasa's fit: the circle through them in the least squares; then again on those not inside it)
+  const fit = (ps) => {
+    let [sx, sy, sxx, syy, sxy, sxz, syz, sz] = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (const [x, y] of ps) {
+      const z = x * x + y * y;
+      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * z; syz += y * z; sz += z;
+    }
+    const n = ps.length;
+    // [sxx sxy sx; sxy syy sy; sx sy n] [a b c] = [sxz syz sz]: x^2 + y^2 = a x + b y + c
+    const m = [[sxx, sxy, sx, sxz], [sxy, syy, sy, syz], [sx, sy, n, sz]];
+    for (let c = 0; c < 3; c++) {
+      let piv = c;
+      for (let r = c + 1; r < 3; r++) if (Math.abs(m[r][c]) > Math.abs(m[piv][c])) piv = r;
+      [m[c], m[piv]] = [m[piv], m[c]];
+      if (Math.abs(m[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 3; r++) {
+        if (r === c) continue;
+        const f = m[r][c] / m[c][c];
+        for (let k = c; k < 4; k++) m[r][k] -= f * m[c][k];
+      }
+    }
+    const [a, b, c] = [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]];
+    const cx = a / 2, cy = b / 2;
+    return { cx, cy, r: Math.sqrt(Math.max(0, c + cx * cx + cy * cy)) };
+  };
+  let c = fit(pts);
+  const all = pts;
+  for (let it = 0; it < 12 && c; it++) {
+    const tol = 0.002 * c.r;
+    const keep = all.filter(([x, y]) => Math.hypot(x - c.cx, y - c.cy) >= c.r - tol);
+    if (keep.length < 3) return null;
+    const next = fit(keep);
+    if (!next) return null;
+    const moved = Math.hypot(next.cx - c.cx, next.cy - c.cy) + Math.abs(next.r - c.r);
+    (c = next), (pts = keep);
+    if (moved < 1e-9 * Math.max(1, c.r)) break;
+  }
+  if (!c) return null;
+  const tol = 0.002 * c.r;
+  const on = all.filter(([x, y]) => Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r) <= tol).length;
+  const out = all.some(([x, y]) => Math.hypot(x - c.cx, y - c.cy) > c.r + tol);
+  return on >= all.length / 2 && !out ? [y0 + c.cx, z0 + c.cy] : null;
+}
+
 /** The model axis to put along the bar on the 4th axis: X, unless the part clearly turns about
  *  another (the same every k-th of a turn, k 3 or more, or round, and more than about X) and not
  *  about X (not round about it, half a turn at most: a flat star turns half a turn about an axis
@@ -575,8 +638,9 @@ export function placePart(tris, opts = {}) {
     return { axis: ax, translate, stock, size };
   }
   // (Mar's impeller: put on by its box's middle, its hub 0.57 mm off the axis) on the axis where it
-  // turns about, round or the same every k-th of a turn; else by its box's middle
-  const turns = turning(tris, map).at;
+  // turns about, round or the same every k-th of a turn; else where its outline is round about
+  // (a flat on one side); else by its box's middle
+  const turns = turning(tris, map).at ?? roundAbout(tris, map, lo, hi);
   const [cy, cz] = turns ?? [(lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   const shift = opts.origin ?? 0;
   const translate = [-hi[0] + shift, -cy, -cz];

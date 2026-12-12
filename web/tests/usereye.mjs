@@ -178,6 +178,30 @@ function starStl(dy, dz) {
   return buf;
 }
 
+/** A bar of radius 7 along X (X -20..0) with a flat 0.5 mm deep on its +Y side (op test parts'
+ *  op_sculpt, one flat), its axis at (dy, dz): binary STL. */
+function flatBarStl(dy, dz) {
+  const ring = [];
+  for (let k = 0; k < 128; k++) {
+    const t = (k / 128) * 2 * Math.PI;
+    let [y, z] = [7 * Math.cos(t), 7 * Math.sin(t)];
+    if (y > 6.5) [y, z] = [6.5, Math.sign(z) * Math.min(Math.abs(z), Math.sqrt(49 - 6.5 * 6.5))];
+    ring.push([dy + y, dz + z]);
+  }
+  const tris = [];
+  const P = (x, q) => [x, q[0], q[1]];
+  const mid = [dy, dz];
+  for (let k = 0; k < 128; k++) {
+    const [a, b] = [ring[k], ring[(k + 1) % 128]];
+    tris.push([P(-20, a), P(0, a), P(0, b)], [P(-20, a), P(0, b), P(-20, b)], [P(0, mid), P(0, a), P(0, b)], [P(-20, mid), P(-20, b), P(-20, a)]);
+  }
+  const buf = Buffer.alloc(84 + 50 * tris.length);
+  buf.write("marcam test: a bar with a flat", 0);
+  buf.writeUInt32LE(tris.length, 80);
+  tris.forEach((tr, k) => tr.forEach((v, j) => v.forEach((x, i) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * i))));
+  return buf;
+}
+
 /** A binary STL's triangles each cut in four `times` times over (the same shape, 4^times as
  *  many triangles: a model as finely made as one from OpenSCAD). */
 /** Binary STL `bytes` written as OpenSCAD writes an ASCII STL (its numbers in full). */
@@ -309,7 +333,7 @@ const SECTION_S = {
   "picks on a 3D roughing and a waterline": [56, 57], "one background simulation per edit": [55, 79],
   "an overloaded operation": [51, 56], "why an operation is not added": [49, 114],
   "rotary parallel (4-axis simultaneous)": [49, 51], "operations paused": [48, 53],
-  "a new vise setup's default zero": [48, 53], "an odd count centred": [47, 49],
+  "a new vise setup's default zero": [48, 53], "an odd count centred": [47, 49], "a part with a flat centred": [10, 15],
   "a picked entry hovered lights it on the part": [45, 51], "finishes beside steep walls": [44, 45],
   "a wall on the simulation's cells": [44, 45], "a setup's material and G-code output": [43, 52],
   "the stock at rest, untouched": [41, 58], "a pocket over a step": [41, 45],
@@ -4460,6 +4484,43 @@ try {
   // imported on the 4th axis: put on along it as it turns; Center on axis puts where it turns
   // on the axis (not its box's middle); then a roughing, the Part selected (its handles there)
   // and Play: no handles drawn over the stock while it plays
+  if (want("a part with a flat centred")) {
+    // (op test parts: op_sculpt, a flat on one side, put on by its box's middle, 0.25 mm off its
+    // axis) a bar with a flat, its axis off the origin: on the 4th axis, on its own axis
+    const bar = join(mkdtempSync(join(tmpdir(), "marcam-flat-")), "flatbar.stl");
+    writeFileSync(bar, flatBarStl(3, -2));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [bar], nodeId });
+    }
+    await waitFor(() => read("/flatbar/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the bar", 60000).catch(() => {});
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    await click("button[data-preset=axis]", "Center on axis");
+    await settled();
+    const b = await read("(async () => { const m = window.__marcam; const t = m.tree.state; const r = (await m.engine('meshTriangles', t.doc, { setup: t.setup }, m.state.mesh)).result; return r.bounds; })()");
+    await shot("flat_bar_on_axis");
+    // round about the axis: radius 7 every way but the flat's (6.5)
+    const ends = b ? [-b[0][1], b[1][1], -b[0][2], b[1][2]].map((v) => +v.toFixed(3)).sort((p, q) => p - q) : [];
+    check("a bar with a flat on one side, Center on axis: on its own axis (7 mm out every way but the flat's 6.5), not its box's middle (6.75 either way)",
+      ends.length === 4 && Math.abs(ends[0] - 6.5) < 0.01 && ends.slice(1).every((v) => Math.abs(v - 7) < 0.01), JSON.stringify({ b, ends }));
+  }
+
   if (want("an odd count centred")) {
     const star = join(mkdtempSync(join(tmpdir(), "marcam-star-")), "star5.stl");
     writeFileSync(star, starStl(0.7, -0.45));

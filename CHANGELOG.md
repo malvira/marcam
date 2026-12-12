@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A part with a flat on one side goes on the 4th axis on its own axis (2026-12-12)
+
+The op test parts (bug 9): a part for the 4th axis that is round but for a flat on one side (or anything else cut into its side) was put on by its box's middle, so it sat 0.25 mm off its axis (a 14 mm bar with a flat 0.5 mm deep); op_sculpt was given a second flat opposite to stay centred. Import, Fit to part and Center on axis now put such a part on the centre of the circle its outline follows where it reaches out (the flat falls inside it and is left out: `Mesh::round_axis`, the page's `roundAbout`). A part that turns about its axis is centred as before; one whose outline is not round (a square bar) by its box's middle, as before. `mesh.rs`' `the_axis_a_part_turns_about`, `web/tests/project.test.mjs` and usereye's "a part with a flat centred".
+
 ### A new rotary pocket starts from what the operations before it left (2026-12-12)
 
 The op test parts (bug 11): op_impeller's rotary pocket after its roughing took as long as from the whole bar (1 h 13 min), cutting again in the air what the roughing had cut: a rotary pocket's "Rest" was off unless ticked. A new rotary pocket has it on: after the roughing, 2 min 29 s, with the same left on the part (`marcam left3d`: 0.85 mm at most, by the blades' roots, both ways) and no gouge. One with it off, as saved before, stays so. `tests/rotary_pocket_rest.rs`.
