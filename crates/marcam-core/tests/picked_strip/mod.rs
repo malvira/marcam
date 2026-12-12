@@ -98,8 +98,18 @@ pub fn finned() -> (Mesh, Vec<bool>) {
     )
 }
 
-/// The face regions (as a pick names them) that are the first fin's tip, and the triangles they
-/// hold (which must be the tip's own).
+/// The triangles of the first fin's one side (the face at its lower A), as [`finned`] makes them:
+/// after the hub's, six a slice for each fin (a side, the tip, the other side).
+pub fn first_fin_side(mesh: &Mesh) -> Vec<bool> {
+    let hub = 2 * 72;
+    let slices = (mesh.triangles.len() - hub) / 18;
+    (0..mesh.triangles.len())
+        .map(|k| k >= hub && k < hub + 6 * slices && (k - hub) % 6 < 2)
+        .collect()
+}
+
+/// The face regions (as a pick names them) that are the first fin's tip (or what `tip_of` marks),
+/// and the triangles they hold (which must be those alone).
 pub fn picked(mesh: &Mesh, tip_of: &[bool]) -> (Vec<String>, Vec<bool>) {
     let (regions, of) = marcam::geometry::face_regions(mesh, 30.0);
     let mut ids: Vec<String> = Vec::new();
