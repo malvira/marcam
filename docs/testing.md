@@ -70,7 +70,7 @@ Workholding check and automatic tabs (survey item 31): `crates/marcam-core/tests
 tabs not; even tabs at its corners, `tab_place = "auto"` clear of them (the tabs found in the
 simulated block); `even_is_as_it_was`; a thin grip, and a block turned over with a step along a
 Y face gripped where it was cut away. The usereye section "workholding" opens
-`tests/fixtures/holding/holding_before_after.marcam`.
+`tests/fixtures/holding/holding_before_after.marcam`. On the op test part (`tests/op_parts_survey31.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out, its 4 tabs evenly (each on a corner's round, 2.8 mm from the corner) and `tab_place = "auto"` (8.1 mm): both clean and held; the cut stops short of the bottom, so with no tabs it is held too; cut right through with no tabs the jaw check says 1892 mm2 is loose, with tabs it does not.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
