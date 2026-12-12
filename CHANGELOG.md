@@ -9,6 +9,10 @@
   updates every operation on it. `marcam features adopt|list|repick`. Engine and CLI only;
   projects without features are unchanged.
 
+### Replacing the model keeps a depth you typed (2026-12-11)
+
+The toolpath survey (item 44): a spot drill, its depth typed as 1 mm, became 10.5 mm deep after `replace-model` (the app's Replace model, the CLI, MCP and Python alike), the four holes' full depth: the spot ran as a full-depth peck drill (1:14 became 1:42) and could break the spot drill. Finding the picks again on the new part set every field they fill (points, top, depth, peck, ...) over the operation's own. A field the person has changed from what the picks gave (worked out again from the picks as they were saved) now stays as they set it: a typed spot depth, peck or chamfer width. A field nobody changed still follows the new part (a through hole's depth to its new bottom), and the places, outlines and regions always do. The same holds for every operation that fills its fields from picks, and when the picks are found again after the part moved in its setup. `tests/replace_keep.rs` replaces the plate's model: the typed spot depth stays 1 mm, a drill depth the holes gave follows the holes, and the picks' saved signatures give each field as the pick did, for every operation and feature of the op test block and turned part.
+
 ### A rotary pocket keeps to the faces picked (2026-12-12)
 
 A pick on a rotary pocket set its faces, but the operation had no `faces` to hold them, as rotary wall finishing and deburring had none: they were dropped and the whole X range was cleared, every channel round the bar. It now keeps them and clears only where the tool comes down on the faces picked (a channel's floor picked: that channel, up its walls); a pick the tool never comes down on cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one channel's floor picked, only that channel is cleared (before: all three). `tests/rotary_pocket_picked.rs`.

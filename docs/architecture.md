@@ -83,7 +83,7 @@ recognises features (holes, round bosses, pockets, faces, edge loops, bands) and
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
 leaves the tool no `room`); `surface.rs` picks finer than faces (patches, grow, brush; offered on the operations `PAINTABLE` in `web/surfacepick.js` lists: the raster, waterline and the rotary finishes, rotary adaptive finishing among them). `replace.rs` finds picks
 again on a new version of the part (`resolve`), and where the part is after it moved or turned (`moved`:
-each pick's feature as it was, then the one of the same faces where it is). Coordinates typed by hand are an Advanced option.
+each pick's feature as it was, then the one of the same faces where it is). Either way the operation is derived again from the features found, but a plain field the person changed from what the picks gave (`merge`: worked out again from the saved signatures, `as_picked`) stays theirs: a typed spot depth is not reset to the hole's. Coordinates typed by hand are an Advanced option.
 An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed
 coordinates, older projects: planned by them), and every pick removed (`[]`, kept in the file): a type that needs a
 pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) until it is picked again or coordinates are typed.
