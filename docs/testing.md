@@ -67,7 +67,7 @@ first failure.
 Hole order and chip breaking (survey item 34): `crates/marcam-core/tests/hole_order.rs`: 30
 scattered holes drilled as given and in the shortest order (every hole once, under 60% of the
 travel, less time); chip breaking (less time, out of each hole once); `as_given_is_as_it_was`.
-The usereye section "hole order" opens `tests/fixtures/holes/holes_before_after.marcam`.
+The usereye section "hole order" opens `tests/fixtures/holes/holes_before_after.marcam`. On the op test part: `op_parts_survey34.rs` drills four of `op_block`'s hole centres (drill-3, 3 mm pecks) as given against `order = "shortest"` with `chip_break = 0.3`: both clean, the travel between holes 47.4 to 29.3 mm, out of each hole once, the drilling 107.2 to 104.8 s.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the

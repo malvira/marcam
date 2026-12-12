@@ -8,10 +8,36 @@ use marcam::{limits_for, plan, post, verify_gcode};
 use serde_json::{json, Value};
 
 const HOLES: [[f64; 2]; 30] = [
-    [52.0, 7.0], [8.0, 33.0], [30.0, 20.0], [15.0, 8.0], [45.0, 32.0], [22.0, 27.0], [38.0, 12.0], [5.0, 15.0],
-    [55.0, 25.0], [27.0, 5.0], [12.0, 22.0], [48.0, 18.0], [33.0, 35.0], [18.0, 14.0], [42.0, 5.0], [7.0, 27.0],
-    [25.0, 33.0], [50.0, 12.0], [35.0, 25.0], [10.0, 5.0], [20.0, 35.0], [40.0, 20.0], [28.0, 12.0], [53.0, 35.0],
-    [15.0, 30.0], [45.0, 8.0], [32.0, 30.0], [5.0, 20.0], [38.0, 28.0], [22.0, 18.0],
+    [52.0, 7.0],
+    [8.0, 33.0],
+    [30.0, 20.0],
+    [15.0, 8.0],
+    [45.0, 32.0],
+    [22.0, 27.0],
+    [38.0, 12.0],
+    [5.0, 15.0],
+    [55.0, 25.0],
+    [27.0, 5.0],
+    [12.0, 22.0],
+    [48.0, 18.0],
+    [33.0, 35.0],
+    [18.0, 14.0],
+    [42.0, 5.0],
+    [7.0, 27.0],
+    [25.0, 33.0],
+    [50.0, 12.0],
+    [35.0, 25.0],
+    [10.0, 5.0],
+    [20.0, 35.0],
+    [40.0, 20.0],
+    [28.0, 12.0],
+    [53.0, 35.0],
+    [15.0, 30.0],
+    [45.0, 8.0],
+    [32.0, 30.0],
+    [5.0, 20.0],
+    [38.0, 28.0],
+    [22.0, 18.0],
 ];
 
 fn job(extra: Value) -> Job {
@@ -30,7 +56,10 @@ fn job(extra: Value) -> Job {
                     "outputs": [{"name": "out", "title": "out", "operations": ["d"]}]}]
     });
     let libs = marcam::profiles::builtin_libraries();
-    marcam::project::jobs_from_any_with(&doc.to_string(), &libs, &|_| None).unwrap().remove(0).1
+    marcam::project::jobs_from_any_with(&doc.to_string(), &libs, &|_| None)
+        .unwrap()
+        .remove(0)
+        .1
 }
 
 /// The holes in the order drilled, the XY travel between them, and the time; the NC clean.
@@ -43,13 +72,21 @@ fn run(extra: Value) -> (Vec<[f64; 2]>, f64, f64) {
     let mut order: Vec<[f64; 2]> = Vec::new();
     for mv in &tps[0].moves {
         if let Move::Line3 { x, y, .. } = *mv {
-            if order.last().is_none_or(|p| (p[0] - x).abs() > 1e-9 || (p[1] - y).abs() > 1e-9) {
+            if order
+                .last()
+                .is_none_or(|p| (p[0] - x).abs() > 1e-9 || (p[1] - y).abs() > 1e-9)
+            {
                 order.push([x, y]);
             }
         }
     }
-    let travel: f64 = order.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    let t = marcam::estimate::estimate_toolpath(&tps[0], &m).estimate.total_s;
+    let travel: f64 = order
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum();
+    let t = marcam::estimate::estimate_toolpath(&tps[0], &m)
+        .estimate
+        .total_s;
     (order, travel, t)
 }
 
@@ -86,7 +123,11 @@ fn chip_breaking_stays_in_the_hole_between_pecks() {
             }
         }
     }
-    assert_eq!(outs, 2 * 30, "down to the retract and back out to it, once a hole");
+    assert_eq!(
+        outs,
+        2 * 30,
+        "down to the retract and back out to it, once a hole"
+    );
 }
 
 #[test]
