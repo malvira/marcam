@@ -6132,7 +6132,7 @@ try {
     await settled();
     const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("links_after");
-    check("short links: the project planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    check("short links: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
     await clean("short links");
   }
   // ---------------------------------------------------------------- pockets of any floor
