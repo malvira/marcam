@@ -162,14 +162,16 @@ export function rangeHandles({ state, rangeInfo, $ }) {
 
   function make() {
     const v = state.three, T = v.THREE;
+    // (a shape not yet drawn: no points, but its points there, as every other drawn geometry's)
+    const none = () => new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute([], 3));
     const root = new T.Group();
     root.name = "rangeHandles";
     // the 4th axis's region: a shell at the bar's radius over the X and A ranges, its edges,
     // and the radius the tip stays above
-    g.shell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.region, 0.1));
-    g.shellEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.region, 0.85));
-    g.minShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.16));
-    g.minEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
+    g.shell = new T.Mesh(none(), mat(COLOR.region, 0.1));
+    g.shellEdges = new T.LineSegments(none(), lineMat(COLOR.region, 0.85));
+    g.minShell = new T.Mesh(none(), mat(COLOR.z, 0.16));
+    g.minEdges = new T.LineSegments(none(), lineMat(COLOR.z, 0.8));
     // the box (a vise, or 3+1 on the bar turned to its A): its faces faint, its edges
     g.box = new T.Group();
     g.boxFaces = new T.Mesh(new T.BoxGeometry(1, 1, 1), mat(COLOR.region, 0.07));
@@ -197,10 +199,10 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     // (Z: the top and the bottom of the cut, in the box's frame or out from the bar)
     g.ht = add("top", 0, COLOR.z, both(Z), false);
     g.hd = add("depth", 0, COLOR.z, both(Z), false);
-    g.topShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.08));
-    g.topEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
-    g.botShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.08));
-    g.botEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
+    g.topShell = new T.Mesh(none(), mat(COLOR.z, 0.08));
+    g.topEdges = new T.LineSegments(none(), lineMat(COLOR.z, 0.8));
+    g.botShell = new T.Mesh(none(), mat(COLOR.z, 0.08));
+    g.botEdges = new T.LineSegments(none(), lineMat(COLOR.z, 0.8));
     g.topFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.12));
     g.botFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.16));
     g.box.add(g.topFace, g.botFace);
@@ -209,6 +211,12 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       o.renderOrder = 890;
       o.userData.guide = true;
     });
+    // (the range's shells, boxes and their edges drawn before the toolpaths, not over them: a
+    // hole's line lies along the edge of its top and depth box; the handles stay on top)
+    for (const o of [g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box]) o.traverse((c) => (c.renderOrder = -1));
+    for (const h of g.handles) h.traverse((c) => (c.renderOrder = 890));
+    // (one of the view's groups, as every other thing drawn in it)
+    v.groups.rangeHandles = root;
     v.scene.add(root);
     g.root = root;
     g.readout = document.createElement("div");
@@ -218,6 +226,9 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.ray = new T.Raycaster();
     const el = v.renderer.domElement;
     el.addEventListener("pointerdown", down, true);
+    // (Mar: "there needs to be a way to reset them to full range") a handle double-clicked: its
+    // limit back to its full range
+    el.addEventListener("dblclick", reset, true);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
@@ -237,6 +248,14 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+  }
+
+  /** How many mm one pixel of the screen is at world point `w`. */
+  function mmPerPx(w) {
+    const v = state.three;
+    const h = v.renderer.domElement.clientHeight || 1;
+    const d = v.camera.position.distanceTo(w);
+    return v.camera.isPerspectiveCamera ? (2 * d * Math.tan((v.camera.fov * Math.PI) / 360)) / h : (v.camera.top - v.camera.bottom) / v.camera.zoom / h;
   }
 
   function scale() {
@@ -358,7 +377,9 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       });
       // (the A ends and the tip's radius past the part's free end, not over its middle: a drag
       // begun on the middle of the impeller, to turn the view, grabbed the A range's end there)
-      const xf = Math.max(xhi, c.ends[1] ?? xhi) + 3;
+      // (clear of the X end's handle there: some 50 px on the screen, 3 mm at least)
+      const xf0 = Math.max(xhi, c.ends[1] ?? xhi);
+      const xf = xf0 + Math.max(3, 50 * mmPerPx(new T.Vector3(...onBar(xf0, c.R * 1.18, am))));
       if (c.has.has("a_range")) g.ha.forEach((h, i) => placeA(h, xf, c.R * 1.18, a[i]));
       if (c.has.has("min_radius")) {
         if (g.minShell.visible) shell(g.minShell, g.minEdges, xlo, xhi, a[0], a[1], c.minR);
@@ -396,6 +417,11 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       return;
     }
     if (!g.root) make();
+    else if (!g.root.parent) {
+      // (dropped with the last project: back in the view)
+      state.three.scene.add(g.root);
+      state.three.groups.rangeHandles = g.root;
+    }
     g.root.visible = true;
     place(c);
   }
@@ -472,6 +498,48 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     v.controls.enabled = false;
     g.drag = dr;
     g.dragged = false;
+  }
+
+  /** A handle double-clicked: its limit back to its full range (the whole turn for A; else the
+   *  field's default, or left empty where it may be (the whole part, the stock's top), or the
+   *  part's extent). A thread's, knurl's or chamfer's X ends and a depth have no full range. */
+  function reset(ev) {
+    if (!g.root?.visible || g.drag) return;
+    rayAt(ev);
+    const picks = g.handles.filter((h) => h.visible && h.parent.visible).map((h) => h.userData.pick);
+    const hit = g.ray.intersectObjects(picks, false)[0];
+    if (!hit) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+    const c = g.now ?? current();
+    const info = rangeInfo();
+    if (!c || !info) return;
+    const key = hit.object.parent.userData.key;
+    const field = key === "x_range" && c.xKind !== "range" ? null : key === "depth" ? null : key;
+    if (!field) return;
+    const p = info.params?.[field] || {};
+    const v = state.three;
+    const part = boxOf(v.groups.part) || boxOf(v.groups.stock);
+    let value;
+    if (field === "a_range") value = [0, 360];
+    else if (p.default != null) value = p.default;
+    else if (!p.required) value = "";
+    else if (field === "x_range" && c.ends.length) value = [...c.ends];
+    else if (field === "y_range" && part) value = c.rotary ? [-r2(c.R), r2(c.R)] : [r2(part.min.y), r2(part.max.y)];
+    else if (field === "floor" && part) value = c.rotary ? 0 : r2(part.min.z);
+    else return;
+    write(field, value, true);
+    g.readout.textContent = `${{ x_range: "X", y_range: "Y", a_range: "A", floor: "floor", min_radius: "tip radius", top: "top" }[field] || field}: full range`;
+    const q = new v.THREE.Vector3();
+    hit.object.parent.getWorldPosition(q);
+    q.project(v.camera);
+    const r = v.renderer.domElement.getBoundingClientRect();
+    g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
+    g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
+    g.readout.classList.remove("hidden");
+    clearTimeout(g.readoutOff);
+    g.readoutOff = setTimeout(() => !g.drag && g.readout.classList.add("hidden"), 1500);
+    refresh();
   }
 
   /** The form's field set as typed: it applies (and plans) by itself. */
@@ -580,7 +648,8 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const r = v.renderer.domElement.getBoundingClientRect();
     g.readout.style.left = `${((q.x + 1) / 2) * r.width + 16}px`;
     g.readout.style.top = `${((1 - q.y) / 2) * r.height - 26}px`;
-    g.readout.textContent = text;
+    // (how to get the full range back)
+    g.readout.textContent = ["x_range", "y_range", "a_range", "floor", "min_radius", "top"].includes(field) ? `${text} · double-click: full` : text;
     g.readout.classList.remove("hidden");
   }
 
@@ -611,5 +680,17 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];
   }
 
-  return { refresh, screenOf, state: g };
+  /** (a new project: nothing of the last one left) out of the view, the memory its shapes had
+   * there freed; put back when next shown. */
+  function drop() {
+    if (!g.root) return;
+    g.drag = null;
+    g.root.visible = false;
+    g.readout?.classList.add("hidden");
+    state.three.scene.remove(g.root);
+    delete state.three.groups.rangeHandles;
+    g.root.traverse((o) => o.geometry?.dispose());
+  }
+
+  return { refresh, screenOf, drop, state: g };
 }

@@ -1490,6 +1490,12 @@ const RIM_LOWER: f64 = 1.1e-6;
 /// The triangles of `mesh` in its face regions `ids` ([`geometry::face_regions`] at 30°,
 /// the same regions a face selection names).
 pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
+    let on = face_mask(mesh, ids)?;
+    Ok(triangles_where(mesh, &on))
+}
+
+/// Which triangles of `mesh` are in its face regions `ids` (see [`face_subset`]).
+fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String> {
     // painted triangles, and whole faces
     let mut on = vec![false; mesh.triangles.len()];
     let mut named: Vec<&String> = Vec::new();
@@ -1518,16 +1524,58 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
             on[k] |= want.contains(l);
         }
     }
-    // the triangles of those faces (with their B-rep faces, for a STEP import)
+    Ok(on)
+}
+
+/// The triangles of `mesh` `on` is true for (with their B-rep faces, for a STEP import).
+fn triangles_where(mesh: &Mesh, on: &[bool]) -> Mesh {
     let keep: Vec<usize> = (0..mesh.triangles.len()).filter(|&i| on[i]).collect();
-    Ok(Mesh {
+    Mesh {
         triangles: keep.iter().map(|&i| mesh.triangles[i]).collect(),
         faces: if mesh.faces.len() == mesh.triangles.len() {
             keep.iter().map(|&i| mesh.faces[i]).collect()
         } else {
             Vec::new()
         },
-    })
+    }
+}
+
+/// [`face_subset`], and the rest of the part beside it (its triangles within `reach` of the
+/// picked ones' bounds). (Mar: "it should really just machine the picked surface") A tool that
+/// rests on the picked faces' edge rests on the face beside them too, which shares it: rolling
+/// over the edge it touches nothing of the picks but their edge, and the passes went on round it
+/// and down the wall below (a blade's tip picked: down both sides of the blade). Where the tool
+/// rests on the picks, the drop on what is beside them must be lower: see
+/// [`strategy::rotary_finish::on_faces_only`].
+pub fn faces_and_beside(mesh: &Mesh, ids: &[String], reach: f64) -> Result<(Mesh, Mesh), String> {
+    let on = face_mask(mesh, ids)?;
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for t in mesh
+        .triangles
+        .iter()
+        .zip(&on)
+        .filter(|(_, &o)| o)
+        .map(|(t, _)| t)
+    {
+        for p in t {
+            for i in 0..3 {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+    }
+    let beside: Vec<bool> = mesh
+        .triangles
+        .iter()
+        .zip(&on)
+        .map(|(t, &o)| {
+            !o && (0..3).all(|i| {
+                t.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min) <= hi[i] + reach
+                    && t.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max) >= lo[i] - reach
+            })
+        })
+        .collect();
+    Ok((triangles_where(mesh, &on), triangles_where(mesh, &beside)))
 }
 
 /// A 4th-axis operation's X range over the part and the bar: refused when it is over neither
@@ -2588,10 +2636,12 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     )));
                 }
                 let mut o = o.clone();
-                let sel = if o.faces.is_empty() {
-                    None
+                let (sel, beside) = if o.faces.is_empty() {
+                    (None, None)
                 } else {
-                    Some(face_subset(mesh, &o.faces).map_err(err)?)
+                    let (s, b) =
+                        faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5).map_err(err)?;
+                    (Some(s), Some(b))
                 };
                 if let Some((lo, hi)) = sel.as_ref().and_then(Mesh::bounds) {
                     // the passes need cover only the faces, and the tool beside them
@@ -2617,6 +2667,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     .unwrap_or(f64::INFINITY);
                 let dc = index_cache::rotary(mesh, c, 0.0);
                 let seld = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+                let besided = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                 // (the tool as it is, not wider by the axial stock to leave)
                 let y = o.y_offset.map_or(ball, f64::abs);
                 let offset = (y > 0.0).then(|| index_cache::rotary(mesh, own, y));
@@ -2657,7 +2708,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 let sum = strategy::adaptive_finish::plan_bar(
                     &mut b,
                     &dc,
-                    seld.as_deref(),
+                    seld.as_deref().zip(besided.as_deref()),
                     offset.as_deref(),
                     &body,
                     far.as_deref().map(|d| (mesh, d)),
@@ -2770,13 +2821,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryFlowline(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
-                let sel = if o.faces.is_empty() {
-                    None
+                // (the picks, and the rest of the part beside them: on the picks only, not over
+                // their edge, see faces_and_beside)
+                let (sel, beside) = if o.faces.is_empty() {
+                    (None, None)
                 } else {
-                    Some(
-                        face_subset(mesh, &o.faces)
-                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
-                    )
+                    let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    (Some(s), Some(b))
                 };
                 // (Mar: rest finishing after a flowline with a bigger ball) where that ball rests
                 let big = if o.rest_tool > 0 {
@@ -2798,11 +2850,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 }
                 if o.sides == job::FlowSides::OverAxis {
                     let on = sel.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
+                    let by = beside.as_ref().map(|s| index_cache::rotary(s, c, 0.0));
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     let big = big.map(|g| index_cache::rotary(mesh, g, 0.0));
-                    strategy::rotary_flowline(&mut b, &dc, on.as_deref(), big.as_deref(), safe_r, o)
+                    strategy::rotary_flowline(
+                        &mut b,
+                        &dc,
+                        on.as_deref().zip(by.as_deref()),
+                        big.as_deref(),
+                        safe_r,
+                        o,
+                    )
                 } else {
-                    strategy::rotary_flowline_sides(&mut b, mesh, sel.as_ref(), c, safe_r, o)
+                    strategy::rotary_flowline_sides(
+                        &mut b,
+                        mesh,
+                        sel.as_ref().zip(beside.as_ref()),
+                        c,
+                        safe_r,
+                        o,
+                    )
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
@@ -3447,7 +3514,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             safe_r,
                             o,
                             o.canned && job.stock_box.is_some() && o.index_a == 0.0,
-                        ),
+                        )
+                        .map_err(err)?,
                         Operation::Bore(o) => {
                             strategy::bore::bore(&mut b, d, sb, safe_r, o).map_err(err)?
                         }
@@ -5341,7 +5409,7 @@ pub fn simulate_block_job(
             job.jaws.map(|g| (sb, sb.min[2] + g)),
             job.fixture.as_ref(),
         );
-        let deviation = sim3::deviation3_with(&hm, &part, tol, &|t| intended.contains(&t));
+        let deviation = sim3::deviation3_mesh(&hm, &part, tol, &|t| intended.contains(&t), mesh);
         programs.push(BlockProgram {
             name: tp.name.clone(),
             stats,
