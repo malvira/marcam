@@ -69,7 +69,7 @@ first failure.
 `tests/fixtures/deburr3d/deburr3d_before_after.marcam` (a block with a sloped top): the tip 0.5
 under the sloped edge all along in 3D (each chamfer line sampled every 0.25 mm); at one height
 from 0.5 deep at the high end to 5 mm in the air at the low end. The usereye section
-"3D chamfer" opens the same project.
+"3D chamfer" opens the same project. On the op test part: `op_parts_survey42.rs` chamfers `op_block` after its facing and corner shoulder, as set (the top face's outline at one height) and with `edges = "part"` over the shoulder's corner: both clean; the shoulder's outer edges 6 mm down are not chamfered as set, and with the part's edges the tip runs 0.5 mm below them all along (124 points), the top's and the boss's edges 0.5 below too.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
