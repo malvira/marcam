@@ -162,14 +162,16 @@ export function rangeHandles({ state, rangeInfo, $ }) {
 
   function make() {
     const v = state.three, T = v.THREE;
+    // (a shape not yet drawn: no points, but its points there, as every other drawn geometry's)
+    const none = () => new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute([], 3));
     const root = new T.Group();
     root.name = "rangeHandles";
     // the 4th axis's region: a shell at the bar's radius over the X and A ranges, its edges,
     // and the radius the tip stays above
-    g.shell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.region, 0.1));
-    g.shellEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.region, 0.85));
-    g.minShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.16));
-    g.minEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
+    g.shell = new T.Mesh(none(), mat(COLOR.region, 0.1));
+    g.shellEdges = new T.LineSegments(none(), lineMat(COLOR.region, 0.85));
+    g.minShell = new T.Mesh(none(), mat(COLOR.z, 0.16));
+    g.minEdges = new T.LineSegments(none(), lineMat(COLOR.z, 0.8));
     // the box (a vise, or 3+1 on the bar turned to its A): its faces faint, its edges
     g.box = new T.Group();
     g.boxFaces = new T.Mesh(new T.BoxGeometry(1, 1, 1), mat(COLOR.region, 0.07));
@@ -197,10 +199,10 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     // (Z: the top and the bottom of the cut, in the box's frame or out from the bar)
     g.ht = add("top", 0, COLOR.z, both(Z), false);
     g.hd = add("depth", 0, COLOR.z, both(Z), false);
-    g.topShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.08));
-    g.topEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
-    g.botShell = new T.Mesh(new T.BufferGeometry(), mat(COLOR.z, 0.08));
-    g.botEdges = new T.LineSegments(new T.BufferGeometry(), lineMat(COLOR.z, 0.8));
+    g.topShell = new T.Mesh(none(), mat(COLOR.z, 0.08));
+    g.topEdges = new T.LineSegments(none(), lineMat(COLOR.z, 0.8));
+    g.botShell = new T.Mesh(none(), mat(COLOR.z, 0.08));
+    g.botEdges = new T.LineSegments(none(), lineMat(COLOR.z, 0.8));
     g.topFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.12));
     g.botFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.16));
     g.box.add(g.topFace, g.botFace);
@@ -209,6 +211,12 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       o.renderOrder = 890;
       o.userData.guide = true;
     });
+    // (the range's shells, boxes and their edges drawn before the toolpaths, not over them: a
+    // hole's line lies along the edge of its top and depth box; the handles stay on top)
+    for (const o of [g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box]) o.traverse((c) => (c.renderOrder = -1));
+    for (const h of g.handles) h.traverse((c) => (c.renderOrder = 890));
+    // (one of the view's groups, as every other thing drawn in it)
+    v.groups.rangeHandles = root;
     v.scene.add(root);
     g.root = root;
     g.readout = document.createElement("div");
@@ -409,6 +417,11 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       return;
     }
     if (!g.root) make();
+    else if (!g.root.parent) {
+      // (dropped with the last project: back in the view)
+      state.three.scene.add(g.root);
+      state.three.groups.rangeHandles = g.root;
+    }
     g.root.visible = true;
     place(c);
   }
@@ -667,5 +680,17 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];
   }
 
-  return { refresh, screenOf, state: g };
+  /** (a new project: nothing of the last one left) out of the view, the memory its shapes had
+   * there freed; put back when next shown. */
+  function drop() {
+    if (!g.root) return;
+    g.drag = null;
+    g.root.visible = false;
+    g.readout?.classList.add("hidden");
+    state.three.scene.remove(g.root);
+    delete state.three.groups.rangeHandles;
+    g.root.traverse((o) => o.geometry?.dispose());
+  }
+
+  return { refresh, screenOf, drop, state: g };
 }

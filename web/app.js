@@ -1004,6 +1004,9 @@ async function resetProject(msg, actions) {
   window.__marcam.machining?.reset();
   window.__marcam.tree?.reset();
   window.__marcam.project?.dropUndo();
+  // (an operation's limit handles and the parting's: out of the view until one is selected)
+  window.__marcam.rangeHandles?.drop();
+  window.__marcam.partingHandles?.drop();
   // (the setups' own part files go with the project)
   state.extraMeshes = new Map();
   state.meshesGen++;
@@ -3318,7 +3321,11 @@ $("mesh").addEventListener("change", async () => {
       } else if (/\.scad$/i.test(f.name)) {
         const { readPart, encodeStl } = await import("./project.js");
         setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name);
-      } else setMesh(bytes, f.name);
+      } else {
+        // (an ASCII STL: as a binary one, read in a worker)
+        const { binaryPartFile } = await import("./project.js");
+        setMesh(await binaryPartFile(bytes, f.name), f.name);
+      }
     } catch (e) {
       return showError(`${f.name}: ${e.message}`);
     }

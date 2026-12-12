@@ -31,7 +31,9 @@ pub struct Left3d {
     /// of them, not stock left (a gouge would show in the gouge check).
     pub inside: usize,
     /// Points left more than 0.05 mm where no tool square to X reaches (the shank above the
-    /// ball meets the part: under an overhang): a 4-axis machine cannot finish them.
+    /// ball meets the part: under an overhang): a 4-axis machine cannot finish them. Material
+    /// LEFT on the part, never a cut into it (that is the gouge check's): "left under an
+    /// overhang".
     pub undercut: usize,
     pub max_undercut: f64,
     #[serde(skip)]
@@ -359,8 +361,25 @@ pub struct StockSurface {
 }
 
 /// See [`StockSurface`].
-pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -> StockSurface {
+/// The stock a rotary job starts from, as a tri-dexel of `h` mm: its bar, or (a stock from a
+/// file, or carried as a solid) only what is inside that solid. (26f's ruled blades, a stock
+/// from a file 0.3 mm over the part: from a round bar every gap between the blades read about
+/// 5 mm left.)
+fn start(job: &Job, h: f64) -> Dexel {
     let mut dx = Dexel::bar(job.stock.radius, job.stock.length, h);
+    if let Some(m) = job
+        .carried
+        .as_ref()
+        .and_then(|c| crate::carry::solid_of(c))
+        .filter(|m| !m.triangles.is_empty())
+    {
+        dx.carve(&m);
+    }
+    dx
+}
+
+pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -> StockSurface {
+    let mut dx = start(job, h);
     // (who cut each place kept: inside the part where a knurl, an engraving or the like cut it is
     // intended, no overcut; as the simulation's gouges, `intended_tags`)
     dx.track_ops();
@@ -424,7 +443,7 @@ pub fn stock_surface(job: &Job, tps: &[Toolpath], mesh: Option<&Mesh>, h: f64) -
 /// left on `mesh`'s surfaces. `reach_r`: the finishing ball's radius, for the inside corners
 /// it cannot reach.
 pub fn left_in_3d(job: &Job, tps: &[Toolpath], mesh: &Mesh, h: f64, reach_r: f64) -> Left3d {
-    let mut dx = Dexel::bar(job.stock.radius, job.stock.length, h);
+    let mut dx = start(job, h);
     for tp in tps {
         let segs = crate::sim::segments(std::slice::from_ref(tp));
         replay(&mut dx, &segs, &|t| solid(job, t), h, 0.15);

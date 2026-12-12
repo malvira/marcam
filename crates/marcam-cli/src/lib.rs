@@ -17,7 +17,10 @@ marcam - 4th-axis rotary CAM engine
 USAGE:
   marcam run <job.json> [--machine <id|file|url>] [--out <dir>]
       Plan the job, write one .nc file and one .png preview per program, verify
-      each program and check it against the machine's limits. The machine is
+      each program and check it against the machine's limits, the holder and
+      shank, gouges and rapids through the stock (as the web app's simulation
+      finds them), and first its operations against their types (`ops check`).
+      Exits 1 on any of them. The machine is
       --machine, else the job's \"machine\", else makera-z1-4axis. Built in:
       makera-z1-4axis, makera-carvera-4axis, makera-carvera-air-4axis,
       linuxcnc-4axis (see `marcam profiles list`).
@@ -203,6 +206,25 @@ fn project_dir(path: &str) -> PathBuf {
         let _ = std::fs::write(f, data);
     }
     dir
+}
+
+/// A project's operations checked against their types (`ops check`: parameters missing,
+/// unknown or out of range, a tool of the wrong shape, one in a setup it does not fit). A 0.1
+/// job: none. (A pocket's stepover of 2, twice the tool's width, was planned and cut without a
+/// word: `run`, `simulate` and `toolpath` never checked.)
+fn operation_problems(path: &str) -> Vec<String> {
+    read(path)
+        .ok()
+        .and_then(|t| marcam::project::Project::from_json_any(&t).ok())
+        .map(|(p, _)| p.check_operations())
+        .unwrap_or_default()
+}
+
+/// [`operation_problems`] said on stderr as warnings (`simulate`, `toolpath`).
+fn warn_operations(path: &str) {
+    for e in operation_problems(path) {
+        eprintln!("warning: operation check: {e}");
+    }
 }
 
 /// Read a job (0.1) or project (0.2; its setups are planned one after another as one job
@@ -730,6 +752,11 @@ fn cmd_run(o: &Opts) -> Result<ExitCode, String> {
     let part = |j: &Job| load_mesh(j, &dir).ok().flatten();
     marcam::carry::carry_stock(&mut jobs, &part, None).map_err(|e| format!("{job_path}: {e}"))?;
     let mut bad = 0;
+    // (an operation its type refuses fails the run, as the checks after planning do)
+    for e in operation_problems(job_path) {
+        println!("operation check: {e}");
+        bad += 1;
+    }
     let mut total = 0.0;
     for (setup, job) in &jobs {
         if jobs.len() > 1 {
@@ -795,6 +822,18 @@ fn run_setup(
             )
         }
         _ => None,
+    };
+    // (the toolpath survey, item 26f: a G0 descent whose cutter's side ran 0.28 mm into the stock,
+    // red in the app, passed here) rapids through the stock, as the web app's simulation finds
+    // them: each program on the stock the ones before it left, the tool's cutter and shank swept
+    // along the rapid (a rotary setup at the app's Normal grid; a block: its simulation above)
+    let rapids: Vec<(String, Vec<usize>)> = match &block {
+        Some(b) => b
+            .programs
+            .iter()
+            .map(|p| (p.name.clone(), p.stats.rapid_hits.clone()))
+            .collect(),
+        None => rapids_by_program(&job, &tps, mesh.as_ref())?,
     };
     let mut bad = 0;
     for i in marcam::profiles::check_limits(&job, &tps, &profile) {
@@ -894,6 +933,25 @@ fn run_setup(
                 println!("  holder/shank check: clear");
             }
         }
+        if let Some((_, hits)) = rapids.iter().find(|(n, _)| *n == tp.name) {
+            if hits.is_empty() {
+                println!("  rapid check: none through the stock");
+            } else {
+                let at: Vec<String> = rapid_lines(tp, &machine, hits)
+                    .iter()
+                    .take(8)
+                    .map(|l| l.map_or("?".to_string(), |l| l.to_string()))
+                    .collect();
+                println!(
+                    "  RAPIDS THROUGH THE STOCK: {} (G-code line{} {}{})",
+                    hits.len(),
+                    if hits.len() == 1 { "" } else { "s" },
+                    at.join(", "),
+                    if hits.len() > 8 { ", ..." } else { "" }
+                );
+                bad += 1;
+            }
+        }
         for (_, w) in jaws.iter().filter(|(p, _)| *p == tp.name) {
             println!("  JAWS: {w}");
             bad += 1;
@@ -935,6 +993,38 @@ fn run_setup(
         }
     }
     Ok((bad, seconds))
+}
+
+/// Each program's rapids through the stock (its move indices), as the web app's simulation finds
+/// them: a block in a vise simulated as the app does (`simulate_block_job`, the Normal cell), a
+/// bar on the 4th axis on the Normal grid (`rapids_through_stock`). `run` and MCP's `plan`.
+pub(crate) fn rapids_by_program(
+    job: &Job,
+    tps: &[marcam::Toolpath],
+    mesh: Option<&Mesh>,
+) -> Result<Vec<(String, Vec<usize>)>, String> {
+    let r = sim::Resolution::preset("normal").expect("built in");
+    Ok(match job.stock_box {
+        Some(sb) => marcam::simulate_block_job(job, tps, mesh, r.cell_for(&sb), GOUGE_TOL)
+            .map_err(|e| e.to_string())?
+            .programs
+            .into_iter()
+            .map(|p| (p.name, p.stats.rapid_hits))
+            .collect(),
+        None => {
+            marcam::rapids_through_stock(job, tps, mesh, r.dx, r.na).map_err(|e| e.to_string())?
+        }
+    })
+}
+
+/// The G-code lines (1-based) of a program's moves `hits`, as `machine` posts it.
+pub(crate) fn rapid_lines(
+    tp: &marcam::Toolpath,
+    machine: &Machine,
+    hits: &[usize],
+) -> Vec<Option<usize>> {
+    let (_, _, lines) = marcam::post::post_lines(tp, machine);
+    hits.iter().map(|&i| lines.get(i).copied()).collect()
 }
 
 fn cmd_pickables(o: &Opts) -> Result<ExitCode, String> {
@@ -1201,6 +1291,17 @@ fn plan_job_with_mesh(
     Ok((tps, mesh))
 }
 
+/// left3d's line for what is left under an overhang (its `undercut*` fields): material left,
+/// said so (2026-12-10: "faces no tool square to X reaches ... deepest 0.94 mm" read as a cut
+/// into the part, and the toolpath survey took it for a gouge).
+fn overhang_line(n: usize, most: f64, at: Option<[f64; 3]>) -> String {
+    format!(
+        "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part): {n} points over 0.05 mm, most left {most:.3} mm{}",
+        at.map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
+            .unwrap_or_default()
+    )
+}
+
 fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
     let job = load_job(job_path)?;
@@ -1265,12 +1366,8 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             l.unreachable, l.max_unreachable
         );
         println!(
-            "faces no tool square to X reaches (under an overhang): {} points over 0.05 mm, deepest {:.3} mm{}",
-            l.undercut,
-            l.max_undercut,
-            l.undercut_at
-                .map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
-                .unwrap_or_default()
+            "{}",
+            overhang_line(l.undercut, l.max_undercut, l.undercut_at)
         );
         println!(
             "of those reachable: {} points over 0.05 mm only a tool offset in Y reaches (over the axis its shank meets the part), most left {:.3} mm",
@@ -1370,6 +1467,7 @@ fn left_on_block(
 
 fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
+    warn_operations(job_path);
     let job = load_job(job_path)?;
     let num = |name: &str, default: f64| -> Result<f64, String> {
         o.flag(name).map_or(Ok(default), |v| {
@@ -1576,6 +1674,7 @@ fn cmd_mesh_info(o: &Opts) -> Result<ExitCode, String> {
 
 fn cmd_toolpath(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
+    warn_operations(job_path);
     let job = load_job(job_path)?;
     let tps = plan_job(&job, job_path)?;
     let json = serde_json_string(&tps)?;
@@ -1586,4 +1685,17 @@ fn cmd_toolpath(o: &Opts) -> Result<ExitCode, String> {
 
 fn serde_json_string(tps: &[marcam::Toolpath]) -> Result<String, String> {
     marcam::toolpath::to_json(tps).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_is_left_under_an_overhang_is_said_to_be_left() {
+        let s = super::overhang_line(27, 0.944, Some([-8.3, 5.885, -19.87]));
+        assert_eq!(
+            s,
+            "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part): 27 points over 0.05 mm, most left 0.944 mm at X -8.30, radius 5.88, part angle -19.9"
+        );
+        assert!(!s.contains("deepest") && !s.contains("undercut"));
+    }
 }

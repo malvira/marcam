@@ -393,6 +393,138 @@ pub fn simplify(p: &[[f64; 2]], tol: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 
+/// A loop traced at `level` from the outline (first point repeated at the end), kept that far
+/// from it everywhere along it, `dist` the exact distance from the outline: points moved out to
+/// `level` where they are nearer (the grid's straight-line crossings come short of it round a
+/// convex corner), and points added where a straight move between two would pass nearer (the
+/// chord of the arc round the corner). Where it bends (round a convex corner) its points stand
+/// `margin` farther out, so smoothing within `margin` (its chords and blended corners, always on
+/// the inner side of a bend) keeps it `level` away. (The toolpath survey, 2026-12-10: a 3.175
+/// mm tool's wall lap 0.009 mm into a pocket's corner, 0.26 mm cells and 0.01 mm smoothing.)
+/// Nothing changes along a straight wall.
+pub fn keep_clear(
+    lp: &[[f64; 2]],
+    level: f64,
+    margin: f64,
+    dist: &dyn Fn([f64; 2]) -> f64,
+) -> Vec<[f64; 2]> {
+    const SLACK: f64 = 1e-6;
+    // out along the distance's gradient until `level` (a few steps: it is 1 long)
+    let out = |mut p: [f64; 2]| -> [f64; 2] {
+        for _ in 0..8 {
+            let d = dist(p);
+            if d >= level - SLACK * 0.5 {
+                break;
+            }
+            let e = 1e-5;
+            let g = [
+                dist([p[0] + e, p[1]]) - dist([p[0] - e, p[1]]),
+                dist([p[0], p[1] + e]) - dist([p[0], p[1] - e]),
+            ];
+            let n = g[0].hypot(g[1]);
+            if n < 1e-12 {
+                break;
+            }
+            let s = level - d + 0.25 * SLACK;
+            p = [p[0] + g[0] / n * s, p[1] + g[1] / n * s];
+        }
+        p
+    };
+    // the nearest point of the straight move a..b, sampled (and where)
+    let low = |a: [f64; 2], b: [f64; 2]| -> (f64, [f64; 2]) {
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let n = ((len / 0.01).ceil() as usize).clamp(2, 4000);
+        (1..n)
+            .map(|k| {
+                let t = k as f64 / n as f64;
+                let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                (dist(q), q)
+            })
+            .fold((f64::INFINITY, a), |m, v| if v.0 < m.0 { v } else { m })
+    };
+    fn split(
+        a: [f64; 2],
+        b: [f64; 2],
+        level: f64,
+        depth: u32,
+        out: &dyn Fn([f64; 2]) -> [f64; 2],
+        low: &dyn Fn([f64; 2], [f64; 2]) -> (f64, [f64; 2]),
+        to: &mut Vec<[f64; 2]>,
+    ) {
+        let (d, q) = low(a, b);
+        if d < level - SLACK && depth < 24 {
+            let m = out(q);
+            split(a, m, level, depth + 1, out, low, to);
+            split(m, b, level, depth + 1, out, low, to);
+        } else {
+            to.push(b);
+        }
+    }
+    if lp.len() < 2 {
+        return lp.to_vec();
+    }
+    let closed = lp.first() == lp.last();
+    let pts: Vec<[f64; 2]> = lp.iter().map(|&p| out(p)).collect();
+    let mut to = vec![pts[0]];
+    for w in pts.windows(2) {
+        split(w[0], w[1], level, 0, &out, &low, &mut to);
+    }
+    if closed {
+        *to.last_mut().expect("two at least") = to[0];
+    }
+    if margin <= 0.0 || to.len() < 4 {
+        return to;
+    }
+    // the points where it bends, `margin` farther out (along the distance's gradient)
+    let n = if closed { to.len() - 1 } else { to.len() };
+    let bends: Vec<bool> = (0..n)
+        .map(|k| {
+            let (a, b) = match (k, closed) {
+                (0, false) => return false,
+                (k, false) if k == n - 1 => return false,
+                (0, true) => (to[n - 1], to[1]),
+                (k, _) => (to[k - 1], to[k + 1]),
+            };
+            let p = to[k];
+            let (u, v) = ([p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]);
+            let cross = u[0] * v[1] - u[1] * v[0];
+            let lu = u[0].hypot(u[1]);
+            let lv = v[0].hypot(v[1]);
+            lu > 1e-9 && lv > 1e-9 && (cross / (lu * lv)).abs() > 1e-3
+        })
+        .collect();
+    let far = |p: [f64; 2]| -> [f64; 2] {
+        let mut p = p;
+        for _ in 0..8 {
+            let d = dist(p);
+            if d >= level + margin - 1e-7 {
+                break;
+            }
+            let e = 1e-5;
+            let g = [
+                dist([p[0] + e, p[1]]) - dist([p[0] - e, p[1]]),
+                dist([p[0], p[1] + e]) - dist([p[0], p[1] - e]),
+            ];
+            let l = g[0].hypot(g[1]);
+            if l < 1e-12 {
+                break;
+            }
+            let s = level + margin - d;
+            p = [p[0] + g[0] / l * s, p[1] + g[1] / l * s];
+        }
+        p
+    };
+    for (k, &b) in bends.iter().enumerate() {
+        if b {
+            to[k] = far(to[k]);
+        }
+    }
+    if closed {
+        to[n] = to[0];
+    }
+    to
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
