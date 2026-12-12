@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A big ASCII STL opens without freezing the page (2026-12-12)
+
+The impeller rendered by OpenSCAD as an ASCII STL (147 MB, 450,058 triangles), opened in a project, froze the page on :8000 for 15 minutes and more with nothing said. The file was kept as it came: every step after (the part drawn, its stock, each call to the engine) read its 147 MB of text again, on the page's main thread and in the engine. An ASCII STL is now read once, a piece at a time in a worker of its own (`web/stl-worker.js`; 0.8 s for that file), and kept as a binary STL (22.5 MB), the same triangles: whether imported, replaced, a stock's file, or a part file in a project. The status says "Reading <file>... N s" meanwhile; a file that cannot be read says which line, in red. A project with that impeller now opens in about 5 s. Opening a bundle also decodes its files without a call a byte. `web/tests/project.test.mjs`, usereye's "a big ASCII STL".
+
 ### Rotary wall, deburr and pocket picks without "unknown parameter" (2026-12-12)
 
 Picking a face for rotary wall finishing, rotary deburring or a rotary pocket showed

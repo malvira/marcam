@@ -3321,7 +3321,11 @@ $("mesh").addEventListener("change", async () => {
       } else if (/\.scad$/i.test(f.name)) {
         const { readPart, encodeStl } = await import("./project.js");
         setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name);
-      } else setMesh(bytes, f.name);
+      } else {
+        // (an ASCII STL: as a binary one, read in a worker)
+        const { binaryPartFile } = await import("./project.js");
+        setMesh(await binaryPartFile(bytes, f.name), f.name);
+      }
     } catch (e) {
       return showError(`${f.name}: ${e.message}`);
     }
