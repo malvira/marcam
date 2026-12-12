@@ -36,8 +36,9 @@ fn rotary_adaptive_finish_on_a_picked_body_keeps_its_levels_whole() {
     );
     // on the picks only, the fin's tip not cut
     assert_eq!(t.on_rest, 0, "{t:?}");
-    // a level's pieces joined over the tip's edge: 5 353 ways in and out before, 3 370 after
-    assert!(w.rapids <= 4000, "{} rapids", w.rapids);
+    // a level's pieces joined over the tip's edge: 5 353 ways in and out unjoined, 3 370 joined
+    // from pieces in the middle of a level (v4.8.4), 2 729 joined in order
+    assert!(w.rapids <= 3000, "{} rapids", w.rapids);
     let g = marcam::gouge_check(&j, &tps, Some(&mesh)).unwrap();
     assert!(g.iter().all(|r| r.max_depth < 0.005), "{g:?}");
 }
