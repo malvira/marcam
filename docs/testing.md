@@ -70,7 +70,7 @@ Corner rest finishing (survey item 33): `crates/marcam-core/tests/corner_rest.rs
 rows and along the corners, simulated at 0.05 mm against the part (0.3 mm in from the walls: a
 cell straddling a vertical wall reads its full height): no more left, less time;
 `parallel_is_as_it_was`. The usereye section "corner rest" opens
-`tests/fixtures/corner_rest/corner_rest_before_after.marcam`.
+`tests/fixtures/corner_rest/corner_rest_before_after.marcam`. On the op test part (`tests/op_parts_survey33.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s round pocket and dome, a 3.175 ball's parallel finish, then the 2 mm ball's rest finish in rows and along the corners: both clean, the most left in the pocket 1.181 to 0.464 mm, the mean 0.038 to 0.037, 945 to 3030 s.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
