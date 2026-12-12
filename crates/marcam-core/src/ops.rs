@@ -1591,10 +1591,8 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                         .max_by(|a, b| a.area.total_cmp(&b.area))
                         .ok_or("the part has no conical or cylindrical body to knurl")?;
                     let (r0, r1) = crate::wizards::radius_at_ends(body, regions);
-                    let front = regions
-                        .iter()
-                        .map(|r| r.x[1])
-                        .fold(f64::NEG_INFINITY, f64::max);
+                    // (on over a chamfer in front of it, not past a shoulder)
+                    let front = crate::wizards::knurl_front(body, regions);
                     // (clear of the chuck's jaws too: Mar's carried part, its body the bar the
                     // chuck holds)
                     let clear = chuck_clear(job);

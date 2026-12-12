@@ -332,7 +332,8 @@ only degrees: read as that arc at the largest radius). The CLI, MCP, C, WASM, Py
 digit; the 0.2 project test beside it, and the CLI's, do not.) Numbers in a project are read to the last
 bit: `tests/project_toml.rs`'s `numbers_are_read_as_written`. A project the engine cannot read (a tool entry it does
 not know), opened in the page: what is wrong said in red as the CLI says it, nothing offered to plan:
-usereye's "a project it cannot read".
+usereye's "a project it cannot read". A new knurl's range runs over the knob's chamfer and
+stops at op_turned's shoulder: `wizards`' knob test and `tests/knurl_front.rs`.
 
 The caches that make planning faster must not change a bit of what is planned or checked:
 `tests/plan_cache.rs` (operations reused), `tests/index_cache.rs` (drop-cutter indexes kept: plans and
