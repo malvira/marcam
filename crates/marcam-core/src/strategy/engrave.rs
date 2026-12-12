@@ -186,7 +186,9 @@ pub fn vcarve(
 /// apart (and its last within the widest part), the loop there at that distance's depth (the
 /// `max_depth` at most), the outermost first; then each sharp outside corner traced down its
 /// bisector, deepening as it goes, to where the corner's walls stop meeting (the loops' corners
-/// are a step apart: between them the V would leave the corner's crease short).
+/// are a step apart: between them the V would leave the corner's crease short). Where the
+/// region narrows below the next level (a neck between two letters, a thin stroke), the cells no
+/// loop's V reaches are cut in lines along their ridge at the V's own depth.
 #[allow(clippy::too_many_arguments)]
 fn offset_carve(
     b: &mut Builder,
@@ -204,6 +206,15 @@ fn offset_carve(
     let step = op.stepover.max(0.005);
     let n = ((widest / step).ceil() as usize).max(1);
     b.comment("--- V-carve (offset) ---");
+    let run = |b: &mut Builder, lp: &Path2, depth: f64| {
+        go_to(b, s, safe, place(s, lp[0], depth), op.plunge_feed);
+        for q in lp.iter().skip(1).chain(std::iter::once(&lp[0])) {
+            cut(b, s, place(s, *q, depth), op.feed, op.plunge_feed);
+        }
+        lift(b, s, safe);
+    };
+    let mut levels: Vec<f64> = Vec::new();
+    let mut loops_at: Vec<Vec<Path2>> = Vec::new();
     for k in 1..=n {
         if crate::budget::over() {
             break;
@@ -213,19 +224,134 @@ fn offset_carve(
         if at <= 0.0 {
             continue;
         }
+        levels.push(at);
         let depth = (at / tan).min(op.max_depth);
-        for lp in field.loops(at) {
-            if lp.len() < 2 {
-                continue;
+        let here = field.loops(at);
+        for lp in &here {
+            if lp.len() >= 2 {
+                run(b, lp, depth);
             }
-            go_to(b, s, safe, place(s, lp[0], depth), op.plunge_feed);
-            for q in lp.iter().skip(1).chain(std::iter::once(&lp[0])) {
-                cut(b, s, place(s, *q, depth), op.feed, op.plunge_feed);
-            }
-            lift(b, s, safe);
         }
+        loops_at.push(here);
         if at >= widest - 0.25 * h - 1e-12 {
             break;
+        }
+    }
+    // (where the region narrows to a neck or a stroke thinner than the next level, no loop
+    // of that level runs: the cells there that no loop's V reaches, cut in lines along them at
+    // the V's own depth; else a channel narrower than the first level is never cut)
+    let (nx, ny) = (field.nx, field.ny);
+    let indexes: Vec<crate::offset::SegIndex> = loops_at
+        .iter()
+        .map(|ls| {
+            let refs: Vec<&[[f64; 2]]> = ls.iter().map(|l| l.as_slice()).collect();
+            crate::offset::SegIndex::new(&refs, step + 2.0 * h)
+        })
+        .collect();
+    let open: Vec<bool> = field
+        .d
+        .iter()
+        .enumerate()
+        .map(|(c, &d)| {
+            let k = levels.iter().position(|&l| d <= l);
+            let p = [
+                field.x0 + (c % nx) as f64 * h,
+                field.y0 + (c / nx) as f64 * h,
+            ];
+            d > 0.5 * h && k.is_some_and(|k| indexes[k].nearest(p) > levels[k] - d + h)
+        })
+        .collect();
+    let depth_at = |p: [f64; 2]| (region.distance(p, reach) / tan).min(op.max_depth);
+    let mut seen = vec![false; nx * ny];
+    for start in 0..nx * ny {
+        if !open[start] || seen[start] || crate::budget::over() {
+            continue;
+        }
+        let mut part = vec![start];
+        seen[start] = true;
+        let mut at = 0;
+        while at < part.len() {
+            let c = part[at];
+            at += 1;
+            let (i, j) = (c % nx, c / nx);
+            for (ok, c2) in [
+                (i > 0, c.wrapping_sub(1)),
+                (i + 1 < nx, c + 1),
+                (j > 0, c.wrapping_sub(nx)),
+                (j + 1 < ny, c + nx),
+            ] {
+                if ok && open[c2] && !seen[c2] {
+                    seen[c2] = true;
+                    part.push(c2);
+                }
+            }
+        }
+        let (mut lo, mut hi) = ([usize::MAX; 2], [0usize; 2]);
+        for &c in &part {
+            let ij = [c % nx, c / nx];
+            for q in 0..2 {
+                lo[q] = lo[q].min(ij[q]);
+                hi[q] = hi[q].max(ij[q]);
+            }
+        }
+        let mine = |ij: [usize; 2]| {
+            ij[0] < nx
+                && ij[1] < ny
+                && open[ij[1] * nx + ij[0]]
+                && part.contains(&(ij[1] * nx + ij[0]))
+        };
+        // (lines along the part's longer side, `stepover` apart across it)
+        let along = usize::from(hi[1] - lo[1] > hi[0] - lo[0]);
+        let across = 1 - along;
+        let pt = |a: f64, c: f64| {
+            let mut q = [0.0; 2];
+            q[along] = a;
+            q[across] = c;
+            [field.x0 + q[0] * h, field.y0 + q[1] * h]
+        };
+        // (a line on every row of cells across it: a neck is a few cells wide, and its ridge,
+        // where the V must run, can be on any of them)
+        for c in lo[across]..=hi[across] {
+            let c = c as f64;
+            let mut span: Vec<[f64; 2]> = Vec::new();
+            let flush = |b: &mut Builder, span: &mut Vec<[f64; 2]>| {
+                if span.len() >= 2 {
+                    go_to(
+                        b,
+                        s,
+                        safe,
+                        place(s, span[0], depth_at(span[0])),
+                        op.plunge_feed,
+                    );
+                    for w in span.windows(2) {
+                        refined(b, s, &depth_at, w[0], w[1], 0, op);
+                    }
+                    lift(b, s, safe);
+                }
+                span.clear();
+            };
+            for a in lo[along]..=hi[along] {
+                let mut ij = [0usize; 2];
+                ij[along] = a;
+                ij[across] = c.round() as usize;
+                // (on the neck's ridge only: no cell beside it across deeper by half a cell)
+                let d_at = |ij: [usize; 2]| field.d[ij[1] * nx + ij[0]];
+                let side = |off: isize| {
+                    let mut q = ij;
+                    let v = q[across] as isize + off;
+                    if v < 0 || v as usize >= if across == 0 { nx } else { ny } {
+                        return f64::NEG_INFINITY;
+                    }
+                    q[across] = v as usize;
+                    d_at(q)
+                };
+                if mine(ij) && d_at(ij) >= side(-1).max(side(1)) - 0.5 * h {
+                    span.push(pt(a as f64, c));
+                } else {
+                    flush(b, &mut span);
+                }
+            }
+            flush(b, &mut span);
         }
     }
     // the corners' creases
