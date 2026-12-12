@@ -2,6 +2,11 @@
 // views told when one changes. Every colour the 3D view and the playback draw with comes
 // from here.
 
+/** Material left's overcut (mm): the stock more than this inside the part is drawn fuchsia, whatever
+ *  the colour bar's ends. The engine's simulation tolerance (`sim::DEVIATION_TOL`, the summary's
+ *  deepest gouge), set from its `version` when the app starts. */
+export const overcut = { mm: 0.02, rgb: [1, 0, 1] };
+
 export const COLOR_DEFAULTS = {
   // a cut of no operation's (each operation has a colour of its own, in the tree): not in the
   // Colours dialog
