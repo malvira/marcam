@@ -284,7 +284,8 @@ of the part standing into the pocket by the tool's radius, smoothing included: `
 Thread milling: `crates/marcam-core/tests/edges.rs` (an M6 thread in a hole; M8 and M6 threads round the bosses of
 `tests/fixtures/threads/boss_and_hole.scad`, its STL and project beside it: outside them, a pitch a turn, clean, no gouge),
 `tests/pickables.rs` (bosses found with their shoulders and the room beside them; a boss picked threads outside; sizes
-told apart from M1 to M12, the tool too big for a hole said) and usereye's "thread milling on a boss". Rotary threads:
+told apart from M1 to M12, the tool too big for a hole said) and usereye's "thread milling on a boss". A bore picked on
+holes of two sizes bores the first size only, the others said: `pickables::tests::a_bore_takes_one_size`. Rotary threads:
 `strategy/rotary_thread.rs`'s unit tests (a lead a turn, the hand's sense, equal-area passes to 7/8 H, run-outs and
 shoulders, several starts), `crates/marcam-core/tests/rotary_thread.rs` (the M10 stretch of
 `tests/fixtures/threads/thread_bar.scad` roughed then threaded: the cuts, the G-code's X and A together and no Y off the

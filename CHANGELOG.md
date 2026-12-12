@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A bore picked on holes of two sizes bores one size (2026-12-12)
+
+The op test parts (bug 3): an 8 mm hole and a 5 mm hole picked for one bore were both bored at 8 mm, the 5 mm hole cut 10.5 mm out, with a note saying so. A bore is one size: the holes of the size picked first are bored, as deep as the deepest of them, and the others are left out and said ("1 other hole of 5.00 mm left out (bore it with another operation)"). `pickables::tests::a_bore_takes_one_size`.
+
 ### Adaptive clearing leaves no pin between its passes (2026-12-12)
 
 Adaptive clearing keeps each level as a grid of points, a point cut when the tool's disc covers it. Where three passes only just met, a pin about 0.05 mm wide could stand between them, the level's whole height, with no point inside it: the level read as cleared. Facing a flat panel's top on the 4th axis (3D roughing, adaptive) left one 2.9 mm tall. Where the tool's centre may stand, a point now counts as cut only when the whole of its cell is under the tool, so any place the tool misses keeps a point and a pass goes over it (beside a wall, where no two passes meet, as before; what a level says it cut, and where links may go, as before). The same panel is cut everywhere (0.07 mm of overlap where the pin stood), in 28:14 (28:27 before). One thing the new passes showed is fixed with it: indexed roughing's deep pass counted a short pass after a region it left out as taking that region's stock (12 mm3 in 2 s, "quick", kept: it went down through the stock); a region now counts only what no region before it swept. `tests/adaptive_pins.rs`.

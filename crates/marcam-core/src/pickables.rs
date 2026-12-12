@@ -1421,6 +1421,27 @@ pub fn apply(
             }
         }
         "bore" => {
+            // (op_tests: an 8 mm hole and a 5 mm one picked together were both bored at 8 mm, the
+            // 5 mm one cut 10.5 mm out) a bore is one size: the holes of the first one picked;
+            // the others left out, and said
+            let d = f(picks[0], "diameter");
+            let (picks, others): (Vec<&&Pickable>, Vec<&&Pickable>) = picks
+                .iter()
+                .partition(|p| (f(p, "diameter") - d).abs() <= 1e-3);
+            if !others.is_empty() {
+                let mut sizes: Vec<f64> = others.iter().map(|p| f(p, "diameter")).collect();
+                sizes.sort_by(f64::total_cmp);
+                sizes.dedup_by(|a, b| (*a - *b).abs() <= 1e-3);
+                let sizes: Vec<String> = sizes.iter().map(|s| format!("{s:.2}")).collect();
+                notes.push(format!(
+                    "a bore is one size: the {d:.2} mm hole{} bored; {} other hole{} of {} mm left out (bore {} with another operation)",
+                    if picks.len() == 1 { " is" } else { "s are" },
+                    others.len(),
+                    if others.len() == 1 { "" } else { "s" },
+                    sizes.join(", "),
+                    if others.len() == 1 { "it" } else { "them" },
+                ));
+            }
             let points: Vec<Value> = picks.iter().map(|p| p.data["center"].clone()).collect();
             let top = picks
                 .iter()
@@ -1430,12 +1451,6 @@ pub fn apply(
                 .iter()
                 .map(|p| top - f(p, "bottom") + if p.data["through"] == true { 0.5 } else { 0.0 })
                 .fold(0.0, f64::max);
-            let d = f(picks[0], "diameter");
-            if picks.iter().any(|p| (f(p, "diameter") - d).abs() > 1e-3) {
-                notes.push(format!(
-                    "the holes are of different sizes: all are bored at {d:.2} mm (the first)"
-                ));
-            }
             if let Some(td) = cx.tool_diameter {
                 if td >= d - 0.1 {
                     notes.push(format!("the {td:.2} mm tool is too big to bore a {d:.2} mm hole: use a smaller one (or drill it)"));
@@ -1879,6 +1894,47 @@ mod tests {
     use super::*;
     #[allow(unused_imports)]
     use crate::det::Det;
+
+    /// (op_tests) an 8 mm hole and a 5 mm one picked for one bore: the 8 mm one only, the 5 mm one
+    /// left out and said (it was bored at 8 mm, 10.5 mm into the part)
+    #[test]
+    fn a_bore_takes_one_size() {
+        let hole = |id: &str, c: [f64; 2], d: f64, bottom: f64| Pickable {
+            id: id.into(),
+            kind: "hole".into(),
+            label: String::new(),
+            faces: vec![],
+            similar: String::new(),
+            data: serde_json::json!({"center": c, "diameter": d, "top": 15.0, "bottom": bottom, "through": false}),
+            signature: Value::Null,
+        };
+        let (a, b, c) = (
+            hole("a", [10.0, 10.0], 8.0, 7.0),
+            hole("b", [30.0, 10.0], 5.0, 2.0),
+            hole("c", [40.0, 10.0], 8.0, 9.0),
+        );
+        let cx = ApplyContext {
+            stock_top: Some(15.0),
+            tool_diameter: Some(3.175),
+            model: "part".into(),
+            op: None,
+        };
+        let (v, notes) = apply("bore", &[&a, &b, &c], &cx).unwrap();
+        assert_eq!(v["points"], serde_json::json!([[10.0, 10.0], [40.0, 10.0]]));
+        assert_eq!(v["diameter"], serde_json::json!(8.0));
+        // (as deep as the deeper of the two 8 mm holes, not the 5 mm one's 13)
+        assert_eq!(v["depth"], serde_json::json!(8.0));
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("1 other hole of 5.00 mm left out")),
+            "{notes:?}"
+        );
+        // one size: nothing said
+        let (v, notes) = apply("bore", &[&a, &c], &cx).unwrap();
+        assert_eq!(v["points"].as_array().unwrap().len(), 2);
+        assert!(notes.iter().all(|n| !n.contains("left out")), "{notes:?}");
+    }
 
     #[test]
     fn a_circle_fits_exactly() {
