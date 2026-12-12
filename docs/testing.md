@@ -69,7 +69,7 @@ A's top rate (survey item 14): `crates/marcam-core/tests/a_rate.rs`: the knob's 
 posted for LinuxCNC (G93) and the Z1 (G94) with `max_a_rate` 3600 turns A no faster than that,
 and takes at least as long; without it the profile writes nothing new. The review project
 `tests/fixtures/a_rate/a_rate.marcam` (a slim twisted bar finished in rings near the axis) is
-posted as is and with `--machine tests/fixtures/a_rate/z1_max_a_rate.machine.json`.
+posted as is and with `--machine tests/fixtures/a_rate/z1_max_a_rate.machine.json`. On the op test part `op_turned`: `tests/op_parts_survey14.rs` posts its rotary finish and knurl for the Z1 as it is and with `max_a_rate` 3600 (the same moves; capped, A no faster than the cap and the feed time longer, in bands; its numbers read F as the post writes it today and will change with the feed-mode rework).
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the

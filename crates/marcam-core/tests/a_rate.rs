@@ -49,7 +49,11 @@ fn a_rates(g: &str, inverse: bool) -> (f64, f64) {
         if g1 {
             if let Some(f) = f {
                 let da = (q[3] - p[3]).abs();
-                let len = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2) + da * da).sqrt();
+                let len = ((q[0] - p[0]).powi(2)
+                    + (q[1] - p[1]).powi(2)
+                    + (q[2] - p[2]).powi(2)
+                    + da * da)
+                    .sqrt();
                 let t = if inverse { 1.0 / f } else { len / f };
                 if t > 1e-9 {
                     mins += t;
@@ -68,7 +72,10 @@ fn a_rates(g: &str, inverse: bool) -> (f64, f64) {
 fn a_turns_no_faster_than_the_axis() {
     let tps = knob();
     for (base, inverse) in [(Machine::linuxcnc(), true), (Machine::makera_z1(), false)] {
-        let capped = Machine { max_a_rate: Some(3600.0), ..base.clone() };
+        let capped = Machine {
+            max_a_rate: Some(3600.0),
+            ..base.clone()
+        };
         let (mut t0, mut t1, mut top0, mut top1) = (0.0, 0.0, 0.0f64, 0.0f64);
         for tp in &tps {
             let (a, m) = a_rates(&post(tp, &base), inverse);
