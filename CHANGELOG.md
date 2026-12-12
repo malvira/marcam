@@ -344,6 +344,10 @@ Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other 
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+### The view follows a stock size as you drag it (2026-12-11)
+
+Dragging or nudging a stock size in the Stock's pane redraws the stock, the vise's jaws and the chuck in the 3D view at every step, before you let go. The setup dialog's preview follows the same way. Nothing is planned until you let go, then it plans once. Operation fields have nothing to draw before they plan, so for those the view waits for the release.
+
 ### Planning and the simulation each keep their own view (2026-12-11)
 
 The view's toggles are now kept apart for planning and for the simulation (the playback open). Planning starts with the part and its toolpaths; the simulation starts with the simulated stock and no toolpaths. Each mode comes back with its toggles as you left them, and this browser remembers both. Switching between them never plans again and leaves the camera where it is.

@@ -703,13 +703,16 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
     if (["sdMargin", "sdOrigin", "sdAxis"].includes(t.id)) t.dataset.edited = "1";
     preview();
   });
-  dlg.addEventListener("input", (ev) => {
+  const sized = (ev) => {
     const t = ev.target;
     // a hex bar's two sizes go together
     if (t.id === "sdAf" && t.value !== "") $("sdAc").value = +((+t.value * 2) / Math.sqrt(3)).toFixed(4);
     if (t.id === "sdAc" && t.value !== "") $("sdAf").value = +((+t.value * Math.sqrt(3)) / 2).toFixed(4);
     if (t.type === "number" || t.dataset?.scrub != null) preview();
-  });
+  };
+  dlg.addEventListener("input", sized);
+  // (Mar: the view live while a size is dragged: each step of it)
+  dlg.addEventListener("scrubstep", sized);
   $("sdFit").addEventListener("click", () => fitTo());
   // this setup's part: another setup's (its triangles from the caller), or a file
   $("sdModel").addEventListener("change", async () => {

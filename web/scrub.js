@@ -189,6 +189,7 @@ function nudge(el, dir, ev) {
   el.value = String(nv);
   setBad(el, "");
   markDefault(el);
+  step(el);
   clearTimeout(nudgeTimers.get(el));
   const focused = document.activeElement === el;
   // (focused: applied as typing is, and when it is left; else a moment after the last nudge)
@@ -277,7 +278,15 @@ function onMove(ev) {
     drag.el.value = String(drag.v);
     setBad(drag.el, "");
     markDefault(drag.el);
+    step(drag.el);
   }
+}
+
+/** (Mar: "using the blender sliders should live update the view") each step of a drag or a
+ *  nudge: "scrubstep" (bubbling), for the view to draw what the value gives at once. Nothing is
+ *  applied or planned for it. */
+function step(el) {
+  el.dispatchEvent(new CustomEvent("scrubstep", { bubbles: true }));
 }
 
 function onUp(ev) {
@@ -289,14 +298,17 @@ function onUp(ev) {
   } catch {}
   boxOf(d.el)?.classList.remove("scrubbing", "pressed");
   document.body.classList.remove("scrubbing");
+  // ("scrubend": `changed`, whether the value let go is a new one; else what is drawn for the
+  // drag goes back to the project's)
   if (ev.type === "pointercancel") {
-    d.el.dispatchEvent(new CustomEvent("scrubend", { bubbles: true }));
     if (d.moved) d.el.value = d.was;
+    d.el.dispatchEvent(new CustomEvent("scrubend", { bubbles: true, detail: { changed: false } }));
     return;
   }
   if (d.moved) {
-    if (d.el.value !== d.was) fire(d.el);
-    d.el.dispatchEvent(new CustomEvent("scrubend", { bubbles: true }));
+    const changed = d.el.value !== d.was;
+    if (changed) fire(d.el);
+    d.el.dispatchEvent(new CustomEvent("scrubend", { bubbles: true, detail: { changed } }));
     return;
   }
   // a click: to type, the caret where it was clicked (nothing moves)
