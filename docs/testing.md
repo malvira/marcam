@@ -305,7 +305,7 @@ Tool changer fit (survey item 44): `tests/changer_fit.rs` on
 `changer_slots = 6` every change is to slot 1-6, two stops (`M0`) for hand swaps (three first in
 first out), the same toolpaths and time, no NC check issue. `changer.rs`'s own tests cover the
 slot choice (never the spindle's). The usereye section "changer fit" opens the project and
-checks the after setup plans with no machine error.
+checks the after setup plans with no machine error. On the op test part `op_block`: `tests/op_parts_survey44c.rs` runs its vise setup on a Carvera with seven tools (T3-T8, then T1): T7 and T8 refused by the machine check with their own numbers; fitted into 6 slots every change to a slot 1-6, one hand swap, the same changes and time (in a band), clean.
 
 ## Goldens
 
