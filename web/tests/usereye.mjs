@@ -6284,15 +6284,23 @@ try {
     await sleep(200);
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
-    const said = async (op) => {
+    const said = async (op, setup) => {
+      // (each op's setup opened first, scrolled to as a person scrolls, and the op too)
+      const into = (css) => read(`document.querySelector('${css}')?.scrollIntoView({ block: "center" }) ?? true`);
+      await into(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await sleep(200);
+      await click(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await waitFor(() => read(`!!document.querySelector('#tree .tree-op[data-op=${op}]')`), `the ${setup} setup's operation`, 60000 * SLACK);
+      await into(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await sleep(200);
       await click(`#tree .tree-op[data-op=${op}] .tree-label`);
       await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
       return read("document.getElementById('summary').textContent");
     };
-    const loose = await said("loose1");
+    const loose = await said("loose1", "loose");
     await shot("holding_loose");
-    const after = await said("after1");
+    const after = await said("after1", "after");
     const form = await read("document.getElementById('opForm')?.elements['tab_place']?.value ?? null");
     await shot("holding_after");
     check("workholding: no tabs said to be cut loose; the after contour's tabs auto, nothing said loose",
