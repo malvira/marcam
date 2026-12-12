@@ -3524,7 +3524,8 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             safe_r,
                             o,
                             o.canned && job.stock_box.is_some() && o.index_a == 0.0,
-                        ),
+                        )
+                        .map_err(err)?,
                         Operation::Bore(o) => {
                             strategy::bore::bore(&mut b, d, sb, safe_r, o).map_err(err)?
                         }
@@ -5252,7 +5253,7 @@ pub fn simulate_block_job(
             job.jaws.map(|g| (sb, sb.min[2] + g)),
             job.fixture.as_ref(),
         );
-        let deviation = sim3::deviation3_with(&hm, &part, tol, &|t| intended.contains(&t));
+        let deviation = sim3::deviation3_mesh(&hm, &part, tol, &|t| intended.contains(&t), mesh);
         programs.push(BlockProgram {
             name: tp.name.clone(),
             stats,

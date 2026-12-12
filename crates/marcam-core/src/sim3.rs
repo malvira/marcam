@@ -359,6 +359,22 @@ pub fn deviation3_with(
     tol: f64,
     intended: &dyn Fn(u16) -> bool,
 ) -> Deviation {
+    deviation3_mesh(hm, part, tol, intended, None)
+}
+
+/// [`deviation3_with`], with the part's `mesh`: a cell cut below the part's top is a gouge only
+/// where its stock point (its centre at the cut's height) is inside the part in 3D, and as deep
+/// as its distance to the part's surface, as on the 4th axis ([`crate::sim::deviation_with`]).
+/// (The toolpath survey, 2026-12-10: beside a wall 4 mm high a cell whose centre lay 0.03 mm in
+/// it, cut by a tool grazing it, read the wall's whole height, "4.0 mm below the part".)
+pub fn deviation3_mesh(
+    hm: &Heightmap3,
+    part: &[Option<f64>],
+    tol: f64,
+    intended: &dyn Fn(u16) -> bool,
+    mesh: Option<&crate::Mesh>,
+) -> Deviation {
+    let confirm = mesh.map(crate::sim::Confirm::new);
     let mut d = Deviation {
         cells: 0,
         max_left: 0.0,
@@ -371,12 +387,20 @@ pub fn deviation3_with(
     let mut sum = 0.0;
     for (k, p) in part.iter().enumerate() {
         let Some(p) = *p else { continue };
-        let diff = hm.z[k] - p;
+        let mut diff = hm.z[k] - p;
         if diff < -tol && intended(hm.op[k]) {
             d.feature_cells += 1;
             continue;
         }
         d.cells += 1;
+        if let Some(c) = confirm
+            .as_ref()
+            .filter(|_| -diff > crate::sim::GOUGE_CONFIRM)
+        {
+            // (the depth along Z, plus half a cell: a surface beside the centre within it)
+            let (x, y) = hm.centre(k % hm.nx, k / hm.nx);
+            diff = -c.depth([x, y, hm.z[k]], -diff + 0.5 * hm.cell).min(-diff);
+        }
         if diff >= 0.0 {
             d.max_left = d.max_left.max(diff);
             sum += diff;
