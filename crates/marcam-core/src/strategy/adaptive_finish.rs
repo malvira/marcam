@@ -905,6 +905,29 @@ impl Ctx<'_> {
             .collect()
     }
 
+    /// [`Ctx::lead`] if its straight moves stay off the surface ([`Ctx::clear`]): each point made
+    /// and its move looked at before the next, none once a move is not clear.
+    fn lead_clear(&self, p: [f64; 3], next: [f64; 3]) -> Option<Vec<[f64; 3]>> {
+        let l = d2(xy(p), xy(next)).max(1e-9);
+        let u = [(p[0] - next[0]) / l, (p[1] - next[1]) / l];
+        let g = ((p[2] - next[2]) / l).clamp(-1.5, 1.5);
+        let (rise, len) = self.lead_size();
+        let mut out = Vec::with_capacity(8);
+        let mut a = p;
+        for k in 1..=8 {
+            let t = k as f64 / 8.0;
+            let (x, y) = (p[0] + u[0] * len * t, p[1] + u[1] * len * t);
+            let z = (p[2] + g * len * t).max(self.z(x, y));
+            let q = [x, y, z + rise * t * t];
+            if !self.clear(a, &[q]) {
+                return None;
+            }
+            out.push(q);
+            a = q;
+        }
+        Some(out)
+    }
+
     /// The way off `pts`'s end: back along it, rising.
     fn back_lead(&self, pts: impl Iterator<Item = [f64; 3]>) -> Vec<[f64; 3]> {
         let (rise, len) = self.lead_size();
@@ -955,8 +978,15 @@ impl Ctx<'_> {
             } else {
                 (pass.pts[0], pass.pts[1])
             };
-            let out = self.lead(p, next);
-            if self.f.round.is_none() || self.clear(p, &out) {
+            // (round the bar, the lead's points made and looked at in turn, stopped at the first
+            // move into the surface: most passes cut on picked faces end at an edge they keep
+            // off, and the rest of a lead there was surface checks for nothing)
+            let out = if self.f.round.is_none() {
+                Some(self.lead(p, next))
+            } else {
+                self.lead_clear(p, next)
+            };
+            if let Some(out) = out {
                 out
             } else if end {
                 // (a wall ahead: back over itself)
@@ -1454,6 +1484,7 @@ fn levels(
                 &|c| own[c] as usize == g + 1 && (dist[c] as f64) <= reach,
                 &mut walls,
             );
+            let passes = joined(cx, passes);
             dz = next_level(cx, z, &passes, dz);
             // each ring after the one it lies under
             let mut grown = vec![false; open.len()];
@@ -1485,6 +1516,79 @@ fn levels(
         }
         (open, length, false)
     }
+}
+
+/// A level's open contours joined end to start where one stops less than [`JOIN_CELLS`] cells
+/// before the next begins: the same contour, broken where it skims along the edge of what is
+/// cut (on picked faces, the edge of where the ball rolls over theirs onto the faces beside, a
+/// staircase across the grid). The tool goes on over the gap resting on the surface, not below
+/// it. (Mar's impeller, its body picked, its blades' tips not: each level along a blade's side
+/// came as one contour and 40 pieces of two points, each led in and out, 10 000 in all, and the
+/// finishing too fine to plan at every place on its slider.)
+const JOIN_CELLS: f64 = 2.0;
+
+fn joined(cx: &Ctx, passes: Vec<Pass>) -> Vec<Pass> {
+    let f = &cx.f;
+    join_pieces(
+        passes,
+        JOIN_CELLS * f.h,
+        &|p, q| f.gap(p, q),
+        &|p, q| f.near(p, q),
+        &|x, y| cx.z(x, y),
+    )
+}
+
+/// [`joined`] on its own: `gap` the distance between two places, `near` the first moved by
+/// whole turns next to the second, `z` the surface's height.
+fn join_pieces(
+    passes: Vec<Pass>,
+    reach: f64,
+    gap: &dyn Fn([f64; 2], [f64; 2]) -> f64,
+    near: &dyn Fn([f64; 2], [f64; 2]) -> [f64; 2],
+    z: &dyn Fn(f64, f64) -> f64,
+) -> Vec<Pass> {
+    let (open, mut out): (Vec<Pass>, Vec<Pass>) = passes.into_iter().partition(|p| !p.closed);
+    let mut open: Vec<Option<Pass>> = open.into_iter().map(Some).collect();
+    // (the piece one ending at `e` goes on to: the nearest other start, if near enough; a short
+    // piece's own start is often nearer its end than the next one's)
+    let after = |open: &[Option<Pass>], e: [f64; 2], not: usize| -> Option<usize> {
+        (0..open.len())
+            .filter(|&j| j != not)
+            .filter_map(|j| Some((j, gap(e, xy(open[j].as_ref()?.pts[0])))))
+            .filter(|&(_, d)| d <= reach)
+            .min_by(|a, c| a.1.total_cmp(&c.1))
+            .map(|(j, _)| j)
+    };
+    let end = |p: &Pass| xy(*p.pts.last().expect("a pass"));
+    // (each chain from a piece no other goes on to, then what is left: rings of pieces)
+    let mut into = vec![false; open.len()];
+    for k in 0..open.len() {
+        if let Some(j) = after(&open, end(open[k].as_ref().expect("all there")), k) {
+            into[j] = true;
+        }
+    }
+    let starts: Vec<usize> = (0..open.len()).filter(|&k| !into[k]).collect();
+    for k in starts.into_iter().chain(0..open.len()) {
+        let Some(mut p) = open[k].take() else {
+            continue;
+        };
+        while let Some(j) = after(&open, end(&p), usize::MAX) {
+            let q = open[j].take().expect("found there");
+            let (a, c) = (*p.pts.last().expect("a pass"), q.pts[0]);
+            // (over the gap: on the surface, never under it)
+            let c = {
+                let [x, y] = near(xy(c), xy(a));
+                [x, y, c[2]]
+            };
+            let m = [0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1])];
+            let zm = z(m[0], m[1]).max(0.5 * (a[2] + c[2]));
+            p.pts.push([m[0], m[1], zm]);
+            let by = c[1] - q.pts[0][1];
+            p.pts.extend(q.pts.iter().map(|v| [v[0], v[1] + by, v[2]]));
+        }
+        out.push(p);
+    }
+    out
 }
 
 /// The cuts of a chain of levels just written (its moves from `s` on, the tool at `from` before
@@ -3592,6 +3696,52 @@ fn regions(b: &mut Builder, cx: &Ctx, kind: &[Kind], ball: bool, first: &mut boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A level broken along the picks' edge (Mar's impeller, its body picked): one contour and
+    /// many pieces of two points, each shorter than the gap to the next, which come in no order.
+    /// They are one pass, each piece once, in order along the level; and two levels apart stay
+    /// two. (A piece's own start, nearer its end than the next one's, must not count as where it
+    /// goes on: v4.8.4 began chains at pieces in the middle of a level: 4 passes here.)
+    #[test]
+    fn a_levels_pieces_are_joined_in_order_whatever_order_they_come_in() {
+        let gap = |p: [f64; 2], q: [f64; 2]| d2(p, q);
+        let near = |p: [f64; 2], _: [f64; 2]| p;
+        let z = |_: f64, _: f64| 0.0;
+        // (pieces 0.05 long, 0.1 apart, starts 0.15 apart along y; at x 0 and at x 5)
+        let pieces = |x: f64| -> Vec<Pass> {
+            (0..20)
+                .map(|k| {
+                    let y = 0.15 * k as f64;
+                    Pass {
+                        pts: vec![[x, y, 1.0], [x, y + 0.05, 1.0]],
+                        closed: false,
+                    }
+                })
+                .collect()
+        };
+        let mut all: Vec<Pass> = pieces(0.0).into_iter().chain(pieces(5.0)).collect();
+        // (in no order: a fixed shuffle)
+        let mut seed = 7u64;
+        for k in (1..all.len()).rev() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            all.swap(k, (seed >> 33) as usize % (k + 1));
+        }
+        let out = join_pieces(all, 0.2, &gap, &near, &z);
+        assert_eq!(
+            out.len(),
+            2,
+            "{:?}",
+            out.iter().map(|p| p.pts.len()).collect::<Vec<_>>()
+        );
+        for p in &out {
+            // every piece once (two points each, a point over each of 19 gaps), in order
+            assert_eq!(p.pts.len(), 20 * 2 + 19);
+            assert!(p.pts.windows(2).all(|w| w[1][1] > w[0][1]), "{:?}", p.pts);
+            assert!(p.pts.iter().all(|q| q[0] == p.pts[0][0]));
+        }
+    }
 
     #[test]
     fn the_slider_goes_from_the_best_scallop_to_the_fastest() {

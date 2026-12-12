@@ -292,6 +292,7 @@ const SECTION_S = {
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
+  "an overcut in fuchsia": [0, 0],
 };
 let shardPlan = null;
 const shardOf = (heading) => {
@@ -4825,6 +4826,35 @@ try {
       const sim = num(/deepest gouge ([0-9.]+) mm/), chk = num(/deepest ([0-9.]+) mm into the part/);
       check("Mar's impeller, Material left on: the simulated stock's deepest gouge at the chosen grid (Normal) within 0.02 mm, as the gouge check's (no gouge read under the blades leaning over the hub)",
         sim !== null && chk !== null && sim <= 0.02 && chk <= 0.02, JSON.stringify({ grid: await grid(), seen, s: Math.round((Date.now() - t0) / 1000) }));
+      // (Mar: "any places where it over cuts ... fuchsia") no overcut to show: no fuchsia on the stock once
+      // its sharp picture is whole (with the GPU; else the simulation's surface, as it is drawn)
+      {
+        // (the toolpaths off for it, as they lie over the stock; on again after)
+        const pathsWas = await read("window.__marcam.machining.state.view.paths");
+        for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+          const pb = await where(".view-toggles button[data-v=paths]");
+          if (pb) await drag(pb, pb, 1);
+          await sleep(300);
+        }
+        await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.exact || (!!m.exact.complete && m.exact.quad.visible); })()"), "material left whole", 60000 * SLACK).catch(() => {});
+        await sleep(500);
+        const img = await shot("impeller_overcut_none");
+        // (the colour bar's Overcut swatch, over the view, left out)
+        const bar = await read("(() => { const e = document.getElementById('leftBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+        let n = 0, sx = 0, sy = 0;
+        for (let y = vy; y < vy + vh; y++)
+          for (let x = vx; x < vx + vw; x++) {
+            const [r, g, b] = img.at(x, y);
+            if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+            if (r > 120 && b > 120 && g < 0.35 * Math.min(r, b)) { n++; sx += x; sy += y; }
+          }
+        check("Mar's impeller, Material left on: no fuchsia (no overcut past 0.02 mm, as its deepest gouge says)", n < 20 || (sim ?? 0) > 0.02, JSON.stringify({ fuchsia: n, at: n ? [Math.round(sx / n), Math.round(sy / n)] : null, sim, chk }));
+        for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== pathsWas; i++) {
+          const pb = await where(".view-toggles button[data-v=paths]");
+          if (pb) await drag(pb, pb, 1);
+          await sleep(300);
+        }
+      }
       // (Mar: "a lot of visual glitching ... while turning that view on and moving it"; 2026-12-05: "Never
       // paint picks in Material left") centred, its adaptive finish ticked and selected (its picked face
       // is the blades and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with
@@ -5073,6 +5103,87 @@ try {
       }
     check("playback: paused after all that, the stock drawn is the same as a fresh seek to that place draws", diff < n * 0.01, `${diff} of ${n} px differ at move ${here}`);
     await clean("the playback's speed and scrubber");
+  }
+  // ---------------------------------------------------------------- an overcut in fuchsia
+  // (Mar: "material left should high light any places where it over cuts is a solid new color like
+  // fuscia") the knob, Material left on: fuchsia nowhere. A custom toolpath driven 0.5 mm into the
+  // part round a stretch of it, planned: fuchsia there and only there, whatever the colour bar's
+  // ends, and the bar's Overcut swatch
+  if (want("an overcut in fuchsia")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const soft = await softDrawn();
+    if (soft) console.log(`      (the overcut checked without the exact stock: ${soft})`);
+    else {
+      await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      const press = async (title, want = "true") => {
+        const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === '${want}' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        if (b) await drag(b, b, 1);
+      };
+      await press("Simulated stock");
+      for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+        const pb = await where(".view-toggles button[data-v=paths]");
+        if (pb) await drag(pb, pb, 1);
+        await sleep(300);
+      }
+      await press("Material left");
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      const simmed = () => waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const whole = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "material left whole", 60000 * SLACK).catch(() => false);
+      await simmed();
+      await whole();
+      await sleep(500);
+      const vr = await viewRect();
+      // (fuchsia: red and blue high, green low; none of the ramp's colours nor the uncut stock's is)
+      const fuchsia = async (img) => {
+        // (the colour bar's Overcut swatch, over the view, left out)
+        const bar = await read("(() => { const e = document.getElementById('leftBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+        let n = 0, sx = 0, sy = 0;
+        for (let y = vr[1]; y < vr[1] + vr[3]; y++)
+          for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+            const [r, g, b] = img.at(x, y);
+            if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+            if (r > 120 && b > 120 && g < 0.35 * Math.min(r, b)) { n++; sx += x; sy += y; }
+          }
+        return { n, at: n ? [Math.round(sx / n), Math.round(sy / n)] : null };
+      };
+      const before = await fuchsia(await shot("overcut_none"));
+      check("the knob, Material left on: no fuchsia (nothing cut into the part)", before.n < 20, JSON.stringify(before));
+      // (a custom toolpath into the part: in the middle of its length, at its radius there less
+      // 0.5 mm, round 60 degrees, with the knob's first tool)
+      // (through the tree's edit, as a person's edit is: the example's old job becomes a project there)
+      const plan = await read(`(async () => { const M = window.__marcam; const d = M.state.tree.doc; const s = d.setups.find((x) => x.id === M.state.tree.setup) || d.setups[0], s0 = s.id; const prof = M.state.result?.profile?.points || []; const xs = prof.map((q) => q[0]); const lo = [Math.min(...xs)], hi = [Math.max(...xs)]; const r = { bounds: [lo, hi] }; let xm = lo[0] + 0.35 * (hi[0] - lo[0]), R = 0, best = 0; /* (on the profile's longest level stretch, the tool within it: where nothing after it cuts, as the knurl would, last, over it) */ for (let i = 1; i < prof.length; i++) { const [xa, ra] = prof[i - 1], [xb, rb] = prof[i]; if (Math.abs(ra - rb) < 1e-6 && Math.abs(xb - xa) > best) { best = Math.abs(xb - xa); xm = (xa + xb) / 2; R = ra; } } const z = R - 0.5, up = R + 3; await M.tree.edit((dd) => { const ss = dd.setups.find((x) => x.id === s0); ss.operations.push({ id: 'opOver', type: 'custom', tool: ss.operations[0].tool, feed: 300, plunge_feed: 100, moves: [{ rapid: true, x: xm, z: up + 5, a: 0 }, { rapid: true, x: xm, z: up, a: 0 }, { x: xm, z, f: 100 }, { a: 60, f: 300 }, { z: up }] }); const out = ss.outputs?.[0]; if (out && !out.operations.includes('opOver')) out.operations.push('opOver'); return 'an overcut on purpose'; }); return { xm: +xm.toFixed(2), R: +R.toFixed(3), z: +z.toFixed(3), bounds: r.bounds, ops: JSON.parse(document.getElementById('job').value).setups?.find((x) => x.id === s0)?.operations.map((o) => o.id) }; })()`);
+      console.log(`      (the overcut: ${JSON.stringify(plan)})`);
+      await settled();
+      await waitFor(() => read("!/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the simulation again", 20000).catch(() => {});
+      await simmed();
+      await whole();
+      // (the view brought to the cut, looked at square: a groove a few mm long, small in the whole bar)
+      await read(`(() => { const v = window.__marcam.state.three, T = v.THREE, w = v.groups.work, q = Math.PI / 6; const at = w.localToWorld(new T.Vector3(${plan?.xm ?? 0}, ${plan?.z ?? 0} * Math.cos(q), ${plan?.z ?? 0} * Math.sin(q))); const eye = w.localToWorld(new T.Vector3(${plan?.xm ?? 0}, 28 * Math.cos(q), 28 * Math.sin(q))); v.controls.target.copy(at); v.camera.position.copy(eye); v.camera.updateMatrixWorld(); v.controls.update(); return true; })()`);
+      await sleep(300);
+      const w2 = await whole();
+      console.log(`      (drawn: ${JSON.stringify(await read("(() => { const m = window.__marcam.machining.state, e = m.exact; return e ? { whole: w2, complete: !!e.complete, intended: [...(e.intended || [])], over: e.uniforms.exOvercut?.value, lo: e.uniforms.exLeftLo.value } : null; })()".replace("w2", String(w2))))})`);
+      await sleep(500);
+      const img = await shot("overcut_fuchsia");
+      const after = await fuchsia(img);
+      // (where the cut is on the screen: the plunge's floor projected)
+      const cutAt = await read(`(() => { const v = window.__marcam.state.three, T = v.THREE, w = v.groups.work; const rc = v.renderer.domElement.getBoundingClientRect(); const out = []; for (const a of [0, 15, 30, 45, 60]) { const q = (a * Math.PI) / 180; const p = w.localToWorld(new T.Vector3(${plan?.xm ?? 0}, ${plan?.z ?? 0} * Math.cos(q), ${plan?.z ?? 0} * Math.sin(q))).project(v.camera); out.push([Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]); } return out; })()`);
+      const near = after.at && cutAt?.some(([x, y]) => Math.hypot(x - after.at[0], y - after.at[1]) < 0.25 * vr[2]);
+      check("a toolpath 0.5 mm into the knob: fuchsia where it cut, as many pixels as a groove shows, round where it was cut", after.n > 150 && !!near, JSON.stringify({ after, cutAt }));
+      // (the colour bar's ends moved past the overcut's depth: it stays fuchsia)
+      await read("(window.__marcam.setLeftRange(0.3, 1), true)");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftLo.value === 0.3 && !!m.exact.complete && m.exact.quad.visible; })()"), "drawn at 0.3 to 1 mm", 60000 * SLACK).catch(() => {});
+      await sleep(400);
+      const ranged = await fuchsia(await shot("overcut_fuchsia_range"));
+      check("the colour bar set to 0.3 to 1 mm: the overcut still fuchsia (not clipped by the bar's ends)", ranged.n > 0.6 * after.n, JSON.stringify({ ranged: ranged.n, before: after.n }));
+      await read("(window.__marcam.setLeftRange(0, 0.5), true)");
+      const sw = await read(`(() => { const vis = ${VISIBLE}; const s = document.querySelector('#leftBar .lb-over'); const i = s?.querySelector('i'); return s && vis(s) ? { text: s.textContent.trim(), bg: getComputedStyle(i).backgroundColor } : null; })()`);
+      check("the colour bar: an Overcut swatch in fuchsia under its ramp", sw?.text === "Overcut" && /255,\s*0,\s*255/.test(sw?.bg || ""), JSON.stringify(sw));
+    }
+    await clean("an overcut in fuchsia");
   }
   // ---------------------------------------------------------------- the stock at rest, untouched
   // (Mar: "what is this view when tool paths are first generated? also I have to click the
@@ -7012,16 +7123,19 @@ try {
       return read("document.getElementById('pickInfo')?.textContent || ''");
     })();
     // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    // (the pocket's own colour, the top hovered, against it hovered: since its curves are shaded
+    // smoothly (6f4f21f) its floor is lit less, and the lit colour is not 40 off the top's)
     const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
-    const before = near(await shot("rounded_top_hover"), top);
     const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    const first = await shot("rounded_top_hover");
+    const before = near(first, top), unlit = near(first, floor);
     await move([floor[0] - 1, floor[1]]);
     await move(floor);
     await sleep(800);
     const img = await shot("rounded_floor_hover");
     const after = near(img, top), lit = near(img, floor);
     const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
-    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, unlit) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, unlit, lit, hoverTop }));
     await move(top);
     await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
@@ -9129,7 +9243,9 @@ try {
     await click("#opForm [name=stepover]");
     await key("a", 2);
     for (const ch of "0.03") await type(ch);
-    // while it is planned: its lines grow on the screen, sampled as a person looks again
+    // while it is planned: its lines grow on the screen, sampled as a person looks again (from
+    // what is drawn when first seen: a replan clears every toolpath first, 31ddd03, and the
+    // outline's purple, the draft's hue, counted before is gone)
     const seen = [];
     let caught = false;
     const t0 = Date.now();
@@ -9152,7 +9268,7 @@ try {
       } else if (s.op5 === "planned" && seen.length) break;
       await sleep(150);
     }
-    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > seen[0] + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
     if (caught) {
       await sleep(1500);
       await settled();
