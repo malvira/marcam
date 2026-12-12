@@ -5,7 +5,7 @@
 use marcam::dropcutter::Cutter;
 use marcam::job::StockBox;
 use marcam::mesh::Mesh;
-use marcam::sim3::{deviation3, part_top, simulate3, Heightmap3};
+use marcam::sim3::{deviation3, deviation3_mesh, part_top, simulate3, Heightmap3};
 use marcam::{Move, Toolpath};
 
 fn quad(t: &mut Vec<[[f64; 3]; 3]>, p: [[f64; 3]; 4]) {
@@ -56,15 +56,78 @@ fn block() -> Mesh {
     }
 }
 
+/// [`block`] as a closed solid, its faces wound outward (for measures in 3D): down to -16.5.
+fn solid() -> Mesh {
+    let (x0, x1, y0, y1, b, t) = (0.0, 64.0, 0.0, 28.0, -16.5, -0.5);
+    let (px0, px1, py0, py1, f) = (24.0, 38.0, 8.0, 20.0, -5.5);
+    let mut tr = Vec::new();
+    // the top round the pocket (up), the pocket's floor (up), the bottom (down)
+    for (a, c) in [
+        ([x0, y0], [x1, py0]),
+        ([x0, py1], [x1, y1]),
+        ([x0, py0], [px0, py1]),
+        ([px1, py0], [x1, py1]),
+    ] {
+        quad(
+            &mut tr,
+            [
+                [a[0], a[1], t],
+                [c[0], a[1], t],
+                [c[0], c[1], t],
+                [a[0], c[1], t],
+            ],
+        );
+    }
+    quad(
+        &mut tr,
+        [[px0, py0, f], [px1, py0, f], [px1, py1, f], [px0, py1, f]],
+    );
+    quad(
+        &mut tr,
+        [[x0, y0, b], [x0, y1, b], [x1, y1, b], [x1, y0, b]],
+    );
+    // a wall from p to q (seen with the solid on the right of p -> q when looking down: outward
+    // to the left), from `lo` up to `hi`
+    let mut wall = |p: [f64; 2], q: [f64; 2], lo: f64, hi: f64| {
+        quad(
+            &mut tr,
+            [
+                [p[0], p[1], lo],
+                [q[0], q[1], lo],
+                [q[0], q[1], hi],
+                [p[0], p[1], hi],
+            ],
+        );
+    };
+    // the outer sides (counter-clockwise from above: outward to the right of travel)
+    wall([x0, y0], [x1, y0], b, t);
+    wall([x1, y0], [x1, y1], b, t);
+    wall([x1, y1], [x0, y1], b, t);
+    wall([x0, y1], [x0, y0], b, t);
+    // the pocket's walls (clockwise from above: facing into the pocket)
+    wall([px0, py0], [px0, py1], f, t);
+    wall([px0, py1], [px1, py1], f, t);
+    wall([px1, py1], [px1, py0], f, t);
+    wall([px1, py0], [px0, py0], f, t);
+    Mesh {
+        triangles: tr,
+        faces: vec![],
+    }
+}
+
 /// How deep a ball (radius 1.5) run down the wall at X 38 along Y, its centre `off` from the wall,
 /// cuts into the part as the simulation has it, on cells `cell` wide.
 fn gouge(cell: f64, off: f64) -> f64 {
+    cut(cell, off, Cutter::Ball { radius: 1.5 }, -4.5, false)
+}
+
+/// [`gouge`] for any cutter, its tip at `z`; `mesh`: measured in 3D against the part.
+fn cut(cell: f64, off: f64, cutter: Cutter, z: f64, mesh: bool) -> f64 {
     let m = block();
     let sb = StockBox {
         min: [0.0, 0.0, -16.5],
         max: [64.0, 28.0, 0.0],
     };
-    let r = 1.5;
     let x = 38.0 - off;
     let moves = vec![
         Move::Rapid3 {
@@ -75,14 +138,14 @@ fn gouge(cell: f64, off: f64) -> f64 {
         Move::Line3 {
             x,
             y: 10.0,
-            z: -3.0 - r,
+            z,
             axis: [0.0, 0.0, 1.0],
             feed: 300.0,
         },
         Move::Line3 {
             x,
             y: 18.0,
-            z: -3.0 - r,
+            z,
             axis: [0.0, 0.0, 1.0],
             feed: 300.0,
         },
@@ -98,9 +161,13 @@ fn gouge(cell: f64, off: f64) -> f64 {
     .chain(moves)
     .collect();
     let mut hm = Heightmap3::new(&sb, cell);
-    simulate3(&mut hm, &tp, &|_| Some(Cutter::Ball { radius: r }), 0.05);
+    simulate3(&mut hm, &tp, &|_| Some(cutter), 0.05);
     let part = part_top(&hm, &m);
-    deviation3(&hm, &part, 0.02).max_gouge
+    if mesh {
+        deviation3_mesh(&hm, &part, 0.02, &|_| false, Some(&solid())).max_gouge
+    } else {
+        deviation3(&hm, &part, 0.02).max_gouge
+    }
 }
 
 #[test]
@@ -117,4 +184,24 @@ fn a_tool_touching_a_wall_on_a_row_of_cell_centres_is_no_gouge() {
         let g = gouge(cell, 1.2);
         assert!(g > 0.2, "cell {cell}: only {g}");
     }
+}
+
+#[test]
+fn a_flat_grazing_a_wall_is_as_deep_as_it_goes_in_not_the_walls_height() {
+    // (the toolpath survey, 2026-12-10: "4.0 mm below the part" in 2 cells where the tool went
+    // hundredths into a wall 4 mm high; along Z a cell beside a wall reads the wall's height)
+    let flat = Cutter::Flat { radius: 1.5 };
+    // 0.08 into the wall (X 38), the cells' centres at X 38.05: 0.05 in it
+    let along_z = cut(0.1, 1.5 - 0.08, flat, -4.5, false);
+    let in_3d = cut(0.1, 1.5 - 0.08, flat, -4.5, true);
+    assert!(along_z > 3.9, "along Z {along_z}");
+    assert!((0.02..0.1).contains(&in_3d), "in 3D {in_3d}");
+    // still said: 0.3 into the wall, and 0.3 into the floor away from the walls
+    let wall = cut(0.1, 1.2, flat, -4.5, true);
+    assert!((0.25..0.4).contains(&wall), "0.3 into the wall: {wall}");
+    let floor = cut(0.1, 4.0, flat, -5.8, true);
+    assert!((0.25..0.35).contains(&floor), "0.3 into the floor: {floor}");
+    // and touching it, nothing
+    let touch = cut(0.1, 1.5 - 1e-4, flat, -4.5, true);
+    assert!(touch < 0.01, "touching: {touch}");
 }

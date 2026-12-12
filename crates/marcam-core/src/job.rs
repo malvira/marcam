@@ -1112,6 +1112,7 @@ pub struct Drill {
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
+    /// Depth per peck (mm); 0: no pecking, one pass to the depth. Negative is refused.
     pub peck: f64,
     /// Clearance above the top for retracts between pecks.
     pub retract: f64,
