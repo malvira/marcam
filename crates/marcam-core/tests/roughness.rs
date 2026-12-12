@@ -4,7 +4,9 @@
 //! against the estimate's.
 
 use marcam::dropcutter::Cutter;
-use marcam::roughness::{feed_mark, feed_per_tooth, roughness, scallop_for_ra, scallop_of, RA_PER_RZ};
+use marcam::roughness::{
+    feed_mark, feed_per_tooth, roughness, scallop_for_ra, scallop_of, RA_PER_RZ,
+};
 use marcam::sim3::{simulate3, Heightmap3};
 use marcam::{cutter_for, load_mesh, plan_with_mesh, Job};
 use std::path::PathBuf;
@@ -96,7 +98,9 @@ fn run(extra: &str) -> (f64, f64, f64) {
     let mesh = load_mesh(&job, &dir()).unwrap();
     let tps = plan_with_mesh(&job, mesh.as_ref()).unwrap();
     let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
-    let t = marcam::estimate::estimate_toolpath(&tps[0], &m).estimate.total_s;
+    let t = marcam::estimate::estimate_toolpath(&tps[0], &m)
+        .estimate
+        .total_s;
     let mut hm = Heightmap3::new(job.stock_box.as_ref().unwrap(), 0.01);
     let cutter = |n: u32| cutter_for(n, job.tool(n)?.shape).ok();
     simulate3(&mut hm, &tps[0], &cutter, 0.01);
@@ -129,8 +133,16 @@ fn run(extra: &str) -> (f64, f64, f64) {
 fn a_target_ra_sets_the_stepover_and_the_plate_shows_its_scallop() {
     let (t0, s0, e0) = run("");
     let (t1, s1, e1) = run("ra = 0.5");
-    eprintln!("stepover 0.3: {t0:.0} s, scallop simulated {:.2} um, estimated {:.2} um", s0 * 1e3, e0 * 1e3);
-    eprintln!("Ra 0.5 um: {t1:.0} s, scallop simulated {:.2} um, estimated {:.2} um", s1 * 1e3, e1 * 1e3);
+    eprintln!(
+        "stepover 0.3: {t0:.0} s, scallop simulated {:.2} um, estimated {:.2} um",
+        s0 * 1e3,
+        e0 * 1e3
+    );
+    eprintln!(
+        "Ra 0.5 um: {t1:.0} s, scallop simulated {:.2} um, estimated {:.2} um",
+        s1 * 1e3,
+        e1 * 1e3
+    );
     // (0.01 mm cells: within a few microns)
     assert!((s0 - e0).abs() < 0.003, "{s0} {e0}");
     assert!((s1 - e1).abs() < 0.003, "{s1} {e1}");
@@ -140,6 +152,10 @@ fn a_target_ra_sets_the_stepover_and_the_plate_shows_its_scallop() {
 #[test]
 fn no_target_is_as_it_was() {
     let a = plan_with_mesh(&job(""), load_mesh(&job(""), &dir()).unwrap().as_ref()).unwrap();
-    let b = plan_with_mesh(&job("ra = 0.0"), load_mesh(&job(""), &dir()).unwrap().as_ref()).unwrap();
+    let b = plan_with_mesh(
+        &job("ra = 0.0"),
+        load_mesh(&job(""), &dir()).unwrap().as_ref(),
+    )
+    .unwrap();
     assert_eq!(a[0].moves, b[0].moves);
 }

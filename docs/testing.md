@@ -68,7 +68,7 @@ first failure.
 Roughness (survey item 40): `crates/marcam-core/tests/roughness.rs`: the estimate against the
 exact ball scallop and its inverse; on `tests/fixtures/roughness` the simulated scallop (0.01 mm
 cells, in a corner of the plate clear of the dome) within 3 um of the estimate for stepover 0.3 and for Ra 0.5 um; no target, as it was. The
-usereye section "roughness target" opens `tests/fixtures/roughness/roughness_before_after.marcam`.
+usereye section "roughness target" opens `tests/fixtures/roughness/roughness_before_after.marcam`. On the op test part: `op_parts_survey40.rs` runs `op_block`'s dome finish (after its rough3d) as set and with `ra = 2`: both clean; with the target the program says its estimate (Ra 2.00 um), the passes closer, the mean left on the dome 0.0086 to 0.0030 mm, 505 to 763 s.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
