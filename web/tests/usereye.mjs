@@ -6279,6 +6279,9 @@ try {
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
     await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
     // (its setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="pocket_after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
     await click(`#tree .tree-setup[data-setup="pocket_after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=pocket_after2]')"), "the pocket_after setup's operation", 60000 * SLACK);
     await click("#tree .tree-op[data-op=pocket_after2] .tree-label");
