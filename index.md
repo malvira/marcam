@@ -19,7 +19,7 @@ One folder per survey item on this branch, each with `results.md` (commentary, m
 | [14](14/results.md) | the A axis's top rate in the post (`post.max_a_rate`) | no |
 | [15](15/results.md) | feed from engagement (`mrr_cap`) | yes |
 | [16](16/results.md) | short links in 3D roughing (`short_links`) | yes |
-| [17](17/results.md) | rotary pocket seam on the part (`seam = "part"`), at e9910fe | yes |
+| [17](17/results.md) | rotary pocket seam on the part (`seam = "part"`), at 2309201 (2 mm and 5 mm ribs) | yes |
 | [18](18/results.md) | adaptive clearing with trochoidal slots (`slots = "trochoidal"`) | yes |
 | [19](19/results.md) | cylindrical CL map (measured, parked) | no |
 | [20](20/results.md) | one drop-cutter index for all angles (measurement only) | no |
