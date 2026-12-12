@@ -39,7 +39,7 @@ USAGE:
   marcam convert <file> [--out <file.marcam.toml>] [--json] [--bundle <file.marcam>]
       A project or job (TOML, JSON, or a .marcam bundle) as a TOML project (the format
       marcam writes); --json writes JSON instead; --bundle writes a single-file bundle with
-      the part files it names.
+      the files it names (the parts' and a stock's from a file).
   marcam upgrade <job.json> [--out <project.marcam.toml>] [--json]
       Convert a 0.1 job to a 0.2 project (models, tools, setups, operations).
       run/simulate/toolpath accept either version.
@@ -209,7 +209,12 @@ fn project_dir(path: &str) -> PathBuf {
 /// each), resolving tool references against the built-in and imported libraries.
 fn load_job(path: &str) -> Result<Job, String> {
     let reg = profiles_cmd::Registry::load();
-    let mut jobs = marcam::project::jobs_from_any(&read(path)?, &reg.libraries())
+    // (Mar, 2026-12-10: simulate on a setup whose stock is a mesh file read no file, as plan
+    // did) the project's files read from beside it, or its bundle: a stock from a file is
+    // that file, the faces picked on a part found
+    let dir = project_dir(path);
+    let meshes = |src: &marcam::job::MeshSource| src.load(&dir).ok();
+    let mut jobs = marcam::project::jobs_from_any_with(&read(path)?, &reg.libraries(), &meshes)
         .map_err(|e| format!("{path}: {e}"))?;
     if jobs.len() > 1 {
         eprintln!(
@@ -580,15 +585,26 @@ fn cmd_convert(o: &Opts) -> Result<ExitCode, String> {
         .map_err(|e| format!("{path}: {e}"))?;
     let v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
     if let Some(out) = o.flag("bundle") {
-        // the project and the part files it names, from beside it (or from its bundle)
+        // the project and the files it names, from beside it (or from its bundle)
         let dir = project_dir(path);
         let mut files = Vec::new();
-        for m in &p.models {
-            if let marcam::project::ModelKind::Mesh(src) = &m.kind {
-                let bytes =
-                    std::fs::read(dir.join(&src.file)).map_err(|e| format!("{}: {e}", src.file))?;
-                files.push((src.file.replace('\\', "/"), bytes));
+        // (Mar, 2026-12-10: a setup's stock from a file was left out, and the bundle opened
+        // without it) the parts' files and the stocks', each once
+        let parts = p.models.iter().filter_map(|m| match &m.kind {
+            marcam::project::ModelKind::Mesh(src) => Some(&src.file),
+            _ => None,
+        });
+        let stocks = p.setups.iter().filter_map(|s| match &s.stock {
+            marcam::project::StockDef::File { file, .. } => Some(file),
+            _ => None,
+        });
+        for file in parts.chain(stocks) {
+            let name = file.replace('\\', "/");
+            if files.iter().any(|(n, _)| *n == name) {
+                continue;
             }
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            files.push((name, bytes));
         }
         let toml = marcam::project_file::project_to_toml(&p)?;
         std::fs::write(out, marcam::project_file::write_bundle(&toml, &files))
@@ -1185,6 +1201,17 @@ fn plan_job_with_mesh(
     Ok((tps, mesh))
 }
 
+/// left3d's line for what is left under an overhang (its `undercut*` fields): material left,
+/// said so (2026-12-10: "faces no tool square to X reaches ... deepest 0.94 mm" read as a cut
+/// into the part, and the toolpath survey took it for a gouge).
+fn overhang_line(n: usize, most: f64, at: Option<[f64; 3]>) -> String {
+    format!(
+        "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part): {n} points over 0.05 mm, most left {most:.3} mm{}",
+        at.map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
+            .unwrap_or_default()
+    )
+}
+
 fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
     let job = load_job(job_path)?;
@@ -1249,12 +1276,8 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             l.unreachable, l.max_unreachable
         );
         println!(
-            "faces no tool square to X reaches (under an overhang): {} points over 0.05 mm, deepest {:.3} mm{}",
-            l.undercut,
-            l.max_undercut,
-            l.undercut_at
-                .map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
-                .unwrap_or_default()
+            "{}",
+            overhang_line(l.undercut, l.max_undercut, l.undercut_at)
         );
         println!(
             "of those reachable: {} points over 0.05 mm only a tool offset in Y reaches (over the axis its shank meets the part), most left {:.3} mm",
@@ -1309,6 +1332,11 @@ fn left_on_block(
             (d.max_left, d.mean_left, d.max_gouge, d.gouge_cells)
         });
     let cells = res.part.iter().filter(|p| p.is_some()).count();
+    // (where the deepest cell below the part is: X, Y of its centre)
+    let gouge_at = dev
+        .as_ref()
+        .and_then(|d| d.gouge_at)
+        .filter(|_| max_gouge > 0.0);
     if json {
         let v = serde_json::json!({
             "kind": "block",
@@ -1319,6 +1347,7 @@ fn left_on_block(
             "over": over,
             "max_gouge": max_gouge,
             "gouge_cells": gouge_cells,
+            "gouge_at": gouge_at.map(|(x, y)| [x, y]),
             "worst": worst.iter().take(10).collect::<Vec<_>>(),
         });
         println!(
@@ -1332,7 +1361,8 @@ fn left_on_block(
             over[0], over[1], over[2], over[3]
         );
         println!(
-            "below the part: deepest {max_gouge:.3} mm ({gouge_cells} cells over {GOUGE_TOL} mm, holes and engraving left out)"
+            "below the part: deepest {max_gouge:.3} mm{} ({gouge_cells} cells over {GOUGE_TOL} mm, holes and engraving left out)",
+            gouge_at.map_or(String::new(), |(x, y)| format!(" at X {x:.2}, Y {y:.2}"))
         );
         for w in worst.iter().take(10) {
             println!("  {:.3} mm at X {:.2}, Y {:.2}", w[0], w[1], w[2]);
@@ -1374,7 +1404,8 @@ fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let res =
         simulate_job(&job, &tps, mesh.as_ref(), dx, na, GOUGE_TOL).map_err(|e| e.to_string())?;
     // replay to render the stock after each program
-    let mut stock = sim::RadialMap::of_stock(res.stock.grid, &job.stock);
+    // (the stock it starts from: a file's, or a piece carried in, as the simulation began)
+    let mut stock = sim::RadialMap::of_job(res.stock.grid, &job);
     let cutters = |t: u32| {
         job.tool(t)
             .and_then(|d| marcam::cutter_for(t, d.shape).ok())
@@ -1562,4 +1593,17 @@ fn cmd_toolpath(o: &Opts) -> Result<ExitCode, String> {
 
 fn serde_json_string(tps: &[marcam::Toolpath]) -> Result<String, String> {
     marcam::toolpath::to_json(tps).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_is_left_under_an_overhang_is_said_to_be_left() {
+        let s = super::overhang_line(27, 0.944, Some([-8.3, 5.885, -19.87]));
+        assert_eq!(
+            s,
+            "left under an overhang (a 4-axis tool cannot reach it; material left, not a cut into the part): 27 points over 0.05 mm, most left 0.944 mm at X -8.30, radius 5.88, part angle -19.9"
+        );
+        assert!(!s.contains("deepest") && !s.contains("undercut"));
+    }
 }

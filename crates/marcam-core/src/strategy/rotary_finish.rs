@@ -115,6 +115,13 @@ pub(crate) fn on_faces(full: f64, selected: f64, none: f64) -> bool {
     selected > none && selected >= full - 1e-6
 }
 
+/// [`on_faces`], and on them only: dropped on the rest of the part beside them (`beside`) it sits
+/// lower, so it does not rest on their edge, which the face beside them shares (a ball rolling
+/// over a picked blade tip's edge, down the blade's side). See [`crate::faces_and_beside`].
+pub(crate) fn on_faces_only(full: f64, selected: f64, beside: f64, none: f64) -> bool {
+    on_faces(full, selected, none) && beside < full - 1e-6
+}
+
 /// The point next to the boundary between `p` and `q` (one inside, one out), on the inside,
 /// to within about 1 um of travel (`len` is the travel from `p` to `q`).
 pub(crate) fn boundary<P: Copy>(
