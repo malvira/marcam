@@ -72,7 +72,7 @@ the outline the same, the wall reached, the NC clean, no rapid through the stock
 plunge; ramped tabs as high and with more at the foot; `none_set_is_as_it_was` checks the default
 plans the same moves. The usereye section "contour walls" opens
 `tests/fixtures/contour_walls/contour_walls_before_after.marcam` (the part's `.scad` beside it):
-the fields as set, clean, no plunge into the stock.
+the fields as set, clean, no plunge into the stock. On the op test part (`tests/op_parts_survey28.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out with tabs as it was and with the wall settings (3 degree ramp, two passes, finishing and spring pass, overlap, 30 degree tab ramps): both clean, straight-down feeds into the stock 40 to 2 (in the slot), the tabs 41.6 to 50.0 mm3, 1144 to 2393 s.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
