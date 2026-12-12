@@ -30,8 +30,9 @@ sh scripts/check.sh --fast
   0.15 mm under an edge until 2026-12-10), and an adaptive pocket's wall laps round a corner of the part
   standing into it (`pocket_corner_clear.rs`, under a second), and a rotary pocket down to a
   faceted groove floor whole step-downs and half a step under the stock (`rotary_pocket_floor.rs`,
-  3 s: v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
-  a step where the stock was not whole steps over it), and rotary wall finishing on one picked wall
+  v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
+  a step where the stock was not whole steps over it; and out to its walls, 15 s: until 2026-12-12
+  a strip of each wall 0.4 to 0.5 mm wide was left the groove's whole depth), and rotary wall finishing on one picked wall
   (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut) and
   rotary deburring of one picked fin (`rotary_deburr_picked.rs`, under a second: the same) and a
   rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same), and a replaced model keeping what

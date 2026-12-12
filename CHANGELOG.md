@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### A rotary pocket clears out to its walls (2026-12-12)
+
+A rotary pocket stopped short of its walls: on the toolpath survey's seam groove the tool's side
+stayed 0.40 and 0.52 mm off them all the way round, and that strip of each wall was left the
+groove's whole depth (the clearing keeps a cell of its grid off where the tool may stand, and the
+grid rounds it a cell more). Each level now ends with a lap round its walls, on where the tool
+may stand to a micron, off them by the stock to leave. The links it lifts over the part are
+lifted at points 0.05 mm apart (they were 0.2: on op_impeller a link went 0.02 mm into a blade's
+root between two). On op_impeller the pocket takes 10 minutes more to cut (2 h 02 min) and
+3 s more to plan; the gouge check's deepest is 0.0055 mm as before.
+
 ### A verbatim custom toolpath's moves on their own lines (2026-12-12)
 
 A custom toolpath posted verbatim gave every one of its moves the block's last line, so a gouge,
