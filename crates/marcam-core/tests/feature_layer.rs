@@ -184,9 +184,9 @@ fn the_holes_found_again_once_and_repicked_once() {
             .find(|o| o["id"] == op)
             .unwrap();
         let mut o = o.clone();
-        // (not the operation's own fields: the before setup's are reset by the replace path on
-        // main, a bug of its own, fixed there; the feature's path keeps them, checked below)
-        for k in ["id", "feature", "picks", "depth", "peck", "width"] {
+        // (the operation's own fields too, depth, peck and width: both paths keep them, the
+        // before setup's since main's fix for replacing a model, v5.0.3)
+        for k in ["id", "feature", "picks"] {
             o.as_object_mut().unwrap().remove(k);
         }
         o

@@ -246,6 +246,7 @@ pub fn resolve(
                             &picks,
                             &model,
                             &p,
+                            None,
                             list.len(),
                             tool_diameter,
                         );
