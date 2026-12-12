@@ -8,7 +8,7 @@
 //! rasters along X).
 
 use super::facing::{Facing, Pose4, Pt};
-use super::rotary_finish::{boundary, on_faces, refine};
+use super::rotary_finish::{boundary, on_faces_only, refine};
 use super::rotary_wall::{descent_feed, upright, MAX_DA};
 use crate::det::Det;
 use crate::dropcutter::{DropCutter, OffsetDrop};
@@ -188,12 +188,13 @@ fn channels_by(
 const NOT_ON_PICKS: &str =
     "rotary flowline: no pass touches the picked faces (its channels, X range and blade sides), nothing to finish";
 
-/// Plan the flowline passes (with `sel`, the picked faces alone: only where the tool rests on
-/// them, up between). Returns the lowest tip radius used.
+/// Plan the flowline passes (with `sel`, the picked faces and the rest of the part beside them
+/// ([`crate::faces_and_beside`]): only where the tool rests on the picks alone, up between).
+/// Returns the lowest tip radius used.
 pub fn rotary_flowline(
     b: &mut Builder,
     dc: &DropCutter,
-    sel: Option<&DropCutter>,
+    sel: Option<(&DropCutter, &DropCutter)>,
     rest: Option<&DropCutter>,
     safe_r: f64,
     op: &RotaryFlowline,
@@ -254,11 +255,14 @@ pub fn rotary_flowline(
     type P = (f64, f64);
     // (rest finishing: and only where this tool's tip goes lower than the bigger ball's could, by
     // more than what a rest finish leaves)
+    // (Mar: "flowline ... still machines down off the picked face": on the picks alone, not on
+    // their edge, which the face beside them shares: a ball rolling over it, down the blade's side)
     let on = |p: P| {
-        sel.is_none_or(|s| {
-            on_faces(
+        sel.is_none_or(|(s, by)| {
+            on_faces_only(
                 dc.radius_at(p.0, p.1, -1.0),
                 s.radius_at(p.0, p.1, -1.0),
+                by.radius_at(p.0, p.1, -1.0),
                 -1.0,
             )
         }) && rest.is_none_or(|g| {
@@ -274,6 +278,11 @@ pub fn rotary_flowline(
     };
     let up = std::cell::Cell::new(true);
     let was = std::cell::Cell::new(None::<P>);
+    // (where the tool last left the picks, lifted off them: a pass coming back onto them near by
+    // is linked to it low, over the surface, not up to the safe radius and down again)
+    let left = std::cell::Cell::new(None::<P>);
+    let near = LINK_NEAR.max(4.0 * op.stepover_mm);
+    let cl_up = |x: f64, a: f64| cl(x, a) + LINK_LIFT;
     let go = |b: &mut Builder, x: f64, a: f64| {
         if sel.is_none() && rest.is_none() {
             cut(b, x, a);
@@ -285,17 +294,38 @@ pub fn rotary_flowline(
             (false, true) => cut(b, x, a),
             (true, false) => {}
             (false, false) => {
-                if let Some(p) = prev {
-                    let e = edge(p, q, true);
+                let e = prev.map_or(q, |p| edge(p, q, true));
+                if prev.is_some() {
                     cut(b, e.0, e.1);
                 }
-                b.rapid_r(safe_r);
+                // (fed up off them: no rapid near the part)
+                b.cut(e.0, cl_up(e.0, e.1), e.1, op.feed, op.plunge_feed);
+                left.set(Some(e));
                 up.set(true);
             }
             (true, true) => {
                 let e = prev.map_or(q, |p| edge(p, q, false));
-                b.rapid_r(safe_r);
-                b.rapid(Some(e.0), None, Some(e.1));
+                match left.take() {
+                    Some(l)
+                        if (e.0 - l.0).abs()
+                            + cl(e.0, e.1).max(0.5) * (e.1 - l.1).to_radians().abs()
+                            <= near =>
+                    {
+                        refine(
+                            b,
+                            &cl_up,
+                            [l.0, cl_up(l.0, l.1), l.1],
+                            [e.0, cl_up(e.0, e.1), e.1],
+                            tol,
+                            0,
+                            feeds,
+                        );
+                    }
+                    _ => {
+                        b.rapid_r(safe_r);
+                        b.rapid(Some(e.0), None, Some(e.1));
+                    }
+                }
                 b.plunge(cl(e.0, e.1), op.plunge_feed);
                 up.set(false);
                 cut(b, x, a);
@@ -384,9 +414,12 @@ pub fn rotary_flowline(
                     go(b, x, a);
                 }
             }
-            if (sel.is_none() && rest.is_none()) || !up.get() {
+            if (sel.is_none() && rest.is_none()) || !up.get() || left.take().is_some() {
                 b.rapid_r(safe_r);
             }
+        }
+        if left.take().is_some() {
+            b.rapid_r(safe_r);
         }
     });
     if (sel.is_some() || rest.is_some()) && b.moves.len() == first && !crate::budget::over() {
@@ -404,6 +437,13 @@ pub fn rotary_flowline(
         })
         .fold(f64::INFINITY, f64::min))
 }
+
+/// How far off the surface a link between passes on the picked faces goes (mm).
+const LINK_LIFT: f64 = 0.5;
+
+/// How far apart (mm, along X and round) the tool may leave the picked faces and come back onto
+/// them for the link between to stay low, over the surface (at least four stepovers).
+const LINK_NEAR: f64 = 3.0;
 
 /// The answers the passes over the axis (no faces picked) will ask, asked ahead on every core
 /// ([`crate::prefetch`]): each pass from where the one before it should end, as
@@ -601,6 +641,10 @@ const BACK_OFF: f64 = 0.3;
 struct Picked<'a> {
     part: Near<'a>,
     faces: Near<'a>,
+    /// the unpicked faces beside them: the ball rolling over the picks' edge touches the face
+    /// beyond as near (Mar: "still machines down off the picked face"), so it is on them only
+    /// where those are further
+    beside: Near<'a>,
     ball: f64,
 }
 
@@ -608,11 +652,17 @@ struct Picked<'a> {
 const AS_NEAR: f64 = 0.003;
 
 impl<'a> Picked<'a> {
-    fn new(part: &'a crate::mesh::Mesh, faces: &'a crate::mesh::Mesh, ball: f64) -> Picked<'a> {
+    fn new(
+        part: &'a crate::mesh::Mesh,
+        faces: &'a crate::mesh::Mesh,
+        beside: &'a crate::mesh::Mesh,
+        ball: f64,
+    ) -> Picked<'a> {
         let cell = (0.5 * ball).max(0.2);
         Picked {
             part: Near::new(part, cell, ball + 0.5),
             faces: Near::new(faces, cell, ball + 0.5),
+            beside: Near::new(beside, cell, ball + 0.5),
             ball,
         }
     }
@@ -624,7 +674,9 @@ impl<'a> Picked<'a> {
         let z = z + self.ball;
         let centre = [x, c * y + s * z, c * z - s * y];
         match (self.faces.nearest(centre), self.part.nearest(centre)) {
-            (Some(f), Some(p)) => f.0 <= p.0 + AS_NEAR,
+            (Some(f), Some(p)) => {
+                f.0 <= p.0 + AS_NEAR && self.beside.nearest(centre).is_none_or(|b| b.0 > f.0 + 1e-6)
+            }
             _ => false,
         }
     }
@@ -875,7 +927,7 @@ impl Side<'_> {
 pub fn rotary_flowline_sides(
     b: &mut Builder,
     mesh: &crate::mesh::Mesh,
-    sel: Option<&crate::mesh::Mesh>,
+    sel: Option<(&crate::mesh::Mesh, &crate::mesh::Mesh)>,
     cutter: crate::dropcutter::Cutter,
     safe_r: f64,
     op: &RotaryFlowline,
@@ -913,7 +965,7 @@ pub fn rotary_flowline_sides(
         ));
     }
     let dc = crate::index_cache::offset(mesh, cutter);
-    let picked = sel.map(|f| Picked::new(mesh, f, ball));
+    let picked = sel.map(|(f, by)| Picked::new(mesh, f, by, ball));
     // (the drop itself, not its Rc: shared with the threads asking ahead)
     let od: &crate::dropcutter::OffsetDrop = &dc;
     let tipf = move |x: f64, a: f64, y: f64, fl: f64| od.tip(x, a, y, fl);
@@ -945,7 +997,7 @@ pub fn rotary_flowline_sides(
             .iter()
             .map(|&s| {
                 // (the picked walls; a floor alone picked: the part's)
-                let mut pts = wanted(sel.unwrap_or(mesh), [x0, x1], ball, s > 0.0);
+                let mut pts = wanted(sel.map(|s| s.0).unwrap_or(mesh), [x0, x1], ball, s > 0.0);
                 if pts.is_empty() && sel.is_some() {
                     pts = wanted(mesh, [x0, x1], ball, s > 0.0);
                 }
