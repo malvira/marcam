@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+
 ### Rotary adaptive finishing goes from one level to the next along the surface (2026-12-12)
 
 Mar's impeller with its body picked took 5 h 17 at 0.4 on the slider, against 3 h 54 before
@@ -28,6 +29,7 @@ bar and that stock read as material left: on the flank survey's ruled blades, wh
 part 0.3 mm over each face, about 5 mm between the blades. They now start from the stock itself:
 the bar cut down to what is inside the stock's solid. The ruled blades read nothing left where a
 tool reaches and 0.30 mm in the corners a ball cannot reach (the stock's 0.3 over the part).
+
 
 ### A big ASCII STL opens without freezing the page (2026-12-12)
 
