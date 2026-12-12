@@ -24,12 +24,8 @@ fn op_sculpt_rotary_finish_arcs_at_one_a() {
     let p = op_parts::project("op_sculpt");
     let go = |fit: bool| {
         let mut o = op_parts::op(&p, "setup2", "op5");
-        let spiral = op_parts::op(&p, "setup2", "op6");
-        // (inside the revolved surface: at X-19 and X-10, beside its shoulders, the gouge
-        // check reads the ball 0.5 and 1.65 mm into the part where the simulation finds
-        // nothing, with or without arcs; a finding of its own)
-        let _ = &spiral;
-        o["x_range"] = json!([-18.5, -10.5]);
+        // (over the revolved surface, op6's range, shoulders to shoulders)
+        o["x_range"] = op_parts::op(&p, "setup2", "op6")["x_range"].clone();
         o.as_object_mut().unwrap().remove("geometry");
         o["id"] = json!(if fit {
             "survey26_arcs"
