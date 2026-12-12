@@ -3279,6 +3279,27 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       await commit({ label, typing: true });
     });
   });
+  // (Mar: "using the blender sliders should live update the view on the right") a stock or
+  // holding size being dragged: the stock and its holding drawn from a copy of the project with
+  // it, each step (once a frame); nothing applied or planned until it is let go. Let go
+  // unchanged (or cancelled): the project's own drawing back
+  $("tree").addEventListener("scrubstep", (ev) => {
+    const el = ev.target;
+    const pane = el.closest?.("#stockPane") ? "stock" : el.closest?.("#fixturePane") ? "fixture" : null;
+    if (!pane || el.value === "" || !Number.isFinite(+el.value) || !t.doc) return;
+    const doc = structuredClone(t.doc);
+    const s = doc.setups.find((x) => x.id === t.setup);
+    if (!s) return;
+    let label = null;
+    try {
+      label = pane === "fixture" ? applyFixtureField(doc, s, el.id, el.value) : applyStockField(doc, s, el.id, el.value, null);
+    } catch {}
+    if (label) window.__marcam?.previewDoc?.(doc);
+  });
+  $("tree").addEventListener("scrubend", (ev) => {
+    if (!(ev.target.closest?.("#stockPane") || ev.target.closest?.("#fixturePane"))) return;
+    window.__marcam?.previewEnd?.(!ev.detail?.changed);
+  });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
   // (Mar) a depth less than its neck set to the neck, said (unless it is to go right through)
