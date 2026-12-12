@@ -68,7 +68,7 @@ Feed from engagement (survey item 15): `crates/marcam-core/tests/feed_schedule.r
 `tests/fixtures/feedsched/feedsched_before_after.marcam` (a dome roughed out of a block): as
 given its heaviest cuts remove over 180 mm3/s; with `mrr_cap` 120 no sideways cut much over 120,
 and the same stock left. Its setup "slow" (the feed as given lowered to F850, the same peak
-load) is the equal-load before. The usereye section "feed from engagement" opens the project.
+load) is the equal-load before. The usereye section "feed from engagement" opens the project. On the op test part (`tests/op_parts_survey15.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's 3D roughing after the facing, with `mrr_cap` 12 and without: both clean, the peak removal 23.7 down to 12.0 mm3/s, no sideways cut under 100 mm/min (it found moves under 0.01 mm scheduled at 2 mm/min dragging their neighbours down: they now keep their feed), the block the same, 667 against 674 s.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
