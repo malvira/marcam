@@ -300,7 +300,7 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
-Corner reliefs (survey item 49): `crates/marcam-core/tests/corner_relief.rs` on `tests/fixtures/corners/corner_before_after.marcam` (a square pocket, an outline with a square notch, a 6 mm flat): before, the tool's edge stays over 1.2 mm from each corner; with dogbones and with T-bones within 0.1 mm of all six; no GOUGE in the plan's notes; the block simulation counts the reliefs apart (no gouge cells), and the cut-out moved 1 mm into the part still gouges. The usereye section "corner reliefs" opens it.
+Corner reliefs (survey item 49): `crates/marcam-core/tests/corner_relief.rs` on `tests/fixtures/corners/corner_before_after.marcam` (a square pocket, an outline with a square notch, a 6 mm flat): before, the tool's edge stays over 1.2 mm from each corner; with dogbones and with T-bones within 0.1 mm of all six; no GOUGE in the plan's notes; the block simulation counts the reliefs apart (no gouge cells), and the cut-out moved 1 mm into the part still gouges. The usereye section "corner reliefs" opens it. On the op test part: `op_parts_survey49.rs` cuts `op_block`'s corner shoulder (after the facing) with `corner_relief` none, dogbone and tbone: all clean (the plan's gouge check leaves the reliefs out); the square corner at (37, 22) keeps 6 mm of the tool's round as set and is cleared with either relief (6 reliefs each, 12 and 30 s more).
 
 ## Goldens
 
