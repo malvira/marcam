@@ -70,7 +70,7 @@ V-carve upgrades (survey item 32): `crates/marcam-core/tests/vcarve_inlay.rs` (n
 V by the rows' ridges, true with loops); its male plug turned over in the pocket (no cell lower
 than the floor, the glue gap on the walls); `raster_and_none_are_as_they_were`. The usereye
 section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`. `a_plug_deeper_than_the_v_is_warned_of`: a plug 2.2 mm deep with the 1.59 mm V is
-warned of, 1.5 mm not.
+warned of, 1.5 mm not. On the op test part (`tests/op_parts_survey32.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's V-carve round the raised "OK" as rows and as offset loops, simulated on 0.02 mm cells against the V's depth: both clean, neither leaves a cell uncut (the loops had left the neck between the O and the K).
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
