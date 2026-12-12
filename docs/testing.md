@@ -304,7 +304,7 @@ Arcs at one A (survey item 26): `crates/marcam-core/tests/rotary_arcs.rs` on
 `tests/fixtures/rotary_arcs/arcs_before_after.marcam` (a turned bar, two beads and a cove; a ball's
 rotary finish along X): with `arc_fit` under half the lines, verified clean, and read back by
 `gcode_in` the same path (the same length within 0.2 %, every point within 0.01 mm). The usereye
-section "arcs at one A" opens it.
+section "arcs at one A" opens it. On the op test part (`tests/op_parts_survey26.rs`, the shared helper `tests/op_parts/mod.rs`): op_sculpt's ball finish run along X over its revolved surface after the rotary roughing, without and with `arc_fit`: both clean, 13,788 lines to 11,152 with 288 arcs, the same time.
 
 ## Goldens
 
