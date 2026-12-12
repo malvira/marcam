@@ -325,7 +325,9 @@ short enough to simulate to its end).
 the knob's parting, and a LinuxCNC finishing. The CLI, MCP, C, WASM, Python and browser tests compare
 **byte for byte**. (One test in `golden.rs` accepts a difference of one unit in the last printed
 digit; the 0.2 project test beside it, and the CLI's, do not.) Numbers in a project are read to the last
-bit: `tests/project_toml.rs`'s `numbers_are_read_as_written`.
+bit: `tests/project_toml.rs`'s `numbers_are_read_as_written`. A project the engine cannot read (a tool entry it does
+not know), opened in the page: what is wrong said in red as the CLI says it, nothing offered to plan:
+usereye's "a project it cannot read".
 
 The caches that make planning faster must not change a bit of what is planned or checked:
 `tests/plan_cache.rs` (operations reused), `tests/index_cache.rs` (drop-cutter indexes kept: plans and

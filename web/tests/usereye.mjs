@@ -318,7 +318,7 @@ const SECTION_S = {
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
   "a custom toolpath": [38, 46], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
-  "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "toolpaths drawn as they are planned": [25, 34],
+  "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
@@ -4152,6 +4152,33 @@ try {
     const e = await read("({ error: document.getElementById('error').textContent, status: document.getElementById('status').textContent, state: document.body.dataset.state })");
     check("a broken ASCII STL: what is wrong said in red (the line), the page not left busy", /broken_ascii\.stl: line 5: a vertex/.test(e.error) && e.state !== "busy", JSON.stringify(e));
     await read("(() => { clearInterval(window.__beatId); document.getElementById('error').classList.add('hidden'); return true; })()");
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // ---------------------------------------------------------------- a project it cannot read
+  // (a project with a tool entry the engine does not know, its description left out: opened as if
+  // it were fine, "Opened", Generate offered, the reason only in the tree) opened: what is wrong
+  // said in red, as the CLI says it; nothing offered to plan
+  if (want("a project it cannot read")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-badtool-"));
+    // (JSON, as the CLI and older pages write it, and a bundle's project is read: TOML is checked
+    // as it is read)
+    const file = join(dir, "bad_tool.marcam.json");
+    writeFileSync(file, JSON.stringify({ schema_version: "0.2", name: "bad_tool", tools: [{ number: 1, kind: "flat", diameter: 3.175, flute_length: 12 }], setups: [{ id: "setup1", name: "Vise", machine: "makera-z1-4axis", kind: "vise", clearance: 3, part: [], spindle_rpm: 12000, operations: [], outputs: [], stock: { shape: "box", min: [0, 0, 0], max: [20, 20, 10] } }] }));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!document.getElementById('error').classList.contains('hidden')"), "the error said", 30000).catch(() => {});
+    await settled();
+    const e = await read(`(() => { const vis = ${VISIBLE}; return { error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', status: document.getElementById('status').textContent, generate: [...document.querySelectorAll('button')].some((b) => /^Generate$/.test(b.textContent.trim()) && vis(b)) || (vis(document.getElementById('emptyState')) && /\\bGenerate\\b/.test(document.getElementById('emptyState').textContent)) }; })()`);
+    check("a project the engine cannot read (a tool entry it does not know): what is wrong said in red, as the CLI says it; not \"Opened\", nothing offered to plan",
+      /^bad_tool\.marcam\.json: project 0\.2: .*ToolEntry/.test(e.error) && !/^Opened/.test(e.status) && !e.generate, JSON.stringify(e));
+    await read("(() => { document.getElementById('error').classList.add('hidden'); return true; })()");
     rmSync(dir, { recursive: true, force: true });
   }
   // ---------------------------------------------------------------- a dense model, typed in

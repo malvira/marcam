@@ -988,6 +988,23 @@ export function setupProject(ctx) {
     clean(name);
     const sm = project.machine ?? project.setups?.[0]?.machine;
     if (sm) ctx.selectMachine(sm);
+    // (a project the engine cannot read, a tool entry it does not know, opened as if it were fine:
+    // the tree said why, the page "Opened", Generate offered) what is wrong said, as the CLI says
+    // it, and nothing offered to plan
+    let bad = null;
+    try {
+      await engine("checkProject", project);
+    } catch (e) {
+      bad = e.message;
+    }
+    if (epoch !== state.epoch) return;
+    if (bad) {
+      clearResults("");
+      await refreshAll();
+      setStatus("Open failed", "error");
+      showError(`${fileName || name}: ${bad}`);
+      return;
+    }
     if (wanted && !mesh) {
       clearResults("");
       await refreshAll();

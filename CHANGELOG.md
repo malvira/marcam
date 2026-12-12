@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A project the engine cannot read says why when it is opened (2026-12-12)
+
+A project (a .marcam bundle, or JSON) with something the engine does not read, such as a tool entry without its description, opened as if it were fine: the page said "Opened" and offered Generate, and the reason was only in the tree. It now says what is wrong in red as the CLI does (`<file>: project 0.2: …`), the status "Open failed", and offers nothing to plan. usereye's "a project it cannot read".
+
 ### Material left in the part's frame on the 4th axis (2026-12-12)
 
 Since the fix before, `marcam left3d` and the app's Material left start from a stock from a file. For a flat panel on a fixture the fixture and the uncut blank round the part still counted as left: Mar's dovetailed side read their whole surface. They are now left out (the stock solid's own uncut surface outside the part's box); a cut surface there still counts (a floor left high over the top). The same panel reads 0.064 mm in 29 points. `--json` says `part_frame` and the worst point's `max_xyz` (X, Y, Z). Round parts on a bar read as before.
