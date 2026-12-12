@@ -8,7 +8,8 @@
 //!   (what the simulation plays) has it, within the printed digits;
 //! - **rules**: every axis written (X Y Z, and A in a program that turns A) before the first feed
 //!   move after the start and each M6; no G1/G2/G3 without the spindle on (M3/M4 with S > 0 since
-//!   the last M6 or M5) and a positive F; arcs with their I and J; no word that is not a letter and a
+//!   the last M6 or M5) and a positive F; arcs in the plane G17/G18/G19 chose, with its centre words
+//!   (I J, I K, J K), several moves on one arc on its circle in that plane; no word that is not a letter and a
 //!   finite number, no letter or G/M code outside what marcam writes (metric, absolute); A turned by
 //!   a rapid only at the clearance height; G92 only for A, at a whole turn, at the clearance height;
 //!   a rotary program on a Makera post ends with A in [0, 360) (the wrap); the program ends with M5
@@ -47,13 +48,17 @@ pub type Pos = [Option<f64>; 4];
 pub struct Run {
     pub pos: Vec<Pos>,
     pub motion: Vec<Option<u32>>,
+    /// An arc's centre, in its plane's two axes (G17 X Y, G18 X Z, G19 Y Z), and the plane (17,
+    /// 18 or 19).
     pub arc_centre: Vec<Option<[f64; 2]>>,
+    pub arc_plane: Vec<u32>,
     pub problems: Vec<Problem>,
 }
 
 const LETTERS: &str = "GMTSFXYZAIJKRQPHN";
-const G_OK: [u32; 25] = [
-    0, 1, 2, 3, 4, 17, 21, 43, 49, 54, 55, 56, 57, 58, 59, 64, 80, 81, 83, 90, 92, 93, 94, 98, 99,
+const G_OK: [u32; 27] = [
+    0, 1, 2, 3, 4, 17, 18, 19, 21, 43, 49, 54, 55, 56, 57, 58, 59, 64, 80, 81, 83, 90, 92, 93, 94,
+    98, 99,
 ];
 
 /// The words of a line, comments out; a word that is not a letter and a finite number is a problem.
@@ -116,6 +121,7 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
         pos: Vec::new(),
         motion: Vec::new(),
         arc_centre: Vec::new(),
+        arc_plane: Vec::new(),
         problems: Vec::new(),
     };
     let mut p: Pos = [None; 4];
@@ -125,6 +131,8 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
     let mut spindle = false;
     let mut cycle: Option<(u32, f64, f64)> = None; // (81/83, bottom, R)
     let mut return_initial = true;
+    // (the arcs' plane: G17 X-Y, G18 X-Z, G19 Y-Z)
+    let mut plane = 17u32;
     let mut last_code = Vec::<String>::new();
     let problem = |line: usize, what: String, r: &mut Run| r.problems.push(Problem { line, what });
     for (i, line) in gcode.lines().enumerate() {
@@ -136,6 +144,7 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
                 r.pos.push(p);
                 r.motion.push(None);
                 r.arc_centre.push(None);
+                r.arc_plane.push(plane);
                 continue;
             }
         };
@@ -193,6 +202,11 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
             }
             spindle = speed > 0.0;
         }
+        for (g, pl) in [(170, 17), (180, 18), (190, 19)] {
+            if gs.contains(&g) {
+                plane = pl;
+            }
+        }
         if gs.contains(&980) {
             return_initial = true;
         }
@@ -235,6 +249,7 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
             r.pos.push(p);
             r.motion.push(None);
             r.arc_centre.push(None);
+            r.arc_plane.push(plane);
             continue;
         }
         let non_motion = gs.iter().any(|g| [40, 430, 490].contains(g));
@@ -264,6 +279,7 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
             r.pos.push(p);
             r.motion.push(None);
             r.arc_centre.push(None);
+            r.arc_plane.push(plane);
             continue;
         }
         let Some(m) = motion else {
@@ -271,6 +287,7 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
             r.pos.push(p);
             r.motion.push(None);
             r.arc_centre.push(None);
+            r.arc_plane.push(plane);
             continue;
         };
         let feed_move = m != 0;
@@ -311,11 +328,22 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
                 });
             }
             2 | 3 => {
-                let (ii, jj) = (val('I'), val('J'));
+                // (the plane's two axes and their centre words: G17 X Y by I J, G18 X Z by I K,
+                // G19 Y Z by J K)
+                let (u, v, cu, cv) = match plane {
+                    18 => (0, 2, 'I', 'K'),
+                    19 => (1, 2, 'J', 'K'),
+                    _ => (0, 1, 'I', 'J'),
+                };
+                let (ii, jj) = (val(cu), val(cv));
                 if ii.is_none() && jj.is_none() {
-                    problem(n, "an arc without I or J".into(), &mut r);
+                    problem(
+                        n,
+                        format!("an arc in G{plane} without {cu} or {cv}"),
+                        &mut r,
+                    );
                 }
-                if let (Some(x0), Some(y0)) = (p[0], p[1]) {
+                if let (Some(x0), Some(y0)) = (p[u], p[v]) {
                     centre = Some([x0 + ii.unwrap_or(0.0), y0 + jj.unwrap_or(0.0)]);
                 }
                 for k in 0..4 {
@@ -359,6 +387,7 @@ pub fn run(gcode: &str, machine: &Machine, safe: f64) -> Run {
         r.pos.push(p);
         r.motion.push(Some(m));
         r.arc_centre.push(centre);
+        r.arc_plane.push(plane);
     }
     // the end: the spindle stopped, the program ended; a rotary program wound back into a turn
     let tail: Vec<&String> = last_code.iter().rev().take(4).collect();
@@ -522,15 +551,32 @@ pub fn check_text(tp: &Toolpath, machine: &Machine, text: &str, lines: &[usize])
         };
         // (several moves written as one arc: those along it are on its circle)
         if matches!(mode, Some(2 | 3)) && !last_on_line {
-            if let (Move::Line3 { x, y, .. }, Some(c), Some(px), Some(py)) =
-                (mv, r.arc_centre[line - 1], at[0], at[1])
+            // (the move's place in the arc's plane: a 3-axis move's X Y (G17); a rotary cut's X
+            // and its radius, the machine's X Z (G18, at one A))
+            let plane = r.arc_plane[line - 1];
+            let (u, v) = match plane {
+                18 => (0, 2),
+                19 => (1, 2),
+                _ => (0, 1),
+            };
+            let along = match (mv, plane) {
+                (Move::Line3 { x, y, .. }, 17) => Some([*x, *y]),
+                (Move::Line3 { x, z, .. }, 18) => Some([*x, *z]),
+                (Move::Line3 { y, z, .. }, 19) => Some([*y, *z]),
+                (Move::Cut { x, r: rr, .. }, 18) => Some([*x, *rr]),
+                _ => None,
+            };
+            if let (Some(q), Some(c), Some(pu), Some(pv)) =
+                (along, r.arc_centre[line - 1], at[u], at[v])
             {
-                let rad = (px - c[0]).hypot(py - c[1]);
-                if ((x - c[0]).hypot(y - c[1]) - rad).abs() > 0.01 {
+                let rad = (pu - c[0]).hypot(pv - c[1]);
+                if ((q[0] - c[0]).hypot(q[1] - c[1]) - rad).abs() > 0.01 {
                     bad(format!(
-                        "not on the arc written for it (centre {c:?}, radius {rad:.4})"
+                        "not on the G{plane} arc written for it (centre {c:?}, radius {rad:.4})"
                     ));
                 }
+            } else if along.is_none() {
+                bad(format!("a move on a G{plane} arc this check cannot place"));
             }
             continue;
         }

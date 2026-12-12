@@ -330,7 +330,8 @@ posted file from an unknown machine position, unknown again after every `M6`, an
 - every axis (X Y Z, and A in a program that turns A) written before the first cut after the start and
   each tool change;
 - no G1/G2/G3 without the spindle on (M3/M4 with S > 0 since the last M6 or M5) and a positive F; arcs
-  with I or J;
+  in the plane G17, G18 or G19 chose, with that plane's centre words (I J, I K, J K), several moves
+  written as one arc all on its circle in that plane (a rotary arc at one A: X and Z in G18);
 - every word a letter and a finite number; only the G and M codes marcam writes (metric, absolute);
 - comments never nested and closed on their line (LinuxCNC stops on a comment in a comment);
 - A turned by a rapid only at the clearance height (the distance from the axis); G92 only for A, at a
@@ -342,7 +343,9 @@ posted file from an unknown machine position, unknown again after every `M6`, an
 exported by itself (`export::splice`, as the app's NC exports) and the first two together, on all four
 built-in machines, numbered and without comments too; it also proves the interpreter and the replay
 catch a missing Y, a cut with the spindle off, no feed, a bad number, a low A rapid, a missing M30, G91,
-an unwound A, a changed number and a comment in a comment. `tests/nc_sanity_full.rs` (full suite) adds the dome bar, the finned
+an unwound A, a changed number and a comment in a comment. `rotary_arcs_in_g18_run_as_planned` (survey item 26) runs the
+rotary arcs project (`tests/fixtures/rotary_arcs`, its arcs in G18 at one A) the same way, and reads an
+arc's centre as X+I, Z+K in G18 and X+I, Y+J in G17 (the Z1 check thread: it had read them as X-Y arcs). `tests/nc_sanity_full.rs` (full suite) adds the dome bar, the finned
 hub (rotary flowline with a 1 mm ball on both blade sides, adaptive finishing round the bar) and every
 `.marcam` bundle in `fixtures-local` (Mar's projects, impeller-13 among them; skipped without them).
 It found, on its first run, LinuxCNC's two-line tool change throwing the G-code view one line off and a
