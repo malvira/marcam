@@ -569,7 +569,7 @@ The standard check for any operation that cuts to the part: judge it on the part
   the mesh found it never entered the part.)
 - In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
 - Point vectors (survey item 22): `marcam left3d <project> --vectors`; `cargo test -p marcam-core --test pvec` on `tests/fixtures/pvec/vectors_before_after.marcam` (the ridge's adaptive finish and the blades' roughing: nothing below the part, the ridge's inside corners left). CLI only: no usereye section.
-- In the app: Material left, coloured over the part.
+- In the app: Material left, coloured over the part. On the op test parts (`tests/op_parts_survey22.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's facing, pocket and adaptive finish and op_turned's rotary roughing and finishing, the vectors agreeing with the gouge check (under 0.02 mm, within 0.01 mm of it) and finding the stock left (op_block at most 0.49 mm, op_turned 0.90 mm).
 
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
 no overloaded move.
