@@ -156,6 +156,10 @@ In `app/`, project `ruled_blades_before_after.marcam`:
 - after: `app/after_app.png`, `app/after_left.png`
 - before: `app/before_app.png`, `app/before_left.png`
 
+In `app_tooclose/`:
+- after: `app_tooclose/after_app.png`, `app_tooclose/after_left.png`
+- before: `app_tooclose/before_app.png`, `app_tooclose/before_left.png`
+
 In `app_unframed/`:
 - after: `app_unframed/after_app.png`, `app_unframed/after_left.png`
 - before: `app_unframed/before_app.png`, `app_unframed/before_left.png`
