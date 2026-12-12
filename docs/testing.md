@@ -71,7 +71,7 @@ the cut-out is 8 deep without tabs, the flipped setup faces 4 mm, both setups pl
 or an unknown setup is refused and changes nothing. The usereye section "flip wizard" opens
 `tests/fixtures/flip/flip_before_after.marcam` (the before and the wizard's after side by side). Register: `register_dowels_go_on_the_flip_axis_beside_the_part`
 on `flip_register_before_after.marcam` (before: the vise stop alone; after: dowels), every
-program verified clean; the usereye section "flip register" opens it.
+program verified clean; the usereye section "flip register" opens it. On the op test part `op_block`: `tests/op_parts_survey36.rs` runs it on the vise setup: its cut-out as made (under the part, not through the block) left alone and the turned-over setup facing 5 mm; with the cut-out right through the block, stopped at the part's bottom with no tabs; every program clean, the facing's time in a band.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
