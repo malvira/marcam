@@ -6284,15 +6284,23 @@ try {
     await sleep(200);
     await click(`#tree .tree-setup[data-setup="plug"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=plug1]')"), "the plug setup's operation", 60000 * SLACK);
-    const fields = async (op) => {
+    const fields = async (op, setup) => {
+      // (each op's setup opened first, scrolled to as a person scrolls, and the op too)
+      const into = (css) => read(`document.querySelector('${css}')?.scrollIntoView({ block: "center" }) ?? true`);
+      await into(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await sleep(200);
+      await click(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await waitFor(() => read(`!!document.querySelector('#tree .tree-op[data-op=${op}]')`), `the ${setup} setup's operation`, 60000 * SLACK);
+      await into(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await sleep(200);
       await click(`#tree .tree-op[data-op=${op}] .tree-label`);
       await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
       await settled();
       return read("(() => { const f = document.getElementById('opForm'); const v = (n) => f?.elements[n]?.value ?? null; return { pattern: v('vcarve_pattern'), inlay: v('inlay'), start: v('start_depth'), gap: v('glue_gap') }; })()");
     };
-    const after = await fields("after1");
+    const after = await fields("after1", "after");
     await shot("vcarve_offset_after");
-    const plug = await fields("plug1");
+    const plug = await fields("plug1", "plug");
     await shot("vcarve_male_plug");
     const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     check("v-carve inlays: the offset pocket and the male plug's fields as set, the project planned clean",
