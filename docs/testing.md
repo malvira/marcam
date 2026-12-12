@@ -72,7 +72,7 @@ dome (two balls on the sphere, worked out exactly) and on the boss's wall within
 fewer levels, less time; `levels_as_fine_as_the_scallop_take_longer` runs the equal-quality
 before (levels 0.12 apart, about the same worst scallop): more levels, longer;
 `off_is_as_it_was` checks a 0 scallop keeps the step-down's levels.
-The usereye section "waterline scallop" opens `tests/fixtures/cusp_dome/cusp_levels_before_after.marcam`.
+The usereye section "waterline scallop" opens `tests/fixtures/cusp_dome/cusp_levels_before_after.marcam`. On the op test part (`tests/op_parts_survey30.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s waterline round the dome and down the round pocket's wall, levels 0.1 mm apart against a 0.005 mm scallop: worst scallop (worked out exactly) 0.0038 and 0.0040 mm, 40 to 35 levels, 951 to 685 s, both clean.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
