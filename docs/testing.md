@@ -304,7 +304,7 @@ hole; `shaft.scad`: a cross hole and a hole into its side): without the setting 
 new kinds; with it one slot (its ends), one step, one counterbore, one side hole at A90, the
 old pickables all still there; each new pick fills its operation as the old pick (or the typed
 side hole) did; the before/after project's setups set the frame, and their programs are the
-same; a raster picking the side hole's wall as a surface still resolves with the setting. The usereye section "more features" opens the project and checks the after setups plan.
+same; a raster picking the side hole's wall as a surface still resolves with the setting. The usereye section "more features" opens the project and checks the after setups plan. On the op test part (`tests/op_parts_survey44m.rs`, the shared helper `tests/op_parts/mod.rs`): op_block with `more` keeps all 32 pickables and adds one, the corner shoulder as a Step at Z-6.50; with the setup's `features = "more"` the facing, the shoulder pocket, both bores and the drilling post the same G-code, clean.
 
 ## Goldens
 
