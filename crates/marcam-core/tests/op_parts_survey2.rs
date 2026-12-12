@@ -1,10 +1,8 @@
 //! (survey item 2: picked faces by contact) on the op test part `op_sculpt`, its rotary setup:
 //! the ball finish along the picked cylinder (Ø12, X-9..0) and the spiral on the picked revolved
 //! surface, each by height (the default) and by contact. Both clean; by contact the along finish
-//! stays on the cylinder and never cuts into the part, but every pass lifts at the cylinder's ends
-//! (the ball touches the shoulder and the bar's end as high as the face there: not on it by
-//! contact), so it takes about 3.5 times as long as by height, which zigzags round in one cut.
-//! The spiral is the same either way.
+//! stays on the cylinder, each pass from its edge to its edge, stepping over there as by height
+//! (249 s either way). The spiral is the same either way.
 
 mod op_parts;
 
@@ -55,9 +53,15 @@ fn op_sculpt_picked_faces_by_contact() {
     let x = cut_x(&c.tps);
     assert!(x.0 >= -9.0 - 1e-6 && x.1 <= 1e-6, "{x:?}");
     assert!(c.gouge <= h.gouge + 1e-6, "{} against {}", c.gouge, h.gouge);
-    // (the cost: a lift at each pass's end; 885 s and 363 rapids on 12-12, by height 249 s)
-    assert!((700.0..1060.0).contains(&c.secs), "{:.0} s", c.secs);
-    assert!(rapids(&c.tps) > 100 && rapids(&h.tps) < 20);
+    // (each pass runs from the cylinder's edge to its edge and steps over there, on it; before
+    // the fix 12-12 it lifted at both ends of every pass: 885 s and 363 rapids)
+    assert!(
+        c.secs < h.secs * 1.05,
+        "{:.0} against {:.0} s",
+        c.secs,
+        h.secs
+    );
+    assert!(rapids(&c.tps) < 20, "{} rapids", rapids(&c.tps));
     // the spiral on the revolved surface: the same program
     let hs = go("op6", "height");
     let cs = go("op6", "contact");

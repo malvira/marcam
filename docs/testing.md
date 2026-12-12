@@ -302,7 +302,7 @@ Picked faces by contact (survey item 2): `crates/marcam-core/tests/picked_contac
 `tests/fixtures/picked_contact/contact_before_after.marcam` (a bar with a pad, its flat top painted,
 tangent 3 mm fillets round it; a ball's rotary finish round the bar): by height the cuts go
 0.2 degrees or more past the top's edge (13.40 degrees), by contact they stop within 0.05 of it.
-The usereye section "picked by contact" opens it. On the op test part (`tests/op_parts_survey2.rs`, the shared helper `tests/op_parts/mod.rs`): op_sculpt's rotary setup, the along finish on its picked cylinder and the spiral on its picked revolved surface, by height and by contact: all clean; by contact the along finish stays on the cylinder (X -9..0) and cuts nothing into the part (by height 0.0036 mm), but every pass lifts at the cylinder's ends, where the ball touches the shoulder and the bar's end as high as the face (885 s against 249 s, kept within a fifth); the spiral is the same program either way.
+The usereye section "picked by contact" opens it. On the op test part (`tests/op_parts_survey2.rs`, the shared helper `tests/op_parts/mod.rs`): op_sculpt's rotary setup, the along finish on its picked cylinder and the spiral on its picked revolved surface, by height and by contact: all clean; by contact the along finish stays on the cylinder (X -9..0) and cuts nothing into the part (by height 0.0036 mm), each pass from its edge to its edge, stepping over there (249 s either way; it had lifted at both ends of every pass, 885 s); the spiral is the same program either way.
 
 ## Goldens
 
