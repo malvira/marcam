@@ -189,7 +189,7 @@ function nudge(el, dir, ev) {
   el.value = String(nv);
   setBad(el, "");
   markDefault(el);
-  step(el);
+  stepped(el);
   clearTimeout(nudgeTimers.get(el));
   const focused = document.activeElement === el;
   // (focused: applied as typing is, and when it is left; else a moment after the last nudge)
@@ -278,14 +278,14 @@ function onMove(ev) {
     drag.el.value = String(drag.v);
     setBad(drag.el, "");
     markDefault(drag.el);
-    step(drag.el);
+    stepped(drag.el);
   }
 }
 
 /** (Mar: "using the blender sliders should live update the view") each step of a drag or a
  *  nudge: "scrubstep" (bubbling), for the view to draw what the value gives at once. Nothing is
  *  applied or planned for it. */
-function step(el) {
+function stepped(el) {
   el.dispatchEvent(new CustomEvent("scrubstep", { bubbles: true }));
 }
 
