@@ -16,7 +16,7 @@ import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
-import { color, colorNum, colorRgb, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
+import { color, colorNum, colorRgb, overcut, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
 
 // Settings saved before the rename (4cam -> marcam) carry over once: "4cam.x" -> "marcam.x".
 try {
@@ -345,6 +345,9 @@ const EDIT_CMDS = new Set(["opTypes", "checkProject", "opDefaults", "bundleWrite
 // added meanwhile was in the project but not in the tree until that was done, its check
 // queued behind it)
 const mainBusy = () => [...pending.values()].some((p) => p.worker === "main" && !EDIT_CMDS.has(p.cmd));
+/** Where the part's shading keeps an edge (degrees between two triangles' normals): see
+ *  shading.js. */
+const PART_CREASE_DEG = 30;
 function engine(cmd, ...args) {
   return engineOn(SIM_WORKER.has(cmd) ? "sim" : EDIT_CMDS.has(cmd) && mainBusy() ? "edit" : "main", cmd, ...args);
 }
@@ -1001,6 +1004,9 @@ async function resetProject(msg, actions) {
   window.__marcam.machining?.reset();
   window.__marcam.tree?.reset();
   window.__marcam.project?.dropUndo();
+  // (an operation's limit handles and the parting's: out of the view until one is selected)
+  window.__marcam.rangeHandles?.drop();
+  window.__marcam.partingHandles?.drop();
   // (the setups' own part files go with the project)
   state.extraMeshes = new Map();
   state.meshesGen++;
@@ -1233,8 +1239,11 @@ const POOL_MIN_BYTES = 84 + 50 * 20000;
 // toolpaths. Needs SharedArrayBuffer (the page cross-origin isolated); none on one core, for a
 // small part, or with ?testNoStep. Each helper holds as much memory as the planner (the
 // impeller: 650 MB): three at most (?planHelpers=N).
+// (Mar, 2026-12-10: ":8000 is unusable with the current bugs around planning") off unless asked
+// for, ?planHelpers=N: opening Mar's knob took 25 s in step, 6 s on one worker (the impeller 192 s,
+// 171 s). Back on by default once it is faster.
 const STEP_PARAMS = new URLSearchParams(location.search);
-const STEP_HELPERS = globalThis.crossOriginIsolated && typeof Atomics.waitAsync === "function" && !STEP_PARAMS.has("testNoStep") ? Math.min(POOL, Math.max(0, Math.floor(+(STEP_PARAMS.get("planHelpers") ?? 3)) || 0)) : 0;
+const STEP_HELPERS = globalThis.crossOriginIsolated && typeof Atomics.waitAsync === "function" && !STEP_PARAMS.has("testNoStep") ? Math.min(POOL, Math.max(0, Math.floor(+(STEP_PARAMS.get("planHelpers") ?? 0)) || 0)) : 0;
 /** planAndPost on the planner ("main") with STEP_HELPERS of the pool helping in step; their calls
  *  end after the gouge check (nothing after it is asked ahead). A plain plan on the planner when
  *  there is no one to help. (`opts` with the person's libraries, as every plan.) */
@@ -2662,14 +2671,17 @@ async function drawModel() {
       v.drawing = (v.drawing || 0) + 1;
       let result;
       try {
-        ({ result } = await engine("meshTriangles", doc, { max_triangles: 150000, setup: setup?.id }, state.partLook?.file === mesh.file ? state.partLook.bytes : state.mesh));
+        ({ result } = await engine("meshTriangles", doc, { max_triangles: 150000, setup: setup?.id, shade: PART_CREASE_DEG }, state.partLook?.file === mesh.file ? state.partLook.bytes : state.mesh));
       } finally {
         v.drawing--;
       }
       if (v.modelKey !== key) return; // superseded meanwhile
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(result.triangles, 3));
-      g.computeVertexNormals();
+      // (smooth across its curved surfaces, sharp at its edges: see shading.js. Flat, one
+      // normal a triangle, Mar's impeller was striped where thin triangles fan across a blade)
+      if (result.normals?.length === result.triangles.length) g.setAttribute("normal", new THREE.BufferAttribute(result.normals, 3));
+      else g.computeVertexNormals();
       const meshMat = partMat.clone();
       meshMat.side = THREE.DoubleSide; // a user's mesh may have inconsistent winding
       partNew.push(new THREE.Mesh(g, meshMat));
@@ -3108,6 +3120,7 @@ function legacyLayers() {
 }
 window.__marcam.legacyLayers = legacyLayers;
 
+
 function ramp(t) {
   t = Math.max(0, Math.min(1, t));
   const stops = [[40, 60, 200], [30, 190, 210], [240, 210, 40], [210, 40, 40]];
@@ -3197,8 +3210,11 @@ function simMesh(THREE, sim, s, opts = {}) {
     const idx = f.indices instanceof Uint32Array ? f.indices : new Uint32Array(f.indices.buffer, f.indices.byteOffset, f.indices.byteLength / 4);
     const uncut = colorRgb("uncut");
     const col = new Float32Array(pos.length);
+    // (its vertices are within about its rays' spacing of the true surface: an overcut deeper than
+    // that, fuchsia)
+    const over = -Math.max(overcut.mm, f.h || 0);
     for (let k = 0; k < left.length; k++) {
-      const c = Number.isFinite(left[k]) && leftOn ? ramp(along(left[k])) : uncut;
+      const c = !(Number.isFinite(left[k]) && leftOn) ? uncut : left[k] < over ? overcut.rgb : ramp(along(left[k]));
       col[3 * k] = c[0];
       col[3 * k + 1] = c[1];
       col[3 * k + 2] = c[2];
@@ -3324,6 +3340,7 @@ window.addEventListener("resize", drawSide);
   try {
     const { result } = await engine("version");
     $("version").textContent = `v${result.version}`;
+    if (result.sim_tolerance > 0) overcut.mm = result.sim_tolerance;
     state.registry = (await engine("profileList")).result;
     initLibraries();
     renderMachines(load("marcam.machineSel", "makera-z1-4axis"));

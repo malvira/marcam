@@ -12,6 +12,8 @@
 // volume ends along it (the furthest of those). Where it stops is the surface, the bar's own
 // or the exit of the piece that cut it there: that tool's normal, its operation's colour.
 
+import { overcut } from "../colors.js";
+
 const W = 2048; // data textures' width (texels)
 
 /** A typed array's floats into an RGBA float texture `W` wide (`per` texels an item). */
@@ -63,11 +65,22 @@ uniform mat4 exMV;
 uniform vec3 exCam;
 uniform vec4 exViewport;
 uniform int exMaxSteps;
-// (the most work a ray may do, in poses of a tool tried and nodes of a tree looked at; 0: no end.
-// A draw takes as long as its slowest rays, and one past the driver's two seconds resets the GPU:
-// a ray that would do more stops, its pixel marked (w 3) and shown as its nearest exact neighbour)
+// (the most work a ray may do in one draw, in poses of a tool tried and nodes of a tree looked at;
+// 0: no end. A draw takes as long as its slowest rays, and one past the driver's two seconds resets
+// the GPU: a ray that would do more stops at the start of the step it was in, its pixel marked (w 3)
+// and its march kept (exStopped), and is resumed from there by later draws (exResume))
 uniform float exWorkMax;
-// (counted without a branch where the work is done, poses in exHolds and exExit; looked at only in
+// (1: each ray resumed from where it stopped, mid-walk: its t, normal and the piece it is on
+// (exResumeNrm: n, t), its step and the walk's state (exResumeState: piece, step, 4 + its colour
+// piece in the colour pass, else moved + 2 seeded), and where the walk was (exResumePos: the next
+// node, the leaf's pieces from lk to lend). The march goes on exactly as one never stopped would)
+uniform int exResume;
+uniform highp sampler2D exResumeNrm;
+uniform highp sampler2D exResumeState;
+uniform highp sampler2D exResumePos;
+bool exStopped = false;
+vec4 exStateC;
+// (counted without a branch where the work is done, poses in exHolds and exStretch; looked at only in
 // the main loop, a node and a piece at a time: each check is code the driver compiles, a second
 // more of it at load with one in every loop)
 float exWork = 0.0;
@@ -82,6 +95,8 @@ uniform int exNoFill;
 uniform float exLeftLo;
 uniform float exLeftHi;
 uniform float exLeftR;
+// (the overcut, mm: stock this far inside the part drawn fuchsia; colors.js overcut.mm)
+uniform float exOvercut;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
 uniform vec2 exPartX;
@@ -515,9 +530,19 @@ void exPose(vec4 T0, vec4 T1, vec4 T2, float frame, float f, out vec3 tip, out v
   }
 }
 
-// Whether x is in the piece's volume (holds in exact.rs): the pose to leave it from (0 for a
-// straight piece), or -1. A turning piece: its poses' distances to x (none further than half
-// a pose's step: out), then the deepest place round the nearest, a golden search. One loop,
+// The jth of n poses from the middle out (middle_out in exact.rs).
+int exMidOut(int j, int n) {
+  int m = (n - 1) / 2;
+  int pairs = min(m, n - 1 - m);
+  if (j == 0) return m;
+  if (j <= 2 * pairs) return j - (j / 2) * 2 == 1 ? m + (j + 1) / 2 : m - j / 2;
+  return n - 1 - m > m ? m + (j - pairs) : m - (j - pairs);
+}
+
+// Whether x is in the piece's volume (holds in exact.rs, early): a pose it is held at (0 for a
+// straight piece), or -1. A turning piece: its poses' distances to x from the middle out, the
+// first within eps of holding it the answer (the nearest is no further); none: none further than
+// half a pose's step (out), then the deepest place round the nearest, a golden search. One loop,
 // the tool's distance worked out in one place (the GPU's compiler inlines every call).
 float exHolds(int pi, vec3 x, float eps) {
   vec4 T0 = exFetch(exPieces, 4 * pi);
@@ -539,7 +564,8 @@ float exHolds(int pi, vec3 x, float eps) {
   bool gright = false;
   for (int it = 0; it < 160 * exLoop; it++) {
     exWork += 1.0;
-    float f = phase == 0 ? 0.5 : phase == 1 ? float(k) * h : gx;
+    int km = exMidOut(k, n);
+    float f = phase == 0 ? 0.5 : phase == 1 ? float(km) * h : gx;
     vec3 tip, axis;
     exPose(T0, T1, T2, T3.z, f, tip, axis);
     float dd = exSdTool(tool, tip, axis, len, x);
@@ -549,7 +575,8 @@ float exHolds(int pi, vec3 x, float eps) {
       continue;
     }
     if (phase == 1) {
-      ds[k] = dd;
+      if (dd <= -eps) return f;
+      ds[km] = dd;
       k++;
       if (k < n) continue;
       phase = 3;
@@ -593,10 +620,14 @@ float exHolds(int pi, vec3 x, float eps) {
   return -1.0;
 }
 
-// Where the ray leaves the piece's volume from a point in it held at f (exit_from in
-// exact.rs): a straight piece's whole stretch; a turning one's tool at f, and on through the
-// run of poses next to it that the ray meets. One loop, one call.
-bool exExit(int pi, float f, vec3 o, vec3 d, out float t1, out vec3 n1) {
+// Where the ray leaves the piece's volume, from a point of it held at pose f (stretch_end in
+// exact.rs): a straight piece's whole stretch; a turning one's, the run of its poses that meet the
+// ray from the one at f (or either side of f), to the furthest any pose between them takes it (a
+// golden search round the run's furthest pose, EX_STRETCH_SEARCH looks); no pose there meets the
+// ray, its tool at f's. The same from any point of the run. One loop, one call, three stages: the
+// fewer the branches, the less FXC takes over it at load (five took 0.2 s more).
+const int EX_STRETCH_SEARCH = 16;
+bool exStretch(int pi, float f, vec3 o, vec3 d, out float t1, out vec3 n1) {
   vec4 T0 = exFetch(exPieces, 4 * pi);
   vec4 T1 = exFetch(exPieces, 4 * pi + 1);
   vec4 T2 = exFetch(exPieces, 4 * pi + 2);
@@ -606,40 +637,57 @@ bool exExit(int pi, float f, vec3 o, vec3 d, out float t1, out vec3 n1) {
   bool turning = T3.y > 0.5;
   int n = turning ? int(T3.x) : 2;
   float h = 1.0 / float(n - 1);
-  int k0 = min(int(floor(f / h)), n - 1);
+  float kf = f / h;
+  int k0 = min(abs(kf - floor(kf + 0.5)) < 1e-4 ? int(floor(kf + 0.5)) : int(floor(kf)), n - 1);
   t1 = -EX_INF;
   n1 = vec3(0.0);
-  bool any = false;
-  // phase 0: at f (a straight piece: its sweep); 1: on down from k0; 2: on up from k0 + 1
-  int phase = 0, k = k0;
-  for (int it = 0; it < 40 * exLoop; it++) {
+  // stage 0: the run of poses meeting the ray, down from k0 then up from k0 + 1; 1: the golden
+  // search round its furthest; 2: at f (none met, or a straight piece's sweep)
+  int stage = turning ? 0 : 2, k = k0, dir = -1, kb = k0, gi = 0;
+  bool met = false, gright = false;
+  float ga = 0.0, gb = 0.0, gc = 0.0, gx = 0.0;
+  for (int it = 0; it < 64 * exLoop; it++) {
     exWork += 1.0;
     vec3 P = T0.xyz, V = T1.xyz, A = T2.xyz;
     if (turning) {
-      exPose(T0, T1, T2, T3.z, phase == 0 ? f : float(k) * h, P, A);
+      exPose(T0, T1, T2, T3.z, stage == 0 ? float(k) * h : stage == 1 ? gx : f, P, A);
       V = vec3(0.0);
     }
     ExSpan s = exSpanStraight(P, V, A, len, tool, o, d);
-    if (s.ok && s.t1 > t1) { t1 = s.t1; n1 = s.n1; }
-    if (phase == 0) {
-      if (!s.ok) return false;
-      any = true;
-      if (!turning) return true;
-      phase = 1;
-      k = k0;
-      continue;
+    if (stage == 2) {
+      t1 = s.t1;
+      n1 = s.n1;
+      return s.ok;
     }
-    if (phase == 1) {
-      if (s.ok && k > 0) { k--; continue; }
-      phase = 2;
-      k = k0 + 1;
-      if (k >= n) return any;
-      continue;
+    bool further = s.ok && s.t1 > t1;
+    if (further) {
+      t1 = s.t1;
+      n1 = s.n1;
     }
-    if (!s.ok || k + 1 >= n) return any;
-    k++;
+    if (stage == 0) {
+      if (further) kb = k;
+      met = met || s.ok;
+      if (s.ok && (dir < 0 ? k > 0 : k + 1 < n)) { k += dir; continue; }
+      if (dir < 0 && k0 + 1 < n) { dir = 1; k = k0 + 1; continue; }
+      if (!met) { stage = 2; continue; }
+      ga = float(max(kb - 1, 0)) * h;
+      gb = float(min(kb + 1, n - 1)) * h;
+      gc = float(kb) * h;
+      stage = 1;
+    } else {
+      if (further) {
+        if (gright) ga = gc; else gb = gc;
+        gc = gx;
+      } else {
+        if (gright) gb = gx; else ga = gx;
+      }
+      gi++;
+    }
+    if (gi >= EX_STRETCH_SEARCH || gb - ga < 1e-7) return true;
+    gright = gb - gc > gc - ga;
+    gx = gright ? gc + 0.381966 * (gb - gc) : gc - 0.381966 * (gc - ga);
   }
-  return any;
+  return t1 > -EX_INF;
 }
 
 // The closest point of triangle abc to p (Ericson's regions).
@@ -729,7 +777,8 @@ float exLeftAt(vec3 p) {
     }
   }
   if (!found) return exLeftR;
-  return dot(p - at, sum * exPartSign) <= 0.0 ? 0.0 : best;
+  // (inside the part, overcut: as far in, negative)
+  return dot(p - at, sum * exPartSign) <= 0.0 ? -best : best;
 }
 
 // Whether the part is under or over p (its outline from above holds it).
@@ -774,6 +823,12 @@ bool exLeftHere(vec3 p) {
   return false;
 }
 
+// Overcut (Mar: "any places where it over cuts is a solid new color like fuscia"): a point more
+// than exOvercut mm inside the part (the simulation's tolerance, sim::DEVIATION_TOL), drawn
+// fuchsia whatever the colour bar's extents; kept in the point's w as the distance EX_OVERCUT_TAG.
+#define EX_OVERCUT_TAG 14.25
+const vec3 EX_FUCHSIA = vec3(1.0, 0.0, 1.0);
+
 // The material-left ramp (app.js ramp: blue, cyan, yellow, red over 0 to 0.5 mm).
 vec3 exRamp(float t) {
   t = clamp(t, 0.0, 1.0);
@@ -786,13 +841,15 @@ vec3 exRamp(float t) {
 
 // A moved sample's colour as shown: its operation's (tag; 0 uncut), or, in material left, its
 // ramp colour by its distance to the part (kept in its point's w, past the flag 1, 1.25 or
-// 1.375, over 512 mm; 15: past the part's ends, the uncut stock's colour).
+// 1.375, over 512 mm; 15: past the part's ends, the uncut stock's colour; EX_OVERCUT_TAG: inside
+// the part, fuchsia).
 vec3 exSampleColor(float tag, float w) {
   vec3 c = texelFetch(exOps, ivec2(int(tag), 0), 0).rgb;
   if (exLeftMode == 1 && exPartCount > 0) {
     float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
     float d = (w - base) * 512.0;
     if (d >= 14.5) c = texelFetch(exOps, ivec2(0, 0), 0).rgb;
+    else if (d >= 14.125) c = EX_FUCHSIA;
     else c = exRamp((d - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
   }
   return c;
@@ -968,7 +1025,6 @@ void exactCast() {
   int hitPiece = -1;
   vec3 n = n0;
   float eps = 3e-5 + 2e-7 * abs(t);
-  int stack[64];
   exSteps = 0.0;
   exWork = 0.0;
   exWorkEnd = exWorkMax > 0.0 ? exWorkMax : 1e30;
@@ -978,88 +1034,227 @@ void exactCast() {
   bool colourPass = false;
   int colourPiece = -1;
   float firstSeg = 0.0;
-  for (int it = 0; it < exMaxSteps + 1; it++) {
-    exSteps += 1.0;
-    // (through what is known empty without looking at a piece: the surface is where it was)
-    if (exGridOn == 1 && !colourPass) {
-      t = exThrough(o, d, t, t1);
-      if (t >= t1) discard;
+  bool gone = false;
+  // the walk down the tree: the next node to look at (ni; -1: none left) and the pieces of the leaf
+  // being looked through (lk to lend). With the nodes' skip links (N2.y: the node after one's
+  // subtree; exact.rs's Node::skip) it needs no stack, so a ray stopped mid-walk keeps it whole
+  int ni = -1, lk = 0, lend = 0;
+  bool moved = false;
+  bool mid = false;
+  // (resumed, the holes' program only: the march as it was where it stopped. Not in the cast's own
+  // program: FXC took 0.7 s longer over it. eps stays its start's, t0's)
+#ifdef EX_HOLES
+  int it0 = 0;
+  if (exResume == 1) {
+    ivec2 rq = ivec2(gl_FragCoord.xy);
+    vec4 rn = texelFetch(exResumeNrm, rq, 0);
+    vec4 rs = texelFetch(exResumeState, rq, 0);
+    vec4 rp = texelFetch(exResumePos, rq, 0);
+    t = rn.w;
+    n = rn.xyz;
+    hitPiece = int(rs.x);
+    exSteps = rs.y;
+    it0 = int(rs.y) - 1;
+    if (rs.z > 3.5) {
+      colourPass = true;
+      colourPiece = int(rs.z) - 4;
+      firstSeg = exFetch(exPieces, 4 * colourPiece + 1).w;
+    } else {
+      moved = mod(rs.z, 2.0) > 0.5;
+      seeded = rs.z > 1.5;
     }
-    vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
-    float best = t + eps;
-    int found = -1;
-    vec3 fn = vec3(0.0);
-    // the pieces holding the point (up to 8: any one is a step on)
-    int cand[8];
-    float candF[8];
-    int nc = 0;
-    int sp = 0;
-    stack[sp++] = 0;
-    for (int guard = 0; guard < 100000 * exLoop; guard++) {
-      exWork += 1.0;
-      if (sp == 0 || nc >= 8 || exWork > exWorkEnd) break;
-      int ni = stack[--sp];
-      vec4 N0 = exFetch(exNodes, 3 * ni);
-      vec4 N1 = exFetch(exNodes, 3 * ni + 1);
-      vec4 N2 = exFetch(exNodes, 3 * ni + 2);
-      if (N2.x >= exCut) continue;
-      if (any(lessThan(p, N0.xyz)) || any(greaterThan(p, N1.xyz))) continue;
-      int first = int(N0.w), count = int(N1.w);
-      if (count == 0) {
-        if (sp < 62) { stack[sp++] = first; stack[sp++] = first + 1; }
+    ni = int(rp.x);
+    lk = int(rp.y);
+    lend = int(rp.z);
+    mid = true;
+  }
+  // (the holes' program, resumed and played-on rays: the steps, the walk and the stretch in one
+  // loop, a step begun where the walk before it ends; the same march, step for step, as the casts'
+  // loops below. FXC takes about a second less over it than over three loops, its draws no slower)
+  int it = it0;
+  bool fresh = !mid;
+  vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
+  for (int guard = 0; guard < 1000000 * exLoop; guard++) {
+    if (fresh) {
+      if (it >= exMaxSteps + 1) break;
+      fresh = false;
+      exSteps += 1.0;
+      if (exGridOn == 1 && !colourPass) {
+        t = exThrough(o, d, t, t1);
+        if (t >= t1) {
+          if (exResume == 1) { gone = true; break; }
+          discard;
+        }
+      }
+      moved = false;
+      ni = 0;
+      lk = 0;
+      lend = 0;
+      p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
+    }
+    exWork += 1.0;
+    if (exWork > exWorkEnd) break;
+    if (lk < lend) {
+      int pi = int(exPrim(lk));
+      lk++;
+      float sg = exFetch(exPieces, 4 * pi + 1).w;
+      if (sg >= exCut) continue;
+      if (colourPass && sg >= firstSeg) continue;
+      // (tested in one place for both passes: the GPU's compiler inlines every call)
+      float f = exHolds(pi, p, eps);
+      if (f < 0.0) continue;
+      if (colourPass) { firstSeg = sg; colourPiece = pi; continue; }
+      // (past the point by more than eps)
+      float b;
+      vec3 nn;
+      if (!exStretch(pi, f, o, d, b, nn) || !(b > t + eps)) continue;
+      t = b;
+      hitPiece = pi;
+      n = -nn;
+      moved = true;
+      if (t >= t1) {
+        // (out of the bar: the background. Resumed, its pixel written as nothing (w 0), as one
+        // never drawn is: discarded, the march it was resumed from would stay, never done)
+        if (exResume == 1) { gone = true; break; }
+        discard;
+      }
+      p = o + d * t;
+      continue;
+    }
+    if (ni < 0) {
+      // (the walk done: the step's end, as the casts')
+      if (colourPass) break;
+      it++;
+      fresh = true;
+      if (!moved && seeded && hitPiece < 0) {
+        // (its start in solid: the surface nearer; cast from the bar's entry)
+        seeded = false;
+        t = t0;
         continue;
       }
-      // (bounds times exLoop (1): a loop the compiler does not know the end of is not unrolled, the
-      // calls in it inlined once, not once a turn)
-      for (int k = 0; k < 8 * exLoop; k++) {
-        if (k >= count || nc >= 8) break;
-        int pi = int(exPrim(first + k));
-        float sg = exFetch(exPieces, 4 * pi + 1).w;
-        if (sg >= exCut) continue;
-        if (colourPass && sg >= firstSeg) continue;
-        // (already held: a piece's tool in stretches, its boxes apart)
-        bool dup = false;
-        for (int c = 0; c < 8; c++) { if (colourPass || c >= nc) break; if (cand[c] == pi) dup = true; }
-        if (dup) continue;
-        // (tested in one place for both passes: the GPU's compiler inlines every call)
-        float f = exHolds(pi, p, eps);
-        if (exWork > exWorkEnd) break;
-        if (colourPass) {
-          if (f >= 0.0) { firstSeg = sg; colourPiece = pi; }
-          continue;
-        }
-        if (f >= 0.0) { cand[nc] = pi; candF[nc] = f; nc++; }
+      if (!moved) {
+        if (hitPiece < 0) break;
+        colourPass = true;
+        colourPiece = hitPiece;
+        firstSeg = exFetch(exPieces, 4 * hitPiece + 1).w;
       }
+      continue;
     }
-    exOver = exWork > exWorkEnd;
-    if (exOver) break;
-    // where each leaves it: the furthest
-    for (int c = 0; c < 8 * exLoop; c++) {
-      if (c >= nc) break;
-      float ex;
+    vec4 N0 = exFetch(exNodes, 3 * ni);
+    vec4 N1 = exFetch(exNodes, 3 * ni + 1);
+    vec4 N2 = exFetch(exNodes, 3 * ni + 2);
+    ni = int(N2.y);
+    if (N2.x >= exCut) continue;
+    if (any(lessThan(p, N0.xyz)) || any(greaterThan(p, N1.xyz))) continue;
+    int first = int(N0.w), count = int(N1.w);
+    // (children: the second's subtree first, then the first's)
+    if (count == 0) { ni = first + 1; continue; }
+    lk = first;
+    lend = first + count;
+  }
+  exOver = exWork > exWorkEnd;
+#else
+  for (int it = 0; it < exMaxSteps + 1; it++) {
+    if (!mid) {
+      exSteps += 1.0;
+      // (through what is known empty without looking at a piece: the surface is where it was)
+      if (exGridOn == 1 && !colourPass) {
+        t = exThrough(o, d, t, t1);
+        if (t >= t1) {
+          discard;
+        }
+      }
+      moved = false;
+      ni = 0;
+      lk = 0;
+      lend = 0;
+    }
+    mid = false;
+    vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
+    // one walk down the tree at the ray's point, moved on as soon as a piece holds it to where that
+    // piece's stretch of the ray ends (stretch_end in exact.rs), the walk gone on from there; a walk
+    // that moves it nowhere is the last. The colour pass: the first segment holding its point.
+    // (a node or a piece a turn, stopped at a piece that holds the point, or at the budget. The
+    // stretch worked out outside the walk: its code apart from the walk's, the GPU's registers not
+    // taken by both at once, the longest tile 0.17 s where one loop takes 0.4 s; docs/gpu.md)
+    for (int look = 0; look < 100000 * exLoop; look++) {
+      int found = -1;
+      float ff = 0.0;
+      for (int guard = 0; guard < 100000 * exLoop; guard++) {
+        exWork += 1.0;
+        if (exWork > exWorkEnd) break;
+        if (lk < lend) {
+          int pi = int(exPrim(lk));
+          lk++;
+          float sg = exFetch(exPieces, 4 * pi + 1).w;
+          if (sg >= exCut) continue;
+          if (colourPass && sg >= firstSeg) continue;
+          // (tested in one place for both passes: the GPU's compiler inlines every call)
+          float f = exHolds(pi, p, eps);
+          if (f < 0.0) continue;
+          if (colourPass) { firstSeg = sg; colourPiece = pi; continue; }
+          found = pi;
+          ff = f;
+          break;
+        }
+        if (ni < 0) break;
+        vec4 N0 = exFetch(exNodes, 3 * ni);
+        vec4 N1 = exFetch(exNodes, 3 * ni + 1);
+        vec4 N2 = exFetch(exNodes, 3 * ni + 2);
+        ni = int(N2.y);
+        if (N2.x >= exCut) continue;
+        if (any(lessThan(p, N0.xyz)) || any(greaterThan(p, N1.xyz))) continue;
+        int first = int(N0.w), count = int(N1.w);
+        // (children: the second's subtree first, then the first's)
+        if (count == 0) { ni = first + 1; continue; }
+        lk = first;
+        lend = first + count;
+      }
+      if (found < 0) break;
+      // (past the point by more than eps)
+      float b;
       vec3 nn;
-      if (exExit(cand[c], candF[c], o, d, ex, nn) && ex > best) { best = ex; found = cand[c]; fn = nn; }
+      if (!exStretch(found, ff, o, d, b, nn) || !(b > t + eps)) continue;
+      t = b;
+      hitPiece = found;
+      n = -nn;
+      moved = true;
+      if (t >= t1) {
+        // (out of the bar: the background. Resumed, its pixel written as nothing (w 0), as one
+        // never drawn is: discarded, the march it was resumed from would stay, never done)
+        discard;
+      }
+      p = o + d * t;
     }
     exOver = exWork > exWorkEnd;
-    if (exOver) break;
-    if (colourPass) break;
-    if (found < 0 && seeded && hitPiece < 0) {
+    if (exOver || gone || colourPass) break;
+    if (!moved && seeded && hitPiece < 0) {
       // (its start in solid: the surface nearer; cast from the bar's entry)
       seeded = false;
       t = t0;
       continue;
     }
-    if (found < 0) {
+    if (!moved) {
       if (hitPiece < 0) break;
       colourPass = true;
       colourPiece = hitPiece;
       firstSeg = exFetch(exPieces, 4 * hitPiece + 1).w;
       continue;
     }
-    t = best;
-    hitPiece = found;
-    n = -fn;
-    if (t >= t1) discard;
+  }
+#endif
+  if (exOver || gone) {
+    // (stopped short: where it ends is not known; the far plane, marked, its march kept to go on
+    // from where it stopped. Or resumed and out of the bar: nothing, w 0)
+    exStopped = exOver;
+    exStateC = vec4(float(hitPiece), exSteps, colourPass ? 4.0 + float(colourPiece) : (moved ? 1.0 : 0.0) + (seeded ? 2.0 : 0.0), 1.0);
+    exNrmV = exOver ? vec4(n, t) : vec4(0.0);
+    exPosV = exOver ? vec4(float(ni), float(lk), float(lend), 3.0) : vec4(0.0);
+    exColor = vec3(0.0);
+    exNormalView = vec3(0.0, 0.0, 1.0);
+    exViewPos = vec3(0.0, 0.0, 1.0);
+    exDepth = 1.0;
+    return;
   }
   vec3 hitObj = o + d * t;
   // (w 2 on the near plane's cap: where the camera cuts the stock, its points the camera's own)
@@ -1077,19 +1272,13 @@ void exactCast() {
   // is worked out from as it is drawn, by whichever is shown)
   float leftD = 15.0;
   if (exLeftHere(hitObj)) leftD = exLeftAt(hitObj);
+  // (inside the part where an intended feature cut it last, a knurl, an engraving: not an overcut)
+  bool overcut = leftD < -exOvercut && texelFetch(exOps, ivec2(int(exOp), 0), 0).a > 0.5;
+  if (leftD < 14.5) leftD = overcut ? EX_OVERCUT_TAG : clamp(leftD, 0.0, 14.0);
   if (exLeftMode == 1 && exPartCount > 0) {
-    if (leftD < 14.5) exColor = exRamp((leftD - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
+    if (overcut) exColor = EX_FUCHSIA;
+    else if (leftD < 14.5) exColor = exRamp((leftD - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
-  }
-  if (leftD < 14.5) leftD = min(leftD, 14.0);
-  if (exOver) {
-    // (stopped short: where it ends is not known; the far plane, marked)
-    exNrmV = vec4(0.0);
-    exPosV = vec4(0.0, 0.0, 0.0, 3.0);
-    exNormalView = vec3(0.0, 0.0, 1.0);
-    exViewPos = vec3(0.0, 0.0, 1.0);
-    exDepth = 1.0;
-    return;
   }
   exNrmV = vec4(n, exOp);
   exPosV = vec4(hitObj, (capped && hitPiece < 0 ? 2.0 : 1.0) + leftD / 512.0);
@@ -1120,12 +1309,16 @@ const BAND_MS = 100;
 const MOST_MS = 200;
 /** The fewest rows in one. */
 const MIN_ROWS = 16;
-/** The most work one ray may do (exWorkMax: poses of a tool tried and tree nodes looked at; 0: no
- *  end; a test may set globalThis.__marcam.exactWorkMax before the stock is made). Measured on Mar's
- *  impeller (RTX 5080): uncapped, one draw took 1.6 s, near the driver's 2 s reset; at 80,000 the
- *  longest was 0.46 s, 2% of its pixels stopped (shown as their nearest exact neighbour); 40,000:
- *  0.27 s and 10%; 150,000: about 0.8 s and under 0.5%. */
-export const WORK_MAX = 80000;
+/** The most work one ray may do in a draw of the picture's tiles (exWorkMax: poses of a tool tried,
+ *  stretches' spans worked out, tree nodes and pieces looked at; 0: no end; a test may set
+ *  globalThis.__marcam.exactWorkMax before the stock is made); a ray stopped there, anywhere in its
+ *  walk, is resumed by later draws (resumeStep). Mar's impeller (RTX 5080), the march of phase 2:
+ *  uncapped, one draw took 1.6 s (v2.0.0), near the driver's 2 s reset; at 20,000 the longest tile
+ *  draw is 0.18 s and about a fifth of its rays stop, at 80,000 0.5 s and 2%: the resumed rays'
+ *  draws, one a round over all of them, are the quicker way to the end. */
+export const WORK_MAX = 20000;
+/** The resumed rays' first round: this many times WORK_MAX each (resumeMul; 0.4 s on the impeller). */
+const RESUME_START = 4;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
 /** A target's colour texture (a cast target's first). */
@@ -1134,6 +1327,9 @@ const colorOf = (rt) => (Array.isArray(rt.texture) ? rt.texture[0] : rt.texture)
 export class ExactStock {
   constructor(THREE, data, opColor) {
     this.THREE = THREE;
+    // (the operations whose cuts into the part are intended, a knurl's, an engraving's: never an
+    // overcut; their colour's w 0 in exOps)
+    this.intended = new Set(data.intended || []);
     this.count = data.count;
     const pieces = floats(data.pieces);
     const nodes = floats(data.nodes);
@@ -1169,6 +1365,7 @@ export class ExactStock {
       exLeftLo: { value: 0 },
       exLeftHi: { value: 0.5 },
       exLeftR: { value: 2 },
+      exOvercut: { value: overcut.mm },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
@@ -1213,6 +1410,10 @@ export class ExactStock {
       exViewport: { value: new THREE.Vector4() },
       exMaxSteps: { value: 256 },
       exWorkMax: { value: globalThis.__marcam?.exactWorkMax ?? WORK_MAX },
+      exResume: { value: 0 },
+      exResumeNrm: { value: null },
+      exResumeState: { value: null },
+      exResumePos: { value: null },
       exLoop: { value: 1 },
     });
     this.recolor(opColor);
@@ -1239,7 +1440,7 @@ export class ExactStock {
         .replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.rgb = exColor;")
         .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n\tnormal = exNormalView;\n\tnonPerturbedNormal = exNormalView;")
         .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replaceAll("vViewPosition", "exViewPos"))
-        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tif (exReused) gl_FragColor = vec4(exReuseCol, 1.0);\n\texPosOut = exPosV;\n\texNrmOut = exNrmV;\n#ifndef EX_HOLES\n\tgl_FragDepth = exDepth;\n#endif");
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tif (exReused) gl_FragColor = vec4(exReuseCol, 1.0);\n\tif (exStopped) gl_FragColor = exStateC;\n\texPosOut = exPosV;\n\texNrmOut = exNrmV;\n#ifndef EX_HOLES\n\tgl_FragDepth = exDepth;\n#endif");
     };
     const mat = variant(null);
     this.matReuse = variant("EX_REUSE_ONLY");
@@ -1307,6 +1508,37 @@ void main() {
     const markQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.matMark);
     markQuad.frustumCulled = false;
     this.markScene.add(markQuad);
+    // the rays stopped at their budget, resumed (see resumeStep): the picture's targets copied (a
+    // target is not read where it is drawn), every pixel whose ray is done marked nearer in its depth,
+    // the rest (at the far plane still) looked for a tile at a time, and only they cast on
+    const quadScene = (fs, opts = {}) => {
+      const m = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: { tC: { value: null }, tP: { value: null }, tN: { value: null } },
+        vertexShader: `void main() { gl_Position = vec4(position.xy, ${opts.far ? "1.0" : "0.0"}, 1.0); }`,
+        // (every target the cast draws into has three: one output each, or the browser refuses the draw)
+        fragmentShader: `uniform highp sampler2D tC;
+uniform highp sampler2D tP;
+uniform highp sampler2D tN;
+layout(location = 0) out highp vec4 rC;
+layout(location = 1) out highp vec4 rP;
+layout(location = 2) out highp vec4 rN;
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  ${fs}
+}`,
+        depthTest: true,
+        ...opts.mat,
+      });
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+      q.frustumCulled = false;
+      const sc = new THREE.Scene();
+      sc.add(q);
+      return { sc, m };
+    };
+    this.resumeCopy = quadScene("rC = texelFetch(tC, q, 0); rP = texelFetch(tP, q, 0); rN = texelFetch(tN, q, 0);", { mat: { depthTest: false, depthWrite: false } });
+    this.resumeMark = quadScene("if (texelFetch(tP, q, 0).w > 2.75) discard; rC = vec4(0.0); rP = vec4(0.0); rN = vec4(0.0); gl_FragDepth = 0.5;", { mat: { depthFunc: THREE.AlwaysDepth, depthWrite: true, colorWrite: false } });
+    this.resumeCount = quadScene("rC = vec4(0.0); rP = vec4(0.0); rN = vec4(0.0);", { far: true, mat: { depthFunc: THREE.EqualDepth, depthWrite: false, colorWrite: false } });
     const { lo: bl, hi: bh } = stock;
     const geo = new THREE.BoxGeometry(bh[0] - bl[0] + 2, bh[1] - bl[1] + 2, bh[2] - bl[2] + 2).translate((bl[0] + bh[0]) / 2, (bl[1] + bh[1]) / 2, (bl[2] + bh[2]) / 2);
     const mesh = (this.mesh = new THREE.Mesh(geo, mat));
@@ -1493,6 +1725,10 @@ void main() {
     this.lights(main);
     const size = renderer.getDrawingBufferSize(this._size || (this._size = new THREE.Vector2()));
     if (size.x < 1 || size.y < 1) return false;
+    // (targets of the view's size before, kept while still shown or still read: let go now if not)
+    this.sweepRetired();
+    // (what is shown of another size, until a picture of this one replaces it: stretched to it)
+    if (this.showing && this.shownRt) this.quadMat.uniforms.uScale.value.set(this.shownRt.width / size.x, this.shownRt.height / size.y);
     work.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
     // (the view as it was when this drawing started, within 1e-7 of each value's size: the
@@ -1559,6 +1795,9 @@ void main() {
       // the view moved: the samples shown moved on and lit again, cast where none lands (a frame
       // being cast for the view before dropped); whatever cannot be moved on cast whole
       const sizeSame = fixed === this.fixed && (!this.prev || (this.prev.rt.width === size.x && this.prev.rt.height === size.y));
+      // (the view of another size, the part's colours the same, as a line coming in above it makes
+      // it shorter: what is shown moved on to it as for a turn, not dropped and cast whole again)
+      const resized = !sizeSame && !!this.prev && fixed.split(",")[2] === (this.fixed || "").split(",")[2];
       // (a frame being cast for a later playhead, or the first there is, goes on by the pose it
       // was begun with: its points are the stock's, moved on to this view once it is whole)
       if (!(this.job?.keep && sizeSame && this.job.cut <= cut)) {
@@ -1587,7 +1826,7 @@ void main() {
       // (sought back: what is shown, exact, of where it was, until the frame of where it is is cast)
       const back = !!this.prev && cut < this.prev.cut;
       if (back && sizeSame && !this.job) this.job = { cut, copy: false, keep: true, vals: this.vals, rect: this.barRect(camera, work, size), cursor: 0, from: now };
-      if (this.prev && sizeSame && !globalThis.__marcam?.exactNoReuse) {
+      if (this.prev && (sizeSame || resized) && !globalThis.__marcam?.exactNoReuse) {
         // (played on meanwhile: what the new moves cut cast again; much of the view, the stock as
         // it was while the view moves, exact, and on with it once the view is still)
         let at = back ? this.prev.cut : cut;
@@ -1637,13 +1876,15 @@ void main() {
       this.runJob(renderer, camera, size, now, work);
       return true;
     }
-    if (this.prev && this.prevExact && this.prev.cut === cut) {
+    // (what is shown of another size: cast whole for this one)
+    const prevSize = !!this.prev && this.prev.rt.width === size.x && this.prev.rt.height === size.y;
+    if (this.prev && this.prevExact && prevSize && this.prev.cut === cut) {
       this.complete = true;
       return false;
     }
     this.complete = false;
     if (globalThis.__marcam?.exactNoRefine) return true;
-    if (this.prev && this.prevExact && cut > this.prev.cut && this.segBoxes) {
+    if (this.prev && this.prevExact && prevSize && cut > this.prev.cut && this.segBoxes) {
       // played on: only where the new moves cut
       const rect = this.screenRect(...this.movesBox(this.prev.cut, cut), camera, work, size);
       if (rect === null) {
@@ -1663,6 +1904,25 @@ void main() {
     this.key = (this.key || 0) + 1;
     this.runJob(renderer, camera, size, now, work);
     return true;
+  }
+
+  /** A target of the view's size before, let go: kept while it is the one shown or the one whose
+   *  samples are moved on (disposed, the view showed nothing until a picture of the new size was
+   *  whole: seen as a blank view for 1.6 to 2.2 s when a line came in above it). */
+  retire(rt) {
+    if (!rt) return;
+    if (rt === this.shownRt || rt === this.prev?.rt || rt === this.mv?.rt) (this.retired ||= []).push(rt);
+    else rt.dispose();
+  }
+
+  /** The targets retired let go once nothing shows or reads them. */
+  sweepRetired() {
+    if (!this.retired?.length) return;
+    this.retired = this.retired.filter((rt) => {
+      if (rt === this.shownRt || rt === this.prev?.rt || rt === this.mv?.rt) return true;
+      rt.dispose();
+      return false;
+    });
   }
 
   /** The box of what has been cut since the samples shown were cast (the stock's frame). */
@@ -1697,17 +1957,31 @@ void main() {
     if (!this.gpuDone(renderer, now)) return;
     // (the last batch of this job, by when it was seen done, a frame late at most: twice as many
     // tiles while that is within two frames, fewer past four; a first batch not timed)
-    if (jb.cursor > 0 && this.batchOf === jb && this.batchMs != null) {
-      const ms = this.batchMs;
-      this.tickTiles = ms > 60 ? Math.max(1, this.tickTiles >> 1) : ms < 36 ? Math.min(32, this.tickTiles * 2) : this.tickTiles;
-      this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
+    if (jb.cursor > 0 && this.batchOf === jb && (this.batchMs ?? this.gpuMs) != null) {
+      const ms = this.batchMs ?? this.gpuMs;
+      const adapt = (n) => (ms > 60 ? Math.max(1, n >> 1) : ms < 36 ? Math.min(32, n * 2) : n);
+      // (the rays resumed, tiles of their own: as many a tick as took that long; a look for which
+      // tiles have them says nothing of either)
+      if (jb.lastKind === "resume") {
+        // (the rays resumed, one draw a round: the work each may do in it by how long the last took on
+        // the GPU's clock. A draw takes as long as its slowest rays, and the last of them are few, a
+        // draw of them far quicker than of a tile full: they may do more each, up to 16 times WORK_MAX,
+        // doubled under a quarter of a second, halved over half a second; each round costs a tick or
+        // two besides, so fewer and longer rounds end sooner)
+        const g = this.gpuMs ?? ms;
+        this.resumeMul = g > 500 ? Math.max(1, this.resumeMul >> 1) : g < 250 ? Math.min(16, this.resumeMul * 2) : this.resumeMul;
+      }
+      else if (!jb.lastKind) this.tickTiles = adapt(this.tickTiles);
+      if (jb.lastKind !== "check") this.slowestBatch = Math.max(this.slowestBatch || 0, ms);
     }
+    // (a debug: the job's ticks, what each was and how long its batch took)
+    if (globalThis.__marcam?.exactResumeTrace) (jb.trace ||= []).push([Math.round(now - jb.from), jb.lastKind ?? "cast", this.batchOf === jb ? Math.round(this.batchMs ?? -1) : -2, jb.resume?.rounds ?? 0, jb.resume ? jb.resume.tiles.length : jb.cursor, Math.round(this.gpuMs ?? -1), this.resumeMul]);
     this.batchOf = null;
     // (the view moving meanwhile, its own frames with it: eight at most)
     if (jb.keep && this.prev) this.tickTiles = Math.min(8, this.tickTiles);
     this.tickTiles ||= 4;
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
-      this.rt?.dispose();
+      this.retire(this.rt);
       this.rt = castTarget(THREE, size.x, size.y);
     }
     const u = this.uniforms, keep = u.exCut.value;
@@ -1737,23 +2011,49 @@ void main() {
     u.exReuse.value = 0;
     u.exGridOn.value = 0;
     const T = 128, [rx, ry, rw, rh] = jb.rect, cols = Math.ceil(rw / T), rows = Math.ceil(rh / T);
-    this.rt.scissorTest = true;
-    for (let n = 0; n < this.tickTiles && jb.cursor < cols * rows; n++, jb.cursor++) {
-      const cx = jb.cursor % cols, cy = Math.floor(jb.cursor / cols);
-      this.rt.scissor.set(rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T));
-      // (three takes a target's scissor as it is set as the target)
-      // (never cleared tile by tile: a clear in a scissor rectangle took blocks of 8 pixels past
-      // its edge on one driver)
-      renderer.setRenderTarget(this.rt);
-      this.withPose(camera, () => renderer.render(this.scene, camera));
+    const casting = jb.cursor < cols * rows;
+    if (casting) {
+      jb.lastKind = null;
+      this.rt.scissorTest = true;
+      for (let n = 0; n < this.tickTiles && jb.cursor < cols * rows; n++, jb.cursor++) {
+        const cx = jb.cursor % cols, cy = Math.floor(jb.cursor / cols);
+        this.rt.scissor.set(rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T));
+        // (three takes a target's scissor as it is set as the target)
+        // (never cleared tile by tile: a clear in a scissor rectangle took blocks of 8 pixels past
+        // its edge on one driver)
+        renderer.setRenderTarget(this.rt);
+        this.withPose(camera, () => renderer.render(this.scene, camera));
+      }
+      this.rt.scissorTest = false;
     }
-    this.rt.scissorTest = false;
     this.progress = jb.cursor / (cols * rows);
-    if (jb.cursor >= cols * rows && jb.vals !== this.vals && this.prev && this.prev.cut >= jb.cut && this.prev.cut <= keep) {
+    // (every tile cast: the rays stopped at their budget resumed until none is left, the picture
+    // not whole before)
+    // (begun in the batch the last tiles are in: the first look a tick sooner)
+    const done = jb.cursor >= cols * rows && this.resumeStep(renderer, camera, jb, T, cols, rows);
+    if (!done && jb.cursor >= cols * rows && !jb.interim && jb.vals === this.vals && !this.showing) {
+      // (every tile cast, nothing shown yet: the picture shown at once, as it was before any ray was
+      // resumed, any rays left to resume shown as their nearest exact neighbour meanwhile; not whole,
+      // not exact, until a look has found none left. Something shown already, the moved-on picture
+      // of this view, stays until the rays are all in: a fifth of the impeller's rays are resumed,
+      // most of them on the blades, which showed as holes for a second after each turn)
+      jb.interim = true;
+      this.prev = { rt: this.rt, cut: jb.cut, pose: this.castPose };
+      this.prevExact = false;
+      this.rtCut = jb.cut;
+      this.shows = (this.shows || 0) + 1;
+      this.shownVals = this.vals;
+      this.shownAt = now;
+      this.relight(renderer, camera, size);
+      this.showing = true;
+      this.interimMs = now - (this.changedAt ?? jb.from);
+      jb.shownMs = now - jb.from;
+    }
+    if (done && jb.vals !== this.vals && this.prev && this.prev.cut >= jb.cut && this.prev.cut <= keep) {
       // (what is shown has got further meanwhile)
       this.job = null;
       this.castPose = null;
-    } else if (jb.cursor >= cols * rows) {
+    } else if (done) {
       this.prev = { rt: this.rt, cut: jb.cut, pose: this.castPose };
       this.job = null;
       if (jb.vals === this.vals) {
@@ -1783,16 +2083,150 @@ void main() {
       }
       if (this.prevExact) this.showing = true;
       this.swaps = (this.swaps || 0) + 1;
-      this.lastJob = { copy: jb.copy, rect: jb.rect };
+      this.lastJob = { copy: jb.copy, rect: jb.rect, resumed: jb.resume?.rounds || 0, stopped: jb.resume?.stopped || null, mul: this.resumeMul, trace: jb.trace, interimMs: jb.interim ? Math.round(this.interimMs) : null };
       this.settleMs = now - (this.changedAt ?? jb.from);
       this.lastMs = now - jb.from;
-      if (!jb.copy) this.wholeMs = this.lastMs;
+      // (how long a whole picture takes to be shown, against a moving frame's (restWhole): its tiles
+      // cast, not its last rays resumed after)
+      if (!jb.copy) this.wholeMs = jb.shownMs ?? this.lastMs;
     }
     u.exCut.value = keep;
     renderer.autoClear = auto;
     renderer.setRenderTarget(pr);
     renderer.setClearColor(cc, ca);
     this.fenced(renderer, now, this.mv ? "move" : jb);
+  }
+
+  /** The rays of the job's picture stopped at their budget (w 3, their march kept: see exWorkMax),
+   *  resumed, a tick at a time: true once none is left. A round: the picture's targets copied (the
+   *  rays read where they stopped from the copy), the pixels whose rays are done marked nearer in its
+   *  depth, and each tile looked at (an occlusion query a tile, read a tick or more later, never
+   *  waited for); then, the next tick, the tiles that have one cast again by the holes' program in one
+   *  draw, resuming (each ray a step at least, `exWorkMax` times resumeMul of work at most), and the
+   *  next round's look put in the same batch. Until none is left the job is not done (not `complete`):
+   *  from the first round the picture is shown, its stopped pixels as their nearest exact neighbour. */
+  resumeStep(renderer, camera, jb, T, cols, rows) {
+    const THREE = this.THREE, gl = renderer.getContext(), u = this.uniforms, rt = this.rt;
+    const [rx, ry, rw, rh] = jb.rect;
+    const tile = (k) => {
+      const cx = k % cols, cy = Math.floor(k / cols);
+      return [rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T)];
+    };
+    if (!jb.resume) {
+      jb.resume = { phase: "start", rounds: 0, tiles: [], at: 0, stopped: null };
+      // (a job's first round: RESUME_START times the budget each)
+      this.resumeMul = RESUME_START;
+    }
+    const r = jb.resume;
+    const bg = this.bgCam || (this.bgCam = new THREE.Camera());
+    // (the looks of another job's round, or of this one's before a dropped one: looked again)
+    if (r.phase === "check" && (this.rqJob !== jb || !this.rq)) r.phase = "start";
+    if (r.phase === "check") {
+      jb.lastKind = "check";
+      if (!this.rq.every(([, q]) => gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE))) return false;
+      r.tiles = [];
+      for (const [k, q] of this.rq) {
+        if (gl.getQueryParameter(q, gl.QUERY_RESULT)) r.tiles.push(k);
+        gl.deleteQuery(q);
+      }
+      this.rq = null;
+      this.rqJob = null;
+      if (!r.tiles.length) return true;
+      r.rounds++;
+      r.at = 0;
+      r.phase = "cast";
+    }
+    if (r.phase === "cast") {
+      // the tiles with rays to go on with: cast on from where each stopped
+      jb.lastKind = "resume";
+      const was = [u.exReuse.value, u.exGridOn.value, u.exIdentity.value];
+      u.exReuse.value = 0;
+      u.exGridOn.value = 0;
+      u.exIdentity.value = 0;
+      u.exResume.value = 1;
+      const wm = u.exWorkMax.value;
+      if (wm > 0) u.exWorkMax.value = wm * this.resumeMul;
+      u.exResumeState.value = this.resumeSrc.texture[0];
+      u.exResumeNrm.value = this.resumeSrc.texture[2];
+      u.exResumePos.value = this.resumeSrc.texture[1];
+      this.holePts.matrix.copy(this.mesh.matrix);
+      this.holePts.matrixWorld.copy(this.mesh.matrixWorld);
+      // (one draw over the tiles that have them: their rays run at once, the draw as long as the
+      // slowest; a draw a tile took as long as the slowest of each, one after another)
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const k of r.tiles) {
+        const [x, y, w, h] = tile(k);
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x + w);
+        y1 = Math.max(y1, y + h);
+      }
+      rt.scissorTest = true;
+      rt.scissor.set(x0, y0, x1 - x0, y1 - y0);
+      renderer.setRenderTarget(rt);
+      const timing = this.timeBegin(gl);
+      this.withPose(camera, () => renderer.render(this.holeScene, camera));
+      if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
+      r.at = r.tiles.length;
+      rt.scissorTest = false;
+      u.exWorkMax.value = wm;
+      u.exResume.value = 0;
+      [u.exReuse.value, u.exGridOn.value, u.exIdentity.value] = was;
+      // (the next round looked for in the same batch)
+      r.phase = "start";
+    }
+    // a round: what is left to resume looked for
+    if (!this.resumeSrc || this.resumeSrc.width !== rt.width || this.resumeSrc.height !== rt.height) {
+      this.resumeSrc?.dispose();
+      this.resumeSrc = castTarget(THREE, rt.width, rt.height);
+    }
+    const src = this.resumeSrc;
+    rt.scissorTest = false;
+    src.scissorTest = false;
+    const c = this.resumeCopy.m.uniforms;
+    [c.tC.value, c.tP.value, c.tN.value] = rt.texture;
+    renderer.setRenderTarget(src);
+    renderer.render(this.resumeCopy.sc, bg);
+    this.resumeMark.m.uniforms.tP.value = src.texture[1];
+    renderer.setRenderTarget(rt);
+    renderer.render(this.resumeMark.sc, bg);
+    // (a debug: how many of the stock's rays were stopped at each round's start, read back)
+    if (globalThis.__marcam?.exactResumeStats) (r.stopped ||= []).push(this.countStopped(renderer, src));
+    for (const [, q] of this.rq || []) gl.deleteQuery(q);
+    this.rq = [];
+    this.rqJob = jb;
+    rt.scissorTest = true;
+    for (let k = 0; k < cols * rows; k++) {
+      rt.scissor.set(...tile(k));
+      renderer.setRenderTarget(rt);
+      const q = gl.createQuery();
+      gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, q);
+      renderer.render(this.resumeCount.sc, bg);
+      gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+      this.rq.push([k, q]);
+    }
+    rt.scissorTest = false;
+    r.phase = "check";
+    jb.lastKind ??= "check";
+    return false;
+  }
+
+  /** How many of `rt`'s pixels are stock ([rays done, rays stopped]): read back, for the tests. */
+  countStopped(renderer, rt) {
+    const gl = renderer.getContext(), W = rt.width, H = rt.height;
+    const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, renderer.properties.get(rt).__webglFramebuffer);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    const px = new Float32Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
+    let hit = 0, cap = 0;
+    for (let k = 3; k < px.length; k += 4) {
+      if (px[k] > 2.75) cap++;
+      else if (px[k] > 0.5) hit++;
+    }
+    return [hit, cap];
   }
 
   /** Whether the GPU is done with the last batch put on it (polled, never waited for). There is
@@ -2136,7 +2570,7 @@ void main() {
     if (!this.splatRt || this.splatRt.width !== size.x || this.splatRt.height !== size.y) {
       this.splatRt?.dispose();
       this.splatRt = mk();
-      for (const r of this.moveRts || []) r?.dispose();
+      for (const r of this.moveRts || []) this.retire(r);
       this.moveRts = [mk(), mk()];
     }
     const pr = renderer.getRenderTarget(), auto = renderer.autoClear;
@@ -2326,6 +2760,10 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
   /** The material-left ramp's extents (mm): blue at `lo`, red at `hi`. */
   setLeftRange(lo, hi) {
     const u = this.uniforms;
+    if (u.exOvercut.value !== overcut.mm) {
+      u.exOvercut.value = overcut.mm;
+      if (u.exLeftMode.value === 1) this.colorGen = (this.colorGen || 0) + 1;
+    }
     if (u.exLeftLo.value !== lo || u.exLeftHi.value !== hi) {
       u.exLeftLo.value = lo;
       u.exLeftHi.value = hi;
@@ -2353,7 +2791,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.palette = [];
     for (let i = 0; i < w; i++) {
       const c = opColor(i) || [1, 0, 1];
-      data.set([c[0], c[1], c[2], 1], 4 * i);
+      data.set([c[0], c[1], c[2], this.intended?.has(i) ? 0 : 1], 4 * i);
       this.palette.push([c[0], c[1], c[2]]);
     }
     this.opsTex?.dispose();
@@ -2371,6 +2809,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.rt?.dispose();
     for (const r of this.bgRts || []) r.dispose();
     for (const r of this.moveRts || []) r?.dispose();
+    for (const r of this.retired || []) r.dispose();
     this.splatRt?.dispose();
     this.splat?.geometry.dispose();
     this.splat?.material.dispose();
@@ -2379,6 +2818,8 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.matReuse.dispose();
     this.matHoles.dispose();
     this.matMark.dispose();
+    for (const k of [this.resumeCopy, this.resumeMark, this.resumeCount]) k.m.dispose();
+    this.resumeSrc?.dispose();
     this.holeGeo?.dispose();
     this.grid?.dispose();
     for (const t of this.textures) t.dispose();
