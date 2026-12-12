@@ -302,7 +302,7 @@ short enough to simulate to its end).
 
 Blade symmetry (survey item 25): `crates/marcam-core/tests/symmetry.rs`: the finned hubs found 4-
 and 10-fold, a sector replayed, and `tests/fixtures/symmetry/symmetry_before_after.marcam` (six
-twisted blades, `blades6.scad`): the after's cuts on the before's, at the same radius.
+twisted blades, `blades6.scad`): the after's cuts on the before's, at the same radius. On the op test part `op_impeller`: `tests/op_parts_survey25.rs` finds its blades 4-fold and runs a rotary finish along X over the whole part over the whole turn and one sector replayed (both clean; over 95% of the replayed cuts on the whole turn's passes at its radius, under 1% off it on the walls of steps, the count within 2%, in a band).
 
 ## Goldens
 
