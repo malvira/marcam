@@ -379,6 +379,22 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   zooms with the mesh where 99% of it is within 1.5 pixels of the exact surface (closer in: rays
   as before), and comes to rest on the exact picture. Coloured by material left: rays.
   `window.__marcam.noExactMesh = true` turns it off.
+- **Overcut in fuchsia** (Mar, 2026-12-09: "any places where it over cuts is a solid new color like
+  fuscia"). In Material left, a stock point more than 0.02 mm inside the part (the simulation's tolerance,
+  `sim::DEVIATION_TOL`, the same as the summary's deepest gouge; the engine's `version` gives it as
+  `sim_tolerance`, `web/colors.js` `overcut.mm`, the shader's `exOvercut`) is drawn
+  `#FF00FF`, lit as the rest, whatever the colour bar's extents; not where the operation that cut it
+  last cuts into the part on purpose (a knurl, an engraving: `intended_tags`, as the simulation's
+  gouges leave them out; `exact_job`'s `intended`, the w of their colour in `exOps`). The operation that cut a place last decides: an
+  overcut a knurl later cuts over is drawn as the knurl's, not fuchsia (the summary's deepest gouge,
+  counted as each move cuts, still says it). `exLeftAt` keeps the sign (negative
+  inside the part, by the same nearest-point test as the ramp); the point's w keeps it as the
+  distance 14.25 (`EX_OVERCUT_TAG`), so a moved sample, the mesh while the view moves, the playback
+  and a vise's block show it alike. Deeper than the part is looked for (`exLeftR`, 2 to 10 mm) a
+  point is not known to be inside. The tri-dexel's stock (no GPU) shows an overcut deeper than its
+  rays' spacing (`left3d::stock_surface` keeps the sign too); the radial and block heightmaps, whose
+  cells straddle walls, do not (the simulation's "deepest gouge" says it). The colour bar has an
+  "Overcut" swatch under its ramp.
 - **A selected operation's picks** are drawn over the stock for the camera as it is. With Material left
   on they are not drawn at all (Mar, 2026-12-05; `syncFrame` in `web/machining.js`): they hid the 0
   to 0.3 mm colours, and while the view moved they stood over a picture still of where the view had
