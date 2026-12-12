@@ -6107,6 +6107,27 @@ try {
     await settled();
     await clean("why an operation is not added");
   }
+  // ---------------------------------------------------------------- deburr along the bisector
+  // (survey item 9) its before/after project opened as a person opens it: it plans clean, the
+  // after's tool_axis bisector
+  if (want("deburr along the bisector")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "leaning_fins", "deburr_axis_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=op2]')"), "the project opened", 120000 * SLACK);
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'op2'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', v: op ? op.tool_axis : null }; })()`);
+    await shot("survey9_after");
+    check("deburr along the bisector: the project planned, both programs, the after's tool_axis bisector", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error && res.v === "bisector", JSON.stringify(res));
+    await clean("deburr along the bisector");
+  }
   // ---------------------------------------------------------------- pockets of any floor
   // (Mar: pocket operations on pockets whose floor is not flat) a block with a filleted pocket and
   // a domed one, imported; a Pocket added, the filleted one clicked on the part: the whole pocket,
