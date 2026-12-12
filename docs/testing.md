@@ -300,7 +300,7 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
-G-code operation (survey item 50): `crates/marcam-core/tests/gcode_op.rs` on `tests/fixtures/gcodeop/gcode_before_after.marcam`: an `M0` between a pocket and a cut-out in one program, quicker than the two programs it took before; not verbatim, still refused. The usereye section "g-code operation" opens it.
+G-code operation (survey item 50): `crates/marcam-core/tests/gcode_op.rs` on `tests/fixtures/gcodeop/gcode_before_after.marcam`: an `M0` between a pocket and a cut-out in one program, quicker than the two programs it took before; not verbatim, still refused. The usereye section "g-code operation" opens it. On the op test part: `op_parts_survey50.rs` runs `op_block`'s facing and pocket, then its cut-out, as two programs (a stop by hand between them) and as one with a verbatim `M0 (check the pocket)` operation between them: both clean; the stop once, after the pocket's cutting and before the cut-out's, 1851 to 1789 s.
 
 ## Goldens
 
