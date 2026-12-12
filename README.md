@@ -156,7 +156,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   turned to face each point but for 15 degrees, as far as the part, its shank and its holder let it.
   A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
-  cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+  cleared adaptively level by level, then once round its walls at each level, off them by the
+  stock to leave) and chamfering of the part's sharp edges with a V-bit. With
+  faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
+  picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
+  picked: that channel); no faces: every edge, the whole range.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a

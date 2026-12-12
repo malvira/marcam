@@ -6,6 +6,49 @@
 
 - Rotary finishing and rotary parallel take Arc fit (advanced, off by default: as before): runs of moves at one A that lie on a circle along the bar (a bead, a cove) are written as G2/G3 arcs in G18. On the test bar the program is 1,815 lines instead of 5,534, the same path and time (4:05). The checks and the time estimate read G18 arcs. Not yet run on a Z1.
 
+### The gouge check no longer reads a tool touching a shoulder as cutting into it (2026-12-12)
+
+A rotary finish whose range ended beside a shoulder or disc was said to gouge the part there:
+1.57 mm on op_sculpt's finish to the bulb's foot, 0.50 mm on op_impeller's to its back disc.
+The ball touched the shoulder's face and the slope under it and was in neither (its exact
+distance to the part's triangles: its radius); the check took the face's height, as it searches
+sideways for where the tool clears only where 0.1 mm either way does. It now searches from 0.1
+µm, and counts a micron as touching. The simulation was right; the toolpaths are unchanged.
+
+### A rotary pocket clears out to its walls (2026-12-12)
+
+A rotary pocket stopped short of its walls: on the toolpath survey's seam groove the tool's side
+stayed 0.40 and 0.52 mm off them all the way round, and that strip of each wall was left the
+groove's whole depth (the clearing keeps a cell of its grid off where the tool may stand, and the
+grid rounds it a cell more). Each level now ends with a lap round its walls, on where the tool
+may stand to a micron, off them by the stock to leave. The links it lifts over the part are
+lifted at points 0.05 mm apart (they were 0.2: on op_impeller a link went 0.02 mm into a blade's
+root between two). On op_impeller the pocket takes 10 minutes more to cut (2 h 02 min) and
+3 s more to plan; the gouge check's deepest is 0.0055 mm as before.
+
+### A verbatim custom toolpath's moves on their own lines (2026-12-12)
+
+A custom toolpath posted verbatim gave every one of its moves the block's last line, so a gouge,
+a rapid through the stock or a feed cap was reported on the program's last line whatever move
+it was, and the playback's line followed the same way. Each move now names the line it was
+planned from (the moves to and from the safe height, the line before them).
+
+### `marcam run` finds the rapids through the stock that the app shows in red (2026-12-11)
+
+The toolpath survey (item 26f): the app's simulation showed a rotary wall program's 8 approaches in red, "8 rapid(s) through the stock" (each G0 descent ran the side of a 6 mm flat 0.28 mm into the 0.3 mm stock left on a blade), and `marcam run` passed the same program with 0 issues. Its NC check reads the G-code alone and knew nothing of the stock. `run` now finds each program's rapids through the stock as the app's simulation does, on the stock the programs before it left, the tool's whole cutter swept along each rapid. Each is said with its G-code line ("RAPIDS THROUGH THE STOCK: 8 (G-code lines 11, 175, ...)") and fails the run; a clean program says "rapid check: none through the stock". MCP's `plan` gives each program's `rapids_through_stock` and `rapid_lines` (not checked when some operations are planned alone). A rapid 0.1 mm clear of the stock passes. Planning with `run` takes about half a second longer on the examples.
+
+### Replacing the model keeps a depth you typed (2026-12-11)
+
+The toolpath survey (item 44): a spot drill, its depth typed as 1 mm, became 10.5 mm deep after `replace-model` (the app's Replace model, the CLI, MCP and Python alike), the four holes' full depth: the spot ran as a full-depth peck drill (1:14 became 1:42) and could break the spot drill. Finding the picks again on the new part set every field they fill (points, top, depth, peck, ...) over the operation's own. A field the person has changed from what the picks gave (worked out again from the picks as they were saved) now stays as they set it: a typed spot depth, peck or chamfer width. A field nobody changed still follows the new part (a through hole's depth to its new bottom), and the places, outlines and regions always do. The same holds for every operation that fills its fields from picks, and when the picks are found again after the part moved in its setup. `tests/replace_keep.rs` replaces the plate's model: the typed spot depth stays 1 mm, a drill depth the holes gave follows the holes, and the picks' saved signatures give each field as the pick did, for every operation and feature of the op test block and turned part.
+
+### A rotary pocket keeps to the faces picked (2026-12-12)
+
+A pick on a rotary pocket set its faces, but the operation had no `faces` to hold them, as rotary wall finishing and deburring had none: they were dropped and the whole X range was cleared, every channel round the bar. It now keeps them and clears only where the tool comes down on the faces picked (a channel's floor picked: that channel, up its walls); a pick the tool never comes down on cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one channel's floor picked, only that channel is cleared (before: all three). `tests/rotary_pocket_picked.rs`.
+
+### Rotary deburring keeps to the faces picked (2026-12-12)
+
+A pick on a rotary deburr set its faces, but the operation had no `faces` to hold them, as rotary wall finishing had none: they were dropped and every sharp edge in the X range was chamfered. It now keeps them and chamfers only the edges of the faces picked (one of an edge's two faces among them); a pick with no such edge cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one fin's tip picked, only that fin's edges are chamfered (before: all three fins'). `tests/rotary_deburr_picked.rs`.
+
 ### Rotary wall finishing keeps to the faces picked (2026-12-12)
 
 Mar: "It doesn't look like wall stays on the picked surfaces." A pick on a rotary wall finish set its faces, but the operation had no `faces` to hold them: they were dropped (also from the saved project), and every wall in the X range was finished. It now keeps them and finishes only the walls of the picks, where the tool rests on them alone, not on their edges (as the flowline and the adaptive finish since v4.7.7-v4.7.8): over the axis, off them it lifts 0.5 mm and links back low where it comes onto them again within 3 mm; facing the walls, it goes up to the safe radius between. A pick that holds no wall cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one fin's side picked, over the axis, every cut point touches that side alone (before: 30,570 of 36,639 on the other fins and the hub). `tests/rotary_wall_picked.rs`.

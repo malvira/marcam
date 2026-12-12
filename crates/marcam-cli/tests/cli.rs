@@ -950,3 +950,56 @@ fn convert_bundle_keeps_a_stock_from_a_file() {
         String::from_utf8_lossy(&o.stderr)
     );
 }
+
+/// A 4th-axis project: a bar of radius 12 from X-40 to X0, a 6 mm flat, and `gcode` as a
+/// custom toolpath on it.
+fn bar_with(gcode: &str) -> String {
+    serde_json::json!({
+        "schema_version": "0.2", "name": "rapids",
+        "models": [{"id": "bar", "kind": "profile", "points": [[-40.0, 12.0], [0.0, 12.0]]}],
+        "tools": [{"number": 1, "description": "flat 6", "kind": "flat", "diameter": 6.0, "flute_length": 22.0}],
+        "setups": [{"id": "s", "name": "s", "machine": "makera-z1-4axis", "clearance": 3.0,
+                    "stock": {"shape": "cylinder", "length": 40.0, "radius": 12.0},
+                    "part": ["bar"], "spindle_rpm": 12000,
+                    "operations": [{"id": "op1", "type": "custom", "tool": 1, "gcode": gcode,
+                                    "feed": 300.0, "plunge_feed": 60.0}],
+                    "outputs": [{"name": "rapids", "title": "rapids", "operations": ["op1"]}]}]
+    })
+    .to_string()
+}
+
+#[test]
+fn run_finds_a_rapid_whose_cutter_side_goes_through_the_stock() {
+    // (the toolpath survey, item 26f: a G0 descent with a 6 mm flat's side 0.28 mm into the
+    // stock, red in the app's simulation, passed by `run` with 0 issues) the same descent past
+    // the bar's front face: its side 0.28 mm into the bar, then 0.1 mm clear of it
+    let out = out_dir("rapids");
+    let run = |name: &str, x: f64| {
+        let gcode = format!(
+            "G21 G90 G94\nT1 M6\nM3 S12000\nG0 Z30\nG0 X{x} A0\nG0 Z5\nG0 Z30\nG1 Z31 F300\nM5\nM30\n"
+        );
+        let p = out.join(format!("{name}.json"));
+        std::fs::write(&p, bar_with(&gcode)).unwrap();
+        let o = bin()
+            .arg("run")
+            .arg(&p)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .unwrap();
+        (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+        )
+    };
+    let (ok, s) = run("through", 2.72);
+    assert!(!ok, "{s}");
+    assert!(
+        s.contains("RAPIDS THROUGH THE STOCK: 1 (G-code line 13)"),
+        "{s}"
+    );
+    let (ok, s) = run("clear", 3.1);
+    assert!(ok, "{s}");
+    assert!(s.contains("rapid check: none through the stock"), "{s}");
+    std::fs::remove_dir_all(&out).ok();
+}

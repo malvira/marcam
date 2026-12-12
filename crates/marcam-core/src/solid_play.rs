@@ -414,6 +414,7 @@ mod tests {
             arcs: None,
             cycle: None,
             verbatim: None,
+            verbatim_at: None,
         });
         b.tool_change(1, 12000);
         b.rapid_r(15.0);

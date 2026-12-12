@@ -2804,12 +2804,31 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
                         && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
                 };
-                strategy::rotary_deburr(&mut b, mesh, &dc, &clear, safe_r, o)
+                // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks of a
+                // deburr were dropped too) the edges of the faces picked
+                let picked = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(
+                        face_mask(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
+                strategy::rotary_deburr(&mut b, mesh, picked.as_deref(), &dc, &clear, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
             (Operation::RotaryPocket(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+                // (its picks were dropped, as rotary wall finishing's were: Mar, "It doesn't look
+                // like wall stays on the picked surfaces") the pocket over the faces picked
+                let sel = if o.faces.is_empty() {
+                    None
+                } else {
+                    let (s, _) = faces_and_beside(mesh, &o.faces, 0.0)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
+                };
                 // the stock: the bar (or the piece carried in), or with `rest` as the
                 // operations before (and this program so far) left it, in 3D
                 let rest3d = if o.rest {
@@ -2841,7 +2860,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let j = ((a.rem_euclid(360.0) / 360.0 * g.na as f64).round() as usize) % g.na;
                     m.r[i * g.na + j] as f64
                 };
-                let rep = strategy::rotary_pocket(&mut b, &dc, &top, safe_r, o)
+                let rep = strategy::rotary_pocket(&mut b, &dc, sel.as_deref(), &top, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 if rep.plunges > 0 {
                     b.warnings.push(format!(
@@ -3402,15 +3421,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
             (Operation::Custom(o), _) => {
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+                let plan_from = b.moves.len();
                 let own = strategy::custom::plan(&mut b, o, three, safe_r).map_err(err)?;
                 // (verbatim: its own lines posted for its moves; see post)
-                if let Some(lines) = own {
-                    if let Some(Move::Operation { verbatim, .. }) = b.moves[..op_start]
-                        .iter_mut()
-                        .rev()
-                        .find(|m| matches!(m, Move::Operation { .. }))
-                    {
-                        *verbatim = Some(Box::new(lines));
+                if let Some((lines, at)) = own {
+                    // (each move's line: counted from the move after the operation's marker)
+                    let marker = b.moves[..op_start]
+                        .iter()
+                        .rposition(|m| matches!(m, Move::Operation { .. }));
+                    if let Some(k) = marker {
+                        let mut from_marker = vec![0; plan_from.saturating_sub(k + 1)];
+                        from_marker.extend(at);
+                        if let Move::Operation {
+                            verbatim,
+                            verbatim_at,
+                            ..
+                        } = &mut b.moves[k]
+                        {
+                            *verbatim = Some(Box::new(lines));
+                            *verbatim_at = Some(Box::new(from_marker));
+                        }
                     }
                 }
                 if three {
@@ -4436,6 +4466,10 @@ pub fn limits_for(tp: &Toolpath, machine: &Machine) -> Limits {
     }
 }
 
+/// How near the part a tool may pass and not be said to cut it in the gouge check (mm): a tool
+/// touching a wall, its side square to it, is at the wall's height straight down from it.
+pub const GOUGE_TOUCH: f64 = 0.001;
+
 /// Gouge check of one program against the finished part.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GougeReport {
@@ -4821,17 +4855,25 @@ fn gouge_check_with(
                                 // sideways (along the bar, or round it) to where the tool clears
                                 // the part (walls: a hair into a steep one is deep straight down)
                                 let mut depth = deficit;
+                                // (to a micron: a tool touching a wall, its side square to it,
+                                // does not cut it)
                                 let clear = |d: f64| {
                                     let da = (d / ri.max(0.5)).to_degrees();
-                                    dc.radius_at(xi - d, ai, 0.0) <= ri
-                                        || dc.radius_at(xi + d, ai, 0.0) <= ri
-                                        || dc.radius_at(xi, ai - da, 0.0) <= ri
-                                        || dc.radius_at(xi, ai + da, 0.0) <= ri
+                                    let ok = ri + GOUGE_TOUCH;
+                                    dc.radius_at(xi - d, ai, 0.0) <= ok
+                                        || dc.radius_at(xi + d, ai, 0.0) <= ok
+                                        || dc.radius_at(xi, ai - da, 0.0) <= ok
+                                        || dc.radius_at(xi, ai + da, 0.0) <= ok
                                 };
-                                // (well inside, not a wall's hair: not searched step by step)
-                                if clear(0.1) {
-                                    for s in 1..=200 {
-                                        let d = s as f64 * 0.0005;
+                                // (well inside, not a wall's hair: not searched step by step. Also from
+                                // a tenth of a micron: a ball wedged between a shoulder's face and the slope
+                                // beside it, touching both, clears a hair either way and not 0.1 mm, and read
+                                // the face's height: op_sculpt 1.57 mm, op_impeller 0.50; the bulb there
+                                // rises two microns a micron along)
+                                if clear(0.1) || clear(0.0001) {
+                                    for d in std::iter::once(0.0001)
+                                        .chain((1..=200).map(|s| s as f64 * 0.0005))
+                                    {
                                         if clear(d) {
                                             depth = depth.min(d);
                                             break;
@@ -5210,6 +5252,65 @@ pub fn simulate_job(
         collisions,
         after,
     })
+}
+
+/// The rapids through the stock of each program of a rotary job, found as [`simulate_job`]
+/// finds them (the web app's simulation): each program on the radial map of the stock the ones
+/// before it left, the tool's cutter swept along each rapid, and those it flags confirmed on the
+/// 3D stock. Only the rapids: no deviation from the part, no collisions, and the 3D replay only
+/// when the radial map flags one (the command line's `run`, which checks the rest itself).
+/// Per program: its name and the moves through the stock.
+pub fn rapids_through_stock(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: Option<&Mesh>,
+    dx: f64,
+    na: usize,
+) -> Result<Vec<(String, Vec<usize>)>, Error> {
+    if job.stock_box.is_some() {
+        return Err(Error::Invalid(
+            "not a rotary setup: a block's rapids are simulate_block_job's".into(),
+        ));
+    }
+    let (x_lo, x_hi) = match (mesh, &job.part.profile) {
+        (Some(m), _) => {
+            let (lo, hi) = m
+                .bounds()
+                .ok_or_else(|| Error::Invalid("empty mesh".into()))?;
+            (lo[0], hi[0])
+        }
+        (None, Some(p)) => {
+            let geom = RevolvedProfile::new(p, job.stock.radius);
+            (geom.x_min(), geom.x_max())
+        }
+        (None, None) => (-job.stock.length, 0.0),
+    };
+    let grid = sim::Grid::new(x_lo - 3.0, x_hi + 3.0, dx, na);
+    if grid.len() > sim::MAX_CELLS {
+        return Err(Error::Invalid(format!(
+            "simulation grid too fine: {} cells (limit {})",
+            grid.len(),
+            sim::MAX_CELLS
+        )));
+    }
+    let mut stock = sim::RadialMap::of_job(grid, job);
+    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let mut stats: Vec<sim::SimStats> = tps
+        .iter()
+        .map(|tp| sim::simulate(&mut stock, tp, &cutters, (dx * 2.0).min(0.1)))
+        .collect();
+    let flagged = stats
+        .iter()
+        .any(|s| !s.rapid_hits.is_empty() || !s.rapid_grazes.is_empty());
+    if flagged && job.carried.is_none() {
+        let mut st: Vec<&mut sim::SimStats> = stats.iter_mut().collect();
+        confirm_rapids_3d(job, tps, &mut st);
+    }
+    Ok(tps
+        .iter()
+        .zip(stats)
+        .map(|(tp, s)| (tp.name.clone(), s.rapid_hits))
+        .collect())
 }
 
 /// A 3-axis (box stock) job simulated: the block after each program, as the web app's batch

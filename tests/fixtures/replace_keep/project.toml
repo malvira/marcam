@@ -1,0 +1,244 @@
+# A plate with four 6 mm holes through (the toolpath survey's item 44, plate.scad's plate_a), spotted to
+# a typed 1 mm, drilled through (the depth from the holes) and chamfered: replacing the model must
+# keep the spot's typed depth (tests/replace_keep.rs).
+schema_version = "0.2"
+name = "replace_keep"
+
+[[models]]
+id = "plate"
+name = "plate.stl"
+kind = "mesh"
+file = "plate.stl"
+axis = "x"
+translate = [0.0, 0.0, 0.0]
+
+[[tools]]
+number = 1
+description = "3 spot (flat)"
+kind = "flat"
+diameter = 3.0
+flute_length = 12.0
+
+[[tools]]
+number = 2
+description = "3 drill (flat)"
+kind = "flat"
+diameter = 3.0
+flute_length = 20.0
+
+[[tools]]
+number = 3
+library = "makera-starter"
+tool = "chamfer-90-6"
+
+[[setups]]
+id = "s1"
+name = "Spot, drill and chamfer four holes"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["plate"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "spot"
+name = "Spot the holes"
+enabled = true
+type = "drill"
+tool = 1
+index_a = 0.0
+points = [[15.0, 30.0], [45.0, 10.0], [15.0, 10.0], [45.0, 30.0]]
+depth = 1.0
+top = 0.0
+peck = 6.0
+retract = 1.0
+feed = 60.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [15.0, 30.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [45.0, 10.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [15.0, 10.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [45.0, 30.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations]]
+id = "drill"
+name = "Drill the holes"
+enabled = true
+type = "drill"
+tool = 2
+index_a = 0.0
+points = [[15.0, 30.0], [45.0, 10.0], [15.0, 10.0], [45.0, 30.0]]
+depth = 10.5
+top = 0.0
+peck = 6.0
+retract = 1.0
+feed = 60.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [15.0, 30.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [45.0, 10.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [15.0, 10.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [45.0, 30.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations]]
+id = "chamfer"
+name = "Chamfer the holes"
+enabled = true
+type = "chamfer"
+tool = 3
+index_a = 0.0
+side = "outside"
+holes = [[15.0, 30.0, 6.0], [45.0, 10.0, 6.0], [15.0, 10.0, 6.0], [45.0, 30.0, 6.0]]
+width = 0.5
+top = 0.0
+tip_clearance = 0.2
+direction = "climb"
+feed = 300.0
+plunge_feed = 60.0
+smoothing = 0.005
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [15.0, 30.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [45.0, 10.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [15.0, 10.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.operations.picks]]
+kind = "hole"
+label = "Hole 6.00 mm through, 10.00 deep"
+
+[setups.operations.picks.data]
+bottom = -10.0
+center = [45.0, 30.0]
+depth = 10.0
+diameter = 6.0
+through = true
+top = 0.0
+
+[[setups.outputs]]
+name = "holes"
+title = "Spot, drill and chamfer"
+reset_a = false
+operations = ["spot", "drill", "chamfer"]
