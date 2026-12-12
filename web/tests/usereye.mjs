@@ -9656,8 +9656,6 @@ try {
     const fieldBy = (re) => read(`(() => { const vis = ${VISIBLE}; for (const l of document.querySelectorAll('#opForm label')) { const name = (l.firstChild?.textContent || '').trim(); const e = l.querySelector(':scope > .scrub > input[data-scrub]'); if (!e || !new RegExp(${JSON.stringify(re)}, 'i').test(name)) continue; e.scrollIntoView({ block: 'center' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return { name: e.name, label: name, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: r.left, top: r.top, w: r.width, value: e.value }; } return null; })()`);
     const inProject = (name) => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2'); return o[${JSON.stringify(name)}] ?? null; })()`);
     const shown = (name) => read(`document.getElementById('opForm').elements[${JSON.stringify(name)}].value`);
-    const feed = await fieldBy("^feed\\b");
-    check("scrub fields: the pocket's feed is a scrub field, found by its name", !!feed, JSON.stringify(feed));
     // (Mar: "yes", centre the numbers that are not scrub fields too) the pocket's top, a position,
     // centred as the scrub fields are; its typing as it was (a click puts the caret in it)
     const top = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('opForm').elements.top; if (!e) return null; e.scrollIntoView({ block: 'center' }); if (!vis(e)) return null; const r = e.getBoundingClientRect(); return { scrub: e.dataset.scrub != null, align: getComputedStyle(e).textAlign, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
@@ -9670,6 +9668,9 @@ try {
       await read("(document.activeElement?.blur(), true)");
     }
     check("scrub fields: a position (the pocket's top) is centred too, and a click types in it", !!top && !top.scrub && top.align === "center" && top.focused === "top", JSON.stringify(top));
+    // (the feed found after: the top scrolled into view moved the pane)
+    const feed = await fieldBy("^feed\\b");
+    check("scrub fields: the pocket's feed is a scrub field, found by its name", !!feed, JSON.stringify(feed));
     if (feed) {
       // (every write of the feed to the project, and the plans started, watched)
       await read(`(() => { const j = document.getElementById('job'); const seen = window.__scrubSeen = []; const at = () => { try { return JSON.parse(j.value).setups[0].operations.find((o) => o.id === 'op2').feed ?? null; } catch { return null; } }; let last = at(); clearInterval(window.__scrubWatch); window.__scrubWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); window.__scrubPlans0 = (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0); return true; })()`);
