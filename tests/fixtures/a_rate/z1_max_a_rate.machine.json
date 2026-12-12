@@ -95,7 +95,7 @@
   },
   "post": {
     "name": "Makera Z1 with 4th axis",
-    "feed_mode": "degrees_as_length",
+    "feed_mode": "linear_or_arc",
     "decimals": 3,
     "origin_comment": "Zero: X0 front face, Y0/Z0 rotation axis, A rotates about X",
     "preamble": [

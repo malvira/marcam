@@ -3,16 +3,17 @@
 //! its helical knurl (op3), posted for the Z1 as it is and with `max_a_rate` 3600 deg/min. Both
 //! plan clean (the program as planned, verified on the Z1's own post); capped, A turns no faster
 //! than 3600 deg/min on any cut and the program says the longer time; the moves are the same.
-//! (These numbers read F as the Z1's post writes it today, degrees counted as mm: they will
-//! change with the feed-mode rework, F on A + linear moves as mm/min of the larger of the linear
-//! and the A arc at the tip's radius.)
+//! Each move is timed as the Z1 reads F (`linear_or_arc`, main's v6.0.10).
 
 mod op_parts;
 
 use marcam::{post, Machine};
 
-/// The highest A rate (deg/min) of the program's feed moves, and their total minutes.
-fn a_rates(g: &str, inverse: bool) -> (f64, f64) {
+/// The highest A rate (deg/min) of the program's feed moves, and their total minutes, each move
+/// timed as the machine reads its F (`feed_length` in its feed mode: on the Z1 a move with A and
+/// a linear part takes the larger of the two, the A arc at the tip's radius, a pure turn deg/min).
+fn a_rates(g: &str, m: &Machine) -> (f64, f64) {
+    let inverse = m.feed_mode == marcam::FeedMode::InverseTime;
     let mut p = [0.0f64; 4];
     let (mut top, mut mins) = (0.0f64, 0.0f64);
     for l in g.lines() {
@@ -38,11 +39,13 @@ fn a_rates(g: &str, inverse: bool) -> (f64, f64) {
         if g1 {
             if let Some(f) = f {
                 let da = (q[3] - p[3]).abs();
-                let len = ((q[0] - p[0]).powi(2)
-                    + (q[1] - p[1]).powi(2)
-                    + (q[2] - p[2]).powi(2)
-                    + da * da)
-                    .sqrt();
+                let radius = (p[1].hypot(p[2]) + q[1].hypot(q[2])) / 2.0;
+                let len = marcam::machine::feed_length(
+                    m.feed_mode,
+                    m.surface_radius_pad,
+                    [q[0] - p[0], q[1] - p[1], q[2] - p[2], q[3] - p[3]],
+                    radius,
+                );
                 let t = if inverse { 1.0 / f } else { len / f };
                 if t > 1e-9 {
                     mins += t;
@@ -84,8 +87,8 @@ fn op_turned_a_no_faster_than_the_axis() {
     for tp in &r.tps {
         let (g0, g1) = (post(tp, &base), post(tp, &capped));
         assert_eq!(places(&g0), places(&g1), "the same moves");
-        let (a, m) = a_rates(&g0, false);
-        let (b, n) = a_rates(&g1, false);
+        let (a, m) = a_rates(&g0, &base);
+        let (b, n) = a_rates(&g1, &capped);
         top0 = top0.max(a);
         top1 = top1.max(b);
         t0 += m;
