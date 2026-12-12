@@ -304,7 +304,7 @@ programs' estimates: the same cuts, clean, the tour never slower; on the studded
 (`tests/fixtures/studded_bar`, its `.scad` beside it) deburring in a tour takes under two thirds of
 the time. `nearest_is_as_it_was` checks the default plans the same moves as before. The usereye
 section "rotary deburr (4-axis simultaneous)" sets Order to tour: the same edges, clean.
-`strategy/order.rs` has its own unit tests.
+`strategy/order.rs` has its own unit tests. On the op test part `op_impeller`: `tests/op_parts_survey7.rs` deburrs its blades (op5, after the roughing) in the order found and in a tour (both clean; the same cuts and feed length, the rapids under 0.6 of the found order's, in a band).
 
 ## Goldens
 
