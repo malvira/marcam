@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Adaptive clearing leaves no pin between its passes (2026-12-12)
+
+Adaptive clearing keeps each level as a grid of points, a point cut when the tool's disc covers it. Where three passes only just met, a pin about 0.05 mm wide could stand between them, the level's whole height, with no point inside it: the level read as cleared. Facing a flat panel's top on the 4th axis (3D roughing, adaptive) left one 2.9 mm tall. Where the tool's centre may stand, a point now counts as cut only when the whole of its cell is under the tool, so any place the tool misses keeps a point and a pass goes over it (beside a wall, where no two passes meet, as before; what a level says it cut, and where links may go, as before). The same panel is cut everywhere (0.07 mm of overlap where the pin stood), in 28:14 (28:27 before). One thing the new passes showed is fixed with it: indexed roughing's deep pass counted a short pass after a region it left out as taking that region's stock (12 mm3 in 2 s, "quick", kept: it went down through the stock); a region now counts only what no region before it swept. `tests/adaptive_pins.rs`.
+
 ### A project the engine cannot read says why when it is opened (2026-12-12)
 
 A project (a .marcam bundle, or JSON) with something the engine does not read, such as a tool entry without its description, opened as if it were fine: the page said "Opened" and offered Generate, and the reason was only in the tree. It now says what is wrong in red as the CLI does (`<file>: project 0.2: …`), the status "Open failed", and offers nothing to plan. usereye's "a project it cannot read".

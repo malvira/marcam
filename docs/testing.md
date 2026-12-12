@@ -88,7 +88,10 @@ whole grid, run in debug builds only, such as the full suite's fuzzing. On a gri
 50,000 cells they run every 64th run: full-27's fuzz seed 19, a rotary pocket of 546,000 cells a
 level, took 632 s in a debug build checking every run and passed the 240 s limit; 57 s so. A
 frontier kept up to date wrongly (its window cut to one cell) still fails three of
-`tests/rotary_pocket.rs`'s tests.
+`tests/rotary_pocket.rs`'s tests. `tests/adaptive_pins.rs` checks that adaptive clearing leaves no
+pin between its passes: a flat panel's top faced on the 4th axis, every point of it on a 0.01 mm grid
+within the tool's radius of a cut at that level (before 2026-12-12, a pin 0.02 mm past the tool, 2.9 mm
+tall, where three passes only just met).
 
 [ci.yml](../.github/workflows/ci.yml) runs it on Ubuntu and Windows, in parts side by side
 (`MARCAM_PART=engine|e2e|usereye|stress sh scripts/check.sh`: together every check; usereye and stress in 4

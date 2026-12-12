@@ -3063,6 +3063,11 @@ fn drop_slow_regions(
     let mut keep = vec![true; cl.steps.len()];
     let mut dropped_cells = vec![false; n];
     let mut kept_cells = vec![false; n];
+    // (the cells a region before swept, kept or not: a region after it was planned as if they
+    // were cut, its passes only the crumbs between, and takes none of their stock; counted, a
+    // short pass after a region left was "quick", 12 mm3 in 2 s, and went down through stock
+    // that region was to take)
+    let mut swept_before = vec![false; n];
     let mut dropped = 0;
     for (ri, &s0) in starts.iter().enumerate() {
         let s1 = starts.get(ri + 1).copied().unwrap_or(cl.steps.len());
@@ -3106,9 +3111,12 @@ fn drop_slow_regions(
         }
         let vol: f64 = cells
             .iter()
-            .filter(|&&c| stock_here[c] && !kept_cells[c])
+            .filter(|&&c| stock_here[c] && !kept_cells[c] && !swept_before[c])
             .map(|&c| (mat_top[c].min(z + layer) - z).max(0.0) * g.h * g.h)
             .sum();
+        for &c in &cells {
+            swept_before[c] = true;
+        }
         if vol / secs < min_rate {
             dropped += 1;
             keep[s0..s1].iter_mut().for_each(|k| *k = false);
