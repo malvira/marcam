@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A new rotary pocket starts from what the operations before it left (2026-12-12)
+
+The op test parts (bug 11): op_impeller's rotary pocket after its roughing took as long as from the whole bar (1 h 13 min), cutting again in the air what the roughing had cut: a rotary pocket's "Rest" was off unless ticked. A new rotary pocket has it on: after the roughing, 2 min 29 s, with the same left on the part (`marcam left3d`: 0.85 mm at most, by the blades' roots, both ways) and no gouge. One with it off, as saved before, stays so. `tests/rotary_pocket_rest.rs`.
+
 ### Material left: turning stays sharp, no frame held (2026-12-13)
 
 A moving frame of the sharp picture (Material left on, the view turned or the playhead moved) is cast

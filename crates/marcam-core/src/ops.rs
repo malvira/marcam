@@ -1552,6 +1552,10 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
         }
         "rotary_pocket" => {
             v.insert("x_range".into(), json!(x_range));
+            // (op test parts: op_impeller's pocket after its roughing took 1 h 13 min, as from the
+            // whole bar, the roughing's work cut again in the air) from what the operations
+            // before it left: 2 min 29 s, the same left on the part
+            v.insert("rest".into(), json!(true));
             v.insert("step_down".into(), json!(depth));
             v.insert("leave_radial".into(), json!(0.15));
             v.insert("feed".into(), json!(feed));

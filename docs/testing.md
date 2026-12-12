@@ -335,7 +335,8 @@ not know), opened in the page: what is wrong said in red as the CLI says it, not
 usereye's "a project it cannot read". A new knurl's range runs over the knob's chamfer and
 stops at op_turned's shoulder: `wizards`' knob test and `tests/knurl_front.rs`. A program's NC check is held to its operations' own
 plunge feeds, those written as poses too: `tests/wall_plunge_limit.rs` (a rotary wall finishing alone). A parting picked on a shoulder keeps its start:
-`pickables::tests::a_parting_on_a_shoulder_keeps_its_start`.
+`pickables::tests::a_parting_on_a_shoulder_keeps_its_start`. A new rotary pocket starts from what the operations
+before it left, in a fraction of the time from the bar: `tests/rotary_pocket_rest.rs` (op_impeller).
 
 The caches that make planning faster must not change a bit of what is planned or checked:
 `tests/plan_cache.rs` (operations reused), `tests/index_cache.rs` (drop-cutter indexes kept: plans and

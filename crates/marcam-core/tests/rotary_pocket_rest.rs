@@ -1,0 +1,58 @@
+//! A new rotary pocket starts from what the operations before it left (op test parts,
+//! 2026-12-10): op_impeller's pocket after its roughing took as long as from the whole bar
+//! (1 h 13 min), cutting the roughing's work again in the air. From what was left: minutes,
+//! the same left on the part, no gouge.
+
+use std::path::PathBuf;
+
+fn op_tests() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/op_tests")
+}
+
+#[test]
+fn a_new_rotary_pocket_starts_from_what_is_left() {
+    let dir = op_tests();
+    let bytes = std::fs::read(dir.join("op_impeller.marcam")).unwrap();
+    let (text, _) = marcam::project_file::read_bundle(&bytes).unwrap();
+    let (p, _) = marcam::project::Project::from_json_any(&text).unwrap();
+    let setup = &p.setups[0];
+    let libs = marcam::profiles::builtin_libraries();
+    let meshes = |id: &str| p.model_source_in(setup, id)?.load(&dir).ok();
+    let d = p
+        .op_defaults(
+            "rotary_pocket",
+            &setup.id,
+            Some(2),
+            &[],
+            &libs,
+            None,
+            &meshes,
+        )
+        .unwrap();
+    assert_eq!(d["rest"], serde_json::json!(true), "{d}");
+
+    // its roughing, then its pocket as written (rest = false) and from what is left
+    let out = text.find("[[setups.outputs]]").unwrap();
+    let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let pocket_time = |rest: bool| {
+        let t = text[..out].replacen("rest = false", &format!("rest = {rest}"), 1);
+        let t = format!(
+            "{t}[[setups.outputs]]\nname = \"rp\"\ntitle = \"rough, pocket\"\noperations = [\"op1\", \"op2\"]\n"
+        );
+        let job = marcam::project::jobs_from_any_with(&t, &libs, &|src| src.load(&dir).ok())
+            .unwrap()
+            .remove(0)
+            .1;
+        let mesh = marcam::load_mesh(&job, &dir).unwrap();
+        let tps = marcam::plan_with_mesh(&job, mesh.as_ref()).unwrap();
+        let g = marcam::gouge_check(&job, &tps, mesh.as_ref()).unwrap();
+        assert!(g[0].max_depth < 0.01, "gouge {}", g[0].max_depth);
+        let pt = marcam::estimate::estimate_toolpath(&tps[0], &profile);
+        pt.ops.iter().find(|o| o.1 == "rotary_pocket").unwrap().2
+    };
+    let (whole, left) = (pocket_time(false), pocket_time(true));
+    assert!(
+        left < 0.2 * whole,
+        "from what is left {left} s, from the bar {whole} s"
+    );
+}
