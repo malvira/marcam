@@ -59,7 +59,9 @@ fn rays_land_where_they_did_through_the_empty_cells() {
         }
     }
     assert!(hits > 300, "{hits}");
-    assert!(tests[1] * 10 < tests[0] * 8, "{tests:?}");
+    // (the march's one look down the tree a pass already passes empty space fast: the cells save
+    // about a sixth of its tests here, a fifth or more before it)
+    assert!(tests[1] * 10 < tests[0] * 9, "{tests:?}");
 }
 
 #[test]

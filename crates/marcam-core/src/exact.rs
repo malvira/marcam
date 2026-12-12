@@ -504,7 +504,9 @@ impl Turn {
 }
 
 /// A node of the hierarchy: its box, and its children (`count` 0: at `first` and `first + 1`)
-/// or its pieces (`count` of them from `first`), and the first segment under it.
+/// or its pieces (`count` of them from `first`), the first segment under it, and the node a walk
+/// looks at after this one's subtree (`skip`, [`NO_NODE`]: none; children second first). A walk
+/// with these needs no stack: where it is, is one number (the GPU keeps it for a ray stopped mid-walk).
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub lo: [f32; 3],
@@ -512,7 +514,11 @@ pub struct Node {
     pub first: u32,
     pub count: u32,
     pub min_seg: u32,
+    pub skip: u32,
 }
+
+/// No node: the end of a walk ([`Node::skip`]).
+pub const NO_NODE: u32 = u32::MAX;
 
 /// The stock and the pieces that cut it.
 pub struct Scene {
@@ -1079,17 +1085,6 @@ impl Scene {
         holds(pc, &self.tools[pc.tool as usize], x, eps)
     }
 
-    /// [`exit_from`], of a piece where it is.
-    fn exit(&self, pc: &Piece, o: [f64; 3], d: [f64; 3], f: f64) -> Option<(f64, [f64; 3])> {
-        let tool = &self.tools[pc.tool as usize];
-        if pc.frame == 0 {
-            return exit_from(pc, tool, o, d, f);
-        }
-        let g = &self.frames[pc.frame as usize];
-        let (t, n) = exit_from(pc, tool, g.back(o), g.back_dir(d), f)?;
-        Some((t, g.dir(n)))
-    }
-
     /// The hierarchy: binned surface-area splits, at most 4 pieces a leaf.
     fn build(&mut self) {
         let mut boxes: Vec<([f64; 3], [f64; 3])> = Vec::new();
@@ -1109,6 +1104,7 @@ impl Scene {
             first: 0,
             count: 0,
             min_seg: 0,
+            skip: NO_NODE,
         });
         // (start, end, node)
         let mut stack = vec![(0usize, n, 0usize)];
@@ -1247,6 +1243,7 @@ impl Scene {
                     first: 0,
                     count: 0,
                     min_seg: 0,
+                    skip: NO_NODE,
                 });
             }
             stack.push((s, mid, l));
@@ -1267,6 +1264,14 @@ impl Scene {
             .iter()
             .map(|&i| new_of[owner[i as usize] as usize])
             .collect();
+        // (the walk's order: a node, then its second child's subtree, then its first's, then on)
+        for ni in 0..nodes.len() {
+            if nodes[ni].count == 0 && nodes[ni].first > 0 {
+                let c = nodes[ni].first as usize;
+                nodes[c + 1].skip = c as u32;
+                nodes[c].skip = nodes[ni].skip;
+            }
+        }
         self.nodes = nodes;
     }
 
@@ -1349,7 +1354,11 @@ impl Scene {
                 nd.hi[2],
                 nd.count as f32,
                 nd.min_seg as f32,
-                0.0,
+                if nd.skip == NO_NODE {
+                    -1.0
+                } else {
+                    nd.skip as f32
+                },
                 0.0,
                 0.0,
             ]);
@@ -1565,6 +1574,20 @@ impl Scene {
     }
 
     fn cast_from(&self, grid: Option<&Grid>, o: [f64; 3], d: [f64; 3], cutoff: u32) -> Option<Hit> {
+        self.cast_counted(grid, o, d, cutoff, How::NEW, &mut Work::default())
+    }
+
+    /// [`Scene::cast_through`], marched as `how` says, its work added to `w`.
+    #[doc(hidden)]
+    pub fn cast_counted(
+        &self,
+        grid: Option<&Grid>,
+        o: [f64; 3],
+        d: [f64; 3],
+        cutoff: u32,
+        how: How,
+        w: &mut Work,
+    ) -> Option<Hit> {
         let (t0, t1, n0) = self.shape.span(o, d)?;
         let t0 = t0.max(0.0);
         if t0 >= t1 {
@@ -1580,45 +1603,139 @@ impl Scene {
             colour: None,
         };
         let eps = 1e-9 * (1.0 + t0.abs());
-        loop {
-            if let Some(g) = grid {
-                t = g.skip(o, d, t, t1, cutoff);
-                if t >= t1 {
-                    return None;
+        if how.single {
+            // the pieces met so far and where each one's stretch of the ray ends
+            let mut memo = Memo::new();
+            loop {
+                if let Some(g) = grid {
+                    t = g.skip(o, d, t, t1, cutoff);
+                    if t >= t1 {
+                        return None;
+                    }
+                }
+                hit.steps += 1;
+                // one walk down the hierarchy at the ray's point, the point moved on as soon as a
+                // piece holds it and the walk gone on from there; a walk in which nothing moves it
+                // is the last (no stack: the nodes' skip links, as on the GPU)
+                let mut moved = false;
+                let before = w.nodes + w.tests + w.poses + w.spans;
+                let mut ni = if self.nodes.is_empty() { NO_NODE } else { 0 };
+                while ni != NO_NODE {
+                    w.nodes += 1;
+                    let nd = &self.nodes[ni as usize];
+                    ni = nd.skip;
+                    if nd.min_seg >= cutoff {
+                        continue;
+                    }
+                    let p = add(o, mul(d, t));
+                    if (0..3).any(|k| p[k] < nd.lo[k] as f64 || p[k] > nd.hi[k] as f64) {
+                        continue;
+                    }
+                    if nd.count == 0 {
+                        ni = nd.first + 1;
+                        continue;
+                    }
+                    for k in nd.first..nd.first + nd.count {
+                        let i = self.prims[k as usize] as usize;
+                        let pc = &self.pieces[i];
+                        if pc.seg >= cutoff {
+                            continue;
+                        }
+                        let known = if how.memo { memo.get(i as u32) } else { None };
+                        if known.is_some_and(|(b, _)| b <= t + eps) {
+                            continue;
+                        }
+                        let p = add(o, mul(d, t));
+                        hit.tests[pc.turn.is_some() as usize] += 1;
+                        w.tests += 1;
+                        let Some(f) = self.held_f(pc, p, eps, how.early, w) else {
+                            continue;
+                        };
+                        let (b, n) = match known {
+                            Some(k) => k,
+                            None => {
+                                let (b, n, keep) = self.stretch(pc, o, d, f, w);
+                                if keep && how.memo {
+                                    memo.put(i as u32, (b, n));
+                                }
+                                (b, n)
+                            }
+                        };
+                        // (past the point by more than eps)
+                        if b > t + eps {
+                            t = b;
+                            if t >= t1 {
+                                return None;
+                            }
+                            hit.t = t;
+                            hit.piece = Some(i);
+                            hit.normal = mul(n, -1.0);
+                            moved = true;
+                            w.moves += 1;
+                        }
+                    }
+                }
+                let done = w.nodes + w.tests + w.poses + w.spans;
+                w.look_max = w.look_max.max(done - before);
+                w.looks += 1;
+                if !moved || hit.steps > 100_000 {
+                    break;
                 }
             }
-            let p = add(o, mul(d, t));
-            let mut best = t + eps;
-            let mut found: Option<(usize, [f64; 3])> = None;
-            let tests = &mut hit.tests;
-            let x = p;
-            self.query(p, cutoff, &mut |i| {
-                let pc = &self.pieces[i];
-                tests[pc.turn.is_some() as usize] += 1;
-                if let Some(f) = self.held(pc, x, eps) {
-                    if let Some((exit, n)) = self.exit(pc, o, d, f) {
+        } else {
+            loop {
+                if let Some(g) = grid {
+                    t = g.skip(o, d, t, t1, cutoff);
+                    if t >= t1 {
+                        return None;
+                    }
+                }
+                let p = add(o, mul(d, t));
+                let mut best = t + eps;
+                let mut found: Option<(usize, [f64; 3])> = None;
+                let tests = &mut hit.tests;
+                let x = p;
+                let mut ww = Work::default();
+                let mut nodes = 0u64;
+                self.query_w(p, cutoff, &mut nodes, &mut |i| {
+                    let pc = &self.pieces[i];
+                    tests[pc.turn.is_some() as usize] += 1;
+                    ww.tests += 1;
+                    let ex = if how.whole {
+                        self.held_f(pc, x, eps, how.early, &mut ww)
+                            .map(|f| self.stretch(pc, o, d, f, &mut ww))
+                            .map(|(b, n, _)| (b, n))
+                    } else {
+                        self.held_w(pc, x, eps, &mut ww)
+                            .and_then(|f| self.exit_w(pc, o, d, f, &mut ww))
+                    };
+                    if let Some((exit, n)) = ex {
                         if exit > best {
                             best = exit;
                             found = Some((i, n));
                         }
                     }
-                }
-            });
-            hit.steps += 1;
-            match found {
-                None => break,
-                Some((i, n)) => {
-                    t = best;
-                    if t >= t1 {
-                        return None;
+                });
+                w.nodes += nodes;
+                w.tests += ww.tests;
+                w.poses += ww.poses;
+                w.spans += ww.spans;
+                hit.steps += 1;
+                match found {
+                    None => break,
+                    Some((i, n)) => {
+                        t = best;
+                        if t >= t1 {
+                            return None;
+                        }
+                        hit.t = t;
+                        hit.piece = Some(i);
+                        hit.normal = mul(n, -1.0);
                     }
-                    hit.t = t;
-                    hit.piece = Some(i);
-                    hit.normal = mul(n, -1.0);
                 }
-            }
-            if hit.steps > 100_000 {
-                break;
+                if hit.steps > 100_000 {
+                    break;
+                }
             }
         }
         // its colour: the first operation to have cut within COLOUR_DEPTH of the surface there
@@ -1628,15 +1745,118 @@ impl Scene {
         if let Some(i0) = hit.piece {
             let x = add(add(o, mul(d, hit.t)), mul(hit.normal, COLOUR_DEPTH));
             let mut first = self.pieces[i0].seg;
-            self.query(x, cutoff, &mut |i| {
+            let mut ww = Work::default();
+            let mut nodes = 0u64;
+            self.query_w(x, cutoff, &mut nodes, &mut |i| {
                 let pc = &self.pieces[i];
-                if pc.seg < first && self.held(pc, x, eps).is_some() {
-                    first = pc.seg;
-                    hit.colour = Some(i);
+                if pc.seg < first {
+                    ww.tests += 1;
+                    if self.held_f(pc, x, eps, how.early, &mut ww).is_some() {
+                        first = pc.seg;
+                        hit.colour = Some(i);
+                    }
                 }
             });
+            w.nodes += nodes;
+            w.tests += ww.tests;
+            w.poses += ww.poses;
+            w.spans += ww.spans;
+            w.look_max = w.look_max.max(nodes + ww.tests + ww.poses + ww.spans);
+            w.looks += 1;
         }
         Some(hit)
+    }
+
+    /// [`Scene::query`], its nodes counted.
+    fn query_w(&self, p: [f64; 3], cutoff: u32, nodes: &mut u64, f: &mut dyn FnMut(usize)) {
+        if self.pieces.is_empty() {
+            return;
+        }
+        let mut stack = vec![0usize];
+        while let Some(ni) = stack.pop() {
+            *nodes += 1;
+            let nd = &self.nodes[ni];
+            if nd.min_seg >= cutoff {
+                continue;
+            }
+            if (0..3).any(|k| p[k] < nd.lo[k] as f64 || p[k] > nd.hi[k] as f64) {
+                continue;
+            }
+            if nd.count == 0 {
+                stack.push(nd.first as usize);
+                stack.push(nd.first as usize + 1);
+            } else {
+                for k in nd.first..nd.first + nd.count {
+                    let i = self.prims[k as usize] as usize;
+                    if self.pieces[i].seg < cutoff {
+                        f(i);
+                    }
+                }
+            }
+        }
+    }
+
+    /// [`holds`] where the piece is, counted.
+    fn held_w(&self, pc: &Piece, x: [f64; 3], eps: f64, w: &mut Work) -> Option<f64> {
+        let x = if pc.frame == 0 {
+            x
+        } else {
+            self.frames[pc.frame as usize].back(x)
+        };
+        holds_w(pc, &self.tools[pc.tool as usize], x, eps, w)
+    }
+
+    /// Whether the piece holds `x` (as [`holds`] says), and the pose it is held at (`early`:
+    /// the first pose that holds it, else the deepest place near the nearest pose).
+    fn held_f(&self, pc: &Piece, x: [f64; 3], eps: f64, early: bool, w: &mut Work) -> Option<f64> {
+        if !early {
+            return self.held_w(pc, x, eps, w);
+        }
+        let x = if pc.frame == 0 {
+            x
+        } else {
+            self.frames[pc.frame as usize].back(x)
+        };
+        holds_early(pc, &self.tools[pc.tool as usize], x, eps, w)
+    }
+
+    /// [`exit_from`] where the piece is, counted.
+    fn exit_w(
+        &self,
+        pc: &Piece,
+        o: [f64; 3],
+        d: [f64; 3],
+        f: f64,
+        w: &mut Work,
+    ) -> Option<(f64, [f64; 3])> {
+        let tool = &self.tools[pc.tool as usize];
+        if pc.frame == 0 {
+            return exit_from_w(pc, tool, o, d, f, w);
+        }
+        let g = &self.frames[pc.frame as usize];
+        let (t, n) = exit_from_w(pc, tool, g.back(o), g.back_dir(d), f, w)?;
+        Some((t, g.dir(n)))
+    }
+
+    /// Where the ray leaves the piece's volume, from a point of the ray the piece holds at pose
+    /// `f`: [`stretch_end`]; and whether that holds for any point of the ray it holds (to keep).
+    fn stretch(
+        &self,
+        pc: &Piece,
+        o: [f64; 3],
+        d: [f64; 3],
+        f: f64,
+        w: &mut Work,
+    ) -> (f64, [f64; 3], bool) {
+        let tool = &self.tools[pc.tool as usize];
+        let (o2, d2, g) = if pc.frame == 0 {
+            (o, d, None)
+        } else {
+            let g = &self.frames[pc.frame as usize];
+            (g.back(o), g.back_dir(d), Some(g))
+        };
+        let r = stretch_end(pc, tool, o2, d2, f, w).unwrap_or((f64::NEG_INFINITY, [0.0; 3], false));
+        (r.0, g.map_or(r.1, |g| g.dir(r.1)), r.2)
     }
 }
 
@@ -1721,6 +1941,51 @@ pub struct Hit {
     pub tests: [u32; 2],
     /// The piece whose operation colours it (see [`COLOUR_DEPTH`]).
     pub colour: Option<usize>,
+}
+
+/// What a cast did (see [`Scene::cast_counted`]): hierarchy nodes looked at, pieces tested
+/// (whether they hold a point), a turning piece's tool's distance to a point at a pose, a pose's
+/// (or a straight piece's) stretch of the ray.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Work {
+    pub nodes: u64,
+    pub tests: u64,
+    pub poses: u64,
+    pub spans: u64,
+    /// the looks down the hierarchy, the moves, and the most work (nodes, tests, poses, spans)
+    /// one look did
+    pub looks: u64,
+    pub moves: u64,
+    pub look_max: u64,
+}
+
+/// How a ray is marched (the A/B of the march, `examples/exact_ab.rs`): `early`, whether a piece
+/// holds a point found from its first pose that holds it (where only that is asked); `whole`, a
+/// turning piece's stretch of the ray worked out once, from no point in it; `single`, the
+/// pieces met as the ray goes on, the point moved on at the first that holds it (`memo`: their
+/// stretches kept, so a piece passed is not looked at again; the GPU keeps none).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct How {
+    pub early: bool,
+    pub whole: bool,
+    pub single: bool,
+    pub memo: bool,
+}
+
+impl How {
+    /// As it was (v2.0.0): the reference.
+    pub const STEPS: How = How {
+        early: false,
+        whole: false,
+        single: false,
+        memo: false,
+    };
+    pub const NEW: How = How {
+        early: true,
+        whole: true,
+        single: true,
+        memo: true,
+    };
 }
 
 /// Where a ray meets a piece's swept volume: from `t0` to `t1`, and the tool's outward normal
@@ -2146,13 +2411,71 @@ fn holds_straight(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64) -> bool {
 /// one further than half a pose's step), or in it: at the pose nearest (the deepest), between
 /// poses found by a golden search.
 pub fn holds(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64) -> Option<f64> {
+    holds_w(pc, t, x, eps, &mut Work::default())
+}
+
+fn holds_w(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64, w: &mut Work) -> Option<f64> {
     let Some(tr) = pc.turn else {
         return holds_straight(pc, t, x, eps).then_some(0.0);
     };
+    let poses = std::cell::Cell::new(0u64);
     let dist = |f: f64| {
+        poses.set(poses.get() + 1);
         let (tip, a) = tr.at(f);
         sd_tool(t, tip, a, pc.len, x)
     };
+    let r = holds_turning(pc, &tr, x, eps, &dist, false);
+    w.poses += poses.get();
+    r
+}
+
+/// Whether the piece holds `x` (as [`holds`] says), found from its first pose that does.
+fn holds_early(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64, w: &mut Work) -> Option<f64> {
+    let Some(tr) = pc.turn else {
+        return holds_straight(pc, t, x, eps).then_some(0.0);
+    };
+    let poses = std::cell::Cell::new(0u64);
+    let dist = |f: f64| {
+        poses.set(poses.get() + 1);
+        let (tip, a) = tr.at(f);
+        sd_tool(t, tip, a, pc.len, x)
+    };
+    let r = holds_turning(pc, &tr, x, eps, &dist, true);
+    w.poses += poses.get();
+    r
+}
+
+/// The `j`th of `n` poses from the middle out (the middle, one after, one before, ...; the rest
+/// of the longer side once the other is done).
+fn middle_out(j: usize, n: usize) -> usize {
+    let m = (n - 1) / 2;
+    // (after the middle: m + 1 .. n - 1, n - 1 - m of them; before: m of them)
+    let pairs = m.min(n - 1 - m);
+    if j == 0 {
+        m
+    } else if j <= 2 * pairs {
+        if j % 2 == 1 {
+            m + j.div_ceil(2)
+        } else {
+            m - j / 2
+        }
+    } else if n - 1 - m > m {
+        m + (j - pairs)
+    } else {
+        m - (j - pairs)
+    }
+}
+
+/// [`holds`] of a turning piece, its tool's distance to the point at a pose `dist`.
+fn holds_turning(
+    pc: &Piece,
+    tr: &Turn,
+    x: [f64; 3],
+    eps: f64,
+    dist: &dyn Fn(f64) -> f64,
+    early: bool,
+) -> Option<f64> {
+    let _ = (pc, x);
     if dist(0.5) > 0.5 * tr.speed + eps {
         return None;
     }
@@ -2161,11 +2484,17 @@ pub fn holds(pc: &Piece, t: &Solid, x: [f64; 3], eps: f64) -> Option<f64> {
     let reach = 0.5 * tr.speed * h + eps;
     let (mut kb, mut vb) = (0usize, f64::INFINITY);
     let mut ds = [f64::INFINITY; 16];
-    for (k, dk) in ds.iter_mut().enumerate().take(n) {
-        *dk = dist(k as f64 * h);
-        if *dk < vb {
+    for j in 0..n {
+        // (`early`: from the middle out, and done at the first pose that holds the point: the
+        // search below, from the nearest pose, no further than this one, would find it held)
+        let k = if early { middle_out(j, n) } else { j };
+        ds[k] = dist(k as f64 * h);
+        if early && ds[k] <= -eps {
+            return Some(k as f64 * h);
+        }
+        if ds[k] < vb {
             kb = k;
-            vb = *dk;
+            vb = ds[k];
         }
     }
     if vb > reach {
@@ -2212,11 +2541,39 @@ pub fn exit_from(
     d: [f64; 3],
     f: f64,
 ) -> Option<(f64, [f64; 3])> {
+    exit_from_w(pc, t, o, d, f, &mut Work::default())
+}
+
+fn exit_from_w(
+    pc: &Piece,
+    t: &Solid,
+    o: [f64; 3],
+    d: [f64; 3],
+    f: f64,
+    w: &mut Work,
+) -> Option<(f64, [f64; 3])> {
     let Some(tr) = pc.turn else {
+        w.spans += 1;
         let sp = span(pc, t, o, d)?;
         return Some((sp.t1, sp.n1));
     };
+    let spans = std::cell::Cell::new(0u64);
+    let r = exit_turning(pc, &tr, t, o, d, f, &spans);
+    w.spans += spans.get();
+    r
+}
+
+fn exit_turning(
+    pc: &Piece,
+    tr: &Turn,
+    t: &Solid,
+    o: [f64; 3],
+    d: [f64; 3],
+    f: f64,
+    spans: &std::cell::Cell<u64>,
+) -> Option<(f64, [f64; 3])> {
     let at = |f: f64| {
+        spans.set(spans.get() + 1);
         let (tip, a) = tr.at(f);
         span(
             &Piece {
@@ -2270,6 +2627,188 @@ pub fn exit_from(
         }
     }
     Some(best)
+}
+
+/// Where the ray `o + t d` leaves the piece's volume, from a point of it the piece holds at pose
+/// `f`: a straight piece's whole stretch (as [`exit_from`]); a turning one's, the run of its
+/// sampled poses that meet the ray from the one at `f` (or either side of `f`), each overlapping
+/// the next, to the furthest any pose between them takes it (a golden search round the run's
+/// furthest pose): the same from any point of the run, unlike [`exit_from`], which takes the tool
+/// at `f` itself. No pose there meets the ray (the point held between poses only): the tool at
+/// `f`'s stretch. Also whether the run is the piece's every pose (the same for every point of the
+/// ray it holds). None: the ray does not meet it.
+fn stretch_end(
+    pc: &Piece,
+    t: &Solid,
+    o: [f64; 3],
+    d: [f64; 3],
+    f: f64,
+    w: &mut Work,
+) -> Option<(f64, [f64; 3], bool)> {
+    let Some(tr) = pc.turn else {
+        w.spans += 1;
+        let sp = span(pc, t, o, d)?;
+        return Some((sp.t1, sp.n1, true));
+    };
+    let spans = std::cell::Cell::new(0u64);
+    let at = |f: f64| {
+        spans.set(spans.get() + 1);
+        let (tip, a) = tr.at(f);
+        span(
+            &Piece {
+                p: tip,
+                v: [0.0; 3],
+                a,
+                turn: None,
+                ..*pc
+            },
+            t,
+            o,
+            d,
+        )
+    };
+    let n = tr.samples.max(2) as usize;
+    let h = 1.0 / (n - 1) as f64;
+    // the run of poses meeting the ray from the one the point is held at (or either side of
+    // where it is held between two), each overlapping the next: the same run from any point of it
+    let kf = f / h;
+    let k0 = if (kf - kf.round()).abs() < 1e-6 {
+        kf.round() as usize
+    } else {
+        kf.floor() as usize
+    }
+    .min(n - 1);
+    let mut start = None;
+    for k in [k0, k0 + 1] {
+        if k >= n {
+            break;
+        }
+        if let Some(s) = at(k as f64 * h) {
+            start = Some((k, s));
+            break;
+        }
+    }
+    let r = match start {
+        None => at(f).map(|s| (s.t1, s.n1, false)),
+        Some((ks, s)) => {
+            let (mut kb, mut hi, mut nb) = (ks, s.t1, s.n1);
+            let (mut lo_k, mut hi_k) = (ks, ks);
+            while lo_k > 0 {
+                let Some(s) = at((lo_k - 1) as f64 * h) else {
+                    break;
+                };
+                lo_k -= 1;
+                if s.t1 > hi {
+                    (kb, hi, nb) = (lo_k, s.t1, s.n1);
+                }
+            }
+            while hi_k + 1 < n {
+                let Some(s) = at((hi_k + 1) as f64 * h) else {
+                    break;
+                };
+                hi_k += 1;
+                if s.t1 > hi {
+                    (kb, hi, nb) = (hi_k, s.t1, s.n1);
+                }
+            }
+            // the furthest between its poses: a golden search round the furthest pose (as the
+            // GPU's: STRETCH_SEARCH looks)
+            let (mut a, mut b, mut c) = (
+                kb.saturating_sub(1) as f64 * h,
+                (kb + 1).min(n - 1) as f64 * h,
+                kb as f64 * h,
+            );
+            for _ in 0..STRETCH_SEARCH {
+                if b - a < 1e-9 {
+                    break;
+                }
+                let right = b - c > c - a;
+                let x = if right {
+                    c + 0.381_966_011_250_105_2 * (b - c)
+                } else {
+                    c - 0.381_966_011_250_105_2 * (c - a)
+                };
+                match at(x) {
+                    Some(s) if s.t1 > hi => {
+                        if right {
+                            a = c;
+                        } else {
+                            b = c;
+                        }
+                        c = x;
+                        (hi, nb) = (s.t1, s.n1);
+                    }
+                    _ => {
+                        if right {
+                            b = x;
+                        } else {
+                            a = x;
+                        }
+                    }
+                }
+            }
+            // (kept for the ray's other points: the run is the piece's every pose)
+            Some((hi, nb, lo_k == 0 && hi_k == n - 1))
+        }
+    };
+    w.spans += spans.get();
+    r
+}
+
+/// How many looks the golden search for a turning piece's furthest pose takes (the GPU's too).
+const STRETCH_SEARCH: usize = 16;
+
+/// Pieces' stretch ends, by piece (an open-addressed table: a ray meets a few hundred).
+struct Memo {
+    keys: Vec<u32>,
+    vals: Vec<(f64, [f64; 3])>,
+    len: usize,
+}
+
+impl Memo {
+    fn new() -> Memo {
+        Memo {
+            keys: vec![u32::MAX; 64],
+            vals: vec![(0.0, [0.0; 3]); 64],
+            len: 0,
+        }
+    }
+    fn slot(&self, k: u32) -> usize {
+        let m = self.keys.len() - 1;
+        let mut i = (k.wrapping_mul(0x9E37_79B1) >> 7) as usize & m;
+        while self.keys[i] != u32::MAX && self.keys[i] != k {
+            i = (i + 1) & m;
+        }
+        i
+    }
+    fn get(&self, k: u32) -> Option<(f64, [f64; 3])> {
+        let i = self.slot(k);
+        (self.keys[i] == k).then(|| self.vals[i])
+    }
+    fn put(&mut self, k: u32, v: (f64, [f64; 3])) {
+        if 2 * (self.len + 1) > self.keys.len() {
+            let old: Vec<(u32, (f64, [f64; 3]))> = self
+                .keys
+                .iter()
+                .zip(&self.vals)
+                .filter(|(k, _)| **k != u32::MAX)
+                .map(|(k, v)| (*k, *v))
+                .collect();
+            let n = 2 * self.keys.len();
+            self.keys = vec![u32::MAX; n];
+            self.vals = vec![(0.0, [0.0; 3]); n];
+            self.len = 0;
+            for (k, v) in old {
+                self.put(k, v);
+            }
+        }
+        let i = self.slot(k);
+        if self.keys[i] != k {
+            self.keys[i] = k;
+            self.len += 1;
+        }
+        self.vals[i] = v;
+    }
 }
 
 /// Where the ray `o + t d` (`d` unit) meets the volume a straight piece's tool sweeps.
@@ -2465,6 +3004,16 @@ pub fn part_bvh(tris: &[[[f64; 3]; 3]]) -> (Vec<f32>, Vec<f32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn middle_out_names_every_pose_once() {
+        for n in 2..=16 {
+            let mut seen: Vec<usize> = (0..n).map(|j| middle_out(j, n)).collect();
+            assert_eq!(seen[0], (n - 1) / 2);
+            seen.sort();
+            assert_eq!(seen, (0..n).collect::<Vec<_>>(), "n {n}");
+        }
+    }
 
     fn flat(r: f64) -> Solid {
         Solid {

@@ -21,7 +21,7 @@ pub mod api {
     }
 
     pub fn version() -> Value {
-        json!({ "name": "marcam", "version": env!("CARGO_PKG_VERSION"), "schema_version": marcam::job::SCHEMA_VERSION })
+        json!({ "name": "marcam", "version": env!("CARGO_PKG_VERSION"), "schema_version": marcam::job::SCHEMA_VERSION, "sim_tolerance": marcam::sim::DEVIATION_TOL })
     }
 
     /// Built-in machine by name, or the default (Makera Z1) for an empty name.
@@ -930,7 +930,14 @@ pub mod api {
         if let Some(sb) = job.stock_box {
             return simulate_xyz(&job, &tps, mesh.as_ref(), &sb, &opts);
         }
-        let res = match simulate_job(&job, &tps, mesh.as_ref(), dx, na, 0.02) {
+        let res = match simulate_job(
+            &job,
+            &tps,
+            mesh.as_ref(),
+            dx,
+            na,
+            marcam::sim::DEVIATION_TOL,
+        ) {
             Ok(r) => r,
             Err(e) => return err(e),
         };
@@ -1202,12 +1209,83 @@ pub mod api {
         json!({ "triangles": tri, "total": m.triangles.len(), "thinned": thinned.is_some(), "bounds": m.bounds(), "axis": m.turning_axis() })
     }
 
+    /// Where a display cell's vertices merge: the point nearest the mean `m` that the
+    /// quadric `q` (the planes of the cell's triangles, area-weighted: a2 ab ac ad b2 bc bd c2 cd
+    /// d2) holds least, through its eigenvectors (Jacobi), the flat directions (eigenvalue
+    /// under 1/1000 of the largest) left at the mean: a corner of three planes is found, an edge
+    /// of two kept, a flat or curved patch left at its mean. Off its cell (`lo`, `cell`, with a
+    /// quarter of a cell's play), the mean.
+    #[allow(clippy::needless_range_loop)] // Jacobi rotations index rows and columns
+    fn cell_point(q: &[f64; 10], m: [f64; 3], lo: [f64; 3], cell: f64) -> [f64; 3] {
+        let mut a = [[q[0], q[1], q[2]], [q[1], q[4], q[5]], [q[2], q[5], q[7]]];
+        let g = [
+            a[0][0] * m[0] + a[0][1] * m[1] + a[0][2] * m[2] + q[3],
+            a[1][0] * m[0] + a[1][1] * m[1] + a[1][2] * m[2] + q[6],
+            a[2][0] * m[0] + a[2][1] * m[1] + a[2][2] * m[2] + q[8],
+        ];
+        let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        for _ in 0..12 {
+            let off = a[0][1].abs() + a[0][2].abs() + a[1][2].abs();
+            if off < 1e-30 {
+                break;
+            }
+            for (p, r) in [(0, 1), (0, 2), (1, 2)] {
+                if a[p][r].abs() < 1e-300 {
+                    continue;
+                }
+                let th = (a[r][r] - a[p][p]) / (2.0 * a[p][r]);
+                let t = th.signum() / (th.abs() + (th * th + 1.0).sqrt());
+                let t = if th == 0.0 { 1.0 } else { t };
+                let (c, s) = (1.0 / (t * t + 1.0).sqrt(), t / (t * t + 1.0).sqrt());
+                for k in 0..3 {
+                    let (akp, akr) = (a[k][p], a[k][r]);
+                    a[k][p] = c * akp - s * akr;
+                    a[k][r] = s * akp + c * akr;
+                }
+                for k in 0..3 {
+                    let (apk, ark) = (a[p][k], a[r][k]);
+                    a[p][k] = c * apk - s * ark;
+                    a[r][k] = s * apk + c * ark;
+                }
+                for row in v.iter_mut() {
+                    let (vp, vr) = (row[p], row[r]);
+                    row[p] = c * vp - s * vr;
+                    row[r] = s * vp + c * vr;
+                }
+            }
+        }
+        let lam = [a[0][0], a[1][1], a[2][2]];
+        let top = lam.iter().fold(0.0f64, |x, &y| x.max(y));
+        if top <= 0.0 {
+            return m;
+        }
+        let mut x = m;
+        for i in 0..3 {
+            if lam[i] > 1e-3 * top {
+                let e = [v[0][i], v[1][i], v[2][i]];
+                let f = (e[0] * g[0] + e[1] * g[1] + e[2] * g[2]) / lam[i];
+                for k in 0..3 {
+                    x[k] -= f * e[k];
+                }
+            }
+        }
+        let play = 0.25 * cell;
+        if (0..3).all(|k| x[k].is_finite() && x[k] >= lo[k] - play && x[k] <= lo[k] + cell + play) {
+            x
+        } else {
+            m
+        }
+    }
+
     /// A mesh of more than `max` triangles made coarser for display: its vertices merged
     /// within the cells of a grid (each cell's vertices at their mean), the cell grown until at
     /// most `max` triangles are left. The surface stays whole: keeping every n-th triangle
     /// instead striped a fine mesh with holes (a STEP part at its 0.01 mm chord: 440 000
     /// slivers, drawn a third of them). `None` when it has no more than `max` already.
-    fn thin_for_display(tris: &[[[f64; 3]; 3]], max: usize) -> Option<Vec<[[f64; 3]; 3]>> {
+    pub(crate) fn thin_for_display(
+        tris: &[[[f64; 3]; 3]],
+        max: usize,
+    ) -> Option<Vec<[[f64; 3]; 3]>> {
         use std::collections::{HashMap, HashSet};
         if tris.len() <= max {
             return None;
@@ -1268,7 +1346,50 @@ pub mod api {
                 }
             }
             if kept.len() <= max {
-                let at: Vec<[f64; 3]> = sums.iter().map(|(s, n)| s.map(|x| x / n)).collect();
+                // each cell's point where the planes of its triangles meet (its quadric's
+                // least, Lindstrom's clustering), not their corners' mean: a mean pulled a sharp
+                // edge's points in, so a blade's edge showed ragged (Mar's impeller)
+                let mean: Vec<[f64; 3]> = sums.iter().map(|(s, n)| s.map(|x| x / n)).collect();
+                let mut quad = vec![[0.0f64; 10]; sums.len()];
+                for t in tris {
+                    let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0]));
+                    let n = [
+                        u[1] * v[2] - u[2] * v[1],
+                        u[2] * v[0] - u[0] * v[2],
+                        u[0] * v[1] - u[1] * v[0],
+                    ];
+                    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    if l.is_nan() || l <= 0.0 {
+                        continue;
+                    }
+                    let [a, b, c] = n.map(|x| x / l);
+                    let d = -(a * t[0][0] + b * t[0][1] + c * t[0][2]);
+                    let w = 0.5 * l;
+                    let q = [
+                        a * a,
+                        a * b,
+                        a * c,
+                        a * d,
+                        b * b,
+                        b * c,
+                        b * d,
+                        c * c,
+                        c * d,
+                        d * d,
+                    ];
+                    for p in t {
+                        let key = [0, 1, 2].map(|k| ((p[k] - lo[k]) / cell).floor() as i64);
+                        let id = ids[&key];
+                        for (x, y) in quad[id].iter_mut().zip(q) {
+                            *x += w * y;
+                        }
+                    }
+                }
+                let mut at = mean.clone();
+                for (key, &id) in &ids {
+                    let lo_c = [0, 1, 2].map(|k| lo[k] + key[k] as f64 * cell);
+                    at[id] = cell_point(&quad[id], mean[id], lo_c, cell);
+                }
                 return Some(kept.iter().map(|c| c.map(|i| at[i])).collect());
             }
             cell *= 1.25;
@@ -1534,7 +1655,13 @@ pub mod api {
         opts: &Value,
     ) -> Value {
         // (the engine's, shared with the command line's `simulate`)
-        let res = match marcam::simulate_block_job(job, tps, mesh, cell_for(sb, opts), 0.02) {
+        let res = match marcam::simulate_block_job(
+            job,
+            tps,
+            mesh,
+            cell_for(sb, opts),
+            marcam::sim::DEVIATION_TOL,
+        ) {
             Ok(r) => r,
             Err(e) => return err(e.to_string()),
         };
@@ -1794,7 +1921,7 @@ pub mod api {
             return out;
         }
         let (dx, na) = rotary_res(&opts);
-        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, 0.02) {
+        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, marcam::sim::DEVIATION_TOL) {
             Ok(r) => r,
             Err(e) => return err(e),
         };
@@ -1865,9 +1992,14 @@ pub mod api {
                         &marcam::gpu_input::rotary_keys(start),
                         &keys,
                     );
-                    sim::deviation_with(&st, part, x_range.0, x_range.1, 0.02, &|t| {
-                        intended.contains(&t)
-                    })
+                    sim::deviation_with(
+                        &st,
+                        part,
+                        x_range.0,
+                        x_range.1,
+                        marcam::sim::DEVIATION_TOL,
+                        &|t| intended.contains(&t),
+                    )
                 }
                 GpuSession::Block {
                     start,
@@ -1885,7 +2017,9 @@ pub mod api {
                         &marcam::gpu_input::block_keys(start, *zbase),
                         &keys,
                     );
-                    sim3::deviation3_with(&hm, part, 0.02, &|t| intended.contains(&t))
+                    sim3::deviation3_with(&hm, part, marcam::sim::DEVIATION_TOL, &|t| {
+                        intended.contains(&t)
+                    })
                 }
             };
             json!({
@@ -2046,7 +2180,7 @@ pub mod api {
             return out;
         }
         // grid and part map exactly as the batch simulation builds them
-        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, 0.02) {
+        let res = match simulate_job(&job, &[], mesh.as_ref(), dx, na, marcam::sim::DEVIATION_TOL) {
             Ok(r) => r,
             Err(e) => return err(e),
         };
@@ -2112,7 +2246,7 @@ pub mod api {
 
     /// The simulated stock's surface in 3D, for the view (rotary: see
     /// [`marcam::left3d::stock_surface`]): its vertices, triangles, and the material left at
-    /// each vertex (NaN past the part's ends). `opts`: as [`simulate`]'s, and `h` (mm, the
+    /// each vertex (NaN past the part's ends; negative inside the part, overcut). `opts`: as [`simulate`]'s, and `h` (mm, the
     /// rays' spacing; by default the finest that keeps the bar under 6 million cells, at
     /// least 0.25).
     pub fn sim_surface(job_json: &str, opts: &str, mesh: &[u8]) -> Value {
@@ -2277,6 +2411,8 @@ pub mod api {
             }
             None => (Vec::new(), Vec::new(), None, 1.0),
         };
+        let mut intended: Vec<u16> = marcam::intended_tags(&job, &tps).into_iter().collect();
+        intended.sort_unstable();
         json!({
             "stock": sc.stock_json(),
             "tools": tools,
@@ -2285,6 +2421,9 @@ pub mod api {
             "segments": segments,
             // (a vise's block: material left only where the part is under it)
             "left_under": job.stock_box.is_some(),
+            // (the operations whose cuts into the part are intended, a knurl's, an engraving's: their
+            // tags, never drawn as an overcut)
+            "intended": intended,
             "pieces": f32s(&pieces),
             "nodes": f32s(&nodes),
             "prims": f32s(&prims),
@@ -3958,5 +4097,74 @@ mod tests {
         assert_eq!(st[0]["gouge_cells"], 0);
         let n = s["grid"]["nx"].as_u64().unwrap() * s["grid"]["na"].as_u64().unwrap();
         assert_eq!(st[0]["r"].as_array().unwrap().len() as u64, n);
+    }
+
+    /// (Mar's impeller: its blades' edges ragged where the part was thinned for display) a
+    /// cube of 120 000 triangles thinned to 3 000: its corners and edges where they were, every
+    /// point on its faces. Merged at their cells' means, corners were cut by up to a cell.
+    #[test]
+    fn thinning_keeps_sharp_edges() {
+        let n = 100;
+        let mut tris = Vec::new();
+        for axis in 0..3 {
+            for side in [0.0, 10.0] {
+                for i in 0..n {
+                    for j in 0..n {
+                        let p = |u: f64, w: f64| {
+                            let mut q = [0.0; 3];
+                            q[axis] = side;
+                            q[(axis + 1) % 3] = u * 10.0 / n as f64;
+                            q[(axis + 2) % 3] = w * 10.0 / n as f64;
+                            q
+                        };
+                        let (i, j) = (i as f64, j as f64);
+                        tris.push([p(i, j), p(i + 1.0, j), p(i + 1.0, j + 1.0)]);
+                        tris.push([p(i, j), p(i + 1.0, j + 1.0), p(i, j + 1.0)]);
+                    }
+                }
+            }
+        }
+        assert_eq!(tris.len(), 120_000);
+        let out = api::thin_for_display(&tris, 3000).unwrap();
+        assert!(
+            out.len() <= 3000 && out.len() > 500,
+            "{} triangles",
+            out.len()
+        );
+        // off the surface: the distance to the nearest face of the cube
+        let off = |p: &[f64; 3]| -> f64 {
+            let inside = p.iter().all(|&x| (0.0..=10.0).contains(&x));
+            let d: f64 = p
+                .iter()
+                .map(|&x| x.abs().min((x - 10.0).abs()))
+                .fold(f64::INFINITY, f64::min);
+            let out: f64 = p
+                .iter()
+                .map(|&x| (-x).max(x - 10.0).max(0.0).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            if inside {
+                d
+            } else {
+                out
+            }
+        };
+        let worst = out.iter().flatten().map(off).fold(0.0, f64::max);
+        assert!(worst < 1e-6, "a point {worst} mm off the cube's faces");
+        for c in [
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 10.0],
+            [10.0, 10.0, 10.0],
+        ] {
+            let near = out
+                .iter()
+                .flatten()
+                .map(|p| {
+                    ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2)).sqrt()
+                })
+                .fold(f64::INFINITY, f64::min);
+            assert!(near < 1e-6, "corner {c:?}: nearest point {near} mm away");
+        }
     }
 }

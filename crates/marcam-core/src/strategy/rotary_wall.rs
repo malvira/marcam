@@ -77,6 +77,82 @@ pub fn rotary_wall(
             let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(zf(x, a)), b.a];
             refine(b, &zf, p0, [x, zf(x, a), a], tol, 0, feeds);
         };
+        // (Mar: "rotary wall finishing works ok for the lower wall but is terrible for the upper
+        // wall": where a blade leans over the channel the drop jumps from the level up onto its
+        // edge between two samples round the axis, and the wall's line found between them, by
+        // the straight line from one to the other, lay on the jump: the tip went up the blade
+        // and down again, a spike at every point of it) where the tip at the wall's line is
+        // above the level, the line moved back round towards the channel (`into` it: +1 the
+        // way A grows), to where the tip is at the level, the crossing found by halving
+        let high = |x: f64, a: f64| cl(x, a) > level + WALL_ABOVE;
+        // (and kept off the jump by a little: a line on its very foot rose onto it between)
+        let gap = (JUMP_GAP / level.max(0.5)).to_degrees();
+        let near =
+            |x: f64, a: f64, into: f64| high(x, a) || cl(x, a - into * gap) > level + JUMP_RISE;
+        let settle = |x: f64, a: f64, into: f64, most: f64| -> f64 {
+            if !near(x, a, into) {
+                return a;
+            }
+            let most = most.min(SETTLE_MOST);
+            let mut k = 1;
+            let lo = loop {
+                let t = (k as f64 * SETTLE_STEP).min(most);
+                if !near(x, a + into * t, into) {
+                    break t;
+                }
+                if t >= most {
+                    return a;
+                }
+                k += 1;
+            };
+            let (mut hi_t, mut lo_t) = (lo - SETTLE_STEP.min(lo), lo);
+            for _ in 0..8 {
+                let m = 0.5 * (hi_t + lo_t);
+                if near(x, a + into * m, into) {
+                    hi_t = m;
+                } else {
+                    lo_t = m;
+                }
+            }
+            a + into * lo_t
+        };
+        // along a wall from `p` to `q` (both at it): split where the line between rises off the
+        // level onto the wall, that point settled back, as far as `depth` goes
+        #[allow(clippy::too_many_arguments)]
+        fn along_wall(
+            b: &mut Builder,
+            p: (f64, f64),
+            q: (f64, f64),
+            into: f64,
+            most: f64,
+            depth: u32,
+            high: &dyn Fn(f64, f64) -> bool,
+            settle: &dyn Fn(f64, f64, f64, f64) -> f64,
+            go: &dyn Fn(&mut Builder, f64, f64),
+        ) {
+            // (looked at in the middle and at the quarters: a jump's foot wanders between)
+            let at = |t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
+            let up = (depth < WALL_DEPTH)
+                .then(|| {
+                    [0.5, 0.25, 0.75]
+                        .into_iter()
+                        .map(at)
+                        .find(|m| high(m.0, m.1))
+                })
+                .flatten();
+            if let Some(m) = up {
+                let m = (m.0, settle(m.0, m.1, into, most));
+                along_wall(b, p, m, into, most, depth + 1, high, settle, go);
+                along_wall(b, m, q, into, most, depth + 1, high, settle, go);
+            } else {
+                go(b, q.0, q.1);
+            }
+        }
+        // (a rise of a few hundredths the refining follows: only a spike is split)
+        let spike = |x: f64, a: f64| cl(x, a) > level + WALL_SPIKE;
+        let along = |b: &mut Builder, p, q, into, most, depth| {
+            along_wall(b, p, q, into, most, depth, &spike, &settle, &go)
+        };
         for c in channels_at(&cached, &xs, level) {
             if crate::budget::over() {
                 break;
@@ -87,20 +163,31 @@ pub fn rotary_wall(
             b.rapid_r(safe_r);
             let a0 = c.lo[0] + ((b.a - c.lo[0]) / 360.0).round() * 360.0;
             let turn = a0 - c.lo[0];
+            let a0 = settle(c.xs[0], a0, 1.0, 0.5 * (c.hi[0] - c.lo[0]));
             b.rapid(Some(c.xs[0]), None, Some(a0));
             b.plunge(zf(c.xs[0], a0), op.plunge_feed);
             // along the one wall (the stretch's start), across at the far end, back along the
             // other (its end)
+            let half = |i: usize| 0.5 * (c.hi[i] - c.lo[i]);
+            let mut at = (c.xs[0], a0);
             for i in 1..n {
-                go(b, c.xs[i], c.lo[i] + turn);
+                let q = (c.xs[i], settle(c.xs[i], c.lo[i] + turn, 1.0, half(i)));
+                along(b, at, q, 1.0, half(i), 0);
+                at = q;
             }
-            let (pa, a1) = (b.a, c.hi[n - 1] + turn);
+            let (pa, a1) = (
+                b.a,
+                settle(c.xs[n - 1], c.hi[n - 1] + turn, -1.0, half(n - 1)),
+            );
             let steps = ((a1 - pa).abs().ceil() as usize).max(1);
             for s in 1..=steps {
                 go(b, c.xs[n - 1], pa + (a1 - pa) * s as f64 / steps as f64);
             }
+            at = (c.xs[n - 1], a1);
             for i in (0..n - 1).rev() {
-                go(b, c.xs[i], c.hi[i] + turn);
+                let q = (c.xs[i], settle(c.xs[i], c.hi[i] + turn, -1.0, half(i)));
+                along(b, at, q, -1.0, half(i), 0);
+                at = q;
             }
             b.rapid_r(safe_r);
         }
@@ -120,6 +207,30 @@ pub fn rotary_wall(
         })
         .fold(f64::INFINITY, f64::min))
 }
+
+/// How far above its level (mm) the tip may be at a wall's line before the line is moved back
+/// towards the channel.
+const WALL_ABOVE: f64 = 0.01;
+
+/// How far above its level (mm) the tip between two points of a wall's line rises before the
+/// stretch is split there and that point moved back towards the channel.
+const WALL_SPIKE: f64 = 0.05;
+
+/// The step (degrees) round the axis in which a wall's line is moved back towards the channel,
+/// before the crossing is found by halving.
+const SETTLE_STEP: f64 = 0.5;
+
+/// How far (degrees) a wall's line is moved back at most (a few of the samples round the axis
+/// the wall was found between).
+const SETTLE_MOST: f64 = 3.0;
+
+/// How far (mm round the axis) a wall's line keeps from a jump of the tip onto a leaning blade,
+/// and how high a jump is (mm) over that.
+const JUMP_GAP: f64 = 0.02;
+const JUMP_RISE: f64 = 0.25;
+
+/// How many times a wall's stretch between two of its points is halved, at most.
+const WALL_DEPTH: u32 = 5;
 
 /// A feed move of the upright tool `y` off the axis from `p0` to `p1` (X, tip Z, A), split
 /// where the part rises above the straight move (`zf` the tip's lowest height there, on a grid
