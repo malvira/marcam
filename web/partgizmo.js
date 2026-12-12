@@ -85,6 +85,8 @@ export function partingHandles({ state, opInfo, $ }) {
       o.renderOrder = 900;
       o.userData.guide = true;
     });
+    // (one of the view's groups, as every other thing drawn in it)
+    v.groups.partingHandle = root;
     v.scene.add(root);
     g.root = root;
     g.readout = document.createElement("div");
@@ -169,6 +171,11 @@ export function partingHandles({ state, opInfo, $ }) {
       return;
     }
     if (!g.root) make();
+    else if (!g.root.parent) {
+      // (dropped with the last project: back in the view)
+      state.three.scene.add(g.root);
+      state.three.groups.partingHandle = g.root;
+    }
     g.root.visible = true;
     place(c);
   }
@@ -275,5 +282,17 @@ export function partingHandles({ state, opInfo, $ }) {
     return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];
   }
 
-  return { refresh, screenOf, state: g };
+  /** (a new project: nothing of the last one left) out of the view, the memory its shapes had
+   * there freed; put back when next shown. */
+  function drop() {
+    if (!g.root) return;
+    g.drag = null;
+    g.root.visible = false;
+    g.readout?.classList.add("hidden");
+    state.three.scene.remove(g.root);
+    delete state.three.groups.partingHandle;
+    g.root.traverse((o) => o.geometry?.dispose());
+  }
+
+  return { refresh, screenOf, drop, state: g };
 }
