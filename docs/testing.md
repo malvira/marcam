@@ -49,7 +49,9 @@ sh scripts/check.sh --fast
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
   flat's side goes 0.28 mm into the bar and passing it 0.1 mm clear, since 2026-12-11: the
-  toolpath survey's item 26f, red in the app, passed by `run`; MCP `plan`'s rapid count), and the
+  toolpath survey's item 26f, red in the app, passed by `run`; MCP `plan`'s rapid count; `run`
+  failing a pocket whose stepover `ops check` refuses, `simulate` and `toolpath` warning of it,
+  since 2026-12-12), and the
   WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);

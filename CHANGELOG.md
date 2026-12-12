@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### `marcam run` checks the operations it is given (2026-12-12)
+
+An operation its type refuses (a parameter out of range, unknown or missing; a tool of the wrong
+shape; one in a setup it does not fit) was planned and cut without a word by `marcam run`,
+`simulate` and `toolpath`: a pocket's stepover of 2, twice the tool's width, left ridges between
+its passes. Only `marcam ops check` said so. `run` now says each problem ("operation check: ...")
+and exits 1, as for its other checks; `simulate` and `toolpath` say them as warnings.
+
 ### Material left in 3D starts from the setup's stock (2026-12-12)
 
 `marcam left3d` and the app's Material left always began from a round bar, whatever the setup's

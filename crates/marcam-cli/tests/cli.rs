@@ -1003,3 +1003,56 @@ fn run_finds_a_rapid_whose_cutter_side_goes_through_the_stock() {
     assert!(s.contains("rapid check: none through the stock"), "{s}");
     std::fs::remove_dir_all(&out).ok();
 }
+
+#[test]
+fn run_simulate_and_toolpath_check_the_operations() {
+    // (2026-12-12: a pocket's stepover of 2, twice the tool's width, planned without a word;
+    // `ops check` refused it, `run` never asked)
+    let out = out_dir("opcheck");
+    std::fs::create_dir_all(&out).unwrap();
+    let plate = root().join("examples/plate");
+    std::fs::copy(plate.join("dome.stl"), out.join("dome.stl")).unwrap();
+    let text = std::fs::read_to_string(plate.join("plate.marcam.toml")).unwrap();
+    let at = text.find("type = \"pocket\"").unwrap();
+    let (head, tail) = text.split_at(at);
+    let bad = format!(
+        "{head}{}",
+        tail.replacen("stepover = 0.5", "stepover = 2.0", 1)
+    );
+    assert_ne!(bad, text);
+    let project = out.join("plate.marcam.toml");
+    std::fs::write(&project, bad).unwrap();
+    let o = bin()
+        .args(["run"])
+        .arg(&project)
+        .arg("--out")
+        .arg(out.join("nc"))
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&o.stdout);
+    assert!(!o.status.success(), "{s}");
+    assert!(
+        s.contains("operation check:") && s.contains("stepover = 2 is outside"),
+        "{s}"
+    );
+    for cmd in ["simulate", "toolpath"] {
+        let mut c = bin();
+        c.arg(cmd).arg(&project);
+        if cmd == "simulate" {
+            c.arg("--out").arg(out.join("sim"));
+        }
+        let o = c.output().unwrap();
+        let e = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            e.contains("warning: operation check:") && e.contains("stepover = 2 is outside"),
+            "{cmd}: {e}"
+        );
+    }
+    // (as written: none)
+    let o = bin()
+        .args(["toolpath", "examples/plate/plate.marcam.toml"])
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&o.stderr).contains("operation check"));
+    std::fs::remove_dir_all(&out).ok();
+}

@@ -19,7 +19,8 @@ USAGE:
       Plan the job, write one .nc file and one .png preview per program, verify
       each program and check it against the machine's limits, the holder and
       shank, gouges and rapids through the stock (as the web app's simulation
-      finds them). Exits 1 on any of them. The machine is
+      finds them), and first its operations against their types (`ops check`).
+      Exits 1 on any of them. The machine is
       --machine, else the job's \"machine\", else makera-z1-4axis. Built in:
       makera-z1-4axis, makera-carvera-4axis, makera-carvera-air-4axis,
       linuxcnc-4axis (see `marcam profiles list`).
@@ -205,6 +206,25 @@ fn project_dir(path: &str) -> PathBuf {
         let _ = std::fs::write(f, data);
     }
     dir
+}
+
+/// A project's operations checked against their types (`ops check`: parameters missing,
+/// unknown or out of range, a tool of the wrong shape, one in a setup it does not fit). A 0.1
+/// job: none. (A pocket's stepover of 2, twice the tool's width, was planned and cut without a
+/// word: `run`, `simulate` and `toolpath` never checked.)
+fn operation_problems(path: &str) -> Vec<String> {
+    read(path)
+        .ok()
+        .and_then(|t| marcam::project::Project::from_json_any(&t).ok())
+        .map(|(p, _)| p.check_operations())
+        .unwrap_or_default()
+}
+
+/// [`operation_problems`] said on stderr as warnings (`simulate`, `toolpath`).
+fn warn_operations(path: &str) {
+    for e in operation_problems(path) {
+        eprintln!("warning: operation check: {e}");
+    }
 }
 
 /// Read a job (0.1) or project (0.2; its setups are planned one after another as one job
@@ -732,6 +752,11 @@ fn cmd_run(o: &Opts) -> Result<ExitCode, String> {
     let part = |j: &Job| load_mesh(j, &dir).ok().flatten();
     marcam::carry::carry_stock(&mut jobs, &part, None).map_err(|e| format!("{job_path}: {e}"))?;
     let mut bad = 0;
+    // (an operation its type refuses fails the run, as the checks after planning do)
+    for e in operation_problems(job_path) {
+        println!("operation check: {e}");
+        bad += 1;
+    }
     let mut total = 0.0;
     for (setup, job) in &jobs {
         if jobs.len() > 1 {
@@ -1442,6 +1467,7 @@ fn left_on_block(
 
 fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
+    warn_operations(job_path);
     let job = load_job(job_path)?;
     let num = |name: &str, default: f64| -> Result<f64, String> {
         o.flag(name).map_or(Ok(default), |v| {
@@ -1648,6 +1674,7 @@ fn cmd_mesh_info(o: &Opts) -> Result<ExitCode, String> {
 
 fn cmd_toolpath(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
+    warn_operations(job_path);
     let job = load_job(job_path)?;
     let tps = plan_job(&job, job_path)?;
     let json = serde_json_string(&tps)?;
