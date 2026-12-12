@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The most material left is measured to the part's surface, not along the ray (2026-12-12)
+
+On the 4th axis the simulation's "material left max" read the stock's height over the part
+along the ray from the axis. Beside a wall that runs out nearly along the ray, such as a
+blade's face, that is many times what is on the wall: 1.67 mm on the ruled blades of the flank
+survey where 0.16 mm was left, and 3.18 mm on op_impeller where `marcam left3d` finds 0.62. For
+a mesh part it is now the distance from the stock to the part's surface (the gouge check's
+measure, as `left3d`'s). The mean is unchanged, and it costs no time: cells are measured from
+the highest read down until the rest read less than the most found.
+
 ### The gouge check no longer reads a tool touching a shoulder as cutting into it (2026-12-12)
 
 A rotary finish whose range ended beside a shoulder or disc was said to gouge the part there:

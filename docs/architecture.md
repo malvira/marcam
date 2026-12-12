@@ -279,6 +279,11 @@ mesh at hand there) are still along Z.
   (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
   a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
+  On the 4th axis the most left (`sim::deviation_with`) is, for a mesh part, the stock point's
+  distance to the part's surface, not its height over the part along the ray (beside a wall
+  that runs out nearly along the ray that reads many times what is on it); cells are measured
+  from the highest read down, stopping where the rest read less than the most found. The mean
+  is along the ray.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
 

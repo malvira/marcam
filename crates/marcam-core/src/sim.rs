@@ -1272,6 +1272,9 @@ pub fn deviation(stock: &RadialMap, part: &Part, x_lo: f64, x_hi: f64, tol: f64)
 /// A cell read deeper than this below the part (mm) is confirmed in 3D, where the part is a mesh.
 pub(crate) const GOUGE_CONFIRM: f64 = 1e-3;
 
+/// Material left over this (mm) is measured in 3D where the part is a mesh ([`deviation_with`]).
+pub(crate) const LEFT_CONFIRM: f64 = 0.01;
+
 /// How a stock point read below the part is checked against the part's mesh: its nearest point
 /// and which side of the part it is on, as [`crate::left3d`] measures material left.
 pub(crate) struct Confirm<'a> {
@@ -1295,6 +1298,23 @@ impl<'a> Confirm<'a> {
         Confirm {
             near: crate::left3d::Near::new(mesh, 1.0, Self::REACH),
             out: if volume < 0.0 { -1.0 } else { 1.0 },
+        }
+    }
+
+    /// How far the stock point `p` is outside the part (0: inside it), at most `radial` (its
+    /// height over the part along the ray from the axis).
+    pub(crate) fn left(&self, p: [f64; 3], radial: f64) -> f64 {
+        let reach = radial.min(Self::REACH);
+        match self.near.nearest_within(p, reach) {
+            Some((d, q, n)) if d <= reach => {
+                let side = (0..3).map(|k| (p[k] - q[k]) * n[k] * self.out).sum::<f64>();
+                if side < 0.0 {
+                    0.0
+                } else {
+                    radial.min(d)
+                }
+            }
+            _ => radial,
         }
     }
 
@@ -1344,6 +1364,8 @@ pub fn deviation_with(
     };
     let mut sum = 0.0;
     let mut confirm: Option<Confirm> = None;
+    // (cells read over LEFT_CONFIRM, measured in 3D below)
+    let mut high: Vec<(f64, usize, usize)> = Vec::new();
     for i in 0..g.nx {
         let x = g.x(i);
         if x < x_lo || x > x_hi {
@@ -1364,7 +1386,11 @@ pub fn deviation_with(
             let left = s - hi;
             d.cells += 1;
             sum += left.max(0.0);
-            d.max_left = d.max_left.max(left);
+            if left > LEFT_CONFIRM && part.mesh.is_some() {
+                high.push((left, i, j));
+            } else {
+                d.max_left = d.max_left.max(left);
+            }
             // (Mar's carry-through: 3340 "gouged" cells on the turned OD the knurl never
             // touched) a cell below the part that nothing here cut is where the stock started
             // (a piece carried in, at the previous setup's resolution), not a gouge of these
@@ -1388,6 +1414,22 @@ pub fn deviation_with(
             if gouge > tol {
                 d.gouge_cells += 1;
             }
+        }
+    }
+    // (26f's ruled blades: 1.67 mm "left" at X 0..1 beside each blade, 0.16 mm off its face,
+    // which runs out nearly along the ray; op_impeller 3.18 mm where left3d finds 0.62) the most
+    // left is measured in 3D, from the stock point to the part's surface, not along the ray from
+    // the axis: highest read first, as no cell is more in 3D than along its ray, until the rest
+    // read less than the most found
+    if let Some(m) = &part.mesh {
+        high.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for &(radial, i, j) in &high {
+            if radial <= d.max_left {
+                break;
+            }
+            let c = confirm.get_or_insert_with(|| Confirm::new(m));
+            let (s, (sn, cs)) = (stock.at(i, j), g.phi(j).dsin_cos());
+            d.max_left = d.max_left.max(c.left([g.x(i), s * cs, s * sn], radial));
         }
     }
     d.mean_left = if d.cells > 0 {
