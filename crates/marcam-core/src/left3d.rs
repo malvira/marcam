@@ -31,7 +31,9 @@ pub struct Left3d {
     /// of them, not stock left (a gouge would show in the gouge check).
     pub inside: usize,
     /// Points left more than 0.05 mm where no tool square to X reaches (the shank above the
-    /// ball meets the part: under an overhang): a 4-axis machine cannot finish them.
+    /// ball meets the part: under an overhang): a 4-axis machine cannot finish them. Material
+    /// LEFT on the part, never a cut into it (that is the gouge check's): "left under an
+    /// overhang".
     pub undercut: usize,
     pub max_undercut: f64,
     #[serde(skip)]
