@@ -324,7 +324,8 @@ fn ball_centres(tps: &[Toolpath]) -> Vec<[f64; 3]> {
 }
 
 /// How much further the picked triangles are from the ball, at most, than the rest of the part:
-/// 0 where it only ever touches them.
+/// 0 where it only ever touches them. (A ball touching nothing, on a link lifted off the picks
+/// between passes, finishes nothing: 0.)
 fn strays(mesh: &Mesh, on: &[bool], tps: &[Toolpath]) -> f64 {
     ball_centres(tps)
         .iter()
@@ -337,7 +338,12 @@ fn strays(mesh: &Mesh, on: &[bool], tps: &[Toolpath]) -> f64 {
                     .map(|(t, _)| distance(c, t))
                     .fold(f64::INFINITY, f64::min)
             };
-            near(true) - near(false)
+            let (p, q) = (near(true), near(false));
+            if p.min(q) > 1.01 {
+                0.0
+            } else {
+                p - q
+            }
         })
         .fold(f64::NEG_INFINITY, f64::max)
 }
