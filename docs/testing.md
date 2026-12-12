@@ -314,7 +314,7 @@ error each way; after, the feature is re-picked once and all three are derived a
 depths, pecks and the chamfer's width as they were; the
 listing names the feature's three workingsteps. Every fixture project without features saves
 with no feature key, the same text twice. `make_fixture` (ignored) writes the project. The
-usereye section "feature layer" opens the project in the app and checks the after setup plans.
+usereye section "feature layer" opens the project in the app and checks the after setup plans. On the op test part `op_block`: `tests/op_parts_survey44s.rs` adopts its 17 operations' picks into 12 features (14 signatures instead of 19; the top face shared by the facing and both engravings, the dome pocket by the three 3D ops, the 5 mm hole by its drill and thread), replaces the model by itself (all found again through their features), and checks the programs the same as the plain replace's, clean, the time in a band.
 
 ## Goldens
 
