@@ -27,27 +27,27 @@ Part A is air runs only: nothing is cut, the spindle stays off throughout.
 
 ### A1. `01_g18_sense_air.nc`: which way the arcs turn (about 1.5 min)
 
-5. Load it. Studio's preview: two arches standing UP above the bar (one going right, one coming
+4. Load it. Studio's preview: two arches standing UP above the bar (one going right, one coming
    back), then a flat half circle toward the back. If the preview shows them hanging DOWN, note it
    and still run it (Studio's preview and the machine can differ).
-6. Run. What happens:
+5. Run. What happens:
    - goes to 30 mm over the axis (17 mm over the bar), one short hop = marker 1
    - TEST 1: moves right toward the bar's end in an arch that RISES 10 mm and comes back down
    - two hops = marker 2
    - TEST 2: moves left in an arch that RISES again
    - TEST 3: a flat half circle toward the back and back, Z does not move, then a short move right
-7. PASS: both arches rise. STOP (feed hold) if an arch dips down toward the bar: report it, and do
+6. PASS: both arches rise. STOP (feed hold) if an arch dips down toward the bar: report it, and do
    not run anything else in Part A. (Even the wrong way it stays 7.5 mm over the bar.)
-8. Also report: any alarm, any Z soft-limit alarm (it goes to Z40 over the axis), whether Test 3 moved Z.
+7. Also report: any alarm, any Z soft-limit alarm (it goes to Z40 over the axis), whether Test 3 moved Z.
 
 ### A2. `02_lines_air.nc` then `02_arcfit_air.nc`: the real program in air (about 4 min each, spindle OFF)
 
-9. Both are the fixture's finishing program raised 21 mm: the lowest point is 16.5 mm over a 21 mm
+8. Both are the fixture's finishing program raised 21 mm: the lowest point is 16.5 mm over a 21 mm
    bar (even if the arcs turned the wrong way it would stay 5 mm over it; on a 25 mm bar 14.5 mm
    and 3 mm).
-10. Run the lines file first, then the arcs file. They should trace the same bead shapes at every
+9. Run the lines file first, then the arcs file. They should trace the same bead shapes at every
     angle, 60 passes round the bar.
-11. Compare: Studio's run time for each (marcam estimates 4:06 lines, 4:05 arcs, including the tool
+10. Compare: Studio's run time for each (marcam estimates 4:06 lines, 4:05 arcs, including the tool
     change), smoothness (stutter or pauses where a bead's curve starts or ends, in the arcs file
     especially), any alarm. PASS: same path, no pauses, no alarm. That is the end of Part A.
 
