@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Rotary wall, deburr and pocket picks without "unknown parameter" (2026-12-12)
+
+Picking a face for rotary wall finishing, rotary deburring or a rotary pocket showed
+"setup1 / op10: rotary_wall: unknown parameter \"faces\"" in red under the operations, though the
+operation kept to the faces picked (v4.8.10, v5.0.1, v5.0.2): their picks write the faces into
+the operation itself, and the project check knew only the form's fields. It now knows those
+three take them; on any other operation a `faces` field is still reported.
+
 ### The most material left is measured to the part's surface, not along the ray (2026-12-12)
 
 On the 4th axis the simulation's "material left max" read the stock's height over the part
