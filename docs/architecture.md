@@ -447,7 +447,8 @@ once the pointer has rested on the field 300 ms or it has the focus (otherwise t
 A field at its default is grey italic; an empty Auto field says Auto. Not scrub fields: tools,
 choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, `floor`,
 `index_a`, the ranges, the typed geometry under Advanced), the finish slider, lists and driven
-fields. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
+fields. Every single number is centred, a scrub field or not (`input.num`, decimal and number
+inputs); names and lists stay left. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
 centre of the 3D view, over it, so the view keeps all its room; the view cube stays in its corner.
 
 The toggles come in two sets (`machining.js`, `setViewMode`): planning (`marcam.view.plan`: the

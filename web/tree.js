@@ -1329,7 +1329,11 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           // (a scrub field, see scrub.js: dragged, typed, nudged)
           const data = `data-scrub="${p.kind === "integer" ? "int" : ""}" data-unit="${esc(p.unit || "")}"${p.min != null ? ` data-min="${p.min}"` : ""}${p.max != null ? ` data-max="${p.max}"` : ""}${p.typical != null ? ` data-typical="${p.typical}"` : ""}${typeof p.default === "number" ? ` data-default="${p.default}"` : ""}`;
           html += `<label title="${esc(p.help)}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;
-        } else html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${ph}"></label>`;
+        } else {
+          // (Mar: a position's number centred as the scrub fields' are; a list stays left)
+          const one = (p.kind === "number" || p.kind === "integer") && !Array.isArray(v);
+          html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${ph}"${one ? ' class="num" inputmode="decimal"' : ""}></label>`;
+        }
       }
     };
     for (const p of ty.params) {

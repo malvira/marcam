@@ -590,3 +590,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .scrub.bad > input[data-scrub] { color: var(--bad) !important; font-style: normal; border-color: var(--bad) !important; background: var(--bad-bg) !important; }
 .scrub-why { position: absolute; top: calc(100% + 2px); left: 0; z-index: 30; padding: 2px 7px; border: 1px solid var(--bad); border-radius: 4px; background: var(--panel); color: var(--bad); font-size: 11px; font-style: normal; line-height: 16px; white-space: nowrap; cursor: text; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
 .fit-row .scrub { width: 7em; }
+
+/* (Mar: "yes", 2026-12-12) every single number centred, as the scrub fields are: positions and
+   coordinates typed by hand, the offsets, the dialogs' numbers; names and lists stay left */
+input.num, input[inputmode="decimal"], input[type="number"] { text-align: center; }
