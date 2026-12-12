@@ -344,6 +344,14 @@ Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other 
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+### Handles for the stock's size (2026-12-11)
+
+While the Stock is selected, the 3D view has handles for its size, drawn like an operation's limits:
+- A block gets handles on its X and Y sides (it grows about its middle) and on its bottom (its top stays at Z0).
+- A 4th-axis bar gets handles on its back end (its length) and on its top (its diameter, side, height or across flats), plus a rectangular bar's side.
+
+As you drag a handle, its field in the Stock's pane and the stock in the view follow live. Sizes snap to 0.1 mm, or 0.01 mm with Shift. When you let go, the stock takes the size once, as if typed, and plans once.
+
 ### The view follows a stock size as you drag it (2026-12-11)
 
 Dragging or nudging a stock size in the Stock's pane redraws the stock, the vise's jaws and the chuck in the 3D view at every step, before you let go. The setup dialog's preview follows the same way. Nothing is planned until you let go, then it plans once. Operation fields have nothing to draw before they plan, so for those the view waits for the release.
