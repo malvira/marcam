@@ -414,4 +414,6 @@ the X range and its lowest within a tool's radius round, stands highest; ties (a
 the tool) go to the most part over three tools' widths, the rib's middle. The clearing stops short
 of the walls at the grid's two ends; after each level a pass along X at each end (the allowed cell
 nearest the seam, where the level cut; a `--- along the wall beside the seam ---` comment) takes it
-(`PocketReport::seam_passes`).
+(`PocketReport::seam_passes`). From one X to the next a pass steps as a staircase through cells
+allowed and cut at the level, never a straight move across (one rode over a blade where the wall's
+nearest cell jumped round); where there is none, it ends and another starts.

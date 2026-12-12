@@ -256,23 +256,54 @@ pub fn rotary_pocket(
         // (survey item 17) the seam on the part: the clearing stops short of the walls each side
         // of it (the seam's band, at the grid's ends); a pass along X at each end, the tool's
         // centre at the allowed cell nearest the seam, where the clearing has cut (at most a
-        // radius of material beside it)
+        // radius of material beside it). From one X to the next it goes cell by cell, a
+        // staircase through cells allowed and cut (12-12: a straight move from one X's cell to
+        // the next's, where the wall's nearest cell jumped 34 degrees round, rode over a blade
+        // and cut into its edge, 0.1 mm); where there is none, the pass ends and another starts
         if full && op.seam == "part" {
+            let ok = |i: usize, j: usize| allowed[j * g.nx + i] && cl.cut[j * g.nx + i];
             for end in [false, true] {
+                // (nearer the seam: a larger j at the grid's far end, a smaller at its start)
+                let nearer = |p: usize, q: usize| if end { p > q } else { p < q };
                 let mut run: Vec<[f64; 2]> = Vec::new();
                 let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+                let mut last: Option<(usize, usize)> = None;
                 for i in 0..g.nx {
                     let mut js: Box<dyn Iterator<Item = usize>> = if end {
                         Box::new((0..g.ny).rev())
                     } else {
                         Box::new(0..g.ny)
                     };
-                    let hit = js.find(|&j| allowed[j * g.nx + i]);
-                    match hit.filter(|&j| cl.cut[j * g.nx + i]) {
-                        Some(j) => run.push(g.point(j * g.nx + i)),
-                        None if run.len() > 1 => runs.push(std::mem::take(&mut run)),
-                        None => run.clear(),
+                    let hit = js
+                        .find(|&j| allowed[j * g.nx + i])
+                        .filter(|&j| cl.cut[j * g.nx + i]);
+                    let Some(j) = hit else {
+                        if run.len() > 1 {
+                            runs.push(std::mem::take(&mut run));
+                        }
+                        run.clear();
+                        last = None;
+                        continue;
+                    };
+                    if let Some((pi, pj)) = last {
+                        // the corner: in the row whose cell is nearer the seam, at the other's
+                        // A (the cells between in that row are on the clearing's side of it)
+                        let (ci, cj) = if nearer(j, pj) { (i, pj) } else { (pi, j) };
+                        let (lo, hi) = (j.min(pj), j.max(pj));
+                        let stairs = ok(ci, cj) && (lo..=hi).all(|k| ok(ci, k));
+                        if stairs {
+                            if (ci, cj) != (pi, pj) && (ci, cj) != (i, j) {
+                                run.push(g.point(cj * g.nx + ci));
+                            }
+                        } else {
+                            if run.len() > 1 {
+                                runs.push(std::mem::take(&mut run));
+                            }
+                            run.clear();
+                        }
                     }
+                    run.push(g.point(j * g.nx + i));
+                    last = Some((i, j));
                 }
                 if run.len() > 1 {
                     runs.push(run);

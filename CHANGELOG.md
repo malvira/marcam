@@ -13,6 +13,9 @@
   clearing's entries 19 become 16 (plus 8 short wall passes), points over 0.5 mm 24,777 (over
   0.05 mm fewer than before: 55,062 against 55,663). With ribs wider than the tool (5 mm) it is
   5 s slower (5:50 against 5:45) and leaves less (27,640 against 29,696).
+- (fix, 12-12) The passes along the walls beside a seam on the part no longer cut into a blade
+  where the wall turns sharply round (op_impeller: 0.1 mm into a blade, now 0.0055 mm): they go
+  cell by cell through what the level cleared.
 
 ### Rotary wall finishing keeps to the faces picked (2026-12-12)
 
