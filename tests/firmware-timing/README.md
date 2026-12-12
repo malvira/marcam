@@ -70,4 +70,6 @@ What the Z1 does:
 - No G93: inverse time is not taken.
 
 The Z1 profile's `feed_mode` and the time estimate are fixed to this in the bug-fix flow, not on
-this branch.
+this branch: the feed mode `linear_or_arc` (fix/z1-feed-mode, "The Makera Z1's feeds on moves
+with A as the machine reads them", 2026-12-12), its post writing F so the tool's feed holds under
+this rule. `crates/marcam-core/tests/timing.rs` there checks each program above.
