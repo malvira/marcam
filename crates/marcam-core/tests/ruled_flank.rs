@@ -112,7 +112,7 @@ fn flank_cuts_the_ruled_faces_in_a_fraction_of_the_time() {
             (radial < 0.3
                 && n[0].abs() < 0.3
                 && (11.0..19.0).contains(&rho)
-                && (3.0..37.0).contains(&c[0]))
+                && (-37.0..-3.0).contains(&c[0]))
             .then_some(c)
         })
         .collect();

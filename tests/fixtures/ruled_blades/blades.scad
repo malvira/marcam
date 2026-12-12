@@ -5,7 +5,8 @@
 thick = 3;
 twist = 10;
 $fn = 90;
-rotate([0, 90, 0]) rotate([0, 0, 0])
+// (on the bar's frame: X0 the front face, the part toward -X)
+translate([-40, 0, 0]) rotate([0, 90, 0]) rotate([0, 0, 0])
 linear_extrude(height = 40, twist = twist, slices = 160)
 union() {
     circle(r = 10);

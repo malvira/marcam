@@ -302,7 +302,7 @@ short enough to simulate to its end).
 
 Flank cutting of ruled walls (survey item 26): `tests/ruled_flank.rs` on
 `tests/fixtures/ruled_blades/ruled_blades_before_after.marcam` (a hub with four blades twisted
-10 degrees over 40 mm, the stock 0.3 over each face): the waterlines with a 3.175 ball against
+10 degrees over 40 mm at X -40..0, on the bar's frame, the stock 0.3 over each face): the waterlines with a 3.175 ball against
 `flank` with a 6 mm flat. It measures each blade-face point's distance from the nearest place
 the tool's surface reached: the flank program under a tenth of the time, nothing over 0.03 mm
 left and nothing cut into; no NC issue for either. `no_rapid_through_the_stock` runs the
