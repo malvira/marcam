@@ -79,7 +79,9 @@ fn job() -> Job {
     .unwrap()
 }
 
-/// A controller's clock: F along X, Y, Z and A together, degrees as mm, to 4000 (the Z1's), rapids
+/// A controller's clock as the Z1 keeps it (timed on the machine, 2026-12-11): F along X, Y, Z or
+/// along A's arc at the tool's distance from the axis, whichever is longer, a turn alone in
+/// deg/min, to 4000 (the Z1's), rapids
 /// at 4000 mm/min and A at 1800 deg/min, the whole from A 0 (no acceleration); (cutting, rapids)
 /// in seconds, and the most a rapid turns A.
 fn clock(g: &str) -> (f64, f64, f64) {
@@ -128,7 +130,13 @@ fn clock(g: &str) -> (f64, f64, f64) {
             most = most.max(turn);
         } else {
             assert!(f > 0.0, "{line}");
-            cut += lin.hypot(turn) / f.min(4000.0) * 60.0;
+            let r = (p[1].hypot(p[2]) + q[1].hypot(q[2])) / 2.0;
+            let len = if lin > 1e-9 {
+                lin.max(r * turn.to_radians())
+            } else {
+                turn
+            };
+            cut += len / f.min(4000.0) * 60.0;
         }
         p = q;
     }

@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateSync } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
@@ -180,6 +180,40 @@ function starStl(dy, dz) {
 
 /** A binary STL's triangles each cut in four `times` times over (the same shape, 4^times as
  *  many triangles: a model as finely made as one from OpenSCAD). */
+/** Binary STL `bytes` written as OpenSCAD writes an ASCII STL (its numbers in full). */
+function asciiStl(bytes) {
+  const n = bytes.readUInt32LE(80);
+  const f = (v) => v.toPrecision(15);
+  const parts = ["solid OpenSCAD_Model\n"];
+  for (let t = 0; t < n; t++) {
+    const o = 84 + 50 * t;
+    const g = (k) => f(bytes.readFloatLE(o + 4 * k));
+    parts.push(`  facet normal ${g(0)} ${g(1)} ${g(2)}\n    outer loop\n      vertex ${g(3)} ${g(4)} ${g(5)}\n      vertex ${g(6)} ${g(7)} ${g(8)}\n      vertex ${g(9)} ${g(10)} ${g(11)}\n    endloop\n  endfacet\n`);
+  }
+  parts.push("endsolid OpenSCAD_Model\n");
+  return Buffer.from(parts.join(""));
+}
+
+/** A zip of `[name, bytes]` files, stored (not compressed). */
+function storedZip(files) {
+  const chunks = [], dir = [];
+  let at = 0;
+  for (const [name, data] of files) {
+    const nm = Buffer.from(name), crc = crc32(data);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt32LE(crc, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(nm.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt32LE(crc, 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(at, 42);
+    chunks.push(h, nm, data);
+    dir.push(c, nm);
+    at += 30 + nm.length + data.length;
+  }
+  const size = dir.reduce((a, b) => a + b.length, 0);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(size, 12); e.writeUInt32LE(at, 16);
+  return Buffer.concat([...chunks, ...dir, e]);
+}
+
 function denserStl(bytes, times) {
   let tris = [];
   const n = bytes.readUInt32LE(80);
@@ -284,7 +318,7 @@ const SECTION_S = {
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
   "a custom toolpath": [38, 46], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
-  "the stock without a click": [30, 186], "toolpaths drawn as they are planned": [25, 34],
+  "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
@@ -4045,6 +4079,80 @@ try {
     check("My tools saved before: the new ones added once, what was changed or taken out kept so", mine === 3 && grown.n === 122 && /[(]122[)]/.test(grown.option) && grown.first === "Mine" && grown.stickout === 19 && grown.mats > 3 && grown.ball && !grown.out && kept.n === 121, JSON.stringify({ mine, grown, kept }));
     await read(`(() => { for (const [k, v] of ${libs0}) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; })()`);
     await clean("Makera's tools in the library");
+  }
+  // ---------------------------------------------------------------- a big ASCII STL
+  // (Mar: the impeller rendered by OpenSCAD as an ASCII STL, 147 MB: the page froze 15 minutes
+  // and more, nothing said) the finned hub cut into 446,464 triangles, written as OpenSCAD writes
+  // an ASCII STL (about 140 MB): imported, then opened in a project (.marcam) beside it. Each
+  // read in a worker: the page answers all the while (its main thread never held 2 s while
+  // the file is read), "Reading <file>... N s" said as it goes; then the part drawn. A broken
+  // one: what is wrong with it said, in red, the page not stuck.
+  if (want("a big ASCII STL")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-ascii-"));
+    const big = join(dir, "dense_hub_ascii.stl");
+    writeFileSync(big, asciiStl(denserStl(readFileSync(join(root, "tests", "fixtures", "finned_hub.stl")), 4)));
+    const mb = readFileSync(big).length / 1e6;
+    // (the page's heartbeat: every 100 ms; the longest wait between beats while a file is read)
+    const beat = "(() => { const st = document.getElementById('status'); window.__beat = { last: performance.now(), worst: 0, all: 0, said: [] }; clearInterval(window.__beatId); window.__beatId = setInterval(() => { const b = window.__beat, now = performance.now(), t = st.textContent; b.all = Math.max(b.all, now - b.last); if (/^Reading /.test(t)) { b.worst = Math.max(b.worst, now - b.last); if (b.said[b.said.length - 1] !== t) b.said.push(t); } b.last = now; }, 100); return true; })()";
+    const beats = () => read("(() => { const b = window.__beat; return { worst: Math.round(b.worst), all: Math.round(b.all), said: b.said.slice(-3), n: b.said.length }; })()");
+    const fresh = async () => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile");
+      await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+      await settled();
+      await read(beat);
+    };
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    };
+    const named = () => read("/dense_hub_ascii/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')");
+    // imported
+    await fresh();
+    let t0 = Date.now();
+    await give("#importStlFile", big);
+    await waitFor(async () => (await named()) && (await partDrawn()), "the big ASCII STL imported", 180000 * SLACK).catch(() => {});
+    const took = (Date.now() - t0) / 1000;
+    await settled();
+    const b1 = await beats();
+    const d1 = await partDrawn();
+    await shot("ascii_stl_import");
+    check(`a big ASCII STL (${mb.toFixed(0)} MB) imported: read with the page answering (longest wait under 2 s), how long said as it goes, the part drawn`,
+      mb > 120 && b1.worst < 2000 && b1.said.some((t) => /^Reading dense_hub_ascii\.stl\.\.\./.test(t)) && !!d1 && d1.w > 50, JSON.stringify({ mb: +mb.toFixed(0), took, ...b1, drawn: d1 }));
+    await clean("a big ASCII STL imported");
+    // in a project, beside it
+    const project = join(dir, "big_ascii.marcam");
+    writeFileSync(project, storedZip([
+      ["project.toml", Buffer.from(['schema_version = "0.2"', 'name = "big_ascii"', "", "[[models]]", 'id = "part"', 'name = "dense_hub_ascii.stl"', 'kind = "mesh"', 'file = "dense_hub_ascii.stl"', 'axis = "x"', "translate = [0.0, 0.0, 0.0]", "", "[[tools]]", "number = 1", 'description = "3.175 mm flat end mill, 12 mm flute"', 'kind = "flat"', "diameter = 3.175", "flute_length = 12.0", "", "[[setups]]", 'id = "setup1"', 'name = "Rotary 4th axis"', 'machine = "makera-z1-4axis"', 'kind = "rotary"', "clearance = 3.0", 'part = ["part"]', "spindle_rpm = 12000", "operations = []", "outputs = []", "", "[setups.stock]", 'shape = "cylinder"', "radius = 20.0", "length = 40.0", "", "[setups.holding]", 'kind = "rotary_chuck"', "tailstock = false", ""].join("\n"))],
+      ["dense_hub_ascii.stl", readFileSync(big)],
+    ]));
+    await fresh();
+    t0 = Date.now();
+    await give("#projectOpenFile", project);
+    await waitFor(async () => /^Opened/.test(await read("document.getElementById('status').textContent")) && (await partDrawn()), "the project opened", 180000 * SLACK).catch(() => {});
+    const took2 = (Date.now() - t0) / 1000;
+    await settled();
+    const b2 = await beats();
+    const d2 = await partDrawn();
+    check("a big ASCII STL in a project (.marcam): opened with the page answering (longest wait under 2 s), how long said as it goes, the part drawn",
+      b2.worst < 2000 && b2.said.some((t) => /^Reading dense_hub_ascii\.stl\.\.\./.test(t)) && !!d2 && d2.w > 50, JSON.stringify({ took: took2, ...b2, drawn: d2 }));
+    // (opened, not planned: its Generate card is the page's, as for any project opened)
+    const e2 = await read("({ error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent, dialog: [...document.querySelectorAll('dialog')].some((d) => d.open && !d.classList.contains('embedded')) })");
+    check("a big ASCII STL in a project: no dialog, no red error", !e2.error && !e2.dialog, JSON.stringify(e2));
+    // broken: a vertex that is not numbers
+    const bad = join(dir, "broken_ascii.stl");
+    writeFileSync(bad, "solid broken\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 x\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid broken\n");
+    await fresh();
+    await give("#importStlFile", bad);
+    await waitFor(() => read("!document.getElementById('error').classList.contains('hidden')"), "the error said", 30000).catch(() => {});
+    const e = await read("({ error: document.getElementById('error').textContent, status: document.getElementById('status').textContent, state: document.body.dataset.state })");
+    check("a broken ASCII STL: what is wrong said in red (the line), the page not left busy", /broken_ascii\.stl: line 5: a vertex/.test(e.error) && e.state !== "busy", JSON.stringify(e));
+    await read("(() => { clearInterval(window.__beatId); document.getElementById('error').classList.add('hidden'); return true; })()");
+    rmSync(dir, { recursive: true, force: true });
   }
   // ---------------------------------------------------------------- a dense model, typed in
   // (Mar's impeller from OpenSCAD, 355,710 triangles: its indexed roughing refused, "set too fine
