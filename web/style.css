@@ -317,6 +317,8 @@ details.menu[open] > summary { border-color: var(--accent); }
 .left-bar .lb-ticks { order: -1; display: flex; flex-direction: column; justify-content: space-around; text-align: right; color: var(--muted, #888); }
 .left-bar .lb-end { cursor: text; border-bottom: 1px dotted var(--muted, #888); }
 .left-bar .lb-edit { width: 4.5em; font-size: 10px; padding: 0 2px; }
+.left-bar .lb-over { display: flex; align-items: center; gap: 3px; color: var(--muted, #888); }
+.left-bar .lb-over i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: rgb(255, 0, 255); }
 .left-bar .lb-reset { padding: 0 4px; font-size: 11px; line-height: 1.3; border: none; background: transparent; color: var(--muted, #888); cursor: pointer; }
 .view-toggles { position: absolute; top: 6px; left: 6px; z-index: 6; display: flex; gap: 2px; padding: 2px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
 .view-toggles button { display: inline-flex; align-items: center; gap: 1px; padding: 3px 4px; min-width: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted, #888); cursor: pointer; line-height: 0; }
