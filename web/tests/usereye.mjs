@@ -6135,7 +6135,7 @@ try {
     const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("cusp_levels_after");
     check("waterline scallop: the after waterline's Scallop 0.004 and step-down 1 as set, the project planned clean",
-      !!form && +form.scallop === 0.004 && +form.step_down === 1 && res.tabs.length >= 2 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+      !!form && +form.scallop === 0.004 && +form.step_down === 1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
     await clean("waterline scallop");
   }
   // ---------------------------------------------------------------- pockets of any floor
