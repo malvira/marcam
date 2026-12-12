@@ -570,7 +570,7 @@ The standard check for any operation that cuts to the part: judge it on the part
 - In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`; the face-by-face report:
   `--test coverage` (not in `--fast`), on `tests/fixtures/leaning_fins` (its `.scad` beside it): uncut,
   every face left and none gouged; after a rotary finish, the faces under the fins partly out of reach,
-  and a flowline on the blade sides picked from the report's rest faces leaves far less on them.
+  and a flowline on the blade sides picked from the report's rest faces leaves far less on them. On the op test part `op_turned`: `tests/op_parts_survey11.rs` reports face by face after its roughing and after roughing and finish (the same faces, none gouged, no face left more after the finish, its diameters left none, the share over 0.05 mm in a band each time).
 
 - On the 4th axis it counts apart, and does not fail on, what is left where no tool reaches: inside
   corners narrower than the ball, and faces under an overhang (`undercut`, `max_undercut`,
