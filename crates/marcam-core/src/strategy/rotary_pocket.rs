@@ -39,10 +39,13 @@ fn levels(top: f64, floor: f64, step: f64) -> Vec<f64> {
 }
 
 /// Plan a rotary pocket. `stock_top(x, a)`: the stock's radius there (the bar, or what the
-/// operations before left); `safe_r`: the radius the tool crosses at.
+/// operations before left); `safe_r`: the radius the tool crosses at. `picked`: the tool's
+/// drop-cutter on the picked faces alone; only where it comes down on them is cleared (the
+/// picks' pocket), None: the whole range.
 pub fn rotary_pocket(
     b: &mut Builder,
     dc: &DropCutter,
+    picked: Option<&DropCutter>,
     stock_top: &dyn Fn(f64, f64) -> f64,
     safe_r: f64,
     op: &RotaryPocket,
@@ -96,6 +99,8 @@ pub fn rotary_pocket(
     };
     let mut part = vec![0.0f64; nx * na];
     let mut top = vec![0.0f64; nx * na];
+    // (where the tool comes down on the picks: their pocket)
+    let mut ours = vec![true; nx * na];
     for j in 0..na {
         if crate::budget::over() {
             return Ok(PocketReport::default());
@@ -105,6 +110,9 @@ pub fn rotary_pocket(
             part[j * nx + i] =
                 (dc.radius_at(x, a, op.min_radius) + op.leave_radial).max(op.min_radius);
             top[j * nx + i] = stock_top(x, a);
+            if let Some(p) = picked {
+                ours[j * nx + i] = p.radius_at(x, a, -1.0) > -1.0 + 1e-9;
+            }
         }
     }
     let idx = |x: f64, a: f64| -> usize {
@@ -123,7 +131,11 @@ pub fn rotary_pocket(
     for j in 0..na {
         for i in 0..nx {
             let (x, a) = xa(i, j);
-            if x >= x0 - 1e-9 && x <= x1 + 1e-9 && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9)) {
+            if x >= x0 - 1e-9
+                && x <= x1 + 1e-9
+                && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                && ours[j * nx + i]
+            {
                 floor = floor.min(part[j * nx + i]);
             }
         }
@@ -143,6 +155,7 @@ pub fn rotary_pocket(
                 if x >= x0 - 1e-9
                     && x <= x1 + 1e-9
                     && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                    && ours[j * nx + i]
                     && p <= floor + super::three_axis::LEVEL_TOL
                 {
                     top_of = top_of.max(p);
@@ -151,6 +164,13 @@ pub fn rotary_pocket(
         }
         top_of
     };
+    if !floor.is_finite() {
+        b.warnings.push(
+            "rotary pocket: the tool comes down on none of the picked faces in its range, nothing cut"
+                .into(),
+        );
+        return Ok(PocketReport::default());
+    }
     let climb = true;
     let params = Params {
         r: r_tool,
@@ -193,7 +213,7 @@ pub fn rotary_pocket(
                 && p[0] <= x1 + 1e-9
                 && (p[1].abs() <= s_half - m + 1e-9)
                 && (!full || p[1].abs() < s_half - m - 0.5 * h);
-            allowed[c] = inside && at(&part, p[0], a) <= r + 1e-9;
+            allowed[c] = inside && at(&part, p[0], a) <= r + 1e-9 && ours[idx(p[0], a)];
             stock[c] = t > r + 1e-3;
             // (nothing left above the level before: come in from there)
             open[c] = t <= above + 1e-3;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A rotary pocket keeps to the faces picked (2026-12-12)
+
+A pick on a rotary pocket set its faces, but the operation had no `faces` to hold them, as rotary wall finishing and deburring had none: they were dropped and the whole X range was cleared, every channel round the bar. It now keeps them and clears only where the tool comes down on the faces picked (a channel's floor picked: that channel, up its walls); a pick the tool never comes down on cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one channel's floor picked, only that channel is cleared (before: all three). `tests/rotary_pocket_picked.rs`.
+
 ### Rotary deburring keeps to the faces picked (2026-12-12)
 
 A pick on a rotary deburr set its faces, but the operation had no `faces` to hold them, as rotary wall finishing had none: they were dropped and every sharp edge in the X range was chamfered. It now keeps them and chamfers only the edges of the faces picked (one of an edge's two faces among them); a pick with no such edge cuts nothing and says so. Projects with no faces picked are planned as before. On the test hub with one fin's tip picked, only that fin's edges are chamfered (before: all three fins'). `tests/rotary_deburr_picked.rs`.

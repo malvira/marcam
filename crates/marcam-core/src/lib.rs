@@ -2812,6 +2812,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryPocket(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+                // (its picks were dropped, as rotary wall finishing's were: Mar, "It doesn't look
+                // like wall stays on the picked surfaces") the pocket over the faces picked
+                let sel = if o.faces.is_empty() {
+                    None
+                } else {
+                    let (s, _) = faces_and_beside(mesh, &o.faces, 0.0)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
+                };
                 // the stock: the bar (or the piece carried in), or with `rest` as the
                 // operations before (and this program so far) left it, in 3D
                 let rest3d = if o.rest {
@@ -2843,7 +2852,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let j = ((a.rem_euclid(360.0) / 360.0 * g.na as f64).round() as usize) % g.na;
                     m.r[i * g.na + j] as f64
                 };
-                let rep = strategy::rotary_pocket(&mut b, &dc, &top, safe_r, o)
+                let rep = strategy::rotary_pocket(&mut b, &dc, sel.as_deref(), &top, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 if rep.plunges > 0 {
                     b.warnings.push(format!(

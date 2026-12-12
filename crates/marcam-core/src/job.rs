@@ -2233,6 +2233,10 @@ pub struct RotaryAdaptiveFinish {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryPocket {
     pub tool: u32,
+    /// Face regions of the part mesh whose pocket it clears: only where the tool over them comes
+    /// down on them (a channel's floor picked: that channel). Empty: the whole range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
     /// Angular extent `[from, to]` (degrees) round the axis.
