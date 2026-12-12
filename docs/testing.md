@@ -308,7 +308,12 @@ the tool's surface reached: the flank program under a tenth of the time, nothing
 left and nothing cut into; no NC issue for either. `no_rapid_through_the_stock` runs the
 app's simulation (`simulate_job`) on both: no rapid through the stock (the first flank build
 came down G0 beside each blade, 8 through the 0.3 left on it). The usereye section "flank cut" opens the
-project and checks the after setup plans clean.
+project and checks the after setup plans clean. `tests/op_parts_survey26f.rs` runs it on the op test part
+`op_impeller` (op4, waterlines with the 2 mm ball against `flank` with the 3.175 flat; the shared
+helper `tests/op_parts/mod.rs`): both plan clean (gouge <= 0.01 mm, no NC issue; the first flank
+build ran the flat 3.03 mm into the back disc and fed its descents at the cutting feed), the flank
+program under a tenth of the lines and 0.3 of the time, warning that it cut 8 walls short at the
+disc and cannot follow the blades' twist (mean 0.14 mm left on the faces against 0.013).
 
 ## Goldens
 
