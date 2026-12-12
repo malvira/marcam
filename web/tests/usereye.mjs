@@ -6135,7 +6135,7 @@ try {
     const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("deburr3d_after");
     check("3D chamfer: the after chamfer's edges \"part\" as set, the project planned",
-      form.edges === "part" && res.tabs.length >= 2 && !res.error, JSON.stringify({ form, res }));
+      form.edges === "part" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify({ form, res }));
     await clean("3D chamfer");
   }
   // ---------------------------------------------------------------- pockets of any floor
