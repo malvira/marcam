@@ -726,6 +726,21 @@ fn simulate_and_left3d_take_a_block_in_a_vise() {
             && stdout.contains("below the part: deepest 0.0"),
         "{stdout}"
     );
+    // (--json says where the deepest cell below the part is: X, Y, or null with none)
+    let o = bin()
+        .args(["left3d", "examples/plate/plate.marcam.toml", "--json"])
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let at = &v["gouge_at"];
+    assert!(
+        v["kind"] == "block"
+            && (at.is_null() && v["max_gouge"] == 0.0
+                || at.as_array().is_some_and(|a| a.len() == 2
+                    && a.iter()
+                        .all(|c| c.as_f64().is_some_and(|c| (0.0..=100.0).contains(&c))))),
+        "{v}"
+    );
     std::fs::remove_dir_all(&out).ok();
 }
 
@@ -887,4 +902,51 @@ fn simulate_starts_from_a_stock_from_a_file() {
     ));
     assert_eq!(file.len(), 2, "{file:?}");
     assert!(file[0] > boxed[0], "{file:?} vs the box's {boxed:?}");
+}
+
+#[test]
+fn convert_bundle_keeps_a_stock_from_a_file() {
+    // (Mar, 2026-12-10: `convert --bundle` wrote the part's file only; the bundle opened in the
+    // web app without its stock, a fixture plate and its blank, until it was added by hand)
+    let dir = out_dir("bundle-stock");
+    std::fs::copy(root().join("examples/plate/dome.stl"), dir.join("dome.stl")).unwrap();
+    let block = [[0.0, -10.0], [40.0, -10.0], [40.0, 1.0], [0.0, 1.0]];
+    let blank = prism(0.0, 60.0, &block);
+    std::fs::write(dir.join("blank.stl"), &blank).unwrap();
+    let plate = std::fs::read_to_string(root().join("examples/plate/plate.marcam.toml"))
+        .unwrap()
+        .replace(
+            "shape = \"box\"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]",
+            "shape = \"file\"\nfile = \"blank.stl\"",
+        );
+    assert!(plate.contains("file = \"blank.stl\""));
+    std::fs::write(dir.join("plate.marcam.toml"), plate).unwrap();
+    let bundle = dir.join("plate.marcam");
+    let o = bin()
+        .arg("convert")
+        .arg(dir.join("plate.marcam.toml"))
+        .arg("--bundle")
+        .arg(&bundle)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let (_, files) = marcam::project_file::read_bundle(&std::fs::read(&bundle).unwrap()).unwrap();
+    let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["dome.stl", "blank.stl"]);
+    assert_eq!(files[1].1, blank);
+    // and the bundle alone, away from the files: simulated from that stock
+    let alone = out_dir("bundle-stock-alone").join("plate.marcam");
+    std::fs::copy(&bundle, &alone).unwrap();
+    let o = bin()
+        .args(["simulate", "--sim-res", "coarse", "--out"])
+        .arg(alone.parent().unwrap().join("out"))
+        .arg(&alone)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
 }

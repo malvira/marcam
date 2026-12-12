@@ -518,7 +518,8 @@ stepover for the scallop.
 1. `face` the top (flat end mill), `depth` = what is above the part.
 2. `rough3d` (adaptive clearing) for 3D shapes, or `pocket` for pockets (`adaptive = true` for
    clearing; a non-flat floor: `follow_floor = true`).
-3. `drill` (pecking) or `bore` (helical) holes; `thread_mill` threads.
+3. `drill` (pecking `peck` mm at a time; `peck = 0` drills the hole in one pass) or `bore`
+   (helical) holes; `thread_mill` threads.
 4. Finishing: `raster3d`, `waterline` or `adaptive_finish` (ball) for 3D surfaces and fillets;
    `contour` for walls.
 5. `chamfer` edges and holes (V-bit), `engrave` / `vcarve` text.
@@ -565,12 +566,16 @@ included), prints the material left and the deepest gouge per program, and write
 per program; look at them. `left3d` measures what is left after the last program (exit 1 over
 0.05 mm anywhere the tool can reach) and names the worst points: on the 4th axis by X, radius
 and angle (and it first says whether the part's mesh is closed), in a vise by X and Y against
-the part's top. They say which operation to extend or refine: a front edge (section 5's
+the part's top, with the deepest cell below it (`gouge_at` in `--json`). They say which operation to extend or refine: a front edge (section 5's
 `x_range`), a scallop (a smaller stepover or `finish`; the plate example's fillet needs
 `finish = 0.1`, at 0.5 it left 0.08 mm in its corners). Rest material in corners a ball cannot
-reach is counted apart and is expected.
+reach is counted apart and is expected, and so is what is "left under an overhang" (`undercut*` in
+`--json`): material standing under a blade or ledge that leans over, which no 4-axis tool square to X
+reaches. Both are material left, not cuts into the part: a gouge is what `run` and `simulate`'s gouge
+check report.
 
-To share the whole project as one file (it opens in the web app with the part inside):
+To share the whole project as one file (it opens in the web app with the part, and a stock from a
+file, inside):
 
 ```bash
 marcam convert work/part.marcam.toml --bundle work/part.marcam
