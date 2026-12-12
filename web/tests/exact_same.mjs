@@ -23,6 +23,8 @@ const check = (name, ok, detail) => {
   if (gpuResets(T0)) throw new Error("the GPU was reset: stopped");
 };
 try {
+  // (MARCAM_E2E_WARP: D3D11 on the CPU, no GPU touched; the exact picture asked for there anyway)
+  if (process.env.MARCAM_E2E_WARP) await js("(window.__marcam.exactOnSoftware = true)");
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
   const planned = () => waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result && window.__marcam.state.result !== window.__r0 && window.__marcam.planIdle?.() !== false"), "planned", 900000);
   // (the example the app starts with first, so its plan is not taken for the one asked for)
@@ -113,7 +115,7 @@ try {
       window.__marcam.exactResumeStats = false;
       await fresh();
       const A = fa.data, B = fb.data;
-      const r = { budget: b, ref, drawn: fa.ok && fb.ok && fa.whole && fb.whole, rounds: ja?.resumed || 0, stoppedFirst: ja?.stopped?.[0]?.[1] ?? null, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, left: 0, differ: 0, colour: 0, worstMm: 0, worstColour: 0 };
+      const r = { budget: b, ref, drawn: fa.ok && fb.ok && fa.whole && fb.whole, rounds: ja?.resumed || 0, stoppedFirst: ja?.stopped?.[0]?.[1] ?? null, walksFirst: ja?.stopped?.[0]?.[2] ?? null, all: A[0].length / 4, stock: 0, coverage: 0, op: 0, left: 0, differ: 0, colour: 0, worstMm: 0, worstColour: 0 };
       for (let k = 0; k < A[0].length; k += 4) {
         const a = A[0][k + 3] > 0.5, bb = B[0][k + 3] > 0.5;
         if (!a && !bb) continue;

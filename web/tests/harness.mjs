@@ -161,6 +161,8 @@ export async function startApp(opts = {}) {
   await S("Page.enable");
   await S("Runtime.enable");
   await S("Network.enable");
+  // (MARCAM_E2E_WARP: no WebGPU in the page either, the simulation on the CPU: the GPU not touched)
+  if (process.env.MARCAM_E2E_WARP) await S("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });" });
   await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   const js = async (expr) => {
     const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true, replMode: true });

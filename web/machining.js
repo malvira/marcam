@@ -642,7 +642,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     if (!v || v.failed || !v.renderer.capabilities.isWebGL2) return;
     // (no GPU, the browser drawing in software: a frame of the exact stock would take it
     // seconds; the tiles only)
-    if (softwareGl(v)) {
+    if (softwareGl(v) && !window.__marcam?.exactOnSoftware) {
       m.exactSkipped = "software GL";
       return;
     }

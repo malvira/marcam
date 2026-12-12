@@ -17,6 +17,27 @@ import { overcut } from "../colors.js";
 const W = 2048; // data textures' width (texels)
 
 /** A typed array's floats into an RGBA float texture `W` wide (`per` texels an item). */
+/** The part's hierarchy's skip links (exPartSkip): for each node (8 floats: its box's low corner and
+ *  first child or triangle, its high corner and triangle count, 0 for two children at first and
+ *  first + 1), the node after its subtree in the walk's order, its second child's subtree before its
+ *  first's (as the stack the walk had took them); -1 after the last. One texel a node, in x. */
+export function partSkips(nodes) {
+  const n = Math.floor(nodes.length / 8);
+  const out = new Float32Array(Math.max(1, n) * 4).fill(-1);
+  // (from the root down: a node's children's skips from its own)
+  const stack = n > 0 ? [0] : [];
+  while (stack.length) {
+    const i = stack.pop();
+    const first = nodes[8 * i + 3];
+    // (a leaf; or no part, its one node all zeros: its children are always after it)
+    if (nodes[8 * i + 7] !== 0 || !(first > i) || first + 1 >= n) continue;
+    out[4 * (first + 1)] = first;
+    out[4 * first] = out[4 * i];
+    stack.push(first, first + 1);
+  }
+  return out;
+}
+
 function dataTexture(THREE, floats) {
   const texels = Math.max(1, Math.ceil(floats.length / 4));
   const h = Math.max(1, Math.ceil(texels / W));
@@ -99,6 +120,21 @@ uniform float exLeftR;
 uniform float exOvercut;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
+// (each node's skip link, x: the node after its subtree in the walk's order, -1 the end; so the
+// part's walks need no stack, and one stopped at the budget keeps its place in a few numbers)
+uniform highp sampler2D exPartSkip;
+// The part's walks where they are (material left): the next node (-1: done), and for the nearest
+// point the distance found, the triangle it is on (-1: none yet) and its normals' sum; for the
+// look from above, which of its five points (exLeftHere). Fresh for each hit; a ray resumed in them
+// (w 4: the nearest point; 5: from above) has them back. Each node and triangle looked at is work
+// (exWork): with the walks not counted, a draw with Material left on held the GPU past its reset
+int exLwNi = 0;
+float exLwBest = 0.0;
+int exLwTi = -1;
+vec3 exLwSum = vec3(0.0);
+int exLwK = 0;
+// (0: a fresh hit; resumed, 1 in the look from above, 2 in the nearest point's walk)
+int exLwStage = 0;
 uniform vec2 exPartX;
 uniform float exPartSign;
 uniform int exPartCount;
@@ -732,28 +768,38 @@ vec3 exAngledNormal(vec3 a, vec3 b, vec3 c, vec3 q) {
   return n / l * w;
 }
 
+// (exStopped set, the walk stopped at the budget: its place in exLw*, the value meaningless)
 float exLeftAt(vec3 p) {
-  float best = exLeftR;
-  bool found = false;
+  float best = exLwBest;
+  int ti0 = exLwTi;
+  bool found = ti0 >= 0;
   // (the nearest point, and its triangles' normals' sum: one triangle's, on a sharp edge, said a
-  // point outside was inside)
-  vec3 at = vec3(0.0), sum = vec3(0.0);
-  int stack[48];
-  int sp = 0;
-  stack[sp++] = 0;
+  // point outside was inside. Resumed, the nearest point found worked out again from its triangle)
+  vec3 at = vec3(0.0), sum = exLwSum;
+  if (found) at = exClosestTri(p, exFetch(exPartTris, 3 * ti0).xyz, exFetch(exPartTris, 3 * ti0 + 1).xyz, exFetch(exPartTris, 3 * ti0 + 2).xyz);
+  int ni = exLwNi;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
-    int ni = stack[--sp];
+    if (ni < 0) break;
+    exWork += 1.0;
+    if (exWork > exWorkEnd) {
+      exStopped = true;
+      exLwNi = ni;
+      exLwBest = best;
+      exLwTi = ti0;
+      exLwSum = sum;
+      return 0.0;
+    }
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
+    int skip = int(exFetch(exPartSkip, ni).x);
     vec3 q = clamp(p, N0.xyz, N1.xyz);
     float same = 4e-6 + 2e-6 * best;
-    if (length(q - p) > best + same) continue;
+    if (length(q - p) > best + same) { ni = skip; continue; }
     int first = int(N0.w), count = int(N1.w);
-    if (count == 0) {
-      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
-      continue;
-    }
+    // (the second child's subtree first, then the first's)
+    if (count == 0) { ni = first + 1; continue; }
+    ni = skip;
+    exWork += float(count);
     for (int k = 0; k < 4; k++) {
       if (k >= count) break;
       int ti = first + k;
@@ -771,6 +817,7 @@ float exLeftAt(vec3 p) {
           best = dd;
           found = true;
           at = cq;
+          ti0 = ti;
           sum = an;
         }
       }
@@ -781,22 +828,26 @@ float exLeftAt(vec3 p) {
   return dot(p - at, sum * exPartSign) <= 0.0 ? -best : best;
 }
 
-// Whether the part is under or over p (its outline from above holds it).
+// Whether the part is under or over p (its outline from above holds it), from node exLwNi on
+// (exStopped set: stopped at the budget there).
 bool exOverPart(vec2 p) {
-  int stack[48];
-  int sp = 0;
-  stack[sp++] = 0;
+  int ni = exLwNi;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
-    int ni = stack[--sp];
+    if (ni < 0) break;
+    exWork += 1.0;
+    if (exWork > exWorkEnd) {
+      exStopped = true;
+      exLwNi = ni;
+      return false;
+    }
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
-    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) continue;
+    int skip = int(exFetch(exPartSkip, ni).x);
+    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) { ni = skip; continue; }
     int first = int(N0.w), count = int(N1.w);
-    if (count == 0) {
-      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
-      continue;
-    }
+    if (count == 0) { ni = first + 1; continue; }
+    ni = skip;
+    exWork += float(count);
     for (int k = 0; k < 4; k++) {
       if (k >= count) break;
       int ti = first + k;
@@ -816,9 +867,14 @@ bool exOverPart(vec2 p) {
 bool exLeftHere(vec3 p) {
   if (exPartCount == 0 || p.x < exPartX.x - 0.25 || p.x > exPartX.y + 0.25) return false;
   if (exLeftUnder == 0) return true;
-  for (int k = 0; k < 5 * exLoop; k++) {
+  // (from the point it was at, resumed; exStopped set: stopped at the budget, its place in exLw*)
+  for (int k = exLwK; k < 5 * exLoop; k++) {
+    if (k >= 5) break;
     vec2 q = k == 0 ? vec2(0.0) : k == 1 ? vec2(0.1, 0.0) : k == 2 ? vec2(-0.1, 0.0) : k == 3 ? vec2(0.0, 0.1) : vec2(0.0, -0.1);
-    if (exOverPart(p.xy + q)) return true;
+    bool over = exOverPart(p.xy + q);
+    if (exStopped) { exLwK = k; return false; }
+    if (over) return true;
+    exLwNi = 0;
   }
   return false;
 }
@@ -1052,21 +1108,38 @@ void exactCast() {
     vec4 rp = texelFetch(exResumePos, rq, 0);
     t = rn.w;
     n = rn.xyz;
-    hitPiece = int(rs.x);
-    exSteps = rs.y;
-    it0 = int(rs.y) - 1;
-    if (rs.z > 3.5) {
-      colourPass = true;
-      colourPiece = int(rs.z) - 4;
-      firstSeg = exFetch(exPieces, 4 * colourPiece + 1).w;
+    if (rp.w > 3.5) {
+      // (stopped in the material left's walks, its hit found: the hit as it was, the walks from
+      // where they were, the march not gone over again)
+      exLwStage = rp.w > 4.5 ? 1 : 2;
+      int pk = int(rp.z);
+      colourPiece = pk / 2 - 1;
+      hitPiece = pk - 2 * (pk / 2) == 1 ? -1 : 0;
+      exLwNi = int(rp.y);
+      if (exLwStage == 2) {
+        exLwTi = int(rp.x);
+        exLwBest = rs.w;
+        exLwSum = rs.xyz;
+      } else {
+        exLwK = int(rp.x);
+      }
     } else {
-      moved = mod(rs.z, 2.0) > 0.5;
-      seeded = rs.z > 1.5;
+      hitPiece = int(rs.x);
+      exSteps = rs.y;
+      it0 = int(rs.y) - 1;
+      if (rs.z > 3.5) {
+        colourPass = true;
+        colourPiece = int(rs.z) - 4;
+        firstSeg = exFetch(exPieces, 4 * colourPiece + 1).w;
+      } else {
+        moved = mod(rs.z, 2.0) > 0.5;
+        seeded = rs.z > 1.5;
+      }
+      ni = int(rp.x);
+      lk = int(rp.y);
+      lend = int(rp.z);
+      mid = true;
     }
-    ni = int(rp.x);
-    lk = int(rp.y);
-    lend = int(rp.z);
-    mid = true;
   }
   // (the holes' program, resumed and played-on rays: the steps, the walk and the stretch in one
   // loop, a step begun where the walk before it ends; the same march, step for step, as the casts'
@@ -1075,6 +1148,7 @@ void exactCast() {
   bool fresh = !mid;
   vec3 p = o + d * t + (colourPass ? n * EX_COLOUR : vec3(0.0));
   for (int guard = 0; guard < 1000000 * exLoop; guard++) {
+    if (exLwStage > 0) break;
     if (fresh) {
       if (it >= exMaxSteps + 1) break;
       fresh = false;
@@ -1271,7 +1345,30 @@ void exactCast() {
   // to the part is kept with the operation's tag, in the point's w past its flag: what its colour
   // is worked out from as it is drawn, by whichever is shown)
   float leftD = 15.0;
-  if (exLeftHere(hitObj)) leftD = exLeftAt(hitObj);
+  bool here = exLwStage == 2;
+  if (!here) {
+    here = exLeftHere(hitObj);
+    if (!exStopped && here) {
+      exLwNi = 0;
+      exLwBest = exLeftR;
+      exLwTi = -1;
+      exLwSum = vec3(0.0);
+    }
+  }
+  if (!exStopped && here) leftD = exLeftAt(hitObj);
+  if (exStopped) {
+    // (stopped at the budget in the walks: the hit kept, n and t, its colour piece and whether it
+    // is on the cap, with where the walks are; w 4 in the nearest point's, 5 looking from above)
+    bool near = here;
+    exStateC = near ? vec4(exLwSum, exLwBest) : vec4(0.0);
+    exNrmV = vec4(n, t);
+    exPosV = vec4(float(near ? exLwTi : exLwK), float(exLwNi), float((colourPiece + 1) * 2 + (hitPiece < 0 ? 1 : 0)), near ? 4.0 : 5.0);
+    exColor = vec3(0.0);
+    exNormalView = vec3(0.0, 0.0, 1.0);
+    exViewPos = vec3(0.0, 0.0, 1.0);
+    exDepth = 1.0;
+    return;
+  }
   // (inside the part where an intended feature cut it last, a knurl, an engraving: not an overcut)
   bool overcut = leftD < -exOvercut && texelFetch(exOps, ivec2(int(exOp), 0), 0).a > 0.5;
   if (leftD < 14.5) leftD = overcut ? EX_OVERCUT_TAG : clamp(leftD, 0.0, 14.0);
@@ -1357,7 +1454,7 @@ export class ExactStock {
     // (the part, for material left: its triangles and the hierarchy over them)
     const pn = data.part_nodes ? floats(data.part_nodes) : new Float32Array(8);
     const pt = data.part_tris ? floats(data.part_tris) : new Float32Array(12);
-    this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt)];
+    this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt), dataTexture(THREE, partSkips(pn))];
     const partCount = pt.length / 12;
     const u = (this.uniforms = {
       exLeftMode: { value: 0 },
@@ -1368,6 +1465,7 @@ export class ExactStock {
       exOvercut: { value: overcut.mm },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
+      exPartSkip: { value: this.partTextures[2] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
       exPartSign: { value: data.part_sign ?? 1 },
       exPartCount: { value: data.part_x ? partCount : 0 },
@@ -2221,12 +2319,15 @@ void main() {
     gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
-    let hit = 0, cap = 0;
+    // (and of those stopped, how many in the material left's walks, w 4 or 5)
+    let hit = 0, cap = 0, walks = 0;
     for (let k = 3; k < px.length; k += 4) {
-      if (px[k] > 2.75) cap++;
-      else if (px[k] > 0.5) hit++;
+      if (px[k] > 2.75) {
+        cap++;
+        if (px[k] > 3.5) walks++;
+      } else if (px[k] > 0.5) hit++;
     }
-    return [hit, cap];
+    return [hit, cap, walks];
   }
 
   /** Whether the GPU is done with the last batch put on it (polled, never waited for). There is
