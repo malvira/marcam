@@ -518,7 +518,8 @@ stepover for the scallop.
 1. `face` the top (flat end mill), `depth` = what is above the part.
 2. `rough3d` (adaptive clearing) for 3D shapes, or `pocket` for pockets (`adaptive = true` for
    clearing; a non-flat floor: `follow_floor = true`).
-3. `drill` (pecking) or `bore` (helical) holes; `thread_mill` threads.
+3. `drill` (pecking `peck` mm at a time; `peck = 0` drills the hole in one pass) or `bore`
+   (helical) holes; `thread_mill` threads.
 4. Finishing: `raster3d`, `waterline` or `adaptive_finish` (ball) for 3D surfaces and fillets;
    `contour` for walls.
 5. `chamfer` edges and holes (V-bit), `engrave` / `vcarve` text.

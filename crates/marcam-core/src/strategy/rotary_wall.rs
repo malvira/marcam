@@ -7,17 +7,20 @@
 //! ([`super::rotary_flowline::channels_at`]), both faces of every blade, top down.
 
 use super::facing::{Facing, Pt};
-use super::rotary_finish::refine;
+use super::rotary_finish::{boundary, on_faces_only, refine};
 use super::rotary_flowline::{channels_at, SEARCH_DEG};
 use crate::dropcutter::DropCutter;
 use crate::job::RotaryWall;
 use crate::left3d::Near;
 use crate::toolpath::{Builder, Move};
 
-/// Plan the wall waterlines. Returns the lowest tip radius used.
+/// Plan the wall waterlines. Returns the lowest tip radius used. `sel`: the picked faces and the
+/// rest of the part beside them ([`crate::faces_and_beside`]): only the walls of the picks, where
+/// the tool rests on them alone ([`on_faces_only`]); None: every wall in the X range.
 pub fn rotary_wall(
     b: &mut Builder,
     dc: &DropCutter,
+    sel: Option<(&DropCutter, &DropCutter)>,
     safe_r: f64,
     op: &RotaryWall,
 ) -> Result<f64, String> {
@@ -66,6 +69,27 @@ pub fn rotary_wall(
         level -= op.step_down;
     }
     let mut any = false;
+    // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks were dropped and
+    // every wall was cut) on the picks: the tool resting on them alone, not on their edge, which
+    // the face beside them shares (as the flowline and the adaptive finish)
+    type P = (f64, f64);
+    let on = |p: P| {
+        sel.is_none_or(|(s, by)| {
+            on_faces_only(
+                dc.radius_at(p.0, p.1, -1.0),
+                s.radius_at(p.0, p.1, -1.0),
+                by.radius_at(p.0, p.1, -1.0),
+                -1.0,
+            )
+        })
+    };
+    let lerp = |p: P, q: P, t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
+    // (off the picks: up, where it left them, by LINK_LIFT, fed; back onto them near by, linked
+    // that high over the surface, not up to the safe radius and down again)
+    let up = std::cell::Cell::new(true);
+    let was = std::cell::Cell::new(None::<P>);
+    let left = std::cell::Cell::new(None::<P>);
+    let cut_any = std::cell::Cell::new(false);
     for &level in &levels {
         if crate::budget::over() {
             break;
@@ -73,9 +97,63 @@ pub fn rotary_wall(
         // (the tip at this radius, or on the part where it is higher: the wall's line is
         // found between samples)
         let zf = |x: f64, a: f64| cl(x, a).max(level);
-        let go = |b: &mut Builder, x: f64, a: f64| {
+        let zf_up = |x: f64, a: f64| zf(x, a) + LINK_LIFT;
+        let plain = |b: &mut Builder, x: f64, a: f64| {
             let p0 = [b.x.unwrap_or(x), b.r.unwrap_or(zf(x, a)), b.a];
             refine(b, &zf, p0, [x, zf(x, a), a], tol, 0, feeds);
+        };
+        let edge = |p: P, q: P, p_on: bool| {
+            let len = (q.0 - p.0).abs() + level.max(0.5) * (q.1 - p.1).to_radians().abs();
+            boundary(p, q, p_on, &lerp, &on, len)
+        };
+        let go = |b: &mut Builder, x: f64, a: f64| {
+            if sel.is_none() {
+                plain(b, x, a);
+                return;
+            }
+            let q = (x, a);
+            let prev = was.replace(Some(q));
+            match (up.get(), on(q)) {
+                (false, true) => plain(b, x, a),
+                (true, false) => {}
+                (false, false) => {
+                    let e = prev.map_or(q, |p| edge(p, q, true));
+                    if prev.is_some() {
+                        plain(b, e.0, e.1);
+                    }
+                    b.cut(e.0, zf_up(e.0, e.1), e.1, op.feed, op.plunge_feed);
+                    left.set(Some(e));
+                    up.set(true);
+                }
+                (true, true) => {
+                    let e = prev.map_or(q, |p| edge(p, q, false));
+                    match left.take() {
+                        Some(l)
+                            if (e.0 - l.0).abs()
+                                + level.max(0.5) * (e.1 - l.1).to_radians().abs()
+                                <= LINK_NEAR =>
+                        {
+                            refine(
+                                b,
+                                &zf_up,
+                                [l.0, b.r.unwrap_or(zf_up(l.0, l.1)), l.1],
+                                [e.0, zf_up(e.0, e.1), e.1],
+                                tol,
+                                0,
+                                feeds,
+                            );
+                        }
+                        _ => {
+                            b.rapid_r(safe_r);
+                            b.rapid(Some(e.0), None, Some(e.1));
+                        }
+                    }
+                    b.plunge(zf(e.0, e.1), op.plunge_feed);
+                    up.set(false);
+                    cut_any.set(true);
+                    plain(b, x, a);
+                }
+            }
         };
         // (Mar: "rotary wall finishing works ok for the lower wall but is terrible for the upper
         // wall": where a blade leans over the channel the drop jumps from the level up onto its
@@ -159,13 +237,19 @@ pub fn rotary_wall(
             }
             any = true;
             let n = c.xs.len();
-            // down beside the first wall's start, from the safe radius
-            b.rapid_r(safe_r);
             let a0 = c.lo[0] + ((b.a - c.lo[0]) / 360.0).round() * 360.0;
             let turn = a0 - c.lo[0];
             let a0 = settle(c.xs[0], a0, 1.0, 0.5 * (c.hi[0] - c.lo[0]));
-            b.rapid(Some(c.xs[0]), None, Some(a0));
-            b.plunge(zf(c.xs[0], a0), op.plunge_feed);
+            if sel.is_none() {
+                // down beside the first wall's start, from the safe radius
+                b.rapid_r(safe_r);
+                b.rapid(Some(c.xs[0]), None, Some(a0));
+                b.plunge(zf(c.xs[0], a0), op.plunge_feed);
+            } else {
+                // (on the picks, the gate above goes down where they start)
+                was.set(None);
+                go(b, c.xs[0], a0);
+            }
             // along the one wall (the stretch's start), across at the far end, back along the
             // other (its end)
             let half = |i: usize| 0.5 * (c.hi[i] - c.lo[i]);
@@ -189,7 +273,25 @@ pub fn rotary_wall(
                 along(b, at, q, -1.0, half(i), 0);
                 at = q;
             }
-            b.rapid_r(safe_r);
+            if sel.is_none() {
+                b.rapid_r(safe_r);
+            } else if !up.get() {
+                // (off the end of the stretch, lifted as off the picks)
+                let e = (b.x.unwrap_or(c.xs[0]), b.a);
+                b.cut(e.0, zf_up(e.0, e.1), e.1, op.feed, op.plunge_feed);
+                left.set(Some(e));
+                up.set(true);
+            }
+        }
+    }
+    if sel.is_some() {
+        b.rapid_r(safe_r);
+        if !cut_any.get() {
+            b.warnings.push(
+                "rotary wall finishing: no wall of the picked faces in its X range, nothing cut"
+                    .into(),
+            );
+            return Ok(f64::INFINITY);
         }
     }
     if !any {
@@ -207,6 +309,12 @@ pub fn rotary_wall(
         })
         .fold(f64::INFINITY, f64::min))
 }
+
+/// How far off the surface a link between stretches of the picked walls goes (mm), and how far
+/// apart (mm, along X and round) the tool may leave them and come back for the link to stay low,
+/// over the surface (as the flowline's).
+const LINK_LIFT: f64 = 0.5;
+const LINK_NEAR: f64 = 3.0;
 
 /// How far above its level (mm) the tip may be at a wall's line before the line is moved back
 /// towards the channel.
@@ -320,10 +428,12 @@ pub(super) fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move
 /// which a tool over the axis cannot reach for the blade above). `dc` must reach that far. With
 /// `far` (`follow_walls`, a ball: the part, and a drop that reaches `most`), Y varies along the
 /// passes: the tool turned about its ball's centre to face the wall ([`super::facing`]), Y up to
-/// `most`; with the offset 0, from over the axis.
+/// `most`; with the offset 0, from over the axis. `sel` as [`rotary_wall`]'s (`dc`'s reach): off
+/// the picks the tool goes up to the safe radius, and down again where it comes back onto them.
 pub fn rotary_wall_offset(
     b: &mut Builder,
     dc: &DropCutter,
+    sel: Option<(&DropCutter, &DropCutter)>,
     safe_r: f64,
     op: &RotaryWall,
     far: Option<(&crate::mesh::Mesh, &crate::dropcutter::OffsetDrop)>,
@@ -352,6 +462,7 @@ pub fn rotary_wall_offset(
     let mut out: Vec<Move> = Vec::new();
     let mut lowest = f64::INFINITY;
     let mut any = false;
+    let mut cut_any = false;
     // where the machine is: (x, z, a), y
     let mut at: Option<([f64; 3], f64)> = None;
     let ball = match dc.cutter() {
@@ -448,6 +559,19 @@ pub fn rotary_wall_offset(
         levels.push(None);
         let br = dc.cutter().radius();
         let cell = [dxs, SEARCH_DEG / FINE as f64];
+        // (the picks, as over the axis: the tool this far off resting on them alone)
+        let on = |p: (f64, f64)| {
+            sel.is_none_or(|(s, by)| {
+                on_faces_only(
+                    dc.radius_at_offset(p.0, p.1, y, -1.0),
+                    s.radius_at_offset(p.0, p.1, y, -1.0),
+                    by.radius_at_offset(p.0, p.1, y, -1.0),
+                    -1.0,
+                )
+            })
+        };
+        let lerp =
+            |p: (f64, f64), q: (f64, f64), t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
         for level in levels {
             if crate::budget::over() {
                 break;
@@ -483,7 +607,10 @@ pub fn rotary_wall_offset(
                 // up, round at the safe height, down beside the wall
                 let a0 = match at {
                     Some((p, py)) => {
-                        out.push(upright(p[0], py, safe_r, p[2], None));
+                        // (on the picks: already up where it left them)
+                        if sel.is_none() {
+                            out.push(upright(p[0], py, safe_r, p[2], None));
+                        }
                         start + ((p[2] - start) / 360.0).round() * 360.0
                     }
                     None => start + ((b.a - start) / 360.0).round() * 360.0,
@@ -524,9 +651,16 @@ pub fn rotary_wall_offset(
                 let z0 = zf(c.xs[0], a0);
                 let p0 = [c.xs[0], z0, a0];
                 let s4 = face(p0, 0);
-                out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
-                out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
-                out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
+                let down_at = |out: &mut Vec<Move>, s4: [f64; 4]| {
+                    out.push(upright(s4[0], s4[1], safe_r, s4[3], None));
+                    out.push(upright(s4[0], s4[1], s4[2] + 0.5, s4[3], None));
+                    out.push(upright(s4[0], s4[1], s4[2], s4[3], Some(op.plunge_feed)));
+                };
+                let mut down = on((p0[0], p0[2]));
+                if down {
+                    down_at(&mut out, s4);
+                    cut_any = true;
+                }
                 let mut p: Pt = (p0, s4);
                 // inward across the floor: from the higher edge down, from the lower up
                 let inward = if sign > 0.0 { -1.0 } else { 1.0 };
@@ -560,6 +694,29 @@ pub fn rotary_wall_offset(
                         let same = |o: &mut Vec<Move>, p: [f64; 3], q: [f64; 3]| {
                             offset_refine(o, &zf, p, q, y, tol, 0, feeds, cell)
                         };
+                        // (on the picks only: up where it leaves them, down where it comes back)
+                        let q_on = on((q[0], q[2]));
+                        // (the point it stops at, and leaves the picks there)
+                        let (mut q, mut q4, mut leave) = (q, q4, false);
+                        if sel.is_some() && down != q_on {
+                            let len = (q[0] - p.0[0]).abs()
+                                + q[1].max(0.5) * (q[2] - p.0[2]).to_radians().abs();
+                            let e = boundary((p.0[0], p.0[2]), (q[0], q[2]), down, &lerp, &on, len);
+                            let eq = [e.0, zf(e.0, e.1), e.1];
+                            let e4 = face(eq, i);
+                            if down {
+                                (q, q4, leave) = (eq, e4, true);
+                            } else {
+                                down_at(&mut out, e4);
+                                cut_any = true;
+                                down = true;
+                                p = (eq, e4);
+                            }
+                        }
+                        if !down {
+                            p = (q, q4);
+                            continue;
+                        }
                         match &facing {
                             Some(f) => {
                                 // (posed as the pass's points are, from the tip dropped exactly:
@@ -579,19 +736,33 @@ pub fn rotary_wall_offset(
                         // (its tip's distance from the axis, for the flutes' reach)
                         lowest = lowest.min(q4[1].hypot(q4[2]));
                         p = (q, q4);
+                        if leave {
+                            out.push(upright(q4[0], q4[1], safe_r, q4[3], None));
+                            at = Some(([q4[0], q4[2], q4[3]], q4[1]));
+                            down = false;
+                            // (the pass goes on from the point it was making for, off the picks)
+                            let a = pass_a(i);
+                            let q = [c.xs[i], zf(c.xs[i], a), a];
+                            p = (q, face(q, i));
+                        }
                     }
                 }
                 let p = p.1;
-                out.push(upright(p[0], p[1], safe_r, p[3], None));
-                at = Some(([p[0], p[2], p[3]], p[1]));
+                // (on the picks, off them at the end: up where it left them, nothing more)
+                if sel.is_none() || down {
+                    out.push(upright(p[0], p[1], safe_r, p[3], None));
+                    at = Some(([p[0], p[2], p[3]], p[1]));
+                }
             }
         }
     }
-    if !any {
-        b.warnings.push(
+    if !any || (sel.is_some() && !cut_any) {
+        b.warnings.push(if any {
+            "rotary wall finishing: no wall of the picked faces in its X range, nothing cut".into()
+        } else {
             "rotary wall finishing: no wall rising from the axis in its X range, nothing to follow"
-                .into(),
-        );
+                .into()
+        });
         return Ok(f64::INFINITY);
     }
     // back over the axis at the safe height
