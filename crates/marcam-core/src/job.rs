@@ -2125,6 +2125,10 @@ pub struct RotaryWall {
     /// Stock to leave on the faces across the bar, along X (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
+    /// Face regions of the part mesh to finish (see [`RotaryFinish::faces`]): only their walls,
+    /// where the tool rests on them alone. Empty: every wall in the X range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
     /// Radial distance between waterlines (mm).
