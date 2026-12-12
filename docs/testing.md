@@ -67,7 +67,7 @@ first failure.
 Short links (survey item 16): `crates/marcam-core/tests/short_links.rs` on
 `tests/fixtures/links/links_before_after.marcam` (a plate with 12 pins, zigzag roughing): fewer
 rapids up to the safe height, quicker, no rapid cuts, the same stock left. The usereye section
-"short links" opens the project.
+"short links" opens the project. On the op test part (`tests/op_parts_survey16.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, after the facing, with `short_links` and without: both clean, rapids up to the safe height 184 to 90, a little quicker, the same block left.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
