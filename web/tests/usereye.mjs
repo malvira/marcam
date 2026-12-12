@@ -6140,7 +6140,7 @@ try {
     await settled();
     const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("flip_after");
-    check("flip wizard: the project planned", res.tabs.length >= 3 && !res.error, JSON.stringify(res));
+    check("flip wizard: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
     await clean("flip wizard");
   }
   // ---------------------------------------------------------------- flip register
