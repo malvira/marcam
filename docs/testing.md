@@ -304,7 +304,7 @@ Rest levels (survey item 26): `tests/rest_levels.rs` on
 `terraces.scad`), adaptive 3D roughing 3 mm a level: with `rest_step = 0.5` the cells left more
 than 0.5 mm over the part (the block simulated at 0.1 mm) fall by more than a third and the mean
 left by half, no gouge, no NC check issue, under twice the time. The usereye section "rest
-levels" opens the project and checks both setups plan.
+levels" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26s.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, adaptive, 1.6 mm levels, with `rest_step = 0.5` and without: both clean; in the pocket the cells left over 1 mm 12,562 to 6, the mean left 1.28 to 0.56 mm, 223 to 705 s.
 
 ## Goldens
 
