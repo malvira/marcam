@@ -71,7 +71,7 @@ its side and turned 30 degrees): the stock laid flat, 55 x 35 x 15, under half t
 setups from the top and the bottom first and one along X, nothing unreached; a 4 mm reach leaves
 some. The before/after project `tests/fixtures/suggest/suggest_before_after.marcam` (the part as
 drawn in its box, and laid flat in the suggested block) is opened by the usereye section "stock
-suggestion".
+suggestion". On the op test part `op_block`: `tests/op_parts_survey35.rs` asks for its stock as drawn and stood on its side turned 30 degrees (the part laid flat both times, a 55 x 45 x 12 block) and its setups (+Z then -Z, all of it reached; +Z's share in a band).
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
