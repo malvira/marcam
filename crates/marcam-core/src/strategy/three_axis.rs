@@ -226,8 +226,9 @@ pub fn cusp_levels(
     let mut least = vec![90.0f64; nb];
     let band = |z: f64| (((z - bottom) / BAND).floor().max(0.0) as usize).min(nb - 1);
     for &(lo, hi, s) in walls {
-        for k in band(lo.max(bottom))..=band(hi.min(top)) {
-            least[k] = least[k].min(s);
+        let (k0, k1) = (band(lo.max(bottom)), band(hi.min(top)));
+        for l in least.iter_mut().take(k1 + 1).skip(k0) {
+            *l = l.min(s);
         }
     }
     let step = step.max(0.01);
