@@ -16,7 +16,7 @@ import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
-import { color, colorNum, colorRgb, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
+import { color, colorNum, colorRgb, overcut, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
 
 // Settings saved before the rename (4cam -> marcam) carry over once: "4cam.x" -> "marcam.x".
 try {
@@ -1004,6 +1004,9 @@ async function resetProject(msg, actions) {
   window.__marcam.machining?.reset();
   window.__marcam.tree?.reset();
   window.__marcam.project?.dropUndo();
+  // (an operation's limit handles and the parting's: out of the view until one is selected)
+  window.__marcam.rangeHandles?.drop();
+  window.__marcam.partingHandles?.drop();
   // (the setups' own part files go with the project)
   state.extraMeshes = new Map();
   state.meshesGen++;
@@ -3117,6 +3120,7 @@ function legacyLayers() {
 }
 window.__marcam.legacyLayers = legacyLayers;
 
+
 function ramp(t) {
   t = Math.max(0, Math.min(1, t));
   const stops = [[40, 60, 200], [30, 190, 210], [240, 210, 40], [210, 40, 40]];
@@ -3206,8 +3210,11 @@ function simMesh(THREE, sim, s, opts = {}) {
     const idx = f.indices instanceof Uint32Array ? f.indices : new Uint32Array(f.indices.buffer, f.indices.byteOffset, f.indices.byteLength / 4);
     const uncut = colorRgb("uncut");
     const col = new Float32Array(pos.length);
+    // (its vertices are within about its rays' spacing of the true surface: an overcut deeper than
+    // that, fuchsia)
+    const over = -Math.max(overcut.mm, f.h || 0);
     for (let k = 0; k < left.length; k++) {
-      const c = Number.isFinite(left[k]) && leftOn ? ramp(along(left[k])) : uncut;
+      const c = !(Number.isFinite(left[k]) && leftOn) ? uncut : left[k] < over ? overcut.rgb : ramp(along(left[k]));
       col[3 * k] = c[0];
       col[3 * k + 1] = c[1];
       col[3 * k + 2] = c[2];
@@ -3333,6 +3340,7 @@ window.addEventListener("resize", drawSide);
   try {
     const { result } = await engine("version");
     $("version").textContent = `v${result.version}`;
+    if (result.sim_tolerance > 0) overcut.mm = result.sim_tolerance;
     state.registry = (await engine("profileList")).result;
     initLibraries();
     renderMachines(load("marcam.machineSel", "makera-z1-4axis"));
