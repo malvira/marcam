@@ -40,18 +40,28 @@ fn unit_normal(t: &[[f64; 3]; 3]) -> Option<[f64; 3]> {
     (l > 1e-12).then(|| [n[0] / l, n[1] / l, n[2] / l])
 }
 
+/// A corner of an edge: where its wall turns by this much (degrees; a curved wall's facets turn
+/// less) and the tips either side of it are this far apart (mm), the bit not cut from the one to
+/// the other.
+const CORNER_TURN: f64 = 30.0;
+const CORNER_JUMP: f64 = 0.02;
+
 /// The part's sharp convex edges a tool over the axis reaches, within X `x0..x1`, chained into
 /// polylines (part-frame points): where the faces turn by `min_angle` degrees or more and one
 /// of them looks out from the axis (within 35°).
 pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f64; 3]>> {
     deburr_edges_with(mesh, x0, x1, min_angle, false, None)
         .into_iter()
-        .map(|c| c.into_iter().map(|(p, _)| p).collect())
+        .map(|(c, _)| c.into_iter().map(|(p, _)| p).collect())
         .collect()
 }
 
+/// An edge's chain of points, each with the edge's bisector there, and along each stretch of it
+/// its wall's outward normal (the face of the edge that runs down from the top).
+type Walled = (Vec<([f64; 3], [f64; 3])>, Vec<[f64; 3]>);
+
 /// [`deburr_edges`], each point with the edge's bisector there (the two faces' normals added,
-/// unit: the way a V-bit cuts it evenly). `by_turn` (survey item 9): through a vertex where more
+/// unit: the way a V-bit cuts it evenly), each stretch with its wall's outward normal. `by_turn` (survey item 9): through a vertex where more
 /// than two sharp edges meet, a chain goes on along the one it turns least to (within 60°), where
 /// [`deburr_edges`] stops; `picked`: only edges of the picked faces (a sub-mesh of the part's).
 pub(crate) fn deburr_edges_with(
@@ -61,7 +71,7 @@ pub(crate) fn deburr_edges_with(
     min_angle: f64,
     by_turn: bool,
     picked: Option<&Mesh>,
-) -> Vec<Vec<([f64; 3], [f64; 3])>> {
+) -> Vec<Walled> {
     let tris = &mesh.triangles;
     let normals: Vec<Option<[f64; 3]>> = tris.iter().map(unit_normal).collect();
     let mut at: HashMap<VKey, [f64; 3]> = HashMap::new();
@@ -91,6 +101,7 @@ pub(crate) fn deburr_edges_with(
     let cos_out = 35f64.to_radians().cos();
     let centroid = |t: &[[f64; 3]; 3]| [0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
     let mut sharp: Vec<(VKey, VKey, [f64; 3])> = Vec::new();
+    let mut wall: HashMap<(VKey, VKey), [f64; 3]> = HashMap::new();
     for (&(a, b), list) in &edges {
         if list.len() != 2 {
             continue;
@@ -126,6 +137,7 @@ pub(crate) fn deburr_edges_with(
         let bis = [0, 1, 2].map(|k| na[k] + nb[k]);
         let l = dot(bis, bis).sqrt().max(1e-12);
         sharp.push((a, b, bis.map(|c| c / l)));
+        wall.insert((a, b), if dot(na, out) < dot(nb, out) { na } else { nb });
     }
     // (in an order of their own: the map's changes from run to run, and the G-code with it)
     sharp.sort_unstable_by_key(|p| (p.0, p.1));
@@ -162,6 +174,7 @@ pub(crate) fn deburr_edges_with(
         let (first, mut cur) = if is_end(&a) { (a, b) } else { (b, a) };
         // (each point's bisector: its edges' added)
         let mut chain = vec![(at[&first], n0), (at[&cur], n0)];
+        let mut walls = vec![wall[&(a, b)]];
         let mut prev = first;
         loop {
             let dir = sub(at[&cur], at[&prev]);
@@ -190,6 +203,7 @@ pub(crate) fn deburr_edges_with(
             let Some(e) = next else { break };
             used[e] = true;
             let (p, q, n) = sharp[e];
+            walls.push(wall[&(p, q)]);
             prev = cur;
             cur = if p == cur { q } else { p };
             let k = chain.len() - 1;
@@ -198,7 +212,7 @@ pub(crate) fn deburr_edges_with(
             chain[k].1 = m.map(|c| c / l);
             chain.push((at[&cur], n));
         }
-        chains.push(chain);
+        chains.push((chain, walls));
     }
     chains
 }
@@ -260,30 +274,69 @@ pub fn rotary_deburr(
         }
         run.clear();
     };
-    for chain in &chains {
-        // resampled along the edge (the bisector between its points too)
-        let mut pts: Vec<([f64; 3], [f64; 3])> = vec![chain[0]];
-        for w in chain.windows(2) {
+    for (chain, walls) in &chains {
+        // over the axis, each point the bit's tip: `depth` below the edge, and as far out over its
+        // wall as that wall slopes away from the bit's axis (Mar: "rotary deburr also takes a
+        // weird path": under the edge, a wall sloping away left the tip buried below it, and the
+        // cone cut a V-groove there, a slot across a blade's top where it turns steeply down, not
+        // a chamfer; on the wall, the cone's other side clears it)
+        let tip = |p: [f64; 3], n: [f64; 3]| -> [f64; 3] {
+            let rho = p[1].hypot(p[2]).max(1e-9);
+            let out = [0.0, p[1] / rho, p[2] / rho];
+            let up = dot(n, out);
+            let h = [n[0] - up * out[0], n[1] - up * out[1], n[2] - up * out[2]];
+            let hl = dot(h, h).sqrt();
+            // (how far out over the wall: depth / tan of its slope, at most the depth)
+            let s = if hl > 1e-6 && up > 0.0 {
+                (op.depth * up / hl).min(op.depth)
+            } else {
+                0.0
+            };
+            [0, 1, 2].map(|i| p[i] - op.depth * out[i] + s * h[i] / hl.max(1e-9))
+        };
+        // resampled along the edge (the bisector between its points too; the tip over the axis
+        // for each)
+        let mut pts: Vec<([f64; 3], [f64; 3], [f64; 3])> =
+            vec![(chain[0].0, chain[0].1, tip(chain[0].0, walls[0]))];
+        // (over the axis, where the edge turns a corner onto another wall, its tip moved out by
+        // another amount: a run of its own each side, not the bit cut straight across the
+        // corner)
+        let mut corner: Vec<bool> = vec![false];
+        for (i, (w, &wn)) in chain.windows(2).zip(walls).enumerate() {
             let ((p0, n0), (p1, n1)) = (w[0], w[1]);
+            let turned =
+                !bisector && i > 0 && dot(walls[i - 1], wn) < CORNER_TURN.to_radians().cos() && {
+                    let (t0, t1) = (tip(p0, walls[i - 1]), tip(p0, wn));
+                    dot(sub(t1, t0), sub(t1, t0)).sqrt() > CORNER_JUMP
+                };
+            if turned {
+                pts.push((p0, n0, tip(p0, wn)));
+                corner.push(true);
+            }
             let l = dot(sub(p1, p0), sub(p1, p0)).sqrt();
             let n = (l / step).ceil().max(1.0) as usize;
             for k in 1..=n {
                 let f = k as f64 / n as f64;
                 let m = [0, 1, 2].map(|i| n0[i] + (n1[i] - n0[i]) * f);
                 let ml = dot(m, m).sqrt().max(1e-12);
-                pts.push((
-                    [0, 1, 2].map(|i| p0[i] + (p1[i] - p0[i]) * f),
-                    m.map(|c| c / ml),
-                ));
+                let p = [0, 1, 2].map(|i| p0[i] + (p1[i] - p0[i]) * f);
+                pts.push((p, m.map(|c| c / ml), tip(p, wn)));
+                corner.push(false);
             }
         }
-        // each point: the A that puts it (over the axis) or its bisector (leant) under the tool,
-        // continuous
+        // each point: the A that puts its tip (over the axis) or its bisector (leant) under the
+        // tool, continuous
         let mut a_prev: Option<f64> = None;
         let mut run: Vec<[f64; 4]> = Vec::new();
-        for &(p, bis) in &pts {
-            let rho = p[1].hypot(p[2]);
-            let theta = p[2].atan2(p[1]).to_degrees();
+        for (&(p, bis, t), &turn) in pts.iter().zip(&corner) {
+            if turn {
+                flush(&mut runs, &mut run);
+            }
+            let theta = if bisector {
+                p[2].atan2(p[1]).to_degrees()
+            } else {
+                t[2].atan2(t[1]).to_degrees()
+            };
             // (with the bisector: its way in the YZ plane, no further off the radius than
             // LEAN_MOST)
             let dir = if bisector && bis[1].hypot(bis[2]) > 0.2 {
@@ -307,14 +360,15 @@ pub fn rotary_deburr(
                 );
                 (t[0], t[1], t[2], e[2])
             } else {
-                (p[0], 0.0, rho - op.depth, rho)
+                let t_rho = t[1].hypot(t[2]);
+                (t[0], 0.0, t_rho, t_rho + op.depth)
             };
             // (the cone over this point meets the part above the edge: something else in the
             // way there; the run stops)
             let first = if bisector {
                 dc.radius_at_offset(x, a, y, 0.0)
             } else {
-                dc.radius_at(p[0], a, 0.0)
+                dc.radius_at(x, a, 0.0)
             };
             // (nor where the shank or the holder over it would meet the part: a short V-bit
             // between a hub's fins)

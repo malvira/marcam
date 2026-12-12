@@ -726,6 +726,31 @@ impl Ctx<'_> {
         share * self.centres(k) * ((1.0 + zu * zu) / (1.0 + zu * zu + zw * zw)).sqrt()
     }
 
+    /// The spacing on the surface (not in plan: see [`Ctx::row_step`]) of passes along `u` at a
+    /// cell.
+    fn surface_step(&self, c: usize, u: [f64; 2]) -> f64 {
+        let [zx, zy, ..] = self.f.d[c];
+        let w = [-u[1], u[0]];
+        let on_tip = match self.f.round {
+            Some(_) => self.touches(c, self.y()).to_radians().dtan() < self.tip.0,
+            None => zx.dhypot(zy) < self.tip.0,
+        };
+        let share = if on_tip { self.tip.1 } else { 1.0 };
+        let k = if self.f.round.is_some() {
+            let [xx, xy, yy] = self.f.metric(c);
+            let g = |p: [f64; 2], q: [f64; 2]| {
+                p[0] * q[0] * xx + (p[0] * q[1] + p[1] * q[0]) * xy + p[1] * q[1] * yy
+            };
+            let a = -g(u, w) / g(u, u).max(1e-12);
+            self.f.curvature(c, a * u[0] + w[0], a * u[1] + w[1])
+        } else {
+            let (zu, zw) = (zx * u[0] + zy * u[1], zx * w[0] + zy * w[1]);
+            let a = -zu * zw / (1.0 + zu * zu);
+            self.f.curvature(c, a * u[0] + w[0], a * u[1] + w[1])
+        };
+        share * self.centres(k)
+    }
+
     /// The spacing on the surface of level contours at a cell.
     fn level_step(&self, c: usize) -> f64 {
         let [ux, uy] = self.f.uphill(c);
@@ -840,8 +865,14 @@ impl Ctx<'_> {
             // (round the bar, over a wall: up it, across, down)
             let d = d2(xy(q), xy(p));
             if (p[2] - q[2]).abs() > 2.0 * d + self.tol {
-                let m = [0.5 * (q[0] + p[0]), 0.5 * (q[1] + p[1])];
-                if self.z(m[0], m[1]) > 0.5 * (q[2] + p[2]) + self.tol {
+                // (a survey part, bosses on a bar: off a boss's edge the ball rolls down and
+                // then falls sheer, the edge a quarter of the way along a short move, the
+                // middle already down on the bar; the straight move 0.15 mm under the edge)
+                let under = |t: f64| {
+                    let m = [0, 1, 2].map(|k| q[k] + (p[k] - q[k]) * t);
+                    self.z(m[0], m[1]) > m[2] + self.tol
+                };
+                if under(0.25) || under(0.5) || under(0.75) {
                     let top = q[2].max(p[2]);
                     self.feed_to(b, [q[0], q[1], top]);
                     self.feed_to(b, [p[0], p[1], top]);
@@ -872,6 +903,29 @@ impl Ctx<'_> {
                 [x, y, z + rise * t * t]
             })
             .collect()
+    }
+
+    /// [`Ctx::lead`] if its straight moves stay off the surface ([`Ctx::clear`]): each point made
+    /// and its move looked at before the next, none once a move is not clear.
+    fn lead_clear(&self, p: [f64; 3], next: [f64; 3]) -> Option<Vec<[f64; 3]>> {
+        let l = d2(xy(p), xy(next)).max(1e-9);
+        let u = [(p[0] - next[0]) / l, (p[1] - next[1]) / l];
+        let g = ((p[2] - next[2]) / l).clamp(-1.5, 1.5);
+        let (rise, len) = self.lead_size();
+        let mut out = Vec::with_capacity(8);
+        let mut a = p;
+        for k in 1..=8 {
+            let t = k as f64 / 8.0;
+            let (x, y) = (p[0] + u[0] * len * t, p[1] + u[1] * len * t);
+            let z = (p[2] + g * len * t).max(self.z(x, y));
+            let q = [x, y, z + rise * t * t];
+            if !self.clear(a, &[q]) {
+                return None;
+            }
+            out.push(q);
+            a = q;
+        }
+        Some(out)
     }
 
     /// The way off `pts`'s end: back along it, rising.
@@ -924,8 +978,15 @@ impl Ctx<'_> {
             } else {
                 (pass.pts[0], pass.pts[1])
             };
-            let out = self.lead(p, next);
-            if self.f.round.is_none() || self.clear(p, &out) {
+            // (round the bar, the lead's points made and looked at in turn, stopped at the first
+            // move into the surface: most passes cut on picked faces end at an edge they keep
+            // off, and the rest of a lead there was surface checks for nothing)
+            let out = if self.f.round.is_none() {
+                Some(self.lead(p, next))
+            } else {
+                self.lead_clear(p, next)
+            };
+            if let Some(out) = out {
                 out
             } else if end {
                 // (a wall ahead: back over itself)
@@ -1452,6 +1513,7 @@ fn levels(
                 &|c| own[c] as usize == g + 1 && (dist[c] as f64) <= reach,
                 &mut walls,
             );
+            let passes = joined(cx, passes);
             dz = next_level(cx, z, &passes, dz);
             // each ring after the one it lies under
             let mut grown = vec![false; open.len()];
@@ -1483,6 +1545,79 @@ fn levels(
         }
         (open, length, false)
     }
+}
+
+/// A level's open contours joined end to start where one stops less than [`JOIN_CELLS`] cells
+/// before the next begins: the same contour, broken where it skims along the edge of what is
+/// cut (on picked faces, the edge of where the ball rolls over theirs onto the faces beside, a
+/// staircase across the grid). The tool goes on over the gap resting on the surface, not below
+/// it. (Mar's impeller, its body picked, its blades' tips not: each level along a blade's side
+/// came as one contour and 40 pieces of two points, each led in and out, 10 000 in all, and the
+/// finishing too fine to plan at every place on its slider.)
+const JOIN_CELLS: f64 = 2.0;
+
+fn joined(cx: &Ctx, passes: Vec<Pass>) -> Vec<Pass> {
+    let f = &cx.f;
+    join_pieces(
+        passes,
+        JOIN_CELLS * f.h,
+        &|p, q| f.gap(p, q),
+        &|p, q| f.near(p, q),
+        &|x, y| cx.z(x, y),
+    )
+}
+
+/// [`joined`] on its own: `gap` the distance between two places, `near` the first moved by
+/// whole turns next to the second, `z` the surface's height.
+fn join_pieces(
+    passes: Vec<Pass>,
+    reach: f64,
+    gap: &dyn Fn([f64; 2], [f64; 2]) -> f64,
+    near: &dyn Fn([f64; 2], [f64; 2]) -> [f64; 2],
+    z: &dyn Fn(f64, f64) -> f64,
+) -> Vec<Pass> {
+    let (open, mut out): (Vec<Pass>, Vec<Pass>) = passes.into_iter().partition(|p| !p.closed);
+    let mut open: Vec<Option<Pass>> = open.into_iter().map(Some).collect();
+    // (the piece one ending at `e` goes on to: the nearest other start, if near enough; a short
+    // piece's own start is often nearer its end than the next one's)
+    let after = |open: &[Option<Pass>], e: [f64; 2], not: usize| -> Option<usize> {
+        (0..open.len())
+            .filter(|&j| j != not)
+            .filter_map(|j| Some((j, gap(e, xy(open[j].as_ref()?.pts[0])))))
+            .filter(|&(_, d)| d <= reach)
+            .min_by(|a, c| a.1.total_cmp(&c.1))
+            .map(|(j, _)| j)
+    };
+    let end = |p: &Pass| xy(*p.pts.last().expect("a pass"));
+    // (each chain from a piece no other goes on to, then what is left: rings of pieces)
+    let mut into = vec![false; open.len()];
+    for k in 0..open.len() {
+        if let Some(j) = after(&open, end(open[k].as_ref().expect("all there")), k) {
+            into[j] = true;
+        }
+    }
+    let starts: Vec<usize> = (0..open.len()).filter(|&k| !into[k]).collect();
+    for k in starts.into_iter().chain(0..open.len()) {
+        let Some(mut p) = open[k].take() else {
+            continue;
+        };
+        while let Some(j) = after(&open, end(&p), usize::MAX) {
+            let q = open[j].take().expect("found there");
+            let (a, c) = (*p.pts.last().expect("a pass"), q.pts[0]);
+            // (over the gap: on the surface, never under it)
+            let c = {
+                let [x, y] = near(xy(c), xy(a));
+                [x, y, c[2]]
+            };
+            let m = [0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1])];
+            let zm = z(m[0], m[1]).max(0.5 * (a[2] + c[2]));
+            p.pts.push([m[0], m[1], zm]);
+            let by = c[1] - q.pts[0][1];
+            p.pts.extend(q.pts.iter().map(|v| [v[0], v[1] + by, v[2]]));
+        }
+        out.push(p);
+    }
+    out
 }
 
 /// The cuts of a chain of levels just written (its moves from `s` on, the tool at `from` before
@@ -2923,7 +3058,8 @@ fn cut(
 }
 
 /// Plan an adaptive finish round the bar: the tool dropped towards the axis, A turning with X.
-/// `dc` the part under the tool as planned with, `sel` the picked faces, `offset` the part under
+/// `dc` the part under the tool as planned with, `sel` the picked faces and the rest of the part
+/// beside them ([`crate::faces_and_beside`]), `offset` the part under
 /// the tool as it is, reaching as far off the axis as it may be put; `ball` the tool's own ball's
 /// radius; `stock` the material the operations before left; `part_r` the part's largest radius;
 /// `a_rate` the most A turns (deg/min).
@@ -2931,7 +3067,7 @@ fn cut(
 pub fn plan_bar(
     b: &mut Builder,
     dc: &DropCutter,
-    sel: Option<&DropCutter>,
+    sel: Option<(&DropCutter, &DropCutter)>,
     offset: Option<&DropCutter>,
     body: &[(&DropCutter, f64)],
     far: Option<(&crate::mesh::Mesh, &crate::dropcutter::OffsetDrop)>,
@@ -2994,7 +3130,7 @@ pub fn plan_bar(
         round: Some(Round { at, ball: r, full }),
     };
     let near = NearbyDrop::new(dc);
-    let sel = sel.map(NearbyDrop::new);
+    let sel = sel.map(|(s, b)| (NearbyDrop::new(s), NearbyDrop::new(b)));
     // (Mar: "the spinners just spin without progress": the impeller's took 90 s with its wheel
     // turning and nothing told) how far it is, told as it goes: the surface, a few per mille;
     // the steep regions' levels and walls the most of it (see steep)
@@ -3011,9 +3147,15 @@ pub fn plan_bar(
         let z = near.tip(x, a, 0.0, -1.0);
         if z > 0.0 && z >= floor - 1e-6 {
             f.z[c] = z + op.leave_radial;
-            f.on[c] = sel
-                .as_ref()
-                .is_none_or(|s| super::rotary_finish::on_faces(z, s.tip(x, a, 0.0, -1.0), -1.0));
+            // (on the picks only: not rolling over their edge, down the face beside them)
+            f.on[c] = sel.as_ref().is_none_or(|(s, b)| {
+                super::rotary_finish::on_faces_only(
+                    z,
+                    s.tip(x, a, 0.0, -1.0),
+                    b.tip(x, a, 0.0, -1.0),
+                    -1.0,
+                )
+            });
         }
     }
     let m = ((0.3 * r / h).ceil() as usize).clamp(2, 3);
@@ -3228,15 +3370,345 @@ fn too_thick(b: &mut Builder, cx: &Ctx, kind: &[Kind], stock: &dyn Fn(f64, f64) 
     }
 }
 
-/// The regions cut: steep, corners, shallow.
+/// A region to cut no wider than this either side of its middle (in spacings on a flat), and
+/// longer than this many times its width, is a strip: cut along itself ([`along`]).
+const STRIP_WIDE: f64 = 4.0;
+const STRIP_LONG: f64 = 3.0;
+
+/// (Mar: a blade's tip picked, "it should really just machine the picked surface and follow the
+/// contour smoothly") Narrow strips cut along themselves: rings at even distances in from the
+/// strip's edges (on the surface), the outer first, each as far from the next as the tightest
+/// point across them needs, linked ring to ring along the surface. Rows along a straight way, or
+/// levels, cross a strip that bends or falls along its length in many short strokes, each one
+/// entered and left. The strips' cells are taken out of `kind`. Returns the length planned.
+fn along(b: &mut Builder, cx: &Ctx, kind: &mut [Kind], first: &mut bool) -> f64 {
+    let f = &cx.f;
+    // (the edges the ball rolls over too: along a strip it goes over them, not round)
+    let (_, all) = groups(&f.on, f);
+    // each strip's chains of rings, and where the tool is off the axis for it
+    let mut chains: Vec<(Vec<Pass>, f64)> = Vec::new();
+    for cells in &all {
+        let Some(levels) = strip(cx, cells) else {
+            continue;
+        };
+        for &c in cells {
+            kind[c] = Kind::None;
+        }
+        let y = best_offset(cx, cells, cells);
+        let mut open: Vec<Vec<Pass>> = Vec::new();
+        for rings in levels {
+            // each ring after the one beside it, outside it
+            let mut grown = vec![false; open.len()];
+            for p in rings {
+                let near = (0..grown.len())
+                    .filter(|&k| !grown[k])
+                    .filter_map(|k| {
+                        let last = open[k].last()?;
+                        let d = last
+                            .pts
+                            .iter()
+                            .step_by(4)
+                            .map(|&q| f.gap(xy(q), xy(p.pts[0])))
+                            .fold(f64::INFINITY, f64::min);
+                        (last.closed == p.closed && d < 4.0 * cx.flat + f.h).then_some((d, k))
+                    })
+                    .min_by(|a, c| a.0.total_cmp(&c.0));
+                match near {
+                    Some((_, k)) => {
+                        grown[k] = true;
+                        open[k].push(p);
+                    }
+                    None => open.push(vec![p]),
+                }
+            }
+        }
+        chains.extend(open.into_iter().map(|c| (c, y)));
+    }
+    let mut length = 0.0;
+    // nearest chain next
+    while !chains.is_empty() && !crate::budget::over() {
+        let from = cx.here(b).map_or([f.x0, f.y0], xy);
+        let k = (0..chains.len())
+            .min_by(|&p, &q| {
+                let d = |k: usize| f.gap(xy(chains[k].0[0].pts[0]), from);
+                d(p).total_cmp(&d(q))
+            })
+            .expect("not empty");
+        let (chain, y) = chains.remove(k);
+        cx.offset(b, y);
+        length += chain
+            .iter()
+            .map(|p| p.pts.windows(2).map(|w| d3(w[0], w[1])).sum::<f64>())
+            .sum::<f64>();
+        emit_chain(b, cx, &chain, first);
+    }
+    cx.offset(b, 0.0);
+    length
+}
+
+/// A group of cells to cut, if it is a strip ([`STRIP_WIDE`], [`STRIP_LONG`]): its rings, level
+/// by level from the outside in.
+fn strip(cx: &Ctx, cells: &[usize]) -> Option<Vec<Vec<Pass>>> {
+    use std::cmp::Reverse;
+    let f = &cx.f;
+    if cells.len() < 16 {
+        return None;
+    }
+    let mut inside = vec![false; f.len()];
+    for &c in cells {
+        inside[c] = true;
+    }
+    // (the length on the surface of a step from a cell)
+    let len = |c: usize, (di, dj): (isize, isize)| {
+        let [xx, xy, yy] = f.metric(c);
+        let (a, b) = (di as f64, dj as f64);
+        f.h * (a * a * xx + 2.0 * a * b * xy + b * b * yy).max(0.0).sqrt()
+    };
+    const SIDES: [(isize, isize); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    const ROUND: [(isize, isize); 8] = [
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+    ];
+    // how far in from its edge each cell is, on the surface (the edge half a step out)
+    let mut d = vec![f64::INFINITY; f.len()];
+    let mut heap = std::collections::BinaryHeap::new();
+    for &c in cells {
+        let e = SIDES
+            .iter()
+            .filter(|&&s| f.step(c, s, 1).is_none_or(|n| !inside[n]))
+            .map(|&s| 0.5 * len(c, s))
+            .fold(f64::INFINITY, f64::min);
+        if e.is_finite() {
+            d[c] = e;
+            heap.push(Reverse((e.to_bits(), c)));
+        }
+    }
+    while let Some(Reverse((bits, c))) = heap.pop() {
+        let at = f64::from_bits(bits);
+        if at > d[c] {
+            continue;
+        }
+        for &s in &ROUND {
+            if let Some(n) = f.step(c, s, 1).filter(|&n| inside[n]) {
+                let v = at + len(c, s);
+                if v < d[n] {
+                    d[n] = v;
+                    heap.push(Reverse((v.to_bits(), n)));
+                }
+            }
+        }
+    }
+    let wide = cells.iter().map(|&c| d[c]).fold(0.0, f64::max);
+    let area: f64 = cells
+        .iter()
+        .map(|&c| {
+            let [xx, xy, yy] = f.metric(c);
+            f.h * f.h * (xx * yy - xy * xy).max(0.0).sqrt()
+        })
+        .sum();
+    if !wide.is_finite() || wide > STRIP_WIDE * cx.flat || area < STRIP_LONG * 4.0 * wide * wide {
+        return None;
+    }
+    // the spacing across: what the tightest point needs (as a region's rows: see settle)
+    let mut steps: Vec<f64> = cells
+        .iter()
+        .map(|&c| {
+            // (along the rings: square to the way in from the edge)
+            let slope = |s: (isize, isize)| {
+                let ahead = f.step(c, s, 1).filter(|&n| inside[n]);
+                let back = f.step(c, (-s.0, -s.1), 1).filter(|&n| inside[n]);
+                match (ahead, back) {
+                    (Some(a), Some(b)) => (d[a] - d[b]) / (2.0 * f.h),
+                    (Some(a), None) => (d[a] - d[c]) / f.h,
+                    (None, Some(b)) => (d[c] - d[b]) / f.h,
+                    (None, None) => 0.0,
+                }
+            };
+            let (gx, gy) = (slope((1, 0)), slope((0, 1)));
+            let l = gx.dhypot(gy);
+            let u = if l > 1e-9 {
+                [-gy / l, gx / l]
+            } else {
+                [1.0, 0.0]
+            };
+            cx.surface_step(c, u)
+        })
+        .collect();
+    steps.sort_by(f64::total_cmp);
+    let tight = steps[steps.len() / 20].max(0.05 * cx.flat);
+    let n = ((wide / tight - 1e-9).ceil() as usize).max(1);
+    // the field the rings are lines of: in the strip how far in, a little below nothing out of it
+    let v: Vec<f64> = (0..f.len())
+        .map(|c| if inside[c] { d[c] } else { -0.5 * f.h })
+        .collect();
+    let mut corner = vec![false; f.len()];
+    for &c in cells {
+        corner[c] = true;
+        for s in [(-1, 0), (0, -1)] {
+            if let Some(n) = f.step(c, s, 1) {
+                corner[n] = true;
+                if let Some(m) = f.step(n, (s.1, s.0), 1) {
+                    corner[m] = true;
+                }
+            }
+        }
+    }
+    let squares: Vec<usize> = (0..f.len()).filter(|&c| corner[c]).collect();
+    let levels = (0..n)
+        .map(|k| {
+            let at = wide * (2 * k + 1) as f64 / (2 * n) as f64;
+            lines(f, &v, at, &squares)
+                .into_iter()
+                .filter(|(pts, _)| pts.len() >= 2)
+                .map(|(pts, closed)| Pass {
+                    pts: on_surface(cx, &pts),
+                    closed,
+                })
+                // (a speck of a ring round a bump in the middle: the rings beside it reach it)
+                .filter(|p| {
+                    !p.closed || p.pts.windows(2).map(|w| d3(w[0], w[1])).sum::<f64>() > 2.0 * tight
+                })
+                .collect()
+        })
+        .collect();
+    Some(levels)
+}
+
+/// The lines where `v` (on the grid's cells) is `at`, over the squares whose lower corners are
+/// `squares`: each with what is over `at` on its right, and whether it closes.
+fn lines(f: &Field, v: &[f64], at: f64, squares: &[usize]) -> Vec<(Vec<[f64; 2]>, bool)> {
+    let nx = f.nx;
+    let mut segs: Vec<(usize, usize)> = Vec::new();
+    for &k in squares {
+        let (i, j) = (k % nx, k / nx);
+        if i + 1 >= nx || (j + 1 >= f.ny && !f.wraps()) {
+            continue;
+        }
+        let o = f.above(k);
+        let c = [k, k + 1, o + 1, o];
+        let u = c.map(|q| v[q] > at);
+        if u.iter().all(|&q| q) || u.iter().all(|&q| !q) {
+            continue;
+        }
+        let edges = [2 * k, 2 * (k + 1) + 1, 2 * o, 2 * k + 1];
+        // (as contours: in over the edge that goes into it, out over the one that leaves it)
+        let ins: Vec<usize> = (0..4).filter(|&e| !u[e] && u[(e + 1) % 4]).collect();
+        let outs: Vec<usize> = (0..4).filter(|&e| u[e] && !u[(e + 1) % 4]).collect();
+        if outs.len() == 1 {
+            segs.push((edges[ins[0]], edges[outs[0]]));
+        } else {
+            let mid = c.iter().map(|&q| v[q]).sum::<f64>() / 4.0 > at;
+            for &e in &ins {
+                let o = if mid { (e + 3) % 4 } else { (e + 1) % 4 };
+                segs.push((edges[e], edges[o]));
+            }
+        }
+    }
+    let point = |e: usize| -> [f64; 2] {
+        let k = e / 2;
+        let pk = f.pos(k);
+        let (n, pn) = if e.is_multiple_of(2) {
+            (k + 1, [f.px(k % nx + 1), pk[1]])
+        } else {
+            (f.above(k), [pk[0], f.py(k / nx + 1)])
+        };
+        let t = ((v[k] - at) / (v[k] - v[n])).clamp(0.0, 1.0);
+        [pk[0] + (pn[0] - pk[0]) * t, pk[1] + (pn[1] - pk[1]) * t]
+    };
+    let mut by_start: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut ends: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    for (k, &(a, e)) in segs.iter().enumerate() {
+        by_start.insert(a, k);
+        ends.insert(e);
+    }
+    let mut used = vec![false; segs.len()];
+    let mut out = Vec::new();
+    let order: Vec<usize> = (0..segs.len())
+        .filter(|&k| !ends.contains(&segs[k].0))
+        .chain(0..segs.len())
+        .collect();
+    for k0 in order {
+        if used[k0] {
+            continue;
+        }
+        let mut ids = vec![segs[k0].0];
+        let mut k = k0;
+        loop {
+            used[k] = true;
+            ids.push(segs[k].1);
+            match by_start.get(&segs[k].1) {
+                Some(&n) if !used[n] => k = n,
+                _ => break,
+            }
+        }
+        let closed = ids.len() > 3 && ids.first() == ids.last();
+        let mut raw: Vec<[f64; 2]> = ids.into_iter().map(point).collect();
+        for q in 1..raw.len() {
+            raw[q] = f.near(raw[q], raw[q - 1]);
+        }
+        // (not two within a third of a step)
+        let mut pts: Vec<[f64; 2]> = Vec::with_capacity(raw.len());
+        for (q, &p) in raw.iter().enumerate() {
+            let near = |l: &[f64; 2]| d2(*l, p) < 0.3 * f.h;
+            if q + 1 == raw.len() {
+                while pts.len() > 1 && pts.last().is_some_and(near) {
+                    pts.pop();
+                }
+                pts.push(p);
+            } else if !pts.last().is_some_and(near) {
+                pts.push(p);
+            }
+        }
+        out.push((pts, closed));
+    }
+    out
+}
+
+/// A way in plan, the tool resting on the surface along it: points between where a straight move
+/// would cut in.
+fn on_surface(cx: &Ctx, pts: &[[f64; 2]]) -> Vec<[f64; 3]> {
+    fn between(cx: &Ctx, a: [f64; 3], c: [f64; 3], depth: u32, out: &mut Vec<[f64; 3]>) {
+        let m = [0.5 * (a[0] + c[0]), 0.5 * (a[1] + c[1])];
+        let zm = cx.z(m[0], m[1]);
+        if depth < 4 && d2(xy(a), xy(c)) > 0.004 && zm > 0.5 * (a[2] + c[2]) + cx.tol {
+            let m = [m[0], m[1], zm];
+            between(cx, a, m, depth + 1, out);
+            between(cx, m, c, depth + 1, out);
+            return;
+        }
+        out.push(c);
+    }
+    let mut out: Vec<[f64; 3]> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        let q = [p[0], p[1], cx.z(p[0], p[1])];
+        match out.last() {
+            Some(&a) => between(cx, a, q, 0, &mut out),
+            None => out.push(q),
+        }
+    }
+    out
+}
+
+/// The regions cut: narrow strips along themselves, steep, corners, shallow.
 fn regions(b: &mut Builder, cx: &Ctx, kind: &[Kind], ball: bool, first: &mut bool) -> Summary {
-    let part = |k: Kind| -> Vec<bool> { kind.iter().map(|&q| q == k).collect() };
     let mut sum = Summary::default();
+    let mut kind = kind.to_vec();
+    if ball {
+        sum.rows = along(b, cx, &mut kind, first);
+    }
+    let kind = &kind[..];
+    let part = |k: Kind| -> Vec<bool> { kind.iter().map(|&q| q == k).collect() };
     if ball {
         sum.levels = steep(b, cx, &part(Kind::Steep), first);
         let (chains, near) = corners(&cx.f);
         sum.corners = pencil(b, cx, &chains, first);
-        sum.rows = shallow(
+        sum.rows += shallow(
             b,
             cx,
             &part(Kind::Shallow),
@@ -3254,6 +3726,52 @@ fn regions(b: &mut Builder, cx: &Ctx, kind: &[Kind], ball: bool, first: &mut boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A level broken along the picks' edge (Mar's impeller, its body picked): one contour and
+    /// many pieces of two points, each shorter than the gap to the next, which come in no order.
+    /// They are one pass, each piece once, in order along the level; and two levels apart stay
+    /// two. (A piece's own start, nearer its end than the next one's, must not count as where it
+    /// goes on: v4.8.4 began chains at pieces in the middle of a level: 4 passes here.)
+    #[test]
+    fn a_levels_pieces_are_joined_in_order_whatever_order_they_come_in() {
+        let gap = |p: [f64; 2], q: [f64; 2]| d2(p, q);
+        let near = |p: [f64; 2], _: [f64; 2]| p;
+        let z = |_: f64, _: f64| 0.0;
+        // (pieces 0.05 long, 0.1 apart, starts 0.15 apart along y; at x 0 and at x 5)
+        let pieces = |x: f64| -> Vec<Pass> {
+            (0..20)
+                .map(|k| {
+                    let y = 0.15 * k as f64;
+                    Pass {
+                        pts: vec![[x, y, 1.0], [x, y + 0.05, 1.0]],
+                        closed: false,
+                    }
+                })
+                .collect()
+        };
+        let mut all: Vec<Pass> = pieces(0.0).into_iter().chain(pieces(5.0)).collect();
+        // (in no order: a fixed shuffle)
+        let mut seed = 7u64;
+        for k in (1..all.len()).rev() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            all.swap(k, (seed >> 33) as usize % (k + 1));
+        }
+        let out = join_pieces(all, 0.2, &gap, &near, &z);
+        assert_eq!(
+            out.len(),
+            2,
+            "{:?}",
+            out.iter().map(|p| p.pts.len()).collect::<Vec<_>>()
+        );
+        for p in &out {
+            // every piece once (two points each, a point over each of 19 gaps), in order
+            assert_eq!(p.pts.len(), 20 * 2 + 19);
+            assert!(p.pts.windows(2).all(|w| w[1][1] > w[0][1]), "{:?}", p.pts);
+            assert!(p.pts.iter().all(|q| q[0] == p.pts[0][0]));
+        }
+    }
 
     #[test]
     fn the_slider_goes_from_the_best_scallop_to_the_fastest() {
