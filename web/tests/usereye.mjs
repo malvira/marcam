@@ -292,6 +292,7 @@ const SECTION_S = {
   "rotary adaptive finish across its slider at 0.6": [0, 0], "rotary adaptive finish across its slider at 1": [0, 0], "the pockets of a STEP part": [0, 0],
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
+  "an overcut in fuchsia": [0, 0],
 };
 let shardPlan = null;
 const shardOf = (heading) => {
@@ -2429,6 +2430,45 @@ try {
       chuck?.shown && !chuck.on && pressed === "true" && diffC > seenC * 0.01 && tail && !tail.shown, JSON.stringify({ tg, pressed, diffC, seenC }));
     await clean("roughing round a flat piece");
   }
+  // ---------------------------------------------------------------- the part shaded smoothly
+  // (Mar: thin light and dark stripes fanned across the impeller's blades, next to their top
+  // edges and near the hub) the part was drawn flat, one normal a triangle; its curved
+  // surfaces are now smooth and its edges sharp. Mar's small impeller (fixtures-local) put in
+  // a new project, looked at close up by a blade's top edge
+  if (want("the part shaded smoothly")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const small = join(local, "impeller-small.stl");
+    if (!existsSync(small)) console.log("      (skipped: no impeller-small.stl beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile");
+      await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+      await settled();
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+        await S("DOM.setFileInputFiles", { files: [small], nodeId });
+      }
+      await waitFor(() => partDrawn(), "the impeller drawn", 120000 * SLACK);
+      await settled();
+      // the part's mesh as drawn: where two triangles meet and turn less than 30 deg, how far
+      // their normals at the shared points are apart (drawn flat: the angle they turn)
+      const m = await read(`(() => { const v = window.__marcam.state.three; let g = null; v.groups.part.traverse((o) => { if (o.isMesh && o.geometry?.attributes?.position?.count > (g?.attributes.position.count || 0)) g = o.geometry; }); if (!g) return null; const P = g.attributes.position.array, N = g.attributes.normal.array, nt = P.length / 9; const fn = (t) => { const o = 9 * t; const u = [P[o+3]-P[o], P[o+4]-P[o+1], P[o+5]-P[o+2]], w = [P[o+6]-P[o], P[o+7]-P[o+1], P[o+8]-P[o+2]]; const c = [u[1]*w[2]-u[2]*w[1], u[2]*w[0]-u[0]*w[2], u[0]*w[1]-u[1]*w[0]]; const l = Math.hypot(...c) || 1; return c.map((x) => x / l); }; const dg = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0]*b[0] + a[1]*b[1] + a[2]*b[2]))) * 180 / Math.PI; const cn = (c) => [N[3*c], N[3*c+1], N[3*c+2]]; const key = (c) => P[3*c] + ',' + P[3*c+1] + ',' + P[3*c+2]; const at = new Map(); let smoothEdges = 0, stepped = 0, flatStepped = 0; for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) { const c0 = 3*t+e, c1 = 3*t+(e+1)%3, k0 = key(c0), k1 = key(c1), k = k0 < k1 ? k0 + '|' + k1 : k1 + '|' + k0; const o = at.get(k); if (!o) { at.set(k, [t, c0, c1]); continue; } at.delete(k); const turn = dg(fn(t), fn(o[0])); if (turn >= 30) continue; smoothEdges++; if (turn > 3) flatStepped++; const s0 = key(o[1]) === k0 ? o[1] : o[2], s1 = s0 === o[1] ? o[2] : o[1]; if (Math.max(dg(cn(c0), cn(s0)), dg(cn(c1), cn(s1))) > 3) stepped++; } return { triangles: nt, smoothEdges, stepped, flatStepped }; })()`);
+      // (thinned for display past 150 000 triangles, its crumpled triangles leave some steps
+      // where a point has triangles each side of the crease: 1928 against flat's 16 719)
+      check("the impeller's curved surfaces shaded smoothly: a fifth of the steps in shading or fewer where its triangles meet (drawn flat, thousands)",
+        !!m && m.smoothEdges > 1000 && m.stepped * 5 < m.flatStepped, JSON.stringify(m));
+      // close up by a blade's top edge, as Mar saw it (the shot for the eye)
+      const b = await read("(() => { const v = window.__marcam.state.three; const box = new v.THREE.Box3().setFromObject(v.groups.part); const c = box.getCenter(new v.THREE.Vector3()), s = box.getSize(new v.THREE.Vector3()); return { c: c.toArray(), s: s.toArray() }; })()");
+      await read(`(() => { const v = window.__marcam.state.three; const [cx, cy, cz] = ${JSON.stringify(b.c)}, [sx, sy, sz] = ${JSON.stringify(b.s)}; const m = Math.max(sx, sy, sz); v.controls.target.set(cx, cy, cz); v.camera.position.set(cx + 0.9 * m, cy - 0.9 * m, cz + 0.7 * m); v.camera.lookAt(cx, cy, cz); v.controls.update(); return true; })()`);
+      await sleep(1500);
+      await shot("impeller_shaded");
+      await clean("the part shaded smoothly");
+    }
+  }
   // ---------------------------------------------------------------- under an overhang
   // (Mar's impeller: 1700 "gouged" cells 10.7 mm deep where the gouge check found none) a
   // hub with two ledges standing out past a gap (tests/fixtures/overhang_ledge.py) on the 4th
@@ -4480,6 +4520,39 @@ try {
     }
     await clean("an opened project plans with its wheels and its lines");
   }
+  // (Mar, 2026-12-10: "Face the walls" on his impeller's flowline over both blade sides refused as
+  // "too fine to plan") a copy of his impeller-15 (a local fixture: its flowline alone, both sides,
+  // Y offset 0, Face the walls on) opened: planned, not refused; Y varies along the passes with A
+  if (want("flowline facing the walls plans")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "impeller-15-face-walls.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no impeller-15-face-walls.marcam beside the checkout)");
+    else {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      const t0 = Date.now();
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read("/impeller-15/.test(document.title)"), "the project open", 60000).catch(() => {});
+      await settled();
+      await waitFor(() => read("!window.__marcam.state.planning && document.body.dataset.state !== 'busy' && (!!window.__marcam.state.result || !!window.__marcam.state.planError)"), "planned", 900000 * SLACK).catch(() => {});
+      const r = await read(`(() => {
+        const M = window.__marcam; const res = M.state.result;
+        const g = (res?.programs || []).map((p) => p.gcode).join(String.fromCharCode(10));
+        let ys = [], as = [];
+        for (const l of g.split(String.fromCharCode(10))) { if (!/^G1/.test(l)) continue; const y = /Y(-?[0-9.]+)/.exec(l); const a = /A(-?[0-9.]+)/.exec(l); if (y) ys.push(+y[1]); if (a) as.push(+a[1]); }
+        const span = (v) => v.length ? Math.max(...v) - Math.min(...v) : 0;
+        return { error: M.state.planError?.message?.slice(0, 160) || document.getElementById('error')?.textContent?.slice(0, 160) || '', programs: res?.programs?.length || 0, yMoves: ys.length, yDistinct: new Set(ys.map((y) => y.toFixed(2))).size, ySpan: +span(ys).toFixed(2), aSpan: +span(as).toFixed(1) };
+      })()`);
+      r.s = Math.round((Date.now() - t0) / 1000);
+      check(`Mar's impeller flowline, both blade sides facing the walls: planned, not refused (in ${r.s} s)`, r.programs > 0 && !/too fine/.test(r.error), JSON.stringify(r));
+      check("facing the walls: Y varies along the passes with A (many Y values, over a millimetre)", r.yDistinct > 50 && r.ySpan > 1 && r.aSpan > 30, JSON.stringify(r));
+      await clean("flowline facing the walls plans");
+    }
+  }
   if (want("planning in step across the workers")) {
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
     const file = join(local, "impeller-adaptive-finish.marcam");
@@ -4765,6 +4838,35 @@ try {
       const sim = num(/deepest gouge ([0-9.]+) mm/), chk = num(/deepest ([0-9.]+) mm into the part/);
       check("Mar's impeller, Material left on: the simulated stock's deepest gouge at the chosen grid (Normal) within 0.02 mm, as the gouge check's (no gouge read under the blades leaning over the hub)",
         sim !== null && chk !== null && sim <= 0.02 && chk <= 0.02, JSON.stringify({ grid: await grid(), seen, s: Math.round((Date.now() - t0) / 1000) }));
+      // (Mar: "any places where it over cuts ... fuchsia") no overcut to show: no fuchsia on the stock once
+      // its sharp picture is whole (with the GPU; else the simulation's surface, as it is drawn)
+      {
+        // (the toolpaths off for it, as they lie over the stock; on again after)
+        const pathsWas = await read("window.__marcam.machining.state.view.paths");
+        for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+          const pb = await where(".view-toggles button[data-v=paths]");
+          if (pb) await drag(pb, pb, 1);
+          await sleep(300);
+        }
+        await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return !m.exact || (!!m.exact.complete && m.exact.quad.visible); })()"), "material left whole", 60000 * SLACK).catch(() => {});
+        await sleep(500);
+        const img = await shot("impeller_overcut_none");
+        // (the colour bar's Overcut swatch, over the view, left out)
+        const bar = await read("(() => { const e = document.getElementById('leftBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+        let n = 0, sx = 0, sy = 0;
+        for (let y = vy; y < vy + vh; y++)
+          for (let x = vx; x < vx + vw; x++) {
+            const [r, g, b] = img.at(x, y);
+            if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+            if (r > 120 && b > 120 && g < 0.35 * Math.min(r, b)) { n++; sx += x; sy += y; }
+          }
+        check("Mar's impeller, Material left on: no fuchsia (no overcut past 0.02 mm, as its deepest gouge says)", n < 20 || (sim ?? 0) > 0.02, JSON.stringify({ fuchsia: n, at: n ? [Math.round(sx / n), Math.round(sy / n)] : null, sim, chk }));
+        for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== pathsWas; i++) {
+          const pb = await where(".view-toggles button[data-v=paths]");
+          if (pb) await drag(pb, pb, 1);
+          await sleep(300);
+        }
+      }
       // (Mar: "a lot of visual glitching ... while turning that view on and moving it"; 2026-12-05: "Never
       // paint picks in Material left") centred, its adaptive finish ticked and selected (its picked face
       // is the blades and hub), seen from the view cube's front-right edge, zoomed in with the wheel: with
@@ -5013,6 +5115,87 @@ try {
       }
     check("playback: paused after all that, the stock drawn is the same as a fresh seek to that place draws", diff < n * 0.01, `${diff} of ${n} px differ at move ${here}`);
     await clean("the playback's speed and scrubber");
+  }
+  // ---------------------------------------------------------------- an overcut in fuchsia
+  // (Mar: "material left should high light any places where it over cuts is a solid new color like
+  // fuscia") the knob, Material left on: fuchsia nowhere. A custom toolpath driven 0.5 mm into the
+  // part round a stretch of it, planned: fuchsia there and only there, whatever the colour bar's
+  // ends, and the bar's Overcut swatch
+  if (want("an overcut in fuchsia")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const soft = await softDrawn();
+    if (soft) console.log(`      (the overcut checked without the exact stock: ${soft})`);
+    else {
+      await read("(() => { const s = document.getElementById('example'); s.value = 'knob'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      const press = async (title, want = "true") => {
+        const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return b.getAttribute('aria-pressed') === '${want}' ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        if (b) await drag(b, b, 1);
+      };
+      await press("Simulated stock");
+      for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+        const pb = await where(".view-toggles button[data-v=paths]");
+        if (pb) await drag(pb, pb, 1);
+        await sleep(300);
+      }
+      await press("Material left");
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      const simmed = () => waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const whole = () => waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === 1 && !!m.exact.complete && m.exact.quad.visible; })()"), "material left whole", 60000 * SLACK).catch(() => false);
+      await simmed();
+      await whole();
+      await sleep(500);
+      const vr = await viewRect();
+      // (fuchsia: red and blue high, green low; none of the ramp's colours nor the uncut stock's is)
+      const fuchsia = async (img) => {
+        // (the colour bar's Overcut swatch, over the view, left out)
+        const bar = await read("(() => { const e = document.getElementById('leftBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+        let n = 0, sx = 0, sy = 0;
+        for (let y = vr[1]; y < vr[1] + vr[3]; y++)
+          for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+            const [r, g, b] = img.at(x, y);
+            if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+            if (r > 120 && b > 120 && g < 0.35 * Math.min(r, b)) { n++; sx += x; sy += y; }
+          }
+        return { n, at: n ? [Math.round(sx / n), Math.round(sy / n)] : null };
+      };
+      const before = await fuchsia(await shot("overcut_none"));
+      check("the knob, Material left on: no fuchsia (nothing cut into the part)", before.n < 20, JSON.stringify(before));
+      // (a custom toolpath into the part: in the middle of its length, at its radius there less
+      // 0.5 mm, round 60 degrees, with the knob's first tool)
+      // (through the tree's edit, as a person's edit is: the example's old job becomes a project there)
+      const plan = await read(`(async () => { const M = window.__marcam; const d = M.state.tree.doc; const s = d.setups.find((x) => x.id === M.state.tree.setup) || d.setups[0], s0 = s.id; const prof = M.state.result?.profile?.points || []; const xs = prof.map((q) => q[0]); const lo = [Math.min(...xs)], hi = [Math.max(...xs)]; const r = { bounds: [lo, hi] }; let xm = lo[0] + 0.35 * (hi[0] - lo[0]), R = 0, best = 0; /* (on the profile's longest level stretch, the tool within it: where nothing after it cuts, as the knurl would, last, over it) */ for (let i = 1; i < prof.length; i++) { const [xa, ra] = prof[i - 1], [xb, rb] = prof[i]; if (Math.abs(ra - rb) < 1e-6 && Math.abs(xb - xa) > best) { best = Math.abs(xb - xa); xm = (xa + xb) / 2; R = ra; } } const z = R - 0.5, up = R + 3; await M.tree.edit((dd) => { const ss = dd.setups.find((x) => x.id === s0); ss.operations.push({ id: 'opOver', type: 'custom', tool: ss.operations[0].tool, feed: 300, plunge_feed: 100, moves: [{ rapid: true, x: xm, z: up + 5, a: 0 }, { rapid: true, x: xm, z: up, a: 0 }, { x: xm, z, f: 100 }, { a: 60, f: 300 }, { z: up }] }); const out = ss.outputs?.[0]; if (out && !out.operations.includes('opOver')) out.operations.push('opOver'); return 'an overcut on purpose'; }); return { xm: +xm.toFixed(2), R: +R.toFixed(3), z: +z.toFixed(3), bounds: r.bounds, ops: JSON.parse(document.getElementById('job').value).setups?.find((x) => x.id === s0)?.operations.map((o) => o.id) }; })()`);
+      console.log(`      (the overcut: ${JSON.stringify(plan)})`);
+      await settled();
+      await waitFor(() => read("!/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the simulation again", 20000).catch(() => {});
+      await simmed();
+      await whole();
+      // (the view brought to the cut, looked at square: a groove a few mm long, small in the whole bar)
+      await read(`(() => { const v = window.__marcam.state.three, T = v.THREE, w = v.groups.work, q = Math.PI / 6; const at = w.localToWorld(new T.Vector3(${plan?.xm ?? 0}, ${plan?.z ?? 0} * Math.cos(q), ${plan?.z ?? 0} * Math.sin(q))); const eye = w.localToWorld(new T.Vector3(${plan?.xm ?? 0}, 28 * Math.cos(q), 28 * Math.sin(q))); v.controls.target.copy(at); v.camera.position.copy(eye); v.camera.updateMatrixWorld(); v.controls.update(); return true; })()`);
+      await sleep(300);
+      const w2 = await whole();
+      console.log(`      (drawn: ${JSON.stringify(await read("(() => { const m = window.__marcam.machining.state, e = m.exact; return e ? { whole: w2, complete: !!e.complete, intended: [...(e.intended || [])], over: e.uniforms.exOvercut?.value, lo: e.uniforms.exLeftLo.value } : null; })()".replace("w2", String(w2))))})`);
+      await sleep(500);
+      const img = await shot("overcut_fuchsia");
+      const after = await fuchsia(img);
+      // (where the cut is on the screen: the plunge's floor projected)
+      const cutAt = await read(`(() => { const v = window.__marcam.state.three, T = v.THREE, w = v.groups.work; const rc = v.renderer.domElement.getBoundingClientRect(); const out = []; for (const a of [0, 15, 30, 45, 60]) { const q = (a * Math.PI) / 180; const p = w.localToWorld(new T.Vector3(${plan?.xm ?? 0}, ${plan?.z ?? 0} * Math.cos(q), ${plan?.z ?? 0} * Math.sin(q))).project(v.camera); out.push([Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]); } return out; })()`);
+      const near = after.at && cutAt?.some(([x, y]) => Math.hypot(x - after.at[0], y - after.at[1]) < 0.25 * vr[2]);
+      check("a toolpath 0.5 mm into the knob: fuchsia where it cut, as many pixels as a groove shows, round where it was cut", after.n > 150 && !!near, JSON.stringify({ after, cutAt }));
+      // (the colour bar's ends moved past the overcut's depth: it stays fuchsia)
+      await read("(window.__marcam.setLeftRange(0.3, 1), true)");
+      await waitFor(() => read("(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftLo.value === 0.3 && !!m.exact.complete && m.exact.quad.visible; })()"), "drawn at 0.3 to 1 mm", 60000 * SLACK).catch(() => {});
+      await sleep(400);
+      const ranged = await fuchsia(await shot("overcut_fuchsia_range"));
+      check("the colour bar set to 0.3 to 1 mm: the overcut still fuchsia (not clipped by the bar's ends)", ranged.n > 0.6 * after.n, JSON.stringify({ ranged: ranged.n, before: after.n }));
+      await read("(window.__marcam.setLeftRange(0, 0.5), true)");
+      const sw = await read(`(() => { const vis = ${VISIBLE}; const s = document.querySelector('#leftBar .lb-over'); const i = s?.querySelector('i'); return s && vis(s) ? { text: s.textContent.trim(), bg: getComputedStyle(i).backgroundColor } : null; })()`);
+      check("the colour bar: an Overcut swatch in fuchsia under its ramp", sw?.text === "Overcut" && /255,\s*0,\s*255/.test(sw?.bg || ""), JSON.stringify(sw));
+    }
+    await clean("an overcut in fuchsia");
   }
   // ---------------------------------------------------------------- the stock at rest, untouched
   // (Mar: "what is this view when tool paths are first generated? also I have to click the
@@ -6173,6 +6356,19 @@ try {
           const [r, g, b] = img.at(x, y);
           if (r > 170 && g > 85 && g < 205 && b < 110 && r - b > 90 && r > g + 25) n++;
         }
+      return { n, img, rect: [x0, y0, w, h] };
+    };
+    /** The pixels `lit` shows warmer than `rest`, the same view (redder and less blue): the
+     * highlight as seen through what is drawn over it. Since 9095196 the selected pocket's depth
+     * faces, faint blue, are drawn over the part, the amber under them blue-grey (full-27). */
+    const warmer = (lit, rest) => {
+      const [x0, y0, w, h] = lit.rect;
+      let n = 0;
+      for (let y = y0; y < y0 + h; y++)
+        for (let x = x0; x < x0 + w; x++) {
+          const [r1, , b1] = lit.img.at(x, y), [r0, , b0] = rest.img.at(x, y);
+          if (r1 - r0 > 30 && b0 - b1 > 30) n++;
+        }
       return n;
     };
     const addOp = async (name, tool, kind) => {
@@ -6228,7 +6424,7 @@ try {
       await sleep(400);
       return {
         said,
-        more: lit - rest,
+        more: Math.max(lit.n - rest.n, warmer(lit, rest)),
         label: await read("document.querySelector('#pickChips .pick-chip')?.textContent.trim().replace(/[ \\n]+/g, ' ') || ''"),
         depth: await read("document.getElementById('opForm')?.elements.depth?.value"),
         fields: await read("[...document.getElementById('opForm').elements].map((e) => e.name).filter(Boolean)"),
@@ -6937,16 +7133,19 @@ try {
       return read("document.getElementById('pickInfo')?.textContent || ''");
     })();
     // (the colours under the pointer's places, hovering the pocket: the top's stays as it is)
+    // (the pocket's own colour, the top hovered, against it hovered: since its curves are shaded
+    // smoothly (6f4f21f) its floor is lit less, and the lit colour is not 40 off the top's)
     const near = (img, p) => img.at(Math.round(p[0]), Math.round(p[1]));
-    const before = near(await shot("rounded_top_hover"), top);
     const floor = (await seenAt([0, 6, -6])) || (await seenAt([0, 0, -6]));
+    const first = await shot("rounded_top_hover");
+    const before = near(first, top), unlit = near(first, floor);
     await move([floor[0] - 1, floor[1]]);
     await move(floor);
     await sleep(800);
     const img = await shot("rounded_floor_hover");
     const after = near(img, top), lit = near(img, floor);
     const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
-    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, after) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, lit, hoverTop }));
+    check("the pocket hovered lights, the top does not", far(before, after) < 12 && far(lit, unlit) > 40 && !/Pocket/.test(hoverTop), JSON.stringify({ before, after, unlit, lit, hoverTop }));
     await move(top);
     await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top[0], y: top[1], button: "left", clickCount: 1 });
     await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top[0], y: top[1], button: "left", clickCount: 1 });
@@ -9054,7 +9253,9 @@ try {
     await click("#opForm [name=stepover]");
     await key("a", 2);
     for (const ch of "0.03") await type(ch);
-    // while it is planned: its lines grow on the screen, sampled as a person looks again
+    // while it is planned: its lines grow on the screen, sampled as a person looks again (from
+    // what is drawn when first seen: a replan clears every toolpath first, 31ddd03, and the
+    // outline's purple, the draft's hue, counted before is gone)
     const seen = [];
     let caught = false;
     const t0 = Date.now();
@@ -9077,7 +9278,7 @@ try {
       } else if (s.op5 === "planned" && seen.length) break;
       await sleep(150);
     }
-    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > px0 + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
+    check("the dome finish's stepover typed finer: while it is planned (seconds), its lines on the screen in its own colour, faint, growing as it goes (two steps at least)", seen.length >= 3 && seen[seen.length - 1] > seen[0] + 50, JSON.stringify({ px0, seen, draftRgb, batches: await read("window.__marcam.partialBatches()") }));
     if (caught) {
       await sleep(1500);
       await settled();
@@ -10589,6 +10790,25 @@ try {
     const k5 = await look();
     check("a drag begun on the middle of the part turns the view, not a limit: the camera moved, the operation's X, A and radius as they were",
       JSON.stringify(k5.cam) !== JSON.stringify(k4.cam) && JSON.stringify(k5.op) === JSON.stringify(k4.op), JSON.stringify({ k4: { cam: k4.cam, op: k4.op }, k5: { cam: k5.cam, op: k5.op } }));
+    // (Mar: "there needs to be a way to reset them to full range") a handle double-clicked: its
+    // limit back to its full range (A: the whole turn; X: the part's ends)
+    const dbl = async (p) => {
+      for (const n of [1, 2]) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: n });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: n });
+      }
+    };
+    await dbl(k5.at.a_range0);
+    await planned();
+    const k6 = await look();
+    await dbl(k6.at.x_range0);
+    await planned();
+    const k7 = await look();
+    const ends = await read("window.__marcam.rangeHandles.state.now.ends");
+    await shot("limits_reset_full");
+    check("its A range's handle double-clicked: the whole turn again (0, 360); its X range's: the part's ends; in the fields and the operation, nothing in red",
+      JSON.stringify(k6.op.a) === "[0,360]" && k6.field.a === "0, 360" && Array.isArray(k7.op.x) && Math.abs(k7.op.x[0] - ends[0]) < 0.02 && Math.abs(k7.op.x[1] - ends[1]) < 0.02 && JSON.stringify(k7.op.a) === "[0,360]" && !k7.error && !k7.red.length, JSON.stringify({ k5: k5.op, k6: k6.op, k7: k7.op, ends }));
     await clean("an operation's limits on the 4th axis");
     // ---- on a vise: the plate's dome (3D finishing)
     await load("plate");
@@ -10701,6 +10921,10 @@ try {
     await click("#tree .tree-op .tree-label", "Rotary turning");
     await settled();
     const t0 = await look();
+    // (full-27: a full turn is left out of the project, and its field stood empty in the form)
+    const aField = await read("document.getElementById('opForm')?.elements.a_range?.value ?? null");
+    check("the knob's rotary turning, cutting all the way round: its A range field reads 0, 360 (the registry's default), not empty",
+      /^0,\s*360$/.test(aField || ""), JSON.stringify({ aField, a: t0.op?.a_range }));
     const aAt = await read("(() => { const g = window.__marcam.rangeHandles.state; const p = new window.__marcam.state.three.THREE.Vector3(); g.ha[0].getWorldPosition(p); return [p.x, Math.hypot(p.y, p.z)]; })()");
     const aTo = await read(`(() => { const v = window.__marcam.state.three; const p = new v.THREE.Vector3(${aAt[0]}, ${aAt[1]} * Math.sin(Math.PI / 3), ${aAt[1]} * Math.cos(Math.PI / 3)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
     if (t0.at.a_range0) {
@@ -10985,6 +11209,59 @@ try {
     const bundle = await read("(async () => { const d = JSON.parse(document.getElementById('job').value); const st = d.setups[0].stock; const e = window.__marcam.state.extraMeshes.get(st.file); const files = [{ name: st.file, bytes: e.bytes }]; const zip = (await window.__marcam.engine('bundleWrite', d, files)).result.bytes; const back = (await window.__marcam.engine('bundleRead', Uint8Array.from(atob(zip), (c) => c.charCodeAt(0)))).result; return { names: back.files.map((f) => f.name), stock: back.project.setups[0].stock }; })()");
     check("Stock from a file: a saved project keeps its file, and its stock as it was", bundle.names.includes(bundle.stock.file) && bundle.stock.shape === "file" && bundle.stock.place === "centred", JSON.stringify(bundle));
     await clean("stock from a file");
+  }
+  // ---------------------------------------------------------------- a CLI bundle with a stock from a file
+  // (Mar, 2026-12-10: `marcam convert --bundle` left the stock's file out, and the bundle opened
+  // without its stock) the plate with its block from a file, 1 mm taller, bundled by the release
+  // command line and opened with File > Open: the stock the file's, its solid drawn, planned clean
+  if (want("a bundle from the command line with a stock from a file")) {
+    const exe = process.env.MARCAM_BIN || join(root, "target", "release", process.platform === "win32" ? "marcam.exe" : "marcam");
+    if (!existsSync(exe)) spawnSync("cargo", ["build", "--release", "-p", "marcam-cli"], { cwd: root, stdio: "inherit" });
+    const dir = mkdtempSync(join(tmpdir(), "marcam-clibundle-"));
+    writeFileSync(join(dir, "dome.stl"), readFileSync(join(root, "examples", "plate", "dome.stl")));
+    // the block, X 0 to 60, Y 0 to 40, Z -10 to 1
+    const B = [[0, -10], [40, -10], [40, 1], [0, 1]];
+    const T = [];
+    for (let k = 0; k < B.length; k++) {
+      const [y0, z0] = B[k], [y1, z1] = B[(k + 1) % B.length];
+      T.push([[0, y0, z0], [60, y0, z0], [60, y1, z1]], [[0, y0, z0], [60, y1, z1], [0, y1, z1]]);
+      T.push([[0, 0, 0], [0, y1, z1], [0, y0, z0]], [[60, 0, 0], [60, y0, z0], [60, y1, z1]]);
+    }
+    writeFileSync(join(dir, "blank.stl"), stl({ triangles: () => T }));
+    const text = readFileSync(join(root, "examples", "plate", "plate.marcam.toml"), "utf8").replace(/\r\n/g, "\n")
+      .replace('shape = "box"\nmin = [0.0, 0.0, -10.0]\nmax = [60.0, 40.0, 0.0]', 'shape = "file"\nfile = "blank.stl"');
+    writeFileSync(join(dir, "plate.marcam.toml"), text);
+    const bundle = join(dir, "plate.marcam");
+    const cv = spawnSync(exe, ["convert", join(dir, "plate.marcam.toml"), "--bundle", bundle], { encoding: "utf8" });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [bundle], nodeId });
+    }
+    await waitFor(() => read("/blank\\.stl/.test(document.getElementById('job').value)"), "the bundle open", 30000).catch(() => {});
+    await settled();
+    await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the stock's solid", 60000 * SLACK).catch(() => {});
+    await waitFor(() => read("document.body.dataset.state === 'done' && (window.__marcam.state.result?.programs || []).length > 0"), "planned", 120000 * SLACK).catch(() => {});
+    await sleep(800);
+    await shot("cli_bundle_stock");
+    const got = await read(`(() => {
+      const vis = ${VISIBLE};
+      const st = JSON.parse(document.getElementById('job').value).setups[0].stock;
+      const e = window.__marcam.state.extraMeshes.get(st.file);
+      return { converted: ${JSON.stringify(cv.status === 0 ? "" : (cv.stderr || "failed").slice(0, 200))}, shape: st.shape, file: st.file, bytes: e?.bytes?.length || 0,
+        solid: window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried),
+        tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent),
+        error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' };
+    })()`);
+    check("a bundle from the command line with a stock from a file: opened, its stock the file's (in the bundle), its solid drawn",
+      !got.converted && got.shape === "file" && got.file === "blank.stl" && got.bytes > 0 && got.solid && !got.error, JSON.stringify(got));
+    check("a bundle from the command line with a stock from a file: planned from it, every program OK",
+      got.tabs.length > 0 && got.tabs.every((x) => /OK/.test(x)), JSON.stringify(got.tabs));
+    await clean("a bundle from the command line with a stock from a file");
   }
   // ---------------------------------------------------------------- a click while a plan runs
   // (Mar: "clicking an op's checkbox, or pausing ops, while things are replanning can leave the plan

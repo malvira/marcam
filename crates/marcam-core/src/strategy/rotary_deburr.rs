@@ -40,10 +40,28 @@ fn unit_normal(t: &[[f64; 3]; 3]) -> Option<[f64; 3]> {
     (l > 1e-12).then(|| [n[0] / l, n[1] / l, n[2] / l])
 }
 
+/// A corner of an edge: where its wall turns by this much (degrees; a curved wall's facets turn
+/// less) and the tips either side of it are this far apart (mm), the bit not cut from the one to
+/// the other.
+const CORNER_TURN: f64 = 30.0;
+const CORNER_JUMP: f64 = 0.02;
+
 /// The part's sharp convex edges a tool over the axis reaches, within X `x0..x1`, chained into
 /// polylines (part-frame points): where the faces turn by `min_angle` degrees or more and one
 /// of them looks out from the axis (within 35°).
 pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f64; 3]>> {
+    edges_and_walls(mesh, x0, x1, min_angle)
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect()
+}
+
+/// An edge's chain of points and, along each stretch of it, its wall's outward normal.
+type Walled = (Vec<[f64; 3]>, Vec<[f64; 3]>);
+
+/// [`deburr_edges`], each chain with its wall's outward normal along each of its stretches (the
+/// face of the edge that runs down from the top).
+fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled> {
     let tris = &mesh.triangles;
     let normals: Vec<Option<[f64; 3]>> = tris.iter().map(unit_normal).collect();
     let mut at: HashMap<VKey, [f64; 3]> = HashMap::new();
@@ -62,6 +80,7 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
     let cos_out = 35f64.to_radians().cos();
     let centroid = |t: &[[f64; 3]; 3]| [0, 1, 2].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
     let mut sharp: Vec<(VKey, VKey)> = Vec::new();
+    let mut wall: HashMap<(VKey, VKey), [f64; 3]> = HashMap::new();
     for (&(a, b), list) in &edges {
         if list.len() != 2 {
             continue;
@@ -92,6 +111,7 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
             continue;
         }
         sharp.push((a, b));
+        wall.insert((a, b), if dot(na, out) < dot(nb, out) { na } else { nb });
     }
     // (in an order of their own: the map's changes from run to run, and the G-code with it)
     sharp.sort_unstable();
@@ -118,6 +138,7 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
         let (a, b) = sharp[start];
         let (first, mut cur) = if by[&a].len() != 2 { (a, b) } else { (b, a) };
         let mut chain = vec![at[&first], at[&cur]];
+        let mut walls = vec![wall[&(a, b)]];
         loop {
             let next = by[&cur]
                 .iter()
@@ -127,10 +148,11 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
             let Some(e) = next else { break };
             used[e] = true;
             let (p, q) = sharp[e];
+            walls.push(wall[&(p, q)]);
             cur = if p == cur { q } else { p };
             chain.push(at[&cur]);
         }
-        chains.push(chain);
+        chains.push((chain, walls));
     }
     chains
 }
@@ -158,7 +180,7 @@ pub fn rotary_deburr(
     // of the stock until it is parted off; the holder went into the bar there)
     let back = mesh.bounds().map_or(f64::NEG_INFINITY, |(lo, _)| lo[0]);
     let back_clear = back + 0.25;
-    let chains = deburr_edges(mesh, x0.max(back_clear), x1, op.min_angle);
+    let chains = edges_and_walls(mesh, x0.max(back_clear), x1, op.min_angle);
     if chains.is_empty() {
         b.warnings.push(format!(
             "rotary deburr: no sharp edge a tool over the axis reaches in X {x0:.1}..{x1:.1} (faces turning by {:.0}° or more, one of them looking out from the axis)",
@@ -172,15 +194,46 @@ pub fn rotary_deburr(
     let mut skipped = 0usize;
     // the runs along the edges (X, tip radius, A), cut in the order found, or in a tour
     let mut runs: Vec<Vec<(f64, f64, f64)>> = Vec::new();
-    for chain in &chains {
-        // resampled along the edge
-        let mut pts: Vec<[f64; 3]> = vec![chain[0]];
-        for w in chain.windows(2) {
+    for (chain, walls) in &chains {
+        // resampled along the edge, each point the bit's tip: `depth` below the edge, and as far
+        // out over its wall as that wall slopes away from the bit's axis (Mar: "rotary deburr also
+        // takes a weird path": under the edge, a wall sloping away left the tip buried below it,
+        // and the cone cut a V-groove there, a slot across a blade's top where it turns steeply
+        // down, not a chamfer; on the wall, the cone's other side clears it)
+        let tip = |p: [f64; 3], n: [f64; 3]| -> [f64; 3] {
+            let rho = p[1].hypot(p[2]).max(1e-9);
+            let out = [0.0, p[1] / rho, p[2] / rho];
+            let up = dot(n, out);
+            let h = [n[0] - up * out[0], n[1] - up * out[1], n[2] - up * out[2]];
+            let hl = dot(h, h).sqrt();
+            // (how far out over the wall: depth / tan of its slope, at most the depth)
+            let s = if hl > 1e-6 && up > 0.0 {
+                (op.depth * up / hl).min(op.depth)
+            } else {
+                0.0
+            };
+            [0, 1, 2].map(|i| p[i] - op.depth * out[i] + s * h[i] / hl.max(1e-9))
+        };
+        let mut pts: Vec<([f64; 3], [f64; 3])> = vec![(chain[0], tip(chain[0], walls[0]))];
+        // (where the edge turns a corner onto another wall, its tip moved out by another
+        // amount: a run of its own each side, not the bit cut straight across the corner)
+        let mut corner: Vec<bool> = vec![false];
+        for (i, (w, &n)) in chain.windows(2).zip(walls).enumerate() {
+            let turned = i > 0 && dot(walls[i - 1], n) < CORNER_TURN.to_radians().cos() && {
+                let (t0, t1) = (tip(w[0], walls[i - 1]), tip(w[0], n));
+                dot(sub(t1, t0), sub(t1, t0)).sqrt() > CORNER_JUMP
+            };
+            if turned {
+                pts.push((w[0], tip(w[0], n)));
+                corner.push(true);
+            }
             let l = dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt();
-            let n = (l / step).ceil().max(1.0) as usize;
-            for k in 1..=n {
-                let f = k as f64 / n as f64;
-                pts.push([0, 1, 2].map(|i| w[0][i] + (w[1][i] - w[0][i]) * f));
+            let n_pts = (l / step).ceil().max(1.0) as usize;
+            for k in 1..=n_pts {
+                let f = k as f64 / n_pts as f64;
+                let p = [0, 1, 2].map(|i| w[0][i] + (w[1][i] - w[0][i]) * f);
+                pts.push((p, tip(p, n)));
+                corner.push(false);
             }
         }
         // each point: X, its radius and the A that puts it under the tool (continuous)
@@ -192,9 +245,11 @@ pub fn rotary_deburr(
             }
             run.clear();
         };
-        for p in &pts {
-            let rho = p[1].hypot(p[2]);
-            let theta = p[2].atan2(p[1]).to_degrees();
+        for (&(p, t), &turn) in pts.iter().zip(&corner) {
+            if turn {
+                flush(&mut runs, &mut run);
+            }
+            let (t_rho, theta) = (t[1].hypot(t[2]), t[2].atan2(t[1]).to_degrees());
             let mut a = 90.0 - theta;
             if let Some(q) = a_prev {
                 a += 360.0 * ((q - a) / 360.0).round();
@@ -202,18 +257,18 @@ pub fn rotary_deburr(
             a_prev = Some(a);
             // (the cone over this point meets the part above the edge: something else in the
             // way there; the run stops)
-            let first = dc.radius_at(p[0], a, 0.0);
+            let first = dc.radius_at(t[0], a, 0.0);
             // (nor where the shank or the holder over it would meet the part: a short V-bit
             // between a hub's fins)
-            let blocked = !clear(p[0], a, rho - op.depth);
+            let blocked = !clear(t[0], a, t_rho);
             if blocked {
                 skipped += 1;
             }
-            if first > rho + 0.05 || p[0] < back_clear || blocked {
+            if first > t_rho + op.depth + 0.05 || p[0] < back_clear || blocked {
                 flush(&mut runs, &mut run);
                 continue;
             }
-            run.push((p[0], rho - op.depth, a));
+            run.push((t[0], t_rho, a));
         }
         flush(&mut runs, &mut run);
     }
