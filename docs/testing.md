@@ -302,7 +302,7 @@ Thin walls (survey item 44): `tests/thin_walls.rs` on
 `tube.scad`), one contour of two regions: by region the wall stands 12 mm cut on one side only,
 by level (`order = "level"`) never more than its 1.5 mm level; the same cut length, the time
 within 5 %, no NC check issue. The usereye section "thin walls" opens the project and checks
-both setups plan.
+both setups plan. On the op test part (`tests/op_parts_survey44t.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's outline (outside, no tabs) and its 8 mm hole (inside), one contour: by region the 3 mm wall between them stands 10.7 mm cut on one side, by level 0.4 (a step down); the same cut length, the time within 5 %, both clean.
 
 ## Goldens
 
