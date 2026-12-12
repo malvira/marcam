@@ -564,8 +564,21 @@ pub fn post_lines(
     let mut skip = 0usize;
     // a custom toolpath posted verbatim: its lines, written at its first motion
     let mut verbatim_lines: Option<&Vec<String>> = None;
+    // (and each move's line among them, counted from its operation's marker)
+    let mut verbatim_at: Option<(&Vec<u32>, usize)> = None;
+    // a verbatim block written: its first move, and the line of each of its moves
+    let mut block: Option<(usize, Vec<usize>)> = None;
     for (mi, mv) in tp.moves.iter().enumerate() {
         before.push(out.len());
+        // (in a verbatim block, and the move after it: the line of the move before, its own)
+        if let Some((from, lines)) = &block {
+            if let Some(l) = mi.checked_sub(from + 1).and_then(|k| lines.get(k)) {
+                *before.last_mut().expect("pushed") = *l;
+            }
+            if mi >= from + lines.len() {
+                block = None;
+            }
+        }
         if skip > 0 {
             skip -= 1;
             continue;
@@ -581,7 +594,26 @@ pub fn post_lines(
                     .take_while(|m| !matches!(m, Move::Operation { .. }))
                     .count();
                 out.push("(custom toolpath: its own lines, as given)".into());
+                let first = out.len();
                 out.extend(lines.iter().cloned());
+                // each move on the line it was planned from (one with none, on the line before)
+                if let Some((at, marker)) = verbatim_at.take() {
+                    let mut last = first;
+                    let lines: Vec<usize> = (mi..mi + rest)
+                        .map(|m| {
+                            let k = m
+                                .checked_sub(marker + 1)
+                                .and_then(|k| at.get(k))
+                                .copied()
+                                .unwrap_or(0) as usize;
+                            if k > 0 && k <= lines.len() {
+                                last = first + k;
+                            }
+                            last
+                        })
+                        .collect();
+                    block = Some((mi, lines));
+                }
                 // (its modes back to the post's, if it changed them)
                 let changed = lines.iter().any(|l| {
                     let u = l.to_ascii_uppercase();
@@ -617,9 +649,11 @@ pub fn post_lines(
                 arcs: fit,
                 cycle,
                 verbatim,
+                verbatim_at: at,
             } => {
                 marks.push((*id, kind.clone(), out.len()));
                 verbatim_lines = verbatim.as_deref();
+                verbatim_at = at.as_deref().map(|at| (at, mi));
                 arc_tol = *fit;
                 if let Some(c) = cycle {
                     if machine.canned_cycles && machine.axes.is_identity() {
@@ -1024,6 +1058,15 @@ pub fn post_lines(
         }
     }
     before.push(out.len());
+    // (a verbatim block at the end: its last move on its own line)
+    if let Some((from, lines)) = &block {
+        if let Some(l) = (tp.moves.len())
+            .checked_sub(from + 1)
+            .and_then(|k| lines.get(k))
+        {
+            *before.last_mut().expect("pushed") = *l;
+        }
+    }
     let tool = tp.tool.as_ref().map_or(0, |t| t.0);
     for line in &opts.footer {
         out.push(fill(line, tool, 0, &safe));

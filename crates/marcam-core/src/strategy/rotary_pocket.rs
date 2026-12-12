@@ -20,8 +20,206 @@ pub struct PocketReport {
     pub left: usize,
     /// The lowest radius it cut at.
     pub floor: f64,
-    /// (survey item 17) Passes along the walls beside a seam on the part.
-    pub seam_passes: usize,
+    /// Laps round the walls (one a level for each stretch of wall).
+    pub laps: usize,
+}
+
+/// (a straight move between two crossings a cell apart may cut across a corner standing
+/// in, a fin's: where its middle is not a place to stand, the middle moved in, to the left,
+/// the tool's side, until it is, and the halves looked at again)
+fn refine(
+    p: [f64; 2],
+    q: [f64; 2],
+    depth: u32,
+    h: f64,
+    stand: &dyn Fn([f64; 2]) -> bool,
+    out: &mut Vec<[f64; 2]>,
+) {
+    let m = [0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1])];
+    let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+    let len = dx.hypot(dy);
+    let lerp = |t: f64| [p[0] + dx * t, p[1] + dy * t];
+    if depth == 0 || len < 0.02 || [0.5, 0.25, 0.75].iter().all(|&t| stand(lerp(t))) {
+        out.push(q);
+        return;
+    }
+    let nrm = [-dy / len, dx / len];
+    let (mut lo, mut hi) = (0.0, 0.0);
+    for k in 1..=4 {
+        let t = h * k as f64 / 4.0;
+        if stand([m[0] + nrm[0] * t, m[1] + nrm[1] * t]) {
+            hi = t;
+            break;
+        }
+        lo = t;
+    }
+    if hi == 0.0 {
+        out.push(q);
+        return;
+    }
+    for _ in 0..8 {
+        let t = 0.5 * (lo + hi);
+        if stand([m[0] + nrm[0] * t, m[1] + nrm[1] * t]) {
+            hi = t;
+        } else {
+            lo = t;
+        }
+    }
+    let m = [m[0] + nrm[0] * hi, m[1] + nrm[1] * hi];
+    refine(p, m, depth - 1, h, stand, out);
+    refine(m, q, depth - 1, h, stand, out);
+}
+
+/// A closed lap (its first point again at its end) moved `by` to its left, the tool's side, at
+/// each point whose edge is not the range's end (a point `h` / 2 out from it in the range).
+/// A point so moved that is not clear of the part (a lap turning short round a fin's tip, where
+/// its two neighbours give no side) stays where it was; then the moves between looked at again
+/// (see [`refine`]).
+fn leave_off(
+    lp: &[[f64; 2]],
+    by: f64,
+    h: f64,
+    ok_in: &dyn Fn([f64; 2]) -> bool,
+    clear: &dyn Fn([f64; 2]) -> bool,
+) -> Vec<[f64; 2]> {
+    let n = lp.len();
+    let closed = n > 2 && lp[0] == lp[n - 1];
+    let m = if closed { n - 1 } else { n };
+    let mut out: Vec<[f64; 2]> = (0..m)
+        .map(|k| {
+            let prev = if k > 0 {
+                lp[k - 1]
+            } else if closed {
+                lp[m - 1]
+            } else {
+                lp[k]
+            };
+            let next = if k + 1 < m {
+                lp[k + 1]
+            } else if closed {
+                lp[0]
+            } else {
+                lp[k]
+            };
+            let (dx, dy) = (next[0] - prev[0], next[1] - prev[1]);
+            let len = dx.hypot(dy);
+            if len < 1e-12 {
+                return lp[k];
+            }
+            let nrm = [-dy / len, dx / len];
+            let q = lp[k];
+            if !ok_in([q[0] - nrm[0] * 0.5 * h, q[1] - nrm[1] * 0.5 * h]) {
+                return q;
+            }
+            let moved = [q[0] + nrm[0] * by, q[1] + nrm[1] * by];
+            if clear(moved) {
+                moved
+            } else {
+                q
+            }
+        })
+        .collect();
+    if closed {
+        out.push(out[0]);
+    }
+    let mut fine = vec![out[0]];
+    for w in out.windows(2) {
+        refine(w[0], w[1], 4, h, clear, &mut fine);
+    }
+    fine
+}
+
+/// The walls' laps at one level: round the edge of `allowed` (where the tool may stand) on the
+/// level's grid, each crossing of a grid edge placed where `stand` says (to a micron), with the
+/// tool's place on the left (climb, as the clearing); only those within the tool's radius of
+/// `stock` (there is something to cut).
+fn wall_laps(
+    g: &Grid,
+    allowed: &[bool],
+    stock: &[bool],
+    r_tool: f64,
+    stand: &dyn Fn([f64; 2]) -> bool,
+) -> Vec<Vec<[f64; 2]>> {
+    let field = crate::offset::DistanceField {
+        x0: g.x0,
+        y0: g.y0,
+        h: g.h,
+        nx: g.nx,
+        ny: g.ny,
+        d: allowed
+            .iter()
+            .map(|&a| if a { 1.0 } else { -1.0 })
+            .collect(),
+    };
+    let loops = field.loops_at(0.0, &|p, q, a, _| {
+        // (from the end the tool may stand at towards the other; the grid's cells are the
+        // part sampled a cell apart, so the edge may be up to a cell or two past either end:
+        // stepped to first, along the grid's edge)
+        let (mut i, mut o) = if a > 0.0 { (p, q) } else { (q, p) };
+        let grid_in = i;
+        let dv = [o[0] - i[0], o[1] - i[1]];
+        for _ in 0..3 {
+            if !stand(o) {
+                break;
+            }
+            i = o;
+            o = [o[0] + dv[0], o[1] + dv[1]];
+        }
+        for _ in 0..3 {
+            if stand(i) {
+                break;
+            }
+            o = i;
+            i = [i[0] - dv[0], i[1] - dv[1]];
+        }
+        // (no edge found: the grid's own end the tool may stand at, inside the range)
+        if !stand(i) || stand(o) {
+            return grid_in;
+        }
+        for _ in 0..9 {
+            let m = [0.5 * (i[0] + o[0]), 0.5 * (i[1] + o[1])];
+            if stand(m) {
+                i = m;
+            } else {
+                o = m;
+            }
+        }
+        i
+    });
+    let k = (r_tool / g.h).ceil() as i64 + 1;
+    let near_stock = |q: [f64; 2]| -> bool {
+        let (ci, cj) = (
+            ((q[0] - g.x0) / g.h).round() as i64,
+            ((q[1] - g.y0) / g.h).round() as i64,
+        );
+        for dj in -k..=k {
+            for di in -k..=k {
+                let (i, j) = (ci + di, cj + dj);
+                if i >= 0
+                    && j >= 0
+                    && (i as usize) < g.nx
+                    && (j as usize) < g.ny
+                    && stock[j as usize * g.nx + i as usize]
+                    && ((di * di + dj * dj) as f64).sqrt() * g.h <= r_tool + g.h
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    loops
+        .into_iter()
+        .map(|l| {
+            let mut fine = vec![l[0]];
+            for w in l.windows(2) {
+                refine(w[0], w[1], 4, g.h, stand, &mut fine);
+            }
+            fine
+        })
+        .map(|l| crate::offset::simplify(&l, super::three_axis::POCKET_LOOP_TOL))
+        .filter(|l| l.len() >= 3 && l.iter().any(|&q| near_stock(q)))
+        .collect()
 }
 
 /// The pocket's levels: from just under the stock's top down to its floor, `step` apart, the
@@ -41,10 +239,13 @@ fn levels(top: f64, floor: f64, step: f64) -> Vec<f64> {
 }
 
 /// Plan a rotary pocket. `stock_top(x, a)`: the stock's radius there (the bar, or what the
-/// operations before left); `safe_r`: the radius the tool crosses at.
+/// operations before left); `safe_r`: the radius the tool crosses at. `picked`: the tool's
+/// drop-cutter on the picked faces alone; only where it comes down on them is cleared (the
+/// picks' pocket), None: the whole range.
 pub fn rotary_pocket(
     b: &mut Builder,
     dc: &DropCutter,
+    picked: Option<&DropCutter>,
     stock_top: &dyn Fn(f64, f64) -> f64,
     safe_r: f64,
     op: &RotaryPocket,
@@ -98,6 +299,8 @@ pub fn rotary_pocket(
     };
     let mut part = vec![0.0f64; nx * na];
     let mut top = vec![0.0f64; nx * na];
+    // (where the tool comes down on the picks: their pocket)
+    let mut ours = vec![true; nx * na];
     for j in 0..na {
         if crate::budget::over() {
             return Ok(PocketReport::default());
@@ -107,6 +310,9 @@ pub fn rotary_pocket(
             part[j * nx + i] =
                 (dc.radius_at(x, a, op.min_radius) + op.leave_radial).max(op.min_radius);
             top[j * nx + i] = stock_top(x, a);
+            if let Some(p) = picked {
+                ours[j * nx + i] = p.radius_at(x, a, -1.0) > -1.0 + 1e-9;
+            }
         }
     }
     let idx = |x: f64, a: f64| -> usize {
@@ -125,7 +331,11 @@ pub fn rotary_pocket(
     for j in 0..na {
         for i in 0..nx {
             let (x, a) = xa(i, j);
-            if x >= x0 - 1e-9 && x <= x1 + 1e-9 && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9)) {
+            if x >= x0 - 1e-9
+                && x <= x1 + 1e-9
+                && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                && ours[j * nx + i]
+            {
                 floor = floor.min(part[j * nx + i]);
             }
         }
@@ -145,6 +355,7 @@ pub fn rotary_pocket(
                 if x >= x0 - 1e-9
                     && x <= x1 + 1e-9
                     && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                    && ours[j * nx + i]
                     && p <= floor + super::three_axis::LEVEL_TOL
                 {
                     top_of = top_of.max(p);
@@ -153,6 +364,13 @@ pub fn rotary_pocket(
         }
         top_of
     };
+    if !floor.is_finite() {
+        b.warnings.push(
+            "rotary pocket: the tool comes down on none of the picked faces in its range, nothing cut"
+                .into(),
+        );
+        return Ok(PocketReport::default());
+    }
     let climb = true;
     let params = Params {
         r: r_tool,
@@ -228,7 +446,7 @@ pub fn rotary_pocket(
                 && p[0] <= x1 + 1e-9
                 && (p[1].abs() <= s_half - m + 1e-9)
                 && (!full || p[1].abs() < s_half - m - 0.5 * h);
-            allowed[c] = inside && at(&part, p[0], a) <= r + 1e-9;
+            allowed[c] = inside && at(&part, p[0], a) <= r + 1e-9 && ours[idx(p[0], a)];
             stock[c] = t > r + 1e-3;
             // (nothing left above the level before: come in from there)
             open[c] = t <= above + 1e-3;
@@ -253,76 +471,36 @@ pub fn rotary_pocket(
             t
         };
         report.plunges += emit(b, &cl, &g, r, above, &a_of, &top_under, safe_r, op);
-        // (survey item 17) the seam on the part: the clearing stops short of the walls each side
-        // of it (the seam's band, at the grid's ends); a pass along X at each end, the tool's
-        // centre at the allowed cell nearest the seam, where the clearing has cut (at most a
-        // radius of material beside it). From one X to the next it goes cell by cell, a
-        // staircase through cells allowed and cut (12-12: a straight move from one X's cell to
-        // the next's, where the wall's nearest cell jumped 34 degrees round, rode over a blade
-        // and cut into its edge, 0.1 mm); where there is none, the pass ends and another starts
-        if full && op.seam == "part" {
-            let ok = |i: usize, j: usize| allowed[j * g.nx + i] && cl.cut[j * g.nx + i];
-            for end in [false, true] {
-                // (nearer the seam: a larger j at the grid's far end, a smaller at its start)
-                let nearer = |p: usize, q: usize| if end { p > q } else { p < q };
-                let mut run: Vec<[f64; 2]> = Vec::new();
-                let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-                let mut last: Option<(usize, usize)> = None;
-                for i in 0..g.nx {
-                    let mut js: Box<dyn Iterator<Item = usize>> = if end {
-                        Box::new((0..g.ny).rev())
-                    } else {
-                        Box::new(0..g.ny)
-                    };
-                    let hit = js
-                        .find(|&j| allowed[j * g.nx + i])
-                        .filter(|&j| cl.cut[j * g.nx + i]);
-                    let Some(j) = hit else {
-                        if run.len() > 1 {
-                            runs.push(std::mem::take(&mut run));
-                        }
-                        run.clear();
-                        last = None;
-                        continue;
-                    };
-                    if let Some((pi, pj)) = last {
-                        // the corner: in the row whose cell is nearer the seam, at the other's
-                        // A (the cells between in that row are on the clearing's side of it)
-                        let (ci, cj) = if nearer(j, pj) { (i, pj) } else { (pi, j) };
-                        let (lo, hi) = (j.min(pj), j.max(pj));
-                        let stairs = ok(ci, cj) && (lo..=hi).all(|k| ok(ci, k));
-                        if stairs {
-                            if (ci, cj) != (pi, pj) && (ci, cj) != (i, j) {
-                                run.push(g.point(cj * g.nx + ci));
-                            }
-                        } else {
-                            if run.len() > 1 {
-                                runs.push(std::mem::take(&mut run));
-                            }
-                            run.clear();
-                        }
-                    }
-                    run.push(g.point(j * g.nx + i));
-                    last = Some((i, j));
-                }
-                if run.len() > 1 {
-                    runs.push(run);
-                }
-                for pts in runs {
-                    b.comment("--- along the wall beside the seam ---");
-                    let q = pts[0];
-                    let e = (top_under(q[0], q[1]).max(above) + 0.5).min(safe_r);
-                    b.rapid_r(safe_r);
-                    b.rapid(Some(q[0]), None, Some(a_of(q[1])));
-                    b.rapid_r(e);
-                    b.plunge(r, op.plunge_feed);
-                    for q in &pts[1..] {
-                        b.cut(q[0], r, a_of(q[1]), op.feed, op.plunge_feed);
-                    }
-                    report.seam_passes += 1;
-                }
+        // (the survey's seam groove: the clearing keeps a cell off where the tool may stand,
+        // and the grid rounds it a cell more, so 0.4 to 0.5 mm of each wall was left whole, the
+        // full depth of the groove) then once round the walls, on where the tool may stand
+        let ok_in = |q: [f64; 2]| -> bool {
+            q[0] >= x0 - 1e-9
+                && q[0] <= x1 + 1e-9
+                && q[1].abs() <= s_half - m + 1e-9
+                && (!full || q[1].abs() < s_half - m - 0.5 * h)
+        };
+        // (in the range, and the tip at the level no lower than the part with what is to be
+        // left over it)
+        let clear = |q: [f64; 2]| -> bool {
+            ok_in(q)
+                && (dc.radius_at(q[0], a_of(q[1]), op.min_radius) + op.leave_radial)
+                    .max(op.min_radius)
+                    <= r + 1e-9
+        };
+        let mut laps = wall_laps(&g, &allowed, &stock, r_tool, &clear);
+        // (the walls' stock to leave: each point moved in by it, to the tool's side, where the
+        // edge there is the part's, not the range's end)
+        if op.leave_radial > 0.0 {
+            for lp in &mut laps {
+                *lp = leave_off(lp, op.leave_radial, h, &ok_in, &clear);
             }
         }
+        // (in from above the stock round each lap's start: worked out before the level's cut)
+        let entries: Vec<f64> = laps
+            .iter()
+            .map(|lp| (top_under(lp[0][0], lp[0][1]).max(above) + 0.5).min(safe_r))
+            .collect();
         // what this level cut, in the (X, A) grid: down to it
         for (c, &cut) in cl.cut.iter().enumerate() {
             if cut {
@@ -332,6 +510,33 @@ pub fn rotary_pocket(
                 top[k] = top[k].min(r);
             }
         }
+        for (lp, &e) in laps.iter().zip(&entries) {
+            if crate::budget::over() {
+                break;
+            }
+            let q = lp[0];
+            b.rapid_r(safe_r);
+            b.rapid(Some(q[0]), None, Some(a_of(q[1])));
+            b.rapid_r(e);
+            b.plunge(r, op.plunge_feed);
+            for q in lp.iter().skip(1) {
+                b.cut(q[0], r, a_of(q[1]), op.feed, op.plunge_feed);
+            }
+            // (what it cut: down to the level, for the ways in below)
+            let k = ((r_tool - cell).max(0.0) / cell).floor() as i64;
+            for q in lp {
+                for di in -k..=k {
+                    for dj in -k..=k {
+                        let (dx, ds) = (di as f64 * cell, dj as f64 * cell);
+                        if dx.hypot(ds) <= r_tool - cell {
+                            let c = idx(q[0] + dx, a_of(q[1] + ds));
+                            top[c] = top[c].min(r);
+                        }
+                    }
+                }
+            }
+        }
+        report.laps += laps.len();
         above = r;
     }
     b.rapid_r(safe_r);
@@ -366,18 +571,34 @@ fn keep_out(moves: &mut Vec<Move>, first: usize, dc: &DropCutter) {
                         .collect();
                     let into = (1..=n).any(|k| need[k - 1] > at(k as f64 / n as f64).1 + 2e-3);
                     if into {
+                        // (op_impeller's links over a blade's root: lifted at points 0.2 mm
+                        // apart, the straight moves between them were 0.02 mm into the ridge)
+                        // over it at points 0.05 mm apart, each as high as the part under it
+                        // and under its neighbours
+                        let n = (n * 4).min(1600);
+                        let need: Vec<f64> = (0..=n)
+                            .map(|k| {
+                                let (qx, _, qa) = at(k as f64 / n as f64);
+                                dc.radius_at(qx, qa, 0.0)
+                            })
+                            .collect();
+                        let over = |k: usize| {
+                            need[k.saturating_sub(1)]
+                                .max(need[k])
+                                .max(need[(k + 1).min(n)])
+                        };
                         for k in 1..=n {
                             let (qx, qr, qa) = at(k as f64 / n as f64);
                             out.push(Move::Cut {
                                 x: qx,
-                                r: qr.max(need[k - 1]),
+                                r: qr.max(over(k)),
                                 a: qa,
                                 feed,
                                 plunge_cap,
                             });
                         }
                         (x, a) = (Some(nx), Some(na));
-                        r = Some(nr.max(need[n - 1]));
+                        r = Some(nr.max(over(n)));
                         continue;
                     }
                 }

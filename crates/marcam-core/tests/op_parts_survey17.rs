@@ -1,11 +1,8 @@
 //! (survey item 17: the seam of a full turn's roughing levels) on the op test part `op_impeller`:
 //! its rotary pocket between the blades after the rotary roughing, the seam at the A range's start
-//! (as before) and on the part. Fixed 12-12: on the part, the passes along the walls beside the
-//! seam went straight from one X's cell to the next's where the wall's nearest cell jumped round
-//! (34 degrees at X-9.5, A 257), over a blade's edge: 0.100 mm into it by the gouge check. They go
-//! cell by cell now (a staircase through cells cleared), and the gouge check finds 0.0055 mm on
-//! the part (0.0045 at the start); 9010 s against 8694 s (+3.6%), its passes 53 plunges into
-//! cleared cells against 1.
+//! (as before) and on the part. Since main's laps round the walls (v5.0.6), which clear the walls
+//! beside the seam too, the item's own passes along them are gone: 9400 s on the part against
+//! 9307 s at the start, the same left, the gouge check 0.0001 mm each (12-12).
 
 mod op_parts;
 
@@ -29,7 +26,7 @@ fn op_impeller_pocket_seam_on_the_part() {
     op_parts::assert_clean(&start, "seam at the start", 0.01);
     let part = go("part");
     op_parts::assert_clean(&part, "seam on the part", 0.01);
-    // (8694 s at the start, 9010 s on the part on 12-12)
+    // (9307 s at the start, 9400 s on the part on 12-12)
     assert!(
         part.secs < start.secs * 1.1,
         "{:.0} against {:.0} s",

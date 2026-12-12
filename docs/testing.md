@@ -30,12 +30,25 @@ sh scripts/check.sh --fast
   0.15 mm under an edge until 2026-12-10), and an adaptive pocket's wall laps round a corner of the part
   standing into it (`pocket_corner_clear.rs`, under a second), and a rotary pocket down to a
   faceted groove floor whole step-downs and half a step under the stock (`rotary_pocket_floor.rs`,
-  3 s: v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
-  a step where the stock was not whole steps over it), and rotary wall finishing on one picked wall
-  (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut);
+  v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
+  a step where the stock was not whole steps over it; and out to its walls, 15 s: until 2026-12-12
+  a strip of each wall 0.4 to 0.5 mm wide was left the groove's whole depth), and rotary wall finishing on one picked wall
+  (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut) and
+  rotary deburring of one picked fin (`rotary_deburr_picked.rs`, under a second: the same) and a
+  rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same), and a replaced model keeping what
+  the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
+  survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
+  2026-12-11), and custom toolpaths (`custom.rs`, under a second: until 2026-12-12 a verbatim
+  one's moves were all on its last line), and the gouge check of a tool touching a shoulder
+  (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
+  `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
+  until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
-  keeping that file; left3d's "left under an overhang" line), and the WebAssembly build under Node;
+  keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
+  flat's side goes 0.28 mm into the bar and passing it 0.1 mm clear, since 2026-12-11: the
+  toolpath survey's item 26f, red in the app, passed by `run`; MCP `plan`'s rapid count), and the
+  WebAssembly build under Node;
 - the web app's JS unit tests;
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
@@ -293,6 +306,8 @@ and usereye's "wall finishing facing the walls" (its G-code no more than 3 times
 
 A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing). `tests/rotary_picked_body.rs` picks the rest instead, every face but that tip (Mar's impeller, its body picked): rotary adaptive finishing at 0 keeps off the tip, its steep levels joined over the tip's edge (at most 3,000 ways in and out: 2,729; 5,353 unjoined, 3,370 as v4.8.4 joined them), and no gouge.
 Rotary deburring of the same fins (`rotary_deburr_chamfers_a_crease_without_a_groove`): the crease where each fin's tip turns down is chamfered, and every tip of the V-bit is on a fin's surface, none buried under its slope.
+Rotary deburring of picked faces (its picks were dropped as rotary wall finishing's were, the operation had no `faces`): `tests/rotary_deburr_picked.rs`, one fin's tip picked on `picked_strip/mod.rs`'s hub: only that fin's edges are chamfered (1,099 tip points), none of the other two fins' (before: 1,099 and 1,100).
+A rotary pocket on picked faces (dropped the same way): `tests/rotary_pocket_picked.rs`, one channel's hub floor painted and picked on the same hub: only that channel is cleared (5,013 cuts), none in the other two (before: 7,963, 6,791 and 7,348 cuts across all three); in the fast gate (under a second).
 Rotary wall finishing under a blade leaning over its channel (Mar's impeller, the upper wall): `tests/rotary_wall_leaning.rs`, a hub with twisted blades with a lip over one side; along both walls the tip stays within 0.045 mm of its level (before: up the lip and down again), and no gouge.
 Rotary wall finishing on a picked wall (Mar: "It doesn't look like wall stays on the picked surfaces"; the operation had no `faces`, so the picks were dropped): `tests/rotary_wall_picked.rs`, one side of one fin of `picked_strip/mod.rs`'s hub picked, over the axis and facing the walls: every cut point touches that side alone, none the other fins, the hub or the side's edges (before: 30,570 of 36,639 points over the axis on the rest), no gouge; in the fast gate (3 s).
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
@@ -302,9 +317,8 @@ short enough to simulate to its end).
 
 Rotary pocket seam (survey item 17): `crates/marcam-core/tests/rotary_seam.rs` on
 `tests/fixtures/rotary_seam/seam_before_after.marcam` (four pockets round a bar): the seam on the
-part is quicker with no more entries of the clearing (the passes along the walls beside the seam
-counted apart). The usereye section "rotary seam" opens it. `seam_wide_before_after.marcam`
-(5 mm ribs, wider than the tool) is the same project on a wider-rib bar, for review. On the op test part (`tests/op_parts_survey17.rs`, the shared helper `tests/op_parts/mod.rs`): op_impeller's rotary pocket after the roughing, seam at the start and on the part, each clean (gouge check 0.01 mm) and the part no more than 10% slower. (Fixed 12-12: the wall passes beside the seam cut 0.1 mm into a blade.)
+part is quicker with no more entries of the clearing. The usereye section "rotary seam" opens it. `seam_wide_before_after.marcam`
+(5 mm ribs, wider than the tool) is the same project on a wider-rib bar, for review. On the op test part (`tests/op_parts_survey17.rs`, the shared helper `tests/op_parts/mod.rs`): op_impeller's rotary pocket after the roughing, seam at the start and on the part, each clean (gouge check 0.01 mm) and the part no more than 10% slower.
 
 ## Goldens
 

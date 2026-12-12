@@ -1,0 +1,99 @@
+# op_impeller (its part from ../op_tests) with one rotary finish over its blades, X -10..-2, to
+# the back disc: the gouge check read 0.50 mm at X -10 until 2026-12-12 (gouge_touch.rs).
+
+name = "op_impeller"
+schema_version = "0.2"
+
+[[models]]
+axis = "x"
+file = "op_impeller.stl"
+id = "part"
+kind = "mesh"
+name = "op_impeller.stl"
+translate = [0.0, 0.0, 0.0]
+
+[[outputs]]
+name = "repro"
+operations = ["op_repro"]
+title = "repro"
+
+[[setups]]
+clearance = 3.0
+id = "setup1"
+kind = "rotary"
+machine = "makera-z1-4axis"
+name = "Rotary 4th axis"
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.holding]
+kind = "rotary_chuck"
+tailstock = false
+
+[[setups.operations]]
+a_range = [0.0, 360.0]
+clean_walls = true
+enabled = true
+feed = 375.0
+id = "op_repro"
+lead_in = 0.3
+min_radius = 0.0
+pattern = "along"
+plunge_feed = 60.0
+ramp_angle = 30.0
+sample_deg = 2.0
+sample_mm = 0.1
+smoothing = 0.005
+stepover_deg = 3.0
+tolerance = 0.005
+tool = 5
+type = "rotary_finish"
+x_range = [-10.0, -2.0]
+
+[[setups.outputs]]
+name = "test"
+operations = ["op_repro"]
+title = "test"
+
+[setups.stock]
+length = 34.0
+radius = 8.0
+shape = "cylinder"
+
+[[tools]]
+description = "3.175 mm flat end mill, 12 mm flute"
+diameter = 3.175
+flute_length = 12.0
+kind = "flat"
+number = 1
+
+[[tools]]
+description = "3.175 mm ball end mill, 12 mm flute"
+diameter = 3.175
+flute_length = 12.0
+kind = "ball"
+number = 2
+
+[[tools]]
+description = "Spiral O Metal 3.175 x 12 mm (single flute)"
+library = "makera-starter"
+number = 3
+tool = "spiral-o-metal-3.175x12"
+
+[[tools]]
+description = "Spiral O Metal 2 x 8 mm (single flute)"
+library = "makera-starter"
+number = 4
+tool = "spiral-o-metal-2x8"
+
+[[tools]]
+description = "Ball nose metal 2 x 6 mm (2 flute)"
+library = "makera-starter"
+number = 5
+tool = "ball-metal-2x6"
+
+[[tools]]
+description = "Chamfer 90° x 3.175 mm"
+library = "makera-starter"
+number = 6
+tool = "chamfer-90-3.175"

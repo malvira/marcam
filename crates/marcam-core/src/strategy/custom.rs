@@ -17,15 +17,20 @@ pub fn program(o: &Custom, three: bool) -> Program {
     }
 }
 
+/// A verbatim post's lines: its own lines, and for each move `plan` added, the line it came
+/// from (1-based, in those lines; 0 for the moves to and from the safe height).
+pub type Verbatim = (Vec<String>, Vec<u32>);
+
 /// Plan `o` into `b` (3-axis on a vise, else on the 4th axis), from and back to the safe
 /// height/radius `safe`. Its warnings go to `b.warnings`; returns its own lines for a
-/// verbatim post (`o.verbatim`), or an error (the program can't be planned as it is).
+/// verbatim post (`o.verbatim`) with each move's line among them, or an error (the program
+/// can't be planned as it is).
 pub fn plan(
     b: &mut Builder,
     o: &Custom,
     three: bool,
     safe: f64,
-) -> Result<Option<Vec<String>>, String> {
+) -> Result<Option<Verbatim>, String> {
     let p = program(o, three);
     if o.gcode.trim().is_empty() && o.moves.is_empty() {
         return Err("a custom toolpath with no G-code (or moves)".into());
@@ -51,28 +56,31 @@ pub fn plan(
             o.tool
         ));
     }
+    // (each move's line in the verbatim lines: a program line's number among the lines kept)
+    let base = b.moves.len();
+    let mut at: Vec<u32> = Vec::new();
+    let kept = kept_numbers(&verbatim_text(o));
     // from the safe height (or radius), as every operation starts
     if three {
         b.rapid3(None, None, Some(safe));
     } else {
         b.rapid_r(safe);
     }
+    at.resize(b.moves.len().saturating_sub(base), 0);
     let feed_of = |f: Option<f64>| f.filter(|f| *f > 0.0).unwrap_or(o.feed);
     for s in &p.steps {
         if three {
             if s.rapid {
                 b.rapid3(s.x, s.y, s.z);
-                continue;
+            } else {
+                let (Some(x), Some(y), Some(z)) = (s.x, s.y, s.z) else {
+                    return Err(format!("line {}: a feed move before X, Y and Z are all known (start with a G0 to a point)", s.line));
+                };
+                b.line3(x, y, z, [0.0, 0.0, 1.0], feed_of(s.feed));
             }
-            let (Some(x), Some(y), Some(z)) = (s.x, s.y, s.z) else {
-                return Err(format!("line {}: a feed move before X, Y and Z are all known (start with a G0 to a point)", s.line));
-            };
-            b.line3(x, y, z, [0.0, 0.0, 1.0], feed_of(s.feed));
+        } else if s.rapid {
+            b.rapid(s.x, s.z, s.a);
         } else {
-            if s.rapid {
-                b.rapid(s.x, s.z, s.a);
-                continue;
-            }
             let (Some(x), Some(r)) = (s.x.or(b.x), s.z.or(b.r)) else {
                 return Err(format!(
                     "line {}: a feed move before X and Z are known (start with a G0 to a point)",
@@ -81,6 +89,8 @@ pub fn plan(
             };
             b.cut(x, r, s.a.unwrap_or(b.a), feed_of(s.feed), o.plunge_feed);
         }
+        let line = kept.get(s.line.wrapping_sub(1)).copied().unwrap_or(0);
+        at.resize(b.moves.len().saturating_sub(base), line);
     }
     // and back to it
     if three {
@@ -88,13 +98,29 @@ pub fn plan(
     } else {
         b.rapid_r(safe);
     }
-    Ok(o.verbatim.then(|| verbatim_lines(o, three)))
+    at.resize(b.moves.len().saturating_sub(base), 0);
+    Ok(o.verbatim.then(|| (verbatim_lines(o, three), at)))
 }
 
-/// The program's own lines for a verbatim post: as given, less the tape marks (`%`) and the
-/// program's end (M2/M30: the post's own programs go on and end it); JSON moves as G-code.
-pub fn verbatim_lines(o: &Custom, three: bool) -> Vec<String> {
-    let text = if o.gcode.trim().is_empty() {
+/// For each line of `text`: its number (1-based) among the lines a verbatim post keeps, 0 if
+/// it is dropped (see [`verbatim_lines`]).
+fn kept_numbers(text: &str) -> Vec<u32> {
+    let mut n = 0;
+    text.lines()
+        .map(|l| {
+            if keeps(l) {
+                n += 1;
+                n
+            } else {
+                0
+            }
+        })
+        .collect()
+}
+
+/// The program's text: its G-code, or its JSON moves as G-code (a line each).
+fn verbatim_text(o: &Custom) -> String {
+    if o.gcode.trim().is_empty() {
         let mut t = String::new();
         for m in &o.moves {
             t.push_str(if m.rapid { "G0" } else { "G1" });
@@ -105,22 +131,31 @@ pub fn verbatim_lines(o: &Custom, three: bool) -> Vec<String> {
             }
             t.push('\n');
         }
-        let _ = three;
         t
     } else {
         o.gcode.clone()
-    };
-    text.lines()
-        .filter(|l| {
-            let u = l.trim().to_ascii_uppercase();
-            let bare: String = u
-                .split(['(', ';'])
-                .next()
-                .unwrap_or("")
-                .split_whitespace()
-                .collect();
-            !(u == "%" || bare == "M30" || bare == "M2" || bare == "M02")
-        })
+    }
+}
+
+/// A line a verbatim post keeps: all but the tape marks (`%`) and the program's end (M2/M30).
+fn keeps(l: &str) -> bool {
+    let u = l.trim().to_ascii_uppercase();
+    let bare: String = u
+        .split(['(', ';'])
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect();
+    !(u == "%" || bare == "M30" || bare == "M2" || bare == "M02")
+}
+
+/// The program's own lines for a verbatim post: as given, less the tape marks (`%`) and the
+/// program's end (M2/M30: the post's own programs go on and end it); JSON moves as G-code.
+pub fn verbatim_lines(o: &Custom, three: bool) -> Vec<String> {
+    let _ = three;
+    verbatim_text(o)
+        .lines()
+        .filter(|l| keeps(l))
         .map(str::to_string)
         .collect()
 }

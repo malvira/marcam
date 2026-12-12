@@ -159,6 +159,12 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   (where the part stands highest round the axis, on a blade or a rib, so no pocket is cleared as
   two halves; on a rib narrower than the tool, its middle; a pass along X each side of the seam
   then takes what the clearing left against the rib's walls there).
+
+  cleared adaptively level by level, then once round its walls at each level, off them by the
+  stock to leave) and chamfering of the part's sharp edges with a V-bit. With
+  faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
+  picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
+  picked: that channel); no faces: every edge, the whole range.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a

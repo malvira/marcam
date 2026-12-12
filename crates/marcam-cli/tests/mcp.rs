@@ -263,6 +263,8 @@ fn the_knob_plans_to_the_goldens() {
             want
         );
         assert!(p["issues"].as_array().unwrap().is_empty());
+        // (as `run` finds them) no rapid through the stock
+        assert_eq!(p["rapids_through_stock"], 0, "{name}");
         assert!(p["time_s"].as_f64().unwrap() > 60.0);
     }
     // by default only the head of the G-code
@@ -280,6 +282,8 @@ fn the_knob_plans_to_the_goldens() {
         )
         .unwrap();
     assert_eq!(only["setups"][0]["programs"].as_array().unwrap().len(), 1);
+    // (planned alone: the stock the others leave unknown, the rapids not checked)
+    assert!(only["setups"][0]["programs"][0]["rapids_through_stock"].is_null());
     let new = c
         .tool("plan", json!({"path": "knob/knob.marcam.toml", "operation": {"type": "rotary_finish", "feed": 500.0}, "name": "finish"}))
         .unwrap();

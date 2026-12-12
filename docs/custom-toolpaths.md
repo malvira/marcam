@@ -52,7 +52,9 @@ in the same frame and units.
 - By default the moves are posted through the machine's post (its axis words, its decimals,
   its feed mode). With `verbatim: true` the program's own lines are written instead (less
   `%` and `M2`/`M30`, and with `G90 G21 G17 G94` after them if it changed those modes);
-  they are still simulated and checked as read. (In a setup whose work zero is moved, they are
+  they are still simulated and checked as read, and what the checks find (a gouge, a rapid
+  through the stock, a feed cap) names the line each move was planned from (the moves to and
+  from the safe height, the line before). (In a setup whose work zero is moved, they are
   re-posted from that zero all the same, with a warning: their own numbers are the setup's.)
 
 ## How to add one
@@ -115,7 +117,8 @@ without adding it to the project.
 - `cargo test -p marcam-core --lib gcode_in`: the reader (modes, units, arcs by IJK and R,
   helices, the 4th axis, warnings with lines, JSON moves);
 - `cargo test -p marcam-core --test custom`: a vise program planned, posted clean and cutting
-  where it says (simulated), read back from the post as the same path, verbatim, the 4th
+  where it says (simulated), read back from the post as the same path, verbatim (each move on
+  the line it was planned from, on a vise and on the 4th axis), the 4th
   axis's helix, errors and warnings, a fast plunge reported, JSON moves;
 - `cargo test -p marcam-cli --test mcp`: `add_custom_toolpath` on the plate and the knob,
   refused off the axis, and through `plan`;

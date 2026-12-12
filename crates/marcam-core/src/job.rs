@@ -2241,6 +2241,10 @@ pub struct RotaryAdaptiveFinish {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryPocket {
     pub tool: u32,
+    /// Face regions of the part mesh whose pocket it clears: only where the tool over them comes
+    /// down on them (a channel's floor picked: that channel). Empty: the whole range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
     /// Angular extent `[from, to]` (degrees) round the axis.
@@ -2290,6 +2294,10 @@ pub struct RotaryDeburr {
     /// [`crate::awindow`]).
     #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
     pub a_range: [f64; 2],
+    /// Face regions of the part mesh whose edges are deburred (one of an edge's two faces among
+    /// them). Empty: every edge in the X range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the edges.
     pub x_range: [f64; 2],
     /// How far below the edge the tip goes (mm).

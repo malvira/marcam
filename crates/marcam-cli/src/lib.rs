@@ -17,7 +17,9 @@ marcam - 4th-axis rotary CAM engine
 USAGE:
   marcam run <job.json> [--machine <id|file|url>] [--out <dir>]
       Plan the job, write one .nc file and one .png preview per program, verify
-      each program and check it against the machine's limits. The machine is
+      each program and check it against the machine's limits, the holder and
+      shank, gouges and rapids through the stock (as the web app's simulation
+      finds them). Exits 1 on any of them. The machine is
       --machine, else the job's \"machine\", else makera-z1-4axis. Built in:
       makera-z1-4axis, makera-carvera-4axis, makera-carvera-air-4axis,
       linuxcnc-4axis (see `marcam profiles list`).
@@ -796,6 +798,18 @@ fn run_setup(
         }
         _ => None,
     };
+    // (the toolpath survey, item 26f: a G0 descent whose cutter's side ran 0.28 mm into the stock,
+    // red in the app, passed here) rapids through the stock, as the web app's simulation finds
+    // them: each program on the stock the ones before it left, the tool's cutter and shank swept
+    // along the rapid (a rotary setup at the app's Normal grid; a block: its simulation above)
+    let rapids: Vec<(String, Vec<usize>)> = match &block {
+        Some(b) => b
+            .programs
+            .iter()
+            .map(|p| (p.name.clone(), p.stats.rapid_hits.clone()))
+            .collect(),
+        None => rapids_by_program(&job, &tps, mesh.as_ref())?,
+    };
     let mut bad = 0;
     for i in marcam::profiles::check_limits(&job, &tps, &profile) {
         let at = i.program.map(|p| format!("{p}: ")).unwrap_or_default();
@@ -894,6 +908,25 @@ fn run_setup(
                 println!("  holder/shank check: clear");
             }
         }
+        if let Some((_, hits)) = rapids.iter().find(|(n, _)| *n == tp.name) {
+            if hits.is_empty() {
+                println!("  rapid check: none through the stock");
+            } else {
+                let at: Vec<String> = rapid_lines(tp, &machine, hits)
+                    .iter()
+                    .take(8)
+                    .map(|l| l.map_or("?".to_string(), |l| l.to_string()))
+                    .collect();
+                println!(
+                    "  RAPIDS THROUGH THE STOCK: {} (G-code line{} {}{})",
+                    hits.len(),
+                    if hits.len() == 1 { "" } else { "s" },
+                    at.join(", "),
+                    if hits.len() > 8 { ", ..." } else { "" }
+                );
+                bad += 1;
+            }
+        }
         for (_, w) in jaws.iter().filter(|(p, _)| *p == tp.name) {
             println!("  JAWS: {w}");
             bad += 1;
@@ -935,6 +968,38 @@ fn run_setup(
         }
     }
     Ok((bad, seconds))
+}
+
+/// Each program's rapids through the stock (its move indices), as the web app's simulation finds
+/// them: a block in a vise simulated as the app does (`simulate_block_job`, the Normal cell), a
+/// bar on the 4th axis on the Normal grid (`rapids_through_stock`). `run` and MCP's `plan`.
+pub(crate) fn rapids_by_program(
+    job: &Job,
+    tps: &[marcam::Toolpath],
+    mesh: Option<&Mesh>,
+) -> Result<Vec<(String, Vec<usize>)>, String> {
+    let r = sim::Resolution::preset("normal").expect("built in");
+    Ok(match job.stock_box {
+        Some(sb) => marcam::simulate_block_job(job, tps, mesh, r.cell_for(&sb), GOUGE_TOL)
+            .map_err(|e| e.to_string())?
+            .programs
+            .into_iter()
+            .map(|p| (p.name, p.stats.rapid_hits))
+            .collect(),
+        None => {
+            marcam::rapids_through_stock(job, tps, mesh, r.dx, r.na).map_err(|e| e.to_string())?
+        }
+    })
+}
+
+/// The G-code lines (1-based) of a program's moves `hits`, as `machine` posts it.
+pub(crate) fn rapid_lines(
+    tp: &marcam::Toolpath,
+    machine: &Machine,
+    hits: &[usize],
+) -> Vec<Option<usize>> {
+    let (_, _, lines) = marcam::post::post_lines(tp, machine);
+    hits.iter().map(|&i| lines.get(i).copied()).collect()
 }
 
 fn cmd_pickables(o: &Opts) -> Result<ExitCode, String> {

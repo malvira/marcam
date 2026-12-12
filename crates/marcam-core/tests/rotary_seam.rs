@@ -41,16 +41,8 @@ fn the_seam_on_the_part_clears_each_pocket_whole() {
                     && matches!(w[1], Move::Plunge { .. } | Move::Cut { .. })
             })
             .count();
-        let walls = tp
-            .moves
-            .iter()
-            .filter(|m| matches!(m, Move::Comment { text } if text.contains("beside the seam")))
-            .count();
-        eprintln!(
-            "{setup}: {:.1} min, {entries} entries ({walls} the passes beside the seam)",
-            secs / 60.0
-        );
-        out.push((secs, entries - walls));
+        eprintln!("{setup}: {:.1} min, {entries} entries", secs / 60.0);
+        out.push((secs, entries));
     }
     assert!(out[1].0 < out[0].0, "{out:?}");
     assert!(out[1].1 <= out[0].1, "{out:?}");

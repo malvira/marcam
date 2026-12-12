@@ -67,7 +67,7 @@ Which types an app offers depends on the setup; a `rotary_a` type needs a rotary
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
 through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
 the drop-cutter's surface: on a vise over X and Y, round the bar over X and the arc, unrolled, the last row
-of cells beside the first (its module comment has the geometry). Round the bar a short move that falls more than twice its length is checked a quarter, half and three quarters along, and goes up, across and down where the surface stands over it (off a boss's edge the ball rolls down, then falls sheer). A narrow strip of it to cut (no wider than four spacings either side of its middle, three times as long as it is wide: a blade's tip picked) is cut along itself first (`along`): rings at even distances in from its edges on the surface, linked ring to ring. With faces picked, a cell is cut where the tool rests on them and lower on the rest of the part beside them (`faces_and_beside`, `rotary_finish::on_faces_only`; a rotary flowline's too, over the axis and on blade sides, its `Picked`; rotary wall finishing's waterlines too, over the axis and facing the walls, off them lifted by its own `LINK_LIFT` and linked low within `LINK_NEAR`, or to the safe radius when facing the walls): resting on their edge, which the face beside them shares, is rolling over it, not cutting them. A steep level's contour broken along that edge (a staircase across the grid) is joined piece to piece where one ends within `JOIN_CELLS` of the next's start (`joined`), not led in and out of each. A rotary flowline on picks lifts off them by `LINK_LIFT` and links to the next pass over the surface where it comes back onto them within `LINK_NEAR` (or four stepovers), the safe radius only beyond. `rotary_deburr.rs` puts the V-bit's tip `depth` below each edge and, where the edge's wall slopes away from the bit's axis, out over that wall by `depth` over the slope's tangent (on the wall, not buried under it), a run of its own each side of a corner where the wall turns. `rotary_wall.rs` runs the upright tool along each wall at its level; where the wall's line, found between two samples round the axis, has the tip above the level (on a blade that leans over its channel the drop jumps from the floor onto the blade's edge between them), the line is moved back towards the channel to where the tip is at the level and a little clear of such a jump (`settle`), and a stretch between two of its points is split where the tip rises off the level between (`along_wall`). `facing.rs` turns the upright tool off the axis about its ball's centre to face a wall (Y and A together), for rotary flowline on blade sides, rotary wall finishing (not where the ball spans the channel; the points between a pass's own posed as those are, `Facing::follow`'s `between`) and rotary adaptive finishing's steep levels (`follow_walls`; there each pose turned only as far as the shank and the holder stay clear, `Facing::clear`). The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
+of cells beside the first (its module comment has the geometry). Round the bar a short move that falls more than twice its length is checked a quarter, half and three quarters along, and goes up, across and down where the surface stands over it (off a boss's edge the ball rolls down, then falls sheer). A narrow strip of it to cut (no wider than four spacings either side of its middle, three times as long as it is wide: a blade's tip picked) is cut along itself first (`along`): rings at even distances in from its edges on the surface, linked ring to ring. With faces picked, a cell is cut where the tool rests on them and lower on the rest of the part beside them (`faces_and_beside`, `rotary_finish::on_faces_only`; a rotary flowline's too, over the axis and on blade sides, its `Picked`; rotary wall finishing's waterlines too, over the axis and facing the walls, off them lifted by its own `LINK_LIFT` and linked low within `LINK_NEAR`, or to the safe radius when facing the walls); a rotary deburr's picks keep its edges to theirs, one of an edge's two faces picked, `face_mask`; a rotary pocket's keep its cells to those where the tool's drop on the picks alone meets them: resting on their edge, which the face beside them shares, is rolling over it, not cutting them. A steep level's contour broken along that edge (a staircase across the grid) is joined piece to piece where one ends within `JOIN_CELLS` of the next's start (`joined`), not led in and out of each. A rotary flowline on picks lifts off them by `LINK_LIFT` and links to the next pass over the surface where it comes back onto them within `LINK_NEAR` (or four stepovers), the safe radius only beyond. `rotary_deburr.rs` puts the V-bit's tip `depth` below each edge and, where the edge's wall slopes away from the bit's axis, out over that wall by `depth` over the slope's tangent (on the wall, not buried under it), a run of its own each side of a corner where the wall turns. `rotary_wall.rs` runs the upright tool along each wall at its level; where the wall's line, found between two samples round the axis, has the tip above the level (on a blade that leans over its channel the drop jumps from the floor onto the blade's edge between them), the line is moved back towards the channel to where the tip is at the level and a little clear of such a jump (`settle`), and a stretch between two of its points is split where the tip rises off the level between (`along_wall`). `facing.rs` turns the upright tool off the axis about its ball's centre to face a wall (Y and A together), for rotary flowline on blade sides, rotary wall finishing (not where the ball spans the channel; the points between a pass's own posed as those are, `Facing::follow`'s `between`) and rotary adaptive finishing's steep levels (`follow_walls`; there each pose turned only as far as the shank and the holder stay clear, `Facing::clear`). The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
 the ball, or one that leaves too much between the domes, followed by a rest roughing with the ball) and
 `finish_bar.rs` (the bar), its grades turned into a profile by `finish_profile.rs`; `pick` takes the one tested
 on the setup's own axis first. Rest operations work on the stock the operations before
@@ -83,7 +83,7 @@ recognises features (holes, round bosses, pockets, faces, edge loops, bands) and
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
 leaves the tool no `room`); `surface.rs` picks finer than faces (patches, grow, brush; offered on the operations `PAINTABLE` in `web/surfacepick.js` lists: the raster, waterline and the rotary finishes, rotary adaptive finishing among them). `replace.rs` finds picks
 again on a new version of the part (`resolve`), and where the part is after it moved or turned (`moved`:
-each pick's feature as it was, then the one of the same faces where it is). Coordinates typed by hand are an Advanced option.
+each pick's feature as it was, then the one of the same faces where it is). Either way the operation is derived again from the features found, but a plain field the person changed from what the picks gave (`merge`: worked out again from the saved signatures, `as_picked`) stays theirs: a typed spot depth is not reset to the hole's. Coordinates typed by hand are an Advanced option.
 An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed
 coordinates, older projects: planned by them), and every pick removed (`[]`, kept in the file): a type that needs a
 pick is then not planned (`ProjectOp::cleared`, `cleared` in `web/tree.js`) until it is picked again or coordinates are typed.
@@ -201,7 +201,9 @@ deeper than 0.3 of the tool's diameter (`PLUNGE_MAX` in `strategy/parting.rs`) i
 says nothing.
 
 **Custom toolpaths** ([custom-toolpaths.md](custom-toolpaths.md)) read outside G-code
-(`gcode_in.rs`) into the same moves, with the same checks. Script generators and plugins are a
+(`gcode_in.rs`) into the same moves, with the same checks. One posted verbatim keeps its lines
+on its operation's marker (`Move::Operation`'s `verbatim`), with the line each move after the
+marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
 ## Conventions
@@ -265,11 +267,17 @@ mesh at hand there) are still along Z.
 ## Verification
 
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.
-- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
+- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation. A cut
+  below the drop-cutter's height reads the smaller of that and the distance sideways (along the
+  bar or round it) to where the tool clears, from 0.1 µm; within `GOUGE_TOUCH` (1 µm) is clear
+  (a tool touching a wall square to it is at the wall's top straight down from it).
 - **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
+  `marcam run` and MCP's `plan` find the rapids the same way without the rest of the simulation
+  (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
+  a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
 - **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
@@ -411,9 +419,7 @@ profile, no code. A host: use the JSON API, and put what only that host needs in
 Rotary pocket seam (survey item 17): `rotary_pocket.rs` with `seam = "part"` over a full turn
 puts the unrolled level's middle (`a_mid`) half a turn from the angle where the part, summed over
 the X range and its lowest within a tool's radius round, stands highest; ties (a rib narrower than
-the tool) go to the most part over three tools' widths, the rib's middle. The clearing stops short
-of the walls at the grid's two ends; after each level a pass along X at each end (the allowed cell
-nearest the seam, where the level cut; a `--- along the wall beside the seam ---` comment) takes it
-(`PocketReport::seam_passes`). From one X to the next a pass steps as a staircase through cells
-allowed and cut at the level, never a straight move across (one rode over a blade where the wall's
-nearest cell jumped round); where there is none, it ends and another starts.
+the tool) go to the most part over three tools' widths, the rib's middle. The walls each side of
+the seam are cleared by the level's laps round its walls (`wall_laps`, main's v5.0.6), as every
+other wall; the item's own passes along them were dropped then (12-12: they added 80 s on its
+fixtures and 580 s on op_impeller and left the same).
