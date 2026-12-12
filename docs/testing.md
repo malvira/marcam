@@ -304,7 +304,7 @@ Rotary pocket seam (survey item 17): `crates/marcam-core/tests/rotary_seam.rs` o
 `tests/fixtures/rotary_seam/seam_before_after.marcam` (four pockets round a bar): the seam on the
 part is quicker with no more entries of the clearing (the passes along the walls beside the seam
 counted apart). The usereye section "rotary seam" opens it. `seam_wide_before_after.marcam`
-(5 mm ribs, wider than the tool) is the same project on a wider-rib bar, for review.
+(5 mm ribs, wider than the tool) is the same project on a wider-rib bar, for review. On the op test part (`tests/op_parts_survey17.rs`, the shared helper `tests/op_parts/mod.rs`, ignored until fixed: run with `--ignored`): op_impeller's rotary pocket after the roughing, seam at the start and on the part. Open: on the part the clearing's links ride over a blade's top with points 6 to 15 degrees apart and cut 0.064 mm into it (simulated), at the start nothing.
 
 ## Goldens
 
