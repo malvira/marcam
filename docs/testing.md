@@ -326,7 +326,8 @@ short enough to simulate to its end).
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,
-the knob's parting, and a LinuxCNC finishing. The CLI, MCP, C, WASM, Python and browser tests compare
+the knob's parting, and a LinuxCNC finishing (`tests/finish.rs`, which also plans an "around" given
+only degrees: read as that arc at the largest radius). The CLI, MCP, C, WASM, Python and browser tests compare
 **byte for byte**. (One test in `golden.rs` accepts a difference of one unit in the last printed
 digit; the 0.2 project test beside it, and the CLI's, do not.) Numbers in a project are read to the last
 bit: `tests/project_toml.rs`'s `numbers_are_read_as_written`. A project the engine cannot read (a tool entry it does

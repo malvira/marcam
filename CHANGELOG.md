@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary finishing around without a stepover in mm plans (2026-12-12)
+
+The op test parts (bug 8): rotary finishing with a flat tool set to "around" (or spiral, or rotary parallel's circular) kept the 3 degrees a new operation has and no `stepover_mm`, and the program failed ("around needs stepover_mm"). The degrees are now read as that arc at the part's largest radius, as "along" reads a `stepover_mm` the other way (3 degrees on a 7 mm radius: 0.37 mm a turn). `tests/finish.rs`'s `around_without_stepover_mm_takes_the_degrees_as_an_arc`.
+
 ### A bore picked on holes of two sizes bores one size (2026-12-12)
 
 The op test parts (bug 3): an 8 mm hole and a 5 mm hole picked for one bore were both bored at 8 mm, the 5 mm hole cut 10.5 mm out, with a note saying so. A bore is one size: the holes of the size picked first are bored, as deep as the deepest of them, and the others are left out and said ("1 other hole of 5.00 mm left out (bore it with another operation)"). `pickables::tests::a_bore_takes_one_size`.
