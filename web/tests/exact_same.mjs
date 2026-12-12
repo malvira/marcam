@@ -206,9 +206,10 @@ try {
   const c = await js("(() => { const r = document.getElementById('view3d').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.55]; })()");
   await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0], y: c[1] });
   await S("Input.dispatchMouseEvent", { type: "mousePressed", x: c[0], y: c[1], button: "left", clickCount: 1 });
-  for (let i = 1; i <= 20; i++) {
-    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + 4 * i, y: c[1] + i, button: "left", buttons: 1 });
-    await sleep(process.env.MARCAM_E2E_WARP ? 250 : 16);
+  // (slowly, over about 2 s: long enough for moving frames to be cast and shown)
+  for (let i = 1; i <= 60; i++) {
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: c[0] + (4 * i) / 3, y: c[1] + i / 3, button: "left", buttons: 1 });
+    await sleep(process.env.MARCAM_E2E_WARP ? 250 : 33);
   }
   await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: c[0] + 80, y: c[1] + 20, button: "left", clickCount: 1 });
   await sleep(500);
@@ -218,7 +219,7 @@ try {
     // the moving frames as shown: none with a ray still stopped (each frame's stopped rays resumed
     // before it is shown; a small budget, so that some stop)
     const st = JSON.parse(await js("JSON.stringify({ rounds: window.__marcam.state.machining.exact?.moveRounds || [], stopped: window.__marcam.state.machining.exact?.moveStopped || [] })"));
-    check("turned: each moving frame shown with none of its rays stopped (resumed first)", st.stopped.length > 0 && st.stopped.every((n) => n === 0), st);
+    check("turned: each moving frame shown with none of its rays stopped (resumed first; a part whose whole picture is as quick shows none while it turns)", st.stopped.every((n) => n === 0), st);
     await js("(delete window.__marcam.exactResumeStats, delete window.__marcam.exactMoveWork, true)");
   }
   // the playback: sought on by little and by much, and back

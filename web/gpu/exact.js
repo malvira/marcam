@@ -220,57 +220,69 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
   e.ok = false; e.t0 = 0.0; e.t1 = 0.0; e.s1 = 0.0; e.tag1 = 0;
   float scale = max(1e-30, max(max(abs(q[0]), abs(q[1])), max(max(abs(q[2]), abs(q[3])), max(abs(q[4]), abs(q[5])))));
   float a = q[0], b = q[1], c = q[2], d = q[3], ee = q[4], f = q[5];
-  // c 0: the quadric's extremes (dF/ds = 0); 1..4: line c-1; 5..10: the corners
-  for (int ci = 0; ci < 11 * exLoop; ci++) {
-    float ct[2], cs[2];
-    int cn = 0, tag = 0, skipA = 0, skipB = 0;
-    bool quadOn = true;
-    if (ci <= 4) {
-      vec3 l;
-      if (ci == 0) {
-        if (q[1] == 0.0 && q[2] == 0.0) continue;
-        l = vec3(q[1], q[2], q[4]);
+  // c 0: the quadric's extremes (dF/ds = 0); 1..4: line c-1; 5..10: the corners. Each candidate's
+  // points looked at in the same loop, one a turn (it: 2 ci + k), so that the test of a point and its
+  // taking are each in one place for FXC (two loops, one inside the other, had them twice: 2.2 s
+  // of the cast's compile). The same points in the same order as ever.
+  float ct0 = 0.0, ct1 = 0.0, cs0 = 0.0, cs1 = 0.0;
+  int cn = 0, tag = 0, skipA = 0, skipB = 0;
+  bool quadOn = true;
+  for (int it = 0; it < 22 * exLoop; it++) {
+    int ci = it >> 1, k = it & 1;
+    if (k == 0) {
+      cn = 0;
+      tag = 0;
+      skipA = 0;
+      skipB = 0;
+      quadOn = true;
+      if (ci <= 4) {
+        vec3 l;
+        bool none = false;
+        if (ci == 0) {
+          none = q[1] == 0.0 && q[2] == 0.0;
+          l = vec3(q[1], q[2], q[4]);
+        } else {
+          none = ci > nl;
+          l = L[min(ci - 1, 3)];
+          tag = ci - 1 < 2 ? 0 : ci;
+          skipA = ci;
+        }
+        bool byT = abs(l.y) >= abs(l.x);
+        if (!none && !(byT && l.y == 0.0)) {
+          float m = byT ? -l.x / l.y : -l.y / l.x;
+          float nn = byT ? -l.z / l.y : -l.z / l.x;
+          float A2 = byT ? a + 2.0 * b * m + c * m * m : a * m * m + 2.0 * b * m + c;
+          float B1 = byT ? 2.0 * (b * nn + c * m * nn + d + ee * m) : 2.0 * (a * m * nn + b * nn + d * m + ee);
+          float C0 = byT ? c * nn * nn + 2.0 * ee * nn + f : a * nn * nn + 2.0 * d * nn + f;
+          float r0, r1;
+          cn = exRoots(A2, B1, C0, r0, r1);
+          ct0 = byT ? r0 : m * r0 + nn;
+          cs0 = byT ? m * r0 + nn : r0;
+          ct1 = byT ? r1 : m * r1 + nn;
+          cs1 = byT ? m * r1 + nn : r1;
+        }
       } else {
-        if (ci > nl) continue;
-        l = L[ci - 1];
-        tag = ci - 1 < 2 ? 0 : ci;
-        skipA = ci;
+        int pk = ci - 5;
+        int i = pk < 3 ? 0 : pk < 5 ? 1 : 2;
+        int j = pk < 3 ? pk + 1 : pk < 5 ? pk - 1 : 3;
+        if (j < nl) {
+          vec3 l1 = L[i], l2 = L[j];
+          float det = l1.x * l2.y - l1.y * l2.x;
+          if (!(abs(det) < 1e-6 * (abs(l1.x) + abs(l1.y)) * (abs(l2.x) + abs(l2.y)))) {
+            ct0 = (-l1.z * l2.y + l1.y * l2.z) / det;
+            cs0 = (-l1.x * l2.z + l1.z * l2.x) / det;
+            cn = 1;
+            tag = i >= 2 ? i + 1 : j + 1;
+            skipA = i + 1;
+            skipB = j + 1;
+            quadOn = false;
+          }
+        }
       }
-      bool byT = abs(l.y) >= abs(l.x);
-      if (byT && l.y == 0.0) continue;
-      float m = byT ? -l.x / l.y : -l.y / l.x;
-      float nn = byT ? -l.z / l.y : -l.z / l.x;
-      float A2 = byT ? a + 2.0 * b * m + c * m * m : a * m * m + 2.0 * b * m + c;
-      float B1 = byT ? 2.0 * (b * nn + c * m * nn + d + ee * m) : 2.0 * (a * m * nn + b * nn + d * m + ee);
-      float C0 = byT ? c * nn * nn + 2.0 * ee * nn + f : a * nn * nn + 2.0 * d * nn + f;
-      float r0, r1;
-      cn = exRoots(A2, B1, C0, r0, r1);
-      for (int k = 0; k < 2; k++) {
-        float r = k == 0 ? r0 : r1;
-        ct[k] = byT ? r : m * r + nn;
-        cs[k] = byT ? m * r + nn : r;
-      }
-    } else {
-      int pk = ci - 5;
-      int i = pk < 3 ? 0 : pk < 5 ? 1 : 2;
-      int j = pk < 3 ? pk + 1 : pk < 5 ? pk - 1 : 3;
-      if (j >= nl) continue;
-      vec3 l1 = L[i], l2 = L[j];
-      float det = l1.x * l2.y - l1.y * l2.x;
-      if (abs(det) < 1e-6 * (abs(l1.x) + abs(l1.y)) * (abs(l2.x) + abs(l2.y))) continue;
-      ct[0] = (-l1.z * l2.y + l1.y * l2.z) / det;
-      cs[0] = (-l1.x * l2.z + l1.z * l2.x) / det;
-      cn = 1;
-      tag = i >= 2 ? i + 1 : j + 1;
-      skipA = i + 1;
-      skipB = j + 1;
-      quadOn = false;
     }
-    for (int k = 0; k < 2; k++) {
-      if (k >= cn) break;
-      float t = ct[k], s = cs[k];
-      if (exOk(q, L, nl, t, s, skipA, skipB, quadOn, scale)) exTake(e, t, s, tag);
-    }
+    if (k >= cn) continue;
+    float t = k == 0 ? ct0 : ct1, s = k == 0 ? cs0 : cs1;
+    if (exOk(q, L, nl, t, s, skipA, skipB, quadOn, scale)) exTake(e, t, s, tag);
   }
   return e;
 }
@@ -1309,6 +1321,14 @@ const MOVE_WORK = 5000;
 /** The resumed rays' first round: this many times WORK_MAX each (resumeMul; 0.4 s on the impeller). */
 const RESUME_START = 4;
 const moveWork = () => globalThis.__marcam?.exactMoveWork ?? MOVE_WORK;
+/** Every draw's rays' work scaled down (workScale, 1/64 to 1) while a batch on the GPU takes over
+ *  DRAW_HI ms and back up under DRAW_LO: the longest draw well short of the driver's 2 s reset at
+ *  any size of view, on any GPU (the rays stopped sooner are resumed: the picture the same). Begun
+ *  at WORK_START. (Mar's impeller, 2026-12-11, a 1400x900 view: one draw of the holes' took 1.1 s
+ *  on the GPU's clock, and a tile 0.65 to 0.8 s.) */
+const DRAW_HI = 120;
+const DRAW_LO = 40;
+const WORK_START = 0.5;
 /** A frame of a view gone by with more than this to go (ms, as estimated): dropped. */
 const STALE_MS = 300;
 /** A target's colour texture (a cast target's first). */
@@ -2007,6 +2027,8 @@ void main() {
     if (casting) {
       jb.lastKind = null;
       this.rt.scissorTest = true;
+      const wm = u.exWorkMax.value;
+      u.exWorkMax.value = this.scaled(wm);
       for (let n = 0; n < this.tickTiles && jb.cursor < cols * rows; n++, jb.cursor++) {
         const cx = jb.cursor % cols, cy = Math.floor(jb.cursor / cols);
         this.rt.scissor.set(rx + cx * T, ry + cy * T, Math.min(T, rw - cx * T), Math.min(T, rh - cy * T));
@@ -2016,6 +2038,7 @@ void main() {
         renderer.setRenderTarget(this.rt);
         this.withPose(camera, () => renderer.render(this.scene, camera));
       }
+      u.exWorkMax.value = wm;
       this.rt.scissorTest = false;
     }
     this.progress = jb.cursor / (cols * rows);
@@ -2062,6 +2085,7 @@ void main() {
         if (!this.holesDrawn) {
           this.holesDrawn = true;
           u.exReuse.value = 1;
+          this.drawKind = "one";
           this.castHoles(renderer, camera, this.moveRts[0] === this.shownRt ? this.moveRts[1] : this.moveRts[0], size, true);
           u.exReuse.value = 0;
         }
@@ -2137,7 +2161,7 @@ void main() {
       u.exIdentity.value = 0;
       u.exResume.value = 1;
       const wm = u.exWorkMax.value;
-      if (wm > 0) u.exWorkMax.value = wm * this.resumeMul;
+      if (wm > 0) u.exWorkMax.value = this.scaled(wm * this.resumeMul);
       u.exResumeState.value = this.resumeSrc.texture[0];
       u.exResumeNrm.value = this.resumeSrc.texture[2];
       u.exResumePos.value = this.resumeSrc.texture[1];
@@ -2157,6 +2181,7 @@ void main() {
       rt.scissor.set(x0, y0, x1 - x0, y1 - y0);
       renderer.setRenderTarget(rt);
       const timing = this.timeBegin(gl);
+      this.drawKind = "resume";
       this.withPose(camera, () => renderer.render(this.holeScene, camera));
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       r.at = r.tiles.length;
@@ -2221,6 +2246,11 @@ void main() {
     return [hit, cap];
   }
 
+  /** A draw's work for each ray (`base`, 0: no end) as the GPU bears it now: see DRAW_HI. */
+  scaled(base) {
+    return base > 0 ? Math.max(1, Math.round(base * (this.workScale ?? WORK_START))) : base;
+  }
+
   /** Whether the GPU is done with the last batch put on it (polled, never waited for). There is
    *  never more than the one: the whole frame's tiles and the moving frame's bands alike. */
   gpuDone(renderer, now) {
@@ -2234,6 +2264,14 @@ void main() {
     // (not looked at for a while, the view at rest: how long it took is not known)
     this.batchMs = since < 100 ? now - this.fenceAt : null;
     this.gpuMs = this.timed(gl);
+    const ms = this.gpuMs ?? this.batchMs;
+    if (ms != null) {
+      this.workScale ??= WORK_START;
+      if (ms > DRAW_HI) this.workScale = Math.max(1 / 64, this.workScale / 2);
+      else if (ms < DRAW_LO) this.workScale = Math.min(1, this.workScale * 1.25);
+      // (for the tests: the longest batch, by the GPU's clock where it has one)
+      this.longestBatch = Math.max(this.longestBatch || 0, ms);
+    }
     return true;
   }
 
@@ -2338,7 +2376,8 @@ void main() {
       const timing = this.timeBegin(gl);
       // (a moving frame's rays: a short budget each, the stopped ones resumed before it is shown)
       const wm = u.exWorkMax.value;
-      u.exWorkMax.value = moveWork();
+      u.exWorkMax.value = this.scaled(moveWork());
+      this.drawKind = "band";
       this.withPose(camera, () => this.castHoles(renderer, camera, mv.rt, mv.size, false, mv.y, y), mv.pose);
       u.exWorkMax.value = wm;
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
@@ -2376,8 +2415,18 @@ void main() {
    *  later; then one draw of them all, each ray MOVE_WORK of work at most (each a step at least).
    *  True once none is left. */
   moveRound(renderer, camera, mv) {
-    const THREE = this.THREE, gl = renderer.getContext(), u = this.uniforms, rt = mv.rt;
+    const gl = renderer.getContext();
     for (const q of this.deadQueries?.splice(0) || []) gl.deleteQuery(q);
+    // (the target drawn into before, put back however this returns)
+    const pr = renderer.getRenderTarget();
+    try {
+      return this.moveRoundIn(renderer, camera, mv);
+    } finally {
+      renderer.setRenderTarget(pr);
+    }
+  }
+  moveRoundIn(renderer, camera, mv) {
+    const THREE = this.THREE, gl = renderer.getContext(), u = this.uniforms, rt = mv.rt;
     const r = (mv.res ||= { phase: "start", rounds: 0 });
     const bg = this.bgCam || (this.bgCam = new THREE.Camera());
     if (r.phase === "check") {
@@ -2400,7 +2449,7 @@ void main() {
       u.exIdentity.value = 0;
       u.exCut.value = mv.cut;
       u.exBgOn.value = mv.bgOn;
-      u.exWorkMax.value = moveWork();
+      u.exWorkMax.value = this.scaled(moveWork());
       u.exResume.value = 1;
       u.exResumeState.value = this.mvResumeSrc.texture[0];
       u.exResumeNrm.value = this.mvResumeSrc.texture[2];
@@ -2409,6 +2458,7 @@ void main() {
       renderer.autoClear = false;
       renderer.setRenderTarget(rt);
       const timing = this.timeBegin(gl);
+      this.drawKind = "moveRound";
       this.withPose(camera, () => { this.holePts.matrix.copy(this.mesh.matrix); this.holePts.matrixWorld.copy(this.mesh.matrixWorld); renderer.render(this.holeScene, camera); }, mv.pose);
       if (timing) gl.endQuery(this.timer.TIME_ELAPSED_EXT);
       renderer.autoClear = auto;

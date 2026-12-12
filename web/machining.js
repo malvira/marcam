@@ -1659,8 +1659,12 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       if (window.__marcam?.noEarlyPrewarm || ExactStock.warm) return done();
       // (the 3D view made by the page as it is, never for this)
       if (!state.three || document.visibilityState !== "visible" || performance.now() - last < 1500) return setTimeout(tick, 250);
+      const v = state.three;
+      if (v.failed || !v.renderer.capabilities.isWebGL2) return done();
+      // (no GPU: none, but for a test asking for it (exactOnSoftware) within its first minute)
+      if (softwareGl(v) && !window.__marcam?.exactOnSoftware) return performance.now() < 60000 ? setTimeout(tick, 1000) : done();
       done();
-      getThree().then((v) => v && !v.failed && v.renderer.capabilities.isWebGL2 && !softwareGl(v) && ExactStock.prewarm(v.THREE, v.renderer, v.camera, v.scene)).catch(() => {});
+      Promise.resolve().then(() => ExactStock.prewarm(v.THREE, v.renderer, v.camera, v.scene)).catch(() => {});
     };
     setTimeout(tick, 250);
   }
