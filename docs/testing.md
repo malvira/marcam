@@ -312,7 +312,7 @@ Rotary deburr along the bisector (survey item 9): `crates/marcam-core/tests/debu
 `--fast`) on `tests/fixtures/leaning_fins` (its `.scad` beside it): how alike the chamfer's two legs
 come out and how much of the edges is cut, over the axis and along the bisector; one fin's faces
 picked, its edges alone; `over_the_axis_is_as_it_was`. The usereye section "rotary deburr (4-axis
-simultaneous)" sets Tool axis to bisector: the edges followed off the axis in Y, clean.
+simultaneous)" sets Tool axis to bisector: the edges followed off the axis in Y, clean. On the op test part `op_impeller`: `tests/op_parts_survey9.rs` deburrs its blades (op5, after the roughing) over the axis and along the bisector (both clean; the legs alike either way on its radial blades, the bisector reaching over 1.5 times the points, in a band).
 
 ## Goldens
 
