@@ -48,7 +48,8 @@ below; JSON reads too). It holds:
   mesh is sampled as a carried piece is: the simulation, roughing and material left start from it.
   `min` and `max` are its box as placed, kept by the host for when the file is not at hand.
   `project::jobs_from_any_with` puts it on the jobs (`Project::file_stock`); a missing file is
-  an error naming it.
+  an error naming it. On the command line, `plan`, `run`, `simulate`, `left3d` and `toolpath` read
+  it beside the project (or in its bundle).
 
   G-code options per setup: `"post": {"work_offset": "G55", "header": ["M8"], "footer":
   ["M9"], "line_numbers": true, "no_comments": true}`. The work offset (`G54`..`G59`,
@@ -56,7 +57,8 @@ below; JSON reads too). It holds:
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
   `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
-  `G81` when it does not peck, then `G80`) on a machine whose post has
+  `G81` when it does not peck: `peck = 0`, one pass to the depth; a negative peck, or one that takes
+  over 10 000 pecks, is refused; then `G80`) on a machine whose post has
   `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;
   elsewhere as its moves, with a comment saying so. The toolpath keeps the moves, so the
   simulation and the checks are the same; the verifier and the G-code time estimate read
@@ -178,8 +180,8 @@ An export's header carries the program's notes and the warnings of the operation
 Every function below that takes a document takes it as TOML text, JSON text or a parsed
 object. Rust: `marcam::project_file` (`to_json_text`, `project_to_toml`, `write_bundle`,
 `read_bundle`); WebAssembly: `toToml(doc)`, `bundleWrite(doc, files)`, `bundleRead(bytes)`;
-Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundle x.marcam]`
-(and `marcam upgrade` writes TOML unless `--json`).
+Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundle x.marcam]` (the bundle with every file the
+project names: the parts' and a stock's from a file) (and `marcam upgrade` writes TOML unless `--json`).
 
 ## Rust (`marcam` crate)
 
@@ -198,7 +200,7 @@ Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundl
 | `ops::registry()` | Operation types and their parameters. |
 | `ops::check` | Validate an operation. |
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
-| `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles). |
+| `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles; `faces_and_beside` them and the rest of the part beside them, for rotary adaptive finishing, which keeps off their edges). |
 | `wizards::KnurlWizard` | The knurl wizard. |
 | `wizards::FlipWizard` | (survey item 36) A vise setup's second side: its through cut-outs stop at the part's bottom (no tabs), and a setup after it faces the block turned over about X down to the part's old bottom. `register: "dowels"` (with `run_xy`) adds dowel holes on the flip axis and a check in the flipped setup. |
 | `sim::Playback` | Material-removal playback (rotary). |
@@ -208,6 +210,10 @@ Python: `marcam.to_toml(project)`; CLI: `marcam convert <file> [--json] [--bundl
 ## WebAssembly (`web/pkg/marcam.js`)
 
 All calls take and return JSON. No wasm-bindgen is needed.
+
+`version()` returns `{name, version, schema_version, sim_tolerance}`; `sim_tolerance` (mm,
+`sim::DEVIATION_TOL`) is how far the simulated stock may differ from the part before it is said:
+the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Material left.
 
 - **Planning and posting:**
   - `planAndPost(doc, machine, mesh, {setup, libraries})` returns G-code, issues, the limit
@@ -306,7 +312,7 @@ The same JSON API is available from Python as `plan_and_post`, `simulate`, `esti
 The CLI covers the same features:
 
 - `run`, `simulate`, `verify`, `estimate` and `toolpath`;
-- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top);
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));

@@ -12,6 +12,8 @@
 // volume ends along it (the furthest of those). Where it stops is the surface, the bar's own
 // or the exit of the piece that cut it there: that tool's normal, its operation's colour.
 
+import { overcut } from "../colors.js";
+
 const W = 2048; // data textures' width (texels)
 
 /** A typed array's floats into an RGBA float texture `W` wide (`per` texels an item). */
@@ -93,6 +95,8 @@ uniform int exNoFill;
 uniform float exLeftLo;
 uniform float exLeftHi;
 uniform float exLeftR;
+// (the overcut, mm: stock this far inside the part drawn fuchsia; colors.js overcut.mm)
+uniform float exOvercut;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
 uniform vec2 exPartX;
@@ -773,7 +777,8 @@ float exLeftAt(vec3 p) {
     }
   }
   if (!found) return exLeftR;
-  return dot(p - at, sum * exPartSign) <= 0.0 ? 0.0 : best;
+  // (inside the part, overcut: as far in, negative)
+  return dot(p - at, sum * exPartSign) <= 0.0 ? -best : best;
 }
 
 // Whether the part is under or over p (its outline from above holds it).
@@ -818,6 +823,12 @@ bool exLeftHere(vec3 p) {
   return false;
 }
 
+// Overcut (Mar: "any places where it over cuts is a solid new color like fuscia"): a point more
+// than exOvercut mm inside the part (the simulation's tolerance, sim::DEVIATION_TOL), drawn
+// fuchsia whatever the colour bar's extents; kept in the point's w as the distance EX_OVERCUT_TAG.
+#define EX_OVERCUT_TAG 14.25
+const vec3 EX_FUCHSIA = vec3(1.0, 0.0, 1.0);
+
 // The material-left ramp (app.js ramp: blue, cyan, yellow, red over 0 to 0.5 mm).
 vec3 exRamp(float t) {
   t = clamp(t, 0.0, 1.0);
@@ -830,13 +841,15 @@ vec3 exRamp(float t) {
 
 // A moved sample's colour as shown: its operation's (tag; 0 uncut), or, in material left, its
 // ramp colour by its distance to the part (kept in its point's w, past the flag 1, 1.25 or
-// 1.375, over 512 mm; 15: past the part's ends, the uncut stock's colour).
+// 1.375, over 512 mm; 15: past the part's ends, the uncut stock's colour; EX_OVERCUT_TAG: inside
+// the part, fuchsia).
 vec3 exSampleColor(float tag, float w) {
   vec3 c = texelFetch(exOps, ivec2(int(tag), 0), 0).rgb;
   if (exLeftMode == 1 && exPartCount > 0) {
     float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
     float d = (w - base) * 512.0;
     if (d >= 14.5) c = texelFetch(exOps, ivec2(0, 0), 0).rgb;
+    else if (d >= 14.125) c = EX_FUCHSIA;
     else c = exRamp((d - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
   }
   return c;
@@ -1259,11 +1272,14 @@ void exactCast() {
   // is worked out from as it is drawn, by whichever is shown)
   float leftD = 15.0;
   if (exLeftHere(hitObj)) leftD = exLeftAt(hitObj);
+  // (inside the part where an intended feature cut it last, a knurl, an engraving: not an overcut)
+  bool overcut = leftD < -exOvercut && texelFetch(exOps, ivec2(int(exOp), 0), 0).a > 0.5;
+  if (leftD < 14.5) leftD = overcut ? EX_OVERCUT_TAG : clamp(leftD, 0.0, 14.0);
   if (exLeftMode == 1 && exPartCount > 0) {
-    if (leftD < 14.5) exColor = exRamp((leftD - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
+    if (overcut) exColor = EX_FUCHSIA;
+    else if (leftD < 14.5) exColor = exRamp((leftD - exLeftLo) / max(1e-6, exLeftHi - exLeftLo));
     else exColor = texelFetch(exOps, ivec2(0, 0), 0).rgb;
   }
-  if (leftD < 14.5) leftD = min(leftD, 14.0);
   exNrmV = vec4(n, exOp);
   exPosV = vec4(hitObj, (capped && hitPiece < 0 ? 2.0 : 1.0) + leftD / 512.0);
   exNormalView = normalize(mat3(exMV) * n);
@@ -1311,6 +1327,9 @@ const colorOf = (rt) => (Array.isArray(rt.texture) ? rt.texture[0] : rt.texture)
 export class ExactStock {
   constructor(THREE, data, opColor) {
     this.THREE = THREE;
+    // (the operations whose cuts into the part are intended, a knurl's, an engraving's: never an
+    // overcut; their colour's w 0 in exOps)
+    this.intended = new Set(data.intended || []);
     this.count = data.count;
     const pieces = floats(data.pieces);
     const nodes = floats(data.nodes);
@@ -1346,6 +1365,7 @@ export class ExactStock {
       exLeftLo: { value: 0 },
       exLeftHi: { value: 0.5 },
       exLeftR: { value: 2 },
+      exOvercut: { value: overcut.mm },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
@@ -2740,6 +2760,10 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
   /** The material-left ramp's extents (mm): blue at `lo`, red at `hi`. */
   setLeftRange(lo, hi) {
     const u = this.uniforms;
+    if (u.exOvercut.value !== overcut.mm) {
+      u.exOvercut.value = overcut.mm;
+      if (u.exLeftMode.value === 1) this.colorGen = (this.colorGen || 0) + 1;
+    }
     if (u.exLeftLo.value !== lo || u.exLeftHi.value !== hi) {
       u.exLeftLo.value = lo;
       u.exLeftHi.value = hi;
@@ -2767,7 +2791,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.palette = [];
     for (let i = 0; i < w; i++) {
       const c = opColor(i) || [1, 0, 1];
-      data.set([c[0], c[1], c[2], 1], 4 * i);
+      data.set([c[0], c[1], c[2], this.intended?.has(i) ? 0 : 1], 4 * i);
       this.palette.push([c[0], c[1], c[2]]);
     }
     this.opsTex?.dispose();

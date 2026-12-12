@@ -9,7 +9,7 @@ import { blockSolid, heightmapSolid, stockObject, STOCK_LEFT, WALL_BAND } from "
 import { GpuStock } from "./gpu/gpusim.js";
 import { ExactStock } from "./gpu/exact.js";
 import { ExactMesh } from "./gpu/exactmesh.js";
-import { colorNum, colorRgb } from "./colors.js";
+import { colorNum, colorRgb, overcut } from "./colors.js";
 
 const PALETTE = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#14b8a6", "#e11d48", "#84cc16"];
 // stock not cut yet: the stock's tint (distinct from cuts and from the part)
@@ -206,12 +206,13 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const f = (x) => (Math.abs(x) >= 10 ? x.toFixed(1) : +x.toFixed(3)).toString();
     const lo = view.leftLo, hi = view.leftHi;
     const mid = [0.75, 0.5, 0.25].map((t) => f(lo + t * (hi - lo)));
-    const tip = `Material left on the part: blue ${f(lo)} mm or less, red ${f(hi)} mm or more. Click a value at an end to type another.`;
+    const tip = `Material left on the part: blue ${f(lo)} mm or less, red ${f(hi)} mm or more; fuchsia: overcut, inside the part. Click a value at an end to type another.`;
     bar.title = tip;
     bar.innerHTML = `<span class="lb-unit">mm</span>
       <span class="lb-val lb-end" data-lb="hi" title="The value shown red (mm): click to type another">${f(hi)}</span>
       <div class="lb-body"><div class="lb-ramp"></div><div class="lb-ticks">${mid.map((x) => `<span>${x}</span>`).join("")}</div></div>
       <span class="lb-val lb-end" data-lb="lo" title="The value shown blue (mm): click to type another">${f(lo)}</span>
+      <span class="lb-over" title="Overcut: the stock is inside the part (more than ${overcut.mm} mm), whatever the extents"><i></i>Overcut</span>
       <button type="button" class="lb-reset" data-lb="reset" title="Back to 0 to 0.5 mm" aria-label="Material left: extents back to 0 to 0.5 mm">↺</button>`;
   }
   /** The colour bar's extents set (remembered with the view's toggles): the stock coloured
