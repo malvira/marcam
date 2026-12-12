@@ -305,7 +305,7 @@ wide, `ribs.scad`): with `walls = "pass"` the points left more than 0.5 mm (left
 a third of the clearing alone's (29,696 to 21) and the most left too, with no NC check issue,
 and every rib wall has its pass at every level (8 walls, 3 levels: the passes marked "along a
 wall", counted by radius).
-The usereye section "wall pass" opens the project and checks both setups plan.
+The usereye section "wall pass" opens the project and checks both setups plan. On the op test part `op_impeller`: `tests/op_parts_survey51.rs` clears its channels (op2) with the walls as the clearing leaves them and with a pass along every wall (both clean; left3d at 0.3 mm: over 0.2 mm under 0.6 times, over 0.5 mm under a fifth, the most less, each in a band).
 
 ## Goldens
 
