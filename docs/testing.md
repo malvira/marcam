@@ -71,7 +71,7 @@ a shaped pocket round two islands, a rectangle, facing, facing to the stock's ed
 V-carved text, each with `link` retract and stay_down, and checks the NC is clean, no rapid goes
 through the stock, the simulated block is the same (the volume cut within 0.1%) and staying down is
 never slower. The usereye section "facing to the stock's edge" sets Links to stay_down: fewer lifts,
-no gouge, the NC clean.
+no gouge, the NC clean. On the op test part (`tests/op_parts_survey27.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s facing, flat-floor pocket, engraving, V-carve and cut-out, each with `link = "stay_down"` and `retract`: all clean, none slower, rapids up 1313 to 719 mm, 2918 to 2867 s, the same block left (all five together, simulated).
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
