@@ -2589,6 +2589,22 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
+                // (the picks, and the rest of the part beside them: their walls only, the tool on
+                // them alone, see faces_and_beside)
+                let (sel, beside) = if o.faces.is_empty() {
+                    (None, None)
+                } else {
+                    let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    (Some(s), Some(b))
+                };
+                let reach = if o.y_offset != 0.0 || o.follow_walls {
+                    o.y_offset.abs()
+                } else {
+                    0.0
+                };
+                let on = sel.as_ref().map(|s| index_cache::rotary(s, c, reach));
+                let by = beside.as_ref().map(|s| index_cache::rotary(s, c, reach));
                 if o.y_offset != 0.0 || o.follow_walls {
                     // (the tool upright off the axis: the drop along its own line; facing the
                     // walls, as far as Y may go)
@@ -2602,10 +2618,18 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
                     let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
                     let f = far.as_ref().map(|(m, d)| (*m, &**d));
-                    strategy::rotary_wall_offset(&mut b, &dc, safe_r, o, f, most)
+                    strategy::rotary_wall_offset(
+                        &mut b,
+                        &dc,
+                        on.as_deref().zip(by.as_deref()),
+                        safe_r,
+                        o,
+                        f,
+                        most,
+                    )
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
-                    strategy::rotary_wall(&mut b, &dc, safe_r, o)
+                    strategy::rotary_wall(&mut b, &dc, on.as_deref().zip(by.as_deref()), safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
@@ -2773,12 +2797,31 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
                         && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
                 };
-                strategy::rotary_deburr(&mut b, mesh, &dc, &clear, safe_r, o)
+                // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks of a
+                // deburr were dropped too) the edges of the faces picked
+                let picked = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(
+                        face_mask(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
+                strategy::rotary_deburr(&mut b, mesh, picked.as_deref(), &dc, &clear, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
             (Operation::RotaryPocket(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+                // (its picks were dropped, as rotary wall finishing's were: Mar, "It doesn't look
+                // like wall stays on the picked surfaces") the pocket over the faces picked
+                let sel = if o.faces.is_empty() {
+                    None
+                } else {
+                    let (s, _) = faces_and_beside(mesh, &o.faces, 0.0)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
+                };
                 // the stock: the bar (or the piece carried in), or with `rest` as the
                 // operations before (and this program so far) left it, in 3D
                 let rest3d = if o.rest {
@@ -2810,7 +2853,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let j = ((a.rem_euclid(360.0) / 360.0 * g.na as f64).round() as usize) % g.na;
                     m.r[i * g.na + j] as f64
                 };
-                let rep = strategy::rotary_pocket(&mut b, &dc, &top, safe_r, o)
+                let rep = strategy::rotary_pocket(&mut b, &dc, sel.as_deref(), &top, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 if rep.plunges > 0 {
                     b.warnings.push(format!(

@@ -136,7 +136,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   where it ends before the part and the X range do, from one side to the other, a stepover apart
   down the blade (`edge_wrap`, on by default). `rotary_wall` does the
   same with a ball (`follow_walls`, on by default): Y varies along its waterlines, from its `y_offset`
-  (0: from over the axis).
+  (0: from over the axis). With faces picked (`faces`), `rotary_wall` finishes only their walls,
+  where the tool rests on them alone (not on their edges); off them it lifts and links low, as the
+  flowline does. No faces: every wall in its X range.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or
@@ -151,7 +153,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   turned to face each point but for 15 degrees, as far as the part, its shank and its holder let it.
   A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
-  cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+  cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit. With
+  faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
+  picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
+  picked: that channel); no faces: every edge, the whole range.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a

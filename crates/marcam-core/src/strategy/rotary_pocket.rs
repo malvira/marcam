@@ -27,7 +27,8 @@ pub struct PocketReport {
 fn levels(top: f64, floor: f64, step: f64) -> Vec<f64> {
     let mut out = Vec::new();
     let mut r = top - step;
-    while r > floor + 1e-6 {
+    // (a top a few microns over whole steps: no level a sliver over the floor)
+    while r > floor + super::three_axis::LEVEL_TOL {
         out.push(r);
         r -= step;
     }
@@ -38,10 +39,13 @@ fn levels(top: f64, floor: f64, step: f64) -> Vec<f64> {
 }
 
 /// Plan a rotary pocket. `stock_top(x, a)`: the stock's radius there (the bar, or what the
-/// operations before left); `safe_r`: the radius the tool crosses at.
+/// operations before left); `safe_r`: the radius the tool crosses at. `picked`: the tool's
+/// drop-cutter on the picked faces alone; only where it comes down on them is cleared (the
+/// picks' pocket), None: the whole range.
 pub fn rotary_pocket(
     b: &mut Builder,
     dc: &DropCutter,
+    picked: Option<&DropCutter>,
     stock_top: &dyn Fn(f64, f64) -> f64,
     safe_r: f64,
     op: &RotaryPocket,
@@ -95,6 +99,8 @@ pub fn rotary_pocket(
     };
     let mut part = vec![0.0f64; nx * na];
     let mut top = vec![0.0f64; nx * na];
+    // (where the tool comes down on the picks: their pocket)
+    let mut ours = vec![true; nx * na];
     for j in 0..na {
         if crate::budget::over() {
             return Ok(PocketReport::default());
@@ -104,6 +110,9 @@ pub fn rotary_pocket(
             part[j * nx + i] =
                 (dc.radius_at(x, a, op.min_radius) + op.leave_radial).max(op.min_radius);
             top[j * nx + i] = stock_top(x, a);
+            if let Some(p) = picked {
+                ours[j * nx + i] = p.radius_at(x, a, -1.0) > -1.0 + 1e-9;
+            }
         }
     }
     let idx = |x: f64, a: f64| -> usize {
@@ -122,10 +131,45 @@ pub fn rotary_pocket(
     for j in 0..na {
         for i in 0..nx {
             let (x, a) = xa(i, j);
-            if x >= x0 - 1e-9 && x <= x1 + 1e-9 && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9)) {
+            if x >= x0 - 1e-9
+                && x <= x1 + 1e-9
+                && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                && ours[j * nx + i]
+            {
                 floor = floor.min(part[j * nx + i]);
             }
         }
+    }
+    // (v4.8.8, the survey's seam part: a groove's floor of radius 7 meshed with 180 facets is
+    // 6.999 at its lowest, between the facets' corners at 7; a level there takes only the cells
+    // the part is under, next to none, and the floor was left a whole step-down high. Before,
+    // a level that fell on 7 cut it by chance; a stock not whole steps over it left the floor
+    // as high.) The floor's level at its highest within LEVEL_TOL of its lowest: every cell of
+    // a faceted floor under it, none cut into
+    let floor = {
+        let mut top_of = floor;
+        for j in 0..na {
+            for i in 0..nx {
+                let (x, a) = xa(i, j);
+                let p = part[j * nx + i];
+                if x >= x0 - 1e-9
+                    && x <= x1 + 1e-9
+                    && (full || (a >= a0 - 1e-9 && a <= a1 + 1e-9))
+                    && ours[j * nx + i]
+                    && p <= floor + super::three_axis::LEVEL_TOL
+                {
+                    top_of = top_of.max(p);
+                }
+            }
+        }
+        top_of
+    };
+    if !floor.is_finite() {
+        b.warnings.push(
+            "rotary pocket: the tool comes down on none of the picked faces in its range, nothing cut"
+                .into(),
+        );
+        return Ok(PocketReport::default());
     }
     let climb = true;
     let params = Params {
@@ -169,7 +213,7 @@ pub fn rotary_pocket(
                 && p[0] <= x1 + 1e-9
                 && (p[1].abs() <= s_half - m + 1e-9)
                 && (!full || p[1].abs() < s_half - m - 0.5 * h);
-            allowed[c] = inside && at(&part, p[0], a) <= r + 1e-9;
+            allowed[c] = inside && at(&part, p[0], a) <= r + 1e-9 && ours[idx(p[0], a)];
             stock[c] = t > r + 1e-3;
             // (nothing left above the level before: come in from there)
             open[c] = t <= above + 1e-3;
@@ -413,4 +457,30 @@ fn emit(
         }
     }
     plunged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::levels;
+
+    #[test]
+    fn a_top_a_hair_over_whole_steps_takes_no_sliver_level() {
+        // (the rotary pocket seam test: a top 0.003 over 3 steps of 1 took a fourth level
+        // 0.003 under the third, a whole extra pass)
+        let l = levels(13.003, 10.0, 1.0);
+        assert_eq!(l.len(), 3, "{l:?}");
+        assert_eq!(*l.last().unwrap(), 10.0);
+        assert!(l.windows(2).all(|w| w[0] - w[1] > 0.5), "{l:?}");
+        assert_eq!(levels(13.5, 10.0, 1.0).len(), 4);
+    }
+
+    #[test]
+    fn whole_steps_take_that_many_levels_the_last_at_the_floor() {
+        // exactly 3 steps, 0.003 over (3) and 0.02 over (4): the floor always the last
+        assert_eq!(levels(10.0, 7.0, 1.0), vec![9.0, 8.0, 7.0]);
+        let l = levels(10.003, 7.0, 1.0);
+        assert_eq!((l.len(), *l.last().unwrap()), (3, 7.0), "{l:?}");
+        let l = levels(10.02, 7.0, 1.0);
+        assert_eq!((l.len(), *l.last().unwrap()), (4, 7.0), "{l:?}");
+    }
 }

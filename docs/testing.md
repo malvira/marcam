@@ -27,7 +27,14 @@ sh scripts/check.sh --fast
   roughing's rapids, rest roughing (`rest.rs`, 2 s: v1.1.12's change to its hops slipped past
   the gate without it), and rotary adaptive finishing off a boss's edge (`studded_bar.rs`, 3 s: on
   `tests/fixtures/studded_bar.py`'s bar, made from the toolpath survey's item 7, a 2 mm ball ran
-  0.15 mm under an edge until 2026-12-10);
+  0.15 mm under an edge until 2026-12-10), and an adaptive pocket's wall laps round a corner of the part
+  standing into it (`pocket_corner_clear.rs`, under a second), and a rotary pocket down to a
+  faceted groove floor whole step-downs and half a step under the stock (`rotary_pocket_floor.rs`,
+  3 s: v4.8.8 left the survey's seam groove floor a whole step high, the version before it half
+  a step where the stock was not whole steps over it), and rotary wall finishing on one picked wall
+  (`rotary_wall_picked.rs`, 3 s: until 2026-12-12 its picks were dropped and every wall cut) and
+  rotary deburring of one picked fin (`rotary_deburr_picked.rs`, under a second: the same) and a
+  rotary pocket of one picked channel (`rotary_pocket_picked.rs`, under a second: the same);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line), and the WebAssembly build under Node;
@@ -244,7 +251,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
-any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Flat ones on a bar: `tests/bar_pocket.rs`, usereye's "a flat pocket on a bar, indexed" and "a rim pocket on a faced bar, indexed". (A drill's peck of 0, negative, not a number or tiny: `tests/drill_peck.rs`. A cell on a wall: `tests/wall_cells.rs`; a flat grazing a wall 0.08 mm is that deep, not the wall's 4 mm height,
+any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Flat ones on a bar: `tests/bar_pocket.rs`, usereye's "a flat pocket on a bar, indexed" and "a rim pocket on a faced bar, indexed". (Levels a hair over whole step-downs, no sliver pass, and exactly whole steps that many levels, the last at the floor: `three_axis`, `rotary_pocket` and `rotary_rough` unit tests. A drill's peck of 0, negative, not a number or tiny: `tests/drill_peck.rs`. A cell on a wall: `tests/wall_cells.rs`; a flat grazing a wall 0.08 mm is that deep, not the wall's 4 mm height,
 `tests/ridge_gouge.rs` the survey's 45° ridge finished adaptively: no gouge on the block in 3D, 0.3+ mm along Z,
 while 0.3 mm into a wall or a floor is still said. Finishes beside steep walls: `tests/steep_finish.rs`, on the 4th axis `tests/steep_rotary.rs`; usereye's "finishes beside steep walls" and "a wall on the simulation's cells".) Open ones: `tests/pocket_open.rs` and usereye's
 "pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
@@ -252,6 +259,9 @@ while 0.3 mm into a wall or a floor is still said. Finishes beside steep walls: 
 the part: counted as the pixels that turn amber, or that turn warmer (redder, less blue) than the same view at rest,
 as the selected pocket's faint blue depth faces are drawn over it (since 2026-12-09; full-27 counted only amber and
 went red).
+An adaptive pocket's wall laps clear a corner
+of the part standing into the pocket by the tool's radius, smoothing included: `tests/pocket_corner_clear.rs`
+(the toolpath survey's L pocket; 0.009 mm into it until 2026-12-10).
 
 Thread milling: `crates/marcam-core/tests/edges.rs` (an M6 thread in a hole; M8 and M6 threads round the bosses of
 `tests/fixtures/threads/boss_and_hole.scad`, its STL and project beside it: outside them, a pitch a turn, clean, no gouge),
@@ -285,7 +295,10 @@ and usereye's "wall finishing facing the walls" (its G-code no more than 3 times
 
 A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing). `tests/rotary_picked_body.rs` picks the rest instead, every face but that tip (Mar's impeller, its body picked): rotary adaptive finishing at 0 keeps off the tip, its steep levels joined over the tip's edge (at most 3,000 ways in and out: 2,729; 5,353 unjoined, 3,370 as v4.8.4 joined them), and no gouge.
 Rotary deburring of the same fins (`rotary_deburr_chamfers_a_crease_without_a_groove`): the crease where each fin's tip turns down is chamfered, and every tip of the V-bit is on a fin's surface, none buried under its slope.
+Rotary deburring of picked faces (its picks were dropped as rotary wall finishing's were, the operation had no `faces`): `tests/rotary_deburr_picked.rs`, one fin's tip picked on `picked_strip/mod.rs`'s hub: only that fin's edges are chamfered (1,099 tip points), none of the other two fins' (before: 1,099 and 1,100).
+A rotary pocket on picked faces (dropped the same way): `tests/rotary_pocket_picked.rs`, one channel's hub floor painted and picked on the same hub: only that channel is cleared (5,013 cuts), none in the other two (before: 7,963, 6,791 and 7,348 cuts across all three); in the fast gate (under a second).
 Rotary wall finishing under a blade leaning over its channel (Mar's impeller, the upper wall): `tests/rotary_wall_leaning.rs`, a hub with twisted blades with a lip over one side; along both walls the tip stays within 0.045 mm of its level (before: up the lip and down again), and no gouge.
+Rotary wall finishing on a picked wall (Mar: "It doesn't look like wall stays on the picked surfaces"; the operation had no `faces`, so the picks were dropped): `tests/rotary_wall_picked.rs`, one side of one fin of `picked_strip/mod.rs`'s hub picked, over the axis and facing the walls: every cut point touches that side alone, none the other fins, the hub or the side's edges (before: 30,570 of 36,639 points over the axis on the rest), no gouge; in the fast gate (3 s).
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
