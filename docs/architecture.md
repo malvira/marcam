@@ -209,7 +209,10 @@ distance, scallop width `2 (R - r) + 2 sqrt(h (2r - h))` and growth), made from 
 `corner_radius` for the 3D finishes and roughing; `three_axis::bull_stepover` finds a raster's
 stepover for its scallop by dropping it along lines at 15 x 15 places and measuring the cusp
 that passes a stepover apart leave over what passes 0.02 mm apart leave (every pass in the tool's
-reach counts; a hollow its flat cannot reach at any stepover does not). `tool_cutter(job, t)` is
+reach counts; a hollow its flat cannot reach at any stepover does not), square to the surface and
+only where the tool's path a tool's width round the cusp is no steeper than 45 degrees
+(`BULL_STEEP_TAN`) and, faces picked, the passes rest on them (walls, holes and the part's sides
+leave a step at any stepover). `tool_cutter(job, t)` is
 the tool's cutter as planned, a bull nose included, for the CPU simulation, the gouge and holder
 checks and the exact view (`cutter_for` is the shape's alone). The GPU simulation has no bull
 nose (it is simulated on the CPU).

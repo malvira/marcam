@@ -9,7 +9,9 @@
   simulation and gouge checks cut with it. Without one, as before. On the test plate with a dish
   (a 6 mm cutter, 1 mm corners, 0.01 scallop asked): as a square flat it leaves up to 0.38 mm in
   3:12 on the Z1; as a bull nose 0.056 (0.05 of it the dish's hollow, which the 4 mm flat cannot
-  reach at any stepover) in 9:25.
+  reach at any stepover) in 9:25. The stepover is measured only where the part is no steeper
+  than 45 degrees and, faces picked, on them: walls and a part's sides in the range once made it
+  about 0.02 mm (`op_block`'s dome finish over its whole range: 3.7 hours, now 15 minutes).
 
 ### Rotary wall finishing keeps to the faces picked (2026-12-12)
 

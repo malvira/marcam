@@ -3776,16 +3776,32 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             })?;
                             let dc = index_cache::dc3(mesh, turned, c);
                             // (survey item 41) a bull nose's stepover for its scallop, by
-                            // dropping it on the part: the floors' D_f + 2 sqrt(2 r h) at most
+                            // dropping it on the part: the floors' D_f + 2 sqrt(2 r h) at most;
+                            // faces picked, measured on them (over their box, as the passes)
                             let bull_o;
                             let o = if matches!(c, Cutter::Bull { .. })
                                 && o.scallop > 0.0
                                 && matches!(op, Operation::Raster3d(_))
                             {
-                                let point =
-                                    index_cache::dc3(mesh, turned, Cutter::Flat { radius: 1e-4 });
                                 let mut a = o.clone();
-                                a.stepover = t3::bull_stepover(&dc, &point, o);
+                                let sel = if o.faces.is_empty() {
+                                    None
+                                } else {
+                                    let sub = faces_up(mesh, &o.faces, index).map_err(err)?;
+                                    if let Some((lo, hi)) = sub.bounds() {
+                                        let r = c.radius();
+                                        let clip = |range: [f64; 2], l: f64, h: f64| {
+                                            let (a, b) =
+                                                (range[0].min(range[1]), range[0].max(range[1]));
+                                            [a.max(l - r), b.min(h + r)]
+                                        };
+                                        a.x_range = clip(o.x_range, lo[0], hi[0]);
+                                        a.y_range = clip(o.y_range, lo[1], hi[1]);
+                                    }
+                                    Some(index_cache::dc3(&sub, None, c))
+                                };
+                                a.stepover = t3::bull_stepover(&dc, sel.as_deref(), &a);
+                                (a.x_range, a.y_range) = (o.x_range, o.y_range);
                                 a.scallop = 0.0;
                                 bull_o = a;
                                 &bull_o

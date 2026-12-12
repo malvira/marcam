@@ -1829,13 +1829,23 @@ impl RestFinish {
     }
 }
 
+/// (survey item 41) A bull nose's stepover search counts a cusp only where the tool's path under
+/// the passes beside it (a tool's width each side), across them and along them, is no steeper
+/// than this (tan 45 degrees). A scallop is a floor's and a slope's measure: at a wall, a hole or
+/// a part's side the passes leave a step whatever the stepover, and measured there (op_block's
+/// op10: its pocket's walls and the part's sides) the search fell to 0.02 mm, a 3.7 hour finish.
+pub const BULL_STEEP_TAN: f64 = 1.0;
+
 /// (survey item 41) The widest stepover (mm) at which a bull nose (`dc`'s cutter) leaves cusps
 /// no higher than `op.scallop` on the part in the op's range: on a floor the flat's width plus
 /// its corner's cusp ([`Cutter::scallop_width`]); on slopes less, found by dropping the tool at
 /// 15 x 15 places a stepover apart across the passes and measuring the cusp between them against
 /// what passes packed 0.02 mm apart leave (so a crease or an edge no stepover reaches does not
-/// count; `point` is unused), halving the bracket 12 times.
-pub fn bull_stepover(dc: &DropCutter3, point: &DropCutter3, op: &Raster3d) -> f64 {
+/// count), halving the bracket 12 times. The cusp is measured square to the surface, and only
+/// where the part round it is no steeper than [`BULL_STEEP_TAN`] and (faces picked: `sel`, a
+/// drop-cutter on just them) the passes each side rest on the picked faces: walls and the part
+/// beside the picks do not set it.
+pub fn bull_stepover(dc: &DropCutter3, sel: Option<&DropCutter3>, op: &Raster3d) -> f64 {
     let c = dc.cutter;
     let h = op.scallop;
     let Some(most) = c.scallop_width(h) else {
@@ -1888,6 +1898,24 @@ pub fn bull_stepover(dc: &DropCutter3, point: &DropCutter3, op: &Raster3d) -> f6
                 .collect()
         })
         .collect();
+    // (faces picked) whether the tool there rests on them
+    let on: Option<Vec<Vec<bool>>> = sel.map(|s| {
+        places
+            .iter()
+            .map(|&p| {
+                (0..nf)
+                    .map(|k| {
+                        let q = at(p, lo_t + k as f64 * fine);
+                        super::rotary_finish::on_faces(
+                            dc.z_at(q[0], q[1], f64::NEG_INFINITY),
+                            s.z_at(q[0], q[1], f64::NEG_INFINITY),
+                            f64::NEG_INFINITY,
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    });
     let reach = |pi: usize, t: f64| -> f64 {
         let row = &dense[pi];
         let k0 = (((t - r - lo_t) / fine).floor().max(0.0)) as usize;
@@ -1896,13 +1924,51 @@ pub fn bull_stepover(dc: &DropCutter3, point: &DropCutter3, op: &Raster3d) -> f6
             .map(|k| row[k] + e(lo_t + k as f64 * fine - t))
             .fold(f64::INFINITY, f64::min)
     };
-    let _ = point;
     // the tool's tip height a distance t along a place's line (between the 0.02 mm drops)
     let tip = |pi: usize, t: f64| -> f64 {
         let u = ((t - lo_t) / fine).clamp(0.0, (nf - 1) as f64);
         let k = (u.floor() as usize).min(nf - 2);
         let f = u - k as f64;
         dense[pi][k] * (1.0 - f) + dense[pi][k + 1] * f
+    };
+    // each place's steep drops: how many of its first k drops stand where the tool's path rises
+    // or falls more steeply than BULL_STEEP_TAN, across the passes (to the drop before) or along
+    // them (to a drop beside it, 0.02 mm along the pass), so a stretch's count is a difference
+    let steep: Vec<Vec<u32>> = places
+        .iter()
+        .zip(&dense)
+        .map(|(&p, row)| {
+            let mut acc = vec![0u32; nf];
+            for k in 1..nf {
+                let q = at(p, lo_t + k as f64 * fine);
+                let along = dc.z_at(q[0] + ca * fine, q[1] + sa * fine, op.floor);
+                let gx = (row[k] - row[k - 1]) / fine;
+                let gy = (along - row[k]) / fine;
+                let g2 = gx * gx + gy * gy;
+                acc[k] =
+                    acc[k - 1] + u32::from(g2.is_nan() || g2 > BULL_STEEP_TAN * BULL_STEEP_TAN);
+            }
+            acc
+        })
+        .collect();
+    // whether the cusp counts between the passes at a and b (a < b) along a place's line: the
+    // tool's path from a tool's width before one to a tool's width past the other no steeper
+    // than BULL_STEEP_TAN,
+    // and (faces picked) both on the faces; and 1 / the path's length per unit across, which a
+    // vertical cusp is multiplied by to be measured square to the surface
+    let counts = |pi: usize, a: f64, b: f64| -> Option<f64> {
+        let idx = |t: f64| (((t - lo_t) / fine).round().max(0.0) as usize).min(nf - 1);
+        let (ka, kb) = (idx(a - r).saturating_sub(1), (idx(b + r) + 1).min(nf - 1));
+        if let Some(on) = &on {
+            if !(on[pi][idx(a)] && on[pi][idx(b)]) {
+                return None;
+            }
+        }
+        if steep[pi][kb] != steep[pi][ka] {
+            return None;
+        }
+        let m = (tip(pi, b) - tip(pi, a)) / (b - a);
+        Some(1.0 / (1.0 + m * m).sqrt())
     };
     // the highest cusp over what close passes leave, with passes `s` apart through each place
     // (every pass whose tool reaches the point counts, not only the two beside it: on a slope a
@@ -1911,6 +1977,9 @@ pub fn bull_stepover(dc: &DropCutter3, point: &DropCutter3, op: &Raster3d) -> f6
         let mut worst: f64 = 0.0;
         let nj = (r / s).ceil() as i64 + 1;
         for pi in 0..places.len() {
+            let Some(sq) = counts(pi, 0.0, s) else {
+                continue;
+            };
             let k = 20;
             for m in 1..k {
                 let t = s * m as f64 / k as f64;
@@ -1921,7 +1990,7 @@ pub fn bull_stepover(dc: &DropCutter3, point: &DropCutter3, op: &Raster3d) -> f6
                         env = env.min(tip(pi, tj) + e(tj - t));
                     }
                 }
-                worst = worst.max(env - reach(pi, t));
+                worst = worst.max((env - reach(pi, t)) * sq);
             }
         }
         worst
