@@ -67,7 +67,7 @@ first failure.
 
 The micro-tool feed guard (survey item 39): `crates/marcam-core/tests/feed_guard.rs` on
 `tests/fixtures/microfeed/microfeed_before_after.marcam`: no edge radius, the feeds as set; edge
-radius 0.004, the cuts at 72 mm/min, plunges as set, one comment; with runout, one flute and
+radius 0.004, the cuts at 43.2 mm/min (F30 set, 12000 rpm), plunges as set, one comment; with runout, one flute and
 nothing raised. The usereye section "feed guard" opens the same project. On the op test part: `op_parts_survey39.rs` runs `op_block`'s engraving (the 0.2 mm single-flute bit, 12000 rpm) at F15 without and with `edge_radius = 0.004` on its tool: both clean, the same moves, the sideways cuts raised to F21.6 with the program's note, plunges as set, the engraving 501 to 371 s.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the

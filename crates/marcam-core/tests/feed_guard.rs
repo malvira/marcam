@@ -1,7 +1,7 @@
-//! The micro-tool feed guard (survey item 39): a 0.8 mm two-flute cutter at 20000 rpm pocketing
-//! at 50 mm/min (the microfeed fixture). No edge radius: the feeds as set (as before). An edge
-//! radius of 0.004: every sideways cut fed at 72 mm/min at least (1.5 x 0.3 x 0.004 mm a tooth,
-//! two teeth, 20000 rpm), plunges as set, a comment says so. With 0.002 runout: one flute, 36.
+//! The micro-tool feed guard (survey item 39): a 0.8 mm two-flute cutter at 12000 rpm pocketing
+//! at 30 mm/min (the microfeed fixture). No edge radius: the feeds as set (as before). An edge
+//! radius of 0.004: every sideways cut fed at 43.2 mm/min at least (1.5 x 0.3 x 0.004 mm a tooth,
+//! two teeth, 12000 rpm), plunges as set, a comment says so. With 0.002 runout: one flute, 21.6.
 
 use marcam::toolpath::Move;
 use marcam::{limits_for, plan, post, verify_gcode};
@@ -53,12 +53,12 @@ fn an_edge_radius_feeds_the_cuts_fast_enough_for_a_clean_chip() {
     let (s1, d1, n1) = feeds(by("after"));
     let (s2, _, n2) = feeds(by("runout"));
     eprintln!("before {s0} / {d0}; after {s1} / {d1} {n1:?}; runout {s2} {n2:?}");
-    assert_eq!(s0, 50.0);
+    assert_eq!(s0, 30.0);
     assert!(n0.is_empty());
-    assert!((s1 - 72.0).abs() < 1e-6, "{s1}");
+    assert!((s1 - 43.2).abs() < 1e-6, "{s1}");
     assert_eq!(d1, d0, "plunges as set");
     assert_eq!(n1.len(), 1);
-    // runout: one flute, 36 mm/min, under the 50 set: nothing raised
-    assert_eq!(s2, 50.0);
+    // runout: one flute, 21.6 mm/min, under the 30 set: nothing raised
+    assert_eq!(s2, 30.0);
     assert!(n2.is_empty());
 }
