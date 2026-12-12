@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeStl, meshFileOf, parseStl, placePart, projectFile, readProjectFile } from "../project.js";
+import { asciiToBinary, encodeStl, fromBase64, meshFileOf, parseStl, placePart, projectFile, readProjectFile, readPart } from "../project.js";
+import { isAsciiStl, parseAsciiStl } from "../stl.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const knob = new Uint8Array(readFileSync(join(root, "examples", "knob", "knob.stl")));
@@ -29,6 +30,38 @@ assert.deepEqual(a.tris, tris);
 // errors
 assert.throws(() => parseStl(new TextEncoder().encode("hello")), /not an STL file/);
 assert.throws(() => parseStl(new TextEncoder().encode("solid empty\nendsolid\n")), /no complete triangles/);
+assert.throws(() => parseStl(new TextEncoder().encode("solid b\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 x\n")), /^Error: line 5: a vertex that is not three numbers/);
+
+// (Mar: an impeller's ASCII STL, 147 MB, froze the page) a big one, as OpenSCAD writes it
+// (CRLF here), read a piece at a time: the same triangles as the binary file; its share read
+// said as it goes, up to all of it; about 100 MB a second (here at least 15)
+{
+  const reps = 16, nt = 10080 * reps;
+  const lines = [];
+  for (let r = 0; r < reps; r++)
+    for (let t = 0; t < 10080; t++) {
+      const v = (k) => tris[9 * t + k].toPrecision(15);
+      lines.push(`  facet normal 0 0 1\r\n    outer loop\r\n      vertex ${v(0)} ${v(1)} ${v(2)}\r\n      vertex ${v(3)} ${v(4)} ${v(5)}\r\n      vertex ${v(6)} ${v(7)} ${v(8)}\r\n    endloop\r\n  endfacet\r\n`);
+    }
+  const big = new TextEncoder().encode(`solid OpenSCAD_Model\r\n${lines.join("")}endsolid OpenSCAD_Model\r\n`);
+  assert.ok(big.length > 30e6 && isAsciiStl(big), `${big.length} bytes`);
+  const said = [];
+  const t0 = performance.now();
+  const got = parseAsciiStl(big, (f) => said.push(f));
+  const s = (performance.now() - t0) / 1000;
+  assert.equal(got.length, 9 * nt);
+  for (let r = 0; r < reps; r += 5) assert.deepEqual(got.subarray(9 * 10080 * r, 9 * 10080 * (r + 1)), tris);
+  assert.ok(said.length >= 5 && said.every((f, i) => f > (said[i - 1] ?? 0)) && said[said.length - 1] === 1, JSON.stringify(said));
+  assert.ok(big.length / 1e6 / s > 15, `${(big.length / 1e6 / s).toFixed(0)} MB/s`);
+  // as the page keeps it: a binary STL (here without workers: read in place), then read as a part
+  const bin = await asciiToBinary(big, "big.stl");
+  assert.equal(isAsciiStl(bin), false);
+  assert.equal(bin.length, 84 + 50 * nt);
+  const part = await readPart(big, "big.stl");
+  assert.equal(part.ascii, true);
+  assert.deepEqual(part.tris, got);
+}
+assert.deepEqual([...fromBase64(Buffer.from([0, 1, 200, 255]).toString("base64"))], [0, 1, 200, 255]);
 
 // rotary: front at X0, centred, bar R10.5 x 37 (the engine's rule)
 const r = placePart(tris, { holding: "rotary", axis: "x" });

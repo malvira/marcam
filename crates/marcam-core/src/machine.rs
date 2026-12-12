@@ -17,6 +17,12 @@ pub enum FeedMode {
     /// [`Machine::surface_radius_pad`]. Pure linear moves are plain mm/min. This is how
     /// Makera's Carvera firmware reads F on moves with A (see docs/profiles.md).
     SurfaceSpeed,
+    /// F is mm/min along the linear axes or along the rotation's arc at the tool tip's own
+    /// distance from the axis, whichever is longer (not their sum, and no pad); a pure rotation
+    /// reads F as deg/min. How the Makera Z1 reads F, timed on the machine (2026-12-11, survey
+    /// item 12: A1800 F1800 took 60 s; X60 A180 F600 at radius 10, 5.9 s as X60 alone; X5
+    /// A360 F600 at radius 25, 15.8 s: its 157 mm arc). No G93.
+    LinearOrArc,
 }
 
 /// The distance the controller divides by F (mm/min) for a move of `d` = (X, Y, Z mm, A deg)
@@ -34,6 +40,14 @@ pub fn feed_length(mode: FeedMode, pad: f64, d: [f64; 4], radius: f64) -> f64 {
             }
         }
         FeedMode::InverseTime => 1.0,
+        FeedMode::LinearOrArc => {
+            let arc = radius.abs() * d[3].to_radians().abs();
+            if lin > 1e-9 {
+                lin.max(arc)
+            } else {
+                d[3].abs()
+            }
+        }
         FeedMode::SurfaceSpeed => {
             let arc = (radius.abs() + pad) * d[3].to_radians().abs();
             (lin * lin + arc * arc).sqrt()
@@ -149,7 +163,7 @@ mod tests {
     #[test]
     fn bundled_z1_loads() {
         let m = Machine::makera_z1();
-        assert_eq!(m.feed_mode, FeedMode::DegreesAsLength);
+        assert_eq!(m.feed_mode, FeedMode::LinearOrArc);
         assert_eq!(m.decimals, 3);
         assert_eq!(m.preamble, vec!["G21 G90 G94", "G17"]);
         assert_eq!(Machine::linuxcnc().feed_mode, FeedMode::InverseTime);
