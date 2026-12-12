@@ -3413,15 +3413,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
             (Operation::Custom(o), _) => {
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+                let plan_from = b.moves.len();
                 let own = strategy::custom::plan(&mut b, o, three, safe_r).map_err(err)?;
                 // (verbatim: its own lines posted for its moves; see post)
-                if let Some(lines) = own {
-                    if let Some(Move::Operation { verbatim, .. }) = b.moves[..op_start]
-                        .iter_mut()
-                        .rev()
-                        .find(|m| matches!(m, Move::Operation { .. }))
-                    {
-                        *verbatim = Some(Box::new(lines));
+                if let Some((lines, at)) = own {
+                    // (each move's line: counted from the move after the operation's marker)
+                    let marker = b.moves[..op_start]
+                        .iter()
+                        .rposition(|m| matches!(m, Move::Operation { .. }));
+                    if let Some(k) = marker {
+                        let mut from_marker = vec![0; plan_from.saturating_sub(k + 1)];
+                        from_marker.extend(at);
+                        if let Move::Operation {
+                            verbatim,
+                            verbatim_at,
+                            ..
+                        } = &mut b.moves[k]
+                        {
+                            *verbatim = Some(Box::new(lines));
+                            *verbatim_at = Some(Box::new(from_marker));
+                        }
                     }
                 }
                 if three {

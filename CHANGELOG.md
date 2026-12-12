@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A verbatim custom toolpath's moves on their own lines (2026-12-12)
+
+A custom toolpath posted verbatim gave every one of its moves the block's last line, so a gouge,
+a rapid through the stock or a feed cap was reported on the program's last line whatever move
+it was, and the playback's line followed the same way. Each move now names the line it was
+planned from (the moves to and from the safe height, the line before them).
+
 ### `marcam run` finds the rapids through the stock that the app shows in red (2026-12-11)
 
 The toolpath survey (item 26f): the app's simulation showed a rotary wall program's 8 approaches in red, "8 rapid(s) through the stock" (each G0 descent ran the side of a 6 mm flat 0.28 mm into the 0.3 mm stock left on a blade), and `marcam run` passed the same program with 0 issues. Its NC check reads the G-code alone and knew nothing of the stock. `run` now finds each program's rapids through the stock as the app's simulation does, on the stock the programs before it left, the tool's whole cutter swept along each rapid. Each is said with its G-code line ("RAPIDS THROUGH THE STOCK: 8 (G-code lines 11, 175, ...)") and fails the run; a clean program says "rapid check: none through the stock". MCP's `plan` gives each program's `rapids_through_stock` and `rapid_lines` (not checked when some operations are planned alone). A rapid 0.1 mm clear of the stock passes. Planning with `run` takes about half a second longer on the examples.
