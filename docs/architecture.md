@@ -278,7 +278,8 @@ mesh at hand there) are still along Z.
   `marcam run` and MCP's `plan` find the rapids the same way without the rest of the simulation
   (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
   a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
-- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts,
+  replayed from the setup's stock (a bar, or a file's or carried solid: `Dexel::carve`).
   On the 4th axis the most left (`sim::deviation_with`) is, for a mesh part, the stock point's
   distance to the part's surface, not its height over the part along the ray (beside a wall
   that runs out nearly along the ray that reads many times what is on it); cells are measured

@@ -575,7 +575,8 @@ or above. Only a post-deploy check goes to `:8000`, or a promotion's to `:8001`,
 
 The standard check for any operation that cuts to the part: judge it on the part, not on its path.
 
-- `marcam left3d <project>` replays every program through a tri-dexel of the bar and measures the
+- `marcam left3d <project>` replays every program through a tri-dexel of the setup's stock (the bar,
+  or a stock from a file or carried: only what is inside its solid, `Dexel::carve`) and measures the
   stock's surface to the part's mesh; exit 1 when more than 0.05 mm is left where a tool can reach
   (rotary jobs). On a block in a vise it simulates the block (`simulate_block_job`, `--h` mm cells)
   and measures it against the part's top: exit 1 when more than 0.05 mm is left anywhere on the part
@@ -586,7 +587,8 @@ The standard check for any operation that cuts to the part: judge it on the part
   cut into it; cuts into the part are the gouge check's (`run`, `simulate`). (2026-12-10: the toolpath
   survey read 0.94 mm of `undercut` under a twisted blade as a gouge; an exact check of the tool against
   the mesh found it never entered the part.)
-- In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
+- In tests: `cargo test -p marcam-core --test left3d`, `--test zz_left3d` and `--test left3d_stock`
+  (a stock from a file 0.3 mm over a finned part, nothing cut: 0.3 left, not the bar's gaps).
 - In the app: Material left, coloured over the part.
 
 Alongside it: the verifier with 0 issues, no gouge, no rapid through stock, no shank or holder hit,
