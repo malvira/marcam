@@ -1315,8 +1315,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // not cut short by the form drawn anew)
         html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" data-driven="${p.driven_by}"></label>`;
       } else {
-        // (a number left at its default, not written in the project: its default shown)
-        const text = v == null ? (typeof p.default === "number" ? p.default : "") : Array.isArray(v) ? v.join(", ") : v;
+        // (a number left at its default, not written in the project: its default shown; so too
+        // a pair, as a full turn's A range [0, 360], left out of the project)
+        const text = v == null ? (typeof p.default === "number" ? p.default : Array.isArray(p.default) && p.default.length ? p.default.join(", ") : "") : Array.isArray(v) ? v.join(", ") : v;
         html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.required ? "required" : ""}"></label>`;
       }
     };
@@ -3697,7 +3698,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const st = s.stock?.shape === "from_previous" ? null : s.stock;
     const radius = box ? 0 : (st && stockRadius(st)) || state.three?.bounds?.R || 0;
     const index = box ? 0 : Array.isArray(op.indexes) && op.indexes.length ? op.indexes[0] : op.index_a || 0;
-    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes") };
+    // (a limit reset to its full range: its default, else nothing typed where it may be left out)
+    const params = Object.fromEntries(ty.params.filter((p) => keys.includes(p.name)).map((p) => [p.name, { default: p.default, required: !!p.required }]));
+    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params };
   }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {
