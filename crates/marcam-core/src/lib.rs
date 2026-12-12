@@ -2588,6 +2588,22 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             (Operation::RotaryWall(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let c = grown_for(cutter.expect("set above"), o.leave_axial, &prog.name)?;
+                // (the picks, and the rest of the part beside them: their walls only, the tool on
+                // them alone, see faces_and_beside)
+                let (sel, beside) = if o.faces.is_empty() {
+                    (None, None)
+                } else {
+                    let (s, b) = faces_and_beside(mesh, &o.faces, 2.0 * c.radius() + 0.5)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    (Some(s), Some(b))
+                };
+                let reach = if o.y_offset != 0.0 || o.follow_walls {
+                    o.y_offset.abs()
+                } else {
+                    0.0
+                };
+                let on = sel.as_ref().map(|s| index_cache::rotary(s, c, reach));
+                let by = beside.as_ref().map(|s| index_cache::rotary(s, c, reach));
                 if o.flank {
                     // (survey item 26: the walls cut with the side of a flat end mill)
                     let Cutter::Flat { radius } = cutter.expect("set above") else {
@@ -2628,10 +2644,18 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
                     let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
                     let f = far.as_ref().map(|(m, d)| (*m, &**d));
-                    strategy::rotary_wall_offset(&mut b, &dc, safe_r, o, f, most)
+                    strategy::rotary_wall_offset(
+                        &mut b,
+                        &dc,
+                        on.as_deref().zip(by.as_deref()),
+                        safe_r,
+                        o,
+                        f,
+                        most,
+                    )
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
-                    strategy::rotary_wall(&mut b, &dc, safe_r, o)
+                    strategy::rotary_wall(&mut b, &dc, on.as_deref().zip(by.as_deref()), safe_r, o)
                 }
                 .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }

@@ -141,6 +141,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   straight line from foot to top (walls ruled across the axis), its end at the foot clear of the
   hub, each pass coming in from beyond the part's free end; where the wall twists under the tool's diameter it is kept clear, leaving that much
   (with a warning past 0.025 mm), and `leave_radial` is the stock left on the walls.
+
+  (0: from over the axis). With faces picked (`faces`), `rotary_wall` finishes only their walls,
+  where the tool rests on them alone (not on their edges); off them it lifts and links low, as the
+  flowline does. No faces: every wall in its X range.
 - With a ball (or a tapered ball), `raster3d`, `waterline`, `rotary_finish`, `rotary_parallel`,
   `rotary_flowline` and `rotary_wall` take a `finish` (0: the best finish, 1: the fastest, the
   slider in their form): it sets the stepover (or step down) for a scallop of 0.002 to 0.02 mm, or

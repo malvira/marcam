@@ -159,14 +159,21 @@ pub fn material_top(top: f64) -> f64 {
     MATERIAL.with(|m| m.get()).map_or(top, |t| t.min(top))
 }
 
-/// Levels from `top` down to `bottom`, at most `step` apart, ending exactly at `bottom`. (The
-/// operations before it having cut the material down: those wholly above it left out, the
-/// last always kept.)
+/// How much more than a whole number of steps a depth may be and still take that many levels
+/// (mm): a stock top a few microns over N step-downs took N + 1, a whole extra pass (the rotary
+/// pocket's took one 0.003 mm under the last). Levels are never closer than this.
+pub const LEVEL_TOL: f64 = 0.01;
+
+/// Levels from `top` down to `bottom`, at most `step` apart (or [`LEVEL_TOL`] more), ending
+/// exactly at `bottom`. (The operations before it having cut the material down: those wholly
+/// above it left out, the last always kept.)
 pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
     if bottom >= top - 1e-9 {
         return vec![bottom];
     }
-    let n = ((top - bottom) / step.max(1e-3)).ceil().max(1.0) as usize;
+    let n = ((top - bottom - LEVEL_TOL) / step.max(1e-3))
+        .ceil()
+        .max(1.0) as usize;
     let all = (1..=n).map(|k| top - (top - bottom) * k as f64 / n as f64);
     match MATERIAL.with(|m| m.get()) {
         // (a level cuts what is above it, down to it: in air when the material is no higher)
@@ -3325,11 +3332,17 @@ fn adaptive_pocket(
         helix: if op.ramp > 0.0 { 0.75 * r } else { 0.0 },
     };
     // the walls' laps: climb counter-clockwise round the outline, clockwise round islands
+    // (kept a tool's radius from the walls all along, round convex corners too: the grid's
+    // loop and its simplification cut across them)
+    let walls = crate::engrave::Region::new(&paths, r + 4.0 * h);
+    // (the smoothing the moves get after: within it of them, both ways)
+    let smooth = crate::job::Operation::Pocket(op.clone()).smoothing();
     let laps: Vec<Vec<[f64; 2]>> = field
         .loops(r)
         .into_iter()
         .map(|l| crate::offset::simplify(&l, POCKET_LOOP_TOL))
         .filter(|l| l.len() >= 4)
+        .map(|l| crate::offset::keep_clear(&l, r, smooth, &|p| walls.distance(p, r + 4.0 * h)))
         .collect();
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket (adaptive) ---");
@@ -3855,6 +3868,17 @@ mod tests {
     fn levels_end_at_the_bottom() {
         assert_eq!(levels(0.0, -1.0, 0.4), vec![-1.0 / 3.0, -2.0 / 3.0, -1.0]);
         assert_eq!(levels(0.0, 0.0, 0.4), vec![0.0]);
+        // (a top 0.003 over 4 steps: 4 levels, not 5)
+        let l = levels(4.003, 0.0, 1.0);
+        assert_eq!(l.len(), 4, "{l:?}");
+        assert_eq!(*l.last().unwrap(), 0.0);
+        // (and 0.02 over: a fifth)
+        assert_eq!(levels(4.02, 0.0, 1.0).len(), 5);
+        // exactly 4 steps: 4, the last at the bottom; and the last always the bottom
+        assert_eq!(levels(4.0, 0.0, 1.0), vec![3.0, 2.0, 1.0, 0.0]);
+        for top in [4.0, 4.003, 4.02] {
+            assert_eq!(*levels(top, 0.0, 1.0).last().unwrap(), 0.0, "{top}");
+        }
     }
 
     #[test]
