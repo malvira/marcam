@@ -334,11 +334,35 @@ pub fn rotary_finish_picked(
                         break;
                     }
                     let forward = i % 2 == 0;
-                    let pass: Vec<f64> = if forward {
+                    let mut pass: Vec<f64> = if forward {
                         xs.clone()
                     } else {
                         xs.iter().rev().copied().collect()
                     };
+                    // (contact: a pass that starts or ends off the faces, the tool at the X
+                    // range's end resting on their edge as high as on the face beside, runs from
+                    // their edge to their edge, and the step to the next pass is made there,
+                    // on them: not a lift and a plunge at each end of every pass)
+                    if contact.is_some() {
+                        let on: Vec<bool> = pass.iter().map(|&x| inside(x, a)).collect();
+                        if let (Some(f), Some(l)) =
+                            (on.iter().position(|&v| v), on.iter().rposition(|&v| v))
+                        {
+                            let edge = |i: usize, o: usize| {
+                                let len = (pass[i] - pass[o]).abs();
+                                boundary((pass[i], a), (pass[o], a), true, &lerp, &in_p, len).0
+                            };
+                            let mut trimmed = Vec::with_capacity(l - f + 3);
+                            if f > 0 {
+                                trimmed.push(edge(f, f - 1));
+                            }
+                            trimmed.extend_from_slice(&pass[f..=l]);
+                            if l + 1 < pass.len() {
+                                trimmed.push(edge(l, l + 1));
+                            }
+                            pass = trimmed;
+                        }
+                    }
                     for &x in &pass {
                         if crate::budget::over() {
                             break;
