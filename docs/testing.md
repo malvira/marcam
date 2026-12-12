@@ -298,7 +298,7 @@ every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usere
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
 
-Trochoidal slots (survey item 18): `crates/marcam-core/tests/trochoidal.rs` on `tests/fixtures/narrow/narrow_before_after.marcam`: both plan clean, the after no slower. The usereye section "trochoidal slots" opens it.
+Trochoidal slots (survey item 18): `crates/marcam-core/tests/trochoidal.rs` on `tests/fixtures/narrow/narrow_before_after.marcam`: both plan clean, the after no slower. The usereye section "trochoidal slots" opens it. On the op test part (`tests/op_parts_survey18.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s flat-floor pocket, entering on its helix, never has to slot, and with `slots = "trochoidal"` its G-code is the same; the open shoulder round the boss, cleared adaptive without a helix at a 0.25 stepover, slots 707 mm full width, 52 mm in loops (over twice the stepover 822 to 132 mm), 2366 to 2862 s, both clean.
 
 ## Goldens
 
