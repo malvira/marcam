@@ -305,7 +305,7 @@ Choosing the roughing tools (survey item 26): `tests/tool_sequence.rs` on
 pocket with 1.7 mm corners and a 3.6 mm slot): the wizard on the before setup (the 3.175 alone)
 with T1 6 mm, T2 4 mm, T3 3.175 tries 4 sequences and picks T1 then T3 (rest), at least 10 %
 faster than T3 alone with no more left; the operation is replaced by the two. The usereye
-section "tool sequence" opens the project and checks the after setup's rest roughing plans.
+section "tool sequence" opens the project and checks the after setup's rest roughing plans. On the op test part `op_block`: `tests/op_parts_survey26t.rs` runs the wizard on its 3D roughing with a 6 mm and a 4 mm flat beside the 3.175: every sequence slower than the 3.175 alone (its small pocket), so the operation is left as it was; its time in a band, its program clean.
 
 ## Goldens
 
