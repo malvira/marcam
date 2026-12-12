@@ -68,7 +68,7 @@ Round finishing (survey item 37): `crates/marcam-core/tests/round_finish.rs` on
 `tests/fixtures/round_finish` (a dome on a plate): rows against spiral, radial and morph, a 3.175
 ball 0.3 apart; none gouges or leaves more than the rows, radial leaves less on average. `rows_as_fine_as_radial` (ignored; run with
 `--ignored`) prints rows 0.2 to 0.1 apart, for the equal-quality comparison. The
-usereye section "round finishing" opens `tests/fixtures/round_finish/round_finish_before_after.marcam`.
+usereye section "round finishing" opens `tests/fixtures/round_finish/round_finish_before_after.marcam`. On the op test part: `op_parts_survey37.rs` finishes `op_block`'s dome (after its rough3d) over a 16 x 16 range in rows and with `pattern = "spiral"`: both clean, the spiral 447 to 171 s; on this steep-footed dome it leaves more than the rows (mean 0.0085 to 0.0130, most 0.067 to 0.101 mm), banded.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
