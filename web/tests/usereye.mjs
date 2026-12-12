@@ -9797,6 +9797,74 @@ try {
     check("view modes: each set remembered in this browser", saved.plan.paths === "all" && saved.sim.paths === "off" && saved.sim.stock === true, JSON.stringify(saved));
     await clean("view modes");
   }
+  // ---------------------------------------------------------------- stock live
+  // (Mar: "using the blender sliders should live update the view on the right"; "stock sizing
+  // should get visual gizmos as well") the plate's Stock: its X size dragged as a scrub field (the
+  // stock drawn wider in the view before it is let go, nothing applied or planned meanwhile, one
+  // edit after), then its X handle in the view dragged out (the field and the stock follow live,
+  // one edit after)
+  if (want("stock live")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock?.shape === 'box' && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane #stX')"), "the Stock's pane", 30000);
+    await sleep(600);
+    const drawnX = () => read("(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.stock); return b.isEmpty() ? null : +(b.max.x - b.min.x).toFixed(3); })()");
+    const projX = () => read("(() => { const st = JSON.parse(document.getElementById('job').value).setups[0].stock; return +(st.max[0] - st.min[0]).toFixed(3); })()");
+    const watch = () => read(`(() => { const j = document.getElementById('job'); const seen = window.__stockSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].stock); } catch { return null; } }; let last = at(); clearInterval(window.__stockWatch); window.__stockWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); window.__stockPlans0 = (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0); return true; })()`);
+    const seenNow = () => read("({ edits: window.__stockSeen.length, plans: (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0) - window.__stockPlans0 })");
+    const cam = () => read("(() => { const c = window.__marcam.state.three.camera; return [...c.position.toArray(), c.zoom].map((x) => +x.toFixed(3)).join(','); })()");
+    const cam0 = await cam();
+    // the X size dragged as a scrub field: 60 px right, ten fine steps
+    const f = await read(`(() => { const e = document.getElementById('stX'); e.scrollIntoView({ block: 'center' }); const vis = ${VISIBLE}; if (!vis(e)) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), value: +e.value }; })()`);
+    check("stock live: the Stock's X size is a field on the screen", !!f, JSON.stringify(f));
+    if (f) {
+      const x0 = await drawnX(), p0 = await projX();
+      const step = 10 ** (Math.floor(Math.log10(Math.abs(f.value)) + 1e-9) - 1);
+      await watch();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: f.x, y: f.y, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 15; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x + i * 4, y: f.y, button: "left", buttons: 1 });
+      await sleep(500);
+      const mid = { field: +(await read("document.getElementById('stX').value")), drawn: await drawnX(), ...(await seenNow()) };
+      check("stock live: dragging the X size draws the stock wider at once, before it is let go", Math.abs(mid.field - (f.value + 10 * step)) < 1e-6 && Math.abs(mid.drawn - x0 - 10 * step) < 0.01, JSON.stringify({ x0, f: f.value, step, ...mid }));
+      check("stock live: while it is dragged nothing is applied or planned", mid.edits === 0 && mid.plans === 0 && (await projX()) === p0, JSON.stringify(mid));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: f.x + 60, y: f.y, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = { ...(await seenNow()), proj: await projX(), drawn: await drawnX() };
+      check("stock live: let go, the stock takes the size once (one edit, planned)", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6 && Math.abs(after.drawn - mid.field) < 0.01 && after.plans >= 1, JSON.stringify(after));
+    }
+    // the X handle in the view: dragged 40 px outward
+    await click("#tree [data-act=stock]");
+    await sleep(800);
+    const h = await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('stX'); if (!p) return null; const v = window.__marcam.state.three; const g = sh.state.handles[0]; const w = new v.THREE.Vector3(); g.getWorldPosition(w); const q = w.clone().add(new v.THREE.Vector3(10, 0, 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const d = [s[0] - p[0], s[1] - p[1]]; const n = Math.hypot(...d) || 1; return { p, d: [d[0] / n, d[1] / n], top: (() => { const e = document.elementFromPoint(p[0], p[1]); return e?.tagName; })() }; })()`);
+    check("stock live: the Stock selected, its X handle in the view", !!h && h.top === "CANVAS", JSON.stringify(h));
+    if (h) {
+      const v0 = +(await read("document.getElementById('stX').value"));
+      const x0 = await drawnX();
+      await watch();
+      const [px, py] = h.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 10; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px + h.d[0] * 4 * i, y: py + h.d[1] * 4 * i, button: "left", buttons: 1 });
+      await sleep(500);
+      const mid = { field: +(await read("document.getElementById('stX').value")), drawn: await drawnX(), readout: await read("document.getElementById('stockReadout')?.textContent || ''"), ...(await seenNow()) };
+      check("stock live: the handle dragged out, the field and the stock follow live", mid.field > v0 && Math.abs(mid.drawn - mid.field) < 0.01 && mid.drawn > x0 && /mm/.test(mid.readout), JSON.stringify({ v0, x0, ...mid }));
+      check("stock live: while the handle is dragged nothing is applied or planned", mid.edits === 0 && mid.plans === 0, JSON.stringify(mid));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px + h.d[0] * 40, y: py + h.d[1] * 40, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = { ...(await seenNow()), proj: await projX(), field: +(await read("document.getElementById('stX').value")) };
+      check("stock live: let go, the stock takes the handle's size once (one edit, planned)", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6 && after.field === mid.field && after.plans >= 1, JSON.stringify(after));
+    }
+    await read("(() => { clearInterval(window.__stockWatch); return true; })()");
+    check("stock live: the camera stayed where it was", (await cam()) === cam0, `${cam0} -> ${await cam()}`);
+    await clean("stock live");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size

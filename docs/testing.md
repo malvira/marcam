@@ -389,6 +389,11 @@ Rules:
   modes" starts from a fresh browser on the plate and reads the toggles' pressed state as a person
   sees them. It opens and closes the playback, changes a toggle in each mode, and checks that each
   mode comes back as it was left, with nothing planned and the camera still.
+- The stock live in the view: the user-eye section "stock live" works on the plate's Stock. It
+  drags the X size as a scrub field and checks that the stock is drawn wider before release, with
+  nothing applied or planned, then one edit after. It then drags the X handle in the view
+  (`stockHandles.screenOf`) and checks that the field and the stock follow live, then one edit,
+  with the camera still.
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
