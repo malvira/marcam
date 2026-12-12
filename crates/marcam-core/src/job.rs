@@ -1104,6 +1104,7 @@ pub struct Drill {
     pub depth: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
+    /// Depth per peck (mm); 0: no pecking, one pass to the depth. Negative is refused.
     pub peck: f64,
     /// Clearance above the top for retracts between pecks.
     pub retract: f64,
@@ -2130,6 +2131,10 @@ pub struct RotaryWall {
     /// Stock to leave on the faces across the bar, along X (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
+    /// Face regions of the part mesh to finish (see [`RotaryFinish::faces`]): only their walls,
+    /// where the tool rests on them alone. Empty: every wall in the X range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
     /// Radial distance between waterlines (mm).
