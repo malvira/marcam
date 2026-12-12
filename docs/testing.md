@@ -301,7 +301,7 @@ Corners as arcs (survey item 26): `tests/corner_arcs.rs` on
 `tests/fixtures/corner_arcs/corner_arcs_before_after.marcam` (a star with an L-shaped hole,
 `star.scad`, roughed the same, then one contour): with `corners = "round"` 12 fewer turns over
 45 degrees, a shorter path, G2/G3 written, the walls simulated the same, no gouge, no NC check
-issue. The usereye section "corner arcs" opens the project and checks both setups plan.
+issue. The usereye section "corner arcs" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26c.rs`, through the shared helper `tests/op_parts/mod.rs`): a contour round `op_block`'s top above the shoulder (7 mm, 18 levels), whose two corners where the shoulder meets the outline the tool goes round: sharp turns 54 to 18, arcs 72 to 108, the path 25 mm shorter, both clean; the part's own cut-out (rounded corners) the same length with round corners.
 
 ## Goldens
 
