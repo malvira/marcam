@@ -67,7 +67,7 @@ first failure.
 
 Planner queue (survey item 13): `crates/marcam-core/tests/lookahead.rs`: a circle of 2500
 short moves is slower with a 32-block queue, at about sqrt(2 a L) over the queue's length; long
-moves are the same.
+moves are the same. On the op test part `op_block`: `tests/op_parts_survey13.rs` estimates its waterline finish (op11) with the whole program seen and a 32-block queue, as made (the same) and at 4,000 mm/min with 0.05 mm samples (the queue's time in a band over the whole program's).
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the

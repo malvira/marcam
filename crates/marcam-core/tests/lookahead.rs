@@ -20,7 +20,11 @@ fn circle(n: usize) -> String {
     let mut s = String::from("G21 G90 G94\nG1 X20 Y0 Z0 F3000\n");
     for k in 1..=n {
         let t = std::f64::consts::TAU * k as f64 / n as f64;
-        s.push_str(&format!("G1 X{:.4} Y{:.4}\n", 20.0 * t.cos(), 20.0 * t.sin()));
+        s.push_str(&format!(
+            "G1 X{:.4} Y{:.4}\n",
+            20.0 * t.cos(),
+            20.0 * t.sin()
+        ));
     }
     s
 }
@@ -34,7 +38,10 @@ fn a_32_block_queue_slows_short_moves() {
     // mm/s, under the 50 mm/s asked
     let len = std::f64::consts::TAU * 20.0;
     let v = (2.0 * 500.0 * 31.0 * len / 2500.0).sqrt();
-    eprintln!("whole program seen {a:.2} s, 32-block queue {b:.2} s (about {:.2} s at {v:.1} mm/s)", len / v);
+    eprintln!(
+        "whole program seen {a:.2} s, 32-block queue {b:.2} s (about {:.2} s at {v:.1} mm/s)",
+        len / v
+    );
     assert!(b > a * 1.15, "{a} {b}");
     assert!((b - len / v).abs() < 0.1 * b, "{b} {}", len / v);
 }
