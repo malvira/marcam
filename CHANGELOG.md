@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The Makera Z1's feeds on moves with A as the machine reads them (2026-12-12)
+
+The Z1 profile wrote F on moves with A as if the controller counted degrees as millimetres along the (X, Z, A) vector. Timed on Mar's Z1 (the toolpath survey, item 12), it does not: a turn alone reads F as degrees per minute, and a move with X and A takes the longer of its linear travel and its A arc at the tool tip's distance from the axis, over F, with no pad (X60 A180 F600 took 5.9 s, as X60 alone; X5 A360 F600 at radius 25, 15.8 s, its 157 mm arc). So a rotary finish around the bar ran at about four times its feed: the knob's profile, 300 mm/min at radius 13, was written F1323 and cut at 1323 mm/min. The Z1 profile now has its own feed mode, `linear_or_arc`, and the post writes F so the tool's feed holds under that rule (the knob's profile: F300), and the time estimate and the checks of the G-code read F the same way. The knob's golden programs change in their F words on moves with A, nothing else; their time as the Z1 reads them is now what is estimated. `tests/timing.rs` checks each timed program.
+
 ### Rotary wall with a Y offset plans at a finishing step (2026-12-12)
 
 On the full-size test impeller, with each blade side picked as its own face, rotary wall finishing

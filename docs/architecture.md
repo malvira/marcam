@@ -228,13 +228,14 @@ proposal ([operation-plugins.md](operation-plugins.md)).
 Profiles are JSON data ([profiles.md](profiles.md)), in `crates/marcam-core/profiles/`: Makera Z1, Carvera,
 Carvera Air, and generic LinuxCNC, plus the Makera tool library. The post is a set of templates
 and a feed mode: no per-machine code. The modes are `degrees_as_length`, `linear_only`,
-`inverse_time` (G93) and `surface_speed`.
+`inverse_time` (G93), `surface_speed` and `linear_or_arc`.
 
 **Makera Z1.** A tool change is `T<n> M6` (the T word first: with `M6 T<n>` Makera Studio shows no
 work area for the file) **before** `M3`: the post always writes the tool change
-first, then the spindle start. The Z1 counts A degrees as distance in F (`degrees_as_length`, seen
-on the real machine), so F is the length of the (X, Z, A) vector per minute, with degrees as mm.
-The post converts the toolpath's surface feed to that.
+first, then the spindle start. The Z1 reads F as mm/min along the linear axes or along the
+rotation's arc at the tool tip's distance from the axis, whichever is longer, and a pure rotation
+as deg/min (`linear_or_arc`, timed on the machine 2026-12-11; see profiles.md). The post converts
+the toolpath's surface feed to that, and the time estimate and the verifier read F the same way.
 
 ## Simulation
 

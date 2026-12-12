@@ -778,10 +778,10 @@ pub fn post_lines(
                             FeedMode::LinearOnly => {
                                 fine_feed(if lin > 1e-9 { lin } else { da.abs() } / time)
                             }
-                            FeedMode::SurfaceSpeed => {
+                            mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
                                 let radius = (prev[1].dhypot(prev[2]) + m[1].dhypot(m[2])) / 2.0;
                                 let len = crate::machine::feed_length(
-                                    FeedMode::SurfaceSpeed,
+                                    mode,
                                     machine.surface_radius_pad,
                                     [dx, dy, dz, da],
                                     radius,
@@ -1001,9 +1001,9 @@ pub fn post_lines(
                         }
                     }
                     FeedMode::InverseTime => 1.0 / dt,
-                    FeedMode::SurfaceSpeed => {
+                    mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
                         crate::machine::feed_length(
-                            FeedMode::SurfaceSpeed,
+                            mode,
                             machine.surface_radius_pad,
                             [dx, 0.0, dz, da],
                             (q(z0) + q(*r)) / 2.0,
@@ -1025,12 +1025,14 @@ pub fn post_lines(
                         FeedMode::DegreesAsLength => (px * px + pz * pz + pa * pa).sqrt(),
                         FeedMode::LinearOnly => px.dhypot(pz),
                         FeedMode::InverseTime => 1.0,
-                        FeedMode::SurfaceSpeed => crate::machine::feed_length(
-                            FeedMode::SurfaceSpeed,
-                            machine.surface_radius_pad,
-                            [px, 0.0, pz, pa],
-                            (p(z0) + p(*r)) / 2.0,
-                        ),
+                        mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
+                            crate::machine::feed_length(
+                                mode,
+                                machine.surface_radius_pad,
+                                [px, 0.0, pz, pa],
+                                (p(z0) + p(*r)) / 2.0,
+                            )
+                        }
                     };
                     let fv: f64 = fw.parse().unwrap_or(f);
                     if fv > 0.0 && -pz * fv / span > plunge_cap * 1.02 {
