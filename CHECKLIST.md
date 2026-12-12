@@ -1,8 +1,8 @@
 # Z1 machine checks: what to run, in order
 
-Two checks, each in its own folder. Do Part A and Part B on different days if you like; within a
-part, do the steps in order and stop at the first STOP. Every file is G-code you load in Makera
-Studio as usual.
+Two checks, each in its own folder. Nothing in either part cuts. Do Part A and Part B on
+different days if you like; within a part, do the steps in order and stop at the first STOP.
+Every file is G-code you load in Makera Studio as usual.
 
 General, every run:
 
@@ -16,15 +16,16 @@ General, every run:
 
 ### A0. Setup
 
-1. Bar: round, 21 mm across (20 to 22 is fine), wood (hard dowel) or machinable wax, not aluminium.
-   At least 45 mm out of the chuck, no tailstock.
-2. Tool T1: 3.175 mm ball end mill (2 flute), at least 15 mm out of the collet.
+Part A is air runs only: nothing is cut, the spindle stays off throughout.
+
+1. Bar: any round bar up to 25 mm across, any material. It is never cut; it is only there to
+   show the clearance. At least 45 mm out of the chuck, no tailstock.
+2. Tool T1: the 3.175 mm ball end mill the programs name (any tool of about that length will do,
+   it never touches anything), at least 15 mm out of the collet.
 3. Zero, as for the knob jobs: X0 on the bar's free end face, Y0 and Z0 on the rotation axis.
    After any Home or power cycle, re-probe the 4th-axis pocket for Y zero first.
-4. Pencil line along the top of the bar at A0. The arc half of the cut will be A0 to 180, the
-   line half 180 to 360.
 
-### A1. `01_g18_sense_air.nc`: which way the arcs turn (about 1.5 min, spindle OFF)
+### A1. `01_g18_sense_air.nc`: which way the arcs turn (about 1.5 min)
 
 5. Load it. Studio's preview: two arches standing UP above the bar (one going right, one coming
    back), then a flat half circle toward the back. If the preview shows them hanging DOWN, note it
@@ -41,25 +42,14 @@ General, every run:
 
 ### A2. `02_lines_air.nc` then `02_arcfit_air.nc`: the real program in air (about 4 min each, spindle OFF)
 
-9. Both are the fixture's finishing program raised 21 mm: the lowest point is 16.5 mm over the bar
-   (even if the arcs turned the wrong way it would stay 5 mm over it).
+9. Both are the fixture's finishing program raised 21 mm: the lowest point is 16.5 mm over a 21 mm
+   bar (even if the arcs turned the wrong way it would stay 5 mm over it; on a 25 mm bar 14.5 mm
+   and 3 mm).
 10. Run the lines file first, then the arcs file. They should trace the same bead shapes at every
     angle, 60 passes round the bar.
 11. Compare: Studio's run time for each (marcam estimates 4:06 lines, 4:05 arcs, including the tool
     change), smoothness (stutter or pauses where a bead's curve starts or ends, in the arcs file
-    especially), any alarm. PASS: same path, no pauses, no alarm.
-
-### A3. The cut: `03a_rough_cut.nc`, then `03b_arcfit_cut.nc`, then `03c_lines_cut.nc`
-
-12. Spindle on (12000) from here. 03a roughs all round, 0.3 mm left (about 22 min).
-13. 03b: the finish WITH arcs on A0 to 180 (about 2:40). 03c: the same finish as straight moves on
-    A180 to 360 (about 2:40). The passes at A0 and A180 are cut by both.
-14. The finished bar should look like `26a/sim/03c_lines_cut_stock.png`: two beads 20 mm across at
-    X-10 and X-30, a flat band 16 mm across from X-16 to X-24, 12 mm across near the ends.
-15. STOP if anything sounds or looks unlike 02, or the tool digs in.
-16. Report: run times of 03a, 03b, 03c; photos of both halves side by side (raking light shows
-    facets); diameters on both halves at X-10, X-20, X-30 and X-3 (expect 20.0, 16.0, 20.0, 12.0);
-    any step or mark where the arc half meets the line half.
+    especially), any alarm. PASS: same path, no pauses, no alarm. That is the end of Part A.
 
 ---
 

@@ -213,8 +213,6 @@ def main():
              "26a Z1 check 02: the fixture finish WITH arcs, in air")
     air_copy(GEN / "before.nc", KIT / "02_lines_air.nc", shift,
              "26a Z1 check 02: the fixture finish as straight moves, in air")
-    for f in ["03a_rough_cut", "03b_arcfit_cut", "03c_lines_cut"]:
-        (KIT / f"{f}.nc").write_text((GEN / f"{f}.nc").read_text())
 
     rep = ["# Independent check (tools/kit26a.py)", "",
            "RS274 G18 reading (Z-X plane, G3 = counter-clockwise seen from +Y). "
@@ -223,11 +221,10 @@ def main():
            f"02 Z shift: +{shift:.3f} mm.", "",
            "| file | lines | arcs | issues | lowest Z (any move) | lowest Z if arcs reversed | bar top | deviation vs lines | deviation if reversed |",
            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
-    pairs = {"02_arcfit_air.nc": "02_lines_air.nc", "03b_arcfit_cut.nc": "gen/ref/ref_03b_as_lines.nc"}
+    pairs = {"02_arcfit_air.nc": "02_lines_air.nc"}
     tops = {"01_g18_sense_air.nc": BAR_TOP_01}
     ok = True
-    for f in ["01_g18_sense_air.nc", "02_arcfit_air.nc", "02_lines_air.nc", "03a_rough_cut.nc",
-              "03b_arcfit_cut.nc", "03c_lines_cut.nc"]:
+    for f in ["01_g18_sense_air.nc", "02_arcfit_air.nc", "02_lines_air.nc"]:
         text = (KIT / f).read_text()
         pts, arcs, issues = run(text)
         fpts = run(text, flip=True)[0]

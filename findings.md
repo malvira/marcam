@@ -34,14 +34,16 @@ The firmware (all three sources, identical):
 
 Checks run on the kit's files:
 
+- No cutting (Mar, 2026-12-12: "id rather not make cuts if we can"): Part A is air runs only. The
+  wood cut that compared an arc half with a line half is dropped (it was in 4bc06575); the air
+  runs already show the main risk, an arc turned the wrong way.
 - Independent reader (`26a/tools/kit26a.py`, RS274 G18, no marcam code): every arc point within
-  0.0043 mm of the straight-move program's path at the same A (02 and 03b; limit 0.01). Read with
+  0.0043 mm of the straight-move program's path at the same A (02; limit 0.01). Read with
   G2/G3 swapped the same arcs are 15.1 mm off, so the test tells the two senses apart. No radius
   mismatch, no A on an arc line. Lowest Z: 01 30.0 (wrong way 20.0), 02 27.0 (wrong way 15.8),
   bar top 10.5 (01 assumes up to 12.5).
 - `marcam verify` (plunge 300): 0 issues on every file. `marcam estimate`: 01 1:35, 02 4:05 arcs /
-  4:06 lines, 03a 22:06, 03b 2:38, 03c 2:38. `marcam simulate` on the cut project: 0 rapids through
-  stock, 0 gouges.
+  4:06 lines.
 - `nc_check::run` (the nc_sanity interpreter, run from a scratch copy): **does not know G18**. It
   flags `G18: not a code marcam writes` and would read the arcs as XY arcs from I/J. Bug on
   feature/survey-26-arcs: nc_check's G_OK and its arc centre need G17/G18 and K before the arc
