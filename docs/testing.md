@@ -90,9 +90,9 @@ parallel finish everywhere leaves on the steep sides, and gouges nothing (under 
 reaches the same finish on the steep sides. `on_near_vertical_walls` runs the same three on
 `steep_core_before_after.marcam` (a mould core, walls drafted to 82 degrees, a shallow top),
 measured across the surface: the split leaves under 0.6 of the parallel finish's, and tight
-(a 0.0015 scallop) as much as the split only in longer. On the core every parallel finish, the old one
-included, reads 0.012 mm into the top's rounded corners (a straight move down a wall passing under
-the corner): bounded at 0.015, the split no deeper than tight. The usereye section "steep shallow split" opens it.
+(a 0.0015 scallop) as much as the split only in longer. Each cuts under 0.01 mm into the core
+(0.0049 since main's fix to a straight move down a wall under the top's rounded corners), the split
+no deeper than tight. The usereye section "steep shallow split" opens it.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the

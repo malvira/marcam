@@ -111,8 +111,8 @@ fn rows_tightened_reach_the_same_finish() {
 
 /// The mould core (walls 82 degrees steep, a shallow top): the split leaves under 0.6 of what the
 /// parallel finish leaves, and the parallel finish tightened to a 0.0015 scallop (tight, an
-/// equal-quality before) leaves about as much as the split, in longer. (The split's deepest,
-/// 0.023 mm, is at the top's rounded corners where the waterline turns round them.)
+/// equal-quality before) leaves about as much as the split, in longer. Each cuts under 0.01 mm
+/// into the part (0.0049 on 12-12).
 #[test]
 fn on_near_vertical_walls() {
     let (t0, w0, g0) = run_core("before");
@@ -121,11 +121,9 @@ fn on_near_vertical_walls() {
     eprintln!("core: before {t0:.0} s, most left {w0:.4}, gouge {g0:.4}; tight {t2:.0} s, {w2:.4}, {g2:.4}; split {t1:.0} s, {w1:.4}, {g1:.4}");
     assert!(w1 < 0.6 * w0, "{w0} {w1}");
     assert!(w2 < w1 + 0.01 && t2 > t1, "{w1} {w2} {t1} {t2}");
-    // (read in 3D the core's parallel finishes cut 0.012 mm into the top's rounded corners,
-    // the old one at a tight scallop as much as the split's: a straight move down a wall from
-    // just past the edge, split only where the surface is off it by a tenth of its drop
-    // (`off_line`'s STEEP_SKEW), passes under the corner. A bug of the parallel finish, not of
-    // the split; at 0.025 mm cells the split reads 0.020 there, the old finish 0.013.)
-    assert!(g0 < 0.01 && g2 < 0.015 && g1 < 0.015, "{g0} {g2} {g1}");
+    // (the top's rounded corners: a straight move down a wall from just past the edge passed
+    // under them, 0.012-0.023 mm, until main's fix (v6.0.8, `steep_core_corners.rs`) split it
+    // wherever the surface rises above it; all three now 0.0049)
+    assert!(g0 < 0.01 && g2 < 0.01 && g1 < 0.01, "{g0} {g2} {g1}");
     assert!(g1 <= g2 + 0.001, "{g2} {g1}");
 }
