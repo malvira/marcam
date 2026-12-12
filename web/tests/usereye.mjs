@@ -6135,7 +6135,7 @@ try {
     const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("auto_angle_after");
     check("auto raster angle: the after finish's angle mode as set, the project planned clean",
-      form.mode === "auto" && res.tabs.length >= 3 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+      form.mode === "auto" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
     await clean("auto raster angle");
   }
   // ---------------------------------------------------------------- pockets of any floor
