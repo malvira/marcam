@@ -304,7 +304,10 @@ capitals and has no "&"; with DejaVu Sans installed (Windows' Fonts, the usual L
 baseline and 6 mm high, turned 90 degrees exactly, not-a-font an error, and the after setup's
 paths in `tests/fixtures/font_text/font_text_before_after.marcam` are these; both plaques plan
 with no NC issue. The usereye section "font text" opens the project and checks the after
-setup plans.
+setup plans. On the op test part (`tests/op_parts_survey44f.rs`, through the shared helper
+`tests/op_parts/mod.rs`): op_block's V-carve with "Ok" in DejaVu Sans as its paths, after the
+facing: three outlines, no NC issue, nothing cut into the part, its program within a fifth of
+5,984 lines.
 
 ## Goldens
 
