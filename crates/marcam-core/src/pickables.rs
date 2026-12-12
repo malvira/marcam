@@ -1788,7 +1788,12 @@ pub fn apply(
                 (p.data["x"][0].as_f64().unwrap_or(0.0), r)
             };
             v.insert("x".into(), json!(round_um(x)));
-            if r > 0.0 {
+            // (op test parts: the part's back face picked, a shoulder, its radius 5.5 taken as
+            // the start on a 14 mm bar, and the parting refused as a plunge into uncut stock)
+            // a shoulder is where the radius changes: what is behind it is not its, so the start
+            // is left as it is (the stock's, or what the operations before it leave)
+            let shoulder = p.data["shape"] == "plane";
+            if r > 0.0 && !shoulder {
                 v.insert("top".into(), json!(round_um(r)));
             }
         }
@@ -1894,6 +1899,32 @@ mod tests {
     use super::*;
     #[allow(unused_imports)]
     use crate::det::Det;
+
+    /// (op test parts) a parting picked on a shoulder (op_turned's back face) leaves its start
+    /// as it is; on a band, the band's radius
+    #[test]
+    fn a_parting_on_a_shoulder_keeps_its_start() {
+        let band = |shape: &str, r: [f64; 2]| Pickable {
+            id: "b".into(),
+            kind: "revolved_band".into(),
+            label: String::new(),
+            faces: vec![],
+            similar: String::new(),
+            data: serde_json::json!({"x": [-27.0, -27.0], "r": r, "shape": shape}),
+            signature: Value::Null,
+        };
+        let cx = ApplyContext {
+            stock_top: None,
+            tool_diameter: Some(3.175),
+            model: "part".into(),
+            op: None,
+        };
+        let (v, _) = apply("parting", &[&band("plane", [0.0, 5.5])], &cx).unwrap();
+        assert_eq!(v["x"], serde_json::json!(-27.0));
+        assert!(v.get("top").is_none(), "{v:?}");
+        let (v, _) = apply("parting", &[&band("cone", [5.0, 5.5])], &cx).unwrap();
+        assert_eq!(v["top"], serde_json::json!(5.5));
+    }
 
     /// (op_tests) an 8 mm hole and a 5 mm one picked for one bore: the 8 mm one only, the 5 mm one
     /// left out and said (it was bored at 8 mm, 10.5 mm into the part)
