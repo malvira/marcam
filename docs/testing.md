@@ -305,7 +305,7 @@ Engraving projected onto a curved face (survey item 44): `tests/projected_engrav
 60; "MARCAM 44" 0.3 deep with a V-bit): before (below the flat top) under 30 % of the cutting
 points are 0.3 +- 0.05 below the arch and over half are in the air; with `project` over 99 %
 at 0.3 and none in the air; no NC issue. The usereye section "projected engrave" opens the
-project and checks the after setup plans.
+project and checks the after setup plans. On the op test part: `op_parts_survey44e.rs` engraves "OK" into `op_block`'s spherical dish (after the facing and the dish's pocket) at the flat top and with `project = true`: both clean; at the top all 92 cutting points are in the air over the dish, projected all 78 are at their level (0.15, then 0.3: the op's step-down) below it.
 
 ## Goldens
 
