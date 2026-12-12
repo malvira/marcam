@@ -1801,6 +1801,17 @@ fn gouge_of(moves: &[Move], mesh: &Mesh, c: Cutter) -> Option<(f64, f64, f64, f6
 }
 
 /// Operations that work on either setup: flat on a vise, wrapped on a rotary setup.
+/// The 4th axis's operations whose moves may be poses (the tool's tip and axis, see
+/// [`Move::Pose`]): a plunge among them carries no plunge feed of its own.
+fn writes_poses(op: &Operation) -> bool {
+    matches!(
+        op,
+        Operation::RotaryWall(_)
+            | Operation::RotaryFlowline(_)
+            | Operation::RotaryAdaptiveFinish(_)
+    )
+}
+
 pub fn is_surface_op(op: &Operation) -> bool {
     matches!(
         op,
@@ -4133,10 +4144,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 "Zero: the setup's work coordinates, Z up (Z0 = top of the stock)".to_string()
             })
         }),
+        // (the 4th axis's operations that write their moves as poses, the tool's tip and axis:
+        // their plunge feed, which no plunge or cut move of theirs carries; op test parts: a
+        // rotary wall finishing alone in its program was held to 60 mm/min, its own plunges
+        // at 200 said too fast)
         plunge_limit: prog
             .operations
             .iter()
-            .any(|o| is_three_axis(o) || is_surface_op(o))
+            .any(|o| is_three_axis(o) || is_surface_op(o) || writes_poses(o))
             .then(|| {
                 prog.operations
                     .iter()
@@ -4155,6 +4170,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Engrave(o) => Some(o.plunge_feed),
                         Operation::Vcarve(o) => Some(o.plunge_feed),
                         Operation::Custom(o) => Some(o.plunge_feed),
+                        Operation::RotaryWall(o) => Some(o.plunge_feed),
+                        Operation::RotaryFlowline(o) => Some(o.plunge_feed),
+                        Operation::RotaryAdaptiveFinish(o) => Some(o.plunge_feed),
                         _ => None,
                     })
                     .fold(f64::INFINITY, f64::min)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A rotary wall finishing alone in its program passes its own plunge check (2026-12-12)
+
+The op test parts (bug 10): rotary wall finishing alone in its program failed its own NC check, 5142 descents "above plunge limit" on op_impeller. Its moves, turned to face the walls, are written as the tool's tip and axis, which carry no plunge feed, so the program was held to 60 mm/min and its own plunges at 200 were said to be too fast; in a program with other operations it took theirs. A program with rotary wall finishing, flowline or rotary adaptive finishing is now held to their plunge feeds as well. The G-code is unchanged. `tests/wall_plunge_limit.rs`.
+
 ### A new knurl stops at the shoulder in front of its body (2026-12-12)
 
 The op test parts (bug 12): a new knurl's range ran from its body on to the part's front, so on op_turned (the Ø13 body at X -24..-12, then a shoulder, a relief groove and an M10 thread) it ran to X0, over the groove and the thread, where a pick of the band gave -12. It now runs on only over the faces that go on from the body's front edge without a shoulder (the knob's chamfer, still knurled over and cut afterwards), to the first shoulder or the part's front face. The knurl wizard the same. `tests/knurl_front.rs`.
