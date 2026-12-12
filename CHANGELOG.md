@@ -344,6 +344,10 @@ Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other 
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+### Every number centred (2026-12-12)
+
+Number fields that aren't sliders are now centred too, so the forms look even with the sliders. That covers positions and coordinates such as an operation's top, offsets, the work zero's fields, and the numbers in the dialogs. Names, lists and notes stay left-aligned. Typing in them works as before.
+
 ### Handles for a bar's size in a vise (2026-12-11)
 
 A bar in a vise (lying along X or Y, or standing) now has handles for its length and for its diameter, side or across flats, plus a rectangular bar's width. They work like the block's handles: the fields and the view follow live, and letting go makes one edit. The bar stays seated as it resizes: its top stays at Z0 and its side against the fixed jaw stays put.
