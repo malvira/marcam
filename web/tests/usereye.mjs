@@ -6284,7 +6284,14 @@ try {
     await sleep(200);
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
-    await click("#tree .tree-op[data-op=after1] .tree-label");
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=after1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { mode: f?.elements['angle_mode']?.value ?? null }; })()");
