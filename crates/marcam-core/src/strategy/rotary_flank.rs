@@ -356,7 +356,7 @@ pub fn rotary_flank(
         // (no rapid comes down into the stock. Where the pass starts at the part's free end the
         // tool comes down beyond it, clear of it by its radius, on a ramp at the operation's
         // ramp angle away from the part, and feeds in along X; elsewhere it feeds down its own
-        // axis at the plunge feed. At the end it feeds back up its axis, over the part, and
+        // axis from the safe height at the plunge feed. At the end it feeds back up its axis, over the part, and
         // lifts)
         let above = (max_r + 1.0).min(safe_r).max(s[2]);
         let from_end = s[0] + radius >= part_x.1 - 1e-6;
@@ -367,8 +367,9 @@ pub fn rotary_flank(
             out.push(upright(sx, s[1], s[2], s[3], Some(op.feed)));
             out.push(upright(s[0], s[1], s[2], s[3], Some(op.feed)));
         } else {
+            // (all the way down at the plunge feed: a descent at the cutting feed breaks the
+            // machine's plunge limit)
             out.push(upright(s[0], s[1], safe_r, s[3], None));
-            out.push(upright(s[0], s[1], above, s[3], Some(op.feed)));
             out.push(upright(s[0], s[1], s[2], s[3], Some(op.plunge_feed)));
         }
         for p in &pts[1..] {

@@ -8,6 +8,9 @@
   each blade face that is straight from hub to tip at every X is cut by the side of the tool in
   one pass along X, instead of waterlines with a ball. On the test part: 2 min 20 s instead of
   54 min 41 s, 0.015 mm left on the faces instead of 0.005.
+- Fix (12-12): a flank pass that starts inside the part (not at its free end) comes down from
+  the safe height at the plunge feed; it fed its first 3 mm at the cutting feed, over the
+  machine's plunge limit (8 NC checker issues on the op test part `op_impeller`).
 
 ### Rotary wall finishing keeps to the faces picked (2026-12-12)
 
