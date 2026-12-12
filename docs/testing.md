@@ -70,7 +70,7 @@ waterlines `tests/fixtures/flats` (`flats.scad`: flats at -0.7, -3.4, -2.3 and -
 levels) as before and with `flat_levels` / `flat_finish`: the roughing leaves only its stock on
 every flat (0.70/0.50/0.37/0.77 mm before, 0.20 after), the flat finish leaves none, the NC clean,
 no new rapid through the stock; `off_is_as_it_was` checks the default plans the same moves. The
-usereye section "flat areas" opens `tests/fixtures/flats/flats_before_after.marcam`.
+usereye section "flat areas" opens `tests/fixtures/flats/flats_before_after.marcam`. On the op test part (`tests/op_parts_survey29.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s round pocket round the dome, its flat floor between the levels: the adaptive 3D roughing with `flat_levels` leaves 0.25 mm on it instead of 1.45; the waterline after it with Flat levels and Flat finish 0.023 instead of 0.20; the parallel finish with `skip_flats` 915 to 838 s, the floor the same; all clean.
 
 Adaptive clearing's own consistency checks (`clear_level`'s `debug_assert!`s: the free cells, the
 frontier and what is left, kept up to date, against them worked out afresh) are each a pass over the
