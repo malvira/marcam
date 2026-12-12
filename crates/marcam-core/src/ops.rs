@@ -1096,6 +1096,10 @@ fn tool_kind(s: &ToolShape) -> &'static str {
     }
 }
 
+/// The operation types whose picks become a `faces` list on the operation itself (see
+/// [`crate::pickables::apply`]), not a faces selection in its geometry.
+const PICKED_FACES: [&str; 3] = ["rotary_wall", "rotary_deburr", "rotary_pocket"];
+
 /// Check an operation's JSON against its type: unknown or missing parameters, types, ranges,
 /// and (if `tools` is given) the tool's shape. Returns readable problems (empty = fine).
 pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
@@ -1109,7 +1113,10 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
     let obj = op.as_object().cloned().unwrap_or_default();
     const COMMON: [&str; 7] = ["type", "id", "name", "color", "enabled", "picks", "error"];
     for k in obj.keys() {
-        if !COMMON.contains(&k.as_str()) && !t.params.iter().any(|p| p.name == k) {
+        // (their picks write the faces into the operation itself, not a faces selection: no
+        // field in the form, but theirs; the page showed "unknown parameter" under every pick)
+        let picked_faces = k == "faces" && PICKED_FACES.contains(&kind);
+        if !COMMON.contains(&k.as_str()) && !picked_faces && !t.params.iter().any(|p| p.name == k) {
             out.push(format!("{kind}: unknown parameter {k:?}"));
         }
     }
@@ -2434,5 +2441,22 @@ G0 Z16
             assert!(errs.contains(want), "{want}: {errs}");
         }
         assert!(check(&json!({"type": "nope"}), None)[0].contains("unknown operation type"));
+    }
+
+    #[test]
+    fn picked_faces_are_known() {
+        // (rotary wall, deburr and pocket keep their picks as faces: no "unknown parameter")
+        for kind in PICKED_FACES {
+            let v = json!({"type": kind, "faces": ["f1"]});
+            let errs = check(&v, None);
+            assert!(
+                !errs.iter().any(|e| e.contains("faces")),
+                "{kind}: {errs:?}"
+            );
+        }
+        let v = json!({"type": "rotary_flowline", "faces": ["f1"]});
+        assert!(check(&v, None)
+            .iter()
+            .any(|e| e.contains("unknown parameter \"faces\"")));
     }
 }

@@ -208,6 +208,11 @@ pub fn rotary_finish_picked(
     };
     let lifted = std::cell::Cell::new(false);
     let last = std::cell::Cell::new(None::<(f64, f64)>);
+    // (whole turns taken off the pattern's angle: back on the faces, the tool comes down at the
+    // nearest turn of where it is, not on round the turn the pattern went in the air. A helix
+    // over faces 27 degrees wide rapided on 333 degrees a turn, 68 turns of A in a 15 min
+    // program, 12:44 of it rapids)
+    let off = std::cell::Cell::new(0.0f64);
     let lerp =
         |p: (f64, f64), q: (f64, f64), t: f64| (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
     let in_p = |p: (f64, f64)| inside(p.0, p.1);
@@ -230,15 +235,19 @@ pub fn rotary_finish_picked(
                     Some((at(out0 - 1), at(out0), at(out1), at(out1 + 1)))
                 });
                 match gap {
-                    None => cut(b, x, a),
+                    None => cut(b, x, a - off.get()),
                     Some((i0, o0, o1, i1)) => {
                         let e = boundary(i0, o0, true, &lerp, &in_p, span(i0) + 0.2);
-                        cut(b, e.0, e.1);
+                        cut(b, e.0, e.1 - off.get());
                         b.rapid_r(safe_r);
                         let f = boundary(o1, i1, false, &lerp, &in_p, 0.2);
-                        b.rapid(Some(f.0), None, Some(f.1));
-                        b.plunge(cl(f.0, f.1), op.plunge_feed);
-                        cut(b, x, a);
+                        // (down at the turn of it nearest the tool, as back on the faces below)
+                        let turns = ((f.1 - off.get() - b.a) / 360.0).round();
+                        off.set(off.get() + 360.0 * turns);
+                        let fa = f.1 - off.get();
+                        b.rapid(Some(f.0), None, Some(fa));
+                        b.plunge(cl(f.0, fa), op.plunge_feed);
+                        cut(b, x, a - off.get());
                     }
                 }
             }
@@ -247,21 +256,24 @@ pub fn rotary_finish_picked(
                 // leaving the faces: cut to their edge, then up
                 if let Some(p) = prev {
                     let e = boundary(p, (x, a), true, &lerp, &in_p, span(p));
-                    cut(b, e.0, e.1);
+                    cut(b, e.0, e.1 - off.get());
                 }
                 b.rapid_r(safe_r);
                 lifted.set(true);
             }
             (true, true) => {
-                // back on them: down at their edge
+                // back on them: down at their edge, at the turn of it nearest the tool
                 let e = prev.map_or((x, a), |p| {
                     boundary(p, (x, a), false, &lerp, &in_p, span(p))
                 });
+                let turns = ((e.1 - off.get() - b.a) / 360.0).round();
+                off.set(off.get() + 360.0 * turns);
+                let ea = e.1 - off.get();
                 b.rapid_r(safe_r);
-                b.rapid(Some(e.0), None, Some(e.1));
-                b.plunge(cl(e.0, e.1), op.plunge_feed);
+                b.rapid(Some(e.0), None, Some(ea));
+                b.plunge(cl(e.0, ea), op.plunge_feed);
                 lifted.set(false);
-                cut(b, x, a);
+                cut(b, x, a - off.get());
             }
         }
     };

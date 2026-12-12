@@ -306,7 +306,10 @@ fn words(line: &str) -> Vec<(char, f64)> {
 fn linuxcnc_inverse_time_feeds() {
     let tps = plan(&knob_job()).unwrap();
     for tp in &tps {
-        let z1 = post(tp, &Machine::makera_z1());
+        // (degrees counted as mm: the Z1 post's F until 2026-12-12, an exact cross-check)
+        let mut dal = Machine::makera_z1();
+        dal.feed_mode = marcam::machine::FeedMode::DegreesAsLength;
+        let z1 = post(tp, &dal);
         let lc = post(tp, &Machine::linuxcnc());
         assert!(lc.contains("\nG93 "));
         assert!(verify_gcode(&lc, &limits_for(tp, &Machine::linuxcnc())).is_empty());
@@ -357,7 +360,7 @@ fn linuxcnc_inverse_time_feeds() {
                     tp.name,
                     1.0 / dt
                 );
-                // cross-check with the Z1 post (degrees counted as mm, F = dist / dt)
+                // cross-check with a degrees-as-mm post (F = dist / dt)
                 let dist = ((nx - x).powi(2) + (nz - z).powi(2) + (na - ang).powi(2)).sqrt();
                 if dist > 0.05 {
                     let want = z1_f[i] / dist;
