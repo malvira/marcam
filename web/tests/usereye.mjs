@@ -4868,9 +4868,12 @@ try {
         const settle = [];
         // (phase 3: MARCAM_P3_MOVEWORK=a,b,..: the slow turn again with each moving budget)
         const moveWorks = (process.env.MARCAM_P3_MOVEWORK || "").split(",").filter(Boolean).map(Number);
-        for (const [dx, dy, ms, mw] of [[-15, 0, 300], [-70, -15, 2000], ...moveWorks.map((w, i) => [i % 2 ? 70 : -70, i % 2 ? 15 : -15, 2000, w])]) {
+        // (the last turn, "stats", not timed: each moving frame's rays read back as it is shown, none
+        // still stopped; the read back holds every frame)
+        for (const [dx, dy, ms, mw] of [[-15, 0, 300], [-70, -15, 2000], ...moveWorks.map((w, i) => [i % 2 ? 70 : -70, i % 2 ? 15 : -15, 2000, w]), [70, 15, 2000, "stats"]]) {
           // (phase 3: a moving frame's rays held to this much work a draw, the stopped ones resumed before it is shown)
-          if (mw != null) await r2(`(window.__marcam.exactMoveWork = ${mw}, true)`);
+          if (mw === "stats") await r2("(delete window.__marcam.exactMoveWork, window.__marcam.exactResumeStats = true, window.__marcam.machining.state.exact && (window.__marcam.machining.state.exact.moveStopped = []), true)");
+          else if (mw != null) await r2(`(window.__marcam.exactMoveWork = ${mw}, true)`);
           await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
           await sleep(1000);
           const [x0, y0] = [box[0] + box[2] / 2, box[1] + box[3] / 2];
@@ -4902,11 +4905,15 @@ try {
             else if (off || Date.now() - t > 400) break;
             await sleep(15);
           }
-          settle.push({ ms: Date.now() - t, moved: off });
+          if (mw !== "stats") settle.push({ ms: Date.now() - t, moved: off });
         }
         {
           const { data: d2 } = await S2("Page.captureScreenshot", { format: "png" });
           writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_impeller_material_left_turned.png`), Buffer.from(d2, "base64"));
+        }
+        {
+          const st = JSON.parse(await r2("(() => { const o = window.__marcam.machining.state.exact?.moveStopped || []; delete window.__marcam.exactResumeStats; return JSON.stringify(o); })()"));
+          check("Mar's impeller, Material left on, turned: its moving frames shown sharp, none with a ray still stopped (each frame's stopped rays resumed before it is shown)", st.length > 0 && st.every((n) => n === 0), JSON.stringify({ frames: st.length, stopped: st.filter((n) => n > 0).length }));
         }
         check("Mar's impeller, Material left on, the view turned with the mouse a little, then further: its sharp picture whole again within 2.5 s of letting go, each time (it was 5.3 and 5.8 s)",
           settle.every((x) => x.moved && x.ms < 2500), JSON.stringify(settle));
@@ -4957,17 +4964,21 @@ try {
         // (as above: its adaptive finish selected, the simulation done)
         await r3("(() => { const e = document.querySelector('#tree .tree-op[data-op=op3] .tree-label'); e?.click(); return !!e; })()");
         await waitFor(() => r3("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the impeller's simulation", 300000 * SLACK).catch(() => {});
+        // (Material left as the profile kept it: turned on unless it is on already)
         const p = await r3("(() => { const e = document.querySelector(\".view-toggles button[title^='Material left']\"); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
-        if (p) {
+        const wasOn = await r3("!!window.__marcam.state.machining.view?.left");
+        if (p && !wasOn) {
           await b3.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
           await b3.S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
           await b3.S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
         }
         await waitFor(() => r3("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
         await sleep(1500);
-        const again = await r3("(clearInterval(window.__loadGpuTimer), { gpuMs: Math.round(window.__loadGpu.gpu), whole: !!window.__marcam.machining.state.exact?.complete, warm: window.__marcam.exactWarmLog || null })");
+        const again0 = await r3("(clearInterval(window.__loadGpuTimer), { gpuMs: Math.round(window.__loadGpu.gpu), whole: !!window.__marcam.machining.state.exact?.complete, left: !!window.__marcam.state.machining.view?.left, exact: !!window.__marcam.machining.state.exact, skipped: window.__marcam.machining.state.exactSkipped || null, warm: window.__marcam.exactWarmLog || null })");
+        const again = { ...again0, wasOn };
         check("Mar's impeller opened again in the same browser profile (as a person's browser keeps the driver's compile): the GPU never held up over 0.5 s until its sharp picture was whole", !!p && again.whole && again.gpuMs < 500, JSON.stringify(again));
       } catch (e) {
+        const again = { ...again0, wasOn };
         check("Mar's impeller opened again in the same browser profile: driven to the end", false, e.message);
       } finally {
         await b3.close();
