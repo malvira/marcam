@@ -39,7 +39,10 @@ sh scripts/check.sh --fast
   the person typed (`replace_keep.rs`, under a second: `tests/fixtures/replace_keep/`, the
   survey's item 44 plate; a spot drill's typed 1 mm depth became the holes' 10.5 until
   2026-12-11), and custom toolpaths (`custom.rs`, under a second: until 2026-12-12 a verbatim
-  one's moves were all on its last line);
+  one's moves were all on its last line), and the gouge check of a tool touching a shoulder
+  (`gouge_touch.rs`, 17 s: op_sculpt's and op_impeller's rotary finishes to a shoulder or disc,
+  `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
+  until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm

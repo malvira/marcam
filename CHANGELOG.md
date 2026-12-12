@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The gouge check no longer reads a tool touching a shoulder as cutting into it (2026-12-12)
+
+A rotary finish whose range ended beside a shoulder or disc was said to gouge the part there:
+1.57 mm on op_sculpt's finish to the bulb's foot, 0.50 mm on op_impeller's to its back disc.
+The ball touched the shoulder's face and the slope under it and was in neither (its exact
+distance to the part's triangles: its radius); the check took the face's height, as it searches
+sideways for where the tool clears only where 0.1 mm either way does. It now searches from 0.1
+µm, and counts a micron as touching. The simulation was right; the toolpaths are unchanged.
+
 ### A rotary pocket clears out to its walls (2026-12-12)
 
 A rotary pocket stopped short of its walls: on the toolpath survey's seam groove the tool's side

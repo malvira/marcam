@@ -4458,6 +4458,10 @@ pub fn limits_for(tp: &Toolpath, machine: &Machine) -> Limits {
     }
 }
 
+/// How near the part a tool may pass and not be said to cut it in the gouge check (mm): a tool
+/// touching a wall, its side square to it, is at the wall's height straight down from it.
+pub const GOUGE_TOUCH: f64 = 0.001;
+
 /// Gouge check of one program against the finished part.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GougeReport {
@@ -4843,17 +4847,25 @@ fn gouge_check_with(
                                 // sideways (along the bar, or round it) to where the tool clears
                                 // the part (walls: a hair into a steep one is deep straight down)
                                 let mut depth = deficit;
+                                // (to a micron: a tool touching a wall, its side square to it,
+                                // does not cut it)
                                 let clear = |d: f64| {
                                     let da = (d / ri.max(0.5)).to_degrees();
-                                    dc.radius_at(xi - d, ai, 0.0) <= ri
-                                        || dc.radius_at(xi + d, ai, 0.0) <= ri
-                                        || dc.radius_at(xi, ai - da, 0.0) <= ri
-                                        || dc.radius_at(xi, ai + da, 0.0) <= ri
+                                    let ok = ri + GOUGE_TOUCH;
+                                    dc.radius_at(xi - d, ai, 0.0) <= ok
+                                        || dc.radius_at(xi + d, ai, 0.0) <= ok
+                                        || dc.radius_at(xi, ai - da, 0.0) <= ok
+                                        || dc.radius_at(xi, ai + da, 0.0) <= ok
                                 };
-                                // (well inside, not a wall's hair: not searched step by step)
-                                if clear(0.1) {
-                                    for s in 1..=200 {
-                                        let d = s as f64 * 0.0005;
+                                // (well inside, not a wall's hair: not searched step by step. Also from
+                                // a tenth of a micron: a ball wedged between a shoulder's face and the slope
+                                // beside it, touching both, clears a hair either way and not 0.1 mm, and read
+                                // the face's height: op_sculpt 1.57 mm, op_impeller 0.50; the bulb there
+                                // rises two microns a micron along)
+                                if clear(0.1) || clear(0.0001) {
+                                    for d in std::iter::once(0.0001)
+                                        .chain((1..=200).map(|s| s as f64 * 0.0005))
+                                    {
                                         if clear(d) {
                                             depth = depth.min(d);
                                             break;

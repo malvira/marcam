@@ -267,7 +267,10 @@ mesh at hand there) are still along Z.
 ## Verification
 
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.
-- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
+- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation. A cut
+  below the drop-cutter's height reads the smaller of that and the distance sideways (along the
+  bar or round it) to where the tool clears, from 0.1 µm; within `GOUGE_TOUCH` (1 µm) is clear
+  (a tool touching a wall square to it is at the wall's top straight down from it).
 - **Shank, holder and fixture (`collision.rs`)**: against the stock as the earlier moves left it,
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
