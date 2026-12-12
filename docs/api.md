@@ -57,7 +57,8 @@ below; JSON reads too). It holds:
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
   `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
-  `G81` when it does not peck, then `G80`) on a machine whose post has
+  `G81` when it does not peck: `peck = 0`, one pass to the depth; a negative peck, or one that takes
+  over 10 000 pecks, is refused; then `G80`) on a machine whose post has
   `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;
   elsewhere as its moves, with a comment saying so. The toolpath keeps the moves, so the
   simulation and the checks are the same; the verifier and the G-code time estimate read
@@ -310,7 +311,7 @@ The same JSON API is available from Python as `plan_and_post`, `simulate`, `esti
 The CLI covers the same features:
 
 - `run`, `simulate`, `verify`, `estimate` and `toolpath`;
-- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null);
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));
