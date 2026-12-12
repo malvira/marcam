@@ -30,7 +30,7 @@ One folder per survey item on this branch, each with `results.md` (commentary, m
 | [25](25/results.md) | blade symmetry (plan one sector, replay it) | no |
 | [26](26/results.md) | arcs at one A in rotary finishing (`arc_fit`) | yes |
 | [26c](26c/results.md) | a contour's corners as arcs (`corners = "round"`) | yes |
-| [26f](26f/results.md) | flank cutting of ruled walls (rotary wall, advanced "Flank cut") | queued |
+| [26f](26f/results.md) | flank cutting of ruled walls (rotary wall, advanced "Flank cut") | yes |
 | [26s](26s/results.md) | rest levels in adaptive 3D roughing (`rest_step`) | yes |
 | [26t](26t/results.md) | choosing the roughing tools, the tool-sequence wizard | yes |
 | [27](27/results.md) | links that stay down (`link: stay_down`, 3-axis vise) | yes |
