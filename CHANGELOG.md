@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Rotary adaptive finishing goes from one level to the next along the surface (2026-12-12)
+
+Mar's impeller with its body picked took 5 h 17 at 0.4 on the slider, against 3 h 54 before
+picked faces were kept to (5f5ed4b). The levels down the blades' ends at the nose came as pieces
+about a millimetre long, each led out, taken up over the stock and brought down to the next at
+the plunge feed: 1,200 of them. A level's piece now goes on to the next one below it along the
+surface (back along itself, over and down onto it) when that is near and the way stays on or
+above the surface (round the bar; in a vise as before). The impeller at 0.4: 2 h 02, the same
+picks cut, no deeper gouge (0.003 mm).
+
 ### `marcam run` checks the operations it is given (2026-12-12)
 
 An operation its type refuses (a parameter out of range, unknown or missing; a tool of the wrong
