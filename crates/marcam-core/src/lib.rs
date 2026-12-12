@@ -4330,8 +4330,10 @@ pub fn feed_schedule(job: &Job, ops: &[&Operation], hm: &sim3::Heightmap3, moves
                 let Some(cap) = cap else {
                     continue;
                 };
-                // (sideways only: plunges and ramps steeper than 45 deg keep their feed)
-                if side < 1e-6 || (to[2] - from[2]).abs() > side {
+                // (sideways only: plunges and ramps steeper than 45 deg keep their feed; and
+                // moves under 0.01 mm, too short to measure and planned at their own feed, F1 at
+                // times: scheduled, they would drag their neighbours down by the easing)
+                if side < 0.01 || (to[2] - from[2]).abs() > side {
                     continue;
                 }
                 // removal rate at feed f (mm/min): vol / len * f / 60 mm3/s
