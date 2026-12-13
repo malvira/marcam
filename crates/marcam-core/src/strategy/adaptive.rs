@@ -50,6 +50,13 @@ impl Grid {
             return;
         }
         let j1 = (j1 as usize).min(self.ny.saturating_sub(1));
+        // (full-30, fuzz seed 19 on Windows over 240 s: a rotary pocket at a 0.05 mm step-down
+        // on a 48 mm bar cleared some 2,500 million cells, uncounted, before its moves passed the
+        // limit and it was refused as too fine; since v6.1.2 counts a pin between passes as uncut, four
+        // times the cells it took. They count now, a quarter of a unit each, about as long as a
+        // query's: the largest real ones, Mar's impeller roughings, some 90 million, 23 million
+        // units of the 300 million an operation may use)
+        let mut visited = 0u64;
         for j in j0..=j1 {
             let dy = self.y0 + j as f64 * h - p[1];
             let w2 = radius * radius - dy * dy;
@@ -63,10 +70,12 @@ impl Grid {
                 continue;
             }
             let i1 = (i1 as usize).min(self.nx.saturating_sub(1));
+            visited += (i1 + 1).saturating_sub(i0) as u64;
             for i in i0..=i1 {
                 f(j * self.nx + i);
             }
         }
+        crate::budget::spend(visited.div_ceil(4));
     }
 
     pub fn is_empty(&self) -> bool {

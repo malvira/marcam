@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A pocket set far too fine is refused in seconds again (2026-12-13)
+
+full-30 (Windows engine, the fuzz test's seed 19, over its 240 s): a rotary pocket at a 0.05 mm step-down on a 48 mm bar cleared some 2,500 million grid cells before it was refused as too fine (84 s on the PC, 22 s at v6.0.0). Since v6.1.2 adaptive clearing counts a pin between passes as uncut, and goes over it: four times the cells on such a pocket, and the work budget did not count them. They count now, a quarter of a unit each: the same case is refused in 22 s; Mar's impeller projects, whose roughings clear some 90 million, plan as before.
+
 ### Micro-tool feed guard (survey item 39, branch feature/survey-39-microfeed)
 
 - A tool may give its cutting edge's radius (`edge_radius`, mm) and its runout (`runout`, mm):
