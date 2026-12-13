@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### No draw of the sharp picture bigger than a tile (2026-12-12)
+
+The PC's GPU was reset twice (a TDR, a draw past the driver's 2 s) as Mar's impeller was first drawn with Material left on. Each 128-pixel tile of the sharp picture is one draw, its rays' work bounded, but the rays stopped at that bound were resumed in one draw over all their tiles at 4 to 16 times the work each, and a moving frame's bands were the whole view wide: both grew with the view. Measured in WARP (Direct3D on the CPU, no GPU), the first resume on the impeller took 4.3 times the longest tile on a 4K view, and as long as it at 966 x 496. The resumed rays are now drawn a tile at a time at the tiles' bound, in up to 16 passes a round, and a band is cut into stretches of 1,024 pixels: every draw is a tile's pixels at most, and in WARP the longest draw is the longest tile at both sizes. The picture is the same, pixel for pixel (exact_same in WARP: rays stopped at a budget of 3,000 and resumed, against no budget, none differ). Material left's walks over the part were measured too and cost nothing worth bounding (the impeller's picture cast in 16.7 s with and without them). On the RTX 5080, the impeller turned on and turned: 540 draws, the longest 418 ms (a moving frame's band; the longest tile 207 ms), none over a tile's pixels; before, tiles took up to 0.82 s and the resumed rays' draw 1.2 s.
 ### Rotary finishing around without a stepover in mm plans (2026-12-12)
 
 The op test parts (bug 8): rotary finishing with a flat tool set to "around" (or spiral, or rotary parallel's circular) kept the 3 degrees a new operation has and no `stepover_mm`, and the program failed ("around needs stepover_mm"). The degrees are now read as that arc at the part's largest radius, as "along" reads a `stepover_mm` the other way (3 degrees on a 7 mm radius: 0.37 mm a turn). `tests/finish.rs`'s `around_without_stepover_mm_takes_the_degrees_as_an_arc`.
