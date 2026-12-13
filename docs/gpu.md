@@ -490,8 +490,14 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   boundaries at four views, extreme zoom included, every ray to its end (`exWorkMax` 0); with
   `--cap <budget>` it casts again with that budget and counts the pixels that differ (none may) and
   those stopped. `exact_same` wants no stopped pixel left in a picture at rest, and casts the view
-  again with a budget of 3,000 (`--resume-budget`; on the knob an eighth of its rays stop, resumed in
-  4 rounds) against no budget (`--resume-ref`, 0): the same, but for the GPU's two answers tile by
+  again with a budget of 3,000 (`--resume-budget`, or several: `--resume-budgets 200,500,3000`; on the
+  knob an eighth of its rays stop, resumed in 4 rounds) against no budget (`--resume-ref`, 0), the work
+  scale held at 1 meanwhile (`__marcam.exactWorkScale`: the governor's scale, set by the GPU's timing,
+  stopped other rays at other places run after run, and a red came and went; `--resume-rest <n>` the
+  resumed draws' budget apart, `--resume-only` nothing after). A resumed ray whose last stretch took it
+  both past its budget and out of the bar is done, the background (v7.3.1): kept as stopped, it was
+  resumed from beyond the bar, where nothing holds its point, and drawn as the stock there (a pixel or
+  a few on the knob's silhouette at budgets 200 to 2,500 on the RTX 5080, none since): the same, but for the GPU's two answers tile by
   tile (Mar, 2026-12-10: "allow whole tiles"): the knob's cast, with no budget too and on the shader
   before this one, takes one of two answers a 128 px tile at a time, a ten-thousandth of a millimetre
   apart, so the pixels that differ are not counted; none the stock in one only, none another

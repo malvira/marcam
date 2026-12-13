@@ -57,7 +57,8 @@ below; JSON reads too). It holds:
   the footer before its postamble (`{tool}`, `{rpm}`, `{safe}` filled in); line numbers are
   `N10`, `N20`, ...; without comments, `(...)` and `;` comments go. `changer_slots` (survey
   item 44) fits the program's tools into a tool changer of that many slots: each tool change
-  written as its slot, the tools to load listed at the top, and a stop (`M0`, its comment saying
+  written as its slot, the tools to load listed at the top, and a stop (the machine's pause: `M600` on the Makera machines,
+  `M0` elsewhere; its comment saying
   which tool goes in which slot) before each tool swapped in by hand; the toolpath keeps the
   tools' own numbers. A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or

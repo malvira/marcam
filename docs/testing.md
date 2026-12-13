@@ -360,7 +360,7 @@ short enough to simulate to its end).
 Tool changer fit (survey item 44): `tests/changer_fit.rs` on
 `tests/fixtures/changer_fit/changer_fit_before_after.marcam` (a plate cut with eight tools,
 `plate.scad`, a Carvera): with the tools' own numbers the machine check refuses T7 and T8; with
-`changer_slots = 6` every change is to slot 1-6, two stops (`M0`) for hand swaps (three first in
+`changer_slots = 6` every change is to slot 1-6, two stops (`M600`, the Carvera's pause; no `M0`) for hand swaps (three first in
 first out), the same toolpaths and time, no NC check issue. `changer.rs`'s own tests cover the
 slot choice (never the spindle's). The usereye section "changer fit" opens the project and
 checks the after setup plans with no machine error. On the op test part `op_block`: `tests/op_parts_survey44c.rs` runs its vise setup on a Carvera with seven tools (T3-T8, then T1): T7 and T8 refused by the machine check with their own numbers; fitted into 6 slots every change to a slot 1-6, one hand swap, the same changes and time (in a band), clean.

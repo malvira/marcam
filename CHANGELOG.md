@@ -6,6 +6,23 @@
 
 - Rotary finishing and rotary parallel take Arc fit (advanced, off by default: as before): runs of moves at one A that lie on a circle along the bar (a bead, a cove) are written as G2/G3 arcs in G18. On the test bar the program is 1,815 lines instead of 5,534, the same path and time (4:05). The checks and the time estimate read G18 arcs. Not yet run on a Z1.
 
+### Fixed: a hand tool swap stops a Makera machine
+
+- The stop before a tool swapped in by hand (a setup's `changer_slots`) was written as `M0`,
+  which Carvera firmware ignores (it is commented out in its source): the program would not
+  have stopped for the swap. Each machine profile now says its pause (`pause`): `M600` on the
+  Carvera, Carvera Air and Z1, `M0` elsewhere; the "Swap slot" comment before it is as it was.
+  The pause is not yet checked on a machine.
+
+### Material left: no stray pixel of stock past the bar's edge (2026-12-13)
+
+A ray of the sharp picture stopped at its budget and resumed could end, on its last stretch, both past its
+budget and out of the bar. It was kept as stopped, resumed from beyond the bar where nothing holds its
+point, and drawn as the stock there: now and then a pixel or a few on the stock's outline shown as stock
+where the picture cast with no budget shows the background. A ray out of the bar is done, whatever its
+work. exact_same holds the work scale at 1 for its resumed-rays check (the same rays stopped at the same
+places every run) and takes several budgets (`--resume-budgets`).
+
 ### A job's tools fitted into a 6-slot tool changer (survey item 44, branch feature/survey-44-changer-fit)
 
 - A setup's G-code options take `changer_slots` (set in the project file; no field in the app's

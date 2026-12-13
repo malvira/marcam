@@ -2,7 +2,7 @@
 //! `tests/fixtures/changer_fit` (a plate cut with eight tools, the 4 mm T2 used again at the
 //! end, for a Carvera). With the tools' own numbers the machine check refuses T7 and T8 (no slot
 //! for them). With `changer_slots = 6` every tool change is to a slot 1-6, the program stops
-//! twice (`M0`) for a tool swapped in by hand, the one wanted furthest ahead giving up its slot
+//! twice (`M600`, the Carvera's pause) for a tool swapped in by hand, the one wanted furthest ahead giving up its slot
 //! (T2 kept for the outline: a first-in-first-out changer swaps three times), and the toolpaths
 //! are the same: the same time, no NC check issue.
 
@@ -59,7 +59,13 @@ fn eight_tools_in_six_slots() {
             .lines()
             .filter_map(|l| l.strip_prefix('T')?.split(' ').next()?.parse().ok())
             .collect();
-        let stops = nc.lines().filter(|l| l.trim() == "M0").count();
+        // (the Carvera's pause is M600: its firmware ignores M0)
+        assert_eq!(m.post.pause.as_deref(), Some("M600"));
+        assert!(
+            !nc.lines().any(|l| l.trim() == "M0"),
+            "{setup}: an M0 a Carvera ignores"
+        );
+        let stops = nc.lines().filter(|l| l.trim() == "M600").count();
         let secs = marcam::estimate::estimate_toolpath(tp, &m).estimate.total_s;
         let seq: Vec<u32> = tp
             .moves
@@ -82,4 +88,38 @@ fn eight_tools_in_six_slots() {
     // the toolpaths themselves the same
     assert_eq!(a.4, b.4);
     assert!((a.3 - b.3).abs() < 1.0);
+}
+
+/// The pause each machine writes before a tool swapped in by hand: M600 on the Makera machines
+/// (Carvera firmware ignores M0), M0 elsewhere; each with its "Swap slot" comment before it.
+#[test]
+fn swap_stops_use_the_machines_pause() {
+    let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/changer_fit");
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(d.join("changer_fit_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let libs = marcam::profiles::builtin_libraries();
+    let mesh = Mesh::load(&d.join("plate.stl")).unwrap();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|_| Some(mesh.clone())).unwrap();
+    let job = &jobs.iter().find(|(s, _)| s == "after").unwrap().1;
+    let tp = &marcam::plan_with_mesh(job, Some(&mesh)).unwrap()[0];
+    for (id, pause) in [
+        ("makera-carvera-4axis", "M600"),
+        ("makera-carvera-air-4axis", "M600"),
+        ("makera-z1-4axis", "M600"),
+        ("linuxcnc-4axis", "M0"),
+    ] {
+        let m = marcam::profiles::builtin_machine(id).unwrap();
+        let nc = marcam::post(tp, &m.post);
+        let lines: Vec<&str> = nc.lines().map(str::trim).collect();
+        let at: Vec<usize> = (0..lines.len()).filter(|&i| lines[i] == pause).collect();
+        assert_eq!(at.len(), 2, "{id}: {pause} {at:?}");
+        for &i in &at {
+            assert!(lines[i - 1].contains("Swap slot"), "{id}: {}", lines[i - 1]);
+        }
+        if pause != "M0" {
+            assert!(!lines.contains(&"M0"), "{id}");
+        }
+    }
 }

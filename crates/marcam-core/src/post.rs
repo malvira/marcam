@@ -689,7 +689,7 @@ pub fn post_lines(
             Move::Comment { text } => out.push(comment(text)),
             Move::Stop { text } => {
                 out.push(comment(text));
-                out.push("M0".into());
+                out.push(machine.pause.as_deref().unwrap_or("M0").into());
                 // (the operator may jog: where the machine is, unknown)
                 s.known = [false; 4];
             }
@@ -777,7 +777,7 @@ pub fn post_lines(
                     Err(e) => {
                         // planning checks this; a hand-made toolpath gets a visible stop
                         out.push(comment(&format!("marcam: {e}")));
-                        out.push("M0".into());
+                        out.push(machine.pause.as_deref().unwrap_or("M0").into());
                         continue;
                     }
                 };

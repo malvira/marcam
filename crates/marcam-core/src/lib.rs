@@ -4532,7 +4532,7 @@ fn fit_changer(job: &Job, tp: &mut Toolpath, slots: u32) {
     ));
     if !f.swaps.is_empty() {
         tp.notes.push(format!(
-            "{} tool(s) swapped in by hand during the program: it stops (M0) before each",
+            "{} tool(s) swapped in by hand during the program: it stops (the machine's pause) before each",
             f.swaps.len()
         ));
     }
