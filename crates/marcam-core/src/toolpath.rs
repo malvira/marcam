@@ -56,6 +56,11 @@ pub enum Move {
         /// A custom toolpath posted verbatim: these lines are written for its moves.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verbatim: Option<Box<Vec<String>>>,
+        /// With `verbatim`: for each move after this one, the line of `verbatim` (1-based) it
+        /// was planned from, 0 for none (the moves to and from the safe height), so each move
+        /// is found on its own line of the file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        verbatim_at: Option<Box<Vec<u32>>>,
     },
     /// Load a tool and start the spindle.
     ToolChange { tool: u32, rpm: u32 },
@@ -305,6 +310,7 @@ impl Builder {
             arcs: None,
             cycle: None,
             verbatim: None,
+            verbatim_at: None,
         });
     }
 
