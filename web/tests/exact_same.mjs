@@ -24,7 +24,8 @@ const check = (name, ok, detail) => {
 };
 try {
   // (MARCAM_E2E_WARP: D3D11 on the CPU, no GPU touched; the exact picture asked for there anyway)
-  if (process.env.MARCAM_E2E_WARP) await js("(window.__marcam.exactOnSoftware = true)");
+  // (and the simulation on the CPU: its WebGPU path would run on the real GPU, WARP or not)
+  if (process.env.MARCAM_E2E_WARP) await js("(() => { window.__marcam.exactOnSoftware = true; const e = document.getElementById('simGpu'); if (e && e.checked) { e.checked = false; e.dispatchEvent(new Event('change', { bubbles: true })); } return true; })()");
   await js("(() => { const m = window.__marcam.state.machining; if (!m.view.stock) window.__marcam.machining.toggle('stock'); for (let i = 0; i < 3 && m.view.paths !== 'off'; i++) window.__marcam.machining.toggle('paths'); return true; })()");
   const planned = () => waitFor(() => js("document.body.dataset.state === 'done' && !!window.__marcam.state.result && window.__marcam.state.result !== window.__r0 && window.__marcam.planIdle?.() !== false"), "planned", 900000);
   // (the example the app starts with first, so its plan is not taken for the one asked for)

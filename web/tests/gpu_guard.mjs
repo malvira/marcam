@@ -22,7 +22,7 @@ export function softwareGl() {
 /** Chrome's flags for the GL asked for. */
 // (MARCAM_E2E_WARP: D3D11 on the CPU (WARP), no GPU touched; ANGLE's HLSL as on the GPU's D3D11, for
 // FXC's work measured offline: exact_compile.mjs --hlsl)
-export const glFlags = () => (process.env.MARCAM_E2E_SOFTWARE_GL ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu"] : process.env.MARCAM_E2E_WARP ? ["--use-angle=d3d11-warp"] : []);
+export const glFlags = () => (process.env.MARCAM_E2E_SOFTWARE_GL ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu"] : process.env.MARCAM_E2E_WARP ? ["--use-angle=d3d11-warp", "--disable-blink-features=WebGPU", "--disable-features=SkiaGraphite", "--disable-gpu-compositing"] : []);
 
 const QUERY = "/q:*[System[Provider[@Name='nvlddmkm'] and (EventID=153)]]";
 /** The newest event 153's record number (0: none; null: the log could not be read). */
