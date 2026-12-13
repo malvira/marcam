@@ -197,7 +197,7 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `estimate::estimate_toolpath` / `estimate::estimate_gcode` | Machining time of a program (split by operation) or of any G-code text, for a machine profile. |
 | `gouge_check` | Check toolpaths against the part. |
 | `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program, and `simulate_block_job` for a 3-axis (box stock) job: the block after each program, its material left, gouges and collisions, as the web app's simulation (it calls it). |
-| `ops::registry()` | Operation types and their parameters. |
+| `ops::registry()` | Operation types and their parameters (each with its kind, unit, default, `min`/`max`, and for a number that is often 0 a `typical` size: a form's step at 0). |
 | `ops::check` | Validate an operation. |
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
 | `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles; `faces_and_beside` them and the rest of the part beside them, for rotary adaptive finishing, which keeps off their edges). |
@@ -316,6 +316,12 @@ The CLI covers the same features:
 
 - `run`, `simulate`, `verify`, `estimate` and `toolpath`;
 - `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
+
+- `run`, `simulate`, `verify`, `estimate` and `toolpath` (`run` checks each program as the app
+  does: the verifier, machine limits, holder and shank, gouges and rapids through the stock, found
+  as the app's simulation finds them, and first the operations against their types as `ops check`
+  does; any of them exits 1. `simulate` and `toolpath` say the operations' problems as warnings);
+- `left3d` (what is left on a rotary part, in 3D, in the part's own frame when its stock is from a file: a flat panel on a fixture; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));

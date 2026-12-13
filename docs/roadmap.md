@@ -97,6 +97,11 @@ Steps 3, 5 and 6 wait for Mar.
 - **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; on the
   branch `feature/rotary-a-limits`): an `a_range` for rotary turning, roughing, flowline, wall,
   deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.
+- **UI overhaul** (Mar asked 2026-12-09/10, merged 2026-12-13 after the bug-fix queue cleared and
+  v6.0.0 went stable): SolidCraft's look in light and dark, compact and segmented controls, scrub
+  number fields as in Blender (`web/scrub.js`) with every number centred, separate planning and
+  simulation view modes, the stock drawn live while its size is scrubbed, and handles for the
+  stock's size in the 3D view, a vise's bar too (`web/stockgizmo.js`).
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 

@@ -306,6 +306,14 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
                             let arc = (radius + dy.surface_radius_pad) * d[3].to_radians().abs();
                             60.0 * (lin * lin + arc * arc).sqrt() / f
                         }
+                        FeedMode::LinearOrArc => {
+                            60.0 * crate::machine::feed_length(
+                                FeedMode::LinearOrArc,
+                                0.0,
+                                [lin, 0.0, 0.0, d[3]],
+                                radius,
+                            ) / f
+                        }
                         _ => 60.0 * len / f,
                     }
                 }
