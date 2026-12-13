@@ -152,7 +152,8 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and
-the cuts before it where it uses them.
+the cuts before it where it uses them. An operation that cut nothing is kept as taken back out:
+replayed, it leaves the tool before it in the spindle, as a fresh plan does.
 
 **Drop-cutter indexes made once (`index_cache.rs`).** Within a scope (`plan_and_post` in every
 host, `plan_with_mesh`, `gouge_check`) each drop-cutter index (`DropCutter3`, the rotary
