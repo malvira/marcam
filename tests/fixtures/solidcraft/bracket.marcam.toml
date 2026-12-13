@@ -1,0 +1,76 @@
+# The bracket design as a project, as marcam-step writes it (replace-model on bracket.project.json
+# with one pocket picked): its model is the design itself, the pick keeps its faces' names.
+
+schema_version = "0.2"
+name = "bracket"
+
+[[models]]
+id = "part"
+name = "bracket"
+kind = "mesh"
+file = "bracket.sc"
+axis = "x"
+translate = [0.0, 0.0, 0.0]
+
+[models.solidcraft]
+file = "bracket.sc"
+
+[[tools]]
+number = 1
+description = "3.175 mm flat"
+kind = "flat"
+diameter = 3.175
+flute_length = 15.0
+
+[[setups]]
+id = "vise"
+name = "Vise, top"
+machine = "makera-carvera-4axis"
+kind = "vise"
+clearance = 3.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, 0.0]
+max = [80.0, 40.0, 39.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "op1"
+enabled = true
+type = "pocket"
+tool = 1
+index_a = 0.0
+rect = [0.0, 0.0, 0.0, 0.0]
+paths = [[[40.0, 13.3333], [43.3333, 13.3333], [46.6667, 13.3333], [50.0, 13.3333], [53.3333, 13.3333], [53.3333, 16.6667], [53.3333, 20.0], [53.3333, 23.3333], [53.3333, 26.6667], [50.0, 26.6667], [46.6667, 26.6667], [43.3333, 26.6667], [40.0, 26.6667], [36.6667, 26.6667], [33.3333, 26.6667], [30.0, 26.6667], [26.6667, 26.6667], [26.6667, 23.3333], [26.6667, 20.0], [26.6667, 16.6667], [26.6667, 13.3333], [30.0, 13.3333], [33.3333, 13.3333], [36.6667, 13.3333], [40.0, 13.3333]]]
+depth = 3.0
+top = 8.0
+step_down = 1.0
+stepover = 1.0
+feed = 600.0
+plunge_feed = 150.0
+
+[[setups.operations.picks]]
+kind = "pocket"
+label = "Pocket 26.67 x 13.33, 3.00 deep"
+names = ["Bracket/F4:-z", "Bracket/F4:-y", "Bracket/F4:-x", "Bracket/F4:+y", "Bracket/F4:+x"]
+
+[setups.operations.picks.data]
+depth = 3.0
+floor = 5.0
+islands = []
+top = 8.0
+
+[setups.operations.picks.data.outline]
+box = [26.6667, 13.3333, 53.3333, 26.6667]
+
+[[setups.outputs]]
+name = "bracket"
+title = "bracket"
+reset_a = false
+operations = ["op1"]

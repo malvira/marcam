@@ -30,6 +30,17 @@
   made 5 mm deep instead of 3 stays picked (by its numbers alone it is lost); a pick whose faces
   are gone is looked for by its shape and reported (`by_shape`). Python (wheel with the `step`
   feature): `solidcraft_params`, `solidcraft_build`.
+- The web app opens a design (`.sc`, `.solidcraft`, a SolidCraft JSON) wherever it takes a part:
+  File > Import part, the Part pane's Import/Replace model, a setup's part, a stock from a file,
+  dropped on the page. The Part pane shows its parameters: the file and a status line
+  ("SolidCraft, 9 parameters, 1 body, 17 faces"), the configuration row with "(edited)",
+  favourites first then the rest, units, comments as tooltips and a muted line, text parameters as
+  text boxes, expressions accepted, Reset, and the design's own dimensions behind "Model
+  dimensions (n)", closed. A value typed, or scrubbed and let go, builds the part again in the
+  background (the latest values win) and replans, picks found again by their faces' names; a
+  value SolidCraft cannot take is said in red and the part stays. Saved, the `.marcam` keeps the
+  part's STL, the design beside it and the values changed; reopened, as saved. A project the
+  command line made (its model the design itself) opens at its values.
 
 ### Stock and setup suggestions (survey item 35, branch feature/survey-35-suggest)
 

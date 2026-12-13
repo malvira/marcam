@@ -40,7 +40,9 @@ Ask these together and wait for the answers. Offer the default in brackets so a 
      `.scad` directly and shows its variables as live fields.
    - SolidCraft: a parametric B-rep CAD (sketches, fillets, holes, threads) driven through its MCP
      server or headless with `solidcraft-cli`; best for parts with fillets, chamfers, shells or
-     many features. Exported as STEP, marcam keeps its real faces for picking.
+     many features. marcam reads the saved design (`.sc`) itself, its parameters as live fields
+     in the web app and `--param` on the command line, and keeps its real faces for picking
+     (STEP works too).
 2. **The part**: what it is for, its rough size, the important dimensions and fits (bearing bores,
    threads, mating parts), a sketch, photo or drawing if they have one.
 3. **The machine** [Makera Z1 with 4th axis]: Makera Z1, Carvera, Carvera Air, a generic LinuxCNC
@@ -77,8 +79,8 @@ cargo build --release -p marcam-cli     # target/release/marcam (marcam.exe on W
 cargo build --release -p marcam-step    # only for STEP parts: marcam-step, the same command that also reads STEP
 ```
 
-Use `marcam-step` everywhere this skill says `marcam` when the part is a STEP file (the SolidCraft
-route). It fetches SolidCraft's kernel from git on first build, so it takes longer (a few
+Use `marcam-step` everywhere this skill says `marcam` when the part is a STEP file or a
+SolidCraft design (the SolidCraft route). It fetches SolidCraft's kernel from git on first build, so it takes longer (a few
 minutes).
 
 Check the build with the example the engine is tested on:
@@ -307,10 +309,23 @@ export {"path": "work/part.stl"}
 save   {"path": "work/part.sc"}
 ```
 
-Iterate until the user approves. Then `marcam-step mesh-info work/part.step` and compare the
-box. Use `marcam-step` for every marcam command on a STEP part, and name the `.step` file as
-the model's `file` (marcam keeps its B-rep faces as pickable faces); the web app reads STEP
-once `scripts/build-step-wasm.sh` has been run. marcam also ships a SolidCraft plugin
+Iterate until the user approves. Then `marcam-step mesh-info work/part.sc` and compare the
+box. Use `marcam-step` for every marcam command on a SolidCraft part, and name the `.sc` design
+itself as the model's `file`: marcam builds it (its B-rep faces as pickable faces, each with its
+SolidCraft name). Its parameters stay live:
+
+- `marcam-step mesh-info work/part.sc --param "body_d=18 mm"` (any number of `--param NAME=EXPR`,
+  and `--configuration ROW` for a configuration row) builds it at other values;
+- `marcam-step replace-model work/part.marcam.toml part work/part.sc --param "body_d=18 mm"
+  --out work/part.marcam.toml` puts it in the project at those values: they are kept in the
+  model (`solidcraft = { file, values, configuration }`), every command then builds it at them,
+  and each operation's picks follow their faces by name (a pocket made deeper stays picked; one
+  whose feature is gone is reported). MCP `replace_model` takes `values` and `configuration`;
+- in the web app the Part pane shows the design's parameters (favourites first, configuration
+  rows, Reset) and replans as they change; a saved `.marcam` keeps the design beside its STL.
+
+A STEP export works too (name the `.step` as the model's `file`), without the parameters. The
+web app reads STEP and designs once `scripts/build-step-wasm.sh` has been run. marcam also ships a SolidCraft plugin
 (`docs/adapters/solidcraft.md`) that plans one operation on an open body; for a whole job, the
 project route below is the one to use.
 

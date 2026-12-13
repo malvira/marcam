@@ -11,7 +11,8 @@
 // typing and leaving it does. A field dragged has the class "scrubbing" on its .scrub: the forms
 // are not drawn again under it (tree.js's held()).
 //
-// Its data: data-scrub="int" (whole numbers), data-unit (else the .u beside it, else none),
+// Its data: data-scrub="int" (whole numbers), data-scrub="expr" (an expression may be typed: what
+// is not a number is sent as it is, once it is left, and dragged from data-value), data-unit (else the .u beside it, else none),
 // data-min / data-max (else min / max), data-typical (its step at 0), data-default (shown grey
 // and italic while it holds that).
 
@@ -114,6 +115,7 @@ export function specOf(el) {
   if (unit === "°") unit = "deg";
   return {
     int: d.scrub === "int",
+    expr: d.scrub === "expr",
     unit,
     min: optNum(d.min ?? el.getAttribute("min")),
     max: optNum(d.max ?? el.getAttribute("max")),
@@ -154,6 +156,11 @@ function setBad(el, why) {
 function settle(el) {
   const spec = specOf(el);
   const r = parseTyped(el.value, spec);
+  // (an expression: taken as it is typed, its owner says whether it can be)
+  if (r.error && spec.expr && el.value.trim()) {
+    setBad(el, "");
+    return true;
+  }
   if (r.error) {
     setBad(el, r.error);
     return false;
@@ -169,6 +176,7 @@ function current(el) {
   const spec = specOf(el);
   const r = parseTyped(el.value, { ...spec, min: undefined, max: undefined });
   if (r.value != null) return r.value;
+  if (spec.expr && optNum(el.dataset.value) != null) return +el.dataset.value;
   const ph = optNum(el.placeholder);
   return spec.def ?? ph ?? 0;
 }
@@ -431,8 +439,9 @@ function onBlur(ev) {
   }
   // left with what cannot be taken (no change event when nothing was changed since): red
   if (!el.__escaped) {
-    const r = parseTyped(el.value, specOf(el));
-    if (r.error) setBad(el, r.error);
+    const spec = specOf(el);
+    const r = parseTyped(el.value, spec);
+    if (r.error && !(spec.expr && el.value.trim())) setBad(el, r.error);
   }
 }
 

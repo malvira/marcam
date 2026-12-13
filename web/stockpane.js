@@ -127,8 +127,9 @@ export function stockPane(doc, s, esc, opts = {}) {
   } else if (st.shape === "file") {
     // (Mar: "stock defined by a mesh or an openscad") its file, where it goes, turned and moved;
     // its size is the file's (no Fit to part, no margin)
-    html += `<div class="row small stock-file"><span>File <b id="stFileName">${esc(st.file || "none yet")}</b></span> <button type="button" id="stFileImport" title="An STL, 3MF or OpenSCAD file for the stock">Import...</button> <span class="muted">(.stl / .3mf / .scad)</span></div>`;
+    html += `<div class="row small stock-file"><span>File <b id="stFileName">${esc(st.file || "none yet")}</b></span> <button type="button" id="stFileImport" title="An STL, 3MF, OpenSCAD or SolidCraft file for the stock">Import...</button> <span class="muted">(.stl / .3mf / .scad / .sc)</span></div>`;
     if (opts.scad && st.file) html += scadFields(st.file, opts.scad, esc);
+    if (opts.sc && st.file) html += scFields(st.file, opts.sc, esc);
     html += `<label title="Where the stock goes: as in its file (a blank drawn with the part lines up with it), or by its box">Placed <select id="stPlace" data-seg>${PLACES.map(([v, n]) => `<option value="${v}" ${(st.place || "as_in_file") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
     const off = st.offset || [0, 0, 0];
     html += `<div class="row small stock-file-off"><span class="muted">Offset</span> ${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stFOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"></label>`).join("")} <span class="u">mm</span></div>`;
@@ -200,6 +201,58 @@ export function scadFields(file, { scad, values, run }, esc) {
   return html + `</div>`;
 }
 
+/** What a SolidCraft part's build is doing, or what it is: one line ("SolidCraft, 6 parameters,
+ *  1 body, 23 faces"), red with SolidCraft's reason when the values cannot be built. */
+export function scStatus({ sc, run }, esc) {
+  if (run?.error) return `<span class="scad-bad">${esc(run.error)} (the part is as it was)</span>`;
+  if (run) return "Rebuilding...";
+  const user = sc.params.filter((p) => p.source === "user" || p.source === "other").length;
+  const b = sc.built?.bodies ?? 0, f = sc.built?.faces ?? 0;
+  const failed = sc.built?.failures?.length ? ` · ${sc.built.failures.length} feature(s) failed` : "";
+  return esc(`SolidCraft, ${user} parameter${user === 1 ? "" : "s"}, ${b} bod${b === 1 ? "y" : "ies"}, ${f} faces${failed}`);
+}
+
+const SC_UNITS = { mm: "mm", in: "in", deg: "deg", "°": "deg" };
+
+/** A SolidCraft parameter as a field: a scrub field taking a number in its unit or an expression
+ *  (`width / 2`), a text box for a text; its comment as the tooltip and a muted line. */
+function scField(p, i, value, bad, esc) {
+  const tip = [p.comment, p.source !== "user" ? `${p.source} dimension` : "", `in the file: ${p.expression}`].filter(Boolean).join("; ");
+  const unit = p.kind === "text" ? "" : p.display_unit || "";
+  let field;
+  if (p.kind === "text") field = `<input id="sc${i}" data-sc="${i}" type="text" value="${esc(value)}" class="${bad ? "bad" : ""}">`;
+  else
+    field = scrubWrap(
+      `<input id="sc${i}" data-sc="${i}" type="text" inputmode="decimal" value="${esc(value)}" data-scrub="expr" data-unit="${esc(SC_UNITS[unit] ?? "")}"${p.value != null ? ` data-value="${p.value}"` : ""}${p.kind === "number" && Number.isInteger(p.value) && /^\s*\d+\s*$/.test(p.expression) ? ' data-typical="1"' : ""} class="${bad ? "bad" : ""}">`,
+    );
+  return `<label class="sc-param" title="${esc(tip)}"><span class="sc-name">${esc(p.name)}</span> ${field} <span class="u">${esc(unit)}</span></label>${p.comment ? `<div class="small muted scad-cap">${esc(p.comment)}</div>` : ""}`;
+}
+
+/** The parameters of a SolidCraft part as fields (`asked`: the values and configuration row as
+ *  asked for): its configuration row, favourites first then the rest in the design's order, and
+ *  the design's own sketch and feature dimensions behind "Model dimensions" (closed by default). */
+export function scFields(file, { sc, asked, run, dimsOpen, shown, changed }, esc) {
+  const values = asked.values || {};
+  const badName = run?.detail?.parameter;
+  const user = sc.params.map((p, i) => [p, i]).filter(([p]) => p.source === "user" || p.source === "other");
+  const dims = sc.params.map((p, i) => [p, i]).filter(([p]) => p.source === "sketch" || p.source === "feature");
+  const favs = user.filter(([p]) => p.favourite), rest = user.filter(([p]) => !p.favourite);
+  const one = ([p, i]) => scField(p, i, shown(p, values), badName === p.name, esc);
+  let html = `<div class="scad-fields sc-fields" id="scFields" data-file="${esc(file)}"><div class="tree-outname">Parameters <span class="muted">${esc(sc.file)}</span> <button type="button" id="scReset" class="sc-reset" title="Every value back to the file's own">Reset</button></div>
+    <div class="small muted" id="scStatus" role="status">${scStatus({ sc, run }, esc)}</div>`;
+  if (sc.configurations?.length) {
+    const cur = asked.configuration ?? "";
+    const row = sc.configurations.find((c) => c.name === cur);
+    const edited = row && JSON.stringify(changed(sc.params, values)) !== JSON.stringify(changed(sc.params, row.values));
+    html += `<label title="The design's configurations: a row sets its values">Configuration <select id="scConfig"><option value="" ${cur ? "" : "selected"}>(the file's values)</option>${sc.configurations.map((c) => `<option value="${esc(c.name)}" ${c.name === cur ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select> <span class="small muted" id="scEdited">${edited ? "(edited)" : ""}</span></label>`;
+  }
+  if (favs.length) html += `<div class="small scad-group">Favourites</div>${favs.map(one).join("")}${rest.length ? `<div class="small scad-group">Parameters</div>` : ""}`;
+  html += rest.map(one).join("");
+  if (!user.length) html += `<div class="small muted">No parameters of its own in this design: its dimensions are under Model dimensions.</div>`;
+  if (dims.length) html += `<details class="op-more sc-dims" id="scDims" ${dimsOpen ? "open" : ""}><summary>Model dimensions (${dims.length})</summary>${dims.map(one).join("")}</details>`;
+  return html + `</div>`;
+}
+
 /** The Part pane: its model, and where it sits (typed, or the handles in the 3D view). */
 export function partPane(doc, s, esc, opts = {}) {
   const m = meshModelOf(doc, s);
@@ -212,8 +265,8 @@ export function partPane(doc, s, esc, opts = {}) {
     const own = m ? `<option value="own" selected>its own: ${esc(m.file)}</option>` : s.part?.length ? `<option value="own" selected>its revolved profile</option>` : "";
     const others = (opts.choices || []).map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("");
     html += `<label>Model <select id="ptModel" aria-label="This setup's part">${own}${others}<option value="none" ${s.part?.length ? "" : "selected"}>no model</option></select></label>
-      <div class="row small"><button type="button" id="ptReplace" title="${m ? "A new STL, STEP or SCAD for the part: its placement, the setups and the operations stay; picked features are found again on it" : "An STL, STEP or SCAD for this setup's part: placed on it, its stock fitted round it"}">${m ? "Replace model..." : "Import model..."}</button>
-      ${m && !opts.scad ? '<button type="button" id="ptInch" title="The file was drawn in inches: the part made 25.4 times bigger, its stock fitted again (Undo takes it back)">File in inches (x25.4)</button>' : ""}</div>`;
+      <div class="row small"><button type="button" id="ptReplace" title="${m ? "A new STL, STEP, SCAD or SolidCraft design for the part: its placement, the setups and the operations stay; picked features are found again on it" : "An STL, STEP, SCAD or SolidCraft design for this setup's part: placed on it, its stock fitted round it"}">${m ? "Replace model..." : "Import model..."}</button>
+      ${m && !opts.scad && !opts.sc ? '<button type="button" id="ptInch" title="The file was drawn in inches: the part made 25.4 times bigger, its stock fitted again (Undo takes it back)">File in inches (x25.4)</button>' : ""}</div>`;
   }
   // (Mar: "a way in 4th to center up a part"): on the rotary axis, placed in one click
   // (Mar: preset buttons) in the vise: centred or flush in the block, and quarter turns
@@ -245,6 +298,7 @@ export function partPane(doc, s, esc, opts = {}) {
       <button type="button" data-preset="unturn" title="Not turned at all">0°</button></div>` : presets;
   if (from) return html + `<div class="muted small">It goes with the stock ${esc(from.name || from.id)} left: move and turn them together with the handles in the 3D view.</div>${handleModes(opts.handleMode, false)}${carriedPresets}</div>`;
   if (m && opts.scad) html += scadFields(m.file, opts.scad, esc);
+  if (m && opts.sc) html += scFields(m.file, opts.sc, esc);
   if (!m) return html + `<div class="muted small">${s.part?.length ? "A revolved profile stays on the rotary axis." : "This setup has no model: its operations work on the stock."}</div></div>`;
   const t = m.translate || [0, 0, 0], r = m.rotate || [0, 0, 0];
   const rotary = kindOf(s) !== "vise";

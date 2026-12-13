@@ -129,12 +129,17 @@ Steps 3, 5 and 6 wait for Mar.
    a 128 px tile at a time (a ten-thousandth of a millimetre apart, on the shader before the
    rewrite too; allowed in `exact_same`'s budget check, Mar 2026-12-10), found and removed
    ([gpu.md](gpu.md)).
+6. SolidCraft designs as parts with their parameters (Mar asked, 2026-12-13; on evaluation branch
+   `feature/solidcraft-parts`, not merged): `.sc` parts in the engine, the command line, MCP,
+   Python and the web app's Part pane, picks following faces by their SolidCraft names. Open: a
+   configuration row can suppress but not bring back a feature the file suppresses (SolidCraft's
+   edits have no unsuppress); the design module is 96 MB.
 
 Not planned for now, kept possible:
 
 - a second rotary axis (5-axis heads and tables): a move already carries a tip and a tool direction
   (`Move::Pose`); a direction leaning along X posts a comment and `M0`;
-- curves and 2D paths as geometry selections; B-rep face ids from SolidCraft;
+- curves and 2D paths as geometry selections;
 - other typefaces for engraving; OpenSCAD `include`/`use` files and `text()` fonts;
 - engraved and indexed features in the part model (the simulation summary counts them as gouges);
 - conda packages and signed release assets.

@@ -85,7 +85,10 @@ scripts beside them: parameters, values, configuration rows, and picks found aga
 names (a pocket made deeper stays picked, a suppressed one falls back to its shape and is reported,
 inferred names must agree with the shape), and `crates/marcam-step/tests/cli.rs`: `--param`,
 `--configuration`, `replace-model` and MCP `replace_model` with a design; `MARCAM_SKIP_STEP=1`
-leaves it out). The Python wheel's SolidCraft functions are tested when it is built with
+leaves it out). In the page: usereye's "a SolidCraft part and its parameters" opens
+`tests/fixtures/solidcraft/bracket.marcam.toml` (with the design, as `marcam-step` writes it), types a
+value and scrubs one (built once let go), the pocket still picked and planned deeper, a bad value in red
+with the part as it was, saved and reopened. The Python wheel's SolidCraft functions are tested when it is built with
 `MARCAM_PY_FEATURES=step`. It runs every check whatever fails; `--stop` ends at the
 first failure.
 
@@ -287,7 +290,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | one Rust test file | `cargo test -p marcam-core --test <name>` |
 | command line | `cargo test --release -p marcam-cli --lib --test cli` |
 | engine in WebAssembly | `node crates/marcam-wasm/js/test.mjs` |
-| JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs` (a part with a flat on one side centred on its own axis on the 4th axis; with a 33 MB ASCII STL read a piece at a time: the same triangles, its share read said, at least 15 MB a second; in the page: usereye's "a big ASCII STL", 134 MB imported and in a project, the page answering all the while, and a broken one's line said), `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
+| JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs` (a part with a flat on one side centred on its own axis on the 4th axis; with a 33 MB ASCII STL read a piece at a time: the same triangles, its share read said, at least 15 MB a second; in the page: usereye's "a big ASCII STL", 134 MB imported and in a project, the page answering all the while, and a broken one's line said), `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `solidcraft.test.mjs` (SolidCraft parts: parameters grouped, values changed, the bundle's files, face names; and the design module itself when `web/pkg/marcam_sc.wasm` is built), `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
 | web app | `node web/tests/e2e.mjs` |
 | the CLI and the browser plan the same G-code | `node web/tests/same_plan.mjs` (needs the release CLI) |
 | stateful UI | `node web/tests/stress.mjs --only scenarios --match "<words>"`; a failure prints `--seeds` to replay |

@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crc32, inflateSync } from "node:zlib";
+import { crc32, inflateRawSync, inflateSync } from "node:zlib";
 import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
@@ -222,6 +222,26 @@ function asciiStl(bytes) {
 }
 
 /** A zip of `[name, bytes]` files, stored (not compressed). */
+/** A zip's files by name (stored or deflated), as the app's File > Save writes them. */
+function zipEntries(buf) {
+  const out = new Map();
+  for (let at = 0; at + 30 <= buf.length && buf.readUInt32LE(at) === 0x04034b50; ) {
+    const flags = buf.readUInt16LE(at + 6), method = buf.readUInt16LE(at + 8);
+    let size = buf.readUInt32LE(at + 18);
+    const n = buf.readUInt16LE(at + 26), x = buf.readUInt16LE(at + 28);
+    const name = buf.subarray(at + 30, at + 30 + n).toString("utf8"), from = at + 30 + n + x;
+    // (sizes after the data: from the central directory)
+    if (flags & 8) {
+      const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+      for (let c = buf.readUInt32LE(end + 16); buf.readUInt32LE(c) === 0x02014b50; c += 46 + buf.readUInt16LE(c + 28) + buf.readUInt16LE(c + 30) + buf.readUInt16LE(c + 32))
+        if (buf.readUInt32LE(c + 42) === at) size = buf.readUInt32LE(c + 20);
+    }
+    const data = buf.subarray(from, from + size);
+    out.set(name, method === 8 ? inflateRawSync(data) : Buffer.from(data));
+    at = from + size + (flags & 8 ? (buf.readUInt32LE(from + size) === 0x08074b50 ? 16 : 12) : 0);
+  }
+  return out;
+}
 function storedZip(files) {
   const chunks = [], dir = [];
   let at = 0;
@@ -8508,6 +8528,142 @@ try {
     await toggle("The stock as the setup starts", true);
     await toggle("Simulated stock", false);
     await clean("a new 4th-axis setup and a slow .scad");
+  }
+  // ---------------------------------------------------------------- a SolidCraft part and its parameters
+  // (Mar, 2026-12-13: "use solidcraft models with parametric entry natively, similar to the openscad
+  // part import") the bracket design as a project (tests/fixtures/solidcraft: a pocket picked, as
+  // marcam-step writes it): its parameters in the Part pane, favourites first, the model's own
+  // dimensions closed; a value typed and one scrubbed build the part again and replan, the pocket
+  // still picked (by its faces' names); a value SolidCraft cannot take said in red, the part as it
+  // was; saved, the design beside the part and only the changed values kept; reopened, as saved
+  if (want("a SolidCraft part and its parameters")) {
+    const dl = mkdtempSync(join(tmpdir(), "marcam-sc-"));
+    const fx = join(root, "tests", "fixtures", "solidcraft");
+    // (beside, not in the downloads: saved, it keeps the name it was opened with)
+    const bundle = join(mkdtempSync(join(tmpdir(), "marcam-sc-in-")), "bracket_in.marcam");
+    writeFileSync(bundle, storedZip([
+      ["project.toml", readFileSync(join(fx, "bracket.marcam.toml"))],
+      ["bracket.sc", readFileSync(join(fx, "bracket.sc"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    };
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && !/Rebuilding/.test(document.getElementById('scStatus')?.textContent || '')"), "planned", 240000 * SLACK).catch(() => {});
+      await settled();
+    };
+    /** The part's box (engine), the pocket operation's error, the G-code's deepest cut. */
+    const state = () => read(`(async () => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); const s = d.setups[0]; const [lo, hi] = (await M.engine('meshTriangles', d, { setup: s.id }, M.state.mesh)).result.bounds; const op = s.operations.find((o) => o.id === 'op1'); const g = (M.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); let z = Infinity; for (const l of g.split(String.fromCharCode(10))) { if (!/^G0?1\\b/.test(l)) continue; const m = /Z(-?[0-9.]+)/.exec(l); if (m) z = Math.min(z, +m[1]); } const pick = op?.picks?.[0]; return { size: [0, 1, 2].map((i) => +(hi[i] - lo[i]).toFixed(3)), error: op?.error || null, depth: pick?.data?.depth ?? null, names: pick?.names?.length || 0, deepest: z === Infinity ? null : +z.toFixed(3), lines: g.split(String.fromCharCode(10)).length, model: d.models[0] }; })()`);
+    const pane = () => read(`(() => { const vis = ${VISIBLE}; const box = document.getElementById('scFields'); if (!box || !vis(box)) return null; const f = [...box.querySelectorAll(':scope > label.sc-param')].map((l) => { const i = l.querySelector('input'); return { name: l.querySelector('.sc-name').textContent, value: i.value, scrub: i.dataset.scrub || null, type: i.type, bad: i.classList.contains('bad'), tip: l.title }; }); const st = document.getElementById('scStatus'); return { fields: f, status: st.textContent, red: !!st.querySelector('.scad-bad'), dims: document.getElementById('scDims')?.querySelector('summary').textContent || null, dimsOpen: !!document.getElementById('scDims')?.open, config: document.getElementById('scConfig')?.value ?? null, edited: document.getElementById('scEdited')?.textContent || '' }; })()`);
+    const fieldAt = (name) => read(`(() => { for (const l of document.querySelectorAll('#scFields label.sc-param')) { if (l.querySelector('.sc-name').textContent !== ${JSON.stringify(name)}) continue; const e = l.querySelector('input'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; } return null; })()`);
+    const typeIn = async (name, text) => {
+      const at = await fieldAt(name);
+      if (!at) return false;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(150);
+      await key("a", 2);
+      for (const c of text) await type(c);
+      await key("Tab");
+      return true;
+    };
+    const partPane = async () => {
+      await click("#tree .tree-setup.active [data-act=part]").catch(() => {});
+      await waitFor(() => pane(), "the Part pane's parameters", 60000).catch(() => {});
+      await sleep(500);
+    };
+    // opened: the design built at the project's values, its parameters shown
+    await give("#projectOpenFile", bundle);
+    await waitFor(async () => /^Opened/.test(await read("document.getElementById('status').textContent")) && (await partDrawn()), "the bracket opened", 180000 * SLACK).catch(() => {});
+    await planned();
+    await partPane();
+    const p0 = await pane();
+    const s0 = await state();
+    await shot("solidcraft_part_pane");
+    check("a SolidCraft design opened: its part drawn, 80 x 40 x 38, the pocket planned", !!(await partDrawn()) && JSON.stringify(s0.size) === "[80,40,38]" && !s0.error && s0.deepest != null && Math.abs(s0.deepest - 5) < 0.05, JSON.stringify(s0));
+    check("its Part pane: \"SolidCraft, 9 parameters, 1 body, 17 faces\"", p0?.status === "SolidCraft, 9 parameters, 1 body, 17 faces", JSON.stringify(p0?.status));
+    check("its parameters: favourites first (width, height), then the rest in the design's order; the text one a text box; comments as tooltips",
+      !!p0 && p0.fields.map((f) => f.name).join() === "width,height,depth,thickness,hole_d,hole_count,fillet_r,pocket_depth,label" && p0.fields.find((f) => f.name === "label")?.type === "text" && !p0.fields.find((f) => f.name === "label")?.scrub && p0.fields.find((f) => f.name === "width")?.scrub === "expr" && /Plate|along|length|width/i.test(p0.fields.find((f) => f.name === "width")?.tip || ""),
+      JSON.stringify(p0?.fields.map((f) => [f.name, f.value, f.type, f.scrub])));
+    check("the model's own dimensions behind \"Model dimensions (n)\", closed; its configuration row shown", !!p0 && /^Model dimensions \(\d+\)$/.test(p0.dims || "") && !p0.dimsOpen && p0.config === "Standard", JSON.stringify({ dims: p0?.dims, open: p0?.dimsOpen, config: p0?.config }));
+    // typed: the pocket 5 deep; the part built again, the pocket still picked, planned deeper
+    await typeIn("pocket_depth", "5");
+    await sleep(800);
+    await planned();
+    const s1 = await state(), p1 = await pane();
+    await shot("solidcraft_typed");
+    check("pocket_depth typed 5: the part built again and replanned, the pocket still picked (by its faces' names), cut 2 mm deeper",
+      !s1.error && s1.depth === 5 && s1.names === 5 && s1.deepest != null && Math.abs(s1.deepest - 3) < 0.05 && p1?.fields.find((f) => f.name === "pocket_depth")?.value === "5" && p1?.edited === "(edited)",
+      JSON.stringify({ s1, field: p1?.fields.find((f) => f.name === "pocket_depth"), edited: p1?.edited }));
+    // scrubbed: width dragged 60 px right, built again only once let go
+    const w = await fieldAt("width");
+    let mid = null;
+    if (w) {
+      await read("(() => { window.__scBuilds = 0; const M = window.__marcam; const was = M.project.setSc; M.project.setSc = (...a) => (window.__scBuilds++, was(...a)); return true; })()");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: w[0], y: w[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: w[0], y: w[1], button: "left", clickCount: 1 });
+      for (let i = 1; i <= 15; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: w[0] + i * 4, y: w[1], button: "left", buttons: 1 });
+      await sleep(1200);
+      mid = await read("({ value: [...document.querySelectorAll('#scFields label.sc-param')].find((l) => l.querySelector('.sc-name').textContent === 'width').querySelector('input').value, builds: window.__scBuilds, dragging: !!document.querySelector('#scFields .scrub.scrubbing') })");
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: w[0] + 60, y: w[1], button: "left", clickCount: 1 });
+      await sleep(1500);
+      await planned();
+    }
+    const s2 = await state(), p2 = await pane();
+    const width = +(p2?.fields.find((f) => f.name === "width")?.value ?? NaN);
+    await shot("solidcraft_scrubbed");
+    check("width scrubbed: nothing built while dragged; let go, the part built at the new width and replanned, the pocket still picked",
+      !!mid && mid.dragging && mid.builds === 0 && +mid.value > 80 && width === +mid.value && Math.abs(s2.size[0] - width) < 0.01 && !s2.error && s2.lines > 10,
+      JSON.stringify({ mid, width, s2: { size: s2.size, error: s2.error, lines: s2.lines } }));
+    // a value SolidCraft cannot take: said in red, the part as it was
+    await typeIn("height", "abc");
+    await sleep(800);
+    await planned();
+    const s3 = await state(), p3 = await pane();
+    await shot("solidcraft_bad_value");
+    check("height typed \"abc\": SolidCraft's reason in red, the part and its toolpaths as they were", !!p3?.red && /as it was/.test(p3.status) && JSON.stringify(s3.size) === JSON.stringify(s2.size) && s3.lines === s2.lines, JSON.stringify({ status: p3?.status, red: p3?.red, size: s3.size, lines: [s2.lines, s3.lines] }));
+    await typeIn("height", "30");
+    await sleep(800);
+    await planned();
+    const s4 = await state(), p4 = await pane();
+    check("then 30 typed: built, the red line gone", !p4?.red && /^SolidCraft, /.test(p4?.status || "") && Math.abs(s4.size[2] - 38) < 0.01 && !s4.error, JSON.stringify({ status: p4?.status, size: s4.size }));
+    // saved: the part, the design beside it, only the values changed kept in the project
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectSave");
+    let saved = [];
+    const t0 = Date.now();
+    while (Date.now() - t0 < 20000 && !(saved = readdirSync(dl).filter((f) => /\.marcam$/.test(f))).length) await sleep(200);
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    const entries = saved.length ? zipEntries(readFileSync(join(dl, saved[0]))) : new Map();
+    const toml = entries.get("project.toml")?.toString("utf8") || "";
+    check("saved: the .marcam keeps the part's STL, the design beside it and the values changed (pocket_depth, width)",
+      entries.has("bracket.stl") && entries.has("bracket.sc") && /\[models\.solidcraft\]/.test(toml) && /pocket_depth = "5"/.test(toml) && new RegExp(`width = "${width}"`).test(toml) && !/depth = "40/.test(toml),
+      JSON.stringify({ saved, entries: [...entries.keys()], solidcraft: /\[models\.solidcraft\][^[]*/.exec(toml)?.[0] }));
+    // reopened: the same part, the same values
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    if (saved.length) await give("#projectOpenFile", join(dl, saved[0]));
+    await waitFor(async () => /^Opened/.test(await read("document.getElementById('status').textContent")) && (await partDrawn()), "the saved bracket opened", 180000 * SLACK).catch(() => {});
+    await planned();
+    await partPane();
+    const s5 = await state(), p5 = await pane();
+    await shot("solidcraft_reopened");
+    check("reopened: the part as saved, its fields with the values typed and scrubbed, the pocket planned as before",
+      JSON.stringify(s5.size) === JSON.stringify(s4.size) && p5?.fields.find((f) => f.name === "pocket_depth")?.value === "5" && +p5?.fields.find((f) => f.name === "width")?.value === width && !s5.error && s5.deepest === s4.deepest,
+      JSON.stringify({ s5: { size: s5.size, error: s5.error, deepest: s5.deepest }, s4: { size: s4.size, deepest: s4.deepest }, fields: p5?.fields.map((f) => [f.name, f.value]) }));
+    await clean("a SolidCraft part and its parameters");
   }
   // ---------------------------------------------------------------- a new vise setup's work zero
   // (Mar: "WCS should default to lower left top face corner of stock") New project, + Add setup: its

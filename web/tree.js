@@ -9,8 +9,9 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 import { decodePainted, isPainted, setupSurfacePick } from "./surfacepick.js";
 import { describeStock, ncName, programName, stockRadius } from "./project.js";
 import { parseField } from "./scad.js";
+import * as scMod from "./solidcraft.js";
 import { deletePreset, matchingPreset, presetsOf, savePreset, setDefault } from "./fixturepresets.js";
-import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, stockPane } from "./stockpane.js";
+import { applyFixtureField, applyPartField, applyStockField, carriedFrom, carryQuick, FIXTURES, fixtureOf, fixturePane, fitStock, meshModelOf, partPane, rangesFollow, scadStatus, scStatus, stockPane } from "./stockpane.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { moveSetup, scaleSetup } from "./handles.js";
 import { lightUp } from "./pickhighlight.js";
@@ -386,12 +387,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       html += exportPane(s, s.exports.find((e) => e.name === t.export));
     } else if (t.focus === "stock" && !t.selected) {
       const m = meshModelOf(t.doc, s);
-      html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null });
+      html += stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null });
     } else if (t.focus === "part" && !t.selected) {
       // (the size line as high as it was while the new size is worked out: its "Size ..." one line where
       // the size had wrapped to two moved every button below it up and back down; full-16, Ubuntu)
       const sizeEl = $("ptSize");
-      html += partPane(t.doc, s, esc, { handleMode: state.handleMode, scaleLock: state.scaleLock, moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
+      html += partPane(t.doc, s, esc, { handleMode: state.handleMode, scaleLock: state.scaleLock, moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), sc: scInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
     } else if (!t.selected) {
@@ -403,7 +404,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         ${typeRow(s)}
         ${t.setupNotes?.[s.id] ? `<div class="small setup-note" id="setupNote">${esc(t.setupNotes[s.id])}</div>` : ""}
         ${sourcePick(s)}
-        ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null })}
+        ${stockPane(t.doc, s, esc, { canFit: !!(m && window.__marcam.meshFor?.(m.file)), margin: t.stMargin, moreOpen: t.stMore, length: carryLength(s), scad: s.stock?.shape === "file" ? scadInfo(s.stock.file) : null, sc: s.stock?.shape === "file" ? scInfo(s.stock.file) : null })}
         ${wcs.pane(s)}
         ${options.pane(s)}
         <div class="row small">${kindOfSetup(s) === "vise" ? "" : '<button type="button" id="treeWizard" title="Add turning, knurl and chamfer from the model\'s faces">Knurl wizard</button> <select id="treeWizardPattern" aria-label="The knurl the wizard adds" title="The knurl the wizard adds: diamond (helices crossing) or straight (along the axis)"><option value="diamond">diamond</option><option value="straight">straight</option></select>'}
@@ -1793,11 +1794,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const boundsOf = (x) => (x?.data.lit ? [x.data.lit] : x?.faces || []);
   /** The same signature, but for its numbers' last digits: the project read and written by the
    *  engine can change those (a face's area: picked, and not in the list). */
-  function sameSig(a, b) {
+  function sameSig(a, b, top = true) {
     if (typeof a === "number" && typeof b === "number") return a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
     if (!a || !b || typeof a !== "object" || typeof b !== "object") return a === b;
-    const k = Object.keys(a);
-    return k.length === Object.keys(b).length && k.every((x) => x in b && sameSig(a[x], b[x]));
+    // (a SolidCraft part's pick keeps its faces' names beside its numbers: not part of what it is)
+    const keys = (o) => Object.keys(o).filter((x) => !(top && x === "names"));
+    const k = keys(a);
+    return k.length === keys(b).length && k.every((x) => x in b && sameSig(a[x], b[x], false));
   }
   function initialSel(op, list, mode) {
     // its picks, as it keeps them (each feature's signature)
@@ -2018,8 +2021,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return hit ? { ...t.regions.list[t.regions.of[hit.faceIndex]], point: t.pickMesh.worldToLocal(hit.point), tri: hit.faceIndex } : null;
   }
 
-  /** What an operation keeps of its picks: each feature's signature (kind, position, size). */
-  const sigsOf = (list, ids) => ids.map((id) => list.find((x) => x.id === id)?.signature).filter(Boolean);
+  /** What an operation keeps of its picks: each feature's signature (kind, position, size); on a
+   *  SolidCraft part, with its faces' names too (`names`: what finds it again when the part is
+   *  built at new values, see replace.rs). */
+  const sigsOf = (list, ids) => {
+    const s = setup(), built = s && window.__marcam.project?.scOf?.(meshModelOf(t.doc, s)?.file)?.built;
+    return ids.map((id) => list.find((x) => x.id === id)).filter((x) => x?.signature).map((x) => {
+      const names = built && scMod.namesOf(built, boundsOf(x));
+      return names ? { ...x.signature, names } : x.signature;
+    });
+  };
   /** Every pick removed: the types that need one are said to have none ([`cleared`]), not planned till
    *  picked again; or what was picked was worked out again from their coordinates
    *  ([`initialSel`]). */
@@ -2422,6 +2433,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.id === "wcsPick") return wcs.picking ? wcs.endPick() : wcs.startPick();
     if (el.id === "ptReplace") {
       $("replaceModelFile").click();
+      return;
+    }
+    // (a SolidCraft part's values back to the file's own)
+    if (el.id === "scReset") {
+      const box = el.closest("#scFields");
+      if (box) window.__marcam.project.setSc(box.dataset.file, { reset: true });
       return;
     }
     // (Mar: a stock from a file) its file chosen
@@ -3086,6 +3103,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.closest?.("#setupOptions")) return options.onField(el);
     if (await wcs.onField(el)) return;
     if (el.dataset?.scad) return applyScad(el);
+    if (el.dataset?.sc) return applySc(el);
+    if (el.id === "scConfig") return applyScConfig(el);
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
       // (applied now: not again a moment later, as typed; a scrub field let go sends both)
       if (el.tagName === "INPUT" && el.dataset?.scrub != null) clearTimeout(paneTimer);
@@ -3266,6 +3285,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT") return;
     if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
+    // (a SolidCraft value: built again once typed, or once a scrub is let go, not while dragged)
+    if (el.dataset?.sc) return el.closest(".scrubbing") ? undefined : paneLater(el, 700, (e) => applySc(e));
     // (Mar #30) a scale typed (%): locked, the other two the same
     if (/^ptS[XYZ]$/.test(el.id)) {
       if (state.scaleLock !== false) for (const a of "XYZ") if ($(`ptS${a}`) && $(`ptS${a}`) !== el) $(`ptS${a}`).value = el.value;
@@ -3381,6 +3402,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     options.onToggle(ev.target);
     if (ev.target.id === "stMore") t.stMore = ev.target.open;
     if (ev.target.id === "ptMore") t.ptMore = ev.target.open;
+    if (ev.target.id === "scDims") t.scDims = ev.target.open;
   }, true);
   $("tree").addEventListener("submit", async (ev) => {
     // (the operation's form; the setup's form in the details is the setup dialog's own)
@@ -3762,6 +3784,40 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (JSON.stringify(v) === JSON.stringify(info.values[p.name] ?? p.initial)) return;
     window.__marcam.project.setScad(box.dataset.file, p.name, v);
   }
+  /** A SolidCraft part's design, values and build, for its fields; null for another part. */
+  function scInfo(file) {
+    const pr = window.__marcam.project;
+    const sc = pr?.scOf?.(file);
+    if (!sc) return null;
+    return { sc, asked: pr.scAsked(file), run: pr.scState(file), dimsOpen: !!t.scDims, shown: scMod.shown, changed: scMod.changedValues };
+  }
+  /** A parameter's field changed: the part built again (an expression as typed: SolidCraft says
+   *  whether it can be built). */
+  function applySc(el) {
+    const box = el.closest("#scFields");
+    const info = box && scInfo(box.dataset.file);
+    const p = info?.sc.params[+el.dataset.sc];
+    if (!p) return;
+    const v = el.value.trim();
+    if (!v && p.kind !== "text") return;
+    if (v === scMod.shown(p, info.asked.values)) return;
+    window.__marcam.project.setSc(box.dataset.file, { name: p.name, value: v });
+  }
+  function applyScConfig(el) {
+    const box = el.closest("#scFields");
+    if (box) window.__marcam.project.setSc(box.dataset.file, { configuration: el.value || null });
+  }
+  /** The build begun, done or failed: its line and fields' marks, the fields left alone. */
+  function scState() {
+    const box = $("scFields"), line = $("scStatus");
+    const info = box && scInfo(box.dataset.file);
+    if (!info || !line) return;
+    line.innerHTML = scStatus(info, esc);
+    const bad = info.run?.detail?.parameter;
+    for (const el of box.querySelectorAll("[data-sc]")) el.classList.toggle("bad", !!bad && info.sc.params[+el.dataset.sc]?.name === bad);
+    // (done: the fields show the values as built; the edited mark follows)
+    if (!info.run) refresh?.();
+  }
   /** The render begun, done or failed: its line in the Part pane, the fields left alone. */
   function scadState() {
     const box = $("scadFields"), line = $("scadStatus");
@@ -3770,5 +3826,5 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
   // and a slider whose profile was asked before the grades were saved kept the estimates)
-  return { profilesChanged: () => state.tree.profilesChanged(), scadState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  return { profilesChanged: () => state.tree.profilesChanged(), scadState, scState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }

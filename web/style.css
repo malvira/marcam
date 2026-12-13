@@ -504,6 +504,19 @@ details.menu[open] > summary { background: rgba(255, 255, 255, 0.16); }
 .scad-cap { margin: -2px 0 2px; }
 .scad-fields input.bad, .scad-bad { color: var(--bad); }
 .scad-fields #scadStatus { min-height: 1.3em; }
+/* a SolidCraft part's parameters (stockpane.js scFields): rows as the pane's, names as code */
+.sc-fields > label, .sc-dims > label { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr) 28px; align-items: center; column-gap: 8px; color: var(--ink2); font-size: 12.5px; }
+.sc-fields > label > select, .sc-fields > label > input, .sc-dims > label > input { width: 100%; min-width: 0; }
+.sc-fields .sc-name { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-fields > label > .u, .sc-dims > label > .u { color: var(--muted); }
+.sc-fields .tree-outname { display: flex; align-items: baseline; gap: 8px; }
+.sc-fields .sc-reset { margin-left: auto; padding: 1px 8px; font-size: 12px; }
+.sc-fields #scStatus { min-height: 1.3em; }
+.sc-fields #scEdited { grid-column: 3; }
+.sc-fields input.bad { color: var(--bad); border-color: var(--bad) !important; }
+.sc-fields .scad-cap { padding-left: calc(var(--label-w) + 8px); }
+.sc-dims > summary { padding: 4px 0; color: var(--accent); cursor: pointer; }
+.sc-dims { display: flex; flex-direction: column; gap: 4px; }
 
 /* the setup's work zero (WCS): its pane, and picking it in the view */
 .wcs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

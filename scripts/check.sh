@@ -190,6 +190,7 @@ step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.
 step "the full run's stall watch" $RETRY web/tests/stallwatch.test.mjs
 step "scrub fields: steps and typed values" $RETRY web/tests/scrub.test.mjs
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
+step "SolidCraft parts: parameters, values, files" $RETRY web/tests/solidcraft.test.mjs
 PART=e2e
 step "web app (e2e)" $RETRY web/tests/e2e.mjs
 if [ -n "$MARCAM_PREBUILT" ]; then

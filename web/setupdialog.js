@@ -661,6 +661,8 @@ export function setupDialog({ $, state, parseStl, readPart, partSummary, placePa
         ascii: !!c.parsed?.ascii,
         step: c.parsed?.step ?? null,
         scad: c.parsed?.scad ?? null,
+        sc: c.parsed?.sc ?? null,
+        scStl: c.parsed?.scStl ?? null,
       };
       cur = null;
       dlg.close();
