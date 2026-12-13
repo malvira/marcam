@@ -12,7 +12,7 @@ members = [
     "adapters/solidcraft",
     "examples/embed/rust",
 ]
-exclude = ["crates/web-time-shim"]
+exclude = ["crates/web-time-shim", "crates/getrandom-shim"]
 # the Python extension needs a Python toolchain; build it with scripts/build-python
 default-members = ["crates/marcam-core", "crates/marcam-cli", "crates/marcam-wasm", "crates/marcam-fixtures", "crates/marcam-capi"]
 
@@ -51,3 +51,5 @@ codegen-units = 1
 # WebAssembly, so the STEP module loads with no glue at all (crates/web-time-shim).
 [patch.crates-io]
 web-time = { path = "crates/web-time-shim" }
+# getrandom 0.2 without imports in the browser's STEP module (it is seeded from the page: ms_seed)
+getrandom = { path = "crates/getrandom-shim" }

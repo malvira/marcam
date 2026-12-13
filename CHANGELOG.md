@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### STEP import on SolidCraft's kernel of 2026-12-13 (branch feature/solidcraft-parts)
+
+- The STEP reader's SolidCraft pin moves from `31a14ba` to `60935004` (SolidCraft main, 2026-12-13).
+  On the test files, faces and bounds are unchanged except one: a hub floor that wraps around its
+  surface (`wound_face.step`) is now made by the kernel itself, as two faces split by a seam,
+  instead of being meshed from the file as one. Some curved faces take fewer triangles at the
+  same chord (the knob 3,998 → 3,870 at 0.01 mm). Mar's impeller STEP keeps its 46 faces and size,
+  but is now read as surfaces (the kernel cannot close the seams of one face, and one face is meshed
+  from the file): 42,973 triangles at 0.01 mm instead of 442,519.
+- The browser's STEP module grows from 18.5 MB to 28.4 MB: it now carries SolidCraft's design
+  reader too, for SolidCraft parts (next). It still imports nothing from the page.
+
 ### Stock and setup suggestions (survey item 35, branch feature/survey-35-suggest)
 
 - `marcam suggest <part.stl>` (and `marcam::suggest` in Rust): the smallest block for the part,

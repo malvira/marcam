@@ -8,7 +8,8 @@ lists the code that is notable or is shipped with marcam.
 
 STEP files are read with [SolidCraft](https://github.com/tangency-labs/solidcraft)'s B-rep kernel,
 through the `marcam-step` crate (`crates/marcam-step`). The kernel is a cargo git dependency pinned
-to one revision (see `crates/marcam-step/Cargo.toml`); nothing of it is copied into this
+to one revision (`60935004cf0b9c4e65f689dc7338da0d8550fd41`, SolidCraft's main of 2026-12-13; see
+`crates/marcam-step/Cargo.toml`); nothing of it is copied into this
 repository. It is built:
 
 - into the `marcam-step` command (the marcam command line reading STEP parts too:
@@ -21,6 +22,8 @@ repository. It is built:
 | --- | --- | --- |
 | solidcraft-kernel, solidcraft-geom, solidcraft-profile, solidcraft-smlib | SolidCraft | MIT OR Apache-2.0 |
 | solidcore, solidcore-record, solidcore-ops, solidcore-tess, solidcore-step, solidcore-convert | SolidCore (in SolidCraft's repository) | Apache-2.0 |
+| solidcraft-exchange, solidcraft-io, solidcraft-doc (SolidCraft designs: open, parameters, build) and their SolidCraft dependencies | SolidCraft | MIT OR Apache-2.0 |
+| pgp (SolidCraft's design reader checks signed designs with it) | rPGP | MIT OR Apache-2.0 |
 | spade (faces the kernel leaves out, triangulated by marcam-step itself; already in the kernel's tree) | Stefan Altmayer | MIT OR Apache-2.0 |
 
 marcam uses SolidCraft's open geometry code and, for the web app's look, the colour values and
@@ -35,7 +38,17 @@ The licences of SolidCraft's own dependencies are listed in its `THIRD-PARTY-LIC
 SolidCraft's kernel times itself with the `web-time` crate (MIT OR Apache-2.0). marcam replaces
 it, through `[patch.crates-io]` in the workspace manifest, with its own stand-in
 (`crates/web-time-shim`, Apache-2.0): `std::time` natively, a clock that stands still in
-WebAssembly. This way the browser's STEP module needs no wasm-bindgen glue.
+WebAssembly. This way the browser's STEP module needs no wasm-bindgen glue. Its wall clock
+(`SystemTime`, which `pgp` reads to date signatures) reads the time the page last gave the module.
+
+### `getrandom` 0.2
+
+SolidCraft's design crates ask `getrandom` 0.2 (MIT OR Apache-2.0) for random bytes (new object
+ids, `pgp`). Its browser support would import the page's crypto through wasm-bindgen, so marcam
+replaces it, again through `[patch.crates-io]`, with `crates/getrandom-shim` (MIT OR Apache-2.0):
+the operating system's source natively (through `getrandom` 0.4), and in WebAssembly a stream seeded
+by the page from `crypto.getRandomValues`. That stream is not for keys or secrets; the module makes
+none.
 
 ## OpenSCAD parts: OpenSCAD
 

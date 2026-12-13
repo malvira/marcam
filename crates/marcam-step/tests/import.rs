@@ -208,18 +208,23 @@ fn area(m: &Mesh) -> f64 {
 }
 
 /// A face wound round its surface that no iso line can seam (an impeller's hub floor: blade
-/// roots twisted past every angle; tests/fixtures/step/make_wound_face.py). The kernel cannot
-/// make it, so it is meshed from the file: all of it, within the chord, facing up.
+/// roots twisted past every angle; tests/fixtures/step/make_wound_face.py). Up to SolidCraft
+/// 31a14ba the kernel could not make it, so it was meshed from the file; since 60935004 the
+/// kernel adds a seam edge itself and makes it as two faces. Either way: all of it, within the
+/// chord, facing up.
 #[test]
 fn a_face_the_kernel_cannot_make_is_meshed_from_the_file() {
     for chord in [0.05, 0.01] {
         let p = marcam_step::import(&fixture("wound_face.step"), chord).unwrap();
-        assert_eq!((p.bodies, p.faces), (1, 1), "{:?}", p.warnings);
+        assert_eq!(p.bodies, 1, "{:?}", p.warnings);
+        let from_file = p
+            .warnings
+            .iter()
+            .any(|w| w.contains("meshed from the file"));
         assert!(
-            p.warnings
-                .iter()
-                .any(|w| w.contains("meshed from the file")),
-            "{:?}",
+            (p.faces == 1 && from_file) || (p.faces == 2 && !from_file),
+            "{} faces: {:?}",
+            p.faces,
             p.warnings
         );
         assert!(

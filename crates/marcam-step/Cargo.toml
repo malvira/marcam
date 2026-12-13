@@ -30,14 +30,21 @@ marcam-core = { path = "../marcam-core" }
 marcam-cli = { path = "../marcam-cli", optional = true }
 serde_json = "1"
 # SolidCraft (MIT OR Apache-2.0) and its SolidCore kernel (Apache-2.0), pinned to one commit
-solidcraft-kernel = { git = "https://github.com/tangency-labs/solidcraft", rev = "31a14bace97c3d1b7ed6a927b49d6a67f1066f73" }
-solidcore-tess = { git = "https://github.com/tangency-labs/solidcraft", rev = "31a14bace97c3d1b7ed6a927b49d6a67f1066f73" }
+solidcraft-kernel = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
 # for faces the kernel leaves out: the file's geometry (solidcore-step) and a constrained
 # triangulation (spade, MIT OR Apache-2.0; already in the kernel's tree)
-solidcore-step = { git = "https://github.com/tangency-labs/solidcraft", rev = "31a14bace97c3d1b7ed6a927b49d6a67f1066f73" }
+solidcore-step = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
 spade = "2.15"
+# SolidCraft designs (.sc): open one, list its parameters, build it at new values (src/solidcraft.rs)
+solidcraft-exchange = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
+solidcraft-io = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
+solidcraft-doc = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
+serde = { version = "1", features = ["derive"] }
+# the browser module has no imports: getrandom 0.2 is patched (crates/getrandom-shim) and seeded by ms_seed
+getrandom = "0.2"
 
 [dev-dependencies]
 # (the STEP fixture's generator: examples/pockets_step.rs)
-solidcore-record = { git = "https://github.com/tangency-labs/solidcraft", rev = "31a14bace97c3d1b7ed6a927b49d6a67f1066f73" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
 serde_json = "1"
