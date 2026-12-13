@@ -1322,6 +1322,16 @@ struct CachedOp {
     /// Refused as too fine to plan ([`too_fine`]): the same inputs are refused again at once
     /// (the budget counts work, not time, so the outcome is the same).
     refused: Option<String>,
+    /// Whether it was kept: one that cut nothing is taken back out, its tool change with it, and
+    /// the tool before it is still in the spindle. (full-30, stress: knob_finish with every type
+    /// added, a rotary turning with T1 that cut nothing replayed from the cache as if T1 were in,
+    /// and the parting after it with T1 was written with no tool change)
+    #[serde(default = "kept_default")]
+    kept: bool,
+}
+
+fn kept_default() -> bool {
+    true
 }
 
 impl PlanCache {
@@ -1831,6 +1841,7 @@ fn refuse(cache: Option<&mut PlanCache>, key: Option<u64>, e: Error) -> Error {
                 exit: (None, None, 0.0, None),
                 warnings: Vec::new(),
                 refused: Some(e.to_string()),
+                kept: false,
             },
         );
     }
@@ -2336,7 +2347,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 b.warnings.extend(hit.warnings.iter().cloned());
                 warn_ops.push((op_id, op_warn_start, b.warnings.len()));
                 *next_op += 1;
-                if current != Some(number) {
+                if hit.kept && current != Some(number) {
                     current = Some(number);
                     first_tool.get_or_insert((number, tool.description.clone()));
                 }
@@ -4159,6 +4170,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     }
             )
         );
+        let mut kept = true;
         if !own
             && !b.moves[op_start..].iter().any(|m| {
                 matches!(
@@ -4169,6 +4181,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         {
             b.moves.truncate(cache_from + 1);
             (b.x, b.r, b.a, b.p3, current, first_tool) = before_op;
+            kept = false;
         }
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
             cache.keep(
@@ -4178,6 +4191,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     exit: (b.x, b.r, b.a, b.p3),
                     warnings: b.warnings[warn_from..].to_vec(),
                     refused: None,
+                    kept,
                 },
             );
         }

@@ -350,7 +350,8 @@ the block, as the operations before it left it, is open: `tests/thread_boss_room
 up in it: `tests/pickables.rs`'s `facing_cuts_over_holes_and_keeps_off_what_stands_up`.
 
 The caches that make planning faster must not change a bit of what is planned or checked:
-`tests/plan_cache.rs` (operations reused), `tests/index_cache.rs` (drop-cutter indexes kept: plans and
+`tests/plan_cache.rs` (operations reused), `crates/marcam-wasm/tests/cache_tool_change.rs` (full-30's
+stress red: an operation that cut nothing, replayed, keeps the tool change of the one after it), `tests/index_cache.rs` (drop-cutter indexes kept: plans and
 checks the same with it off, over every example and an indexed knob), `tests/check_cache.rs` (the
 gouge and holder checks taken up after first, last and no-op edits, holders, tools and the part
 changed, the same as from the start), `tests/carry_cache.rs` (the setup before a carried stock planned
