@@ -1,0 +1,22 @@
+{"description": "marcam test fixture: a parametric bracket. A base plate (width x depth x thickness) with an upright arm at its back, a row of hole_count holes along the front, a pocket in the plate and a text label parameter. Configurations Standard and Long arm; Long arm also suppresses the pocket. Build with: solidcraft-cli run bracket.json --save bracket.sc",
+ "commands": [
+  {"command": "parameters.add", "params": {"name": "width", "expression": "80 mm", "favorite": true, "comment": "Plate length along X"}},
+  {"command": "parameters.add", "params": {"name": "height", "expression": "30 mm", "favorite": true, "comment": "Arm height above the plate"}},
+  {"command": "parameters.add", "params": {"name": "depth", "expression": "40 mm", "comment": "Plate depth along Y"}},
+  {"command": "parameters.add", "params": {"name": "thickness", "expression": "8 mm", "comment": "Plate and arm thickness"}},
+  {"command": "parameters.add", "params": {"name": "hole_d", "expression": "6 mm", "comment": "Hole diameter"}},
+  {"command": "parameters.add", "params": {"name": "hole_count", "expression": "3", "unit": "none", "comment": "Holes in the row"}},
+  {"command": "parameters.add", "params": {"name": "fillet_r", "expression": "2 mm", "comment": "Fillet where the arm meets the plate"}},
+  {"command": "parameters.add", "params": {"name": "pocket_depth", "expression": "3 mm", "comment": "Depth of the pocket in the plate"}},
+  {"command": "parameters.add", "params": {"name": "label", "expression": "BRKT-1", "unit": "text", "comment": "Part label (not modelled)"}},
+  {"command": "solid.box", "params": {"length": "width", "width": "depth", "height": "thickness", "corner": [0, 0, 0], "body_name": "Bracket", "name": "Base"}},
+  {"command": "solid.box", "params": {"length": "width", "width": "thickness", "height": "height", "corner": [0, "depth - thickness", "thickness"], "operation": "join", "name": "Arm"}},
+  {"command": "solid.fillet", "params": {"edges": [[40, 32, 8]], "radius": "fillet_r", "name": "Fillet"}},
+  {"command": "solid.box", "params": {"length": "width / 3", "width": "depth / 3", "height": "pocket_depth", "corner": ["width / 3", "depth / 3", "thickness - pocket_depth"], "operation": "cut", "name": "Pocket"}},
+  {"command": "solid.hole", "params": {"position": ["width / (hole_count + 1)", "depth / 6", "thickness"], "direction": [0, 0, -1], "diameter": "hole_d", "type": "simple", "through": true, "name": "Hole"}},
+  {"command": "solid.pattern.rectangular", "params": {"features": ["Hole"], "dir1": [1, 0, 0], "count1": "hole_count", "spacing1": "width / (hole_count + 1)", "name": "Holes"}},
+  {"command": "config.configure", "params": {"params": ["height", "width"], "features": ["Pocket"]}},
+  {"command": "config.row", "params": {"name": "Standard", "values": {"param:height": "30 mm", "param:width": "80 mm", "suppress:Pocket": false}}},
+  {"command": "config.row", "params": {"name": "Long arm", "values": {"param:height": "45 mm", "param:width": "100 mm", "suppress:Pocket": true}}},
+  {"command": "config.activate", "params": {"row": "Standard"}}
+ ]}

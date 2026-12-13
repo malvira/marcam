@@ -41,14 +41,20 @@ it, through `[patch.crates-io]` in the workspace manifest, with its own stand-in
 WebAssembly. This way the browser's STEP module needs no wasm-bindgen glue. Its wall clock
 (`SystemTime`, which `pgp` reads to date signatures) reads the time the page last gave the module.
 
-### `getrandom` 0.2
+### `getrandom` 0.2 and 0.4, `chrono`
 
-SolidCraft's design crates ask `getrandom` 0.2 (MIT OR Apache-2.0) for random bytes (new object
-ids, `pgp`). Its browser support would import the page's crypto through wasm-bindgen, so marcam
-replaces it, again through `[patch.crates-io]`, with `crates/getrandom-shim` (MIT OR Apache-2.0):
-the operating system's source natively (through `getrandom` 0.4), and in WebAssembly a stream seeded
-by the page from `crypto.getRandomValues`. That stream is not for keys or secrets; the module makes
-none.
+SolidCraft's design crates ask `getrandom` 0.2 and 0.4 (MIT OR Apache-2.0) for random bytes (new
+object ids, `pgp`, zip's and ahash's seeds), and reach `chrono` (MIT OR Apache-2.0) through their
+Gerber reader. In the browser these import the page's crypto and clock through wasm-bindgen, so
+marcam replaces them, again through `[patch.crates-io]`, with stand-ins (MIT OR Apache-2.0):
+
+- `crates/getrandom-shim` (0.2) asks `crates/getrandom04-shim` (0.4): natively the operating
+  system's source (through `getrandom` 0.3), in WebAssembly a stream seeded by the page from
+  `crypto.getRandomValues` (`ms_seed`). That stream is not for keys or secrets; the module makes
+  none.
+- `crates/chrono-shim` re-exports chrono 0.4.46 (from its repository, at the commit of that
+  release): natively as asked for, in WebAssembly without its clock (`wasmbind`), which nothing
+  marcam calls uses.
 
 ## OpenSCAD parts: OpenSCAD
 

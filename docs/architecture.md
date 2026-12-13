@@ -348,7 +348,17 @@ mesh at hand there) are still along Z.
 commit. It registers a reader with the core (`mesh::set_step_reader`), so `marcam-core` does not
 depend on it; the published `marcam` is without it, and the `marcam-step` command has it. In the browser
 its own WebAssembly module is fetched only when a STEP file is opened (`web/step.js`). Triangles carry
-B-rep face ids, so face regions are the file's faces. **OpenSCAD** parts run in OpenSCAD's own
+B-rep face ids, so face regions are the file's faces. **SolidCraft designs** (`.sc`) go through the
+same crate (`marcam_step::solidcraft`, feature `solidcraft`, on SolidCraft's exchange crate): `open`
+keeps the design, `params` lists its parameters and configuration rows, `build(values, chord)` gives
+the part with the same face numbering plus each face's SolidCraft name (persistent through the
+design's history) and typed errors (`solidcraft::Error`: unknown parameter, bad value, failed
+features...) that leave the design as it was. A project's mesh model may say which design and values
+its STL was built from (`MeshSource.solidcraft`: `{file, values, configuration}`; the engine reads
+only the STL). In the browser the design module is a second, larger WebAssembly module
+(`web/pkg/marcam_sc.wasm`, 96 MB: SolidCraft's design reader and feature engine) fetched only when a
+design is opened. Both modules import nothing: `getrandom` 0.2 and 0.4, `chrono` and `web-time` are
+patched with stand-ins (`crates/*-shim`) and the page seeds the random numbers (`ms_seed`). **OpenSCAD** parts run in OpenSCAD's own
 WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`);
 licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 

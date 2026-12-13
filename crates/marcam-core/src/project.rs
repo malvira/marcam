@@ -1280,10 +1280,13 @@ impl Project {
             turn: job::Turn::None,
             translate: [0.0; 3],
             image: None,
+            solidcraft: None,
         });
         let src = MeshSource {
             file: file.clone(),
             image: None,
+            // (a stock is not built from the part's design)
+            solidcraft: None,
             // (the stock's file as it is: the part's scale is the part's own, #30)
             scale: [1.0; 3],
             translate: if place.is_as_in_file() {

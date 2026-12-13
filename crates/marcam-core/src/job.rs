@@ -513,6 +513,24 @@ pub struct MeshSource {
     /// The file is a grayscale image (PNG or PGM) to build a relief from, not a mesh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<crate::relief::ImageRelief>,
+    /// The file is a SolidCraft design's part, built at these values: the design and the values
+    /// asked of it (the mesh itself is `file`, read as any part is). Kept for the hosts that build
+    /// designs (the web app, `marcam-step`); the engine reads only `file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solidcraft: Option<SolidCraftSource>,
+}
+
+/// A part built from a SolidCraft design (see [`MeshSource::solidcraft`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SolidCraftSource {
+    /// The design file (`.sc`), relative to the project as `file` is.
+    pub file: String,
+    /// The values changed from the design's own: parameter name → expression (`30 mm`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, String>,
+    /// The configuration row applied before `values`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration: Option<String>,
 }
 
 impl MeshSource {

@@ -191,6 +191,7 @@ pub fn body_project(
         turn: Default::default(),
         translate: [0.0; 3],
         image: None,
+        solidcraft: None,
     };
     let raw = source
         .mesh(stl)

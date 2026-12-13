@@ -10,10 +10,13 @@
 //! - [`to_stl`]: the same as binary STL with the faces in the facets' attribute words (what the
 //!   web app and the bindings hand to the engine);
 //! - [`register`]: makes `marcam::Mesh::from_bytes` (and so every project and job) read STEP.
+//! - [`solidcraft`]: SolidCraft designs as parts with live parameters (the same face numbering).
 
 use marcam::Mesh;
 
 mod fallback;
+#[cfg(feature = "solidcraft")]
+pub mod solidcraft;
 
 /// The default chord tolerance (mm): the farthest a facet stands off the surface.
 pub const DEFAULT_CHORD: f64 = 0.01;
@@ -231,6 +234,123 @@ mod wasm {
         let ok = json.get("error").is_none();
         RESULT.with(|r| *r.borrow_mut() = (json.to_string().into_bytes(), stl));
         ok as u32
+    }
+
+    /// The SolidCraft design entry points (web/pkg/marcam_sc.wasm only).
+    #[cfg(feature = "solidcraft")]
+    mod sc {
+        use super::RESULT;
+        use std::cell::RefCell;
+
+        thread_local! {
+            static DESIGN: RefCell<Option<crate::solidcraft::Design>> = const { RefCell::new(None) };
+        }
+
+        fn put(json: serde_json::Value, stl: Vec<u8>) -> u32 {
+            let ok = json.get("error").is_none();
+            RESULT.with(|r| *r.borrow_mut() = (json.to_string().into_bytes(), stl));
+            ok as u32
+        }
+
+        fn error(e: crate::solidcraft::Error) -> serde_json::Value {
+            serde_json::json!({ "error": e.message(), "detail": e })
+        }
+
+        /// Seed the module's random numbers (`getrandom`, for SolidCraft's new object ids) and set its
+        /// wall clock: `p`/`len` from [`ms_alloc`] holding the seed bytes (`crypto.getRandomValues`),
+        /// `now_ms` the page's `Date.now()`.
+        ///
+        /// # Safety
+        /// `p` and `len` from [`ms_alloc`].
+        #[no_mangle]
+        pub unsafe extern "C" fn ms_seed(p: *const u8, len: usize, now_ms: f64) {
+            // SAFETY: the caller wrote `len` bytes there.
+            let bytes = unsafe { std::slice::from_raw_parts(p, len) };
+            getrandom::seed(bytes);
+            if now_ms.is_finite() && now_ms > 0.0 {
+                web_time::set_now(now_ms as u64);
+            }
+        }
+
+        /// Open a SolidCraft design (`p`/`len` from [`ms_alloc`], the file's bytes) and keep it for
+        /// [`ms_sc_build`]: the result is its parameters and configurations (`Design::info`), or
+        /// `{error, detail}`.
+        ///
+        /// # Safety
+        /// `p` and `len` from [`ms_alloc`], holding the file.
+        #[no_mangle]
+        pub unsafe extern "C" fn ms_sc_open(p: *const u8, len: usize) -> u32 {
+            // SAFETY: the caller wrote `len` bytes there.
+            let bytes = unsafe { std::slice::from_raw_parts(p, len) };
+            match crate::solidcraft::open(bytes) {
+                Ok(d) => {
+                    let info = d.info();
+                    DESIGN.with(|x| *x.borrow_mut() = Some(d));
+                    put(info, Vec::new())
+                }
+                Err(e) => {
+                    DESIGN.with(|x| *x.borrow_mut() = None);
+                    put(error(e), Vec::new())
+                }
+            }
+        }
+
+        /// The open design's parameters and configurations again.
+        #[no_mangle]
+        pub extern "C" fn ms_sc_params() -> u32 {
+            let info = DESIGN.with(|x| x.borrow().as_ref().map(|d| d.info()));
+            match info {
+                Some(i) => put(i, Vec::new()),
+                None => put(
+                    serde_json::json!({"error": "no SolidCraft design is open"}),
+                    Vec::new(),
+                ),
+            }
+        }
+
+        /// Build the open design: `p`/`len` from [`ms_alloc`] holding JSON
+        /// `{overrides?: {name: expression}, configuration?, chord?, failures_allowed?}`. The result
+        /// is `Part::info` and the STL (faces in the attribute words), or `{error, detail}`.
+        ///
+        /// # Safety
+        /// `p` and `len` from [`ms_alloc`].
+        #[no_mangle]
+        pub unsafe extern "C" fn ms_sc_build(p: *const u8, len: usize) -> u32 {
+            // SAFETY: the caller wrote `len` bytes there.
+            let bytes = unsafe { std::slice::from_raw_parts(p, len) };
+            let req: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
+            let overrides: Vec<(String, String)> = req["overrides"]
+                .as_object()
+                .map(|o| {
+                    o.iter()
+                        .map(|(k, v)| {
+                            let v = match v {
+                                serde_json::Value::String(s) => s.clone(),
+                                other => other.to_string(),
+                            };
+                            (k.clone(), v)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let opts = crate::solidcraft::BuildOptions {
+                chord: req["chord"].as_f64().unwrap_or(0.0),
+                configuration: req["configuration"].as_str().map(str::to_string),
+                failures_allowed: req["failures_allowed"].as_bool().unwrap_or(false),
+            };
+            let built = DESIGN.with(|x| x.borrow().as_ref().map(|d| d.build(&overrides, &opts)));
+            match built {
+                None => put(
+                    serde_json::json!({"error": "no SolidCraft design is open"}),
+                    Vec::new(),
+                ),
+                Some(Err(e)) => put(error(e), Vec::new()),
+                Some(Ok(part)) => {
+                    let stl = part.mesh.to_stl();
+                    put(part.info(), stl)
+                }
+            }
+        }
     }
 
     #[no_mangle]

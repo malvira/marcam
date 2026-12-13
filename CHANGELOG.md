@@ -11,8 +11,17 @@
   same chord (the knob 3,998 → 3,870 at 0.01 mm). Mar's impeller STEP keeps its 46 faces and size,
   but is now read as surfaces (the kernel cannot close the seams of one face, and one face is meshed
   from the file): 42,973 triangles at 0.01 mm instead of 442,519.
-- The browser's STEP module grows from 18.5 MB to 28.4 MB: it now carries SolidCraft's design
-  reader too, for SolidCraft parts (next). It still imports nothing from the page.
+- The browser's STEP module grows from 18.5 MB to 28.4 MB (SolidCraft's kernel itself grew). It
+  still imports nothing from the page.
+
+### SolidCraft designs as parts, with their parameters (branch feature/solidcraft-parts)
+
+- The engine side: `marcam_step::solidcraft` opens a SolidCraft design (`.sc`), lists its
+  parameters (name, expression, value, unit, comment, favourite, user or model dimension) and
+  configuration rows, and builds the part at new values. The part's faces are numbered as a STEP
+  part's (face regions `s1`, `s2`, ...) and keep their SolidCraft names through a change; a value
+  the design cannot take is a typed error and the part stays as it was. In the browser it is a
+  module of its own, `web/pkg/marcam_sc.wasm` (96 MB, fetched only when a design is opened).
 
 ### Stock and setup suggestions (survey item 35, branch feature/survey-35-suggest)
 

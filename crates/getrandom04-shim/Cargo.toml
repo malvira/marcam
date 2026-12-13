@@ -1,0 +1,24 @@
+# Stands in for `getrandom` 0.4 (see [patch.crates-io] in the workspace manifest), so the browser
+# STEP/SolidCraft module needs no wasm-bindgen glue: zip and ahash in SolidCraft's design reader
+# turn on its `wasm_js` backend, which imports the browser's crypto through wasm-bindgen.
+# Natively it is the operating system's source through getrandom 0.3 (a [patch] cannot reach the
+# 0.4 it replaces).
+[package]
+name = "getrandom"
+version = "0.4.99"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "marcam's stand-in for getrandom 0.4: the OS natively (getrandom 0.3), a seeded stream in WebAssembly"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# (the features crates ask getrandom 0.4 for)
+std = []
+sys_rng = []
+wasm_js = []
+
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+os = { package = "getrandom", version = "0.3", features = ["std"] }

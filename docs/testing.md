@@ -78,8 +78,10 @@ sh scripts/check.sh
 It adds to the fast suite's ground: every Rust test (with seeded fuzzing of planning and
 simulation), the GPU crate, the SolidCraft plugin, the C ABI, the embedding examples, the FreeCAD
 adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_same`, `scad_eye`,
-`stress`, `viewmonkey`, `simfuzz`, `perf --gate`, and STEP import (`scripts/check-step.sh`;
-`MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
+`stress`, `viewmonkey`, `simfuzz`, `perf --gate`, and STEP import and SolidCraft designs
+(`scripts/check-step.sh`, with `crates/marcam-step/tests/solidcraft.rs` on the designs in
+`tests/fixtures/solidcraft/`, made with `solidcraft-cli run <name>.json --save <name>.sc` from the
+scripts beside them; `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
 Stock and setup suggestions (survey item 35): `crates/marcam-core/tests/suggest.rs` on

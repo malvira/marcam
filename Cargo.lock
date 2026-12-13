@@ -60,7 +60,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.4.3",
+ "getrandom 0.4.99",
  "once_cell",
  "serde",
  "version_check",
@@ -636,14 +636,20 @@ dependencies = [
 [[package]]
 name = "chrono"
 version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+source = "git+https://github.com/chronotope/chrono?rev=99a1d562396591b6b6785c976a902596aa1a0d27#99a1d562396591b6b6785c976a902596aa1a0d27"
 dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
  "wasm-bindgen",
  "windows-link",
+]
+
+[[package]]
+name = "chrono"
+version = "0.4.99"
+dependencies = [
+ "chrono 0.4.46",
 ]
 
 [[package]]
@@ -1356,7 +1362,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42103f088f731446755617a73b8d3a80633bd447317e6e1661195abac35150aa"
 dependencies = [
- "chrono",
+ "chrono 0.4.99",
  "num-rational",
  "strum 0.27.2",
  "strum_macros 0.27.2",
@@ -1393,20 +1399,26 @@ dependencies = [
 name = "getrandom"
 version = "0.2.99"
 dependencies = [
- "getrandom 0.4.3",
+ "getrandom 0.4.99",
 ]
 
 [[package]]
 name = "getrandom"
-version = "0.4.3"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
 dependencies = [
  "cfg-if",
- "js-sys",
  "libc",
  "r-efi",
- "wasm-bindgen",
+ "wasip2",
+]
+
+[[package]]
+name = "getrandom"
+version = "0.4.99"
+dependencies = [
+ "getrandom 0.3.4",
 ]
 
 [[package]]
@@ -1675,7 +1687,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -2045,7 +2057,7 @@ dependencies = [
  "flate2",
  "marcam-core",
  "serde_json",
- "wit-bindgen",
+ "wit-bindgen 0.63.0",
  "wit-component 0.263.0",
  "zip",
 ]
@@ -2067,6 +2079,7 @@ dependencies = [
  "solidcraft-io",
  "solidcraft-kernel",
  "spade",
+ "web-time",
 ]
 
 [[package]]
@@ -2769,9 +2782,9 @@ dependencies = [
 
 [[package]]
 name = "r-efi"
-version = "6.0.0"
+version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
 name = "radium"
@@ -4224,7 +4237,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.4.99",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -4553,6 +4566,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "wasip2"
+version = "1.0.4+wasi-0.2.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
+dependencies = [
+ "wit-bindgen 0.57.1",
+]
 
 [[package]]
 name = "wasm-bindgen"
@@ -5164,6 +5186,12 @@ dependencies = [
 
 [[package]]
 name = "wit-bindgen"
+version = "0.57.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wit-bindgen"
 version = "0.63.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b85a987ab61d365382d25c7d47e26edd48941b3bf6e3fbf76eff918bc71dab06"
@@ -5371,7 +5399,7 @@ dependencies = [
  "constant_time_eq",
  "crc32fast",
  "flate2",
- "getrandom 0.4.3",
+ "getrandom 0.4.99",
  "indexmap",
  "libc",
  "memchr",

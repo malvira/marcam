@@ -21,9 +21,13 @@ path = "src/bin/marcam-step.rs"
 required-features = ["cli"]
 
 [features]
-default = ["cli"]
-# the command line (the browser module is built without it: scripts/build-step-wasm.sh)
+default = ["cli", "solidcraft"]
+# the command line (the browser modules are built without it: scripts/build-step-wasm.sh)
 cli = ["dep:marcam-cli"]
+# SolidCraft designs as parts (src/solidcraft.rs). SolidCraft's design reader and feature engine
+# are large, so the browser gets them in a module of their own (web/pkg/marcam_sc.wasm), and the
+# STEP module (web/pkg/marcam_step.wasm) is built without them.
+solidcraft = ["dep:solidcraft-exchange", "dep:solidcraft-io", "dep:solidcraft-doc", "dep:serde", "dep:getrandom", "dep:web-time"]
 
 [dependencies]
 marcam-core = { path = "../marcam-core" }
@@ -37,12 +41,13 @@ solidcore-tess = { git = "https://github.com/tangency-labs/solidcraft", rev = "6
 solidcore-step = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
 spade = "2.15"
 # SolidCraft designs (.sc): open one, list its parameters, build it at new values (src/solidcraft.rs)
-solidcraft-exchange = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
-solidcraft-io = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
-solidcraft-doc = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
-serde = { version = "1", features = ["derive"] }
+solidcraft-exchange = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41", optional = true }
+solidcraft-io = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41", optional = true }
+solidcraft-doc = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 # the browser module has no imports: getrandom 0.2 is patched (crates/getrandom-shim) and seeded by ms_seed
-getrandom = "0.2"
+getrandom = { version = "0.2", optional = true }
+web-time = { version = "1", optional = true }
 
 [dev-dependencies]
 # (the STEP fixture's generator: examples/pockets_step.rs)

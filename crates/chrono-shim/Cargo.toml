@@ -1,0 +1,32 @@
+# Stands in for `chrono` (see [patch.crates-io] in the workspace manifest), so the browser
+# STEP/SolidCraft module needs no wasm-bindgen glue: SolidCraft's design reader reaches chrono
+# through its Gerber parser (gerber-types, which uses only its date types), and chrono's default
+# `wasmbind` feature imports the browser's clock through wasm-bindgen. Natively it is chrono as
+# asked for; in WebAssembly, chrono without its clock. The real crate comes from its repository at
+# the commit of its crates.io release 0.4.46 (a [patch] cannot reach the crates.io copy it replaces).
+[package]
+name = "chrono"
+version = "0.4.99"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "marcam's stand-in for chrono: the real crate, without its browser clock in WebAssembly"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# (the features crates ask chrono for: natively the real crate's defaults, which have them all)
+default = []
+alloc = []
+std = []
+clock = []
+now = []
+oldtime = []
+wasmbind = []
+
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+real = { package = "chrono", git = "https://github.com/chronotope/chrono", rev = "99a1d562396591b6b6785c976a902596aa1a0d27" }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+real = { package = "chrono", git = "https://github.com/chronotope/chrono", rev = "99a1d562396591b6b6785c976a902596aa1a0d27", default-features = false, features = ["std"] }

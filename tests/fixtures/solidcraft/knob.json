@@ -1,0 +1,11 @@
+{"description": "marcam test fixture: a small knob for the 4th axis, turned along X. A shank (shank_d x shank_len) and a head (knob_d x knob_len), with a flat cut on the shank (flat_depth). Build with: solidcraft-cli run knob.json --save knob.sc",
+ "commands": [
+  {"command": "parameters.add", "params": {"name": "knob_d", "expression": "30 mm", "favorite": true, "comment": "Head diameter"}},
+  {"command": "parameters.add", "params": {"name": "knob_len", "expression": "18 mm", "favorite": true, "comment": "Head length along X"}},
+  {"command": "parameters.add", "params": {"name": "shank_d", "expression": "12 mm", "comment": "Shank diameter"}},
+  {"command": "parameters.add", "params": {"name": "shank_len", "expression": "25 mm", "comment": "Shank length along X"}},
+  {"command": "parameters.add", "params": {"name": "flat_depth", "expression": "1.5 mm", "comment": "Depth of the flat on the shank"}},
+  {"command": "solid.cylinder", "params": {"diameter": "shank_d", "height": "shank_len", "base": [0, 0, 0], "axis": "X", "body_name": "Knob", "name": "Shank"}},
+  {"command": "solid.cylinder", "params": {"diameter": "knob_d", "height": "knob_len", "base": ["shank_len", 0, 0], "axis": "X", "operation": "join", "name": "Head"}},
+  {"command": "solid.box", "params": {"length": "shank_len", "width": "shank_d", "height": "flat_depth", "corner": [0, "-shank_d / 2", "shank_d / 2 - flat_depth"], "operation": "cut", "name": "Flat"}}
+ ]}

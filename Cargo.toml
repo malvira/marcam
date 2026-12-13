@@ -12,7 +12,7 @@ members = [
     "adapters/solidcraft",
     "examples/embed/rust",
 ]
-exclude = ["crates/web-time-shim", "crates/getrandom-shim"]
+exclude = ["crates/web-time-shim", "crates/getrandom-shim", "crates/getrandom04-shim", "crates/chrono-shim"]
 # the Python extension needs a Python toolchain; build it with scripts/build-python
 default-members = ["crates/marcam-core", "crates/marcam-cli", "crates/marcam-wasm", "crates/marcam-fixtures", "crates/marcam-capi"]
 
@@ -53,3 +53,7 @@ codegen-units = 1
 web-time = { path = "crates/web-time-shim" }
 # getrandom 0.2 without imports in the browser's STEP module (it is seeded from the page: ms_seed)
 getrandom = { path = "crates/getrandom-shim" }
+# getrandom 0.4 and chrono likewise: the real crates natively; in that module a seeded stream, and
+# chrono without the browser's clock (crates/getrandom04-shim, crates/chrono-shim)
+getrandom04 = { path = "crates/getrandom04-shim", package = "getrandom" }
+chrono = { path = "crates/chrono-shim" }
