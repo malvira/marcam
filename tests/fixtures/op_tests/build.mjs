@@ -99,6 +99,10 @@ const tab = async () => {
 const typeInto = async (css, text) => {
   await click(css);
   await key("a", 2);
+  // (nothing to type: what is there deleted, as a person clears a field; typing nothing left
+  // the selected text in place, so a field "cleared" kept its value: op test bugs 13 and 7's
+  // empty top were that)
+  if (String(text) === "") await key("Delete", 0, 46);
   await typeText(String(text));
   await tab();
 };
@@ -129,6 +133,10 @@ const faceAt = (pred) => `(() => { const t = window.__marcam.state.tree, v = win
 const pickList = () => read("(window.__marcam.state.tree.pick?.list || []).map((x) => ({ id: x.id, kind: x.kind, label: x.label }))");
 const pickedNow = () => read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
 const VIEWS = ["iso", "top", "front", "back", "left", "right", "bottom"];
+// (the app's setView knows iso, front and back only: the others were the iso view again, so a face
+// seen only from under the part, the A180 flat of op_sculpt, was "seen from no view") the camera
+// put where a person orbits it to, round the part's middle
+const turnTo = (v) => `(() => { const t = window.__marcam.state.three; if (!t?.bounds) return false; const { xmin, xmax, R } = t.bounds; const cx = (xmin + xmax) / 2, d = Math.max(xmax - xmin, 2 * R) * 1.6; const at = { top: [cx, -0.01 * d, d], bottom: [cx, -0.01 * d, -d], left: [cx, -d, 0.3 * R], right: [cx, d, 0.3 * R] }[${JSON.stringify(v)}]; if (!at) return window.__marcam.setView(${JSON.stringify(v)}, {}); t.camera.position.set(...at); t.controls.target.set(cx, 0, 0); t.controls.update(); t.renderer.render(t.scene, t.camera); return true; })()`;
 
 const log = [];
 const note = (x) => { log.push(x); console.log(typeof x === "string" ? x : JSON.stringify(x)); };
@@ -216,7 +224,7 @@ const app = {
     let at = await read(faceAt(pred));
     for (const v of VIEWS) {
       if (at) break;
-      await read(`window.__marcam.setView(${JSON.stringify(v)}, {})`);
+      await read(turnTo(v));
       await sleep(400);
       await still();
       at = await read(faceAt(pred));

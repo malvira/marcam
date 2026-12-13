@@ -24,8 +24,17 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
+| Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
+| Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
+| 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
 | Micro-tool feed guard: edge radius and runout per tool (survey item 39; set in the project file, no tool-editor field: no UI change asked) | on branch feature/survey-39-microfeed, for Mar to review (2026-12-10) |
+
+| Roughness readout and Ra target for 3D finishing (survey item 40; not calibrated on a cut plate yet; height-grid topography simulation later) | on branch feature/survey-40-roughness, for Mar to review (2026-12-10) |
+
+| Planner queue in the time estimate (survey item 13; Smoothieware's arc segmentation and a split into cutting, linking and acceleration not done) | on branch feature/survey-13-lookahead, for Mar to review (2026-12-10) |
+
+| Material left face by face, reach by 4-axis lean, rest picks (survey item 11, `left3d --faces`; the colours in the view only if Mar asks) | on branch feature/survey-11-coverage, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |
@@ -97,6 +106,11 @@ Steps 3, 5 and 6 wait for Mar.
 - **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; on the
   branch `feature/rotary-a-limits`): an `a_range` for rotary turning, roughing, flowline, wall,
   deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.
+- **UI overhaul** (Mar asked 2026-12-09/10, merged 2026-12-13 after the bug-fix queue cleared and
+  v6.0.0 went stable): SolidCraft's look in light and dark, compact and segmented controls, scrub
+  number fields as in Blender (`web/scrub.js`) with every number centred, separate planning and
+  simulation view modes, the stock drawn live while its size is scrubbed, and handles for the
+  stock's size in the 3D view, a vise's bar too (`web/stockgizmo.js`).
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 
