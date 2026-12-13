@@ -44,6 +44,7 @@ pub mod prefetch;
 pub mod profiles;
 pub mod project;
 pub mod project_file;
+pub mod pvec;
 pub mod relief;
 pub mod render;
 pub mod replace;

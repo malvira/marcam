@@ -89,12 +89,20 @@ USAGE:
       (default fine: 0.05 mm x 720 cells around; coarse 0.2 x 180, normal
       0.1 x 240, ultra 0.025 x 1440), compare with the part, and write a
       <program>_stock.png per program. Fails on rapids through stock or gouges.
-  marcam left3d <project> [--h <mm>] [--reach <mm>] [--json]
+  marcam left3d <project> [--h <mm>] [--reach <mm>] [--json] [--faces [--picks <id,...>]] [--vectors [--spacing <mm>]]
       What is left on the finished part in 3D: every program replayed through a
       tri-dexel stock (--h, default 0.1 mm), each point of its surface measured
       against the part's mesh (a rotary job). Inside corners a ball of --reach
       (default: the job's smallest ball's radius) cannot reach are counted apart.
       Exits 1 when more than 0.05 mm is left anywhere it can reach.
+      --faces: face by face instead (each face region, or the --picks given): the
+      stock left along each point's normal, the deepest gouge, how many degrees
+      round the axis a tool square to X may lean there (0: no 4-axis pass
+      reaches it), and the triangles left for a rest finish as one painted id
+      to pick. Exits 1 when a face has more than 0.05 mm left.
+      --vectors: by point vectors instead (rotary and vise jobs): the surface sampled
+      --spacing mm apart (default 0.2), each point's segment along its normal (2 mm
+      out, 2 mm in) clipped by every tool pose 0.05 mm apart. Exits 1 on a gouge.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
 ";
@@ -732,7 +740,12 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
-        "left3d" => cmd_left3d(&parse(rest, &["h", "reach", "json?"])?),
+        "left3d" => cmd_left3d(&parse(
+            rest,
+            &[
+                "h", "reach", "json?", "faces?", "picks", "vectors?", "spacing",
+            ],
+        )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -1314,6 +1327,52 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     let h: f64 = o
         .flag("h")
         .map_or(Ok(0.1), |v| v.parse().map_err(|_| format!("--h: {v}")))?;
+    // (survey item 22) by point vectors instead
+    if o.has("vectors") {
+        let mut prm = marcam::pvec::PvParams::default();
+        if let Some(v) = o.flag("spacing") {
+            prm.spacing = v.parse().map_err(|_| format!("--spacing: {v}"))?;
+        }
+        let t = std::time::Instant::now();
+        let l = marcam::pvec::left_by_vectors(&job, &tps, &mesh, prm);
+        let secs = t.elapsed().as_secs_f64();
+        if o.has("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&l).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!(
+                "point vectors: {} points {} mm apart ({} with no stock over them, {} no tool came to, {} on faces inside the part left out), {secs:.1} s",
+                l.points, prm.spacing, l.bare, l.untouched, l.inner
+            );
+            println!(
+                "left on the part: max {:.3} mm, mean {:.3} mm; points over 0.05 / 0.1 / 0.2 / 0.5 mm: {} / {} / {} / {}",
+                l.max_left, l.mean_left, l.over[0], l.over[1], l.over[2], l.over[3]
+            );
+            println!(
+                "below the part: deepest {:.3} mm ({} points over 0.02 mm)",
+                l.max_gouge, l.gouges
+            );
+            for w in l.worst_gouges.iter().take(5) {
+                println!(
+                    "  gouge {:.3} mm at X {:.2}, Y {:.2}, Z {:.2}",
+                    w[0], w[1], w[2], w[3]
+                );
+            }
+            for w in l.worst.iter().take(5) {
+                println!(
+                    "  {:.3} mm left at X {:.2}, Y {:.2}, Z {:.2}",
+                    w[0], w[1], w[2], w[3]
+                );
+            }
+        }
+        return Ok(if l.gouges > 0 {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     // (a block in a vise: the block simulated, as `simulate` does, at h mm cells)
     if job.stock_box.is_some() {
         return left_on_block(&job, &tps, &mesh, h, o.has("json"));
@@ -1331,6 +1390,56 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
         .map_or(Ok(if ball.is_finite() { ball } else { 1.5875 }), |v| {
             v.parse().map_err(|_| format!("--reach: {v}"))
         })?;
+    // (survey item 11) face by face: the point-vector check on each face (or the ones named),
+    // how far a 4-axis tool may lean there, and the faces left for a rest finish
+    if o.has("faces") {
+        let ids: Vec<String> = o
+            .flag("picks")
+            .filter(|v| !v.is_empty())
+            .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+            .unwrap_or_default();
+        let c = marcam::left3d::coverage(&job, &tps, &mesh, &ids, h, reach, 0.3)?;
+        if o.has("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!("face by face (grid {h} mm, a {reach} mm ball): left along each point's normal; lean: degrees round the axis a tool square to X may lean and reach it");
+            println!(
+                "{:<14} {:>7} {:>9} {:>8} {:>8} {:>9} {:>11}",
+                "face", "points", "worst mm", "over .05", "gouge", "lean deg", "no 4-axis"
+            );
+            for f in &c.faces {
+                // (a painted pick's id is long: its start)
+                let id = if f.id.chars().count() > 14 {
+                    format!("{}...", f.id.chars().take(11).collect::<String>())
+                } else {
+                    f.id.clone()
+                };
+                println!(
+                    "{:<14} {:>7} {:>9.3} {:>7.1}% {:>8.3} {:>9.0} {:>10.1}%",
+                    id,
+                    f.points,
+                    f.worst,
+                    100.0 * f.over,
+                    f.gouge,
+                    f.lean_deg,
+                    100.0 * f.unreachable
+                );
+            }
+            match &c.rest {
+                Some(id) => println!("left for a rest finish (picks): {id}"),
+                None => println!("nothing left over 0.05 mm that a tool reaches"),
+            }
+        }
+        let left = c.faces.iter().any(|f| f.over > 0.0);
+        return Ok(if left {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     let l = marcam::left3d::left_in_3d(&job, &tps, &mesh, h, reach);
     if o.has("json") {
         println!(

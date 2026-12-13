@@ -10,6 +10,22 @@
   dome: F2000 with 0.05 mm samples, 10:08 either way; F4000 with 0.02 mm samples, 10:32 seen at
   once against 11:45 with a 32-block queue.
 
+### Material left, face by face (2026-12-10, branch feature/survey-11-coverage)
+
+(The toolpath survey's item 11) `marcam left3d <project> --faces` reports each face of the part (or the picks given with `--picks`): how much stock is left along its normals (worst, and the share of its points over 0.05 mm), how deep a ball went into it, and how far round the axis a tool square to X may lean there and still reach it (0: no 4-axis pass reaches that face); and it gives the triangles left that a tool reaches as one painted face id, to pick for a rest finish. On fins leaning 30 degrees (`tests/fixtures/leaning_fins`) after a rotary finish over the axis, the report lists the fins' sides and the hub under them (a quarter of the points under the fins out of reach of any 4-axis tool), and a flowline on the blade sides picked from its rest faces cuts what is left on them from 39% of their points to 15%. Rust: `left3d::coverage`.
+
+### Material left by point vectors (survey item 22, branch feature/survey-22-pvec)
+
+- `marcam left3d <project> --vectors`: material left and gouges by point vectors (a segment
+  along each surface point's normal, clipped by every tool pose), on rotary and vise jobs. On
+  the ridge's adaptive finish it reads 0.005 mm below the part where the cell check reads 0.57
+  mm (an edge artefact); on the blades it agrees with the exact tool checks (nothing below), in
+  14-24 s against 62-195 s.
+
+### Tests: the playback speed check times the playback's own frames (2026-12-13)
+
+usereye's "the machine clock runs at the speed shown (within 10%)" failed once on Ubuntu (full-29). It read the playback's clock when it chose, against frames of its own: a frame off at each end, which with CI's software GL frames of 100 ms is up to 8% of its 2.5 s, and a tool change passed in a third of a second (as the playback does by design) counted as speed. It now takes each of the playback's own frames, its clock's step against that frame's time, and counts such passes apart; on the PC three runs read ×2, ×100 and ×2 exactly. The tolerance is unchanged. Nothing in the app changes.
+
 ### Tests: the rotary pocket rest test sets its pocket's rest itself (2026-12-13)
 
 full-30 (Windows engine): `tests/rotary_pocket_rest.rs` timed op_impeller's pocket from the bar by replacing its `rest = false`, but the project made again in v6.2.5 has `rest = true`, as a new rotary pocket has since v6.2.1: nothing was replaced and both timings were the same. The test now sets the pocket's own line either way. Nothing in the app changes.
