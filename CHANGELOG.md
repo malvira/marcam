@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Outside thread milling comes down where the block is cut (2026-12-13)
+
+The op test parts (bug 1): round op_block's boss on its shoulder, outside thread milling came down and went in from +X, open on the part, but 10 mm out that was the block the outline's contour had not cut yet: the holder check flagged 3 moves, 4 mm deep. On a vise the side is now chosen on the block as the operations before it left it, and the tool comes down as far out as that side is open, still clear of the boss (said only when no side is open at all). `tests/thread_boss_room.rs`.
+
 ### A part with a flat on one side goes on the 4th axis on its own axis (2026-12-12)
 
 The op test parts (bug 9): a part for the 4th axis that is round but for a flat on one side (or anything else cut into its side) was put on by its box's middle, so it sat 0.25 mm off its axis (a 14 mm bar with a flat 0.5 mm deep); op_sculpt was given a second flat opposite to stay centred. Import, Fit to part and Center on axis now put such a part on the centre of the circle its outline follows where it reaches out (the flat falls inside it and is left out: `Mesh::round_axis`, the page's `roundAbout`). A part that turns about its axis is centred as before; one whose outline is not round (a square bar) by its box's middle, as before. `mesh.rs`' `the_axis_a_part_turns_about`, `web/tests/project.test.mjs` and usereye's "a part with a flat centred".

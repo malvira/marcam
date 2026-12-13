@@ -3678,10 +3678,48 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     )
                                 })
                             };
+                            // (op test parts, bug 1: round op_block's boss on its shoulder the
+                            // tool went in and out on +X, open on the part, but through the
+                            // block the outline's contour had not cut yet: the holder check
+                            // flagged 3 moves, 4 mm) and on a vise, the block as the operations
+                            // before it left it: a side open on the part but not yet cut is not
+                            // open
+                            let rest = if dc3.is_some() && three && index == 0.0 {
+                                let cell = (r / 4.0).clamp(0.1, 0.5);
+                                cut_heightmap(
+                                    job,
+                                    &ctx.prior,
+                                    &b.moves,
+                                    sb,
+                                    cell,
+                                    r,
+                                    "thread milling",
+                                )
+                                .ok()
+                                .map(|hm| t3::RestMap::new(&hm, r))
+                            } else {
+                                None
+                            };
                             let floor = sb.min[2] - 1.0;
-                            let part_z = dc3
-                                .as_ref()
-                                .map(|d| move |x: f64, y: f64| d.z_at(x, y, floor));
+                            let part_z = dc3.as_ref().map(|d| {
+                                let rest = rest.as_ref();
+                                move |x: f64, y: f64| {
+                                    let z = d.z_at(x, y, floor);
+                                    // (clear of the block by the tool's radius: nothing)
+                                    rest.map_or(z, |m| {
+                                        let (x1, y1) = (
+                                            m.x0 + m.nx as f64 * m.cell,
+                                            m.y0 + m.ny as f64 * m.cell,
+                                        );
+                                        if x < m.x0 - r || y < m.y0 - r || x > x1 + r || y > y1 + r
+                                        {
+                                            z
+                                        } else {
+                                            z.max(m.at(x, y))
+                                        }
+                                    })
+                                }
+                            });
                             strategy::edges::thread_mill(
                                 &mut b,
                                 r,
