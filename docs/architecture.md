@@ -286,6 +286,8 @@ mesh at hand there) are still along Z.
   the part, in 10 degree steps round the axis); the triangles left that a tool reaches are returned as
   one painted id, picks for a rest finish.
 
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts. `pvec.rs` (survey item 22, `left3d --vectors`): point-vector clipping, the surface sampled into points each with a segment along its normal (2 mm out, 2 mm in, inward no further than the part goes), clipped by the tool's own shape at every pose 0.05 mm apart; left and gouges with no cells, rotary and vise alike. Points on faces inside the part (a mesh not closed) are left out.
+
   `marcam run` and MCP's `plan` find the rapids the same way without the rest of the simulation
   (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
   a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.

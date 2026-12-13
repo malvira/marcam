@@ -145,6 +145,10 @@ Rust tests through `scripts/cargo-test-timed.mjs`; the first run's FAIL lines ar
 Nothing is skipped or switched off. CI writes the FLAKY lines as a warning annotation ("flaky checks"), and
 `scripts/full-suite.mjs` lists them so that a fix gets queued. The fast suite never retries
 (`MARCAM_NO_RETRY=1`). A retry's times are kept in a timings file of its own (`-retry<pid>`).
+Fixed rather than left flaky (2026-12-13): usereye's "playback: one clock" speed check (full-29,
+Ubuntu) times the playback's machine clock against the playback's own frames (`m.last`, each counted
+to 0.1 s as it counts it), a still move it passes by design counted apart; it read the clock against
+frames of its own, a frame off at each end (with software GL's 100 ms frames, up to 8% of its 2.5 s).
 
 **Waits capped at 5 minutes (2026-12-04).** No wait of a browser test goes on past 5 minutes, however it is
 scaled (`MARCAM_PERF_SLACK` on CI): `waitFor` (`web/tests/harness.mjs`, and its copies in `e2e.mjs` and
@@ -650,6 +654,10 @@ The standard check for any operation that cuts to the part: judge it on the part
   cut into it; cuts into the part are the gouge check's (`run`, `simulate`). (2026-12-10: the toolpath
   survey read 0.94 mm of `undercut` under a twisted blade as a gouge; an exact check of the tool against
   the mesh found it never entered the part.)
+- In tests: `cargo test -p marcam-core --test left3d` and `--test zz_left3d`.
+- Point vectors (survey item 22): `marcam left3d <project> --vectors`; `cargo test -p marcam-core --test pvec` on `tests/fixtures/pvec/vectors_before_after.marcam` (the ridge's adaptive finish and the blades' roughing: nothing below the part, the ridge's inside corners left). CLI only: no usereye section.
+- In the app: Material left, coloured over the part. On the op test parts (`tests/op_parts_survey22.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's facing, pocket and adaptive finish and op_turned's rotary roughing and finishing, the vectors agreeing with the gouge check (under 0.02 mm, within 0.01 mm of it) and finding the stock left (op_turned 0.90 mm; op_block 1.96 mm since v6.2, the facing crossing the pockets and bores later ops cut, 0.49 mm before).
+
 - In tests: `cargo test -p marcam-core --test left3d`, `--test zz_left3d` and `--test left3d_stock`
   (a stock from a file 0.3 mm over a finned part, nothing cut: 0.3 left, not the bar's gaps).
 - In the app: Material left, coloured over the part.

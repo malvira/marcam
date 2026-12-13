@@ -315,6 +315,8 @@ The CLI covers the same features:
   `--faces`, survey item 11: face by face, each face's stock left along its normals, gouges, how far a 4-axis
   tool may lean there, and the faces left for a rest finish as one painted id to pick; Rust: `left3d::coverage`);
 
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; `--vectors [--spacing mm]`: by point vectors instead, `marcam::pvec::left_by_vectors`, survey item 22);
+
 - `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 
 - `run`, `simulate`, `verify`, `estimate` and `toolpath` (`run` checks each program as the app
