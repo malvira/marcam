@@ -9,6 +9,10 @@
   with the A index that turns each up. A counterbore picked fills both its bore and the drill
   from its floor; a side hole picked fills the drill's points and index. Without it, as before.
 
+### Rotary wall finishing off the axis keeps its shank clear of the stock left on the part (2026-12-13)
+
+Off the axis, the wall pass kept its shank and holder clear of the part, but not of the stock the operations before left on it. On the full-size test impeller its shank went through the 0.3 and 0.6 mm the roughings left on the blades beside the face it cut: 234 holder/shank collisions, up to 5.6 mm by the radial check. They now keep that much farther off: no collision there, the wall pass 18 min to 22 min, and a little less of the blades reached (points left over 0.5 mm: 922,100 to 951,429).
+
 ### The sharp picture's programs build quicker: a shorter hold at load (2026-12-13)
 
 The first draws of the sharp picture's programs hold the GPU while Windows' shader compiler (FXC) builds

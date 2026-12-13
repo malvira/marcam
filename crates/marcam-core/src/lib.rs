@@ -399,6 +399,22 @@ fn rest_heightmap(
     cut_heightmap(job, prior, before, sb, cell, c.radius(), "rest roughing")
 }
 
+/// The most stock the operations before the `n`th (counted across the job's programs, from 0)
+/// leave on the part (mm): the largest of their `leave_radial`, `leave_xy` and `leave_z`, as
+/// written; 0 with none.
+fn prior_left(job: &Job, n: u32) -> f64 {
+    job.programs
+        .iter()
+        .flat_map(|p| &p.operations)
+        .take(n as usize)
+        .filter_map(|op| serde_json::to_value(op).ok())
+        .flat_map(|v| {
+            ["leave_radial", "leave_xy", "leave_z"]
+                .map(|k| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0))
+        })
+        .fold(0.0f64, f64::max)
+}
+
 /// (Mar) Operation `op` with the stock it leaves taken off what it cuts: its floors (a
 /// shallower depth; a drill's bottom; a chamfer raised), and a bore's or a thread's wall (a
 /// smaller hole, a shallower thread). Also the walls' stock for a pocket or contour (planned
@@ -2716,6 +2732,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let f = far.as_ref().map(|(m, d)| (*m, &**d));
                     // (the shank and the holder kept clear of the part, as rotary adaptive
                     // finishing's: each a flat cylinder of its radius from where it starts)
+                    // (and of the stock the operations before left on it: the full-size
+                    // impeller's 234 shank hits, every one in the 0.3 and 0.6 mm its roughings
+                    // left on the blades beside the face cut, none deeper: each cylinder that
+                    // much wider, and starting that much lower)
+                    let left = prior_left(job, op_id);
                     let tb = collision::ToolBody::of(tool);
                     let parts = || {
                         [
@@ -2724,6 +2745,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         ]
                         .into_iter()
                         .filter(|&(r, h)| r > 0.0 && h > 0.0)
+                        .map(move |(r, h)| (r + left, (h - left).max(0.0)))
                     };
                     let grow = strategy::body_grow(mesh.max_radius(), o.sample_mm);
                     let body: Vec<(std::rc::Rc<DropCutter>, f64)> = parts()
