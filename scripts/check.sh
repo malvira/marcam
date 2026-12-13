@@ -125,6 +125,7 @@ if [ "$1" = "--fast" ]; then
   step "exact stock: one batch on the GPU at a time" node web/tests/exact_fence.test.mjs
   step "the full run's stall watch" node web/tests/stallwatch.test.mjs
   step "scrub fields: steps and typed values" node web/tests/scrub.test.mjs
+  step "SolidCraft parts: parameters, values, files" node web/tests/solidcraft.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
   step "web app: the core path as a person drives it" node web/tests/usereye.mjs --fast

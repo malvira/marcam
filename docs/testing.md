@@ -53,7 +53,8 @@ sh scripts/check.sh --fast
   failing a pocket whose stepover `ops check` refuses, `simulate` and `toolpath` warning of it,
   since 2026-12-12), and the
   WebAssembly build under Node;
-- the web app's JS unit tests;
+- the web app's JS unit tests (with SolidCraft parts' `solidcraft.test.mjs`, its module half skipped
+  where `web/pkg/marcam_sc.wasm` is not built);
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
   ways, File > Save and an operation's picking started while a plan holds its worker:
