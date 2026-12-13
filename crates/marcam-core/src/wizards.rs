@@ -128,13 +128,10 @@ impl KnurlWizard {
         // body cone as a line r(x) through its back (larger radius at lower X here) and front
         let (x0, x1) = (body.x[0], body.x[1]);
         let (r0, r1) = radius_at_ends(body, &regions);
-        let front = regions
-            .iter()
-            .map(|r| r.x[1])
-            .fold(f64::NEG_INFINITY, f64::max);
+        let front = knurl_front(body, &regions);
         let r_at = |x: f64| r0 + (r1 - r0) * (x - x0) / (x1 - x0);
-        // the knurl runs over the body cone extended to the front face (a chamfer there is
-        // cut afterwards)
+        // the knurl runs over the body cone extended over a chamfer in front of it (cut
+        // afterwards)
         let body_back = [snap(x0), snap(r0)];
         let body_front = [snap(front), snap(r_at(front))];
         if (front - x1).abs() > 1e-9 {
@@ -292,6 +289,29 @@ fn setup_has(ops: &[ProjectOp], id: &str) -> bool {
 
 /// Radii at the body face's two ends. A cone's radius changes monotonically along X; which end
 /// is larger comes from the neighbouring faces (the face that meets it at that X).
+/// Where a knurl on `body` ends at the front: over the faces that go on from its front edge
+/// without a shoulder (the knob's chamfer, cut afterwards), to the first plane face (a
+/// shoulder, or the part's front face). (op test parts: op_turned's knurl ran on to the part's
+/// front at X0, over a shoulder, its relief groove and its thread.)
+pub(crate) fn knurl_front(body: &FaceRegion, regions: &[FaceRegion]) -> f64 {
+    let mut end = body.x[1];
+    let top = body.r[1] + 1e-6;
+    let at = |r: &FaceRegion, x: f64| (r.x[0] - x).abs() < 1e-3;
+    while !regions.iter().any(|r| r.shape == "plane" && at(r, end)) {
+        let Some(next) = regions
+            .iter()
+            .find(|r| r.a.is_none() && at(r, end) && r.x[1] > end + 1e-6)
+        else {
+            break;
+        };
+        if next.r[1] > top {
+            break;
+        }
+        end = next.x[1];
+    }
+    end
+}
+
 pub(crate) fn radius_at_ends(body: &FaceRegion, regions: &[FaceRegion]) -> (f64, f64) {
     if body.shape == "cylinder" {
         return (body.r[0], body.r[1]);

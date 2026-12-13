@@ -17,7 +17,10 @@ marcam - 4th-axis rotary CAM engine
 USAGE:
   marcam run <job.json> [--machine <id|file|url>] [--out <dir>]
       Plan the job, write one .nc file and one .png preview per program, verify
-      each program and check it against the machine's limits. The machine is
+      each program and check it against the machine's limits, the holder and
+      shank, gouges and rapids through the stock (as the web app's simulation
+      finds them), and first its operations against their types (`ops check`).
+      Exits 1 on any of them. The machine is
       --machine, else the job's \"machine\", else makera-z1-4axis. Built in:
       makera-z1-4axis, makera-carvera-4axis, makera-carvera-air-4axis,
       linuxcnc-4axis (see `marcam profiles list`).
@@ -70,7 +73,7 @@ USAGE:
       accepted tools and geometry; check validates a file's operations.
   marcam profiles list|show|import|export|dir ...
       Machine profiles and tool libraries (`marcam profiles help`).
-  marcam estimate <file.nc> [--machine <id|file|url>]
+  marcam estimate <file.nc> [--machine <id|file|url>] [--lookahead <blocks>]
       Estimate the machining time of any G-code file: feeds as the machine's
       controller reads them (degrees-as-length, linear-only, inverse time), rapids,
       acceleration and corner slow-downs, dwells and tool changes. `run` prints the
@@ -86,12 +89,20 @@ USAGE:
       (default fine: 0.05 mm x 720 cells around; coarse 0.2 x 180, normal
       0.1 x 240, ultra 0.025 x 1440), compare with the part, and write a
       <program>_stock.png per program. Fails on rapids through stock or gouges.
-  marcam left3d <project> [--h <mm>] [--reach <mm>] [--json]
+  marcam left3d <project> [--h <mm>] [--reach <mm>] [--json] [--faces [--picks <id,...>]] [--vectors [--spacing <mm>]]
       What is left on the finished part in 3D: every program replayed through a
       tri-dexel stock (--h, default 0.1 mm), each point of its surface measured
       against the part's mesh (a rotary job). Inside corners a ball of --reach
       (default: the job's smallest ball's radius) cannot reach are counted apart.
       Exits 1 when more than 0.05 mm is left anywhere it can reach.
+      --faces: face by face instead (each face region, or the --picks given): the
+      stock left along each point's normal, the deepest gouge, how many degrees
+      round the axis a tool square to X may lean there (0: no 4-axis pass
+      reaches it), and the triangles left for a rest finish as one painted id
+      to pick. Exits 1 when a face has more than 0.05 mm left.
+      --vectors: by point vectors instead (rotary and vise jobs): the surface sampled
+      --spacing mm apart (default 0.2), each point's segment along its normal (2 mm
+      out, 2 mm in) clipped by every tool pose 0.05 mm apart. Exits 1 on a gouge.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
   marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]
@@ -206,6 +217,25 @@ fn project_dir(path: &str) -> PathBuf {
         let _ = std::fs::write(f, data);
     }
     dir
+}
+
+/// A project's operations checked against their types (`ops check`: parameters missing,
+/// unknown or out of range, a tool of the wrong shape, one in a setup it does not fit). A 0.1
+/// job: none. (A pocket's stepover of 2, twice the tool's width, was planned and cut without a
+/// word: `run`, `simulate` and `toolpath` never checked.)
+fn operation_problems(path: &str) -> Vec<String> {
+    read(path)
+        .ok()
+        .and_then(|t| marcam::project::Project::from_json_any(&t).ok())
+        .map(|(p, _)| p.check_operations())
+        .unwrap_or_default()
+}
+
+/// [`operation_problems`] said on stderr as warnings (`simulate`, `toolpath`).
+fn warn_operations(path: &str) {
+    for e in operation_problems(path) {
+        eprintln!("warning: operation check: {e}");
+    }
 }
 
 /// Read a job (0.1) or project (0.2; its setups are planned one after another as one job
@@ -685,7 +715,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "verify" => cmd_verify(&parse(rest, &["plunge", "safe", "ramp"])?),
-        "estimate" => cmd_estimate(&parse(rest, &["machine"])?),
+        "estimate" => cmd_estimate(&parse(rest, &["machine", "lookahead"])?),
         "pickables" => cmd_pickables(&parse(rest, &["setup", "model", "index", "type", "json?"])?),
         "work-zero" => cmd_work_zero(&parse(
             rest,
@@ -714,12 +744,49 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
         "suggest" => cmd_suggest(&parse(rest, &["margin", "reach", "json?"])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
-        "left3d" => cmd_left3d(&parse(rest, &["h", "reach", "json?"])?),
+        "left3d" => cmd_left3d(&parse(
+            rest,
+            &[
+                "h", "reach", "json?", "faces?", "picks", "vectors?", "spacing",
+            ],
+        )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!("unknown command {other:?}\n\n{USAGE}")),
+    }
+}
+
+/// (survey item 40) Each 3D parallel finish's roughness, estimated from its tool, stepover
+/// and feed ([`marcam::roughness`]).
+fn surface_readout(job: &marcam::Job) {
+    for p in &job.programs {
+        for op in &p.operations {
+            let marcam::job::Operation::Raster3d(o) = op else {
+                continue;
+            };
+            let Some(c) = job
+                .tool(o.tool)
+                .and_then(|t| marcam::cutter_for(o.tool, t.shape).ok())
+            else {
+                continue;
+            };
+            let fz = marcam::roughness::feed_per_tooth(o.feed, job.spindle_rpm as f64);
+            let mut o = o.clone();
+            if o.ra > 0.0 {
+                if let Some(h) = marcam::roughness::scallop_for_ra(&c, o.ra, fz) {
+                    o.scallop = h;
+                }
+            }
+            let step = marcam::strategy::three_axis::raster_stepover(&o, &c);
+            if let Some(r) = marcam::roughness::roughness(&c, step, fz) {
+                println!(
+                    "surface {}: stepover {:.3} mm, scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um (estimate)",
+                    p.name, step, r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
+                );
+            }
+        }
     }
 }
 
@@ -734,6 +801,11 @@ fn cmd_run(o: &Opts) -> Result<ExitCode, String> {
     let part = |j: &Job| load_mesh(j, &dir).ok().flatten();
     marcam::carry::carry_stock(&mut jobs, &part, None).map_err(|e| format!("{job_path}: {e}"))?;
     let mut bad = 0;
+    // (an operation its type refuses fails the run, as the checks after planning do)
+    for e in operation_problems(job_path) {
+        println!("operation check: {e}");
+        bad += 1;
+    }
     let mut total = 0.0;
     for (setup, job) in &jobs {
         if jobs.len() > 1 {
@@ -782,6 +854,7 @@ fn run_setup(
     // (the indexes planning made, kept for the gouge check: see marcam::index_cache)
     let indexes = marcam::index_cache::scope();
     let (tps, mesh) = plan_job_with_mesh(&job, job_path)?;
+    surface_readout(&job);
     let gouges = gouge_check(&job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
     drop(indexes);
     let collisions = marcam::collision_check(&job, &tps, &machine).map_err(|e| e.to_string())?;
@@ -799,6 +872,18 @@ fn run_setup(
             )
         }
         _ => None,
+    };
+    // (the toolpath survey, item 26f: a G0 descent whose cutter's side ran 0.28 mm into the stock,
+    // red in the app, passed here) rapids through the stock, as the web app's simulation finds
+    // them: each program on the stock the ones before it left, the tool's cutter and shank swept
+    // along the rapid (a rotary setup at the app's Normal grid; a block: its simulation above)
+    let rapids: Vec<(String, Vec<usize>)> = match &block {
+        Some(b) => b
+            .programs
+            .iter()
+            .map(|p| (p.name.clone(), p.stats.rapid_hits.clone()))
+            .collect(),
+        None => rapids_by_program(&job, &tps, mesh.as_ref())?,
     };
     let mut bad = 0;
     for i in marcam::profiles::check_limits(&job, &tps, &profile) {
@@ -898,6 +983,25 @@ fn run_setup(
                 println!("  holder/shank check: clear");
             }
         }
+        if let Some((_, hits)) = rapids.iter().find(|(n, _)| *n == tp.name) {
+            if hits.is_empty() {
+                println!("  rapid check: none through the stock");
+            } else {
+                let at: Vec<String> = rapid_lines(tp, &machine, hits)
+                    .iter()
+                    .take(8)
+                    .map(|l| l.map_or("?".to_string(), |l| l.to_string()))
+                    .collect();
+                println!(
+                    "  RAPIDS THROUGH THE STOCK: {} (G-code line{} {}{})",
+                    hits.len(),
+                    if hits.len() == 1 { "" } else { "s" },
+                    at.join(", "),
+                    if hits.len() > 8 { ", ..." } else { "" }
+                );
+                bad += 1;
+            }
+        }
         for (_, w) in jaws.iter().filter(|(p, _)| *p == tp.name) {
             println!("  JAWS: {w}");
             bad += 1;
@@ -939,6 +1043,38 @@ fn run_setup(
         }
     }
     Ok((bad, seconds))
+}
+
+/// Each program's rapids through the stock (its move indices), as the web app's simulation finds
+/// them: a block in a vise simulated as the app does (`simulate_block_job`, the Normal cell), a
+/// bar on the 4th axis on the Normal grid (`rapids_through_stock`). `run` and MCP's `plan`.
+pub(crate) fn rapids_by_program(
+    job: &Job,
+    tps: &[marcam::Toolpath],
+    mesh: Option<&Mesh>,
+) -> Result<Vec<(String, Vec<usize>)>, String> {
+    let r = sim::Resolution::preset("normal").expect("built in");
+    Ok(match job.stock_box {
+        Some(sb) => marcam::simulate_block_job(job, tps, mesh, r.cell_for(&sb), GOUGE_TOL)
+            .map_err(|e| e.to_string())?
+            .programs
+            .into_iter()
+            .map(|p| (p.name, p.stats.rapid_hits))
+            .collect(),
+        None => {
+            marcam::rapids_through_stock(job, tps, mesh, r.dx, r.na).map_err(|e| e.to_string())?
+        }
+    })
+}
+
+/// The G-code lines (1-based) of a program's moves `hits`, as `machine` posts it.
+pub(crate) fn rapid_lines(
+    tp: &marcam::Toolpath,
+    machine: &Machine,
+    hits: &[usize],
+) -> Vec<Option<usize>> {
+    let (_, _, lines) = marcam::post::post_lines(tp, machine);
+    hits.iter().map(|&i| lines.get(i).copied()).collect()
 }
 
 fn cmd_pickables(o: &Opts) -> Result<ExitCode, String> {
@@ -1108,10 +1244,14 @@ fn cmd_estimate(o: &Opts) -> Result<ExitCode, String> {
     let reg = profiles_cmd::Registry::load();
     let profile =
         profiles_cmd::resolve_machine(&reg, o.flag("machine").unwrap_or("makera-z1-4axis"))?;
-    let e = marcam::estimate::estimate_gcode(
-        &text,
-        &marcam::estimate::Dynamics::from_profile(&profile),
-    );
+    let mut dy = marcam::estimate::Dynamics::from_profile(&profile);
+    // (survey item 13) the controller's planner queue, in blocks
+    if let Some(v) = o.flag("lookahead") {
+        dy.lookahead = v
+            .parse()
+            .map_err(|_| format!("--lookahead: not a whole number: {v}"))?;
+    }
+    let e = marcam::estimate::estimate_gcode(&text, &dy);
     let fmt = marcam::estimate::format_duration;
     println!("machine: {} ({})", profile.id, profile.name);
     println!(
@@ -1224,6 +1364,52 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     let h: f64 = o
         .flag("h")
         .map_or(Ok(0.1), |v| v.parse().map_err(|_| format!("--h: {v}")))?;
+    // (survey item 22) by point vectors instead
+    if o.has("vectors") {
+        let mut prm = marcam::pvec::PvParams::default();
+        if let Some(v) = o.flag("spacing") {
+            prm.spacing = v.parse().map_err(|_| format!("--spacing: {v}"))?;
+        }
+        let t = std::time::Instant::now();
+        let l = marcam::pvec::left_by_vectors(&job, &tps, &mesh, prm);
+        let secs = t.elapsed().as_secs_f64();
+        if o.has("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&l).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!(
+                "point vectors: {} points {} mm apart ({} with no stock over them, {} no tool came to, {} on faces inside the part left out), {secs:.1} s",
+                l.points, prm.spacing, l.bare, l.untouched, l.inner
+            );
+            println!(
+                "left on the part: max {:.3} mm, mean {:.3} mm; points over 0.05 / 0.1 / 0.2 / 0.5 mm: {} / {} / {} / {}",
+                l.max_left, l.mean_left, l.over[0], l.over[1], l.over[2], l.over[3]
+            );
+            println!(
+                "below the part: deepest {:.3} mm ({} points over 0.02 mm)",
+                l.max_gouge, l.gouges
+            );
+            for w in l.worst_gouges.iter().take(5) {
+                println!(
+                    "  gouge {:.3} mm at X {:.2}, Y {:.2}, Z {:.2}",
+                    w[0], w[1], w[2], w[3]
+                );
+            }
+            for w in l.worst.iter().take(5) {
+                println!(
+                    "  {:.3} mm left at X {:.2}, Y {:.2}, Z {:.2}",
+                    w[0], w[1], w[2], w[3]
+                );
+            }
+        }
+        return Ok(if l.gouges > 0 {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     // (a block in a vise: the block simulated, as `simulate` does, at h mm cells)
     if job.stock_box.is_some() {
         return left_on_block(&job, &tps, &mesh, h, o.has("json"));
@@ -1241,6 +1427,56 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
         .map_or(Ok(if ball.is_finite() { ball } else { 1.5875 }), |v| {
             v.parse().map_err(|_| format!("--reach: {v}"))
         })?;
+    // (survey item 11) face by face: the point-vector check on each face (or the ones named),
+    // how far a 4-axis tool may lean there, and the faces left for a rest finish
+    if o.has("faces") {
+        let ids: Vec<String> = o
+            .flag("picks")
+            .filter(|v| !v.is_empty())
+            .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+            .unwrap_or_default();
+        let c = marcam::left3d::coverage(&job, &tps, &mesh, &ids, h, reach, 0.3)?;
+        if o.has("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!("face by face (grid {h} mm, a {reach} mm ball): left along each point's normal; lean: degrees round the axis a tool square to X may lean and reach it");
+            println!(
+                "{:<14} {:>7} {:>9} {:>8} {:>8} {:>9} {:>11}",
+                "face", "points", "worst mm", "over .05", "gouge", "lean deg", "no 4-axis"
+            );
+            for f in &c.faces {
+                // (a painted pick's id is long: its start)
+                let id = if f.id.chars().count() > 14 {
+                    format!("{}...", f.id.chars().take(11).collect::<String>())
+                } else {
+                    f.id.clone()
+                };
+                println!(
+                    "{:<14} {:>7} {:>9.3} {:>7.1}% {:>8.3} {:>9.0} {:>10.1}%",
+                    id,
+                    f.points,
+                    f.worst,
+                    100.0 * f.over,
+                    f.gouge,
+                    f.lean_deg,
+                    100.0 * f.unreachable
+                );
+            }
+            match &c.rest {
+                Some(id) => println!("left for a rest finish (picks): {id}"),
+                None => println!("nothing left over 0.05 mm that a tool reaches"),
+            }
+        }
+        let left = c.faces.iter().any(|f| f.over > 0.0);
+        return Ok(if left {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     let l = marcam::left3d::left_in_3d(&job, &tps, &mesh, h, reach);
     if o.has("json") {
         println!(
@@ -1252,6 +1488,9 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             "stock surface points on the part's length: {} (grid {h} mm)",
             l.points
         );
+        if l.part_frame {
+            println!("measured in the part's frame: the stock from its file (not a round bar), the fixture and the uncut blank outside the part's box left out");
+        }
         let m = l.mesh;
         if m.sound() {
             println!(
@@ -1269,7 +1508,11 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             l.max_left,
             l.max_at
                 .map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                + &l.max_xyz
+                    .filter(|_| l.part_frame)
+                    .map(|p| format!(" (X {:.2}, Y {:.2}, Z {:.2})", p[0], p[1], p[2]))
+                    .unwrap_or_default(),
             l.over[0],
             l.over[1],
             l.over[2],
@@ -1381,6 +1624,7 @@ fn left_on_block(
 
 fn cmd_simulate(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
+    warn_operations(job_path);
     let job = load_job(job_path)?;
     let num = |name: &str, default: f64| -> Result<f64, String> {
         o.flag(name).map_or(Ok(default), |v| {
@@ -1642,6 +1886,7 @@ fn cmd_mesh_info(o: &Opts) -> Result<ExitCode, String> {
 
 fn cmd_toolpath(o: &Opts) -> Result<ExitCode, String> {
     let job_path = o.one_input()?;
+    warn_operations(job_path);
     let job = load_job(job_path)?;
     let tps = plan_job(&job, job_path)?;
     let json = serde_json_string(&tps)?;

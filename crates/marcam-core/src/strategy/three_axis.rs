@@ -2870,6 +2870,43 @@ pub(super) fn off_line(
         })
 }
 
+/// Across a finish's move, the surface is looked at every this far (mm) for where it stands
+/// above the move (see [`above_line`]).
+const ABOVE_STEP: f64 = 0.05;
+
+/// Where along a finish's move from `p0` to `p1` the surface `z_of` stands highest above it,
+/// if anywhere by more than `tol`: the point on the surface there. Looked at every
+/// [`ABOVE_STEP`] across or up, whichever is more (at most 256 points), only on a move longer across than that which
+/// falls or rises more than `4 tol` (a level move or a short one is judged at its middle). (The
+/// survey's mould core, 2026-12-10: a straight move 7 mm down an 82-degree wall from just past
+/// the top's rounded corner passed under the corner, 0.7 mm off at most, its middle and quarters
+/// on the wall: 0.012-0.020 mm into the corner, read in 3D.)
+pub(super) fn above_line(
+    z_of: &dyn Fn(f64, f64) -> f64,
+    p0: [f64; 3],
+    p1: [f64; 3],
+    tol: f64,
+) -> Option<[f64; 3]> {
+    let (across, up) = ((p1[0] - p0[0]).dhypot(p1[1] - p0[1]), (p1[2] - p0[2]).abs());
+    if across <= ABOVE_STEP || up <= 4.0 * tol {
+        return None;
+    }
+    // (as finely up a steep move as across it: on an 82-degree wall a step of 0.05 across is
+    // 0.35 up, and the corner it passes under is narrower)
+    let n = ((across.max(up) / ABOVE_STEP).ceil() as usize).clamp(2, 256);
+    let mut best: Option<([f64; 3], f64)> = None;
+    for k in 1..n {
+        let t = k as f64 / n as f64;
+        let (x, y) = (p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t);
+        let z = z_of(x, y);
+        let over = z - (p0[2] + (p1[2] - p0[2]) * t);
+        if over > tol && best.is_none_or(|b| over > b.1) {
+            best = Some(([x, y, z], over));
+        }
+    }
+    best.map(|b| b.0)
+}
+
 /// A line split where the surface at its middle is above it; (`rough`) while it is steeper than
 /// 45 degrees and longer across than [`STEEP_STEP`]; and (a finish) while it is that long and the
 /// surface along it is not the line, above or below. (Mar's impeller roughed: between two samples
@@ -2900,6 +2937,15 @@ fn line_refined(
             line_refined(b, z_of, p0, mid, tol, rough, depth + 1, feed);
             line_refined(b, z_of, mid, p1, tol, rough, depth + 1, feed);
             return;
+        }
+        // (a finish: the surface above it anywhere along it, not only at its middle and quarters:
+        // split there)
+        if !rough {
+            if let Some(q) = above_line(z_of, p0, p1, tol) {
+                line_refined(b, z_of, p0, q, tol, rough, depth + 1, feed);
+                line_refined(b, z_of, q, p1, tol, rough, depth + 1, feed);
+                return;
+            }
         }
     }
     b.line3(
@@ -3017,6 +3063,11 @@ fn drop_slow_regions(
     let mut keep = vec![true; cl.steps.len()];
     let mut dropped_cells = vec![false; n];
     let mut kept_cells = vec![false; n];
+    // (the cells a region before swept, kept or not: a region after it was planned as if they
+    // were cut, its passes only the crumbs between, and takes none of their stock; counted, a
+    // short pass after a region left was "quick", 12 mm3 in 2 s, and went down through stock
+    // that region was to take)
+    let mut swept_before = vec![false; n];
     let mut dropped = 0;
     for (ri, &s0) in starts.iter().enumerate() {
         let s1 = starts.get(ri + 1).copied().unwrap_or(cl.steps.len());
@@ -3060,9 +3111,12 @@ fn drop_slow_regions(
         }
         let vol: f64 = cells
             .iter()
-            .filter(|&&c| stock_here[c] && !kept_cells[c])
+            .filter(|&&c| stock_here[c] && !kept_cells[c] && !swept_before[c])
             .map(|&c| (mat_top[c].min(z + layer) - z).max(0.0) * g.h * g.h)
             .sum();
+        for &c in &cells {
+            swept_before[c] = true;
+        }
         if vol / secs < min_rate {
             dropped += 1;
             keep[s0..s1].iter_mut().for_each(|k| *k = false);
