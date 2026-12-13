@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Facing a picked flat cuts over its holes (2026-12-13)
+
+The op test parts (bug 6): op_sculpt's flat at Z5 was faced round its Ø3 cross hole, as round an island, so a pin of the bar was left standing over the hole, and the drill that followed came down into it (its rapid through the stock). A flat face picked for facing or a pocket now keeps out only what stands up in it (a boss); its holes and the openings that fall away are cut over, as the part is lower there, and drilled by their own operations. A face picked before this keeps its islands until it is picked again. `tests/pickables.rs`.
+
 ### Outside thread milling comes down where the block is cut (2026-12-13)
 
 The op test parts (bug 1): round op_block's boss on its shoulder, outside thread milling came down and went in from +X, open on the part, but 10 mm out that was the block the outline's contour had not cut yet: the holder check flagged 3 moves, 4 mm deep. On a vise the side is now chosen on the block as the operations before it left it, and the tool comes down as far out as that side is open, still clear of the boss (said only when no side is open at all). `tests/thread_boss_room.rs`.

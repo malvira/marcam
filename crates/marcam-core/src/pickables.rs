@@ -722,6 +722,18 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             bottom = Some((r.area, lps[0].clone(), key_loops[order[0]].clone(), k));
         }
         if up && !floor_of_hole.contains_key(&k) {
+            // (op test parts, bug 6: op_sculpt's flat faced round its cross hole, a pin of the
+            // bar left standing over the hole, and the drill came down into it) each opening:
+            // whether what is across it stands up (a boss) or falls away (a hole)
+            let islands_up: Vec<bool> = order
+                .iter()
+                .skip(1)
+                .map(|&o| {
+                    key_loops[o]
+                        .iter()
+                        .any(|k| matches!(rises.get(k), Some(&(true, _))))
+                })
+                .collect();
             out.push(Pickable {
                 id: format!("flat_face:{id}"),
                 kind: "flat_face".into(),
@@ -731,6 +743,7 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
                 data: json!({
                     "z": z, "area": r.area, "loops": lps.len(),
                     "outline": lps.first().map(|l| close(l)), "islands": lps.iter().skip(1).map(|l| close(l)).collect::<Vec<_>>(),
+                    "islands_up": islands_up,
                     "open": open,
                     "cx": round_um(lps.first().map_or(0.0, |l| { let (lo, hi) = bbox(l); (lo[0] + hi[0]) / 2.0 })),
                     "cy": round_um(lps.first().map_or(0.0, |l| { let (lo, hi) = bbox(l); (lo[1] + hi[1]) / 2.0 }))
@@ -1288,7 +1301,16 @@ fn face_paths(p: &Pickable, r: Option<f64>) -> Vec<Value> {
     }
     let mut paths = vec![json!(out)];
     if let Some(is) = p.data["islands"].as_array() {
-        paths.extend(is.iter().cloned());
+        // what stands up in the face is kept out; a hole is cut over (the part is lower there),
+        // its own operation drilling it (a face picked before this was known: all kept out)
+        let up = p.data["islands_up"].as_array();
+        paths.extend(is.iter().enumerate().filter_map(|(i, l)| {
+            let keep = up
+                .and_then(|u| u.get(i))
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            keep.then(|| l.clone())
+        }));
     }
     paths
 }
@@ -1534,7 +1556,7 @@ pub fn apply(
                 v.insert("top".into(), json!(round_um(top)));
                 v.insert("depth".into(), json!(round_um((top - f(p, "z")).max(0.01))));
                 if f(p, "loops") > 1.0 {
-                    notes.push("the openings in the face (holes, bosses) are left as islands: drill the holes with their own operation".into());
+                    notes.push("what stands up in the face (a boss) is left as an island; its holes are cut over: drill them with their own operation".into());
                 }
             } else {
                 v.insert("top".into(), json!(round_um(f(p, "top"))));
@@ -1587,13 +1609,13 @@ pub fn apply(
             } else {
                 v.insert("depth".into(), json!(round_um((top - f(p, "z")).max(0.01))));
                 // bounded by the face: never outside its outline (the tool stays a radius in
-                // from it), its openings left as islands
+                // from it), what stands up in it left as islands, its holes cut over
                 v.insert(
                     "paths".into(),
                     Value::Array(face_paths(p, cx.tool_diameter.map(|d| d / 2.0))),
                 );
                 if f(p, "loops") > 1.0 {
-                    notes.push("the openings in the face (holes, bosses) are left as islands: drill the holes with their own operation".into());
+                    notes.push("what stands up in the face (a boss) is left as an island; its holes are cut over: drill them with their own operation".into());
                 }
                 if picks.len() > 1 {
                     notes.push("facing is bounded by one face: the first one picked".into());
