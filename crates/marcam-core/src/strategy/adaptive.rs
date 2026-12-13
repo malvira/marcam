@@ -193,6 +193,9 @@ struct Level<'a> {
     /// nothing left above this level over the cell
     open: &'a [bool],
     cut: Vec<bool>,
+    /// the cells within the tool's radius of where it went (what [`Cleared::cut`] says: `cut`
+    /// keeps a cell the tool's edge only touched, [`Level::covers`])
+    swept: Vec<bool>,
     /// material cells cut so far
     removed: usize,
     /// the cells (columns i0..=i1, rows j0..=j1) where material has gone since the free cells
@@ -200,6 +203,13 @@ struct Level<'a> {
     gone: Option<[usize; 4]>,
     /// material cells left ([`Level::remaining`])
     left: usize,
+    /// How much less than the tool's radius from its centre a cell's point must be to count as
+    /// cut where the centre may stand ([`Level::covers`]): half a cell's diagonal, so a cell
+    /// is cut only when all of its square is. (Cells are
+    /// points: three passes whose discs only just met left a pin between them, 0.05 mm wide and
+    /// the level's height, that no point fell in, and the level read as cleared. Any place the
+    /// tool misses now keeps a cell, and a pass goes over it.)
+    inset: f64,
 }
 
 impl Level<'_> {
@@ -217,11 +227,25 @@ impl Level<'_> {
         });
     }
 
+    /// Whether the tool at `p` (of `radius`) counts as cutting cell `c`, a cell within its
+    /// radius: where the tool's centre may stand, all of the cell's square under it; beside a
+    /// wall (where it may not), its point. (Beside a wall no pass meets another there, and the
+    /// tool must be let count what it reaches along the wall.)
+    fn covers(&self, p: [f64; 2], c: usize, radius: f64) -> bool {
+        if !self.allowed[c] {
+            return true;
+        }
+        let q = self.g.point(c);
+        let r = radius - self.inset;
+        (q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) <= r * r
+    }
+
     /// Cells of material still there under the tool at `p`.
     fn engagement(&self, p: [f64; 2]) -> usize {
         let mut n = 0;
+        // (as [`Level::cut_at`] counts what it cuts)
         self.g.disc(p, self.p.r, |c| {
-            if self.remaining(c) {
+            if self.remaining(c) && self.covers(p, c, self.p.r) {
                 n += 1;
             }
         });
@@ -232,7 +256,16 @@ impl Level<'_> {
     /// cuts. The material cells it newly cuts.
     fn cut_at(&mut self, p: [f64; 2], radius: f64) -> usize {
         let mut cells = Vec::new();
-        self.g.disc(p, radius, |c| cells.push(c));
+        let mut swept = Vec::new();
+        self.g.disc(p, radius, |c| {
+            swept.push(c);
+            if self.covers(p, c, radius) {
+                cells.push(c)
+            }
+        });
+        for c in swept {
+            self.swept[c] = true;
+        }
         let mut n = 0;
         for c in cells {
             if !self.cut[c] {
@@ -396,7 +429,7 @@ impl Level<'_> {
         let block: Vec<bool> = (0..n)
             .map(|c| {
                 if down {
-                    !self.open[c] || (self.stock[c] && !self.cut[c])
+                    !self.open[c] || (self.stock[c] && !self.swept[c])
                 } else {
                     self.remaining(c)
                 }
@@ -732,9 +765,11 @@ pub fn clear_level(
         stock,
         open: &*open,
         cut: vec![false; n],
+        swept: vec![false; n],
         removed: 0,
         gone: None,
         left: 0,
+        inset: g.h * std::f64::consts::FRAC_1_SQRT_2,
     };
     lv.left = (0..n).filter(|&c| lv.remaining(c)).count();
     if !lv.material.iter().any(|&m| m) {
@@ -918,7 +953,7 @@ pub fn clear_level(
     }
     out.left += (0..n).filter(|&c| lv.remaining(c)).count();
     // what is left at this height closes the cell for the levels below
-    let cut = std::mem::take(&mut lv.cut);
+    let cut = std::mem::take(&mut lv.swept);
     for c in 0..n {
         if stock[c] && !cut[c] {
             open[c] = false;
