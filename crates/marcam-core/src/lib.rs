@@ -954,8 +954,83 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
             }
         }
     }
-    // each on a fine stock round it, cut by every move before it
-    for (k, i) in unsure {
+    // each on a fine stock round it, cut by every move before it: those near each other on one
+    // stock round them all, cut on from one to the next (the same grid, so the same answers;
+    // Mar's impeller: 16 rapids, each its own stock cut from the start, 15 of the 17 minutes)
+    let mut found: Vec<(usize, usize, bool)> = Vec::new();
+    for group in rapid_groups(job, &segs, &unsure, &tool) {
+        let (lo, hi) = group.bounds;
+        let mut fine =
+            dexel::Dexel::bar_within(job.stock.radius, job.stock.length, DEXEL_FINE_H, lo, hi);
+        // (the stock cut up to program `pk`, move `pat`)
+        let (mut pk, mut pat) = (0, 0);
+        for (k, i, at) in group.rapids {
+            while pk < k {
+                dexel::replay(&mut fine, &segs[pk][pat..], &tool, 0.25, DEXEL_H);
+                (pk, pat) = (pk + 1, 0);
+            }
+            dexel::replay(&mut fine, &segs[k][pat..at], &tool, 0.25, DEXEL_H);
+            pat = at;
+            let r = dexel::replay(
+                &mut fine,
+                std::slice::from_ref(&segs[k][at]),
+                &tool,
+                0.05,
+                sim::RAPID_DEPTH,
+            );
+            if !r.rapid_hits.is_empty() {
+                found.push((k, i, true));
+            } else if !r.rapid_grazes.is_empty() {
+                found.push((k, i, false));
+            }
+        }
+    }
+    for (k, i, hit) in found {
+        let st = &mut *programs[k];
+        if hit {
+            st.rapid_hits.push(i);
+        } else {
+            st.rapid_grazes.push(i);
+        }
+    }
+    for p in programs.iter_mut() {
+        p.rapid_hits.sort_unstable();
+        p.rapid_grazes.sort_unstable();
+    }
+}
+
+/// Rapids [`confirm_rapids_3d`] looks at again on one fine stock: their place (program, move,
+/// segment) in order, and the box round them all.
+struct RapidGroup {
+    rapids: Vec<(usize, usize, usize)>,
+    bounds: ([f64; 3], [f64; 3]),
+}
+
+/// The most rays (of the three families) one fine stock of [`rapid_groups`] holds: a box
+/// round rapids far apart is bigger than the boxes round each, so they go on stocks of
+/// their own past it.
+const RAPID_GROUP_RAYS: f64 = 2.0e6;
+
+/// The rapids `unsure` (program, move) in order, each with the box round it, grouped while
+/// one box holds them all within [`RAPID_GROUP_RAYS`].
+fn rapid_groups(
+    job: &Job,
+    segs: &[Vec<sim::Segment>],
+    unsure: &[(usize, usize)],
+    tool: &dyn Fn(u32) -> Option<dexel::ToolSolid>,
+) -> Vec<RapidGroup> {
+    let r = job.stock.radius;
+    // (the box clamped to the bar, as the stock is)
+    let bar_lo = [-job.stock.length, -r, -r];
+    let bar_hi = [0.0, r, r];
+    let rays = |lo: [f64; 3], hi: [f64; 3]| {
+        let n = [0, 1, 2].map(|c| {
+            ((hi[c].min(bar_hi[c]) - lo[c].max(bar_lo[c])).max(0.0) / DEXEL_FINE_H).ceil() + 1.0
+        });
+        n[0] * n[1] + n[1] * n[2] + n[2] * n[0]
+    };
+    let mut out: Vec<RapidGroup> = Vec::new();
+    for &(k, i) in unsure {
         let Some(at) = segs[k].iter().position(|s| s.move_index == i && s.rapid) else {
             continue;
         };
@@ -966,30 +1041,22 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
         let Some((lo, hi)) = dexel::sweep_box(seg, &t, 1.0) else {
             continue;
         };
-        let mut fine =
-            dexel::Dexel::bar_within(job.stock.radius, job.stock.length, DEXEL_FINE_H, lo, hi);
-        for sg in &segs[..k] {
-            dexel::replay(&mut fine, sg, &tool, 0.25, DEXEL_H);
+        if let Some(g) = out.last_mut() {
+            let (glo, ghi) = g.bounds;
+            let ulo = [0, 1, 2].map(|c| glo[c].min(lo[c]));
+            let uhi = [0, 1, 2].map(|c| ghi[c].max(hi[c]));
+            if rays(ulo, uhi) <= RAPID_GROUP_RAYS {
+                g.rapids.push((k, i, at));
+                g.bounds = (ulo, uhi);
+                continue;
+            }
         }
-        dexel::replay(&mut fine, &segs[k][..at], &tool, 0.25, DEXEL_H);
-        let r = dexel::replay(
-            &mut fine,
-            std::slice::from_ref(seg),
-            &tool,
-            0.05,
-            sim::RAPID_DEPTH,
-        );
-        let st = &mut *programs[k];
-        if !r.rapid_hits.is_empty() {
-            st.rapid_hits.push(i);
-        } else if !r.rapid_grazes.is_empty() {
-            st.rapid_grazes.push(i);
-        }
+        out.push(RapidGroup {
+            rapids: vec![(k, i, at)],
+            bounds: (lo, hi),
+        });
     }
-    for p in programs.iter_mut() {
-        p.rapid_hits.sort_unstable();
-        p.rapid_grazes.sort_unstable();
-    }
+    out
 }
 
 /// A tool's solid for the 3D in-process stock (its flutes and shank: what may not pass

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The stock simulation re-checks rapids near each other at once (2026-12-13)
+
+The full-size impeller (stepped roughing and the picked-wall pass, 107k moves) took 17 minutes to simulate even at the coarse grid, so the app's stock never came in. 15 of those minutes went to 16 rapids the coarse 3D stock could not tell from a graze: each was looked at again on a fine stock round it, cut by every move before it from the start. Rapids near each other are now looked at on one fine stock round them all (the same grid, so the same answers), cut on from one to the next: 6 minutes, the same 15 rapids through stock and 2 grazes. A test checks that each is still looked at on the stock as it is then (a graze, the same rapid clear after the wall is cut back, then one through it).
+
 ### Tests: the stall watch waits until the tree it stops has ended (2026-12-13)
 
 `web/tests/stallwatch.test.mjs` failed once in a fast gate on the PC under load: the frozen command's grandchild was still alive when looked at after it was stopped. On Windows the stall watch (`scripts/stall-watch.mjs`, the PC full run's) ran `taskkill /F /T` and went on: taskkill only starts a process's end, and its /T walks the tree as it stands then. It now finds every process of the tree first, and looks at them until each has ended, stopping any left again (15 s at most). (Six runs at once beside twenty busy processes passed with it, and passed before it too: the failure was not made again on demand, so this closes the race taskkill leaves rather than one seen.) Nothing in the app changes.
@@ -71,6 +75,7 @@ picture), the one before shown meanwhile. Bands are drawn 512 pixels at a time, 
 is scaled down while the GPU is slow. On Mar's impeller (RTX 5080) no frame over 20 ms while
 Material left is turned on and off or the playhead moves (was a quarter over 100 ms, worst 390 ms),
 the longest draw 320 ms. The exact program's extent loop is one loop (the same picture, exact_same).
+
 ### A parting picked on a shoulder keeps its start (2026-12-12)
 
 The op test parts (bug 7): a parting picked on op_turned's back face, a shoulder, took the shoulder's radius (5.5 mm) as where its cut starts, on a 14 mm bar that was still whole there, and was refused as a plunge into uncut stock. A shoulder is where the radius changes, so what is behind it is not its: picking one now places the parting and leaves its start as it was (the stock's, from what the operations before it leave). A band or an edge picked still gives its radius. `pickables::tests::a_parting_on_a_shoulder_keeps_its_start`.
@@ -376,6 +381,7 @@ Mar: "The hide toolpaths buttons aren't always hiding the toolpaths while other 
 ### The planning progress wheels go in turn again (2026-12-10)
 
 Mar: "the generation wheels just seem a little broken on the latest". Since planning in step across the browser's workers (v4.1.0), a big part's plan has helpers walking the operations at their own pace. The page took their progress as the plan's, so the wheels jumped between operations, and some showed as planned before they were. The wheels now follow only the planning worker. A user-eye check, "an opened project plans with its wheels and its lines", opens Mar's knob and watches the wheels, the toolpaths drawn as they come, and the toolpaths shown at the end.
+
 ### Every number centred (2026-12-12)
 
 Number fields that aren't sliders are now centred too, so the forms look even with the sliders. That covers positions and coordinates such as an operation's top, offsets, the work zero's fields, and the numbers in the dialogs. Names, lists and notes stay left-aligned. Typing in them works as before.
