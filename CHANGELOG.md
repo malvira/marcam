@@ -9,6 +9,14 @@
   with the A index that turns each up. A counterbore picked fills both its bore and the drill
   from its floor; a side hole picked fills the drill's points and index. Without it, as before.
 
+### The sharp picture's programs build quicker: a shorter hold at load (2026-12-13)
+
+The first draws of the sharp picture's programs hold the GPU while Windows' shader compiler (FXC) builds
+them: on Mar's impeller about 6.4 s in all as a new browser opens a project. Their arrays indexed by a
+variable are gone (the extent's quadric and lines and the tool's profile as vectors, the part's walks by
+skip links instead of a stack): the same sums in the same order, the same picture. On the RTX 5080 the
+hold is now 5.7 to 6.0 s, the draws no slower.
+
 ### Text in a TrueType font (survey item 44, branch feature/survey-44-truetype)
 
 - `marcam text-paths <font.ttf> --text "..."` (and `fontPaths` in the engine) turns text in
