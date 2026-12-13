@@ -23,9 +23,10 @@ repository. It is built:
 | solidcore, solidcore-record, solidcore-ops, solidcore-tess, solidcore-step, solidcore-convert | SolidCore (in SolidCraft's repository) | Apache-2.0 |
 | spade (faces the kernel leaves out, triangulated by marcam-step itself; already in the kernel's tree) | Stefan Altmayer | MIT OR Apache-2.0 |
 
-marcam uses only SolidCraft's open geometry code. SolidCraft's look and feel (its UI kit, icons,
-theme) are under its separate brand licence (`LICENSE-BRAND` in its repository); marcam uses none
-of it.
+marcam uses SolidCraft's open geometry code and, for the web app's look, the colour values and
+sizes of its theme tokens (below). It uses none of SolidCraft's brand: not its name, logo, app
+icon or interface icons, which are under SolidCraft's separate brand licence (`LICENSE-BRAND` in
+its repository).
 
 The licences of SolidCraft's own dependencies are listed in its `THIRD-PARTY-LICENSES.txt`.
 
@@ -48,3 +49,42 @@ distributes OpenSCAD, under its licence (its source: https://github.com/openscad
 ## Web app
 
 three.js (MIT) is loaded from a CDN by the web app; it is not in this repository.
+
+### The look: SolidCraft's theme tokens
+
+The web app's colour palette and sizes (`web/style.css`, its custom properties) follow
+SolidCraft's theme tokens, `crates/theme/src/palettes.rs` (`Tokens::light()`, `Tokens::dark()`),
+as read at SolidCraft commit `5fb4448f42a32d1294c10e1b62907f148d00b746` (2026-12-10). That file is
+under MIT OR Apache-2.0 (SolidCraft's `LICENSE-BRAND` names the theme's design tokens as not brand
+material). Only colour values and sizes are used, under the MIT licence:
+
+```text
+MIT License
+
+Copyright (c) 2026 SolidCraft contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### IBM Plex fonts
+
+IBM Plex Sans (`web/fonts/IBMPlexSans-Variable.ttf`) and IBM Plex Mono
+(`web/fonts/IBMPlexMono-Regular.ttf`) are shipped with the web app, copied from SolidCraft's
+`crates/look/fonts`. Copyright © 2017 IBM Corp. with Reserved Font Name "Plex", under the SIL Open
+Font License 1.1, whose text is in `web/fonts/OFL.txt`.

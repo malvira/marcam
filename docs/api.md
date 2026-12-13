@@ -197,11 +197,16 @@ project names: the parts' and a stock's from a file) (and `marcam upgrade` write
 | `estimate::estimate_toolpath` / `estimate::estimate_gcode` | Machining time of a program (split by operation) or of any G-code text, for a machine profile. |
 | `gouge_check` | Check toolpaths against the part. |
 | `collision_check` | Tool shank and holder against the stock, per move with its G-code line (`collision::ToolBody` gives a tool's defaults). `simulate_job` reports the same per program, and `simulate_block_job` for a 3-axis (box stock) job: the block after each program, its material left, gouges and collisions, as the web app's simulation (it calls it). |
-| `ops::registry()` | Operation types and their parameters. |
+| `ops::registry()` | Operation types and their parameters (each with its kind, unit, default, `min`/`max`, and for a number that is often 0 a `typical` size: a form's step at 0). |
 | `ops::check` | Validate an operation. |
 | `project::Project::op_defaults` / `ops::defaults` | A new operation with every field filled from the tool, spindle, machine limits and part faces. |
 | `geometry::face_regions` | Pickable faces with stable ids. A `faces` selection on `raster3d` or `rotary_finish` keeps the passes where the tool rests on those faces (`face_subset` gives their triangles; `faces_and_beside` them and the rest of the part beside them, for rotary adaptive finishing, which keeps off their edges). |
 | `wizards::KnurlWizard` | The knurl wizard. |
+| `wizards::FlipWizard` | (survey item 36) A vise setup's second side: its through cut-outs stop at the part's bottom (no tabs), and a setup after it faces the block turned over about X down to the part's old bottom. `register: "dowels"` (with `run_xy`) adds dowel holes on the flip axis and a check in the flipped setup. |
+
+| `suggest::suggest_stock` / `suggest::suggest_setups` | (survey item 35) The smallest block for a part mesh, laid flat and rounded up to stock sizes; the fewest 3-axis setups (of the six directions) that reach its faces within a tool's reach, and what none reaches. Advice only. |
+
+| `roughness::roughness` / `roughness::scallop_for_ra` | (survey item 40) A finish's estimated scallop, feed marks, Rz and Ra from its tool, stepover and feed per tooth; and the scallop for a target Ra. |
 | `sim::Playback` | Material-removal playback (rotary). |
 | `sim3::Heightmap3` | Material removal for 3-axis programs (a Z heightmap of the block). |
 | `project::simulate_project` | Simulate all setups in order. |
@@ -299,6 +304,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     `planAndPost` results carry `time` per program (with `ops`) and `time_total_s`;
   - `svgPaths(svgText, {at, height, tolerance})` turns an SVG into polylines (mm, Y up) for
     `engrave`/`vcarve` paths;
+  - `fontPaths(fontBytes, {text, height, at, rotate, tolerance})` (survey item 44) turns a
+    line of text in a TrueType/OpenType font into closed outlines for `vcarve`/`engrave`
+    paths (Rust `engrave::font_text`; cap height `height`; `ttf-parser`);
   - `profileList()` lists the built-in machines and tool libraries;
   - `importProfile(bytes, name)` reads a marcam or Fusion 360 profile file.
 
@@ -312,8 +320,26 @@ The same JSON API is available from Python as `plan_and_post`, `simulate`, `esti
 
 The CLI covers the same features:
 
+- `run`, `simulate`, `verify`, `estimate` (`--lookahead <blocks>`: a planner queue, survey
+  item 13) and `toolpath`;
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top);
+
 - `run`, `simulate`, `verify`, `estimate` and `toolpath`;
+
+- `run`, `simulate`, `verify`, `estimate` and `toolpath`;
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top;
+  `--faces`, survey item 11: face by face, each face's stock left along its normals, gouges, how far a 4-axis
+  tool may lean there, and the faces left for a rest finish as one painted id to pick; Rust: `left3d::coverage`);
+
+- `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; `--vectors [--spacing mm]`: by point vectors instead, `marcam::pvec::left_by_vectors`, survey item 22);
+
 - `left3d` (what is left on a rotary part, in 3D; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
+
+- `run`, `simulate`, `verify`, `estimate` and `toolpath` (`run` checks each program as the app
+  does: the verifier, machine limits, holder and shank, gouges and rapids through the stock, found
+  as the app's simulation finds them, and first the operations against their types as `ops check`
+  does; any of them exits 1. `simulate` and `toolpath` say the operations' problems as warnings);
+- `left3d` (what is left on a rotary part, in 3D, in the part's own frame when its stock is from a file: a flat panel on a fixture; on a block in a vise, the simulated block against the part's top; its `--json` gives `gouge_at`, the X, Y of the deepest cell below the part, or null; its `undercut*` fields are material left under an overhang, not cuts into the part);
 - `upgrade` and `convert`;
 - `add-custom` (a custom toolpath, see [custom-toolpaths.md](custom-toolpaths.md));
 - `mcp` (see [mcp.md](mcp.md));
@@ -324,8 +350,19 @@ The CLI covers the same features:
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
 - `wizard knurl`;
+- `wizard tool-sequence <project> --setup <id> --op <id> --tools <n,n,..> [--out file]` (survey
+  item 26: which of the tools to rough a 3D roughing with, biggest first and the rest as rest
+  roughing; every sequence ending with the smallest planned, timed and simulated, the fastest
+  that leaves no more than the smallest alone written in the operation's place; Rust
+  `wizards::tool_sequence`);
+
+- `wizard knurl`, `wizard flip <project> --setup <id>`;
 - `profiles list|show|import|export`;
-- `mesh-info`.
+- `mesh-info`;
+- `text-paths <font.ttf> --text <text> [--height] [--at x,y] [--rotate] [--tolerance]` (survey
+  item 44: a font's outlines of the text as JSON `paths`).
+
+- `suggest <mesh> [--margin] [--reach] [--json]` (the stock and setups `suggest::` finds).
 
 ## Adapters
 

@@ -746,3 +746,44 @@ fn a_turned_diameter_picked_for_a_rotary_thread() {
     );
     assert!(notes.iter().any(|n| n.contains("M10")), "{notes:?}");
 }
+
+/// (op test parts, bug 6: op_sculpt's flat was faced round its cross hole, a pin of the bar left
+/// standing over the hole, and the drill came down into it) a face is cut over its holes and the
+/// pocket that opens in it, which are lower; what stands up in a face (the pocket floor's round
+/// island) is still kept out
+#[test]
+fn facing_cuts_over_holes_and_keeps_off_what_stands_up() {
+    let p = pickables(
+        &bracket(),
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+        },
+    );
+    let top = of(&p, "flat_face")
+        .into_iter()
+        .filter(|x| f(x, "z") == 0.0)
+        .collect::<Vec<_>>();
+    assert_eq!(top.len(), 1);
+    // its four through holes, the blind one and the pocket's mouth open in it
+    assert!(f(top[0], "loops") >= 7.0, "{}", top[0].data);
+    let (v, _) = apply("face", &top, &cx(3.175)).unwrap();
+    assert_eq!(v["paths"].as_array().unwrap().len(), 1, "{v:?}");
+    let floor = of(&p, "flat_face")
+        .into_iter()
+        .filter(|x| f(x, "z") == -5.0)
+        .collect::<Vec<_>>();
+    assert_eq!(floor.len(), 1);
+    let (v, _) = apply("face", &floor, &cx(3.175)).unwrap();
+    assert_eq!(
+        v["paths"].as_array().unwrap().len(),
+        2,
+        "outline and island"
+    );
+    let (v, _) = apply("pocket", &floor, &cx(3.175)).unwrap();
+    assert_eq!(
+        v["paths"].as_array().unwrap().len(),
+        2,
+        "outline and island"
+    );
+}

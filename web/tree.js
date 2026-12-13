@@ -18,6 +18,7 @@ import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
+import { scrubbing, scrubWrap } from "./scrub.js";
 
 /** The types whose geometry is a placeholder until something is picked (a contour round the whole
  *  bar, a pocket's rectangle): a new one is not planned before a pick. */
@@ -249,8 +250,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
 
-  /** Whether a slider of the operation's form is held. */
-  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]);
+  /** Whether a slider of the operation's form is held, or a scrub field in the panel dragged. */
+  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree"));
+  // (Mar's spec) not scrub fields: positions and coordinates (where, not how much), the tool's
+  // number, and lists
+  const NOT_SCRUBBED = new Set(["x", "x_start", "x_end", "top", "floor", "index_a", "rest_tool", "tool"]);
+  /** Whether an operation's field is drawn as a scrub field. */
+  const scrubs = (p, v) => (p.kind === "number" || p.kind === "integer") && !NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name) && !Array.isArray(v) && !Array.isArray(p.default);
   function render() {
     if (held()) return void (t.renderLater = true);
     const box = $("tree");
@@ -1214,7 +1220,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kept = t.keepEd;
     t.keepEd = null;
     const op = t.selected && opById(t.selected);
-    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh()));
+    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh()));
     if (!op) {
       if (t.picking) endPicking(false);
       ed.innerHTML = "";
@@ -1283,7 +1289,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           <div class="slider-ends small"><span>${esc(p.slider.ends[0])}</span><span>${esc(p.slider.ends[1])}</span></div>
           <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
-        html += `<label>${label}<select name="${p.name}">${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
+        // (2 to 4 choices: shown as a segmented control, see segmented.js)
+        html += `<label>${label}<select name="${p.name}" data-seg>${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
       } else if (p.kind === "boolean") {
         html += `<label>${label}<input type="checkbox" name="${p.name}" ${(v ?? p.default) ? "checked" : ""}></label>`;
       } else if (p.kind === "string") {
@@ -1318,7 +1325,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // (a number left at its default, not written in the project: its default shown; so too
         // a pair, as a full turn's A range [0, 360], left out of the project)
         const text = v == null ? (typeof p.default === "number" ? p.default : Array.isArray(p.default) && p.default.length ? p.default.join(", ") : "") : Array.isArray(v) ? v.join(", ") : v;
-        html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.required ? "required" : ""}"></label>`;
+        const ph = p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.auto ? "Auto" : p.required ? "required" : "";
+        if (scrubs(p, v)) {
+          // (a scrub field, see scrub.js: dragged, typed, nudged)
+          const data = `data-scrub="${p.kind === "integer" ? "int" : ""}" data-unit="${esc(p.unit || "")}"${p.min != null ? ` data-min="${p.min}"` : ""}${p.max != null ? ` data-max="${p.max}"` : ""}${p.typical != null ? ` data-typical="${p.typical}"` : ""}${typeof p.default === "number" ? ` data-default="${p.default}"` : ""}`;
+          html += `<label title="${esc(p.help)}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;
+        } else {
+          // (Mar: a position's number centred as the scrub fields' are; a list stays left)
+          const one = (p.kind === "number" || p.kind === "integer") && !Array.isArray(v);
+          html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${ph}"${one ? ' class="num" inputmode="decimal"' : ""}></label>`;
+        }
       }
     };
     for (const p of ty.params) {
@@ -1335,7 +1351,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       }
     }
     html += svg;
-    if (more) html += `<details class="op-more" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary>${more}</details>`;
+    if (more) html += `<details class="op-more op-group" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary><div class="op-fields">${more}</div></details>`;
     const faces = op.geometry?.find((g) => g.kind === "faces");
     const ax = op.geometry?.find((g) => g.kind === "axial_range");
     if (op.type === "raster3d") html += `<div class="muted small" id="rasterInfo"></div>`;
@@ -1362,7 +1378,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // what it uses (when not picking): a row per pick, × to remove it, hover to see it
       if (!pk && op.picks?.length) {
         const missing = (label) => op.error && op.error.includes(label);
-        html += `<div id="geometryList" class="geometry-list"><div class="small muted">Geometry (${op.picks.length}) <button type="button" id="geomClear" title="Clear every pick">Clear all</button></div>${op.picks
+        html += `<div id="geometryList" class="geometry-list"><div class="group-head">Geometry <span class="state-chip">${op.picks.length} picked</span><span class="spacer"></span><button type="button" id="geomClear" title="Clear every pick">Clear all</button></div>${op.picks
           .map((sg, i) => `<div class="geom-row ${missing(sg.label) ? "missing" : ""}" data-geom="${i}" title="${missing(sg.label) ? "Not on the model now: pick it again" : "Hover to see it on the model"}">${esc(sg.label || sg.kind)}${missing(sg.label) ? " (missing)" : ""}<button type="button" data-ungeom="${i}" aria-label="Remove ${esc(sg.label || sg.kind)}">×</button></div>`)
           .join("")}</div>`;
       }
@@ -1378,7 +1394,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     }
     // face and axial selections bound rotary operations (X/A) and the 3D raster
     if (mode?.legacy) adv += `<label>axial range (mm)<input name="__axial" value="${ax ? ax.x.join(", ") : ""}" placeholder="all"></label>`;
-    if (adv) html += `<details class="op-advanced" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary>${adv}</details>`;
+    if (adv) html += `<details class="op-advanced op-group" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary><div class="op-fields">${adv}</div></details>`;
     const feedy = ty.params.some((p) => ["feed", "rough_feed", "finish_feed", "plunge_feed"].includes(p.name));
     html += `<div id="opErrors" class="error small hidden"></div>${feedy ? '<div id="opFeedsNotes" class="small muted" aria-live="polite">' + (t.feedsNote?.op === op.id ? esc(t.feedsNote.text) : "") + "</div>" : ""}<div class="row">${feedy ? '<button type="button" id="opCalcFeeds" title="Calculate the feeds for this tool, its stepover and depth in the setup\'s material at the setup\'s spindle speed (chip load, chip thinning), within the machine\'s cap">Calculate feeds</button>' : ""}</div></form>`;
     const cur = kept?.el || ed;
@@ -3071,6 +3087,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (await wcs.onField(el)) return;
     if (el.dataset?.scad) return applyScad(el);
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
+      // (applied now: not again a moment later, as typed; a scrub field let go sends both)
+      if (el.tagName === "INPUT" && el.dataset?.scrub != null) clearTimeout(paneTimer);
       const s = setup();
       if (!s) return;
       // (Mar #30) X, Y and Z kept equal as they are typed, or not; a scale typed applies as typed
@@ -3266,6 +3284,27 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       await commit({ label, typing: true });
     });
   });
+  // (Mar: "using the blender sliders should live update the view on the right") a stock or
+  // holding size being dragged: the stock and its holding drawn from a copy of the project with
+  // it, each step (once a frame); nothing applied or planned until it is let go. Let go
+  // unchanged (or cancelled): the project's own drawing back
+  $("tree").addEventListener("scrubstep", (ev) => {
+    const el = ev.target;
+    const pane = el.closest?.("#stockPane") ? "stock" : el.closest?.("#fixturePane") ? "fixture" : null;
+    if (!pane || el.value === "" || !Number.isFinite(+el.value) || !t.doc) return;
+    const doc = structuredClone(t.doc);
+    const s = doc.setups.find((x) => x.id === t.setup);
+    if (!s) return;
+    let label = null;
+    try {
+      label = pane === "fixture" ? applyFixtureField(doc, s, el.id, el.value) : applyStockField(doc, s, el.id, el.value, null);
+    } catch {}
+    if (label) window.__marcam?.previewDoc?.(doc);
+  });
+  $("tree").addEventListener("scrubend", (ev) => {
+    if (!(ev.target.closest?.("#stockPane") || ev.target.closest?.("#fixturePane"))) return;
+    window.__marcam?.previewEnd?.(!ev.detail?.changed);
+  });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
   // (Mar) a depth less than its neck set to the neck, said (unless it is to go right through)
@@ -3326,13 +3365,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (a slider held: the form is not drawn again under it, the drag was lost; drawn, and what it was dragged
   // to applied, once it is let go)
   const letGo = () => {
-    if (!t.sliding) return;
+    if (!t.sliding && !t.renderLater) return;
+    if (scrubbing($("tree"))) return;
     t.sliding = null;
     if (!t.renderLater) return;
     t.renderLater = false;
     setTimeout(render, 0);
   };
-  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, letGo);
+  for (const ev of ["pointerup", "pointercancel", "scrubend"]) addEventListener(ev, letGo);
   addEventListener("blur", (ev) => ev.target === window && letGo());
   // (the operation form's More: kept open or shut as the person left it)
   $("tree").addEventListener("toggle", (ev) => {
