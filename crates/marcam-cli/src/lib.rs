@@ -742,7 +742,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
         "left3d" => cmd_left3d(&parse(
             rest,
-            &["h", "reach", "json?", "faces?", "picks", "vectors?", "spacing"],
+            &[
+                "h", "reach", "json?", "faces?", "picks", "vectors?", "spacing",
+            ],
         )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
