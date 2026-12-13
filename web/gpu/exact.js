@@ -1194,7 +1194,11 @@ void exactCast() {
     lk = first;
     lend = first + count;
   }
-  exOver = exWork > exWorkEnd;
+  // (out of the bar is the ray's end, whatever its work: a ray whose last stretch took it past
+  // its budget and out of the bar kept as stopped was resumed from beyond the bar, where nothing
+  // holds its point, and drawn as the stock there: a silhouette's pixel the stock in one cast and
+  // the background in the same cast with no budget)
+  exOver = exWork > exWorkEnd && !gone;
 #else
   for (int it = 0; it < exMaxSteps + 1; it++) {
     if (!mid) {
@@ -2223,6 +2227,9 @@ void main() {
       u.exGridOn.value = 0;
       u.exIdentity.value = 0;
       u.exResume.value = 1;
+      // (globalThis.__marcam.exactResumeWork, for the tests: the resumed draws' budget apart, 0 none)
+      const wmWas = u.exWorkMax.value;
+      if (globalThis.__marcam?.exactResumeWork != null) u.exWorkMax.value = globalThis.__marcam.exactResumeWork;
       u.exResumeState.value = this.resumeSrc.texture[0];
       u.exResumeNrm.value = this.resumeSrc.texture[2];
       u.exResumePos.value = this.resumeSrc.texture[1];
@@ -2248,6 +2255,7 @@ void main() {
       r.at = r.tiles.length;
       rt.scissorTest = false;
       u.exResume.value = 0;
+      u.exWorkMax.value = wmWas;
       [u.exReuse.value, u.exGridOn.value, u.exIdentity.value] = was;
       // (the next round looked for in the same batch)
       r.phase = "start";
@@ -2316,7 +2324,10 @@ void main() {
 
   /** A draw's work for each ray (`base`, 0: no end) as the GPU bears it now: see DRAW_HI. */
   scaled(base) {
-    return base > 0 ? Math.max(1, Math.round(base * (this.workScale ?? WORK_START))) : base;
+    // (globalThis.__marcam.exactWorkScale, for the tests: the scale held, the same rays stopped at the
+    // same places whatever the GPU's speed)
+    const k = globalThis.__marcam?.exactWorkScale ?? this.workScale ?? WORK_START;
+    return base > 0 ? Math.max(1, Math.round(base * k)) : base;
   }
 
   /** Whether the GPU is done with the last batch put on it (polled, never waited for). There is

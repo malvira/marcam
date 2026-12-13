@@ -10,6 +10,15 @@
   Carvera, Carvera Air and Z1, `M0` elsewhere; the "Swap slot" comment before it is as it was.
   The pause is not yet checked on a machine.
 
+### Material left: no stray pixel of stock past the bar's edge (2026-12-13)
+
+A ray of the sharp picture stopped at its budget and resumed could end, on its last stretch, both past its
+budget and out of the bar. It was kept as stopped, resumed from beyond the bar where nothing holds its
+point, and drawn as the stock there: now and then a pixel or a few on the stock's outline shown as stock
+where the picture cast with no budget shows the background. A ray out of the bar is done, whatever its
+work. exact_same holds the work scale at 1 for its resumed-rays check (the same rays stopped at the same
+places every run) and takes several budgets (`--resume-budgets`).
+
 ### A job's tools fitted into a 6-slot tool changer (survey item 44, branch feature/survey-44-changer-fit)
 
 - A setup's G-code options take `changer_slots` (set in the project file; no field in the app's
