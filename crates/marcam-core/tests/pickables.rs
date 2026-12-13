@@ -758,6 +758,7 @@ fn facing_cuts_over_holes_and_keeps_off_what_stands_up() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let top = of(&p, "flat_face")
