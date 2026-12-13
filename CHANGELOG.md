@@ -10,6 +10,10 @@
   the program says so. Without them, as before. On the test pocket (a 0.8 mm cutter at 12000
   rpm, F30): F43 at least, 43:54 becomes 31:00 on the Z1.
 
+### Tests: the grip block's picked-flat tests let the tool over the flat's hole (2026-12-13)
+
+full-30 (Ubuntu and Windows engine): `grip::picked::facing_a_picked_flat_stays_on_it` and `a_pocket_on_a_picked_flat_stays_on_it` said the tool must keep off each oval flat's through hole. Since v6.2.4 a face's holes are cut over (the part is lower there; kept off, a pin of the stock stood over each: op test parts, bug 6), so they failed. The tool still keeps to the flat and off its slopes and grip; over the hole is allowed, and the facing is checked to pass over it. Nothing in the app changes.
+
 ### Roughness readout and Ra target (survey item 40, branch feature/survey-40-roughness)
 
 - Each ball finish's surface is estimated (scallop from the stepover, feed marks from the feed
