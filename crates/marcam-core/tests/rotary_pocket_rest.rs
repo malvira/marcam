@@ -31,11 +31,18 @@ fn a_new_rotary_pocket_starts_from_what_is_left() {
         .unwrap();
     assert_eq!(d["rest"], serde_json::json!(true), "{d}");
 
-    // its roughing, then its pocket as written (rest = false) and from what is left
+    // its roughing, then its pocket from the bar (rest = false) and from what is left
+    // (full-30, Windows: the project made again in the app, v6.2.5, its pocket has rest = true as
+    // a new one does since v6.2.1, and "rest = false" was replaced in nothing: both timed the
+    // same; the pocket's own line set either way)
     let out = text.find("[[setups.outputs]]").unwrap();
+    let pocket = text.find("type = \"rotary_pocket\"").unwrap();
+    let line = pocket + text[pocket..].find("\nrest = ").unwrap() + 1;
+    let end = line + text[line..].find('\n').unwrap();
+    assert!(end < out, "the pocket's rest line");
     let profile = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
     let pocket_time = |rest: bool| {
-        let t = text[..out].replacen("rest = false", &format!("rest = {rest}"), 1);
+        let t = format!("{}rest = {rest}{}", &text[..line], &text[end..out]);
         let t = format!(
             "{t}[[setups.outputs]]\nname = \"rp\"\ntitle = \"rough, pocket\"\noperations = [\"op1\", \"op2\"]\n"
         );

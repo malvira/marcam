@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Tests: the rotary pocket rest test sets its pocket's rest itself (2026-12-13)
+
+full-30 (Windows engine): `tests/rotary_pocket_rest.rs` timed op_impeller's pocket from the bar by replacing its `rest = false`, but the project made again in v6.2.5 has `rest = true`, as a new rotary pocket has since v6.2.1: nothing was replaced and both timings were the same. The test now sets the pocket's own line either way. Nothing in the app changes.
+
 ### Tests: a typed X range on rotary adaptive finishing is checked to stick (2026-12-13)
 
 The op test parts (bug 5): an X range typed on rotary adaptive finishing was said not to stick. A usereye check now types one as a person does on the finned hub, and finds it in the project and the form after it is planned again, saved and opened again. It passes on v6.2.4, so it stays as a regression check. Nothing in the app changes.

@@ -336,7 +336,8 @@ usereye's "a project it cannot read". A new knurl's range runs over the knob's c
 stops at op_turned's shoulder: `wizards`' knob test and `tests/knurl_front.rs`. A program's NC check is held to its operations' own
 plunge feeds, those written as poses too: `tests/wall_plunge_limit.rs` (a rotary wall finishing alone). A parting picked on a shoulder keeps its start:
 `pickables::tests::a_parting_on_a_shoulder_keeps_its_start`. A new rotary pocket starts from what the operations
-before it left, in a fraction of the time from the bar: `tests/rotary_pocket_rest.rs` (op_impeller). Outside thread milling round a boss comes down where
+before it left, in a fraction of the time from the bar: `tests/rotary_pocket_rest.rs` (op_impeller; its pocket's
+`rest` line set to each, whatever the project has). Outside thread milling round a boss comes down where
 the block, as the operations before it left it, is open: `tests/thread_boss_room.rs` (op_block's boss on its shoulder). A face is cut over its holes and keeps off what stands
 up in it: `tests/pickables.rs`'s `facing_cuts_over_holes_and_keeps_off_what_stands_up`.
 
