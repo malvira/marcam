@@ -4793,7 +4793,9 @@ try {
     if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
     else if (await softDrawn()) console.log("      (skipped: software GL; MARCAM_E2E_GPU=1 for it)");
     else {
-      const b2 = await startApp({ url });
+      // (its profile kept for a second browser after it: a person's browser keeps the driver's compile)
+      const kept = mkdtempSync(join(tmpdir(), "marcam-kept-"));
+      const b2 = await startApp({ url, profile: kept });
       try {
         const r2 = (e) => b2.js(e);
         const S2 = b2.S;
@@ -4809,7 +4811,7 @@ try {
         await r2("(() => { window.confirm = () => true; return true; })()");
         // (the GPU from the app up: the sharp picture's programs compiled by its driver as the project loads,
         // the 3D view not drawn meanwhile; the longest it was held)
-        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > 300) (g.spans ||= []).push([Math.round(t), Math.round(d)]); if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
         {
           const doc = await S2("DOM.getDocument");
           const { nodeId } = await S2("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
@@ -4840,8 +4842,8 @@ try {
         await sleep(1500);
         const loadGpu = await r2("(clearInterval(window.__loadGpuTimer), window.__loadGpu.gpu)");
         check("Mar's impeller opened (a new browser): the GPU held up by the sharp picture's programs as it loads for under 6 s at a time (its driver's compile; it was 7.5 s, twice)",
-          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu) }));
-        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu), warm: await r2("window.__marcam.exactWarmLog || null"), build: await r2("window.__marcam.exactBuildLog || null"), worstAt: await r2("window.__loadGpu.at"), spans: await r2("window.__loadGpu.spans") }));
+        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > 300) (g.spans ||= []).push([Math.round(t), Math.round(d)]); if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
         // (every draw of the sharp picture's own programs timed by the GPU's clock, one query each, the
         // view's own timer off meanwhile: one query of a kind at a time. A draw past the driver's 2 s resets
         // the GPU, and the PC bluescreened: each ray's work is bounded, exWorkMax)
@@ -4864,18 +4866,37 @@ try {
         // then further and slowly: its sharp picture whole again within 2.5 s of the button let go, each
         // time (it was 5.3 and 5.8 s: a moving frame for where it came to rest, then the whole one)
         const settle = [];
-        for (const [dx, dy, ms] of [[-15, 0, 300], [-70, -15, 2000]]) {
+        // (phase 3: MARCAM_P3_MOVEWORK=a,b,..: the slow turn again with each moving budget)
+        const moveWorks = (process.env.MARCAM_P3_MOVEWORK || "").split(",").filter(Boolean).map(Number);
+        // (the last turn, "stats", not timed: each moving frame's rays read back as it is shown, none
+        // still stopped; the read back holds every frame)
+        for (const [dx, dy, ms, mw] of [[-15, 0, 300], [-70, -15, 2000], ...moveWorks.map((w, i) => [i % 2 ? 70 : -70, i % 2 ? 15 : -15, 2000, w]), [70, 15, 2000, "stats"]]) {
+          // (phase 3: a moving frame's rays held to this much work a draw, the stopped ones resumed before it is shown)
+          if (mw === "stats") await r2("(delete window.__marcam.exactMoveWork, window.__marcam.exactResumeStats = true, window.__marcam.machining.state.exact && (window.__marcam.machining.state.exact.moveStopped = []), true)");
+          else if (mw != null) await r2(`(window.__marcam.exactMoveWork = ${mw}, true)`);
           await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
           await sleep(1000);
           const [x0, y0] = [box[0] + box[2] / 2, box[1] + box[3] / 2];
           await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y: y0 });
           await S2("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y: y0, button: "left", clickCount: 1 });
+          // (phase 3, measured: the frames while the view turns, their intervals)
+          await r2("(() => { const g = (window.__orbit = { on: true, d: [] }); let l = performance.now(); const f = (t) => { if (!g.on) return; g.d.push(t - l); l = t; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()");
           const n = Math.max(2, Math.round(ms / 16));
           for (let k = 1; k <= n; k++) {
             await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0 + (dx * k) / n, y: y0 + (dy * k) / n, button: "left", buttons: 1 });
             await sleep(ms / n);
+            // (phase 3: the moving picture mid-turn, as it looks)
+            if (mw != null && k === Math.round(n / 2)) {
+              const { data: dm } = await S2("Page.captureScreenshot", { format: "png" });
+              writeFileSync(join(shots, `p3_orbit_mid_${mw}.png`), Buffer.from(dm, "base64"));
+            }
           }
           await S2("Input.dispatchMouseEvent", { type: "mouseReleased", x: x0 + dx, y: y0 + dy, button: "left", clickCount: 1 });
+          {
+            const fr = await r2("(() => { const g = window.__orbit; g.on = false; const d = g.d.slice(1).sort((a, b) => a - b); const q = (x) => d.length ? Math.round(d[Math.min(d.length - 1, Math.floor(x * d.length))]) : null; return { frames: d.length, p50: q(0.5), p95: q(0.95), worst: q(1), over50: d.filter((x) => x > 50).length, over100: d.filter((x) => x > 100).length }; })()");
+            console.log(`      (phase 3, orbit ${dx},${dy} over ${ms} ms${mw != null ? `, moving rays held to ${mw}` : ""}: ${JSON.stringify(fr)})`);
+          if (mw != null) console.log(`      (phase 3, moving frames: ${JSON.stringify(await r2("(() => { const e = window.__marcam.machining.state.exact; const o = { shows: e.shows - (window.__p3shows ?? 0), dropped: e.dropped, slowestMove: Math.round(e.slowestMove || 0), rounds: e.moveRounds?.slice(-12) }; e.moveRounds = []; e.slowestMove = 0; window.__p3shows = e.shows; return o; })()"))})`);
+          }
           const t = Date.now();
           let off = false;
           while (Date.now() - t < 60000) {
@@ -4884,11 +4905,15 @@ try {
             else if (off || Date.now() - t > 400) break;
             await sleep(15);
           }
-          settle.push({ ms: Date.now() - t, moved: off });
+          if (mw !== "stats") settle.push({ ms: Date.now() - t, moved: off });
         }
         {
           const { data: d2 } = await S2("Page.captureScreenshot", { format: "png" });
           writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_impeller_material_left_turned.png`), Buffer.from(d2, "base64"));
+        }
+        {
+          const st = JSON.parse(await r2("(() => { const o = window.__marcam.machining.state.exact?.moveStopped || []; delete window.__marcam.exactResumeStats; return JSON.stringify(o); })()"));
+          check("Mar's impeller, Material left on, turned: its moving frames shown sharp, none with a ray still stopped (each frame's stopped rays resumed before it is shown)", st.length > 0 && st.every((n) => n === 0), JSON.stringify({ frames: st.length, stopped: st.filter((n) => n > 0).length }));
         }
         check("Mar's impeller, Material left on, the view turned with the mouse a little, then further: its sharp picture whole again within 2.5 s of letting go, each time (it was 5.3 and 5.8 s)",
           settle.every((x) => x.moved && x.ms < 2500), JSON.stringify(settle));
@@ -4902,10 +4927,62 @@ try {
         const drawMax = WORK_MAX > 100000 ? 1000 : 750, shareMax = WORK_MAX > 100000 ? 0.5 : 3;
         check(`Mar's impeller, Material left on, turned on and turned: no draw of its sharp picture over ${drawMax / 1000} s on the GPU's clock, nor over a tile's pixels (one took 1.6 s, near the driver's 2 s reset; each ray's work bounded at ${WORK_MAX}); its rays stopped at their budget ${shareMax}% of the stock at most`,
           draws.on && draws.n > 20 && draws.cast < drawMax && draws.holes < drawMax && !(draws.most > 128 * 128) && capped.share <= shareMax, JSON.stringify({ castMs: Math.round(draws.cast), holesMs: Math.round(draws.holes), draws: draws.n, mostPixels: draws.most, budget: WORK_MAX, ...capped, long: (draws.long || []).sort((a, b) => b[1] - a[1]).slice(0, 12) }));
+        // (phase 3, measured: the longest frame and the time to whole after Material left off and on
+        // again, and after the playhead moved; printed, not checked)
+        {
+          const gap = (what) => r2(`await (async () => { const g = { d: [] }; let l = performance.now(), on = true; const f = (t) => { if (!on) return; g.d.push(t - l); l = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const t0 = performance.now(); ${what}; await new Promise((r) => setTimeout(r, 400)); for (let i = 0; i < 600 && !window.__marcam.machining.state.exact?.complete; i++) await new Promise((r) => setTimeout(r, 50)); const whole = Math.round(performance.now() - t0); on = false; const d = g.d.slice(1); return { whole, worst: Math.round(Math.max(0, ...d)), over100: d.filter((x) => x > 100).length, frames: d.length }; })()`);
+          const off = await gap("document.querySelector(\".view-toggles button[title^='Material left']\").click()");
+          await sleep(1500);
+          const on = await gap("document.querySelector(\".view-toggles button[title^='Material left']\").click()");
+          await sleep(1500);
+          const scrub = await gap("(() => { const s = document.getElementById('simScrub'); s.value = String(Math.round(+s.max * 0.6)); s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+          await sleep(1500);
+          const back = await gap("(() => { const s = document.getElementById('simScrub'); s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+          console.log(`      (phase 3, pauses: ${JSON.stringify({ leftOff: off, leftOn: on, scrubMid: scrub, scrubEnd: back })})`);
+        }
       } catch (e) {
         check("Mar's impeller, Material left turned on (a new browser): driven to the end", false, e.message);
       } finally {
         await b2.close();
+      }
+      // (the impeller opened again in the same browser profile, as a person's browser opens it the next
+      // time: the sharp picture's programs kept by the browser, the GPU never held up over 0.5 s from the
+      // project opened until its sharp picture is whole. The first load per version of the shader is the
+      // one above, the worst case)
+      const b3 = await startApp({ url, profile: kept });
+      try {
+        const r3 = (e) => b3.js(e);
+        await r3("(() => { window.confirm = () => true; return true; })()");
+        await r3("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
+        {
+          const doc = await b3.S("DOM.getDocument");
+          const { nodeId } = await b3.S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await b3.S("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => r3("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await waitFor(() => r3("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        // (as above: its adaptive finish selected, the simulation done)
+        await r3("(() => { const e = document.querySelector('#tree .tree-op[data-op=op3] .tree-label'); e?.click(); return !!e; })()");
+        await waitFor(() => r3("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the impeller's simulation", 300000 * SLACK).catch(() => {});
+        // (Material left as the profile kept it: turned on unless it is on already)
+        const p = await r3("(() => { const e = document.querySelector(\".view-toggles button[title^='Material left']\"); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+        const wasOn = await r3("!!window.__marcam.state.machining.view?.left");
+        if (p && !wasOn) {
+          await b3.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+          await b3.S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+          await b3.S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        }
+        await waitFor(() => r3("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
+        await sleep(1500);
+        const again0 = await r3("(clearInterval(window.__loadGpuTimer), { gpuMs: Math.round(window.__loadGpu.gpu), whole: !!window.__marcam.machining.state.exact?.complete, left: !!window.__marcam.state.machining.view?.left, exact: !!window.__marcam.machining.state.exact, skipped: window.__marcam.machining.state.exactSkipped || null, warm: window.__marcam.exactWarmLog || null })");
+        const again = { ...again0, wasOn };
+        check("Mar's impeller opened again in the same browser profile (as a person's browser keeps the driver's compile): the GPU never held up over 0.5 s until its sharp picture was whole", !!p && again.whole && again.gpuMs < 500, JSON.stringify(again));
+      } catch (e) {
+        const again = { ...again0, wasOn };
+        check("Mar's impeller opened again in the same browser profile: driven to the end", false, e.message);
+      } finally {
+        await b3.close();
+        try { rmSync(kept, { recursive: true, force: true }); } catch {}
       }
     }
   }

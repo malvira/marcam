@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Material left: turning stays sharp, no frame held (2026-12-13)
+
+A moving frame of the sharp picture (Material left on, the view turned or the playhead moved) is cast
+with each ray's work bounded (5,000 a draw), its stopped rays resumed a draw a tile before the frame is
+shown: as sharp and exact as at rest (Mar's choice, 12-11: the slow pixels carried over, not a coarser
+picture), the one before shown meanwhile. Bands are drawn 512 pixels at a time, and every draw's work
+is scaled down while the GPU is slow. On Mar's impeller (RTX 5080) no frame over 20 ms while
+Material left is turned on and off or the playhead moves (was a quarter over 100 ms, worst 390 ms),
+the longest draw 320 ms. The exact program's extent loop is one loop (the same picture, exact_same).
 ### A parting picked on a shoulder keeps its start (2026-12-12)
 
 The op test parts (bug 7): a parting picked on op_turned's back face, a shoulder, took the shoulder's radius (5.5 mm) as where its cut starts, on a 14 mm bar that was still whole there, and was refused as a plunge into uncut stock. A shoulder is where the radius changes, so what is behind it is not its: picking one now places the parting and leaves its start as it was (the stock's, from what the operations before it leave). A band or an edge picked still gives its radius. `pickables::tests::a_parting_on_a_shoulder_keeps_its_start`.

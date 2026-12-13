@@ -380,8 +380,23 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   walks over the part (`exLeftAt`, `exOverPart`) are not counted as work: measured, they cost
   nothing worth counting (the impeller's whole picture cast in 16.7 s in WARP with them and without;
   per pixel 410 nodes and 205 triangles on average, 1,469 and 802 at most). The job is `complete` (and the view settled) only when
-  a look finds none left; the picture is then shown again, every pixel exact. Moving frames keep the
-  fill (their rays are cast again at rest anyway). The resume code is in the holes' program only:
+  a look finds none left; the picture is then shown again, every pixel exact.
+- **A moving frame's rays bounded too, and resumed before it is shown.** Its rays each do
+  `MOVE_WORK` (5,000) of work a draw at most; once its rows are cast, its stopped rays are resumed
+  (`moveRound`: the same copy, mark and look as at rest, then a draw a tile), a round a tick,
+  and the frame is shown only when none is left. The moving picture is as sharp and exact as at
+  rest, never a stopped pixel filled from a neighbour; while a frame is finished the one before
+  stays shown (Mar, 2026-12-11: sharp, the slow pixels carried over, rather than a coarser
+  picture). Before (phase 3's measure, Mar's impeller, a slow turn with Material left on: frames
+  18 ms at the median but 248 ms at the 95th percentile, worst 390 ms, a quarter of them over
+  100 ms) one draw of rows held the page as long as its slowest ray, up to 20,000 of work. A band
+  is drawn in stretches of 512 pixels (`BAND_WIDE`, half a tile's: 1,024 took 0.42 s across the
+  impeller's blades against its longest tile's 0.21 s). Every draw's work is scaled down besides
+  (`workScale`, 1/64 to 1, from half) while a batch takes over 120 ms on the GPU's clock, back up
+  under 40 ms: its stopped rays resumed as any. On the RTX 5080 (v6.2.0, usereye's impeller turned
+  on and turned, 4,891 draws): the longest 320 ms (a resumed tile), tiles 166 ms, bands under that;
+  frames while Material left is turned on and off and the playhead moves: none over 20 ms (was a
+  quarter over 100 ms); whole again 2.5 and 1.8 s after a turn. The resume code is in the holes' program only:
   in the cast's, FXC took 0.7 s longer to compile it. Mar's impeller (148,000 pieces, RTX 5080,
   45 mm view): uncapped, one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s (v2.0.0), so
   smaller draws do not help. Phase 1 (v2.0.0's march, budget 80,000): the longest draw 0.44 s, 2 to
