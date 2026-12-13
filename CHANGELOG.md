@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Tests: the stall watch waits until the tree it stops has ended (2026-12-13)
+
+`web/tests/stallwatch.test.mjs` failed once in a fast gate on the PC under load: the frozen command's grandchild was still alive when looked at after it was stopped. On Windows the stall watch (`scripts/stall-watch.mjs`, the PC full run's) ran `taskkill /F /T` and went on: taskkill only starts a process's end, and its /T walks the tree as it stands then. It now finds every process of the tree first, and looks at them until each has ended, stopping any left again (15 s at most). (Six runs at once beside twenty busy processes passed with it, and passed before it too: the failure was not made again on demand, so this closes the race taskkill leaves rather than one seen.) Nothing in the app changes.
+
 ### Planner queue in the time estimate (survey item 13, branch feature/survey-13-lookahead)
 
 - A machine profile may give its controller's planner queue (`lookahead_blocks`), and `marcam

@@ -213,7 +213,8 @@ test lands in the middle of it, and its own steps take no turns of their own. In
   critical battery signal) and on waking its six shards sat idle for two hours, their browsers' connections
   gone, 1 s of CPU between them; v2.0.12 judged by output alone and stopped user-eye, whose shards print only
   as each ends, after 45 silent minutes of work. Its whole tree is stopped (on Windows msys's process group
-  from `/proc`, each with its native children), the stopped run's log is kept as `<part>.stalled-1.log`, the
+  from `/proc`, each with its native children; every process of it found first and looked at until
+  each has ended, any left stopped again, 15 s at most: taskkill only starts an end), the stopped run's log is kept as `<part>.stalled-1.log`, the
   part's line says `restarted`, and a second stall fails the part (`scripts/stall-watch.mjs`;
   `web/tests/stallwatch.test.mjs`, in the fast gate, checks a frozen tree stopped, a quiet one busy on the
   CPU or writing its log left alone, and the sleep). Its tree's CPU is read on Windows from the process
