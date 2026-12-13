@@ -106,6 +106,7 @@ fn a_picks_signature_gives_what_the_pick_gave() {
             marcam::pickables::Frame::Xyz {
                 index_a: 0.0,
                 sides: false,
+                more: false,
             },
         ),
         ("op_turned.stl", marcam::pickables::Frame::Rotary),

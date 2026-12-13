@@ -414,6 +414,23 @@ const FINE: usize = 2;
 pub(super) const MAX_DA: f64 = 1.0;
 
 /// The tool upright at machine (x, y, z) with the part at A `a`, as a pose in the part frame.
+/// Higher than it would be by more than this (mm), and a turned tool's shank or holder meets the
+/// part.
+const BODY_TOL: f64 = 0.002;
+/// The shank and the holder off the axis are dropped every this many search points round it (at
+/// every one: 2 degrees apart, widened for it, cost the full-size impeller a third of its reach).
+const BODY_STEP: usize = 1;
+/// With picks, the passes are searched for this far round the axis either side of them
+/// (degrees).
+const PICK_MARGIN: f64 = 40.0;
+
+/// How much wider than it is a shank or holder is dropped off the axis (mm), for a part of
+/// largest radius `top` and points `sample` apart along X: what the part turns or moves between
+/// two drops, so one between them is no lower than the highest round it.
+pub fn body_grow(top: f64, sample: f64) -> f64 {
+    top * (0.5 * BODY_STEP as f64 * SEARCH_DEG).to_radians() + 0.5 * sample
+}
+
 pub(super) fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move {
     Move::Pose {
         tip: crate::kinematics::to_part([x, y, z], a),
@@ -430,6 +447,12 @@ pub(super) fn upright(x: f64, y: f64, z: f64, a: f64, feed: Option<f64>) -> Move
 /// passes: the tool turned about its ball's centre to face the wall ([`super::facing`]), Y up to
 /// `most`; with the offset 0, from over the axis. `sel` as [`rotary_wall`]'s (`dc`'s reach): off
 /// the picks the tool goes up to the safe radius, and down again where it comes back onto them.
+/// `body`: the shank and the holder, each a flat cylinder of its radius dropped at the offset and
+/// how far above the tip it starts; the tool kept up so they clear the part (the full-size test
+/// impeller: off the axis at the hub, the holder went 5 mm into the blade beside the one cut).
+/// `far_body`: the same for a pose that turns, which turns only as far as they stay clear. `top`:
+/// the part's largest radius (nothing to meet above it).
+#[allow(clippy::too_many_arguments)]
 pub fn rotary_wall_offset(
     b: &mut Builder,
     dc: &DropCutter,
@@ -438,6 +461,9 @@ pub fn rotary_wall_offset(
     op: &RotaryWall,
     far: Option<(&crate::mesh::Mesh, &crate::dropcutter::OffsetDrop)>,
     most: f64,
+    body: &[(&DropCutter, f64)],
+    far_body: &[(&crate::dropcutter::OffsetDrop, f64)],
+    top: f64,
 ) -> Result<f64, String> {
     if op.step_down <= 0.0 || op.sample_mm <= 0.0 {
         return Err("step_down and sample_mm must be > 0".into());
@@ -474,6 +500,12 @@ pub fn rotary_wall_offset(
         Some((_, d)) => d.tip(x, a, y, fl),
         None => dc.radius_at_offset(x, a, y, fl),
     };
+    // (a pose that turns: as far as the shank and the holder stay clear of the part)
+    let clearf = |x: f64, a: f64, y: f64, z: f64| {
+        far_body
+            .iter()
+            .all(|&(d, h)| z + h >= top || d.tip(x, a, y, (z + h).max(0.0)) <= z + h + BODY_TOL)
+    };
     let facing = far.zip(ball).map(|((mesh, _), ball)| Facing {
         near: Near::new(
             mesh,
@@ -488,7 +520,8 @@ pub fn rotary_wall_offset(
         tol,
         sample: op.sample_mm,
         feeds,
-        clear: None,
+        clear: (!far_body.is_empty())
+            .then_some(&clearf as &(dyn Fn(f64, f64, f64, f64) -> bool + Sync)),
     });
     // (each face with its own side's offset: + for the face at the stretch's higher A)
     for &(y, sign) in &[(op.y_offset.abs(), 1.0), (-op.y_offset.abs(), -1.0)] {
@@ -498,14 +531,97 @@ pub fn rotary_wall_offset(
         // the impeller; between grid points, the highest of those round it)
         let nf = na * FINE;
         // (the whole turn at the search's spacing, for the stretches; the finer points only
-        // where a pass goes, as it needs them)
-        let rows: Vec<Vec<f64>> = xs
+        // where a pass goes, as it needs them. With picks, only round them, PICK_MARGIN either
+        // side: the rest is never cut, and the whole turn was most of the planning budget on the
+        // full-size impeller; elsewhere the part's top, a wall the passes stop at)
+        let near_picks: Vec<bool> = match sel {
+            None => vec![true; na],
+            Some((s, _)) => {
+                let seen: Vec<bool> = (0..na / BODY_STEP)
+                    .map(|j| {
+                        let a = (j * BODY_STEP) as f64 * SEARCH_DEG;
+                        xs.iter()
+                            .any(|&x| s.radius_at_offset(x, a, y, -1.0) > -1.0 + 1e-6)
+                    })
+                    .collect();
+                let reach = (PICK_MARGIN / SEARCH_DEG).ceil() as usize + BODY_STEP;
+                let mut near = vec![false; na];
+                for (j, _) in seen.iter().enumerate().filter(|(_, &v)| v) {
+                    for d in 0..=2 * reach {
+                        near[(j * BODY_STEP + na + d - reach) % na] = true;
+                    }
+                }
+                near
+            }
+        };
+        let ball_rows: Vec<Vec<f64>> = xs
             .iter()
             .map(|&x| {
                 (0..na)
                     .map(|k| {
-                        dc.radius_at_offset(x, k as f64 * SEARCH_DEG, y, floor) + op.leave_radial
+                        if near_picks[k] {
+                            dc.radius_at_offset(x, k as f64 * SEARCH_DEG, y, floor)
+                        } else {
+                            top
+                        }
                     })
+                    .collect()
+            })
+            .collect();
+        // the lowest the tip may go for the shank and the holder to clear the part, every
+        // BODY_STEP grid points round the axis (each a cylinder wider by what the part turns
+        // between: see body_grow), only where the ball is low enough for them to reach it
+        let nb = na / BODY_STEP;
+        let brows: Vec<Vec<f64>> = if body.is_empty() {
+            Vec::new()
+        } else {
+            xs.iter()
+                .enumerate()
+                .map(|(i, &x)| {
+                    (0..nb)
+                        .map(|j| {
+                            if !near_picks[j * BODY_STEP] {
+                                return f64::NEG_INFINITY;
+                            }
+                            let low = (0..=2 * BODY_STEP)
+                                .map(|d| ball_rows[i][(j * BODY_STEP + na + d - BODY_STEP) % na])
+                                .fold(f64::INFINITY, f64::min);
+                            let a = (j * BODY_STEP) as f64 * SEARCH_DEG;
+                            body.iter()
+                                .filter(|&&(_, h)| low + h < top)
+                                .map(|&(d, h)| d.radius_at_offset(x, a, y, floor) - h)
+                                .fold(f64::NEG_INFINITY, f64::max)
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        // (between them, the highest of those round it)
+        let body_at = |x: f64, a: f64| {
+            if brows.is_empty() {
+                return f64::NEG_INFINITY;
+            }
+            let fx = ((x - x0) / dxs.max(1e-12)).clamp(0.0, (brows.len() - 1) as f64);
+            let fa = a.rem_euclid(360.0) / (BODY_STEP as f64 * SEARCH_DEG);
+            let (i0, i1) = (
+                fx.floor() as usize,
+                (fx.ceil() as usize).min(brows.len() - 1),
+            );
+            let (j0, j1) = (fa.floor() as usize % nb, fa.ceil() as usize % nb);
+            brows[i0][j0]
+                .max(brows[i0][j1])
+                .max(brows[i1][j0])
+                .max(brows[i1][j1])
+        };
+        // the tip's height at the offset: the ball on the part, the shank and the holder clear
+        let drop = |x: f64, a: f64| dc.radius_at_offset(x, a, y, floor).max(body_at(x, a));
+        let rows: Vec<Vec<f64>> = ball_rows
+            .iter()
+            .zip(&xs)
+            .map(|(row, &x)| {
+                row.iter()
+                    .enumerate()
+                    .map(|(k, &t)| t.max(body_at(x, k as f64 * SEARCH_DEG)) + op.leave_radial)
                     .collect()
             })
             .collect();
@@ -518,8 +634,7 @@ pub fn rotary_wall_offset(
             if let Some(&v) = memo.borrow().get(&(i, k)) {
                 return v;
             }
-            let v = dc.radius_at_offset(xs[i], k as f64 * SEARCH_DEG / FINE as f64, y, floor)
-                + op.leave_radial;
+            let v = drop(xs[i], k as f64 * SEARCH_DEG / FINE as f64) + op.leave_radial;
             memo.borrow_mut().insert((i, k), v);
             v
         };
@@ -636,7 +751,7 @@ pub fn rotary_wall_offset(
                     if spans(i) {
                         return base;
                     }
-                    let on = dc.radius_at_offset(q[0], q[2], y, floor) + op.leave_radial;
+                    let on = drop(q[0], q[2]) + op.leave_radial;
                     let z = match level {
                         Some(l) => on.max(l),
                         None => on,

@@ -264,6 +264,53 @@ impl Mesh {
         None
     }
 
+    /// Where a part that does not turn about X (a flat on one side, a pocket in its side) is
+    /// round about, across X: the centre of the circle its outline follows where it reaches out
+    /// (what is cut into its side falls inside that circle and is left out of the fit), or
+    /// `None` where the outline is not round enough for one (at most half of it within 0.2 % of
+    /// the circle). (Op test parts: op_sculpt, a flat on one side, put on by its box's middle,
+    /// 0.25 mm off its axis.) The page's `roundAbout` is the same.
+    pub fn round_axis(&self) -> Option<[f64; 2]> {
+        let (lo, hi) = self.bounds()?;
+        let (y0, z0) = ((lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0);
+        const BINS: usize = 360;
+        let mut far: Vec<Option<[f64; 3]>> = vec![None; BINS];
+        for p in self.triangles.iter().flatten() {
+            let (y, z) = (p[1] - y0, p[2] - z0);
+            let r = y.hypot(z);
+            let k = (((z.atan2(y).to_degrees() + 360.0) % 360.0) as usize).min(BINS - 1);
+            if far[k].is_none_or(|f| f[2] < r) {
+                far[k] = Some([y, z, r]);
+            }
+        }
+        let all: Vec<[f64; 2]> = far.iter().flatten().map(|f| [f[0], f[1]]).collect();
+        if all.len() < BINS / 4 {
+            return None;
+        }
+        let mut c = fit_circle(&all)?;
+        for _ in 0..12 {
+            let tol = 0.002 * c[2];
+            let keep: Vec<[f64; 2]> = all
+                .iter()
+                .copied()
+                .filter(|p| (p[0] - c[0]).hypot(p[1] - c[1]) >= c[2] - tol)
+                .collect();
+            if keep.len() < 3 {
+                return None;
+            }
+            let next = fit_circle(&keep)?;
+            let moved = (next[0] - c[0]).hypot(next[1] - c[1]) + (next[2] - c[2]).abs();
+            c = next;
+            if moved < 1e-9 * c[2].max(1.0) {
+                break;
+            }
+        }
+        let tol = 0.002 * c[2];
+        let off = |p: &[f64; 2]| (p[0] - c[0]).hypot(p[1] - c[1]) - c[2];
+        let on = all.iter().filter(|p| off(p).abs() <= tol).count();
+        (2 * on >= all.len() && all.iter().all(|p| off(p) <= tol)).then(|| [y0 + c[0], z0 + c[1]])
+    }
+
     /// Largest distance of any vertex from the X axis.
     pub fn max_radius(&self) -> f64 {
         self.triangles
@@ -789,6 +836,47 @@ pub(crate) fn parse_3mf_model(xml: &str) -> Result<Mesh, MeshError> {
     Ok(mesh)
 }
 
+/// The circle through `pts` in the least squares (Kasa's: x² + y² = a x + b y + c): its centre
+/// and radius.
+fn fit_circle(pts: &[[f64; 2]]) -> Option<[f64; 3]> {
+    let mut m = [[0.0f64; 4]; 3];
+    for p in pts {
+        let (x, y) = (p[0], p[1]);
+        let z = x * x + y * y;
+        for (row, v) in [
+            [x * x, x * y, x, x * z],
+            [x * y, y * y, y, y * z],
+            [x, y, 1.0, z],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for k in 0..4 {
+                m[row][k] += v[k];
+            }
+        }
+    }
+    for c in 0..3 {
+        let piv = (c..3).max_by(|&a, &b| m[a][c].abs().total_cmp(&m[b][c].abs()))?;
+        m.swap(c, piv);
+        if m[c][c].abs() < 1e-12 {
+            return None;
+        }
+        let pivot = m[c];
+        for (r, row) in m.iter_mut().enumerate() {
+            if r != c {
+                let f = row[c] / pivot[c];
+                for (x, p) in row.iter_mut().zip(pivot).skip(c) {
+                    *x -= f * p;
+                }
+            }
+        }
+    }
+    let (a, b, c) = (m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]);
+    let (cx, cy) = (a / 2.0, b / 2.0);
+    Some([cx, cy, (c + cx * cx + cy * cy).max(0.0).sqrt()])
+}
+
 #[cfg(test)]
 mod tests {
     /// A 5-blade impeller's turning axis: through its middle, not its box's (5 blades: the box
@@ -859,6 +947,27 @@ mod tests {
             [0.0, 8.0],
         ];
         assert_eq!(prism(&ell, 0.0, 0.0).turning_axis(), None);
+        assert_eq!(prism(&ell, 0.0, 0.0).round_axis(), None);
+        // (op test parts: op_sculpt) a bar of radius 7 with a flat 0.5 mm deep on one side: it
+        // does not turn about its axis, but is round about it, not about its box's middle
+        let flat: Vec<[f64; 2]> = (0..128)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 128.0;
+                let (y, z) = (7.0 * a.cos(), 7.0 * a.sin());
+                if y > 6.5 {
+                    [6.5, z.signum() * z.abs().min((49.0f64 - 42.25).sqrt())]
+                } else {
+                    [y, z]
+                }
+            })
+            .collect();
+        let m = prism(&flat, 3.0, -2.0);
+        assert_eq!(m.turning_axis(), None);
+        let c = m.round_axis().expect("round but for the flat");
+        assert!(
+            (c[0] - 3.0).abs() < 1e-4 && (c[1] + 2.0).abs() < 1e-4,
+            "{c:?}"
+        );
     }
 
     use super::*;
