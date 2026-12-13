@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateSync } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
@@ -135,6 +135,9 @@ async function start() {
   await S("Runtime.enable");
   await S("DOM.enable");
   await S("Emulation.setDeviceMetricsOverride", { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+  // (--dark, --light: the page as it looks with the system set to dark or light; neither: as the
+  // machine's own setting)
+  for (const scheme of ["dark", "light"]) if (process.argv.includes(`--${scheme}`)) await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
   await S("Page.setInterceptFileChooserDialog", { enabled: true });
   // reading the page: where visible things are, and what they say (never the app's variables)
   const read = async (expr) => {
@@ -178,8 +181,66 @@ function starStl(dy, dz) {
   return buf;
 }
 
+/** A bar of radius 7 along X (X -20..0) with a flat 0.5 mm deep on its +Y side (op test parts'
+ *  op_sculpt, one flat), its axis at (dy, dz): binary STL. */
+function flatBarStl(dy, dz) {
+  const ring = [];
+  for (let k = 0; k < 128; k++) {
+    const t = (k / 128) * 2 * Math.PI;
+    let [y, z] = [7 * Math.cos(t), 7 * Math.sin(t)];
+    if (y > 6.5) [y, z] = [6.5, Math.sign(z) * Math.min(Math.abs(z), Math.sqrt(49 - 6.5 * 6.5))];
+    ring.push([dy + y, dz + z]);
+  }
+  const tris = [];
+  const P = (x, q) => [x, q[0], q[1]];
+  const mid = [dy, dz];
+  for (let k = 0; k < 128; k++) {
+    const [a, b] = [ring[k], ring[(k + 1) % 128]];
+    tris.push([P(-20, a), P(0, a), P(0, b)], [P(-20, a), P(0, b), P(-20, b)], [P(0, mid), P(0, a), P(0, b)], [P(-20, mid), P(-20, b), P(-20, a)]);
+  }
+  const buf = Buffer.alloc(84 + 50 * tris.length);
+  buf.write("marcam test: a bar with a flat", 0);
+  buf.writeUInt32LE(tris.length, 80);
+  tris.forEach((tr, k) => tr.forEach((v, j) => v.forEach((x, i) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * i))));
+  return buf;
+}
+
 /** A binary STL's triangles each cut in four `times` times over (the same shape, 4^times as
  *  many triangles: a model as finely made as one from OpenSCAD). */
+/** Binary STL `bytes` written as OpenSCAD writes an ASCII STL (its numbers in full). */
+function asciiStl(bytes) {
+  const n = bytes.readUInt32LE(80);
+  const f = (v) => v.toPrecision(15);
+  const parts = ["solid OpenSCAD_Model\n"];
+  for (let t = 0; t < n; t++) {
+    const o = 84 + 50 * t;
+    const g = (k) => f(bytes.readFloatLE(o + 4 * k));
+    parts.push(`  facet normal ${g(0)} ${g(1)} ${g(2)}\n    outer loop\n      vertex ${g(3)} ${g(4)} ${g(5)}\n      vertex ${g(6)} ${g(7)} ${g(8)}\n      vertex ${g(9)} ${g(10)} ${g(11)}\n    endloop\n  endfacet\n`);
+  }
+  parts.push("endsolid OpenSCAD_Model\n");
+  return Buffer.from(parts.join(""));
+}
+
+/** A zip of `[name, bytes]` files, stored (not compressed). */
+function storedZip(files) {
+  const chunks = [], dir = [];
+  let at = 0;
+  for (const [name, data] of files) {
+    const nm = Buffer.from(name), crc = crc32(data);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt32LE(crc, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(nm.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt32LE(crc, 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(at, 42);
+    chunks.push(h, nm, data);
+    dir.push(c, nm);
+    at += 30 + nm.length + data.length;
+  }
+  const size = dir.reduce((a, b) => a + b.length, 0);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(size, 12); e.writeUInt32LE(at, 16);
+  return Buffer.concat([...chunks, ...dir, e]);
+}
+
 function denserStl(bytes, times) {
   let tris = [];
   const n = bytes.readUInt32LE(80);
@@ -275,7 +336,7 @@ const SECTION_S = {
   "picks on a 3D roughing and a waterline": [56, 57], "one background simulation per edit": [55, 79],
   "an overloaded operation": [51, 56], "why an operation is not added": [49, 114],
   "rotary parallel (4-axis simultaneous)": [49, 51], "operations paused": [48, 53],
-  "a new vise setup's default zero": [48, 53], "an odd count centred": [47, 49],
+  "a new vise setup's default zero": [48, 53], "an odd count centred": [47, 49], "a part with a flat centred": [10, 15],
   "a picked entry hovered lights it on the part": [45, 51], "finishes beside steep walls": [44, 45],
   "a wall on the simulation's cells": [44, 45], "a setup's material and G-code output": [43, 52],
   "the stock at rest, untouched": [41, 58], "a pocket over a step": [41, 45],
@@ -284,7 +345,7 @@ const SECTION_S = {
   "rotary deburr (4-axis simultaneous)": [39, 49], "rotary wall finishing (4-axis simultaneous)": [38, 51],
   "a custom toolpath": [38, 46], "tree rows: the whole row": [38, 45],
   "Makera's tools in the library": [37, 42], "the playback in 3D": [33, 65],
-  "the stock without a click": [30, 186], "toolpaths drawn as they are planned": [25, 34],
+  "the stock without a click": [30, 186], "a big ASCII STL": [60, 90], "a project it cannot read": [10, 15], "toolpaths drawn as they are planned": [25, 34],
   "the holder check's near miss": [22, 69], "knurl: diamond or straight": [19, 37],
   "Alt+Up after a click": [11, 17], "a tapered ball on the 4th axis": [9, 10], "sharp in the vise": [8, 14],
   "the view dragged while it plays": [8, 11], "New while an example loads": [7, 8],
@@ -2741,7 +2802,7 @@ try {
       await settled();
     }
     await read("document.querySelector('#opForm [name=sides]')?.scrollIntoView({ block: 'center' }), true");
-    const sidesSeen = await where("#opForm [name=sides]");
+    const sidesSeen = await where("#opForm [data-seg-for=sides]");
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
@@ -4046,6 +4107,107 @@ try {
     await read(`(() => { for (const [k, v] of ${libs0}) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; })()`);
     await clean("Makera's tools in the library");
   }
+  // ---------------------------------------------------------------- a big ASCII STL
+  // (Mar: the impeller rendered by OpenSCAD as an ASCII STL, 147 MB: the page froze 15 minutes
+  // and more, nothing said) the finned hub cut into 446,464 triangles, written as OpenSCAD writes
+  // an ASCII STL (about 140 MB): imported, then opened in a project (.marcam) beside it. Each
+  // read in a worker: the page answers all the while (its main thread never held 2 s while
+  // the file is read), "Reading <file>... N s" said as it goes; then the part drawn. A broken
+  // one: what is wrong with it said, in red, the page not stuck.
+  if (want("a big ASCII STL")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-ascii-"));
+    const big = join(dir, "dense_hub_ascii.stl");
+    writeFileSync(big, asciiStl(denserStl(readFileSync(join(root, "tests", "fixtures", "finned_hub.stl")), 4)));
+    const mb = readFileSync(big).length / 1e6;
+    // (the page's heartbeat: every 100 ms; the longest wait between beats while a file is read)
+    const beat = "(() => { const st = document.getElementById('status'); window.__beat = { last: performance.now(), worst: 0, all: 0, said: [] }; clearInterval(window.__beatId); window.__beatId = setInterval(() => { const b = window.__beat, now = performance.now(), t = st.textContent; b.all = Math.max(b.all, now - b.last); if (/^Reading /.test(t)) { b.worst = Math.max(b.worst, now - b.last); if (b.said[b.said.length - 1] !== t) b.said.push(t); } b.last = now; }, 100); return true; })()";
+    const beats = () => read("(() => { const b = window.__beat; return { worst: Math.round(b.worst), all: Math.round(b.all), said: b.said.slice(-3), n: b.said.length }; })()");
+    const fresh = async () => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile");
+      await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+      await settled();
+      await read(beat);
+    };
+    const give = async (selector, file) => {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    };
+    const named = () => read("/dense_hub_ascii/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')");
+    // imported
+    await fresh();
+    let t0 = Date.now();
+    await give("#importStlFile", big);
+    await waitFor(async () => (await named()) && (await partDrawn()), "the big ASCII STL imported", 180000 * SLACK).catch(() => {});
+    const took = (Date.now() - t0) / 1000;
+    await settled();
+    const b1 = await beats();
+    const d1 = await partDrawn();
+    await shot("ascii_stl_import");
+    check(`a big ASCII STL (${mb.toFixed(0)} MB) imported: read with the page answering (longest wait under 2 s), how long said as it goes, the part drawn`,
+      mb > 120 && b1.worst < 2000 && b1.said.some((t) => /^Reading dense_hub_ascii\.stl\.\.\./.test(t)) && !!d1 && d1.w > 50, JSON.stringify({ mb: +mb.toFixed(0), took, ...b1, drawn: d1 }));
+    await clean("a big ASCII STL imported");
+    // in a project, beside it
+    const project = join(dir, "big_ascii.marcam");
+    writeFileSync(project, storedZip([
+      ["project.toml", Buffer.from(['schema_version = "0.2"', 'name = "big_ascii"', "", "[[models]]", 'id = "part"', 'name = "dense_hub_ascii.stl"', 'kind = "mesh"', 'file = "dense_hub_ascii.stl"', 'axis = "x"', "translate = [0.0, 0.0, 0.0]", "", "[[tools]]", "number = 1", 'description = "3.175 mm flat end mill, 12 mm flute"', 'kind = "flat"', "diameter = 3.175", "flute_length = 12.0", "", "[[setups]]", 'id = "setup1"', 'name = "Rotary 4th axis"', 'machine = "makera-z1-4axis"', 'kind = "rotary"', "clearance = 3.0", 'part = ["part"]', "spindle_rpm = 12000", "operations = []", "outputs = []", "", "[setups.stock]", 'shape = "cylinder"', "radius = 20.0", "length = 40.0", "", "[setups.holding]", 'kind = "rotary_chuck"', "tailstock = false", ""].join("\n"))],
+      ["dense_hub_ascii.stl", readFileSync(big)],
+    ]));
+    await fresh();
+    t0 = Date.now();
+    await give("#projectOpenFile", project);
+    await waitFor(async () => /^Opened/.test(await read("document.getElementById('status').textContent")) && (await partDrawn()), "the project opened", 180000 * SLACK).catch(() => {});
+    const took2 = (Date.now() - t0) / 1000;
+    await settled();
+    const b2 = await beats();
+    const d2 = await partDrawn();
+    check("a big ASCII STL in a project (.marcam): opened with the page answering (longest wait under 2 s), how long said as it goes, the part drawn",
+      b2.worst < 2000 && b2.said.some((t) => /^Reading dense_hub_ascii\.stl\.\.\./.test(t)) && !!d2 && d2.w > 50, JSON.stringify({ took: took2, ...b2, drawn: d2 }));
+    // (opened, not planned: its Generate card is the page's, as for any project opened)
+    const e2 = await read("({ error: document.getElementById('error').classList.contains('hidden') ? '' : document.getElementById('error').textContent, dialog: [...document.querySelectorAll('dialog')].some((d) => d.open && !d.classList.contains('embedded')) })");
+    check("a big ASCII STL in a project: no dialog, no red error", !e2.error && !e2.dialog, JSON.stringify(e2));
+    // broken: a vertex that is not numbers
+    const bad = join(dir, "broken_ascii.stl");
+    writeFileSync(bad, "solid broken\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 1 0 x\n   vertex 0 1 0\n  endloop\n endfacet\nendsolid broken\n");
+    await fresh();
+    await give("#importStlFile", bad);
+    await waitFor(() => read("!document.getElementById('error').classList.contains('hidden')"), "the error said", 30000).catch(() => {});
+    const e = await read("({ error: document.getElementById('error').textContent, status: document.getElementById('status').textContent, state: document.body.dataset.state })");
+    check("a broken ASCII STL: what is wrong said in red (the line), the page not left busy", /broken_ascii\.stl: line 5: a vertex/.test(e.error) && e.state !== "busy", JSON.stringify(e));
+    await read("(() => { clearInterval(window.__beatId); document.getElementById('error').classList.add('hidden'); return true; })()");
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // ---------------------------------------------------------------- a project it cannot read
+  // (a project with a tool entry the engine does not know, its description left out: opened as if
+  // it were fine, "Opened", Generate offered, the reason only in the tree) opened: what is wrong
+  // said in red, as the CLI says it; nothing offered to plan
+  if (want("a project it cannot read")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-badtool-"));
+    // (JSON, as the CLI and older pages write it, and a bundle's project is read: TOML is checked
+    // as it is read)
+    const file = join(dir, "bad_tool.marcam.json");
+    writeFileSync(file, JSON.stringify({ schema_version: "0.2", name: "bad_tool", tools: [{ number: 1, kind: "flat", diameter: 3.175, flute_length: 12 }], setups: [{ id: "setup1", name: "Vise", machine: "makera-z1-4axis", kind: "vise", clearance: 3, part: [], spindle_rpm: 12000, operations: [], outputs: [], stock: { shape: "box", min: [0, 0, 0], max: [20, 20, 10] } }] }));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("!document.getElementById('error').classList.contains('hidden')"), "the error said", 30000).catch(() => {});
+    await settled();
+    const e = await read(`(() => { const vis = ${VISIBLE}; return { error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', status: document.getElementById('status').textContent, generate: [...document.querySelectorAll('button')].some((b) => /^Generate$/.test(b.textContent.trim()) && vis(b)) || (vis(document.getElementById('emptyState')) && /\\bGenerate\\b/.test(document.getElementById('emptyState').textContent)) }; })()`);
+    check("a project the engine cannot read (a tool entry it does not know): what is wrong said in red, as the CLI says it; not \"Opened\", nothing offered to plan",
+      /^bad_tool\.marcam\.json: project 0\.2: .*ToolEntry/.test(e.error) && !/^Opened/.test(e.status) && !e.generate, JSON.stringify(e));
+    await read("(() => { document.getElementById('error').classList.add('hidden'); return true; })()");
+    rmSync(dir, { recursive: true, force: true });
+  }
   // ---------------------------------------------------------------- a dense model, typed in
   // (Mar's impeller from OpenSCAD, 355,710 triangles: its indexed roughing refused, "set too fine
   // to plan", the work counted as if every triangle near each point were looked at) the finned
@@ -4325,6 +4487,43 @@ try {
   // imported on the 4th axis: put on along it as it turns; Center on axis puts where it turns
   // on the axis (not its box's middle); then a roughing, the Part selected (its handles there)
   // and Play: no handles drawn over the stock while it plays
+  if (want("a part with a flat centred")) {
+    // (op test parts: op_sculpt, a flat on one side, put on by its box's middle, 0.25 mm off its
+    // axis) a bar with a flat, its axis off the origin: on the 4th axis, on its own axis
+    const bar = join(mkdtempSync(join(tmpdir(), "marcam-flat-")), "flatbar.stl");
+    writeFileSync(bar, flatBarStl(3, -2));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [bar], nodeId });
+    }
+    await waitFor(() => read("/flatbar/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the bar", 60000).catch(() => {});
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=part]");
+    await settled();
+    await click("button[data-preset=axis]", "Center on axis");
+    await settled();
+    const b = await read("(async () => { const m = window.__marcam; const t = m.tree.state; const r = (await m.engine('meshTriangles', t.doc, { setup: t.setup }, m.state.mesh)).result; return r.bounds; })()");
+    await shot("flat_bar_on_axis");
+    // round about the axis: radius 7 every way but the flat's (6.5)
+    const ends = b ? [-b[0][1], b[1][1], -b[0][2], b[1][2]].map((v) => +v.toFixed(3)).sort((p, q) => p - q) : [];
+    check("a bar with a flat on one side, Center on axis: on its own axis (7 mm out every way but the flat's 6.5), not its box's middle (6.75 either way)",
+      ends.length === 4 && Math.abs(ends[0] - 6.5) < 0.01 && ends.slice(1).every((v) => Math.abs(v - 7) < 0.01), JSON.stringify({ b, ends }));
+  }
+
   if (want("an odd count centred")) {
     const star = join(mkdtempSync(join(tmpdir(), "marcam-star-")), "star5.stl");
     writeFileSync(star, starStl(0.7, -0.45));
@@ -4658,7 +4857,9 @@ try {
     if (!existsSync(file)) console.log("      (skipped: no impeller-adaptive-finish.marcam beside the checkout)");
     else if (await softDrawn()) console.log("      (skipped: software GL; MARCAM_E2E_GPU=1 for it)");
     else {
-      const b2 = await startApp({ url });
+      // (its profile kept for a second browser after it: a person's browser keeps the driver's compile)
+      const kept = mkdtempSync(join(tmpdir(), "marcam-kept-"));
+      const b2 = await startApp({ url, profile: kept });
       try {
         const r2 = (e) => b2.js(e);
         const S2 = b2.S;
@@ -4674,7 +4875,7 @@ try {
         await r2("(() => { window.confirm = () => true; return true; })()");
         // (the GPU from the app up: the sharp picture's programs compiled by its driver as the project loads,
         // the 3D view not drawn meanwhile; the longest it was held)
-        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+        await r2("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > 300) (g.spans ||= []).push([Math.round(t), Math.round(d)]); if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
         {
           const doc = await S2("DOM.getDocument");
           const { nodeId } = await S2("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
@@ -4705,12 +4906,12 @@ try {
         await sleep(1500);
         const loadGpu = await r2("(clearInterval(window.__loadGpuTimer), window.__loadGpu.gpu)");
         check("Mar's impeller opened (a new browser): the GPU held up by the sharp picture's programs as it loads for under 6 s at a time (its driver's compile; it was 7.5 s, twice)",
-          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu) }));
-        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); g.gpu = Math.max(g.gpu, performance.now() - t); }, 100); return true; })()");
+          loadGpu < 6000, JSON.stringify({ gpuMs: Math.round(loadGpu), warm: await r2("window.__marcam.exactWarmLog || null"), build: await r2("window.__marcam.exactBuildLog || null"), worstAt: await r2("window.__loadGpu.at"), spans: await r2("window.__loadGpu.spans") }));
+        await r2("(() => { const g = (window.__eyeGaps = { js: 0, raf: 0, gpu: 0 }); let j = performance.now(), r = j; setInterval(() => { const n = performance.now(); g.js = Math.max(g.js, n - j); j = n; }, 50); const f = (t) => { g.raf = Math.max(g.raf, t - r); r = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const px = new Uint8Array(4); setInterval(() => { const gl = window.__marcam.state.three.renderer.getContext(); const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > 300) (g.spans ||= []).push([Math.round(t), Math.round(d)]); if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
         // (every draw of the sharp picture's own programs timed by the GPU's clock, one query each, the
         // view's own timer off meanwhile: one query of a kind at a time. A draw past the driver's 2 s resets
         // the GPU, and the PC bluescreened: each ray's work is bounded, exWorkMax)
-        await r2(`(() => { const v = window.__marcam.state.three, r = v.renderer, gl = r.getContext(), X = gl.getExtension('EXT_disjoint_timer_query_webgl2'); const g = (window.__draws = { on: !!X, cast: 0, holes: 0, n: 0 }); if (!X) return false; const pend = [], o = r.render.bind(r); r.render = function (sc, cam) { const ex = window.__marcam.machining.state.exact; const kind = !ex ? null : sc === ex.scene ? 'cast' : sc === ex.holeScene ? 'holes' : null; if (!kind) return o(sc, cam); ex.timer = null; const q = gl.createQuery(); gl.beginQuery(X.TIME_ELAPSED_EXT, q); o(sc, cam); gl.endQuery(X.TIME_ELAPSED_EXT); pend.push([q, kind]); }; setInterval(() => { while (pend.length && gl.getQueryParameter(pend[0][0], gl.QUERY_RESULT_AVAILABLE)) { const [q, kind] = pend.shift(); if (!gl.getParameter(X.GPU_DISJOINT_EXT)) { g[kind] = Math.max(g[kind], gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); g.n++; } gl.deleteQuery(q); } }, 30); return true; })()`);
+        await r2(`(() => { const v = window.__marcam.state.three, r = v.renderer, gl = r.getContext(), X = gl.getExtension('EXT_disjoint_timer_query_webgl2'); const g = (window.__draws = { on: !!X, cast: 0, holes: 0, n: 0 }); if (!X) return false; const pend = [], o = r.render.bind(r); r.render = function (sc, cam) { const ex = window.__marcam.machining.state.exact; const kind = !ex ? null : sc === ex.scene ? 'cast' : sc === ex.holeScene ? 'holes' : null; if (!kind) return o(sc, cam); const rt = r.getRenderTarget(); const sub = (kind === 'holes' ? (ex.uniforms.exResume.value ? 'resume' : 'band') : 'tile') + ':' + (rt && rt.scissorTest ? rt.scissor.z * rt.scissor.w : -1) + 'px@' + Math.round(ex.uniforms.exWorkMax.value); ex.timer = null; const q = gl.createQuery(); gl.beginQuery(X.TIME_ELAPSED_EXT, q); o(sc, cam); gl.endQuery(X.TIME_ELAPSED_EXT); pend.push([q, kind, sub]); }; setInterval(() => { while (pend.length && gl.getQueryParameter(pend[0][0], gl.QUERY_RESULT_AVAILABLE)) { const [q, kind, sub] = pend.shift(); if (!gl.getParameter(X.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; g[kind] = Math.max(g[kind], ms); g.n++; g.most = Math.max(g.most || 0, +sub.split(':')[1].split('px')[0]); if (ms > 100) (g.long ||= []).push([sub, Math.round(ms)]); } gl.deleteQuery(q); } }, 30); return true; })()`);
         await at(".view-toggles button[title^='Material left']");
         await sleep(3000);
         await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
@@ -4729,18 +4930,37 @@ try {
         // then further and slowly: its sharp picture whole again within 2.5 s of the button let go, each
         // time (it was 5.3 and 5.8 s: a moving frame for where it came to rest, then the whole one)
         const settle = [];
-        for (const [dx, dy, ms] of [[-15, 0, 300], [-70, -15, 2000]]) {
+        // (phase 3: MARCAM_P3_MOVEWORK=a,b,..: the slow turn again with each moving budget)
+        const moveWorks = (process.env.MARCAM_P3_MOVEWORK || "").split(",").filter(Boolean).map(Number);
+        // (the last turn, "stats", not timed: each moving frame's rays read back as it is shown, none
+        // still stopped; the read back holds every frame)
+        for (const [dx, dy, ms, mw] of [[-15, 0, 300], [-70, -15, 2000], ...moveWorks.map((w, i) => [i % 2 ? 70 : -70, i % 2 ? 15 : -15, 2000, w]), [70, 15, 2000, "stats"]]) {
+          // (phase 3: a moving frame's rays held to this much work a draw, the stopped ones resumed before it is shown)
+          if (mw === "stats") await r2("(delete window.__marcam.exactMoveWork, window.__marcam.exactResumeStats = true, window.__marcam.machining.state.exact && (window.__marcam.machining.state.exact.moveStopped = []), true)");
+          else if (mw != null) await r2(`(window.__marcam.exactMoveWork = ${mw}, true)`);
           await waitFor(() => r2("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
           await sleep(1000);
           const [x0, y0] = [box[0] + box[2] / 2, box[1] + box[3] / 2];
           await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0, y: y0 });
           await S2("Input.dispatchMouseEvent", { type: "mousePressed", x: x0, y: y0, button: "left", clickCount: 1 });
+          // (phase 3, measured: the frames while the view turns, their intervals)
+          await r2("(() => { const g = (window.__orbit = { on: true, d: [] }); let l = performance.now(); const f = (t) => { if (!g.on) return; g.d.push(t - l); l = t; requestAnimationFrame(f); }; requestAnimationFrame(f); return true; })()");
           const n = Math.max(2, Math.round(ms / 16));
           for (let k = 1; k <= n; k++) {
             await S2("Input.dispatchMouseEvent", { type: "mouseMoved", x: x0 + (dx * k) / n, y: y0 + (dy * k) / n, button: "left", buttons: 1 });
             await sleep(ms / n);
+            // (phase 3: the moving picture mid-turn, as it looks)
+            if (mw != null && k === Math.round(n / 2)) {
+              const { data: dm } = await S2("Page.captureScreenshot", { format: "png" });
+              writeFileSync(join(shots, `p3_orbit_mid_${mw}.png`), Buffer.from(dm, "base64"));
+            }
           }
           await S2("Input.dispatchMouseEvent", { type: "mouseReleased", x: x0 + dx, y: y0 + dy, button: "left", clickCount: 1 });
+          {
+            const fr = await r2("(() => { const g = window.__orbit; g.on = false; const d = g.d.slice(1).sort((a, b) => a - b); const q = (x) => d.length ? Math.round(d[Math.min(d.length - 1, Math.floor(x * d.length))]) : null; return { frames: d.length, p50: q(0.5), p95: q(0.95), worst: q(1), over50: d.filter((x) => x > 50).length, over100: d.filter((x) => x > 100).length }; })()");
+            console.log(`      (phase 3, orbit ${dx},${dy} over ${ms} ms${mw != null ? `, moving rays held to ${mw}` : ""}: ${JSON.stringify(fr)})`);
+          if (mw != null) console.log(`      (phase 3, moving frames: ${JSON.stringify(await r2("(() => { const e = window.__marcam.machining.state.exact; const o = { shows: e.shows - (window.__p3shows ?? 0), dropped: e.dropped, slowestMove: Math.round(e.slowestMove || 0), rounds: e.moveRounds?.slice(-12) }; e.moveRounds = []; e.slowestMove = 0; window.__p3shows = e.shows; return o; })()"))})`);
+          }
           const t = Date.now();
           let off = false;
           while (Date.now() - t < 60000) {
@@ -4749,11 +4969,15 @@ try {
             else if (off || Date.now() - t > 400) break;
             await sleep(15);
           }
-          settle.push({ ms: Date.now() - t, moved: off });
+          if (mw !== "stats") settle.push({ ms: Date.now() - t, moved: off });
         }
         {
           const { data: d2 } = await S2("Page.captureScreenshot", { format: "png" });
           writeFileSync(join(shots, `${String(++step).padStart(2, "0")}_impeller_material_left_turned.png`), Buffer.from(d2, "base64"));
+        }
+        {
+          const st = JSON.parse(await r2("(() => { const o = window.__marcam.machining.state.exact?.moveStopped || []; delete window.__marcam.exactResumeStats; return JSON.stringify(o); })()"));
+          check("Mar's impeller, Material left on, turned: its moving frames shown sharp, none with a ray still stopped (each frame's stopped rays resumed before it is shown)", st.length > 0 && st.every((n) => n === 0), JSON.stringify({ frames: st.length, stopped: st.filter((n) => n > 0).length }));
         }
         check("Mar's impeller, Material left on, the view turned with the mouse a little, then further: its sharp picture whole again within 2.5 s of letting go, each time (it was 5.3 and 5.8 s)",
           settle.every((x) => x.moved && x.ms < 2500), JSON.stringify(settle));
@@ -4765,12 +4989,64 @@ try {
         // rays 0.4 s; at 80,000 0.46 s, 2% stopped. No ray left stopped once whole)
         const { WORK_MAX } = await import("../gpu/exact.js");
         const drawMax = WORK_MAX > 100000 ? 1000 : 750, shareMax = WORK_MAX > 100000 ? 0.5 : 3;
-        check(`Mar's impeller, Material left on, turned on and turned: no draw of its sharp picture over ${drawMax / 1000} s on the GPU's clock (one took 1.6 s, near the driver's 2 s reset; each ray's work bounded at ${WORK_MAX}); its rays stopped at their budget ${shareMax}% of the stock at most`,
-          draws.on && draws.n > 20 && draws.cast < drawMax && draws.holes < drawMax && capped.share <= shareMax, JSON.stringify({ castMs: Math.round(draws.cast), holesMs: Math.round(draws.holes), draws: draws.n, budget: WORK_MAX, ...capped }));
+        check(`Mar's impeller, Material left on, turned on and turned: no draw of its sharp picture over ${drawMax / 1000} s on the GPU's clock, nor over a tile's pixels (one took 1.6 s, near the driver's 2 s reset; each ray's work bounded at ${WORK_MAX}); its rays stopped at their budget ${shareMax}% of the stock at most`,
+          draws.on && draws.n > 20 && draws.cast < drawMax && draws.holes < drawMax && !(draws.most > 128 * 128) && capped.share <= shareMax, JSON.stringify({ castMs: Math.round(draws.cast), holesMs: Math.round(draws.holes), draws: draws.n, mostPixels: draws.most, budget: WORK_MAX, ...capped, long: (draws.long || []).sort((a, b) => b[1] - a[1]).slice(0, 12) }));
+        // (phase 3, measured: the longest frame and the time to whole after Material left off and on
+        // again, and after the playhead moved; printed, not checked)
+        {
+          const gap = (what) => r2(`await (async () => { const g = { d: [] }; let l = performance.now(), on = true; const f = (t) => { if (!on) return; g.d.push(t - l); l = t; requestAnimationFrame(f); }; requestAnimationFrame(f); const t0 = performance.now(); ${what}; await new Promise((r) => setTimeout(r, 400)); for (let i = 0; i < 600 && !window.__marcam.machining.state.exact?.complete; i++) await new Promise((r) => setTimeout(r, 50)); const whole = Math.round(performance.now() - t0); on = false; const d = g.d.slice(1); return { whole, worst: Math.round(Math.max(0, ...d)), over100: d.filter((x) => x > 100).length, frames: d.length }; })()`);
+          const off = await gap("document.querySelector(\".view-toggles button[title^='Material left']\").click()");
+          await sleep(1500);
+          const on = await gap("document.querySelector(\".view-toggles button[title^='Material left']\").click()");
+          await sleep(1500);
+          const scrub = await gap("(() => { const s = document.getElementById('simScrub'); s.value = String(Math.round(+s.max * 0.6)); s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+          await sleep(1500);
+          const back = await gap("(() => { const s = document.getElementById('simScrub'); s.value = s.max; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+          console.log(`      (phase 3, pauses: ${JSON.stringify({ leftOff: off, leftOn: on, scrubMid: scrub, scrubEnd: back })})`);
+        }
       } catch (e) {
         check("Mar's impeller, Material left turned on (a new browser): driven to the end", false, e.message);
       } finally {
         await b2.close();
+      }
+      // (the impeller opened again in the same browser profile, as a person's browser opens it the next
+      // time: the sharp picture's programs kept by the browser, the GPU never held up over 0.5 s from the
+      // project opened until its sharp picture is whole. The first load per version of the shader is the
+      // one above, the worst case)
+      const b3 = await startApp({ url, profile: kept });
+      try {
+        const r3 = (e) => b3.js(e);
+        await r3("(() => { window.confirm = () => true; return true; })()");
+        await r3("(() => { const g = (window.__loadGpu = { gpu: 0 }); const px = new Uint8Array(4); window.__loadGpuTimer = setInterval(() => { const gl = window.__marcam.state.three?.renderer?.getContext(); if (!gl) return; const t = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const d = performance.now() - t; if (d > g.gpu) { g.gpu = d; g.at = Math.round(t); } }, 100); return true; })()");
+        {
+          const doc = await b3.S("DOM.getDocument");
+          const { nodeId } = await b3.S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await b3.S("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => r3("/impeller-adaptive-finish/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await waitFor(() => r3("document.body.dataset.state === 'done' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+        // (as above: its adaptive finish selected, the simulation done)
+        await r3("(() => { const e = document.querySelector('#tree .tree-op[data-op=op3] .tree-label'); e?.click(); return !!e; })()");
+        await waitFor(() => r3("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the impeller's simulation", 300000 * SLACK).catch(() => {});
+        // (Material left as the profile kept it: turned on unless it is on already)
+        const p = await r3("(() => { const e = document.querySelector(\".view-toggles button[title^='Material left']\"); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+        const wasOn = await r3("!!window.__marcam.state.machining.view?.left");
+        if (p && !wasOn) {
+          await b3.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+          await b3.S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+          await b3.S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+        }
+        await waitFor(() => r3("!!window.__marcam.machining.state.exact?.complete"), "the sharp picture whole", 120000 * SLACK).catch(() => {});
+        await sleep(1500);
+        const again0 = await r3("(clearInterval(window.__loadGpuTimer), { gpuMs: Math.round(window.__loadGpu.gpu), whole: !!window.__marcam.machining.state.exact?.complete, left: !!window.__marcam.state.machining.view?.left, exact: !!window.__marcam.machining.state.exact, skipped: window.__marcam.machining.state.exactSkipped || null, warm: window.__marcam.exactWarmLog || null })");
+        const again = { ...again0, wasOn };
+        check("Mar's impeller opened again in the same browser profile (as a person's browser keeps the driver's compile): the GPU never held up over 0.5 s until its sharp picture was whole", !!p && again.whole && again.gpuMs < 500, JSON.stringify(again));
+      } catch (e) {
+        const again = { ...again0, wasOn };
+        check("Mar's impeller opened again in the same browser profile: driven to the end", false, e.message);
+      } finally {
+        await b3.close();
+        try { rmSync(kept, { recursive: true, force: true }); } catch {}
       }
     }
   }
@@ -5032,9 +5308,13 @@ try {
     const thumb = async () => at(+(await read("document.getElementById('simSpeed').value")));
     // (the playback's machine clock itself, not the move the playhead is on: a move seconds
     // long held the move number still and the rate read low or high by where it fell)
-    // (the clock against the frames' time, each counted to 0.1 s at most as the playback does:
-    // a frame held longer slows it, never jumps it; CI's software GL drew few, long frames)
-    const measure = () => read(`(async () => { const m = window.__marcam.state.machining; const tAt = (k) => (k <= 0 ? 0 : m.session.times[Math.min(k, m.session.times.length) - 1]); const h = () => (m.playing && m.head != null ? m.head : m.pos); const clk = () => (m.playing && m.clock != null ? m.clock : tAt(h())); const w0 = performance.now(), c0 = clk(); let worst = 0, last = w0, capped = 0; await new Promise((r) => { const f = (t) => { worst = Math.max(worst, t - last); capped += Math.min(100, t - last); last = t; if (performance.now() - w0 < 2500) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }); const w = capped / 1000; const shown = document.getElementById('simSpeedLabel').textContent; return { shown, factor: Math.pow(10, +document.getElementById('simSpeed').value), rate: (clk() - c0) / w, worst, lag: h() - m.pos }; })()`);
+    // (full-29, Ubuntu, flaky: the clock read when the check chose, against its own frames' times, was
+    // a frame off at each end, the last frame's advance in it or not: with CI's software GL frames of
+    // 100 ms, up to 8% of the 2.5 s; and a move that goes nowhere, a tool change, passed in a third of
+    // a second by design, counted as speed) each frame of the playback's own: its clock's step against
+    // its own time step (m.last, the frame's time, 0.1 s at most as it counts it); a step over twice the
+    // speed's, a still move passed, left out and counted apart
+    const measure = () => read(`(async () => { const m = window.__marcam.state.machining; const h = () => (m.playing && m.head != null ? m.head : m.pos); const w0 = performance.now(); let worst = 0, last = w0, pl = m.last, pc = m.clock, clockRan = 0, wall = 0, frames = 0, skipped = 0, skippedS = 0; const f0 = () => Math.pow(10, +document.getElementById('simSpeed').value); await new Promise((r) => { const f = (t) => { worst = Math.max(worst, t - last); last = t; if (m.last !== pl && m.clock != null && pc != null) { const dt = Math.min(100, m.last - pl) / 1000, dc = m.clock - pc; if (dc > 2 * dt * f0() + 1e-9) { skipped++; skippedS += dc; } else { clockRan += dc; wall += dt; frames++; } } pl = m.last; pc = m.clock; if (performance.now() - w0 < 2500) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }); const shown = document.getElementById('simSpeedLabel').textContent; return { shown, factor: f0(), rate: wall > 0 ? clockRan / wall : 0, frames, skipped, skippedS: Math.round(skippedS * 10) / 10, worst, lag: h() - m.pos }; })()`);
     const runs = [];
     for (const v of [0.3, 2, 0.3]) {
       await drag(await thumb(), at(v), 10);
@@ -5042,12 +5322,12 @@ try {
       runs.push(await measure());
     }
     const SL = Number(process.env.MARCAM_PERF_SLACK || 1);
-    const rateOk = runs.every((r) => Math.abs(r.rate / r.factor - 1) < 0.1);
+    const rateOk = runs.every((r) => r.frames >= 5 && Math.abs(r.rate / r.factor - 1) < 0.1);
     // (the knob turns under the cutter: at x100 it spins past 100 pixels of the view a frame, a new
     // strip of it cast exact each: up to 150 ms, choppy rather than coarse, as Mar chose; the
     // slower speeds under 50)
     const framesOk = runs.every((r) => r.worst < (r.factor > 50 ? 150 : 50) * SL);
-    check("playback: the speed slider dragged low, high, low while playing: the machine clock runs at the speed shown (within 10%) each time", rateOk, JSON.stringify(runs.map((r) => ({ shown: r.shown, rate: +r.rate.toFixed(2) }))));
+    check("playback: the speed slider dragged low, high, low while playing: the machine clock runs at the speed shown (within 10%) each time", rateOk, JSON.stringify(runs.map((r) => ({ shown: r.shown, rate: +r.rate.toFixed(2), frames: r.frames, skipped: r.skipped, skippedS: r.skippedS }))));
     check("playback: frames in budget (none held over 50 ms at x2; over 150 ms at x100, the turning part's exact frames)", framesOk, JSON.stringify(runs.map((r) => ({ worst: Math.round(r.worst), lag: r.lag }))));
     // (full-16, Windows: the drags above, slow there, let the job play to its end at x100, where it
     // stops; four clicks from a stop end stopped, as they should) playing again from early in the
@@ -6264,6 +6544,227 @@ try {
     check("one added while another is being planned: in the list once that is done", w4.ops.length === 4 && /waterline/i.test(w4.ops[3]), JSON.stringify({ w4, waited }));
     await settled();
     await clean("why an operation is not added");
+  }
+  // ---------------------------------------------------------------- roughness target
+  // (survey item 40) its before/after project opened as a person opens it: the after finish's
+  // Ra as set, the project plans clean
+  if (want("roughness target")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "roughness", "roughness_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=after1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { ra: f?.elements['ra']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("roughness_after");
+    check("roughness target: the after finish's Ra 0.5 as set, the project planned clean",
+      +form.ra === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("roughness target");
+  }
+  // ---------------------------------------------------------------- feed guard
+  // (survey item 39) its before/after project opened as a person opens it: every setup plans
+  // clean, the after program's G-code fed at 72 with the guard's comment
+  if (want("feed guard")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "microfeed", "microfeed_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("microfeed_after");
+    check("feed guard: the project planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("feed guard");
+  }
+  // ---------------------------------------------------------------- stock suggestion
+  // (survey item 35) its before/after project opened as a person opens it: the part as drawn in
+  // the block round it, and laid flat in the block `marcam suggest` gives; both plan clean
+  if (want("stock suggestion")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "suggest", "suggest_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (the after setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=after1] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("stock_suggestion_after");
+    check("stock suggestion: the part as drawn and laid flat as suggested, the project planned clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("stock suggestion");
+  }
+  // ---------------------------------------------------------------- flip wizard
+  // (survey item 36) its before/after project (the wizard's output beside the before) opened as a
+  // person opens it: the flipped setup's facing plans
+  if (want("flip wizard")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 0 && document.body.dataset.state !== 'busy'"), "the project opened", 60000 * SLACK);
+    // (it opens on its first setup: the op's own setup made the active one)
+    for (const sid of JSON.parse(await read("JSON.stringify([...document.querySelectorAll('#tree .tree-setup[data-setup]')].map((e) => e.dataset.setup))"))) {
+      if (await read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')")) break;
+      await click(`#tree .tree-setup[data-setup="${sid}"] [data-act=setup]`);
+      await sleep(1500);
+    }
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_face]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after_flip_face] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flip_after");
+    check("flip wizard: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
+    await clean("flip wizard");
+  }
+  // ---------------------------------------------------------------- flip register
+  // (survey item 36, Kiri:Moto's register) the before/after project (the vise stop alone; dowel
+  // holes) opened as a person opens it: the after's flipped setup, its register check first, plans
+  if (want("flip register")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after_flip"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after_flip_register]')"), "the register check", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after_flip_register] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("flip_register_after");
+    check("flip register: the flipped setup with its register check planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
+    await clean("flip register");
+  }
+  // ---------------------------------------------------------------- tool sequence
+  // (survey item 26) its before/after project opened as a person opens it: the after setup
+  // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean
+  if (want("tool sequence")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "tool_sequence", "tool_sequence_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=arough_2]')"), "the after setup's rest roughing", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=arough_2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("tool_sequence_after");
+    check("tool sequence: the 6 mm then the 3.175 as rest planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("tool sequence");
+  }
+  // ---------------------------------------------------------------- font text
+  // (survey item 44) its before/after project opened as a person opens it: the after setup
+  // (the plaque V-carved from DejaVu Sans's outlines) plans clean
+  if (want("font text")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "font_text", "font_text_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after1]')"), "the after setup's V-carve", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after1] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await settled();
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("font_text_after");
+    check("font text: the plaque in DejaVu Sans planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("font text");
+  }
+  // ---------------------------------------------------------------- more features
+  // (survey item 44) its before/after project opened as a person opens it: the after setups
+  // (features = "more": the slot, step, counterbore and side hole picked) plan clean
+  if (want("more features")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "more_features", "more_features_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    const res = [];
+    for (const [setup, op] of [["after", "after4"], ["iafter", "iafter2"]]) {
+      await click(`#tree .tree-setup[data-setup="${setup}"] [data-act=setup]`);
+      await waitFor(() => read(`!!document.querySelector('#tree .tree-op[data-op=${op}]')`), `the ${setup} setup's operation`, 60000 * SLACK);
+      await click(`#tree .tree-op[data-op=${op}] .tree-label`);
+      await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+      res.push(await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`));
+      await shot(`more_features_${setup}`);
+    }
+    check("more features: the after setups (block, shaft) planned clean", res.every((r) => r.tabs.length >= 1 && r.tabs.every((x) => /OK/.test(x)) && !r.red.length && !r.error), JSON.stringify(res));
+    await clean("more features");
   }
   // ---------------------------------------------------------------- changer fit
   // (survey item 44) its before/after project opened as a person opens it: the after setup,
@@ -9506,6 +10007,97 @@ try {
       !!toolsSeen && faces.some((f) => /^tri:/.test(f)) && whole > 0 && picked > 0 && picked < whole, JSON.stringify({ toolsSeen: !!toolsSeen, faces: faces.map((f) => f.slice(0, 40)), whole, picked }));
     await clean("rotary adaptive finish painted");
   }
+  // (op test parts, bug 5: an X range typed on rotary adaptive finishing was said not to stick)
+  // the finned hub on the 4th axis, rotary adaptive finishing added and planned, an X range typed in
+  // its form as a person types it: it is in the project and the form after it is planned again,
+  // saved, and opened again
+  if (want("a typed x range on rotary adaptive finishing sticks")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_adaptive_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\\.175 x 22");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_adaptive_finish')"), "rotary adaptive finishing added", 60000);
+    const opId = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish').id");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const openForm = async () => {
+      if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
+      await waitFor(() => read("!!document.getElementById('opForm')"), "its form", 30000);
+      if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
+        await click("#opAdvanced > summary");
+        await sleep(300);
+      }
+      await read("document.querySelector('#opForm [name=x_range]')?.scrollIntoView({ block: 'center' }), true");
+    };
+    const state = () => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish'); return { x: o?.x_range || null, field: document.querySelector('#opForm [name=x_range]')?.value ?? null, badge: document.querySelector('#tree .tree-op .op-state[data-state-for="' + (o?.id || '') + '"]')?.dataset.state || document.querySelector('#tree .tree-op[data-op="' + (o?.id || '') + '"] .op-state')?.dataset.state || '' }; })()`);
+    await openForm();
+    // (the part's length along the axis, as the view frames it)
+    const span = await read("(() => { const b = window.__marcam.state.three.bounds; return [b.xmin, b.xmax]; })()");
+    const typed = [span[0] + (span[1] - span[0]) * 0.3, span[0] + (span[1] - span[0]) * 0.7].map((v) => Math.round(v * 10) / 10);
+    await typeInto("#opForm [name=x_range]", `${typed[0]} ${typed[1]}`);
+    await sleep(1500);
+    await planned();
+    const same = (x) => Array.isArray(x) && x.length === 2 && Math.abs(x[0] - typed[0]) < 1e-6 && Math.abs(x[1] - typed[1]) < 1e-6;
+    await openForm();
+    const a = await state();
+    await shot("rotary_adaptive_x_range");
+    check("rotary adaptive finishing: an X range typed in its form is in the project and still in the form after it is planned again",
+      same(a.x) && /^-?[0-9.]+[ ,]+-?[0-9.]+$/.test((a.field || "").trim()) && (a.field || "").trim().split(/[ ,]+/).map(Number).every((v, i) => Math.abs(v - typed[i]) < 1e-6), JSON.stringify({ typed, a }));
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-xrange-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await read("(() => { window.prompt = () => 'hub-x-range'; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectSaveAs");
+    const file = join(dl, "hub-x-range.marcam");
+    await waitFor(() => existsSync(file) && !readdirSync(dl).some((f) => /\.crdownload$/.test(f)), "hub-x-range.marcam saved", 30000);
+    await sleep(500);
+    await read("(() => { const d = document.getElementById('menuFile'); if (d) d.open = false; return true; })()");
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_adaptive_finish'); } catch { return false; } })()"), "the project open", 60000);
+    await planned();
+    await openForm();
+    const b = await state();
+    check("... saved and opened again: the same X range, in the project and its form",
+      same(b.x) && (b.field || "").trim().split(/[ ,]+/).map(Number).every((v, i) => Math.abs(v - typed[i]) < 1e-6), JSON.stringify({ typed, b }));
+    rmSync(dl, { recursive: true, force: true });
+    await clean("a typed x range on rotary adaptive finishing sticks");
+  }
   // (Mar: "show the release version in the web app, e.g. lower-right corner") what the served checkout
   // is, as git describes it, in the page's lower right corner, small, and never in the way of a click
   if (want("the release in the corner")) {
@@ -9976,6 +10568,274 @@ try {
       r.shown === r.was + 123 && applied === r.was + 123, JSON.stringify({ ...r, applied }));
     await clean("a typed value kept when the form is drawn again");
   }
+  // ---------------------------------------------------------------- scrub fields
+  // (Mar: "lets go with blender sliders") the plate's pocket: a number field found by its name on
+  // the screen, dragged sideways (its value live, nothing planned until it is let go, then one
+  // edit), the wheel over it (the pane scrolls until the pointer has rested on it), a click (the
+  // caret in it, nothing moves), "1/8 in" typed (3.175 mm), and a value under its lowest (red with
+  // the reason, not applied; Esc puts it back)
+  if (want("scrub fields")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.id === 'op2') && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree .tree-op[data-op=op2] .tree-label");
+    await waitFor(() => read("!!document.querySelector('#opForm .scrub > input[data-scrub]')"), "the pocket's scrub fields", 60000);
+    // a field by the name beside it, as a person finds it: its box's middle and its name
+    const fieldBy = (re) => read(`(() => { const vis = ${VISIBLE}; for (const l of document.querySelectorAll('#opForm label')) { const name = (l.firstChild?.textContent || '').trim(); const e = l.querySelector(':scope > .scrub > input[data-scrub]'); if (!e || !new RegExp(${JSON.stringify(re)}, 'i').test(name)) continue; e.scrollIntoView({ block: 'center' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return { name: e.name, label: name, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), left: r.left, top: r.top, w: r.width, value: e.value }; } return null; })()`);
+    const inProject = (name) => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === 'op2'); return o[${JSON.stringify(name)}] ?? null; })()`);
+    const shown = (name) => read(`document.getElementById('opForm').elements[${JSON.stringify(name)}].value`);
+    // (Mar: "yes", centre the numbers that are not scrub fields too) the pocket's top, a position,
+    // centred as the scrub fields are; its typing as it was (a click puts the caret in it)
+    const top = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('opForm').elements.top; if (!e) return null; e.scrollIntoView({ block: 'center' }); if (!vis(e)) return null; const r = e.getBoundingClientRect(); return { scrub: e.dataset.scrub != null, align: getComputedStyle(e).textAlign, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    if (top) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: top.x, y: top.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: top.x, y: top.y, button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: top.x, y: top.y, button: "left", clickCount: 1 });
+      await sleep(150);
+      top.focused = await read("document.activeElement?.name || null");
+      await read("(document.activeElement?.blur(), true)");
+    }
+    check("scrub fields: a position (the pocket's top) is centred too, and a click types in it", !!top && !top.scrub && top.align === "center" && top.focused === "top", JSON.stringify(top));
+    // (the feed found after: the top scrolled into view moved the pane)
+    const feed = await fieldBy("^feed\\b");
+    check("scrub fields: the pocket's feed is a scrub field, found by its name", !!feed, JSON.stringify(feed));
+    if (feed) {
+      // (every write of the feed to the project, and the plans started, watched)
+      await read(`(() => { const j = document.getElementById('job'); const seen = window.__scrubSeen = []; const at = () => { try { return JSON.parse(j.value).setups[0].operations.find((o) => o.id === 'op2').feed ?? null; } catch { return null; } }; let last = at(); clearInterval(window.__scrubWatch); window.__scrubWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); window.__scrubPlans0 = (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0); return true; })()`);
+      const v0 = +feed.value;
+      const step = 10 ** (Math.floor(Math.log10(Math.abs(v0)) + 1e-9) - 1);
+      // dragged 60 px right: ten fine steps, held there a moment before it is let go
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: feed.x, y: feed.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: feed.x, y: feed.y, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 15; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: feed.x + i * 4, y: feed.y, button: "left", buttons: 1 });
+      await sleep(900);
+      const mid = await read(`({ value: document.getElementById('opForm').elements.feed.value, seen: window.__scrubSeen.length, plans: (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0) - window.__scrubPlans0, dragging: !!document.querySelector('#opForm .scrub.scrubbing') })`);
+      check("scrub fields: dragged 60 px, the field shows ten fine steps more, live", +mid.value === +(v0 + 10 * step).toFixed(6) && mid.dragging, JSON.stringify({ v0, step, ...mid }));
+      check("scrub fields: while it is dragged nothing is applied or planned", mid.seen === 0 && mid.plans === 0, JSON.stringify(mid));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: feed.x + 60, y: feed.y, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = await read(`({ seen: window.__scrubSeen.slice(), shown: document.getElementById('opForm').elements.feed.value, focused: document.activeElement?.name || null })`);
+      check("scrub fields: let go, the operation takes the value once (one edit, one replan)", after.seen.length === 1 && after.seen[0] === +mid.value && +after.shown === +mid.value && after.focused !== "feed", JSON.stringify(after));
+      // the wheel, the pointer just arrived: the pane scrolls, the value stays
+      const f2 = await fieldBy("^feed\\b");
+      const before = await shown("feed");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x - 30, y: f2.y - 40 });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f2.x, y: f2.y });
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f2.x, y: f2.y, deltaX: 0, deltaY: 40 });
+      await sleep(200);
+      const passing = await shown("feed");
+      check("scrub fields: the wheel over it in passing scrolls the pane, the value stays", passing === before, JSON.stringify({ before, passing }));
+      // rested on it 400 ms: the wheel nudges it one fine step (up for a wheel turned up)
+      const f3 = await fieldBy("^feed\\b");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f3.x, y: f3.y });
+      await sleep(450);
+      const v1 = +(await shown("feed"));
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: f3.x, y: f3.y, deltaX: 0, deltaY: -100 });
+      await sleep(100);
+      const v2 = +(await shown("feed"));
+      const step1 = 10 ** (Math.floor(Math.log10(Math.abs(v1)) + 1e-9) - 1);
+      check("scrub fields: rested on it, the wheel nudges it one fine step", Math.abs(v2 - (v1 + step1)) < 1e-6, JSON.stringify({ v1, v2, step1 }));
+      await sleep(1200);
+      await settled();
+      check("scrub fields: the nudge applied", (await inProject("feed")) === v2, JSON.stringify({ v2, project: await inProject("feed") }));
+      await read("(() => { clearInterval(window.__scrubWatch); return true; })()");
+    }
+    // a click: the caret in the field, where it was clicked; the field does not move
+    const mm = await read(`(() => { for (const l of document.querySelectorAll('#opForm label')) { const e = l.querySelector(':scope > .scrub > input[data-scrub][data-unit=mm]'); if (e && e.dataset.min != null && +e.dataset.min >= 0 && e.offsetParent) return (l.firstChild?.textContent || '').trim(); } return null; })()`);
+    const reOf = (name) => "^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const field = mm ? await fieldBy(reOf(mm)) : null;
+    check("scrub fields: a mm field found by its name", !!field, JSON.stringify({ mm, field }));
+    if (field) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: field.x, y: field.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: field.x, y: field.y, button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: field.x, y: field.y, button: "left", clickCount: 1 });
+      await sleep(150);
+      const typing = await read(`(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return { name: e.name, value: e.value, caret: e.selectionStart, end: e.selectionEnd, left: r.left, top: r.top, w: r.width }; })()`);
+      check("scrub fields: a click puts the caret in the field, as it was, nothing moved", typing.name === field.name && typing.value === field.value && typing.caret === typing.end && Math.abs(typing.left - field.left) < 0.5 && Math.abs(typing.top - field.top) < 0.5 && Math.abs(typing.w - field.w) < 0.5, JSON.stringify({ field, typing }));
+      // "1/8 in" typed, Enter: 3.175 mm
+      await read("(document.activeElement.select(), true)");
+      for (const ch of "1/8 in") await type(ch);
+      await key("Enter");
+      await sleep(1200);
+      await settled();
+      const got = { shown: await shown(field.name), project: await inProject(field.name) };
+      check("scrub fields: \"1/8 in\" typed in a mm field is 3.175, applied", +got.shown === 3.175 && got.project === 3.175, JSON.stringify(got));
+      // a value under its lowest: red with the reason, not applied, Esc puts it back
+      const f4 = await fieldBy(reOf(mm));
+      for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: f4.x, y: f4.y, button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+      await read("(document.activeElement.select(), true)");
+      for (const ch of "-5") await type(ch);
+      await key("Enter");
+      await sleep(900);
+      const bad = await read(`(() => { const e = document.getElementById('opForm').elements[${JSON.stringify(field.name)}]; const why = e.closest('.scrub').querySelector('.scrub-why'); const vis = ${VISIBLE}; return { value: e.value, red: e.closest('.scrub').classList.contains('bad'), why: why && vis(why) ? why.textContent : null, color: getComputedStyle(e).color }; })()`);
+      check("scrub fields: -5 in a field whose lowest is 0 stays red, with the reason on the screen, not clamped", bad.red && bad.value === "-5" && /^Lowest is 0/.test(bad.why || ""), JSON.stringify(bad));
+      check("scrub fields: what cannot be taken is not applied", (await inProject(field.name)) === 3.175, String(await inProject(field.name)));
+      await key("Escape");
+      await sleep(300);
+      const back = await read(`(() => { const e = document.getElementById('opForm').elements[${JSON.stringify(field.name)}]; return { value: e.value, red: e.closest('.scrub').classList.contains('bad') }; })()`);
+      check("scrub fields: Esc puts back what it was", +back.value === 3.175 && !back.red, JSON.stringify(back));
+    }
+    await clean("scrub fields");
+  }
+  // ---------------------------------------------------------------- view modes
+  // (Mar, 2026-12-11) planning and the simulation each keep their own view toggles: planning the
+  // part with its toolpaths, the simulation the simulated stock with no toolpaths; switching brings
+  // each back as it was left. A fresh browser (both sets forgotten): the plate, the view's
+  // buttons read as a person sees them (pressed or not), the play button, the playback closed,
+  // a toggle changed in each, back and forth; nothing planned, the camera still
+  if (want("view modes")) {
+    await read("localStorage.removeItem('marcam.view.plan'); localStorage.removeItem('marcam.view.sim'); true");
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.length > 0 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    const pressed = () => read(`(() => { const vis = ${VISIBLE}; const o = {}; for (const b of document.querySelectorAll('#viewToggles button[data-v]')) if (vis(b)) o[b.dataset.v] = b.dataset.v === 'paths' ? b.dataset.state : b.getAttribute('aria-pressed') === 'true'; return o; })()`);
+    const cam = () => read("(() => { const c = window.__marcam.state.three.camera; return [...c.position.toArray(), c.zoom].map((x) => +x.toFixed(4)).join(','); })()");
+    const plans = () => read("(window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0)");
+    const plan0 = await pressed();
+    check("view modes: a fresh browser plans with the part and its toolpaths (no simulated stock)", plan0.part === true && plan0.paths === "all" && plan0.stock === false && plan0.left === false, JSON.stringify(plan0));
+    const cam0 = await cam();
+    const p0 = await plans();
+    // the simulation: the play button, then paused
+    await click("#vtPlay");
+    await waitFor(() => read("document.body.dataset.playback === 'open'"), "the playback open", 60000);
+    await sleep(800);
+    await read("(() => { if (window.__marcam.state.machining.playing) document.getElementById('simPlay').click(); return true; })()");
+    const sim0 = await pressed();
+    check("view modes: the simulation shows the simulated stock, no toolpaths", sim0.stock === true && sim0.paths === "off" && sim0.part === false, JSON.stringify(sim0));
+    // a toggle changed there: the part on
+    await click("#viewToggles button[data-v=part]");
+    await sleep(200);
+    await click("#simClose");
+    await waitFor(() => read("document.body.dataset.playback !== 'open'"), "the playback closed", 30000);
+    await sleep(300);
+    const plan1 = await pressed();
+    check("view modes: back to planning, planning's toggles as they were", plan1.part === true && plan1.paths === "all" && plan1.stock === false, JSON.stringify(plan1));
+    // one changed in planning: the rapids on
+    await click("#viewToggles button[data-v=rapids]");
+    await sleep(200);
+    await click("#vtPlay");
+    await waitFor(() => read("document.body.dataset.playback === 'open'"), "the playback open again", 60000);
+    await sleep(800);
+    await read("(() => { if (window.__marcam.state.machining.playing) document.getElementById('simPlay').click(); return true; })()");
+    const sim1 = await pressed();
+    check("view modes: the simulation again as it was left (the part on), planning's rapids not carried", sim1.part === true && sim1.stock === true && sim1.paths === "off" && sim1.rapids === false, JSON.stringify(sim1));
+    await click("#viewToggles button[data-v=part]");
+    await click("#simClose");
+    await waitFor(() => read("document.body.dataset.playback !== 'open'"), "the playback closed again", 30000);
+    await sleep(300);
+    const plan2 = await pressed();
+    check("view modes: planning again with its rapids on", plan2.rapids === true && plan2.part === true && plan2.paths === "all" && plan2.stock === false, JSON.stringify(plan2));
+    await click("#viewToggles button[data-v=rapids]");
+    const p1 = await plans();
+    const cam1 = await cam();
+    check("view modes: switching planned nothing and the camera stayed", p1 === p0 && cam1 === cam0, JSON.stringify({ p0, p1, cam0, cam1 }));
+    const saved = await read("({ plan: JSON.parse(localStorage.getItem('marcam.view.plan') || '{}'), sim: JSON.parse(localStorage.getItem('marcam.view.sim') || '{}') })");
+    check("view modes: each set remembered in this browser", saved.plan.paths === "all" && saved.sim.paths === "off" && saved.sim.stock === true, JSON.stringify(saved));
+    await clean("view modes");
+  }
+  // ---------------------------------------------------------------- stock live
+  // (Mar: "using the blender sliders should live update the view on the right"; "stock sizing
+  // should get visual gizmos as well") the plate's Stock: its X size dragged as a scrub field (the
+  // stock drawn wider in the view before it is let go, nothing applied or planned meanwhile, one
+  // edit after), then its X handle in the view dragged out (the field and the stock follow live,
+  // one edit after)
+  if (want("stock live")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock?.shape === 'box' && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane #stX')"), "the Stock's pane", 30000);
+    await sleep(600);
+    const drawnX = () => read("(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.stock); return b.isEmpty() ? null : +(b.max.x - b.min.x).toFixed(3); })()");
+    const projX = () => read("(() => { const st = JSON.parse(document.getElementById('job').value).setups[0].stock; return +(st.max[0] - st.min[0]).toFixed(3); })()");
+    const watch = () => read(`(() => { const j = document.getElementById('job'); const seen = window.__stockSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].stock); } catch { return null; } }; let last = at(); clearInterval(window.__stockWatch); window.__stockWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); window.__stockPlans0 = (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0); return true; })()`);
+    const seenNow = () => read("({ edits: window.__stockSeen.length, plans: (window.__marcam.calls.planPreview || 0) + (window.__marcam.calls.planAndPost || 0) - window.__stockPlans0 })");
+    const cam = () => read("(() => { const c = window.__marcam.state.three.camera; return [...c.position.toArray(), c.zoom].map((x) => +x.toFixed(3)).join(','); })()");
+    const cam0 = await cam();
+    // the X size dragged as a scrub field: 60 px right, ten fine steps
+    const f = await read(`(() => { const e = document.getElementById('stX'); e.scrollIntoView({ block: 'center' }); const vis = ${VISIBLE}; if (!vis(e)) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), value: +e.value }; })()`);
+    check("stock live: the Stock's X size is a field on the screen", !!f, JSON.stringify(f));
+    if (f) {
+      const x0 = await drawnX(), p0 = await projX();
+      const step = 10 ** (Math.floor(Math.log10(Math.abs(f.value)) + 1e-9) - 1);
+      await watch();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x, y: f.y });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: f.x, y: f.y, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 15; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: f.x + i * 4, y: f.y, button: "left", buttons: 1 });
+      await sleep(500);
+      const mid = { field: +(await read("document.getElementById('stX').value")), drawn: await drawnX(), ...(await seenNow()) };
+      check("stock live: dragging the X size draws the stock wider at once, before it is let go", Math.abs(mid.field - (f.value + 10 * step)) < 1e-6 && Math.abs(mid.drawn - x0 - 10 * step) < 0.01, JSON.stringify({ x0, f: f.value, step, ...mid }));
+      check("stock live: while it is dragged nothing is applied or planned", mid.edits === 0 && mid.plans === 0 && (await projX()) === p0, JSON.stringify(mid));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: f.x + 60, y: f.y, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = { ...(await seenNow()), proj: await projX(), drawn: await drawnX() };
+      check("stock live: let go, the stock takes the size once (one edit, planned)", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6 && Math.abs(after.drawn - mid.field) < 0.01 && after.plans >= 1, JSON.stringify(after));
+    }
+    // the X handle in the view: dragged 40 px outward
+    await click("#tree [data-act=stock]");
+    await sleep(800);
+    const h = await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('stX'); if (!p) return null; const v = window.__marcam.state.three; const g = sh.state.handles[0]; const w = new v.THREE.Vector3(); g.getWorldPosition(w); const q = w.clone().add(new v.THREE.Vector3(10, 0, 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const d = [s[0] - p[0], s[1] - p[1]]; const n = Math.hypot(...d) || 1; return { p, d: [d[0] / n, d[1] / n], top: (() => { const e = document.elementFromPoint(p[0], p[1]); return e?.tagName; })() }; })()`);
+    check("stock live: the Stock selected, its X handle in the view", !!h && h.top === "CANVAS", JSON.stringify(h));
+    if (h) {
+      const v0 = +(await read("document.getElementById('stX').value"));
+      const x0 = await drawnX();
+      await watch();
+      const [px, py] = h.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 10; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px + h.d[0] * 4 * i, y: py + h.d[1] * 4 * i, button: "left", buttons: 1 });
+      await sleep(500);
+      const mid = { field: +(await read("document.getElementById('stX').value")), drawn: await drawnX(), readout: await read("document.getElementById('stockReadout')?.textContent || ''"), ...(await seenNow()) };
+      check("stock live: the handle dragged out, the field and the stock follow live", mid.field > v0 && Math.abs(mid.drawn - mid.field) < 0.01 && mid.drawn > x0 && /mm/.test(mid.readout), JSON.stringify({ v0, x0, ...mid }));
+      check("stock live: while the handle is dragged nothing is applied or planned", mid.edits === 0 && mid.plans === 0, JSON.stringify(mid));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px + h.d[0] * 40, y: py + h.d[1] * 40, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = { ...(await seenNow()), proj: await projX(), field: +(await read("document.getElementById('stX').value")) };
+      check("stock live: let go, the stock takes the handle's size once (one edit, planned)", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6 && after.field === mid.field && after.plans >= 1, JSON.stringify(after));
+    }
+    check("stock live: the camera stayed where it was", (await cam()) === cam0, `${cam0} -> ${await cam()}`);
+    // (Mar: "are you going to add handles to vise stock?") the plate's stock made a round bar lying
+    // in its vise: its length's and diameter's handles; the length's dragged out, the field and the
+    // bar follow live, one edit after
+    await read("(() => { const e = document.getElementById('stType'); e.value = 'round'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock.radius > 0 && !!document.getElementById('stLen'); } catch { return false; } })()"), "a round bar in the vise", 30000);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await sleep(800);
+    const barShown = await read("({ len: !!window.__marcam.stockHandles?.screenOf('stLen'), dia: !!window.__marcam.stockHandles?.screenOf('stDia') })");
+    check("stock live: a bar in the vise has its length's and diameter's handles", barShown.len && barShown.dia, JSON.stringify(barShown));
+    const hb = barShown.len ? await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh.screenOf('stLen'); const h = sh.state.handles.find((x) => x.visible && x.userData.id === 'stLen'); const v = window.__marcam.state.three; const w = new v.THREE.Vector3(); h.getWorldPosition(w); const ax = h.userData.ax, sg = h.userData.sign; const q = w.clone().add(new v.THREE.Vector3(ax === 'x' ? 10 * sg : 0, ax === 'y' ? 10 * sg : 0, ax === 'z' ? 10 * sg : 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const n = Math.hypot(s[0] - p[0], s[1] - p[1]) || 1; return { p, d: [(s[0] - p[0]) / n, (s[1] - p[1]) / n] }; })()`) : null;
+    if (hb) {
+      const len0 = +(await read("document.getElementById('stLen').value"));
+      const projLen = () => read("JSON.parse(document.getElementById('job').value).setups[0].stock.length");
+      await watch();
+      const [px, py] = hb.p;
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 10; i++) await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px + hb.d[0] * 4 * i, y: py + hb.d[1] * 4 * i, button: "left", buttons: 1 });
+      await sleep(500);
+      const mid = { field: +(await read("document.getElementById('stLen').value")), proj: await projLen(), ...(await seenNow()) };
+      check("stock live: the bar's length handle dragged, its field follows live, nothing applied yet", mid.field > len0 && mid.proj === len0 && mid.edits === 0 && mid.plans === 0, JSON.stringify({ len0, ...mid }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: px + hb.d[0] * 40, y: py + hb.d[1] * 40, button: "left", clickCount: 1 });
+      await sleep(1500);
+      await settled();
+      const after = { ...(await seenNow()), proj: await projLen() };
+      check("stock live: let go, the bar takes the length once", after.edits === 1 && Math.abs(after.proj - mid.field) < 1e-6, JSON.stringify(after));
+    }
+    await read("(() => { clearInterval(window.__stockWatch); return true; })()");
+    await clean("stock live");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size
@@ -10197,8 +11057,8 @@ try {
     await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
     const id = await read(`${jobOps}[0].id`);
     // (added, it is selected, its form open: a click on it would close it)
-    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
-    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
     await settled();
@@ -10268,8 +11128,8 @@ try {
     await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
     const id = await read(`${jobOps}[0].id`);
     // (added, it is selected, its form open: a click on it would close it)
-    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
-    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
     await settled();
@@ -10339,8 +11199,8 @@ try {
     await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
     const id = await read(`${jobOps}[0].id`);
     // (added, it is selected, its form open: a click on it would close it)
-    if (!(await where("#opForm [name=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
-    await waitFor(() => where("#opForm [name=sides]"), "Blade sides in its form", 20000);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
     await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
     await settled();

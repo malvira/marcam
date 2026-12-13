@@ -353,15 +353,50 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   made holes in them for about a second). Then
   rounds resume the stopped rays (`resumeStep`): the targets copied (a target is not read where it
   is drawn), every finished pixel marked nearer in the depth, an occlusion query a tile for what is
-  left (read a tick later, never waited for), then one draw of the holes' program over the tiles
-  that have any (`exResume` 1: each ray started from its kept march; the depth test lets only those
-  pixels run). One draw a round, not one a tile: its rays run at once, as long as the slowest. A
-  resumed ray out of the bar writes nothing (w 0). The work a resumed ray may do a draw starts at 4
-  times the budget (`RESUME_START`), doubles (`resumeMul`, up to 16 times) while the draws take
-  under 0.25 s on the GPU's clock, and halves over 0.5 s: the last rays are few, a draw of them far
-  quicker than of a tile full, and each round costs a tick or two besides. The job is `complete` (and the view settled) only when
-  a look finds none left; the picture is then shown again, every pixel exact. Moving frames keep the
-  fill (their rays are cast again at rest anyway). The resume code is in the holes' program only:
+  left (read a tick later, never waited for), then the holes' program drawn over each tile that
+  has any, a draw a tile (`exResume` 1: each ray started from its kept march; the depth test lets
+  only those pixels run), each ray `WORK_MAX` of work at most in it. A resumed ray out of the bar
+  writes nothing (w 0). A round makes 4 passes over its tiles at first (`RESUME_START`), the
+  targets copied and the finished pixels marked again between passes, doubled (`resumePasses`, up
+  to 16) while a round's batch takes under 0.25 s on the GPU's clock, and halved over 0.5 s: the
+  last rays are few, a pass over them far quicker than over tiles full, and each round costs a tick
+  or two besides.
+- **No draw bigger than a tile** (v5.0.x). Every draw of the sharp picture's programs covers a
+  128 x 128 tile's pixels at most (`DRAW_PIXELS`), each ray in it `WORK_MAX` of work at most: no
+  draw longer than the longest tile, at any size of the view. Until then the resumed rays of a round
+  were one draw over all their tiles, at 4 to 16 times `WORK_MAX` each (`resumeMul`), and a moving
+  frame's bands were the view's whole width, 16 rows: both grew with the view. Mar's PC reset twice
+  (TDRs, 2026-12-11 and 12) as the impeller's picture was first drawn with Material left on, its
+  longest draws 1.1 s (holes) and 0.8 s (a tile) on the RTX 5080. Measured in WARP (D3D11 on the
+  CPU; `MARCAM_E2E_WARP=1`), the impeller, 966 x 496: the first resume round, 384 x 384 at 4 times
+  the budget, took as long as the longest tile (4.2 s against 5.7 s; 6.3 s against 3.1 s with more
+  rays stopped); on a 4K view (3406 x 1756) 1152 x 1024 pixels, 72 tiles' worth, 4.3 times the
+  longest tile (49 s against 11.6 s). Now a resumed pass is a draw a tile, and a band is cut into
+  stretches of 1,024 pixels (16 rows of them): in WARP the longest draw is the longest tile, at the
+  impeller's view and at 4K (no draw over 16,384 pixels). The resumed rays' draws take longer in
+  all in WARP (21 s against 12 s at 966 x 496), more and smaller. On the RTX 5080 (usereye's impeller turned on and
+  turned, 540 draws): the longest 418 ms, a band of 966 x 16 mostly on the blades; the longest tile
+  207 ms; none over a tile's pixels (before: tiles 0.65 to 0.82 s, holes 1.1 to 1.2 s). Material left's
+  walks over the part (`exLeftAt`, `exOverPart`) are not counted as work: measured, they cost
+  nothing worth counting (the impeller's whole picture cast in 16.7 s in WARP with them and without;
+  per pixel 410 nodes and 205 triangles on average, 1,469 and 802 at most). The job is `complete` (and the view settled) only when
+  a look finds none left; the picture is then shown again, every pixel exact.
+- **A moving frame's rays bounded too, and resumed before it is shown.** Its rays each do
+  `MOVE_WORK` (5,000) of work a draw at most; once its rows are cast, its stopped rays are resumed
+  (`moveRound`: the same copy, mark and look as at rest, then a draw a tile), a round a tick,
+  and the frame is shown only when none is left. The moving picture is as sharp and exact as at
+  rest, never a stopped pixel filled from a neighbour; while a frame is finished the one before
+  stays shown (Mar, 2026-12-11: sharp, the slow pixels carried over, rather than a coarser
+  picture). Before (phase 3's measure, Mar's impeller, a slow turn with Material left on: frames
+  18 ms at the median but 248 ms at the 95th percentile, worst 390 ms, a quarter of them over
+  100 ms) one draw of rows held the page as long as its slowest ray, up to 20,000 of work. A band
+  is drawn in stretches of 512 pixels (`BAND_WIDE`, half a tile's: 1,024 took 0.42 s across the
+  impeller's blades against its longest tile's 0.21 s). Every draw's work is scaled down besides
+  (`workScale`, 1/64 to 1, from half) while a batch takes over 120 ms on the GPU's clock, back up
+  under 40 ms: its stopped rays resumed as any. On the RTX 5080 (v6.2.0, usereye's impeller turned
+  on and turned, 4,891 draws): the longest 320 ms (a resumed tile), tiles 166 ms, bands under that;
+  frames while Material left is turned on and off and the playhead moves: none over 20 ms (was a
+  quarter over 100 ms); whole again 2.5 and 1.8 s after a turn. The resume code is in the holes' program only:
   in the cast's, FXC took 0.7 s longer to compile it. Mar's impeller (148,000 pieces, RTX 5080,
   45 mm view): uncapped, one 128-pixel tile took 1.6 s and an 8-pixel one 1.56 s (v2.0.0), so
   smaller draws do not help. Phase 1 (v2.0.0's march, budget 80,000): the longest draw 0.44 s, 2 to
@@ -435,7 +470,18 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   three in one loop, a step begun where the walk before it ends, the same march step for step (about
   a second less to compile, its draws no slower). Side by side, the least of five, with the PC busy:
   the cast's 6.56 s against phase 1's 6.38 s (the stretch's run of poses and its search about 0.5 s
-  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s.
+  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s. No array indexed by a variable
+  (v6.3.0): FXC keeps one in indexable memory and takes far longer over the code round it, so the
+  extent's quadric and lines are vectors (`qa`, `qb`, `L0` to `L3`, the lines tested one by one,
+  `exLineOk`), the tool's profile six corners (`exSdEdge` an edge), the part's walks follow skip
+  links (`exPartSkip`, the node after a subtree: the same nodes in the same order as the stack they
+  had). The same sums in the same order: the same picture (exact_same's every pixel as v6.2.0's).
+  Interleaved, the best of three: the cast's 5.98 s to 5.29 s, the holes' 4.93 s to 4.26 s; on the
+  RTX 5080 Mar's impeller's hold as a fresh browser opens it 6.4 s to 5.7 to 6.0 s, its draws no
+  slower (whole again after a turn 1.5 to 2.0 s, as before). (Sixteen distances as four vectors,
+  written element by element, took FXC longer: `exHolds` keeps its array. A span's three parts and
+  their extents in one loop took FXC 0.1 s less and the hold to 5.5 s, but its draws about 0.2 s
+  longer to come whole after a turn: not taken.)
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis

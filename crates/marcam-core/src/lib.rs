@@ -45,14 +45,17 @@ pub mod prefetch;
 pub mod profiles;
 pub mod project;
 pub mod project_file;
+pub mod pvec;
 pub mod relief;
 pub mod render;
 pub mod replace;
+pub mod roughness;
 pub mod sim;
 pub mod sim3;
 pub mod smoothing;
 pub mod solid_play;
 pub mod strategy;
+pub mod suggest;
 pub mod surface;
 pub mod toolpath;
 pub mod verify;
@@ -239,6 +242,8 @@ fn uses_prior(op: &Operation) -> bool {
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
         // (its approach from the bar as the moves before left it; a parting's start; a thread's)
         Operation::HelicalKnurl(_) | Operation::Parting(_) | Operation::RotaryThread(_) => true,
+        // (off the axis: its descents stop over the material the moves before left)
+        Operation::RotaryWall(o) => o.y_offset != 0.0 || o.follow_walls,
         _ => false,
     }
 }
@@ -393,6 +398,22 @@ fn rest_heightmap(
     // cells an eighth of the tool's radius (between 0.02 and 0.25 mm)
     let cell = (c.radius() / 8.0).clamp(0.02, 0.25);
     cut_heightmap(job, prior, before, sb, cell, c.radius(), "rest roughing")
+}
+
+/// The most stock the operations before the `n`th (counted across the job's programs, from 0)
+/// leave on the part (mm): the largest of their `leave_radial`, `leave_xy` and `leave_z`, as
+/// written; 0 with none.
+fn prior_left(job: &Job, n: u32) -> f64 {
+    job.programs
+        .iter()
+        .flat_map(|p| &p.operations)
+        .take(n as usize)
+        .filter_map(|op| serde_json::to_value(op).ok())
+        .flat_map(|v| {
+            ["leave_radial", "leave_xy", "leave_z"]
+                .map(|k| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0))
+        })
+        .fold(0.0f64, f64::max)
 }
 
 /// (Mar) Operation `op` with the stock it leaves taken off what it cuts: its floors (a
@@ -954,8 +975,83 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
             }
         }
     }
-    // each on a fine stock round it, cut by every move before it
-    for (k, i) in unsure {
+    // each on a fine stock round it, cut by every move before it: those near each other on one
+    // stock round them all, cut on from one to the next (the same grid, so the same answers;
+    // Mar's impeller: 16 rapids, each its own stock cut from the start, 15 of the 17 minutes)
+    let mut found: Vec<(usize, usize, bool)> = Vec::new();
+    for group in rapid_groups(job, &segs, &unsure, &tool) {
+        let (lo, hi) = group.bounds;
+        let mut fine =
+            dexel::Dexel::bar_within(job.stock.radius, job.stock.length, DEXEL_FINE_H, lo, hi);
+        // (the stock cut up to program `pk`, move `pat`)
+        let (mut pk, mut pat) = (0, 0);
+        for (k, i, at) in group.rapids {
+            while pk < k {
+                dexel::replay(&mut fine, &segs[pk][pat..], &tool, 0.25, DEXEL_H);
+                (pk, pat) = (pk + 1, 0);
+            }
+            dexel::replay(&mut fine, &segs[k][pat..at], &tool, 0.25, DEXEL_H);
+            pat = at;
+            let r = dexel::replay(
+                &mut fine,
+                std::slice::from_ref(&segs[k][at]),
+                &tool,
+                0.05,
+                sim::RAPID_DEPTH,
+            );
+            if !r.rapid_hits.is_empty() {
+                found.push((k, i, true));
+            } else if !r.rapid_grazes.is_empty() {
+                found.push((k, i, false));
+            }
+        }
+    }
+    for (k, i, hit) in found {
+        let st = &mut *programs[k];
+        if hit {
+            st.rapid_hits.push(i);
+        } else {
+            st.rapid_grazes.push(i);
+        }
+    }
+    for p in programs.iter_mut() {
+        p.rapid_hits.sort_unstable();
+        p.rapid_grazes.sort_unstable();
+    }
+}
+
+/// Rapids [`confirm_rapids_3d`] looks at again on one fine stock: their place (program, move,
+/// segment) in order, and the box round them all.
+struct RapidGroup {
+    rapids: Vec<(usize, usize, usize)>,
+    bounds: ([f64; 3], [f64; 3]),
+}
+
+/// The most rays (of the three families) one fine stock of [`rapid_groups`] holds: a box
+/// round rapids far apart is bigger than the boxes round each, so they go on stocks of
+/// their own past it.
+const RAPID_GROUP_RAYS: f64 = 2.0e6;
+
+/// The rapids `unsure` (program, move) in order, each with the box round it, grouped while
+/// one box holds them all within [`RAPID_GROUP_RAYS`].
+fn rapid_groups(
+    job: &Job,
+    segs: &[Vec<sim::Segment>],
+    unsure: &[(usize, usize)],
+    tool: &dyn Fn(u32) -> Option<dexel::ToolSolid>,
+) -> Vec<RapidGroup> {
+    let r = job.stock.radius;
+    // (the box clamped to the bar, as the stock is)
+    let bar_lo = [-job.stock.length, -r, -r];
+    let bar_hi = [0.0, r, r];
+    let rays = |lo: [f64; 3], hi: [f64; 3]| {
+        let n = [0, 1, 2].map(|c| {
+            ((hi[c].min(bar_hi[c]) - lo[c].max(bar_lo[c])).max(0.0) / DEXEL_FINE_H).ceil() + 1.0
+        });
+        n[0] * n[1] + n[1] * n[2] + n[2] * n[0]
+    };
+    let mut out: Vec<RapidGroup> = Vec::new();
+    for &(k, i) in unsure {
         let Some(at) = segs[k].iter().position(|s| s.move_index == i && s.rapid) else {
             continue;
         };
@@ -966,30 +1062,22 @@ fn confirm_rapids_3d(job: &Job, tps: &[Toolpath], programs: &mut [&mut sim::SimS
         let Some((lo, hi)) = dexel::sweep_box(seg, &t, 1.0) else {
             continue;
         };
-        let mut fine =
-            dexel::Dexel::bar_within(job.stock.radius, job.stock.length, DEXEL_FINE_H, lo, hi);
-        for sg in &segs[..k] {
-            dexel::replay(&mut fine, sg, &tool, 0.25, DEXEL_H);
+        if let Some(g) = out.last_mut() {
+            let (glo, ghi) = g.bounds;
+            let ulo = [0, 1, 2].map(|c| glo[c].min(lo[c]));
+            let uhi = [0, 1, 2].map(|c| ghi[c].max(hi[c]));
+            if rays(ulo, uhi) <= RAPID_GROUP_RAYS {
+                g.rapids.push((k, i, at));
+                g.bounds = (ulo, uhi);
+                continue;
+            }
         }
-        dexel::replay(&mut fine, &segs[k][..at], &tool, 0.25, DEXEL_H);
-        let r = dexel::replay(
-            &mut fine,
-            std::slice::from_ref(seg),
-            &tool,
-            0.05,
-            sim::RAPID_DEPTH,
-        );
-        let st = &mut *programs[k];
-        if !r.rapid_hits.is_empty() {
-            st.rapid_hits.push(i);
-        } else if !r.rapid_grazes.is_empty() {
-            st.rapid_grazes.push(i);
-        }
+        out.push(RapidGroup {
+            rapids: vec![(k, i, at)],
+            bounds: (lo, hi),
+        });
     }
-    for p in programs.iter_mut() {
-        p.rapid_hits.sort_unstable();
-        p.rapid_grazes.sort_unstable();
-    }
+    out
 }
 
 /// A tool's solid for the 3D in-process stock (its flutes and shank: what may not pass
@@ -1322,6 +1410,16 @@ struct CachedOp {
     /// Refused as too fine to plan ([`too_fine`]): the same inputs are refused again at once
     /// (the budget counts work, not time, so the outcome is the same).
     refused: Option<String>,
+    /// Whether it was kept: one that cut nothing is taken back out, its tool change with it, and
+    /// the tool before it is still in the spindle. (full-30, stress: knob_finish with every type
+    /// added, a rotary turning with T1 that cut nothing replayed from the cache as if T1 were in,
+    /// and the parting after it with T1 was written with no tool change)
+    #[serde(default = "kept_default")]
+    kept: bool,
+}
+
+fn kept_default() -> bool {
+    true
 }
 
 impl PlanCache {
@@ -1802,6 +1900,17 @@ fn gouge_of(moves: &[Move], mesh: &Mesh, c: Cutter) -> Option<(f64, f64, f64, f6
 }
 
 /// Operations that work on either setup: flat on a vise, wrapped on a rotary setup.
+/// The 4th axis's operations whose moves may be poses (the tool's tip and axis, see
+/// [`Move::Pose`]): a plunge among them carries no plunge feed of its own.
+fn writes_poses(op: &Operation) -> bool {
+    matches!(
+        op,
+        Operation::RotaryWall(_)
+            | Operation::RotaryFlowline(_)
+            | Operation::RotaryAdaptiveFinish(_)
+    )
+}
+
 pub fn is_surface_op(op: &Operation) -> bool {
     matches!(
         op,
@@ -1820,6 +1929,7 @@ fn refuse(cache: Option<&mut PlanCache>, key: Option<u64>, e: Error) -> Error {
                 exit: (None, None, 0.0, None),
                 warnings: Vec::new(),
                 refused: Some(e.to_string()),
+                kept: false,
             },
         );
     }
@@ -1840,11 +1950,14 @@ fn too_fine(program: &str, op: &Operation) -> Error {
 /// than the others' settings, at its best end on a fine part ([`budget::FINISH_LIMIT`]). So does a
 /// rotary flowline over the blades' sides facing the walls (Mar, 2026-12-10: refused on his
 /// impeller at normal finish settings; it took 549 million there at a 0.4 finish, 95 s natively,
-/// against 282 million without facing the walls).
+/// against 282 million without facing the walls). So does rotary wall finishing with the tool off
+/// the axis (a Y offset, or facing the walls): on the full-size test impeller a picked blade side
+/// leaning over its floor is reached that way only, and at a 0.3 mm step it was refused.
 pub fn op_limit(op: &Operation) -> u64 {
     match op {
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => budget::FINISH_LIMIT,
         Operation::RotaryFlowline(f) if faces_walls(f) => budget::FINISH_LIMIT,
+        Operation::RotaryWall(w) if w.y_offset != 0.0 || w.follow_walls => budget::FINISH_LIMIT,
         _ => budget::OP_LIMIT,
     }
 }
@@ -2322,7 +2435,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 b.warnings.extend(hit.warnings.iter().cloned());
                 warn_ops.push((op_id, op_warn_start, b.warnings.len()));
                 *next_op += 1;
-                if current != Some(number) {
+                if hit.kept && current != Some(number) {
                     current = Some(number);
                     first_tool.get_or_insert((number, tool.description.clone()));
                 }
@@ -2618,6 +2731,48 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
                     let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
                     let f = far.as_ref().map(|(m, d)| (*m, &**d));
+                    // (the shank and the holder kept clear of the part, as rotary adaptive
+                    // finishing's: each a flat cylinder of its radius from where it starts)
+                    // (and of the stock the operations before left on it: the full-size
+                    // impeller's 234 shank hits, every one in the 0.3 and 0.6 mm its roughings
+                    // left on the blades beside the face cut, none deeper: each cylinder that
+                    // much wider, and starting that much lower)
+                    let left = prior_left(job, op_id);
+                    let tb = collision::ToolBody::of(tool);
+                    let parts = || {
+                        [
+                            (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+                            (tb.holder_radius, tb.stickout),
+                        ]
+                        .into_iter()
+                        .filter(|&(r, h)| r > 0.0 && h > 0.0)
+                        .map(move |(r, h)| (r + left, (h - left).max(0.0)))
+                    };
+                    let grow = strategy::body_grow(mesh.max_radius(), o.sample_mm);
+                    let body: Vec<(std::rc::Rc<DropCutter>, f64)> = parts()
+                        .map(|(r, h)| {
+                            let d = index_cache::rotary(
+                                mesh,
+                                Cutter::Flat { radius: r + grow },
+                                o.y_offset.abs(),
+                            );
+                            (d, h)
+                        })
+                        .collect();
+                    let far_body: Vec<(std::rc::Rc<OffsetDrop>, f64)> = if o.follow_walls {
+                        parts()
+                            .map(|(r, h)| {
+                                (index_cache::offset(mesh, Cutter::Flat { radius: r }), h)
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let body_r: Vec<(&DropCutter, f64)> =
+                        body.iter().map(|(d, h)| (&**d, *h)).collect();
+                    let far_body_r: Vec<(&OffsetDrop, f64)> =
+                        far_body.iter().map(|(d, h)| (&**d, *h)).collect();
+                    let from = b.moves.len();
                     strategy::rotary_wall_offset(
                         &mut b,
                         &dc,
@@ -2626,7 +2781,21 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         o,
                         f,
                         most,
+                        &body_r,
+                        &far_body_r,
+                        mesh.max_radius(),
                     )
+                    .inspect(|_| {
+                        let own = cutter.expect("set above");
+                        guard_pose_descents(
+                            job,
+                            &ctx.prior,
+                            &mut b.moves,
+                            from,
+                            own,
+                            o.plunge_feed,
+                        );
+                    })
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     strategy::rotary_wall(&mut b, &dc, on.as_deref().zip(by.as_deref()), safe_r, o)
@@ -2797,12 +2966,31 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     shank.radius_at(x, a, 0.0).max(stock_under(x, a, rs, s_at)) <= s_at - m
                         && holder.radius_at(x, a, 0.0).max(stock_under(x, a, rh, h_at)) <= h_at - m
                 };
-                strategy::rotary_deburr(&mut b, mesh, &dc, &clear, safe_r, o)
+                // (Mar: "It doesn't look like wall stays on the picked surfaces": the picks of a
+                // deburr were dropped too) the edges of the faces picked
+                let picked = if o.faces.is_empty() {
+                    None
+                } else {
+                    Some(
+                        face_mask(mesh, &o.faces)
+                            .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?,
+                    )
+                };
+                strategy::rotary_deburr(&mut b, mesh, picked.as_deref(), &dc, &clear, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
             }
             (Operation::RotaryPocket(o), _) => {
                 let mesh = ctx.surface(&prog.name)?;
                 let dc = index_cache::rotary(mesh, cutter.expect("set above"), 0.0);
+                // (its picks were dropped, as rotary wall finishing's were: Mar, "It doesn't look
+                // like wall stays on the picked surfaces") the pocket over the faces picked
+                let sel = if o.faces.is_empty() {
+                    None
+                } else {
+                    let (s, _) = faces_and_beside(mesh, &o.faces, 0.0)
+                        .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
+                    Some(index_cache::rotary(&s, cutter.expect("set above"), 0.0))
+                };
                 // the stock: the bar (or the piece carried in), or with `rest` as the
                 // operations before (and this program so far) left it, in 3D
                 let rest3d = if o.rest {
@@ -2834,7 +3022,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let j = ((a.rem_euclid(360.0) / 360.0 * g.na as f64).round() as usize) % g.na;
                     m.r[i * g.na + j] as f64
                 };
-                let rep = strategy::rotary_pocket(&mut b, &dc, &top, safe_r, o)
+                let rep = strategy::rotary_pocket(&mut b, &dc, sel.as_deref(), &top, safe_r, o)
                     .map_err(|e| Error::Invalid(format!("program {}: {e}", prog.name)))?;
                 if rep.plunges > 0 {
                     b.warnings.push(format!(
@@ -3395,15 +3583,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             }
             (Operation::Custom(o), _) => {
                 let err = |e: String| Error::Invalid(format!("program {}: {e}", prog.name));
+                let plan_from = b.moves.len();
                 let own = strategy::custom::plan(&mut b, o, three, safe_r).map_err(err)?;
                 // (verbatim: its own lines posted for its moves; see post)
-                if let Some(lines) = own {
-                    if let Some(Move::Operation { verbatim, .. }) = b.moves[..op_start]
-                        .iter_mut()
-                        .rev()
-                        .find(|m| matches!(m, Move::Operation { .. }))
-                    {
-                        *verbatim = Some(Box::new(lines));
+                if let Some((lines, at)) = own {
+                    // (each move's line: counted from the move after the operation's marker)
+                    let marker = b.moves[..op_start]
+                        .iter()
+                        .rposition(|m| matches!(m, Move::Operation { .. }));
+                    if let Some(k) = marker {
+                        let mut from_marker = vec![0; plan_from.saturating_sub(k + 1)];
+                        from_marker.extend(at);
+                        if let Move::Operation {
+                            verbatim,
+                            verbatim_at,
+                            ..
+                        } = &mut b.moves[k]
+                        {
+                            *verbatim = Some(Box::new(lines));
+                            *verbatim_at = Some(Box::new(from_marker));
+                        }
                     }
                 }
                 if three {
@@ -3597,10 +3796,48 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     )
                                 })
                             };
+                            // (op test parts, bug 1: round op_block's boss on its shoulder the
+                            // tool went in and out on +X, open on the part, but through the
+                            // block the outline's contour had not cut yet: the holder check
+                            // flagged 3 moves, 4 mm) and on a vise, the block as the operations
+                            // before it left it: a side open on the part but not yet cut is not
+                            // open
+                            let rest = if dc3.is_some() && three && index == 0.0 {
+                                let cell = (r / 4.0).clamp(0.1, 0.5);
+                                cut_heightmap(
+                                    job,
+                                    &ctx.prior,
+                                    &b.moves,
+                                    sb,
+                                    cell,
+                                    r,
+                                    "thread milling",
+                                )
+                                .ok()
+                                .map(|hm| t3::RestMap::new(&hm, r))
+                            } else {
+                                None
+                            };
                             let floor = sb.min[2] - 1.0;
-                            let part_z = dc3
-                                .as_ref()
-                                .map(|d| move |x: f64, y: f64| d.z_at(x, y, floor));
+                            let part_z = dc3.as_ref().map(|d| {
+                                let rest = rest.as_ref();
+                                move |x: f64, y: f64| {
+                                    let z = d.z_at(x, y, floor);
+                                    // (clear of the block by the tool's radius: nothing)
+                                    rest.map_or(z, |m| {
+                                        let (x1, y1) = (
+                                            m.x0 + m.nx as f64 * m.cell,
+                                            m.y0 + m.ny as f64 * m.cell,
+                                        );
+                                        if x < m.x0 - r || y < m.y0 - r || x > x1 + r || y > y1 + r
+                                        {
+                                            z
+                                        } else {
+                                            z.max(m.at(x, y))
+                                        }
+                                    })
+                                }
+                            });
                             strategy::edges::thread_mill(
                                 &mut b,
                                 r,
@@ -3746,6 +3983,31 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 ))
                             })?;
                             let dc = index_cache::dc3(mesh, turned, c);
+                            // (survey item 40) a target roughness: the scallop from it
+                            let ra_o;
+                            let o = if o.ra > 0.0 && matches!(op, Operation::Raster3d(_)) {
+                                let fz = roughness::feed_per_tooth(o.feed, job.spindle_rpm as f64);
+                                let h = roughness::scallop_for_ra(&c, o.ra, fz).ok_or_else(|| {
+                                    err(format!(
+                                        "Ra {} um: the feed marks alone are rougher at {} mm/min, or the tool is flat (no scallop to set)",
+                                        o.ra, o.feed
+                                    ))
+                                })?;
+                                let mut a = o.clone();
+                                a.scallop = h;
+                                ra_o = a;
+                                if let Some(r) =
+                                    roughness::roughness(&c, t3::raster_stepover(&ra_o, &c), fz)
+                                {
+                                    b.comment(format!(
+                                        "surface estimate: scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um",
+                                        r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
+                                    ));
+                                }
+                                &ra_o
+                            } else {
+                                o
+                            };
                             // 3D roughing in a vise: a range that ends at the part's outline
                             // clears on to the block's edges
                             let wide = (three
@@ -4039,6 +4301,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     }
             )
         );
+        let mut kept = true;
         if !own
             && !b.moves[op_start..].iter().any(|m| {
                 matches!(
@@ -4049,6 +4312,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         {
             b.moves.truncate(cache_from + 1);
             (b.x, b.r, b.a, b.p3, current, first_tool) = before_op;
+            kept = false;
         }
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
             cache.keep(
@@ -4058,6 +4322,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     exit: (b.x, b.r, b.a, b.p3),
                     warnings: b.warnings[warn_from..].to_vec(),
                     refused: None,
+                    kept,
                 },
             );
         }
@@ -4101,10 +4366,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 "Zero: the setup's work coordinates, Z up (Z0 = top of the stock)".to_string()
             })
         }),
+        // (the 4th axis's operations that write their moves as poses, the tool's tip and axis:
+        // their plunge feed, which no plunge or cut move of theirs carries; op test parts: a
+        // rotary wall finishing alone in its program was held to 60 mm/min, its own plunges
+        // at 200 said too fast)
         plunge_limit: prog
             .operations
             .iter()
-            .any(|o| is_three_axis(o) || is_surface_op(o))
+            .any(|o| is_three_axis(o) || is_surface_op(o) || writes_poses(o))
             .then(|| {
                 prog.operations
                     .iter()
@@ -4123,6 +4392,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Engrave(o) => Some(o.plunge_feed),
                         Operation::Vcarve(o) => Some(o.plunge_feed),
                         Operation::Custom(o) => Some(o.plunge_feed),
+                        Operation::RotaryWall(o) => Some(o.plunge_feed),
+                        Operation::RotaryFlowline(o) => Some(o.plunge_feed),
+                        Operation::RotaryAdaptiveFinish(o) => Some(o.plunge_feed),
                         _ => None,
                     })
                     .fold(f64::INFINITY, f64::min)
@@ -4220,6 +4492,7 @@ fn plan_cached(
     cut_off_warnings(job, &mut tps);
     for tp in &mut tps {
         toolpath::short_turns(&mut tp.moves);
+        feed_guard(job, &mut tp.moves);
     }
     // (survey item 44) the tools fitted into the tool changer's slots: a stop before each tool
     // swapped in by hand, saying which, and the tools to load listed (the post writes the slots)
@@ -4274,6 +4547,202 @@ fn fit_changer(job: &Job, tp: &mut Toolpath, slots: u32) {
     }
     for (i, text) in at.into_iter().rev() {
         tp.moves.insert(i, Move::Stop { text });
+    }
+}
+
+/// (survey item 39) The least chip a cutting edge of radius r takes cleanly, as a share of r:
+/// thinner, it rubs and ploughs (published 0.2 to 0.4 of r for carbide).
+pub const MIN_CHIP: f64 = 0.3;
+/// Feed per tooth kept at least this many times the least chip.
+pub const CHIP_MARGIN: f64 = 1.5;
+/// Runout over this share of the feed per tooth: one flute takes it all (the guard counts one).
+pub const RUNOUT_ONE_FLUTE: f64 = 0.5;
+
+/// (survey item 39) The micro-tool feed guard: for a tool with an `edge_radius`, a cutting move
+/// (one that goes sideways) slower than [`CHIP_MARGIN`] x [`MIN_CHIP`] x the edge radius per
+/// tooth (its `flutes`, 2 when not given; one when its `runout` is over [`RUNOUT_ONE_FLUTE`] of
+/// the feed per tooth) at the spindle's speed is fed at that instead, and a comment after the
+/// tool change says so. Tools without an edge radius: nothing changes.
+pub fn feed_guard(job: &Job, moves: &mut Vec<Move>) {
+    // (tool, least feed) for the tool in the spindle; where its change is; moves raised
+    let mut least: Option<(u32, f64)> = None;
+    let mut at: Option<usize> = None;
+    let mut raised = 0usize;
+    let mut notes: Vec<(usize, String)> = Vec::new();
+    let note = |at: Option<usize>, least: Option<(u32, f64)>, n: usize| {
+        let (k, (tool, f)) = (at?, least?);
+        (n > 0).then(|| {
+            (
+                k + 1,
+                format!("feed guard: T{tool} fed no slower than {f:.0} mm/min ({n} moves raised): thinner chips rub"),
+            )
+        })
+    };
+    let (mut px, mut py) = (f64::NAN, f64::NAN);
+    for (i, m) in moves.iter_mut().enumerate() {
+        match m {
+            Move::ToolChange { tool, rpm } => {
+                notes.extend(note(at, least, raised));
+                raised = 0;
+                at = Some(i);
+                least = job.tool(*tool).and_then(|t| {
+                    let e = t.edge_radius.filter(|&e| e > 0.0)?;
+                    let rpm = *rpm as f64;
+                    if rpm <= 0.0 {
+                        return None;
+                    }
+                    let h = CHIP_MARGIN * MIN_CHIP * e;
+                    // (runout against that chip: one flute takes it all)
+                    let z = if t.runout.unwrap_or(0.0) > RUNOUT_ONE_FLUTE * h {
+                        1.0
+                    } else {
+                        t.flutes.unwrap_or(2).max(1) as f64
+                    };
+                    Some((*tool, h * z * rpm))
+                });
+            }
+            Move::Rapid3 { x, y, .. } => {
+                px = x.unwrap_or(px);
+                py = y.unwrap_or(py);
+            }
+            Move::Line3 { x, y, feed, .. } => {
+                let sideways = (*x - px).abs() > 1e-9 || (*y - py).abs() > 1e-9;
+                (px, py) = (*x, *y);
+                if let Some((_, f)) = least {
+                    if sideways && *feed < f - 1e-9 {
+                        *feed = f;
+                        raised += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    notes.extend(note(at, least, raised));
+    for (k, text) in notes.into_iter().rev() {
+        moves.insert(k, Move::Comment { text });
+    }
+}
+
+/// How far over the stock (as the moves before left it, on the radial map) a rapid descent
+/// along the tool's own line stops instead (mm).
+const POSE_DESCENT_CLEAR: f64 = 0.5;
+
+/// (Mar's impeller, its picked walls faced 15.7 mm off the axis: 15 rapids into the stock, the
+/// tip up to 4 mm in, where the roughing before left more over a level than the 0.5 mm the
+/// wall pass came down to) every rapid descent along the tool's own line among `moves[from..]`
+/// that would end in the stock as the moves before left it (the programs before, `prior`,
+/// then these moves as they go): stopped [`POSE_DESCENT_CLEAR`] over it and fed the rest of
+/// the way at `plunge`. On the radial map: what stands over a place along its ray is counted
+/// as there (under an overhang, on the safe side).
+fn guard_pose_descents(
+    job: &Job,
+    prior: &[Vec<Move>],
+    moves: &mut Vec<Move>,
+    from: usize,
+    cutter: Cutter,
+    plunge: f64,
+) {
+    use std::f64::consts::TAU;
+    let r = cutter.radius();
+    let xs = moves[from..].iter().filter_map(|m| match m {
+        Move::Pose { tip, .. } => Some(tip[0]),
+        _ => None,
+    });
+    let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+        (a.min(x), b.max(x))
+    });
+    if lo > hi {
+        return;
+    }
+    let grid = sim::Grid::new(lo - r - 1.0, hi + r + 1.0, 0.25, 360);
+    let mut st = bar_after_on(job, prior, &moves[..from], grid);
+    let cut_by = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    // the stock over a sphere of radius `r` round `c`: the map's highest over its X and angles
+    let over = |st: &sim::RadialMap, c: [f64; 3]| {
+        let g = st.grid;
+        let rho = c[1].hypot(c[2]);
+        let half = (r / rho.max(r)).min(1.0).asin();
+        let cell = TAU / g.na as f64;
+        let col = |x: f64| ((x - g.x0) / g.dx).floor().clamp(0.0, (g.nx - 1) as f64) as usize;
+        let jc = (c[2].atan2(c[1]).rem_euclid(TAU) / cell).floor() as i64;
+        let dj = (half / cell).ceil() as i64 + 1;
+        let mut top = 0.0f64;
+        for i in col(c[0] - r)..=col(c[0] + r) {
+            for k in -dj..=dj {
+                top = top.max(st.at(i, (jc + k).rem_euclid(g.na as i64) as usize));
+            }
+        }
+        rho - r >= top + POSE_DESCENT_CLEAR
+    };
+    // clear of it: the ball round its centre; another tool's tip as well
+    let clear = |st: &sim::RadialMap, tip: [f64; 3], ax: [f64; 3]| {
+        let c = [0, 1, 2].map(|k| tip[k] + ax[k] * r);
+        over(st, c) && (matches!(cutter, Cutter::Ball { .. }) || over(st, tip))
+    };
+    let segs = sim::segments(&[bar_toolpath(job, moves)]);
+    let mut fixes: Vec<(usize, Option<[f64; 3]>)> = Vec::new();
+    for seg in segs.iter().filter(|s| s.move_index >= from) {
+        let i = seg.move_index;
+        if !seg.rapid {
+            let c = seg.tool.and_then(cut_by);
+            sim::apply_segment(&mut st, seg, c.as_ref(), 0.1);
+            continue;
+        }
+        let (
+            Some(Move::Pose {
+                tip: a, axis: ax0, ..
+            }),
+            Move::Pose {
+                tip: e,
+                axis: ax,
+                feed: None,
+            },
+        ) = (i.checked_sub(1).map(|k| &moves[k]), &moves[i])
+        else {
+            continue;
+        };
+        let d = [0, 1, 2].map(|k| e[k] - a[k]);
+        let len = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let same = (0..3).all(|k| (ax0[k] - ax[k]).abs() < 1e-9);
+        // (down its own line: the tip ahead of it)
+        if !same || len < 1e-6 || (0..3).map(|k| d[k] * ax[k]).sum::<f64>() > -0.999 * len {
+            continue;
+        }
+        if clear(&st, *e, *ax) {
+            continue;
+        }
+        let n = (len / 0.05).ceil() as usize;
+        let mut stop = None;
+        for k in 0..=n {
+            let p = [0, 1, 2].map(|c| a[c] + d[c] * k as f64 / n as f64);
+            if !clear(&st, p, *ax) {
+                break;
+            }
+            stop = Some(p);
+        }
+        fixes.push((i, stop));
+    }
+    for (i, stop) in fixes.into_iter().rev() {
+        let Move::Pose { tip, axis, .. } = moves[i] else {
+            continue;
+        };
+        let down = Move::Pose {
+            tip,
+            axis,
+            feed: Some(plunge),
+        };
+        match stop {
+            Some(p) => {
+                moves[i] = Move::Pose {
+                    tip: p,
+                    axis,
+                    feed: None,
+                };
+                moves.insert(i + 1, down);
+            }
+            None => moves[i] = down,
+        }
     }
 }
 
@@ -4481,6 +4950,10 @@ pub fn limits_for(tp: &Toolpath, machine: &Machine) -> Limits {
         ramp_angle: tp.ramp_angle.unwrap_or(0.0),
     }
 }
+
+/// How near the part a tool may pass and not be said to cut it in the gouge check (mm): a tool
+/// touching a wall, its side square to it, is at the wall's height straight down from it.
+pub const GOUGE_TOUCH: f64 = 0.001;
 
 /// Gouge check of one program against the finished part.
 #[derive(Debug, Clone, PartialEq)]
@@ -4868,17 +5341,25 @@ fn gouge_check_with(
                                 // sideways (along the bar, or round it) to where the tool clears
                                 // the part (walls: a hair into a steep one is deep straight down)
                                 let mut depth = deficit;
+                                // (to a micron: a tool touching a wall, its side square to it,
+                                // does not cut it)
                                 let clear = |d: f64| {
                                     let da = (d / ri.max(0.5)).to_degrees();
-                                    dc.radius_at(xi - d, ai, 0.0) <= ri
-                                        || dc.radius_at(xi + d, ai, 0.0) <= ri
-                                        || dc.radius_at(xi, ai - da, 0.0) <= ri
-                                        || dc.radius_at(xi, ai + da, 0.0) <= ri
+                                    let ok = ri + GOUGE_TOUCH;
+                                    dc.radius_at(xi - d, ai, 0.0) <= ok
+                                        || dc.radius_at(xi + d, ai, 0.0) <= ok
+                                        || dc.radius_at(xi, ai - da, 0.0) <= ok
+                                        || dc.radius_at(xi, ai + da, 0.0) <= ok
                                 };
-                                // (well inside, not a wall's hair: not searched step by step)
-                                if clear(0.1) {
-                                    for s in 1..=200 {
-                                        let d = s as f64 * 0.0005;
+                                // (well inside, not a wall's hair: not searched step by step. Also from
+                                // a tenth of a micron: a ball wedged between a shoulder's face and the slope
+                                // beside it, touching both, clears a hair either way and not 0.1 mm, and read
+                                // the face's height: op_sculpt 1.57 mm, op_impeller 0.50; the bulb there
+                                // rises two microns a micron along)
+                                if clear(0.1) || clear(0.0001) {
+                                    for d in std::iter::once(0.0001)
+                                        .chain((1..=200).map(|s| s as f64 * 0.0005))
+                                    {
                                         if clear(d) {
                                             depth = depth.min(d);
                                             break;
@@ -5257,6 +5738,65 @@ pub fn simulate_job(
         collisions,
         after,
     })
+}
+
+/// The rapids through the stock of each program of a rotary job, found as [`simulate_job`]
+/// finds them (the web app's simulation): each program on the radial map of the stock the ones
+/// before it left, the tool's cutter swept along each rapid, and those it flags confirmed on the
+/// 3D stock. Only the rapids: no deviation from the part, no collisions, and the 3D replay only
+/// when the radial map flags one (the command line's `run`, which checks the rest itself).
+/// Per program: its name and the moves through the stock.
+pub fn rapids_through_stock(
+    job: &Job,
+    tps: &[Toolpath],
+    mesh: Option<&Mesh>,
+    dx: f64,
+    na: usize,
+) -> Result<Vec<(String, Vec<usize>)>, Error> {
+    if job.stock_box.is_some() {
+        return Err(Error::Invalid(
+            "not a rotary setup: a block's rapids are simulate_block_job's".into(),
+        ));
+    }
+    let (x_lo, x_hi) = match (mesh, &job.part.profile) {
+        (Some(m), _) => {
+            let (lo, hi) = m
+                .bounds()
+                .ok_or_else(|| Error::Invalid("empty mesh".into()))?;
+            (lo[0], hi[0])
+        }
+        (None, Some(p)) => {
+            let geom = RevolvedProfile::new(p, job.stock.radius);
+            (geom.x_min(), geom.x_max())
+        }
+        (None, None) => (-job.stock.length, 0.0),
+    };
+    let grid = sim::Grid::new(x_lo - 3.0, x_hi + 3.0, dx, na);
+    if grid.len() > sim::MAX_CELLS {
+        return Err(Error::Invalid(format!(
+            "simulation grid too fine: {} cells (limit {})",
+            grid.len(),
+            sim::MAX_CELLS
+        )));
+    }
+    let mut stock = sim::RadialMap::of_job(grid, job);
+    let cutters = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    let mut stats: Vec<sim::SimStats> = tps
+        .iter()
+        .map(|tp| sim::simulate(&mut stock, tp, &cutters, (dx * 2.0).min(0.1)))
+        .collect();
+    let flagged = stats
+        .iter()
+        .any(|s| !s.rapid_hits.is_empty() || !s.rapid_grazes.is_empty());
+    if flagged && job.carried.is_none() {
+        let mut st: Vec<&mut sim::SimStats> = stats.iter_mut().collect();
+        confirm_rapids_3d(job, tps, &mut st);
+    }
+    Ok(tps
+        .iter()
+        .zip(stats)
+        .map(|(tp, s)| (tp.name.clone(), s.rapid_hits))
+        .collect())
 }
 
 /// A 3-axis (box stock) job simulated: the block after each program, as the web app's batch

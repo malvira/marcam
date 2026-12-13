@@ -147,8 +147,15 @@ fn turning_hand() -> f64 {
 #[test]
 fn turning_a_cylinder_in_each_feed_mode() {
     let hand = turning_hand();
-    // Z1: degrees as length
+    // Z1: the longer of the linear travel and the A arc
     check("turning", |_| {}, hand, 0.03);
+    // degrees as length (GRBL)
+    check(
+        "turning",
+        |p| p.post.feed_mode = FeedMode::DegreesAsLength,
+        hand,
+        0.03,
+    );
     // linear only
     check(
         "turning",
@@ -267,4 +274,56 @@ fn examples_stay_near_their_floor() {
             }
         }
     }
+}
+
+#[test]
+fn z1_times_as_timed_on_the_machine() {
+    // survey item 12 (2026-12-11): Mar's Z1, each program's feed move alone. Radii here are the
+    // true ones from the A axis (his Z0 sat 5 mm off it: his Z10 was radius 15 and so on; the
+    // figures below are put at those radii).
+    use marcam::machine::feed_length;
+    let z1 = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    assert_eq!(z1.post.feed_mode, FeedMode::LinearOrArc);
+    let dy = floor(&Dynamics::from_profile(&z1));
+    let time = |start: &str, line: &str| {
+        estimate_gcode(&format!("G21 G90 G94\nG0 {start}\n{line}\n"), &dy).feed_s
+    };
+    // A only, F in deg/min: 1800 degrees at F1800 is a minute (Z1: 60.45 s)
+    let t = time("X0 Y0 Z15 A0", "G1 A1800 F1800");
+    assert!((t - 60.0).abs() < 0.01, "A only: {t:.2} s");
+    // X60 A180 F600 at radius 15: the arc is 47 mm, X 60 mm, so X's 6 s (Z1: 5.91 s; the
+    // vector sum would be 7.6 s, degrees as length 19 s)
+    let t = time("X0 Y0 Z15 A0", "G1 X60 A180 F600");
+    assert!((t - 6.0).abs() < 0.01, "X60 A180: {t:.2} s");
+    // X5 A360 F600 at radius 25: the arc, 157 mm, 15.7 s (Z1: 15.8 s; at F300 31.41 s)
+    let t = time("X0 Y0 Z25 A0", "G1 X5 A360 F600");
+    assert!(
+        (t - 2.0 * PI * 25.0 / 10.0).abs() < 0.01,
+        "X5 A360 r25: {t:.2} s"
+    );
+    let t = time("X0 Y0 Z25 A0", "G1 X5 A360 F300");
+    assert!(
+        (t - 2.0 * PI * 25.0 / 5.0).abs() < 0.02,
+        "X5 A360 r25 F300: {t:.2} s"
+    );
+    // at radius 45: 283 mm, 28.3 s (Z1: 28.27 s)
+    let t = time("X0 Y0 Z45 A0", "G1 X5 A360 F600");
+    assert!(
+        (t - 2.0 * PI * 45.0 / 10.0).abs() < 0.01,
+        "X5 A360 r45: {t:.2} s"
+    );
+    // the rule itself
+    assert_eq!(
+        feed_length(FeedMode::LinearOrArc, 15.0, [60.0, 0.0, 0.0, 180.0], 15.0),
+        60.0
+    );
+    assert_eq!(
+        feed_length(FeedMode::LinearOrArc, 15.0, [0.0, 0.0, 0.0, 90.0], 15.0),
+        90.0
+    );
+    let l = feed_length(FeedMode::LinearOrArc, 15.0, [5.0, 0.0, 0.0, 360.0], 25.0);
+    assert!((l - 2.0 * PI * 25.0).abs() < 1e-9);
+
+    // (the post writes F so the tool's surface feed holds under that rule: the turning fixture's
+    // G-code, timed as the Z1 reads it, is the hand time, `turning_a_cylinder_in_each_feed_mode`)
 }

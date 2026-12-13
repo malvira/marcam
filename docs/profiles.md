@@ -71,7 +71,7 @@ if a machine has none.
 
 | Field | Meaning |
 | --- | --- |
-| `feed_mode` | How the controller reads F on moves that include A: `degrees_as_length` (GRBL/Smoothieware/Makera Z1, F along the X-Z-A vector with degrees counted as mm), `linear_only` (F for the linear axes; a pure rotation in deg/min), `inverse_time` (G93), or `surface_speed` (Makera Carvera: mm/min of surface, the rotation counted as its arc at the tool's distance from the axis, from the work Y and Z, plus `surface_radius_pad`). |
+| `feed_mode` | How the controller reads F on moves that include A: `degrees_as_length` (GRBL/Smoothieware, F along the X-Z-A vector with degrees counted as mm), `linear_only` (F for the linear axes; a pure rotation in deg/min), `inverse_time` (G93), or `surface_speed` (Makera Carvera: mm/min of surface, the rotation counted as its arc at the tool's distance from the axis, from the work Y and Z, plus `surface_radius_pad`), or `linear_or_arc` (Makera Z1: mm/min along the linear axes or the rotation's arc at the tool tip's distance from the axis, whichever is longer, no pad; a pure rotation in deg/min). |
 | `surface_radius_pad` | `surface_speed` only: mm the controller adds to that distance (stock Carvera firmware: 15, i.e. 30 mm on the diameter; community firmware 2.1.0c: 0). |
 | `decimals` | Number of decimals in axis words. |
 | `origin_comment`, `preamble`, `reset_rotary`, `tool_change`, `spindle_on`, `dwell`, `postamble` | Lines of G-code. They may contain `{tool}`, `{rpm}` and `{safe}`. |
@@ -199,6 +199,22 @@ by reference:
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
 
+### Edge radius and runout (survey item 39)
+
+A project's tool entry (library or inline) may give `edge_radius` (its cutting edges' radius,
+mm: a few microns for carbide) and `runout` (measured in the spindle, mm). With an edge radius,
+planning feeds every sideways cut at least 1.5 x 0.3 x the edge radius per tooth (the library's
+`flutes`, 2 if not known; one when the runout is over half that chip) at the spindle's speed,
+so a micro tool takes a chip instead of rubbing; a `feed guard:` comment in the program says so.
+Without one nothing changes.
+
+### Planner queue (survey item 13)
+
+A machine profile's `timing` may give `lookahead_blocks`: how many moves its controller plans
+ahead (Smoothieware, the Carvera's firmware: 32). The time estimate then lets each move leave
+only as fast as the machine could stop by the end of that queue, which slows long runs of short
+moves (fine finishing). Not given: the whole program seen at once (as before).
+
 ## Importing
 
 `marcam profiles import <file-or-url>`, or **Import** in the web app's tool library panel,
@@ -279,8 +295,23 @@ halved), the stepover a seventh of the tip.
 - **Carvera and Carvera Air 4-axis:** A about +X, 4000 mm/min, 6-tool changer, no travel or
   spindle limits. Ours come from published specs and are marked as such in `notes`.
 - **Feed mode:** the post uses `FEED_DPM` with `DPM_COMBINATION`, which is what marcam calls
-  `degrees_as_length`. It matches the Z1 profile that produced the cut knob G-code (cut on
-  Mar's Z1, 2026-11-03: the Z1 counts degrees as distance).
+  `degrees_as_length`, and the Z1 profile followed it until 2026-12-12. Timed on Mar's Z1
+  (2026-12-11, survey item 12, programs in `tests/firmware-timing` on the survey branch), the
+  firmware reads F otherwise, and the profile is now `linear_or_arc`:
+
+  | Program | Z1 | Reading |
+  |---|---|---|
+  | A1800 F1800 (radius 10) | 60.45 s | a pure rotation: F in deg/min (surface speed: 10.5 s) |
+  | X60 A180 F600 (radius 10) | 5.91 s | the linear travel, 60 mm (degrees as length: 19.0 s) |
+  | X60 F600 | 5.82 s | the same: the A added costs nothing |
+  | X5 A360 F600 (radius 25) | 15.8 s | the arc, 157 mm (F300: 31.41 s) |
+  | X5 A360 F600 (radius 45) | 28.27 s | the arc, 283 mm |
+  | G93 | unusable | F6 read as 6 mm/min: no inverse time |
+
+  So a mixed move takes the longer of its linear travel and its A arc at the tool tip's true
+  radius from the axis, over F (not their vector sum), with no pad; a pure rotation takes
+  A degrees over F. (Radii are the tool's Z plus 5 mm: Z0 sat 5 mm off the axis on that
+  setup.)
 - **Carvera and Carvera Air feeds:** the Carvera firmware documents its own rule, which these
   profiles follow (`surface_speed`): on G1/G2/G3 with A, F is mm/min of surface at a radius it
   estimates from the work Y and Z, and a pure rotation turns F into a rate through that
