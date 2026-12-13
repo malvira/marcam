@@ -9756,6 +9756,97 @@ try {
       !!toolsSeen && faces.some((f) => /^tri:/.test(f)) && whole > 0 && picked > 0 && picked < whole, JSON.stringify({ toolsSeen: !!toolsSeen, faces: faces.map((f) => f.slice(0, 40)), whole, picked }));
     await clean("rotary adaptive finish painted");
   }
+  // (op test parts, bug 5: an X range typed on rotary adaptive finishing was said not to stick)
+  // the finned hub on the 4th axis, rotary adaptive finishing added and planned, an X range typed in
+  // its form as a person types it: it is in the project and the form after it is planned again,
+  // saved, and opened again
+  if (want("a typed x range on rotary adaptive finishing sticks")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_adaptive_finish'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\\.175 x 22");
+    await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_adaptive_finish')"), "rotary adaptive finishing added", 60000);
+    const opId = await read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish').id");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    const openForm = async () => {
+      if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
+      await waitFor(() => read("!!document.getElementById('opForm')"), "its form", 30000);
+      if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
+        await click("#opAdvanced > summary");
+        await sleep(300);
+      }
+      await read("document.querySelector('#opForm [name=x_range]')?.scrollIntoView({ block: 'center' }), true");
+    };
+    const state = () => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish'); return { x: o?.x_range || null, field: document.querySelector('#opForm [name=x_range]')?.value ?? null, badge: document.querySelector('#tree .tree-op .op-state[data-state-for="' + (o?.id || '') + '"]')?.dataset.state || document.querySelector('#tree .tree-op[data-op="' + (o?.id || '') + '"] .op-state')?.dataset.state || '' }; })()`);
+    await openForm();
+    // (the part's length along the axis, as the view frames it)
+    const span = await read("(() => { const b = window.__marcam.state.three.bounds; return [b.xmin, b.xmax]; })()");
+    const typed = [span[0] + (span[1] - span[0]) * 0.3, span[0] + (span[1] - span[0]) * 0.7].map((v) => Math.round(v * 10) / 10);
+    await typeInto("#opForm [name=x_range]", `${typed[0]} ${typed[1]}`);
+    await sleep(1500);
+    await planned();
+    const same = (x) => Array.isArray(x) && x.length === 2 && Math.abs(x[0] - typed[0]) < 1e-6 && Math.abs(x[1] - typed[1]) < 1e-6;
+    await openForm();
+    const a = await state();
+    await shot("rotary_adaptive_x_range");
+    check("rotary adaptive finishing: an X range typed in its form is in the project and still in the form after it is planned again",
+      same(a.x) && /^-?[0-9.]+[ ,]+-?[0-9.]+$/.test((a.field || "").trim()) && (a.field || "").trim().split(/[ ,]+/).map(Number).every((v, i) => Math.abs(v - typed[i]) < 1e-6), JSON.stringify({ typed, a }));
+    const dl = mkdtempSync(join(tmpdir(), "marcam-eye-xrange-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    await read("(() => { window.prompt = () => 'hub-x-range'; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectSaveAs");
+    const file = join(dl, "hub-x-range.marcam");
+    await waitFor(() => existsSync(file) && !readdirSync(dl).some((f) => /\.crdownload$/.test(f)), "hub-x-range.marcam saved", 30000);
+    await sleep(500);
+    await read("(() => { const d = document.getElementById('menuFile'); if (d) d.open = false; return true; })()");
+    await B("Browser.setDownloadBehavior", { behavior: "default" });
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    }
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].operations.some((o) => o.type === 'rotary_adaptive_finish'); } catch { return false; } })()"), "the project open", 60000);
+    await planned();
+    await openForm();
+    const b = await state();
+    check("... saved and opened again: the same X range, in the project and its form",
+      same(b.x) && (b.field || "").trim().split(/[ ,]+/).map(Number).every((v, i) => Math.abs(v - typed[i]) < 1e-6), JSON.stringify({ typed, b }));
+    rmSync(dl, { recursive: true, force: true });
+    await clean("a typed x range on rotary adaptive finishing sticks");
+  }
   // (Mar: "show the release version in the web app, e.g. lower-right corner") what the served checkout
   // is, as git describes it, in the page's lower right corner, small, and never in the way of a click
   if (want("the release in the corner")) {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Tests: a typed X range on rotary adaptive finishing is checked to stick (2026-12-13)
+
+The op test parts (bug 5): an X range typed on rotary adaptive finishing was said not to stick. A usereye check now types one as a person does on the finned hub, and finds it in the project and the form after it is planned again, saved and opened again. It passes on v6.2.4, so it stays as a regression check. Nothing in the app changes.
+
 ### Tests: the op test parts' builder clears a field it types empty (2026-12-13)
 
 `tests/fixtures/op_tests/build.mjs` "cleared" a field by selecting its text and typing nothing, so the text stayed: op test bug 13 (the V-carve's rectangle coming back) was that, not the app. It now deletes the selection, as a person does. Its views from the top, the sides and under the part were the slanted view again (the app's test hook knows three); they are turned to now, so op_sculpt's A180 flat, "seen from no view" (op test bug 6), is picked from under the part. The projects are made again with it (op_block's V-carve is its text alone, op_sculpt's parting from the bar's top): every operation still plans clean, no real bug was hidden by the old builder. Nothing in the app changes.
