@@ -664,7 +664,9 @@ reached only that way, and a 0.3 mm step was refused): `tests/wall_budget.rs`.
 Off the axis its shank and holder stay clear of the part (2026-12-13: the holder 5 mm into the blade
 beside the picked side on the full-size test impeller): `tests/wall_body.rs`, a fin's side picked and a
 tool with an 8 mm shank 2 mm above its ball, upright and facing the walls, checked along each pose's
-axis against the part's triangles.
+axis against the part's triangles; and of the stock the operations before left on it (2026-12-13: the
+same impeller's 234 shank hits, each in the 0.3 and 0.6 mm its roughings left on the blades), the same
+with a roughing before it leaving 0.5 mm: the shank that much clear.
 
 The finish slider of the finishing operations: `tests/finish_slider.rs` and usereye's "finish slider"
 (each operation's slider dragged, its spacing typed, a flat tool); with a finish profile, usereye's "finish test".
