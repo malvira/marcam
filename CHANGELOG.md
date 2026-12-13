@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Tests: the op test parts' builder clears a field it types empty (2026-12-13)
+
+`tests/fixtures/op_tests/build.mjs` "cleared" a field by selecting its text and typing nothing, so the text stayed: op test bug 13 (the V-carve's rectangle coming back) was that, not the app. It now deletes the selection, as a person does. Its views from the top, the sides and under the part were the slanted view again (the app's test hook knows three); they are turned to now, so op_sculpt's A180 flat, "seen from no view" (op test bug 6), is picked from under the part. The projects are made again with it (op_block's V-carve is its text alone, op_sculpt's parting from the bar's top): every operation still plans clean, no real bug was hidden by the old builder. Nothing in the app changes.
+
 ### Facing a picked flat cuts over its holes (2026-12-13)
 
 The op test parts (bug 6): op_sculpt's flat at Z5 was faced round its Ø3 cross hole, as round an island, so a pin of the bar was left standing over the hole, and the drill that followed came down into it (its rapid through the stock). A flat face picked for facing or a pocket now keeps out only what stands up in it (a boss); its holes and the openings that fall away are cut over, as the part is lower there, and drilled by their own operations. A face picked before this keeps its islands until it is picked again. `tests/pickables.rs`.

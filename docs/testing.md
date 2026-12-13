@@ -419,7 +419,7 @@ OpenSCAD parts (a vise block, a turned bar, a sculpted indexed-then-rotary bar, 
 whose features between them take every operation but `rotary_turning` and `custom`, each with a
 `.marcam` project made in the app by `tests/fixtures/op_tests/build.mjs` (it drives the app as a
 person does, over the DevTools protocol, under the PC test lock; `recipes.mjs` says what it does
-for each part). Not run by any suite: open a project to see an operation on a part made for it, or
+for each part; a field it types empty it clears, all selected and deleted). Not run by any suite: open a project to see an operation on a part made for it, or
 `marcam run` / `marcam simulate` one to see that every operation still plans clean.
 
 ## User-eye checks
