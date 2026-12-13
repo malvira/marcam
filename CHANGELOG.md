@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed: a hand tool swap stops a Makera machine
+
+- The stop before a tool swapped in by hand (a setup's `changer_slots`) was written as `M0`,
+  which Carvera firmware ignores (it is commented out in its source): the program would not
+  have stopped for the swap. Each machine profile now says its pause (`pause`): `M600` on the
+  Carvera, Carvera Air and Z1, `M0` elsewhere; the "Swap slot" comment before it is as it was.
+  The pause is not yet checked on a machine.
+
 ### A job's tools fitted into a 6-slot tool changer (survey item 44, branch feature/survey-44-changer-fit)
 
 - A setup's G-code options take `changer_slots` (set in the project file; no field in the app's

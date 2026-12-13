@@ -143,7 +143,8 @@ Steps 3, 5 and 6 wait for Mar.
 Not planned for now, kept possible:
 
 - a second rotary axis (5-axis heads and tables): a move already carries a tip and a tool direction
-  (`Move::Pose`); a direction leaning along X posts a comment and `M0`;
+  (`Move::Pose`); a direction leaning along X posts a comment and the machine's pause
+  (`M0`; `M600` on the Makera machines);
 - curves and 2D paths as geometry selections; B-rep face ids from SolidCraft;
 - other typefaces for engraving; OpenSCAD `include`/`use` files and `text()` fonts;
 - engraved and indexed features in the part model (the simulation summary counts them as gouges);

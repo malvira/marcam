@@ -1747,6 +1747,7 @@ fn fusion_machine(v: &Value, stem: &str) -> Result<Import, String> {
             preamble: vec!["G21 G90 G94".into(), "G17".into()],
             reset_rotary: Some("G92 A0".into()),
             tool_change: "M6 T{tool}".into(),
+            pause: None,
             spindle_on: "M3 S{rpm}".into(),
             dwell: Some("G4 P3".into()),
             postamble: vec!["M5".into(), "G0 Z{safe}".into(), "M30".into()],
