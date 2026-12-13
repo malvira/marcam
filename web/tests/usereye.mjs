@@ -5308,9 +5308,13 @@ try {
     const thumb = async () => at(+(await read("document.getElementById('simSpeed').value")));
     // (the playback's machine clock itself, not the move the playhead is on: a move seconds
     // long held the move number still and the rate read low or high by where it fell)
-    // (the clock against the frames' time, each counted to 0.1 s at most as the playback does:
-    // a frame held longer slows it, never jumps it; CI's software GL drew few, long frames)
-    const measure = () => read(`(async () => { const m = window.__marcam.state.machining; const tAt = (k) => (k <= 0 ? 0 : m.session.times[Math.min(k, m.session.times.length) - 1]); const h = () => (m.playing && m.head != null ? m.head : m.pos); const clk = () => (m.playing && m.clock != null ? m.clock : tAt(h())); const w0 = performance.now(), c0 = clk(); let worst = 0, last = w0, capped = 0; await new Promise((r) => { const f = (t) => { worst = Math.max(worst, t - last); capped += Math.min(100, t - last); last = t; if (performance.now() - w0 < 2500) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }); const w = capped / 1000; const shown = document.getElementById('simSpeedLabel').textContent; return { shown, factor: Math.pow(10, +document.getElementById('simSpeed').value), rate: (clk() - c0) / w, worst, lag: h() - m.pos }; })()`);
+    // (full-29, Ubuntu, flaky: the clock read when the check chose, against its own frames' times, was
+    // a frame off at each end, the last frame's advance in it or not: with CI's software GL frames of
+    // 100 ms, up to 8% of the 2.5 s; and a move that goes nowhere, a tool change, passed in a third of
+    // a second by design, counted as speed) each frame of the playback's own: its clock's step against
+    // its own time step (m.last, the frame's time, 0.1 s at most as it counts it); a step over twice the
+    // speed's, a still move passed, left out and counted apart
+    const measure = () => read(`(async () => { const m = window.__marcam.state.machining; const h = () => (m.playing && m.head != null ? m.head : m.pos); const w0 = performance.now(); let worst = 0, last = w0, pl = m.last, pc = m.clock, clockRan = 0, wall = 0, frames = 0, skipped = 0, skippedS = 0; const f0 = () => Math.pow(10, +document.getElementById('simSpeed').value); await new Promise((r) => { const f = (t) => { worst = Math.max(worst, t - last); last = t; if (m.last !== pl && m.clock != null && pc != null) { const dt = Math.min(100, m.last - pl) / 1000, dc = m.clock - pc; if (dc > 2 * dt * f0() + 1e-9) { skipped++; skippedS += dc; } else { clockRan += dc; wall += dt; frames++; } } pl = m.last; pc = m.clock; if (performance.now() - w0 < 2500) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); }); const shown = document.getElementById('simSpeedLabel').textContent; return { shown, factor: f0(), rate: wall > 0 ? clockRan / wall : 0, frames, skipped, skippedS: Math.round(skippedS * 10) / 10, worst, lag: h() - m.pos }; })()`);
     const runs = [];
     for (const v of [0.3, 2, 0.3]) {
       await drag(await thumb(), at(v), 10);
@@ -5318,12 +5322,12 @@ try {
       runs.push(await measure());
     }
     const SL = Number(process.env.MARCAM_PERF_SLACK || 1);
-    const rateOk = runs.every((r) => Math.abs(r.rate / r.factor - 1) < 0.1);
+    const rateOk = runs.every((r) => r.frames >= 5 && Math.abs(r.rate / r.factor - 1) < 0.1);
     // (the knob turns under the cutter: at x100 it spins past 100 pixels of the view a frame, a new
     // strip of it cast exact each: up to 150 ms, choppy rather than coarse, as Mar chose; the
     // slower speeds under 50)
     const framesOk = runs.every((r) => r.worst < (r.factor > 50 ? 150 : 50) * SL);
-    check("playback: the speed slider dragged low, high, low while playing: the machine clock runs at the speed shown (within 10%) each time", rateOk, JSON.stringify(runs.map((r) => ({ shown: r.shown, rate: +r.rate.toFixed(2) }))));
+    check("playback: the speed slider dragged low, high, low while playing: the machine clock runs at the speed shown (within 10%) each time", rateOk, JSON.stringify(runs.map((r) => ({ shown: r.shown, rate: +r.rate.toFixed(2), frames: r.frames, skipped: r.skipped, skippedS: r.skippedS }))));
     check("playback: frames in budget (none held over 50 ms at x2; over 150 ms at x100, the turning part's exact frames)", framesOk, JSON.stringify(runs.map((r) => ({ worst: Math.round(r.worst), lag: r.lag }))));
     // (full-16, Windows: the drags above, slow there, let the job play to its end at x100, where it
     // stops; four clicks from a stop end stopped, as they should) playing again from early in the

@@ -145,6 +145,10 @@ Rust tests through `scripts/cargo-test-timed.mjs`; the first run's FAIL lines ar
 Nothing is skipped or switched off. CI writes the FLAKY lines as a warning annotation ("flaky checks"), and
 `scripts/full-suite.mjs` lists them so that a fix gets queued. The fast suite never retries
 (`MARCAM_NO_RETRY=1`). A retry's times are kept in a timings file of its own (`-retry<pid>`).
+Fixed rather than left flaky (2026-12-13): usereye's "playback: one clock" speed check (full-29,
+Ubuntu) times the playback's machine clock against the playback's own frames (`m.last`, each counted
+to 0.1 s as it counts it), a still move it passes by design counted apart; it read the clock against
+frames of its own, a frame off at each end (with software GL's 100 ms frames, up to 8% of its 2.5 s).
 
 **Waits capped at 5 minutes (2026-12-04).** No wait of a browser test goes on past 5 minutes, however it is
 scaled (`MARCAM_PERF_SLACK` on CI): `waitFor` (`web/tests/harness.mjs`, and its copies in `e2e.mjs` and
