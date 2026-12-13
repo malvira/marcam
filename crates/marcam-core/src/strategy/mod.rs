@@ -34,7 +34,7 @@ pub use rotary_pocket::{rotary_pocket, PocketReport};
 pub use rotary_rough::{rotary_rough, Bite, StockNear};
 pub use rotary_thread::{rotary_thread, ThreadEnds};
 pub use rotary_turning::rotary_turning;
-pub use rotary_wall::{rotary_wall, rotary_wall_offset};
+pub use rotary_wall::{body_grow, rotary_wall, rotary_wall_offset};
 
 use crate::toolpath::Builder;
 

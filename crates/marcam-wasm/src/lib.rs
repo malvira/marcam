@@ -1206,7 +1206,7 @@ pub mod api {
             .collect();
         // (where it turns about, for Center on axis: a part round, or the same every k-th of a
         // turn (an impeller's blades), its centroid; else none, its box's middle)
-        json!({ "triangles": tri, "total": m.triangles.len(), "thinned": thinned.is_some(), "bounds": m.bounds(), "axis": m.turning_axis() })
+        json!({ "triangles": tri, "total": m.triangles.len(), "thinned": thinned.is_some(), "bounds": m.bounds(), "axis": m.turning_axis().or_else(|| m.round_axis()) })
     }
 
     /// Where a display cell's vertices merge: the point nearest the mean `m` that the
