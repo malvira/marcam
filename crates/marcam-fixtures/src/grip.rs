@@ -229,15 +229,17 @@ mod picked {
         apply(ty, &[p], &cx).unwrap().0
     }
 
-    /// The tool's disk at (x, y) lies on the oval flat (not on the slope, the grip or a hole).
+    /// The tool's disk at (x, y) lies on the oval flat or over its hole (not on the slope or the
+    /// grip). (Since v6.2.4 a face's holes are cut over, as the part is lower there: kept off,
+    /// a pin of the stock stood over each, op test parts bug 6; full-30.)
     fn on_flat(x: f64, y: f64) -> bool {
         (0..24).all(|k| {
             let a = k as f64 * std::f64::consts::TAU / 24.0;
             let (px, py) = (x + 0.999 * R * a.cos(), y + 0.999 * R * a.sin());
             super::height(px, py) <= super::FLAT_Z + 1e-9
-                && super::OVALS
+                || super::OVALS
                     .iter()
-                    .all(|&(c, _)| (px - c[0]).hypot(py - c[1]) >= super::HOLE_R - 1e-6)
+                    .any(|&(c, _)| (px - c[0]).hypot(py - c[1]) < super::HOLE_R)
         })
     }
 
@@ -349,6 +351,11 @@ mod picked {
         assert!(
             near([c[0] - 6.0, c[1]])
                 || super::OVALS[1].0[0] > 0.0 && near([super::OVALS[1].0[0] - 6.0, c[1]])
+        );
+        // and over its hole: no pin of the stock left standing there
+        assert!(
+            near(c) || near(super::OVALS[1].0),
+            "the hole is not cut over"
         );
     }
 
