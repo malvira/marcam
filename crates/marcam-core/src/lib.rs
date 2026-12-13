@@ -48,11 +48,11 @@ pub mod pvec;
 pub mod relief;
 pub mod render;
 pub mod replace;
+pub mod roughness;
 pub mod sim;
 pub mod sim3;
 pub mod smoothing;
 pub mod solid_play;
-pub mod roughness;
 pub mod strategy;
 pub mod surface;
 pub mod toolpath;
@@ -3891,11 +3891,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 let mut a = o.clone();
                                 a.scallop = h;
                                 ra_o = a;
-                                if let Some(r) = roughness::roughness(
-                                    &c,
-                                    t3::raster_stepover(&ra_o, &c),
-                                    fz,
-                                ) {
+                                if let Some(r) =
+                                    roughness::roughness(&c, t3::raster_stepover(&ra_o, &c), fz)
+                                {
                                     b.comment(format!(
                                         "surface estimate: scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um",
                                         r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
