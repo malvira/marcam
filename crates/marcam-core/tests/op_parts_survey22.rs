@@ -1,8 +1,10 @@
 //! (survey item 22: material left by point vectors) on the op test parts: op_block's facing,
 //! pocket and adaptive finish (vise) and op_turned's rotary roughing and finishing. The vectors
 //! agree with the gouge check (nothing below the part past 0.02 mm; on 12-12 0.0004 and 0.0012 mm
-//! against the check's 0.0000 and 0.0013) and find the stock the ops leave (op_block at most
-//! 0.49 mm, op_turned's 0.90 mm under its finish's reach).
+//! against the check's 0.0000 and 0.0013) and find the stock the ops leave (op_turned's 0.90 mm
+//! under its finish's reach; op_block 0.49 mm until main's v6.2 facing crossed the flat's holes:
+//! since then 1.96 mm, the depth of the pockets and bores the face passes over and these three
+//! ops leave for their own ops, op2, op4, op6, op7; 12-13).
 
 mod op_parts;
 
@@ -11,7 +13,7 @@ use marcam::pvec::{left_by_vectors, PvParams};
 #[test]
 fn op_parts_left_by_point_vectors() {
     for (part, setup, ids, most) in [
-        ("op_block", "setup1", vec!["op1", "op3", "op9"], 0.6),
+        ("op_block", "setup1", vec!["op1", "op3", "op9"], 2.1),
         ("op_turned", "setup1", vec!["op1", "op2"], 1.0),
     ] {
         let p = op_parts::only(&op_parts::project(part), setup, &ids, &[]);
