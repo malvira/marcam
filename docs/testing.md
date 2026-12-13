@@ -621,6 +621,9 @@ drawn as planned showed it anyway): the plate, op2 hidden, the dome's stepover t
 lines drawn as planned never shown, op3's eye shut meanwhile hides its lines at once: usereye's
 "hidden toolpaths stay hidden while it plans".
 
+Adaptive clearing's grid cells count in the work budget (full-30: the fuzz test's seed 19, a rotary pocket
+at a 0.05 mm step-down, ran past its 240 s on Windows before it was refused): that seed in `fuzz.rs`.
+
 A rotary flowline over the blades' sides facing the walls is given the finishing budget (Mar 2026-12-10:
 refused as too fine on his impeller): `tests/flowline_budget.rs` (`op_limit` for each side setting), and
 usereye's "flowline facing the walls plans" (a copy of Mar's impeller-15 with that flowline alone,
