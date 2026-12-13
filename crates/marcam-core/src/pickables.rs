@@ -722,6 +722,18 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             bottom = Some((r.area, lps[0].clone(), key_loops[order[0]].clone(), k));
         }
         if up && !floor_of_hole.contains_key(&k) {
+            // (op test parts, bug 6: op_sculpt's flat faced round its cross hole, a pin of the
+            // bar left standing over the hole, and the drill came down into it) each opening:
+            // whether what is across it stands up (a boss) or falls away (a hole)
+            let islands_up: Vec<bool> = order
+                .iter()
+                .skip(1)
+                .map(|&o| {
+                    key_loops[o]
+                        .iter()
+                        .any(|k| matches!(rises.get(k), Some(&(true, _))))
+                })
+                .collect();
             out.push(Pickable {
                 id: format!("flat_face:{id}"),
                 kind: "flat_face".into(),
@@ -731,6 +743,7 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
                 data: json!({
                     "z": z, "area": r.area, "loops": lps.len(),
                     "outline": lps.first().map(|l| close(l)), "islands": lps.iter().skip(1).map(|l| close(l)).collect::<Vec<_>>(),
+                    "islands_up": islands_up,
                     "open": open,
                     "cx": round_um(lps.first().map_or(0.0, |l| { let (lo, hi) = bbox(l); (lo[0] + hi[0]) / 2.0 })),
                     "cy": round_um(lps.first().map_or(0.0, |l| { let (lo, hi) = bbox(l); (lo[1] + hi[1]) / 2.0 }))
@@ -1288,7 +1301,16 @@ fn face_paths(p: &Pickable, r: Option<f64>) -> Vec<Value> {
     }
     let mut paths = vec![json!(out)];
     if let Some(is) = p.data["islands"].as_array() {
-        paths.extend(is.iter().cloned());
+        // what stands up in the face is kept out; a hole is cut over (the part is lower there),
+        // its own operation drilling it (a face picked before this was known: all kept out)
+        let up = p.data["islands_up"].as_array();
+        paths.extend(is.iter().enumerate().filter_map(|(i, l)| {
+            let keep = up
+                .and_then(|u| u.get(i))
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            keep.then(|| l.clone())
+        }));
     }
     paths
 }
@@ -1421,6 +1443,27 @@ pub fn apply(
             }
         }
         "bore" => {
+            // (op_tests: an 8 mm hole and a 5 mm one picked together were both bored at 8 mm, the
+            // 5 mm one cut 10.5 mm out) a bore is one size: the holes of the first one picked;
+            // the others left out, and said
+            let d = f(picks[0], "diameter");
+            let (picks, others): (Vec<&&Pickable>, Vec<&&Pickable>) = picks
+                .iter()
+                .partition(|p| (f(p, "diameter") - d).abs() <= 1e-3);
+            if !others.is_empty() {
+                let mut sizes: Vec<f64> = others.iter().map(|p| f(p, "diameter")).collect();
+                sizes.sort_by(f64::total_cmp);
+                sizes.dedup_by(|a, b| (*a - *b).abs() <= 1e-3);
+                let sizes: Vec<String> = sizes.iter().map(|s| format!("{s:.2}")).collect();
+                notes.push(format!(
+                    "a bore is one size: the {d:.2} mm hole{} bored; {} other hole{} of {} mm left out (bore {} with another operation)",
+                    if picks.len() == 1 { " is" } else { "s are" },
+                    others.len(),
+                    if others.len() == 1 { "" } else { "s" },
+                    sizes.join(", "),
+                    if others.len() == 1 { "it" } else { "them" },
+                ));
+            }
             let points: Vec<Value> = picks.iter().map(|p| p.data["center"].clone()).collect();
             let top = picks
                 .iter()
@@ -1430,12 +1473,6 @@ pub fn apply(
                 .iter()
                 .map(|p| top - f(p, "bottom") + if p.data["through"] == true { 0.5 } else { 0.0 })
                 .fold(0.0, f64::max);
-            let d = f(picks[0], "diameter");
-            if picks.iter().any(|p| (f(p, "diameter") - d).abs() > 1e-3) {
-                notes.push(format!(
-                    "the holes are of different sizes: all are bored at {d:.2} mm (the first)"
-                ));
-            }
             if let Some(td) = cx.tool_diameter {
                 if td >= d - 0.1 {
                     notes.push(format!("the {td:.2} mm tool is too big to bore a {d:.2} mm hole: use a smaller one (or drill it)"));
@@ -1519,7 +1556,7 @@ pub fn apply(
                 v.insert("top".into(), json!(round_um(top)));
                 v.insert("depth".into(), json!(round_um((top - f(p, "z")).max(0.01))));
                 if f(p, "loops") > 1.0 {
-                    notes.push("the openings in the face (holes, bosses) are left as islands: drill the holes with their own operation".into());
+                    notes.push("what stands up in the face (a boss) is left as an island; its holes are cut over: drill them with their own operation".into());
                 }
             } else {
                 v.insert("top".into(), json!(round_um(f(p, "top"))));
@@ -1572,13 +1609,13 @@ pub fn apply(
             } else {
                 v.insert("depth".into(), json!(round_um((top - f(p, "z")).max(0.01))));
                 // bounded by the face: never outside its outline (the tool stays a radius in
-                // from it), its openings left as islands
+                // from it), what stands up in it left as islands, its holes cut over
                 v.insert(
                     "paths".into(),
                     Value::Array(face_paths(p, cx.tool_diameter.map(|d| d / 2.0))),
                 );
                 if f(p, "loops") > 1.0 {
-                    notes.push("the openings in the face (holes, bosses) are left as islands: drill the holes with their own operation".into());
+                    notes.push("what stands up in the face (a boss) is left as an island; its holes are cut over: drill them with their own operation".into());
                 }
                 if picks.len() > 1 {
                     notes.push("facing is bounded by one face: the first one picked".into());
@@ -1773,7 +1810,12 @@ pub fn apply(
                 (p.data["x"][0].as_f64().unwrap_or(0.0), r)
             };
             v.insert("x".into(), json!(round_um(x)));
-            if r > 0.0 {
+            // (op test parts: the part's back face picked, a shoulder, its radius 5.5 taken as
+            // the start on a 14 mm bar, and the parting refused as a plunge into uncut stock)
+            // a shoulder is where the radius changes: what is behind it is not its, so the start
+            // is left as it is (the stock's, or what the operations before it leave)
+            let shoulder = p.data["shape"] == "plane";
+            if r > 0.0 && !shoulder {
                 v.insert("top".into(), json!(round_um(r)));
             }
         }
@@ -1879,6 +1921,73 @@ mod tests {
     use super::*;
     #[allow(unused_imports)]
     use crate::det::Det;
+
+    /// (op test parts) a parting picked on a shoulder (op_turned's back face) leaves its start
+    /// as it is; on a band, the band's radius
+    #[test]
+    fn a_parting_on_a_shoulder_keeps_its_start() {
+        let band = |shape: &str, r: [f64; 2]| Pickable {
+            id: "b".into(),
+            kind: "revolved_band".into(),
+            label: String::new(),
+            faces: vec![],
+            similar: String::new(),
+            data: serde_json::json!({"x": [-27.0, -27.0], "r": r, "shape": shape}),
+            signature: Value::Null,
+        };
+        let cx = ApplyContext {
+            stock_top: None,
+            tool_diameter: Some(3.175),
+            model: "part".into(),
+            op: None,
+        };
+        let (v, _) = apply("parting", &[&band("plane", [0.0, 5.5])], &cx).unwrap();
+        assert_eq!(v["x"], serde_json::json!(-27.0));
+        assert!(v.get("top").is_none(), "{v:?}");
+        let (v, _) = apply("parting", &[&band("cone", [5.0, 5.5])], &cx).unwrap();
+        assert_eq!(v["top"], serde_json::json!(5.5));
+    }
+
+    /// (op_tests) an 8 mm hole and a 5 mm one picked for one bore: the 8 mm one only, the 5 mm one
+    /// left out and said (it was bored at 8 mm, 10.5 mm into the part)
+    #[test]
+    fn a_bore_takes_one_size() {
+        let hole = |id: &str, c: [f64; 2], d: f64, bottom: f64| Pickable {
+            id: id.into(),
+            kind: "hole".into(),
+            label: String::new(),
+            faces: vec![],
+            similar: String::new(),
+            data: serde_json::json!({"center": c, "diameter": d, "top": 15.0, "bottom": bottom, "through": false}),
+            signature: Value::Null,
+        };
+        let (a, b, c) = (
+            hole("a", [10.0, 10.0], 8.0, 7.0),
+            hole("b", [30.0, 10.0], 5.0, 2.0),
+            hole("c", [40.0, 10.0], 8.0, 9.0),
+        );
+        let cx = ApplyContext {
+            stock_top: Some(15.0),
+            tool_diameter: Some(3.175),
+            model: "part".into(),
+            op: None,
+        };
+        let (v, notes) = apply("bore", &[&a, &b, &c], &cx).unwrap();
+        assert_eq!(v["points"], serde_json::json!([[10.0, 10.0], [40.0, 10.0]]));
+        assert_eq!(v["diameter"], serde_json::json!(8.0));
+        // (as deep as the deeper of the two 8 mm holes, not the 5 mm one's 13)
+        assert_eq!(v["depth"], serde_json::json!(8.0));
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("1 other hole of 5.00 mm left out")),
+            "{notes:?}"
+        );
+        // one size: nothing said
+        let (v, notes) = apply("bore", &[&a, &c], &cx).unwrap();
+        assert_eq!(v["points"].as_array().unwrap().len(), 2);
+        assert!(notes.iter().all(|n| !n.contains("left out")), "{notes:?}");
+    }
 
     #[test]
     fn a_circle_fits_exactly() {

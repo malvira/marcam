@@ -153,13 +153,23 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   turned to face each point but for 15 degrees, as far as the part, its shank and its holder let it.
   A ball or a tapered ball; roughing before it.
 - `rotary_pocket`, `rotary_deburr`: 4-axis simultaneous pocket roughing (an impeller's channels,
-  cleared adaptively level by level) and chamfering of the part's sharp edges with a V-bit.
+  cleared adaptively level by level, then once round its walls at each level, off them by the
+  stock to leave) and chamfering of the part's sharp edges with a V-bit. With
+  faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
+  picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
+  picked: that channel); no faces: every edge, the whole range.
 - 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`,
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
+  A tool given an `edge_radius` (and `runout`) in the project (survey item 39) has its cuts fed
+  fast enough for a clean chip ([docs/profiles.md](docs/profiles.md)). A `contour` is cut `climb` (the default, or the
+
+  A `raster3d` finish may target a roughness (survey item 40): `ra` (microns) sets its scallop
+  from it, less the feed marks at its feed and the spindle's speed; the program and `marcam run`
+  say the estimate (Rz about scallop plus feed marks fz^2/8R, Ra about 0.257 Rz). A `contour` is cut `climb` (the default, or the
   machine profile's `cut_direction`) or `conventional`, and can leave tabs holding the part:
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
   app: a fraction of the way round the outline as written, so it stays put when the operation
@@ -236,6 +246,9 @@ The other commands:
   setup checks them first (its own program; pins in them hold the turned block where it was).
 - `marcam mesh-info part.3mf` prints the triangle count, the bounding box and the largest
   radius about X.
+- `marcam suggest part.stl` (survey item 35) prints the smallest block for the part, laid flat
+  and rounded up to stock sizes, and the fewest 3-axis setups that reach its faces (`--reach`:
+  the tool's flute length), and what none reaches.
 
 Built-in machines are `makera-z1-4axis` (the default), `makera-carvera-4axis`,
 `makera-carvera-air-4axis` and `linuxcnc-4axis`. The short names `makera-z1`, `carvera`,
