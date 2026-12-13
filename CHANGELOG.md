@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary wall off the axis no longer comes down by rapid into stock left by the operations before (2026-12-13)
+
+The full-size impeller (stepped roughing, then rotary wall on the picked blade sides 15.7 mm off the axis) simulated with 15 rapids through the stock: each descent to a level came down by rapid to 0.5 mm over where the level starts, but the roughing could not reach under the blades' lean and left 0.15 to 4 mm there. Off the axis, the wall pass's descents now stop 0.5 mm over the stock as the operations before (and its own levels so far) left it, read on the radial stock map (what stands over a place along its ray counted as there, so on the safe side under an overhang), and feed the rest of the way at the plunge feed. On the impeller: 15 rapids through the stock and 2 grazes, now none; the wall pass 15 min 10 s, now 18 min. The pass is planned again when an operation before it changes. A test plans it on the bar as it comes (12 rapids through the stock before).
+
 ### Flip wizard (survey item 36, branch feature/survey-36-flip)
 
 - `marcam wizard flip <project> --setup <id>` (and `marcam::wizards::FlipWizard`): a vise

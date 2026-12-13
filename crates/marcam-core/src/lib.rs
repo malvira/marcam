@@ -241,6 +241,8 @@ fn uses_prior(op: &Operation) -> bool {
         Operation::AdaptiveFinish(_) | Operation::RotaryAdaptiveFinish(_) => true,
         // (its approach from the bar as the moves before left it; a parting's start; a thread's)
         Operation::HelicalKnurl(_) | Operation::Parting(_) | Operation::RotaryThread(_) => true,
+        // (off the axis: its descents stop over the material the moves before left)
+        Operation::RotaryWall(o) => o.y_offset != 0.0 || o.follow_walls,
         _ => false,
     }
 }
@@ -2747,6 +2749,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         body.iter().map(|(d, h)| (&**d, *h)).collect();
                     let far_body_r: Vec<(&OffsetDrop, f64)> =
                         far_body.iter().map(|(d, h)| (&**d, *h)).collect();
+                    let from = b.moves.len();
                     strategy::rotary_wall_offset(
                         &mut b,
                         &dc,
@@ -2759,6 +2762,17 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         &far_body_r,
                         mesh.max_radius(),
                     )
+                    .inspect(|_| {
+                        let own = cutter.expect("set above");
+                        guard_pose_descents(
+                            job,
+                            &ctx.prior,
+                            &mut b.moves,
+                            from,
+                            own,
+                            o.plunge_feed,
+                        );
+                    })
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
                     strategy::rotary_wall(&mut b, &dc, on.as_deref().zip(by.as_deref()), safe_r, o)
@@ -4531,6 +4545,128 @@ pub fn feed_guard(job: &Job, moves: &mut Vec<Move>) {
     notes.extend(note(at, least, raised));
     for (k, text) in notes.into_iter().rev() {
         moves.insert(k, Move::Comment { text });
+    }
+}
+
+/// How far over the stock (as the moves before left it, on the radial map) a rapid descent
+/// along the tool's own line stops instead (mm).
+const POSE_DESCENT_CLEAR: f64 = 0.5;
+
+/// (Mar's impeller, its picked walls faced 15.7 mm off the axis: 15 rapids into the stock, the
+/// tip up to 4 mm in, where the roughing before left more over a level than the 0.5 mm the
+/// wall pass came down to) every rapid descent along the tool's own line among `moves[from..]`
+/// that would end in the stock as the moves before left it (the programs before, `prior`,
+/// then these moves as they go): stopped [`POSE_DESCENT_CLEAR`] over it and fed the rest of
+/// the way at `plunge`. On the radial map: what stands over a place along its ray is counted
+/// as there (under an overhang, on the safe side).
+fn guard_pose_descents(
+    job: &Job,
+    prior: &[Vec<Move>],
+    moves: &mut Vec<Move>,
+    from: usize,
+    cutter: Cutter,
+    plunge: f64,
+) {
+    use std::f64::consts::TAU;
+    let r = cutter.radius();
+    let xs = moves[from..].iter().filter_map(|m| match m {
+        Move::Pose { tip, .. } => Some(tip[0]),
+        _ => None,
+    });
+    let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+        (a.min(x), b.max(x))
+    });
+    if lo > hi {
+        return;
+    }
+    let grid = sim::Grid::new(lo - r - 1.0, hi + r + 1.0, 0.25, 360);
+    let mut st = bar_after_on(job, prior, &moves[..from], grid);
+    let cut_by = |t: u32| job.tool(t).and_then(|d| cutter_for(t, d.shape).ok());
+    // the stock over a sphere of radius `r` round `c`: the map's highest over its X and angles
+    let over = |st: &sim::RadialMap, c: [f64; 3]| {
+        let g = st.grid;
+        let rho = c[1].hypot(c[2]);
+        let half = (r / rho.max(r)).min(1.0).asin();
+        let cell = TAU / g.na as f64;
+        let col = |x: f64| ((x - g.x0) / g.dx).floor().clamp(0.0, (g.nx - 1) as f64) as usize;
+        let jc = (c[2].atan2(c[1]).rem_euclid(TAU) / cell).floor() as i64;
+        let dj = (half / cell).ceil() as i64 + 1;
+        let mut top = 0.0f64;
+        for i in col(c[0] - r)..=col(c[0] + r) {
+            for k in -dj..=dj {
+                top = top.max(st.at(i, (jc + k).rem_euclid(g.na as i64) as usize));
+            }
+        }
+        rho - r >= top + POSE_DESCENT_CLEAR
+    };
+    // clear of it: the ball round its centre; another tool's tip as well
+    let clear = |st: &sim::RadialMap, tip: [f64; 3], ax: [f64; 3]| {
+        let c = [0, 1, 2].map(|k| tip[k] + ax[k] * r);
+        over(st, c) && (matches!(cutter, Cutter::Ball { .. }) || over(st, tip))
+    };
+    let segs = sim::segments(&[bar_toolpath(job, moves)]);
+    let mut fixes: Vec<(usize, Option<[f64; 3]>)> = Vec::new();
+    for seg in segs.iter().filter(|s| s.move_index >= from) {
+        let i = seg.move_index;
+        if !seg.rapid {
+            let c = seg.tool.and_then(cut_by);
+            sim::apply_segment(&mut st, seg, c.as_ref(), 0.1);
+            continue;
+        }
+        let (
+            Some(Move::Pose {
+                tip: a, axis: ax0, ..
+            }),
+            Move::Pose {
+                tip: e,
+                axis: ax,
+                feed: None,
+            },
+        ) = (i.checked_sub(1).map(|k| &moves[k]), &moves[i])
+        else {
+            continue;
+        };
+        let d = [0, 1, 2].map(|k| e[k] - a[k]);
+        let len = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let same = (0..3).all(|k| (ax0[k] - ax[k]).abs() < 1e-9);
+        // (down its own line: the tip ahead of it)
+        if !same || len < 1e-6 || (0..3).map(|k| d[k] * ax[k]).sum::<f64>() > -0.999 * len {
+            continue;
+        }
+        if clear(&st, *e, *ax) {
+            continue;
+        }
+        let n = (len / 0.05).ceil() as usize;
+        let mut stop = None;
+        for k in 0..=n {
+            let p = [0, 1, 2].map(|c| a[c] + d[c] * k as f64 / n as f64);
+            if !clear(&st, p, *ax) {
+                break;
+            }
+            stop = Some(p);
+        }
+        fixes.push((i, stop));
+    }
+    for (i, stop) in fixes.into_iter().rev() {
+        let Move::Pose { tip, axis, .. } = moves[i] else {
+            continue;
+        };
+        let down = Move::Pose {
+            tip,
+            axis,
+            feed: Some(plunge),
+        };
+        match stop {
+            Some(p) => {
+                moves[i] = Move::Pose {
+                    tip: p,
+                    axis,
+                    feed: None,
+                };
+                moves.insert(i + 1, down);
+            }
+            None => moves[i] = down,
+        }
     }
 }
 
