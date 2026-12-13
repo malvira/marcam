@@ -2631,6 +2631,41 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     let dc = index_cache::rotary(mesh, c, o.y_offset.abs());
                     let far = o.follow_walls.then(|| (mesh, index_cache::offset(mesh, c)));
                     let f = far.as_ref().map(|(m, d)| (*m, &**d));
+                    // (the shank and the holder kept clear of the part, as rotary adaptive
+                    // finishing's: each a flat cylinder of its radius from where it starts)
+                    let tb = collision::ToolBody::of(tool);
+                    let parts = || {
+                        [
+                            (tb.shank_radius, tb.flute_length.max(tb.neck_length)),
+                            (tb.holder_radius, tb.stickout),
+                        ]
+                        .into_iter()
+                        .filter(|&(r, h)| r > 0.0 && h > 0.0)
+                    };
+                    let grow = strategy::body_grow(mesh.max_radius(), o.sample_mm);
+                    let body: Vec<(std::rc::Rc<DropCutter>, f64)> = parts()
+                        .map(|(r, h)| {
+                            let d = index_cache::rotary(
+                                mesh,
+                                Cutter::Flat { radius: r + grow },
+                                o.y_offset.abs(),
+                            );
+                            (d, h)
+                        })
+                        .collect();
+                    let far_body: Vec<(std::rc::Rc<OffsetDrop>, f64)> = if o.follow_walls {
+                        parts()
+                            .map(|(r, h)| {
+                                (index_cache::offset(mesh, Cutter::Flat { radius: r }), h)
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let body_r: Vec<(&DropCutter, f64)> =
+                        body.iter().map(|(d, h)| (&**d, *h)).collect();
+                    let far_body_r: Vec<(&OffsetDrop, f64)> =
+                        far_body.iter().map(|(d, h)| (&**d, *h)).collect();
                     strategy::rotary_wall_offset(
                         &mut b,
                         &dc,
@@ -2639,6 +2674,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         o,
                         f,
                         most,
+                        &body_r,
+                        &far_body_r,
+                        mesh.max_radius(),
                     )
                 } else {
                     let dc = index_cache::rotary(mesh, c, 0.0);
