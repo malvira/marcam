@@ -3018,9 +3018,12 @@ pub mod api {
     }
 
     /// Replace a mesh model with a new part (`mesh`: its bytes; `opts` = {model?, file,
-    /// libraries?}; the model defaults to the project's first mesh model): its placement,
-    /// setups, tools and operations kept, every operation's picks found again on it. Returns
-    /// {project, operations: [{setup, op, ok, picks, error?}]}.
+    /// libraries?, names?, solidcraft?}; the model defaults to the project's first mesh model): its
+    /// placement, setups, tools and operations kept, every operation's picks found again on it
+    /// (`names`: {face_names, inferred} of a part built from a CAD design, picks that kept their
+    /// faces' names found by them first; `solidcraft`: {file, values, configuration?}, the design
+    /// and values it was built at, kept in the model). Returns {project, operations: [{setup, op,
+    /// ok, picks, error?, by_shape?}]}.
     pub fn replace_model(doc: &str, opts: &str, mesh: &[u8]) -> Value {
         let o: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
             .unwrap_or(Value::Null);
@@ -3042,14 +3045,27 @@ pub mod api {
             return err("replace_model needs the new file's name");
         };
         let libs = libraries(&o).unwrap_or_default();
-        match marcam::replace::replace_model(
+        // (a part built from a CAD design: its faces' names, picks found by them first)
+        let names: Option<marcam::replace::FaceNames> =
+            serde_json::from_value(o["names"].clone()).ok();
+        match marcam::replace::replace_model_named(
             &project,
             &model,
             file,
             &|src| src.mesh(mesh).map_err(|e| e.to_string()),
             &|p, n| tool_diameter_in(p, n, &libs),
+            names.as_ref().filter(|n| !n.names.is_empty()),
         ) {
-            Ok((project, report)) => {
+            Ok((mut project, report)) => {
+                // (a part built from a design: the design and values it was built at)
+                if let Some(sc) = o.get("solidcraft").filter(|v| v.is_object()) {
+                    if let Some(m) = project["models"]
+                        .as_array_mut()
+                        .and_then(|ms| ms.iter_mut().find(|m| m["id"] == model.as_str()))
+                    {
+                        m["solidcraft"] = sc.clone();
+                    }
+                }
                 json!({"model": model, "project": project, "operations": report})
             }
             Err(e) => err(e),

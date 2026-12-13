@@ -70,7 +70,7 @@ files (`plan`'s `out`, `replace_model`'s `out`) go only inside them too.
 | `simulate` | Cuts the stock with each program (`resolution`: coarse to ultra) and compares it with the part: material left (max, mean), gouges, holder collisions, rapids through the stock |
 | `feeds` | Feeds and speeds for a tool in a material: rpm, feed, plunge, depth per pass, stepover, chip load and thinning, within a machine's limits (see the calculator in the app) |
 | `pickables` | The features found on a setup's part (holes, pockets, faces, surfaces) and the operation types each suits |
-| `replace_model` | Puts a new version of the part (an STL) in the project: each operation's picks are found again on it or reported gone; with `out`, writes the new project |
+| `replace_model` | Puts a new version of the part (an STL) in the project: each operation's picks are found again on it or reported gone; with `out`, writes the new project. Served by `marcam-step mcp`, the part may be a SolidCraft design (`.sc`), built at `values` ({name: expression}) and `configuration` (a row): its picks are found by their faces' names first, and the design and values are kept in the model |
 | `add_custom_toolpath` | Adds G-code written elsewhere (`gcode`, or a `file` inside the open folders) to a `setup` as a custom toolpath: what it can't read or plan is listed with its line numbers; it is planned and checked like the other operations (the answer has the plan); with `out`, writes the project. See [custom-toolpaths.md](custom-toolpaths.md) for the frames and an example to follow |
 
 The project for a tool is `path` (a file) or `project` (TOML text or a JSON object, with

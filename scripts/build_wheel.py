@@ -2,6 +2,7 @@
 this script packs it (stdlib only). Output: target/wheels/marcam-<ver>-cp39-abi3-<plat>.whl
 
     python scripts/build_wheel.py
+    MARCAM_PY_FEATURES=step python scripts/build_wheel.py   (STEP parts and SolidCraft designs)
 """
 import base64
 import hashlib
@@ -18,7 +19,8 @@ VERSION = "0.1.0"
 
 def main() -> Path:
     subprocess.run(
-        ["cargo", "build", "--release", "-p", "marcam-py"],
+        ["cargo", "build", "--release", "-p", "marcam-py"]
+        + (["--features", __import__("os").environ["MARCAM_PY_FEATURES"]] if __import__("os").environ.get("MARCAM_PY_FEATURES") else []),
         cwd=ROOT,
         check=True,
         env={**__import__("os").environ, "PYO3_PYTHON": sys.executable},

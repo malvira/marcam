@@ -199,18 +199,30 @@ fn to_toml(py: Python<'_>, project: &Bound<'_, PyAny>) -> PyResult<String> {
 /// project gives it): placement, setups, tools and operations kept, every operation's picks
 /// found again. Returns `{"project": {...}, "operations": [{"setup", "op", "ok", "error"}]}`;
 /// operations whose features are gone are in error in the project (left out of the G-code).
+/// A part built from a SolidCraft design (`solidcraft_build`): `names` its result's `info` (picks
+/// found by their faces' names first) and `solidcraft` {"file", "values", "configuration"?}, kept
+/// in the model.
 #[pyfunction]
-#[pyo3(signature = (project, mesh, file, model = None))]
+#[pyo3(signature = (project, mesh, file, model = None, names = None, solidcraft = None))]
 fn replace_model(
     py: Python<'_>,
     project: &Bound<'_, PyAny>,
     mesh: &Bound<'_, PyAny>,
     file: &str,
     model: Option<&str>,
+    names: Option<&Bound<'_, PyAny>>,
+    solidcraft: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let doc = json_text(py, project)?;
     let mesh = mesh_bytes(Some(mesh))?;
-    let req = serde_json::json!({"model": model, "file": file}).to_string();
+    let as_json = |v: Option<&Bound<'_, PyAny>>| -> PyResult<serde_json::Value> {
+        match v {
+            Some(v) if !v.is_none() => serde_json::from_str(&json_text(py, v)?)
+                .map_err(|e| PyValueError::new_err(e.to_string())),
+            _ => Ok(serde_json::Value::Null),
+        }
+    };
+    let req = serde_json::json!({"model": model, "file": file, "names": as_json(names)?, "solidcraft": as_json(solidcraft)?}).to_string();
     let v = py.detach(|| api::replace_model(&doc, &req, &mesh));
     to_py(py, v)
 }
@@ -289,6 +301,50 @@ fn body_project(
     to_py(py, v)
 }
 
+/// A SolidCraft design's parameters and configuration rows (`design`: its bytes or a path):
+/// `{"name", "params": [{"name", "expression", "kind", "value", "display_unit", "source",
+/// "comment", "favourite"}], "configurations", "active"}` (with the step feature).
+#[cfg(feature = "step")]
+#[pyfunction]
+fn solidcraft_params(py: Python<'_>, design: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let bytes = mesh_bytes(Some(design))?;
+    let d =
+        marcam_step::solidcraft::open(&bytes).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    to_py(py, d.info())
+}
+
+/// A SolidCraft design built at `values` ({name: expression}) and `configuration`: `{"stl":
+/// bytes (faces in the facets' attribute words), "info": {"bodies", "faces", "face_names",
+/// "inferred", "failures", "params", ...}}`. A value the design cannot take raises ValueError
+/// with SolidCraft's reason (with the step feature).
+#[cfg(feature = "step")]
+#[pyfunction]
+#[pyo3(signature = (design, values = None, configuration = None, chord = None))]
+fn solidcraft_build(
+    py: Python<'_>,
+    design: &Bound<'_, PyAny>,
+    values: Option<std::collections::BTreeMap<String, String>>,
+    configuration: Option<String>,
+    chord: Option<f64>,
+) -> PyResult<Py<PyAny>> {
+    let bytes = mesh_bytes(Some(design))?;
+    let values: Vec<(String, String)> = values.unwrap_or_default().into_iter().collect();
+    let built = py.detach(|| {
+        let d = marcam_step::solidcraft::open(&bytes)?;
+        let opts = marcam_step::solidcraft::BuildOptions {
+            chord: chord.unwrap_or(0.0),
+            configuration,
+            failures_allowed: false,
+        };
+        d.build(&values, &opts)
+    });
+    let part = built.map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let out = pyo3::types::PyDict::new(py);
+    out.set_item("stl", pyo3::types::PyBytes::new(py, &part.mesh.to_stl()))?;
+    out.set_item("info", to_py(py, part.info())?)?;
+    Ok(out.into_any().unbind())
+}
+
 #[pymodule]
 fn marcam(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // STEP parts, when built with the step feature
@@ -309,5 +365,10 @@ fn marcam(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(add_custom_toolpath, m)?)?;
     m.add_function(wrap_pyfunction!(replace_model, m)?)?;
     m.add_function(wrap_pyfunction!(to_toml, m)?)?;
+    #[cfg(feature = "step")]
+    {
+        m.add_function(wrap_pyfunction!(solidcraft_params, m)?)?;
+        m.add_function(wrap_pyfunction!(solidcraft_build, m)?)?;
+    }
     Ok(())
 }

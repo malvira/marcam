@@ -22,6 +22,14 @@
   part's (face regions `s1`, `s2`, ...) and keep their SolidCraft names through a change; a value
   the design cannot take is a typed error and the part stays as it was. In the browser it is a
   module of its own, `web/pkg/marcam_sc.wasm` (96 MB, fetched only when a design is opened).
+- `marcam-step` reads a design wherever a part file goes, built at `--param NAME=EXPR` and
+  `--configuration ROW`; `replace-model` (CLI, MCP `replace_model` with `values` and
+  `configuration`, Python with `names` and `solidcraft`) puts a design at new values in a project.
+  The values changed and the row are kept in the model (`solidcraft = {file, values,
+  configuration}`), and the project reopens at them. Picks follow their faces by name: a pocket
+  made 5 mm deep instead of 3 stays picked (by its numbers alone it is lost); a pick whose faces
+  are gone is looked for by its shape and reported (`by_shape`). Python (wheel with the `step`
+  feature): `solidcraft_params`, `solidcraft_build`.
 
 ### Stock and setup suggestions (survey item 35, branch feature/survey-35-suggest)
 

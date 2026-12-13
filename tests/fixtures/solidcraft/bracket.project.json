@@ -1,0 +1,17 @@
+{
+  "schema_version": "0.2",
+  "name": "bracket",
+  "models": [{ "id": "part", "name": "bracket", "kind": "mesh", "file": "bracket.sc" }],
+  "tools": [
+    { "number": 1, "description": "3.175 mm flat", "kind": "flat", "diameter": 3.175, "flute_length": 15 }
+  ],
+  "setups": [
+    {
+      "id": "vise", "name": "Vise, top", "kind": "vise", "machine": "makera-carvera-4axis",
+      "stock": { "shape": "box", "min": [0.0, 0.0, 0.0], "max": [80.0, 40.0, 39.0] },
+      "clearance": 3.0, "holding": { "kind": "vise", "tailstock": false }, "part": ["part"], "spindle_rpm": 12000,
+      "operations": [],
+      "outputs": []
+    }
+  ]
+}

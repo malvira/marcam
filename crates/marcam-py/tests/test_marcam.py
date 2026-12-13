@@ -133,6 +133,25 @@ def test_custom_toolpath():
     assert "no rotary axis" in bad["read"]["errors"][0]
 
 
+def test_solidcraft():
+    # a SolidCraft design's parameters, and its part at new values (built with the step feature:
+    # MARCAM_PY_FEATURES=step python scripts/build_wheel.py)
+    if not marcam.step:
+        return
+    design = ROOT / "tests" / "fixtures" / "solidcraft" / "bracket.sc"
+    info = marcam.solidcraft_params(str(design))
+    width = next(p for p in info["params"] if p["name"] == "width")
+    assert width["value"] == 80 and width["favourite"] and width["display_unit"] == "mm"
+    a = marcam.solidcraft_build(str(design))
+    b = marcam.solidcraft_build(design.read_bytes(), {"width": "100 mm"})
+    assert a["stl"][:17] == b"marcam STEP faces" and a["info"]["face_names"] == b["info"]["face_names"]
+    try:
+        marcam.solidcraft_build(str(design), {"nope": "3"})
+        raise AssertionError("an unknown parameter must raise")
+    except ValueError as e:
+        assert "nope" in str(e)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

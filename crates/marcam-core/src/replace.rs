@@ -138,6 +138,92 @@ const FACE_TYPES: [&str; 8] = [
     "rotary_flowline",
 ];
 
+/// The names a model's faces have in the CAD design it was built from (a SolidCraft part):
+/// face `n` (region "s`n`") is `names[n - 1]`; `inferred[n - 1]` when that name was worked out
+/// from the geometry rather than followed through the design's history.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct FaceNames {
+    #[serde(default, alias = "face_names")]
+    pub names: Vec<String>,
+    #[serde(default)]
+    pub inferred: Vec<bool>,
+}
+
+impl FaceNames {
+    /// The face id ("s`n`") a name is on now.
+    fn id_of(&self, name: &str) -> Option<String> {
+        self.names
+            .iter()
+            .position(|n| n == name)
+            .map(|i| format!("s{}", i + 1))
+    }
+    /// The name of face id "s`n`".
+    fn name_of(&self, id: &str) -> Option<&str> {
+        let n: usize = id.strip_prefix('s')?.parse().ok()?;
+        self.names
+            .get(n.checked_sub(1)?)
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+    }
+    fn inferred(&self, name: &str) -> bool {
+        self.names
+            .iter()
+            .position(|n| n == name)
+            .is_some_and(|i| self.inferred.get(i).copied().unwrap_or(false))
+    }
+    /// The names of a feature's faces, when every one has a name.
+    pub fn names_of(&self, p: &Pickable) -> Option<Vec<String>> {
+        let ids = p.bounds();
+        if ids.is_empty() {
+            return None;
+        }
+        ids.iter()
+            .map(|id| self.name_of(id).map(str::to_string))
+            .collect()
+    }
+}
+
+/// The feature of `list` a signature's face names (`names`, kept beside its numbers for a part
+/// built from a CAD design) are on now: the one of its kind made of exactly those faces. None
+/// when a name is gone (a feature suppressed, a face split) or no one feature is made of them.
+/// A name worked out from the geometry only (`inferred`) must agree with the geometric find:
+/// when that finds another feature, the geometry wins.
+pub fn find_by_name<'a>(
+    sig: &Value,
+    list: &'a [Pickable],
+    names: &FaceNames,
+) -> Option<&'a Pickable> {
+    let want: Vec<&str> = sig["names"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if want.is_empty() {
+        return None;
+    }
+    let mut ids: Vec<String> = want.iter().map(|n| names.id_of(n)).collect::<Option<_>>()?;
+    ids.sort();
+    let kind = sig["kind"].as_str().unwrap_or("");
+    let hits: Vec<&Pickable> = list
+        .iter()
+        .filter(|p| p.kind == kind)
+        .filter(|p| {
+            let mut b = p.bounds();
+            b.sort();
+            b == ids
+        })
+        .collect();
+    let [hit] = hits.as_slice() else {
+        return None;
+    };
+    if want.iter().any(|n| names.inferred(n)) {
+        if let Ok(g) = find(sig, list) {
+            return Some(g);
+        }
+    }
+    Some(hit)
+}
+
 /// What happened to one operation.
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct OpReport {
@@ -150,6 +236,10 @@ pub struct OpReport {
     /// Why not, when not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Picks kept with their faces' names that were found again by their shape instead (a
+    /// name gone), by label.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_shape: Vec<String>,
 }
 
 /// Find every operation's picks again on the project's models as they are now (after a model
@@ -160,6 +250,19 @@ pub fn resolve(
     project: &Value,
     mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
     tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+) -> Result<(Value, Vec<OpReport>), String> {
+    resolve_named(project, mesh_of, tool_diameter, None)
+}
+
+/// [`resolve`], with the face names (`names`: a model file and its faces' names) of a part built
+/// from a CAD design: a pick that kept its faces' names is found by them first (a pocket made
+/// deeper stays picked, whatever its numbers), by its numbers when a name is gone (and the report
+/// says which, `by_shape`); the picks found keep their faces' names as they are now.
+pub fn resolve_named(
+    project: &Value,
+    mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+    names: Option<(&str, &FaceNames)>,
 ) -> Result<(Value, Vec<OpReport>), String> {
     let (p, _) = crate::project::Project::from_json_any(&project.to_string())?;
     let mut out = project.clone();
@@ -189,8 +292,29 @@ pub fn resolve(
                 cache.push((index_a, model, pickables::pickables(&part, frame)));
             }
             let (_, model, list) = cache.iter().find(|c| c.0 == index_a).unwrap();
-            let found: Vec<Result<&Pickable, String>> =
-                sigs.iter().map(|g| find(g, list)).collect();
+            // (the model's faces' names, when its file is the one named)
+            let named = names.and_then(|(file, n)| {
+                let m = p.models.iter().find(|m| &m.id == model)?;
+                match &m.kind {
+                    crate::project::ModelKind::Mesh(src) if src.file == file => Some(n),
+                    _ => None,
+                }
+            });
+            let mut by_shape = Vec::new();
+            let found: Vec<Result<&Pickable, String>> = sigs
+                .iter()
+                .map(|g| {
+                    if let Some(n) = named {
+                        if let Some(hit) = find_by_name(g, list, n) {
+                            return Ok(hit);
+                        }
+                        if g["names"].as_array().is_some_and(|a| !a.is_empty()) {
+                            by_shape.push(g["label"].as_str().unwrap_or("").to_string());
+                        }
+                    }
+                    find(g, list)
+                })
+                .collect();
             let missing: Vec<String> = found
                 .iter()
                 .filter_map(|r| r.as_ref().err().cloned())
@@ -205,11 +329,12 @@ pub fn resolve(
                     ok: false,
                     picks: sigs.len(),
                     error: Some(e),
+                    by_shape,
                 });
                 continue;
             }
             let picks: Vec<&Pickable> = found.into_iter().map(Result::unwrap).collect();
-            report.push(take(
+            let mut r = take(
                 o,
                 &sid,
                 &id,
@@ -220,7 +345,19 @@ pub fn resolve(
                 None,
                 sigs.len(),
                 tool_diameter,
-            ));
+            );
+            r.by_shape = by_shape;
+            // (the picks found keep their faces' names as they are now)
+            if let (true, Some(n)) = (r.ok, named) {
+                if let Some(a) = o.get_mut("picks").and_then(Value::as_array_mut) {
+                    for (sig, x) in a.iter_mut().zip(&picks) {
+                        if let (Some(ns), Some(obj)) = (n.names_of(x), sig.as_object_mut()) {
+                            obj.insert("names".into(), json!(ns));
+                        }
+                    }
+                }
+            }
+            report.push(r);
         }
     }
     Ok((out, report))
@@ -315,6 +452,7 @@ fn take(
         ok,
         picks: count,
         error,
+        by_shape: Vec::new(),
     }
 }
 
@@ -445,6 +583,7 @@ pub fn moved(
                         ok: false,
                         picks: 0,
                         error: Some(format!("faces {lost:?}: not on the part where it is now")),
+                        by_shape: Vec::new(),
                     });
                 }
                 continue;
@@ -492,11 +631,12 @@ pub fn moved(
                     ok: false,
                     picks: sigs.len(),
                     error: Some(e),
+                    by_shape: Vec::new(),
                 });
                 continue;
             }
             let picks: Vec<&Pickable> = found.into_iter().map(Result::unwrap).collect();
-            report.push(take(
+            let r = take(
                 o,
                 &sid,
                 &id,
@@ -507,7 +647,18 @@ pub fn moved(
                 Some(&p0),
                 sigs.len(),
                 tool_diameter,
-            ));
+            );
+            // (moved, the same faces: their names as they were)
+            if r.ok {
+                if let Some(a) = o.get_mut("picks").and_then(Value::as_array_mut) {
+                    for (sig, was) in a.iter_mut().zip(&sigs) {
+                        if let (Some(ns), Some(obj)) = (was.get("names"), sig.as_object_mut()) {
+                            obj.insert("names".into(), ns.clone());
+                        }
+                    }
+                }
+            }
+            report.push(r);
         }
     }
     Ok((out, report))
@@ -585,6 +736,19 @@ pub fn replace_model(
     mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
     tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
 ) -> Result<(Value, Vec<OpReport>), String> {
+    replace_model_named(project, model, file, mesh_of, tool_diameter, None)
+}
+
+/// [`replace_model`] with the new part's faces' names (a part built from a CAD design): picks
+/// that kept their faces' names are found by them first (see [`resolve_named`]).
+pub fn replace_model_named(
+    project: &Value,
+    model: &str,
+    file: &str,
+    mesh_of: &dyn Fn(&crate::job::MeshSource) -> Result<crate::Mesh, String>,
+    tool_diameter: &dyn Fn(&crate::project::Project, u32) -> Option<f64>,
+    names: Option<&FaceNames>,
+) -> Result<(Value, Vec<OpReport>), String> {
     let mut p = project.clone();
     let m = p["models"]
         .as_array_mut()
@@ -596,6 +760,11 @@ pub fn replace_model(
         ));
     }
     m["file"] = json!(file);
+    // (the design the old part was built from, if any, is not the new one's: the caller says
+    // which, if it is one)
+    if let Some(o) = m.as_object_mut() {
+        o.remove("solidcraft");
+    }
     // a relief built from an image, replaced by a mesh: no image settings any more (another
     // image keeps them)
     let image = [".png", ".pgm"]
@@ -606,7 +775,7 @@ pub fn replace_model(
             o.remove("image");
         }
     }
-    resolve(&p, mesh_of, tool_diameter)
+    resolve_named(&p, mesh_of, tool_diameter, names.map(|n| (file, n)))
 }
 
 /// A project's inline tool's diameter (library tools: unknown here).

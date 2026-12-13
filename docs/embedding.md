@@ -105,6 +105,14 @@ sim = marcam.simulate(project, dx=0.1, na=360)
 - Build the wheel with `python scripts/build_wheel.py`, or `maturin build` in
   `crates/marcam-py`; see `docs/packaging.md`.
 - One abi3 wheel serves Python 3.9 and later.
+- With `MARCAM_PY_FEATURES=step` the wheel reads STEP parts and SolidCraft designs too. A design
+  at new values, put in a project in place of its old part, picks followed by face name:
+
+```python
+part = marcam.solidcraft_build("bracket.sc", {"pocket_depth": "5 mm"})
+res = marcam.replace_model(project, part["stl"], "bracket.sc", names=part["info"],
+                           solidcraft={"file": "bracket.sc", "values": {"pocket_depth": "5 mm"}})
+```
 
 ## JavaScript (Node, browsers)
 

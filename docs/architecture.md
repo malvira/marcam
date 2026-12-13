@@ -354,8 +354,13 @@ keeps the design, `params` lists its parameters and configuration rows, `build(v
 the part with the same face numbering plus each face's SolidCraft name (persistent through the
 design's history) and typed errors (`solidcraft::Error`: unknown parameter, bad value, failed
 features...) that leave the design as it was. A project's mesh model may say which design and values
-its STL was built from (`MeshSource.solidcraft`: `{file, values, configuration}`; the engine reads
-only the STL). In the browser the design module is a second, larger WebAssembly module
+its STL was built from (`MeshSource.solidcraft`: `{file, values, configuration}`). `marcam-core`
+knows no CAD program: a host that reads designs registers a reader (`mesh::set_design_reader`,
+`marcam-step` does), and a model whose file is a design is built at its saved values then
+(`MeshSource::load`, `mesh::read_design`; the CLI's `--param` set with `set_design_values`). Picks
+of such a part keep their faces' names beside their numbers (`names`); `replace::resolve_named`
+finds them by name first, by shape when a name is gone (`OpReport.by_shape`), and an inferred name
+only where the shape agrees. In the browser the design module is a second, larger WebAssembly module
 (`web/pkg/marcam_sc.wasm`, 96 MB: SolidCraft's design reader and feature engine) fetched only when a
 design is opened. Both modules import nothing: `getrandom` 0.2 and 0.4, `chrono` and `web-time` are
 patched with stand-ins (`crates/*-shim`) and the page seeds the random numbers (`ms_seed`). **OpenSCAD** parts run in OpenSCAD's own

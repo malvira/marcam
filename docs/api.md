@@ -98,6 +98,10 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   operations are `[[setups.operations]]` tables; unset fields are not written; numbers are
   written as typed (3.175, not 3.1750000000000003). Comments (`# ...`) are allowed and
   ignored. Lengths are mm, angles degrees, feeds mm/min unless a key says otherwise.
+- A part built from a SolidCraft design names the design (`file = "bracket.sc"`) and keeps the
+  values changed from the design's own, and its configuration row, in the model:
+  `solidcraft = { file = "bracket.sc", values = { pocket_depth = "5 mm" }, configuration = "Standard" }`.
+  Opened by a program that reads designs (`marcam-step`, the web app), the part is built at them.
 - **`name.marcam`**: the single-file form the web app saves: a zip of `project.toml` and the
   part files it names (and `view.json`, the web view: which toolpaths are hidden, and, saved
   with File > Include toolpaths, `toolpaths: true` and the operations paused; then
@@ -262,8 +266,16 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     or more than one match: it gets an `error` naming the feature, stays in the project and
     is left out of planning until it is picked again or its type is changed. Returns
     `{project, operations: [{setup, op, ok, picks, error}]}`. Python:
-    `marcam.replace_model(project, mesh, file, model=None)`; Rust:
+    `marcam.replace_model(project, mesh, file, model=None, names=None, solidcraft=None)`; Rust:
     `marcam::replace::replace_model`; CLI: `marcam replace-model`;
+    A part built from a SolidCraft design: `{model, file, names: {face_names, inferred},
+    solidcraft: {file, values, configuration}}`. `names` are its faces' names (face `s<n>` is
+    `face_names[n-1]`): a pick that kept its faces' names (`names` beside its numbers) is found by
+    them first, so a pocket made deeper stays picked; when a name is gone (a feature suppressed)
+    it is looked for by its numbers and the report lists it in `by_shape`. A name SolidCraft only
+    worked out from the geometry (`inferred`) counts only when the numbers agree. The picks found
+    keep their faces' names as they are now. `solidcraft` is kept in the model (Rust:
+    `replace_model_named`, `resolve_named`, `find_by_name`, `FaceNames`);
   - `picksMoved(before, {after}, mesh)`: the part moved or turned in its setups (`before` the project as it
     was, `after` as it is): every operation's picks and picked faces found again where it is now (a face's
     id says where it is; its triangles do not change), the operations derived from them again; painted faces
@@ -307,7 +319,12 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
 
 The same JSON API is available from Python as `plan_and_post`, `simulate`, `estimate`,
 `pickables`, `work_zero`, `apply_picks`, `replace_model`, `add_custom_toolpath`, `body_project`, `to_toml`,
-`example_job`, `machine` and `version`; `call` reaches any engine function by name.
+`example_job`, `machine` and `version`; `call` reaches any engine function by name. Built with
+the `step` feature (`MARCAM_PY_FEATURES=step python scripts/build_wheel.py`) it reads STEP parts
+and SolidCraft designs too: `solidcraft_params(design)` (its parameters and configuration rows)
+and `solidcraft_build(design, values=None, configuration=None, chord=None)` (`{stl, info}`: the
+part, its faces' names for `replace_model`'s `names`; a value it cannot take raises ValueError
+with SolidCraft's reason).
 
 ## CLI (`marcam`)
 
@@ -342,6 +359,11 @@ The CLI covers the same features:
 - `work-zero <project>` (where a setup's work zero is and the points it can be put at; `--set`,
   `--offset` and `--wcs` write it);
 - `replace-model <project> <model> <new mesh>` (exits 1 when an operation is put in error);
+  with `marcam-step`, the new part may be a SolidCraft design (`.sc`, `.solidcraft`), built at
+  `--param NAME=EXPR` (any number, e.g. `--param "width=100 mm"`) and `--configuration ROW`;
+  those values are kept in the model and the picks follow its faces by name;
+- `marcam-step` reads a design wherever a part file goes (`mesh-info bracket.sc --param
+  width=100`, a project whose model is a `.sc`), built at its saved values, then `--param`;
 - `wizard knurl`;
 - `profiles list|show|import|export`;
 - `mesh-info`;

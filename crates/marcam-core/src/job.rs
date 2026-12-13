@@ -543,6 +543,11 @@ impl MeshSource {
             Some(r) => crate::relief::relief_mesh(&crate::relief::decode_gray(bytes)?, r),
             None => crate::Mesh::from_bytes(bytes)?,
         };
+        self.placed(m)
+    }
+
+    /// A part as read, placed as this source says (scale, axis mapping, turn, translation).
+    pub fn placed(&self, m: crate::Mesh) -> Result<crate::Mesh, crate::mesh::MeshError> {
         if self.scale.iter().any(|k| !(k.is_finite() && *k > 0.0)) {
             return Err(crate::mesh::MeshError::Format(format!(
                 "{}: its scale must be above 0",
@@ -563,7 +568,23 @@ impl MeshSource {
         let path = dir.join(&self.file);
         let data = std::fs::read(&path)
             .map_err(|e| crate::mesh::MeshError::Io(format!("{}: {e}", path.display())))?;
-        self.mesh(&data).map_err(|e| match e {
+        // (the file a design the program reads: built, at the values this source names)
+        let read = if crate::mesh::is_design_name(&self.file) && self.image.is_none() {
+            let (values, row) = match &self.solidcraft {
+                Some(sc) => (
+                    sc.values
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                    sc.configuration.as_deref(),
+                ),
+                None => (Vec::new(), None),
+            };
+            crate::mesh::read_design(&data, &values, row).and_then(|d| self.placed(d.mesh))
+        } else {
+            self.mesh(&data)
+        };
+        read.map_err(|e| match e {
             crate::mesh::MeshError::Format(s) => {
                 crate::mesh::MeshError::Format(format!("{}: {s}", path.display()))
             }

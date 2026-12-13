@@ -176,9 +176,12 @@ fn read_for_engine(bytes: &[u8]) -> Result<Mesh, String> {
     import(bytes, DEFAULT_CHORD).map(|p| p.mesh)
 }
 
-/// Let `marcam::Mesh::from_bytes` read STEP files (meshed at [`DEFAULT_CHORD`]).
+/// Let `marcam::Mesh::from_bytes` read STEP files (meshed at [`DEFAULT_CHORD`]), and
+/// `marcam::Mesh::load` and projects read SolidCraft designs (`.sc`, by name).
 pub fn register() {
     marcam::mesh::set_step_reader(read_for_engine);
+    #[cfg(feature = "solidcraft")]
+    marcam::mesh::set_design_reader(solidcraft::ENDS, solidcraft::read_for_engine);
 }
 
 // ------------------------------------------------------------------ WebAssembly

@@ -307,3 +307,169 @@ fn not_a_design() {
     );
     assert!(solidcraft::parse_params(&["width".into()]).is_err());
 }
+
+// ---------------------------------------------------------------- picks by their faces' names
+
+fn bracket_project(
+    design: &solidcraft::Design,
+) -> (serde_json::Value, Vec<marcam::pickables::Pickable>, Part) {
+    let text = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/solidcraft/bracket.project.json"),
+    )
+    .unwrap();
+    let (p, _) = marcam::project::Project::from_json_any(&text).unwrap();
+    let part = design.build(&[], &BuildOptions::default()).unwrap();
+    let mesh = part.mesh.clone();
+    let (_, placed, frame) = marcam::pickables::setup_part(&p, None, None, 0.0, &|src| {
+        src.placed(mesh.clone()).map_err(|e| e.to_string())
+    })
+    .unwrap();
+    let list = marcam::pickables::pickables(&placed, frame);
+    (serde_json::to_value(&p).unwrap(), list, part)
+}
+
+fn names_of(part: &Part) -> marcam::replace::FaceNames {
+    marcam::replace::FaceNames {
+        names: part.face_names.clone(),
+        inferred: part.inferred.clone(),
+    }
+}
+
+/// The project with one operation of `kind` picking `pick` (its signature, with `names`).
+fn with_op(project: &serde_json::Value, kind: &str, sig: serde_json::Value) -> serde_json::Value {
+    let mut p = project.clone();
+    p["setups"][0]["operations"] = serde_json::json!([{
+        "id": "op1", "type": kind, "tool": 1, "depth": 3.0, "step_down": 1.0, "stepover": 1.0,
+        "feed": 600.0, "plunge_feed": 150.0, "picks": [sig]
+    }]);
+    p
+}
+
+fn replace_at(
+    project: &serde_json::Value,
+    part: &Part,
+) -> (serde_json::Value, Vec<marcam::replace::OpReport>) {
+    let mesh = part.mesh.clone();
+    marcam::replace::replace_model_named(
+        project,
+        "part",
+        "bracket.sc",
+        &|src| src.placed(mesh.clone()).map_err(|e| e.to_string()),
+        &|_, _| Some(3.175),
+        Some(&names_of(part)),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_pocket_made_deeper_stays_picked_by_its_faces_names() {
+    let d = bracket();
+    let (project, list, part) = bracket_project(&d);
+    let pocket = list.iter().find(|p| p.kind == "pocket").unwrap();
+    let mut sig = pocket.signature.clone();
+    sig["names"] = serde_json::json!(names_of(&part).names_of(pocket).unwrap());
+    let p = with_op(&project, "pocket", sig);
+    let deeper = build(&d, &[("pocket_depth", "5 mm")]).unwrap();
+    let (out, report) = replace_at(&p, &deeper);
+    assert!(report[0].ok && report[0].by_shape.is_empty(), "{report:?}");
+    let got = &out["setups"][0]["operations"][0]["picks"][0];
+    assert!(
+        (got["data"]["depth"].as_f64().unwrap() - 5.0).abs() < 1e-6,
+        "{got}"
+    );
+    assert!(got["names"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|n| n == "Bracket/F4:-z")));
+    // the same without names: the shape alone is not there any more
+    let mut bare = p.clone();
+    bare["setups"][0]["operations"][0]["picks"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("names");
+    let (_, report) = replace_at(&bare, &deeper);
+    assert!(!report[0].ok, "{report:?}");
+}
+
+#[test]
+fn a_name_gone_falls_back_to_the_shape_and_says_so() {
+    let d = bracket();
+    let (project, list, part) = bracket_project(&d);
+    let top = list
+        .iter()
+        .find(|p| {
+            p.kind == "flat_face" && (p.data["z"].as_f64() == Some(38.0) || p.label.contains("Z38"))
+        })
+        .unwrap();
+    let mut sig = top.signature.clone();
+    // (a name the design no longer has: a feature suppressed, a face split)
+    sig["names"] = serde_json::json!(["Bracket/F9:gone"]);
+    let p = with_op(&project, "face", sig);
+    let (out, report) = replace_at(&p, &part);
+    assert!(report[0].ok, "{report:?}");
+    assert_eq!(report[0].by_shape, std::slice::from_ref(&top.label));
+    // found again, the pick keeps the names it has now
+    let got = &out["setups"][0]["operations"][0]["picks"][0];
+    assert_eq!(
+        got["names"],
+        serde_json::json!(names_of(&part).names_of(top).unwrap())
+    );
+    // the pocket suppressed (a configuration row): its names and its shape gone, in error
+    let pocket = list.iter().find(|p| p.kind == "pocket").unwrap();
+    let mut sig = pocket.signature.clone();
+    sig["names"] = serde_json::json!(names_of(&part).names_of(pocket).unwrap());
+    let p = with_op(&project, "pocket", sig);
+    let long = d
+        .build(
+            &[],
+            &BuildOptions {
+                configuration: Some("Long arm".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let (_, report) = replace_at(&p, &long);
+    assert!(!report[0].ok, "{report:?}");
+    assert_eq!(report[0].by_shape, std::slice::from_ref(&pocket.label));
+}
+
+#[test]
+fn an_inferred_name_must_agree_with_the_shape() {
+    let d = bracket();
+    let (_, list, part) = bracket_project(&d);
+    // the three holes' walls look alike but stand apart: each found by its shape (its place)
+    let holes: Vec<_> = list
+        .iter()
+        .filter(|p| p.kind == "surface" && p.label.contains("150.7"))
+        .collect();
+    assert_eq!(
+        holes.len(),
+        3,
+        "{:?}",
+        list.iter().map(|p| &p.label).collect::<Vec<_>>()
+    );
+    let names = names_of(&part);
+    let (a, b) = (holes[0], holes[1]);
+    assert_eq!(marcam::replace::find(&a.signature, &list).unwrap().id, a.id);
+    // the first wall's signature with the second's names
+    let mut sig = a.signature.clone();
+    sig["names"] = serde_json::json!(names.names_of(b).unwrap());
+    // names followed through the design's history win
+    assert_eq!(
+        marcam::replace::find_by_name(&sig, &list, &names)
+            .unwrap()
+            .id,
+        b.id
+    );
+    // names worked out from the geometry (inferred) must agree with it: the shape wins
+    let guessed = marcam::replace::FaceNames {
+        inferred: vec![true; names.names.len()],
+        ..names.clone()
+    };
+    assert_eq!(
+        marcam::replace::find_by_name(&sig, &list, &guessed)
+            .unwrap()
+            .id,
+        a.id
+    );
+}

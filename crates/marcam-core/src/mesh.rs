@@ -119,6 +119,75 @@ pub fn set_step_reader(f: StepReader) {
     let _ = STEP_READER.set(f);
 }
 
+/// A parametric design file built into a part: the mesh (faces numbered as a STEP part's) and
+/// each face's name in the design (`face_names[n - 1]` for face `n`; `inferred[n - 1]`: worked out
+/// from the geometry, weaker), set by a program that reads such designs (the `marcam-step`
+/// crate's `register`: SolidCraft's `.sc`).
+#[derive(Debug, Clone, Default)]
+pub struct DesignPart {
+    pub mesh: Mesh,
+    pub face_names: Vec<String>,
+    pub inferred: Vec<bool>,
+}
+
+/// A design's bytes, the values asked of it (parameter name, expression) and a configuration
+/// row, built.
+pub type DesignReader = fn(&[u8], &[(String, String)], Option<&str>) -> Result<DesignPart, String>;
+
+/// The file name endings a design reader reads, and the reader.
+static DESIGN_READER: std::sync::OnceLock<(&'static [&'static str], DesignReader)> =
+    std::sync::OnceLock::new();
+
+/// Values every design read by name ([`Mesh::load`], [`crate::job::MeshSource::load`]) is built
+/// at, over its own: the command line's `--param NAME=EXPR` and `--configuration ROW`.
+type DesignValues = (Vec<(String, String)>, Option<String>);
+static DESIGN_VALUES: std::sync::Mutex<DesignValues> = std::sync::Mutex::new((Vec::new(), None));
+
+/// Install the design reader, for files whose names end in one of `ends` (lower case, with the
+/// dot). The first one stays.
+pub fn set_design_reader(ends: &'static [&'static str], f: DesignReader) {
+    let _ = DESIGN_READER.set((ends, f));
+}
+
+/// Whether a file named `name` is a design the installed reader reads.
+pub fn is_design_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    DESIGN_READER
+        .get()
+        .is_some_and(|(ends, _)| ends.iter().any(|e| lower.ends_with(e)))
+}
+
+/// Set the values designs read by name are built at (see [`DesignReader`]).
+pub fn set_design_values(values: Vec<(String, String)>, configuration: Option<String>) {
+    if let Ok(mut v) = DESIGN_VALUES.lock() {
+        *v = (values, configuration);
+    }
+}
+
+/// The values set by [`set_design_values`].
+pub fn design_values() -> (Vec<(String, String)>, Option<String>) {
+    DESIGN_VALUES.lock().map(|v| v.clone()).unwrap_or_default()
+}
+
+/// Build a design's bytes at `values` (then the ones set by [`set_design_values`], which win) and
+/// `configuration` (else the set one).
+pub fn read_design(
+    bytes: &[u8],
+    values: &[(String, String)],
+    configuration: Option<&str>,
+) -> Result<DesignPart, MeshError> {
+    let Some((_, read)) = DESIGN_READER.get() else {
+        return Err(bad("a parametric design: this build does not read them"));
+    };
+    let (set, row) = DESIGN_VALUES.lock().map(|v| v.clone()).unwrap_or_default();
+    let mut all: Vec<(String, String)> = values.to_vec();
+    for (k, v) in set {
+        all.retain(|(n, _)| *n != k);
+        all.push((k, v));
+    }
+    read(bytes, &all, row.as_deref().or(configuration)).map_err(MeshError::Format)
+}
+
 /// Whether `data` is a STEP (ISO 10303-21) file.
 pub fn is_step(data: &[u8]) -> bool {
     let head = &data[..data.len().min(256)];
@@ -150,10 +219,17 @@ impl Mesh {
         }
     }
 
+    /// Load a file: as [`Mesh::from_bytes`], or a design the installed reader reads (by its name,
+    /// built at the values set by [`set_design_values`]).
     pub fn load(path: &std::path::Path) -> Result<Mesh, MeshError> {
         let data =
             std::fs::read(path).map_err(|e| MeshError::Io(format!("{}: {e}", path.display())))?;
-        Mesh::from_bytes(&data).map_err(|e| match e {
+        let read = if is_design_name(&path.to_string_lossy()) {
+            read_design(&data, &[], None).map(|d| d.mesh)
+        } else {
+            Mesh::from_bytes(&data)
+        };
+        read.map_err(|e| match e {
             MeshError::Format(s) => MeshError::Format(format!("{}: {s}", path.display())),
             other => other,
         })

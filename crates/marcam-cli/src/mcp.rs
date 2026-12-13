@@ -377,6 +377,33 @@ impl Server {
                 if !a["model"].is_null() {
                     opts["model"] = a["model"].clone();
                 }
+                // (a design the program reads: built at `values` and `configuration`, its faces'
+                // names given, and the design and values kept in the model)
+                let mut bytes = bytes;
+                if marcam::mesh::is_design_name(file) {
+                    let values: Vec<(String, String)> = a["values"]
+                        .as_object()
+                        .map(|o| {
+                            o.iter()
+                                .map(|(k, v)| {
+                                    let v =
+                                        v.as_str().map_or_else(|| v.to_string(), str::to_string);
+                                    (k.clone(), v)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let row = a["configuration"].as_str();
+                    let d = marcam::mesh::read_design(&bytes, &values, row)
+                        .map_err(|e| format!("{file}: {e}"))?;
+                    opts["names"] = json!({"face_names": d.face_names, "inferred": d.inferred});
+                    let mut entry = json!({"file": rel, "values": values.into_iter().collect::<std::collections::BTreeMap<String, String>>()});
+                    if let Some(r) = row {
+                        entry["configuration"] = json!(r);
+                    }
+                    opts["solidcraft"] = entry;
+                    bytes = d.mesh.to_stl();
+                }
                 let r = engine("replace_model", &p.json, &opts, &bytes)?;
                 if let Some(out) = a["out"].as_str() {
                     let o = self.path(out, true)?;
@@ -883,8 +910,8 @@ fn tools() -> Value {
             "name": {"type": "string"},
             "out": {"type": "string", "description": "Write the project here (inside the open folders; .json or TOML)"}}))["properties"]}},
         {"name": "replace_model", "title": "Replace the model",
-         "description": "Put a new version of the part (an STL inside the open folders) in the project: each operation's picks are found again on it, or reported gone. With out, the new project is written there (TOML).",
-         "inputSchema": {"type": "object", "required": ["file"], "properties": with(json!({"file": {"type": "string"}, "model": {"type": "string"}, "out": {"type": "string"}}))["properties"]}},
+         "description": "Put a new version of the part (an STL, 3MF, STEP or, with marcam-step, a SolidCraft design .sc inside the open folders) in the project: each operation's picks are found again on it, or reported gone. A design is built at `values` (its parameters' expressions, e.g. {\"width\": \"90 mm\"}) and `configuration`; picks follow their faces' names in the design first. With out, the new project is written there (TOML).",
+         "inputSchema": {"type": "object", "required": ["file"], "properties": with(json!({"file": {"type": "string"}, "model": {"type": "string"}, "values": {"type": "object", "description": "A design's parameter values: name to expression", "additionalProperties": {"type": "string"}}, "configuration": {"type": "string", "description": "A design's configuration row"}, "out": {"type": "string"}}))["properties"]}},
     ])
 }
 

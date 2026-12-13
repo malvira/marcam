@@ -81,7 +81,12 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `stress`, `viewmonkey`, `simfuzz`, `perf --gate`, and STEP import and SolidCraft designs
 (`scripts/check-step.sh`, with `crates/marcam-step/tests/solidcraft.rs` on the designs in
 `tests/fixtures/solidcraft/`, made with `solidcraft-cli run <name>.json --save <name>.sc` from the
-scripts beside them; `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
+scripts beside them: parameters, values, configuration rows, and picks found again by their faces'
+names (a pocket made deeper stays picked, a suppressed one falls back to its shape and is reported,
+inferred names must agree with the shape), and `crates/marcam-step/tests/cli.rs`: `--param`,
+`--configuration`, `replace-model` and MCP `replace_model` with a design; `MARCAM_SKIP_STEP=1`
+leaves it out). The Python wheel's SolidCraft functions are tested when it is built with
+`MARCAM_PY_FEATURES=step`. It runs every check whatever fails; `--stop` ends at the
 first failure.
 
 Stock and setup suggestions (survey item 35): `crates/marcam-core/tests/suggest.rs` on

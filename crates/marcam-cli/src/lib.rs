@@ -33,7 +33,7 @@ USAGE:
       planned with is printed with its line numbers; then it is planned (simulated, checked
       and estimated like the others). Writes the project (--out, else in place).
       --verbatim posts the program's own lines instead of re-posting them.
-  marcam replace-model <project.json> <model-id> <new.stl|.3mf|.step> [--out <file>] [--json]
+  marcam replace-model <project.json> <model-id> <new.stl|.3mf|.step|.sc> [--out <file>] [--json]
       Replace a mesh model with a new part (placement, setups, tools and operations
       kept) and find every operation's picks again on it. Operations whose picked
       features are gone (or match ambiguously) are put in error: kept, left out of
@@ -108,6 +108,15 @@ USAGE:
   marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]
       The smallest block for the part (laid flat, rounded up to stock sizes) and the fewest
       3-axis setups that reach its faces (--reach: the tool's flute length; 0: any depth).
+
+SOLIDCRAFT DESIGNS (the marcam-step command):
+  A SolidCraft design (.sc) is read wherever a part file is (mesh-info, suggest, a project's
+  model, replace-model ...), built at its own values, or at these, on any command:
+  --param NAME=EXPR    a parameter's value, as SolidCraft takes it (90, \"90 mm\", \"width / 2\");
+                       repeat it for several
+  --configuration ROW  the design's configuration row, applied first
+  replace-model with a design keeps the values in the model (`solidcraft`), and finds each
+  pick first by its faces' names in the design.
 ";
 
 /// The `marcam` command: its arguments from the command line. (The `marcam-step` command of
@@ -578,13 +587,25 @@ fn cmd_replace_model(o: &Opts) -> Result<ExitCode, String> {
                 .to_string_lossy()
                 .into_owned()
         });
-    let (out, report) = marcam::replace::replace_model(
+    // (a design: its faces' names, and the values it is built at kept in the model)
+    let (names, entry) = design_entry(mesh_path, &file)?;
+    let (mut out, report) = marcam::replace::replace_model_named(
         &project,
         model,
         &file,
-        &|src| src.load(&dir).map_err(|e| e.to_string()),
+        &|src| {
+            let mut src = src.clone();
+            if entry.is_some() {
+                src.solidcraft = entry.clone();
+            }
+            src.load(&dir).map_err(|e| e.to_string())
+        },
         &marcam::replace::inline_tool_diameter,
+        names.as_ref(),
     )?;
+    if let Some(e) = &entry {
+        set_design_entry(&mut out, model, e)?;
+    }
     let target = o.flag("out").unwrap_or(path);
     let text = serde_json::to_string_pretty(&out).map_err(|e| e.to_string())? + "\n";
     std::fs::write(target, text).map_err(|e| format!("{target}: {e}"))?;
@@ -610,6 +631,52 @@ fn cmd_replace_model(o: &Opts) -> Result<ExitCode, String> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// For a part that is a design (by its name): its faces' names, built at the values set on the
+/// command line, and the model's `solidcraft` entry (the design `file`, those values).
+pub(crate) fn design_entry(
+    path: &Path,
+    file: &str,
+) -> Result<
+    (
+        Option<marcam::replace::FaceNames>,
+        Option<marcam::job::SolidCraftSource>,
+    ),
+    String,
+> {
+    if !marcam::mesh::is_design_name(&path.to_string_lossy()) {
+        return Ok((None, None));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let d = marcam::mesh::read_design(&bytes, &[], None)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let (values, configuration) = marcam::mesh::design_values();
+    Ok((
+        Some(marcam::replace::FaceNames {
+            names: d.face_names,
+            inferred: d.inferred,
+        }),
+        Some(marcam::job::SolidCraftSource {
+            file: file.to_string(),
+            values: values.into_iter().collect(),
+            configuration,
+        }),
+    ))
+}
+
+/// Model `model`'s `solidcraft` entry in project JSON `p`.
+pub(crate) fn set_design_entry(
+    p: &mut serde_json::Value,
+    model: &str,
+    e: &marcam::job::SolidCraftSource,
+) -> Result<(), String> {
+    let m = p["models"]
+        .as_array_mut()
+        .and_then(|ms| ms.iter_mut().find(|m| m["id"] == model))
+        .ok_or(format!("the project has no model {model:?}"))?;
+    m["solidcraft"] = serde_json::to_value(e).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn cmd_convert(o: &Opts) -> Result<ExitCode, String> {
@@ -699,7 +766,41 @@ fn cmd_upgrade(o: &Opts) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Take the design options (`--param NAME=EXPR`, `--configuration ROW`, on any command) out of
+/// `args`: designs read by name are built at them (marcam::mesh::set_design_values).
+fn design_options(args: &[String]) -> Result<Vec<String>, String> {
+    let mut rest = Vec::new();
+    let mut values = Vec::new();
+    let mut row = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--param" => {
+                let v = it.next().ok_or("--param needs NAME=VALUE")?;
+                let (k, e) = v
+                    .split_once('=')
+                    .filter(|(k, e)| !k.trim().is_empty() && !e.trim().is_empty())
+                    .ok_or_else(|| format!("--param {v}: write it as NAME=VALUE"))?;
+                values.push((k.trim().to_string(), e.trim().to_string()));
+            }
+            "--configuration" => {
+                row = Some(
+                    it.next()
+                        .ok_or("--configuration needs a row's name")?
+                        .clone(),
+                );
+            }
+            _ => rest.push(a.clone()),
+        }
+    }
+    if !values.is_empty() || row.is_some() {
+        marcam::mesh::set_design_values(values, row);
+    }
+    Ok(rest)
+}
+
 fn run(args: &[String]) -> Result<ExitCode, String> {
+    let args = &design_options(args)?;
     let Some((cmd, rest)) = args.split_first() else {
         print!("{USAGE}");
         return Ok(ExitCode::from(2));

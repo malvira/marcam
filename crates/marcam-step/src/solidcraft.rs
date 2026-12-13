@@ -458,6 +458,29 @@ fn with_unit(params: &[sx::Parameter], name: &str, v: &str) -> String {
     v.to_string()
 }
 
+/// The file name endings of designs ([`marcam::mesh::set_design_reader`]).
+pub const ENDS: &[&str] = &[".sc", ".solidcraft"];
+
+/// A design's bytes built at `values` and `configuration`, for the engine
+/// ([`marcam::mesh::DesignReader`]: `Mesh::load` and every project's part that is a design).
+pub fn read_for_engine(
+    bytes: &[u8],
+    values: &[(String, String)],
+    configuration: Option<&str>,
+) -> Result<marcam::mesh::DesignPart, String> {
+    let d = open(bytes).map_err(|e| e.to_string())?;
+    let opts = BuildOptions {
+        configuration: configuration.map(str::to_string),
+        ..Default::default()
+    };
+    let p = d.build(values, &opts).map_err(|e| e.to_string())?;
+    Ok(marcam::mesh::DesignPart {
+        mesh: p.mesh,
+        face_names: p.face_names,
+        inferred: p.inferred,
+    })
+}
+
 /// `NAME=EXPR` pairs (the command line's `--param`) as overrides.
 pub fn parse_params(list: &[String]) -> Result<Vec<(String, String)>, String> {
     list.iter()
