@@ -470,7 +470,18 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   three in one loop, a step begun where the walk before it ends, the same march step for step (about
   a second less to compile, its draws no slower). Side by side, the least of five, with the PC busy:
   the cast's 6.56 s against phase 1's 6.38 s (the stretch's run of poses and its search about 0.5 s
-  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s.
+  of it); quiet: the holes' 3.43 s against phase 1's 4.11 s and three loops' 4.37 s. No array indexed by a variable
+  (v6.3.0): FXC keeps one in indexable memory and takes far longer over the code round it, so the
+  extent's quadric and lines are vectors (`qa`, `qb`, `L0` to `L3`, the lines tested one by one,
+  `exLineOk`), the tool's profile six corners (`exSdEdge` an edge), the part's walks follow skip
+  links (`exPartSkip`, the node after a subtree: the same nodes in the same order as the stack they
+  had). The same sums in the same order: the same picture (exact_same's every pixel as v6.2.0's).
+  Interleaved, the best of three: the cast's 5.98 s to 5.29 s, the holes' 4.93 s to 4.26 s; on the
+  RTX 5080 Mar's impeller's hold as a fresh browser opens it 6.4 s to 5.7 to 6.0 s, its draws no
+  slower (whole again after a turn 1.5 to 2.0 s, as before). (Sixteen distances as four vectors,
+  written element by element, took FXC longer: `exHolds` keeps its array. A span's three parts and
+  their extents in one loop took FXC 0.1 s less and the hold to 5.5 s, but its draws about 0.2 s
+  longer to come whole after a turn: not taken.)
 - **Checks.** `cargo test -p marcam-core exact` compares straight sweeps with brute force, and
   turning moves with the tool's poses every 0.01° (no miss, no invented material, no material
   passed over). `examples/exact_synth.rs` cuts a slot, a pocket, a diamond knurl and a 4-axis

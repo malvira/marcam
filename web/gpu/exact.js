@@ -16,6 +16,27 @@ import { overcut } from "../colors.js";
 
 const W = 2048; // data textures' width (texels)
 
+/** The part's hierarchy's skip links (exPartSkip): for each node (8 floats: its box's low corner and
+ *  first child or triangle, its high corner and triangle count, 0 for two children at first and
+ *  first + 1), the node after its subtree in the walk's order, its second child's subtree before its
+ *  first's (as the stack the walks had took them); -1 after the last. One texel a node, in x. */
+export function partSkips(nodes) {
+  const n = Math.floor(nodes.length / 8);
+  const out = new Float32Array(Math.max(1, n) * 4).fill(-1);
+  // (from the root down: a node's children's skips from its own)
+  const stack = n > 0 ? [0] : [];
+  while (stack.length) {
+    const i = stack.pop();
+    const first = nodes[8 * i + 3];
+    // (a leaf; or no part, its one node all zeros: its children are always after it)
+    if (nodes[8 * i + 7] !== 0 || !(first > i) || first + 1 >= n) continue;
+    out[4 * (first + 1)] = first;
+    out[4 * first] = out[4 * i];
+    stack.push(first, first + 1);
+  }
+  return out;
+}
+
 /** A typed array's floats into an RGBA float texture `W` wide (`per` texels an item). */
 function dataTexture(THREE, floats) {
   const texels = Math.max(1, Math.ceil(floats.length / 4));
@@ -99,6 +120,10 @@ uniform float exLeftR;
 uniform float exOvercut;
 uniform highp sampler2D exPartNodes;
 uniform highp sampler2D exPartTris;
+// (each node's skip link, x: the node after its subtree in the walk's order, -1 the end: the
+// part's walks with no stack, the same nodes in the same order; an array indexed by a variable
+// took FXC seconds at load)
+uniform highp sampler2D exPartSkip;
 uniform vec2 exPartX;
 uniform float exPartSign;
 uniform int exPartCount;
@@ -173,8 +198,10 @@ float exPrim(int k) {
   return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
 }
 
-float exQuadAt(float q[6], float t, float s) {
-  return q[0] * t * t + 2.0 * q[1] * t * s + q[2] * s * s + 2.0 * q[3] * t + 2.0 * q[4] * s + q[5];
+// (the quadric's six numbers as two vectors, qa = q[0..2], qb = q[3..5], and its lines as four:
+// no array indexed by a variable, which FXC keeps in indexable memory and is slow to compile over)
+float exQuadAt(vec3 qa, vec3 qb, float t, float s) {
+  return qa.x * t * t + 2.0 * qa.y * t * s + qa.z * s * s + 2.0 * qb.x * t + 2.0 * qb.y * s + qb.z;
 }
 
 int exRoots(float a, float b, float c, out float r0, out float r1) {
@@ -196,16 +223,19 @@ int exRoots(float a, float b, float c, out float r0, out float r1) {
   return 1;
 }
 
-bool exOk(float q[6], vec3 L[4], int nl, float t, float s, int skipA, int skipB, bool quadOn, float scale) {
-  for (int i = 0; i < 4; i++) {
-    if (i >= nl) break;
-    if (i + 1 == skipA || i + 1 == skipB) continue;
-    vec3 l = L[i];
-    float v = l.x * t + l.y * s + l.z;
-    float m = max(abs(l.x), max(abs(l.y), abs(l.z))) * 2e-6 + 1e-7;
-    if (v < -m) return false;
+bool exLineOk(vec3 l, float t, float s) {
+  float v = l.x * t + l.y * s + l.z;
+  float m = max(abs(l.x), max(abs(l.y), abs(l.z))) * 2e-6 + 1e-7;
+  return !(v < -m);
+}
+bool exOk(vec3 qa, vec3 qb, vec3 L0, vec3 L1, vec3 L2, vec3 L3, int nl, float t, float s, int skipA, int skipB, bool quadOn, float scale) {
+  if (!(skipA == 1 || skipB == 1) && !exLineOk(L0, t, s)) return false;
+  if (!(skipA == 2 || skipB == 2) && !exLineOk(L1, t, s)) return false;
+  if (nl > 2) {
+    if (!(skipA == 3 || skipB == 3) && !exLineOk(L2, t, s)) return false;
+    if (!(skipA == 4 || skipB == 4) && !exLineOk(L3, t, s)) return false;
   }
-  return quadOn || exQuadAt(q, t, s) <= 1e-5 * scale;
+  return quadOn || exQuadAt(qa, qb, t, s) <= 1e-5 * scale;
 }
 
 struct ExExt { bool ok; float t0; float t1; float s1; int tag1; };
@@ -219,11 +249,11 @@ void exTake(inout ExExt e, float t, float s, int tag) {
 // The extremes in t of { F <= 0, every line l.x t + l.y s + l.z >= 0 } (extent in exact.rs).
 // One loop over the candidates (the quadric's own extremes, each line's crossings with it, the
 // corners): each call site is inlined by the GPU's compiler, so there is one of each.
-ExExt exExtent(float q[6], vec3 L[4], int nl) {
+ExExt exExtent(vec3 qa, vec3 qb, vec3 L0, vec3 L1, vec3 L2, vec3 L3, int nl) {
   ExExt e;
   e.ok = false; e.t0 = 0.0; e.t1 = 0.0; e.s1 = 0.0; e.tag1 = 0;
-  float scale = max(1e-30, max(max(abs(q[0]), abs(q[1])), max(max(abs(q[2]), abs(q[3])), max(abs(q[4]), abs(q[5])))));
-  float a = q[0], b = q[1], c = q[2], d = q[3], ee = q[4], f = q[5];
+  float scale = max(1e-30, max(max(abs(qa.x), abs(qa.y)), max(max(abs(qa.z), abs(qb.x)), max(abs(qb.y), abs(qb.z)))));
+  float a = qa.x, b = qa.y, c = qa.z, d = qb.x, ee = qb.y, f = qb.z;
   // c 0: the quadric's extremes (dF/ds = 0); 1..4: line c-1; 5..10: the corners. Each candidate's
   // points looked at in the same loop, one a turn (it: 2 ci + k), so that the test of a point and its
   // taking are each in one place for FXC (two loops, one inside the other, had them twice: 2.2 s
@@ -243,11 +273,11 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
         vec3 l;
         bool none = false;
         if (ci == 0) {
-          none = q[1] == 0.0 && q[2] == 0.0;
-          l = vec3(q[1], q[2], q[4]);
+          none = b == 0.0 && c == 0.0;
+          l = vec3(b, c, ee);
         } else {
           none = ci > nl;
-          l = L[min(ci - 1, 3)];
+          l = ci == 1 ? L0 : ci == 2 ? L1 : ci == 3 ? L2 : L3;
           tag = ci - 1 < 2 ? 0 : ci;
           skipA = ci;
         }
@@ -270,7 +300,7 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
         int i = pk < 3 ? 0 : pk < 5 ? 1 : 2;
         int j = pk < 3 ? pk + 1 : pk < 5 ? pk - 1 : 3;
         if (j < nl) {
-          vec3 l1 = L[i], l2 = L[j];
+          vec3 l1 = i == 0 ? L0 : i == 1 ? L1 : L2, l2 = j == 1 ? L1 : j == 2 ? L2 : L3;
           float det = l1.x * l2.y - l1.y * l2.x;
           if (!(abs(det) < 1e-6 * (abs(l1.x) + abs(l1.y)) * (abs(l2.x) + abs(l2.y)))) {
             ct0 = (-l1.z * l2.y + l1.y * l2.z) / det;
@@ -286,7 +316,7 @@ ExExt exExtent(float q[6], vec3 L[4], int nl) {
     }
     if (k >= cn) continue;
     float t = k == 0 ? ct0 : ct1, s = k == 0 ? cs0 : cs1;
-    if (exOk(q, L, nl, t, s, skipA, skipB, quadOn, scale)) exTake(e, t, s, tag);
+    if (exOk(qa, qb, L0, L1, L2, L3, nl, t, s, skipA, skipB, quadOn, scale)) exTake(e, t, s, tag);
   }
   return e;
 }
@@ -346,27 +376,28 @@ ExSpan exSpanStraight(vec3 P, vec3 V, vec3 A, float len, vec4 tool, vec3 o, vec3
         floorReal = false;
       } else if (pk > 0) break;
     }
-    float q[6];
-    vec3 L[4];
+    vec3 qa, qb, L2, L3;
     int nl = 4;
-    L[0] = S0; L[1] = S1;
     if (kind == 0) {
-      q = float[6](dot(dp, dp), -dot(dp, vp), dot(vp, vp), dot(dp, wp), -dot(vp, wp), dot(wp, wp) - r * r);
-      L[2] = vec3(dz, -vz, wz - zlo);
-      L[3] = vec3(-dz, vz, zhi - wz);
+      qa = vec3(dot(dp, dp), -dot(dp, vp), dot(vp, vp));
+      qb = vec3(dot(dp, wp), -dot(vp, wp), dot(wp, wp) - r * r);
+      L2 = vec3(dz, -vz, wz - zlo);
+      L3 = vec3(-dz, vz, zhi - wz);
     } else if (kind == 1) {
       vec3 wc = w - A * br;
-      q = float[6](1.0, -dot(d, V), dot(V, V), dot(d, wc), -dot(V, wc), dot(wc, wc) - br * br);
+      qa = vec3(1.0, -dot(d, V), dot(V, V));
+      qb = vec3(dot(d, wc), -dot(V, wc), dot(wc, wc) - br * br);
       nl = 2;
-      L[2] = vec3(0.0); L[3] = vec3(0.0);
+      L2 = vec3(0.0); L3 = vec3(0.0);
     } else {
       float k2 = cone * cone;
       float cz = wz - cn.x;
-      q = float[6](dot(dp, dp) - k2 * dz * dz, -dot(dp, vp) + k2 * dz * vz, dot(vp, vp) - k2 * vz * vz, dot(dp, wp) - k2 * dz * cz, -dot(vp, wp) + k2 * vz * cz, dot(wp, wp) - k2 * cz * cz);
-      L[2] = vec3(dz, -vz, wz - zlo);
-      L[3] = vec3(-dz, vz, zhi - wz);
+      qa = vec3(dot(dp, dp) - k2 * dz * dz, -dot(dp, vp) + k2 * dz * vz, dot(vp, vp) - k2 * vz * vz);
+      qb = vec3(dot(dp, wp) - k2 * dz * cz, -dot(vp, wp) + k2 * vz * cz, dot(wp, wp) - k2 * cz * cz);
+      L2 = vec3(dz, -vz, wz - zlo);
+      L3 = vec3(-dz, vz, zhi - wz);
     }
-    ExExt e = exExtent(q, L, nl);
+    ExExt e = exExtent(qa, qb, S0, S1, L2, L3, nl);
     if (!e.ok) continue;
     lo = min(lo, e.t0);
     vec3 qp = w + d * e.t1 - V * e.s1;
@@ -407,17 +438,24 @@ float exSdBox(vec2 p, vec2 c, vec2 h) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
 }
 
-float exSdPoly(vec2 p, vec2 v[6], int n) {
+// (an edge of a polygon, a to b: the distance to it taken into d, inside cleared where p is
+// outside it)
+void exSdEdge(vec2 p, vec2 a, vec2 b, inout float d, inout bool inside) {
+  vec2 e = b - a, w = p - a;
+  float h = clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+  d = min(d, length(w - e * h));
+  if (e.x * w.y - e.y * w.x < 0.0) inside = false;
+}
+// (its n corners (3 to 6) as six vectors, the edges in order: no array indexed by a variable)
+float exSdPoly(vec2 p, vec2 v0, vec2 v1, vec2 v2, vec2 v3, vec2 v4, vec2 v5, int n) {
   float d = EX_INF;
   bool inside = true;
-  for (int i = 0; i < 6; i++) {
-    if (i >= n) break;
-    vec2 a = v[i], b = v[i + 1 < n ? i + 1 : 0];
-    vec2 e = b - a, w = p - a;
-    float h = clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
-    d = min(d, length(w - e * h));
-    if (e.x * w.y - e.y * w.x < 0.0) inside = false;
-  }
+  exSdEdge(p, v0, v1, d, inside);
+  exSdEdge(p, v1, v2, d, inside);
+  exSdEdge(p, v2, n > 3 ? v3 : v0, d, inside);
+  if (n > 3) exSdEdge(p, v3, n > 4 ? v4 : v0, d, inside);
+  if (n > 4) exSdEdge(p, v4, n > 5 ? v5 : v0, d, inside);
+  if (n > 5) exSdEdge(p, v5, v0, d, inside);
   return inside ? -d : d;
 }
 
@@ -431,8 +469,7 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
   // (the profile: a disc (a ball's), and a polygon of n corners or a box; each measured in one place,
   // the GPU's compiler inlining every call)
   float disc = EX_INF;
-  vec2 v[6];
-  for (int i = 0; i < 6; i++) v[i] = vec2(0.0);
+  vec2 v0 = vec2(0.0), v1 = vec2(0.0), v2 = vec2(0.0), v3 = vec2(0.0), v4 = vec2(0.0), v5 = vec2(0.0);
   int n = 0;
   vec2 bc = vec2(0.0, 0.5 * len), bh = vec2(R, 0.5 * len);
   if (tool.w > 0.0) {
@@ -440,12 +477,12 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
     vec3 c = exConeAt(tool);
     if (len <= c.y) return disc;
     float w0 = tool.z * (c.y - c.x), top = min(c.z, len), w1 = tool.z * (top - c.x);
-    v[0] = vec2(-w0, c.y); v[1] = vec2(w0, c.y); v[2] = vec2(w1, top);
+    v0 = vec2(-w0, c.y); v1 = vec2(w0, c.y); v2 = vec2(w1, top);
     if (len > c.z) {
-      v[3] = vec2(R, len); v[4] = vec2(-R, len); v[5] = vec2(-w1, top);
+      v3 = vec2(R, len); v4 = vec2(-R, len); v5 = vec2(-w1, top);
       n = 6;
     } else {
-      v[3] = vec2(-w1, top);
+      v3 = vec2(-w1, top);
       n = 4;
     }
   } else if (tool.y > 0.5) {
@@ -457,14 +494,14 @@ float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {
     float zc = R / tool.z;
     if (len <= zc) {
       float w = tool.z * len;
-      v[1] = vec2(w, len); v[2] = vec2(-w, len);
+      v1 = vec2(w, len); v2 = vec2(-w, len);
       n = 3;
     } else {
-      v[1] = vec2(R, zc); v[2] = vec2(R, len); v[3] = vec2(-R, len); v[4] = vec2(-R, zc);
+      v1 = vec2(R, zc); v2 = vec2(R, len); v3 = vec2(-R, len); v4 = vec2(-R, zc);
       n = 5;
     }
   }
-  return min(disc, n > 0 ? exSdPoly(vec2(r, z), v, n) : exSdBox(vec2(r, z), bc, bh));
+  return min(disc, n > 0 ? exSdPoly(vec2(r, z), v0, v1, v2, v3, v4, v5, n) : exSdBox(vec2(r, z), bc, bh));
 }
 
 // Whether a s² + b s + c <= 0 somewhere in [lo, hi].
@@ -750,22 +787,19 @@ float exLeftAt(vec3 p) {
   // (the nearest point, and its triangles' normals' sum: one triangle's, on a sharp edge, said a
   // point outside was inside)
   vec3 at = vec3(0.0), sum = vec3(0.0);
-  int stack[48];
-  int sp = 0;
-  stack[sp++] = 0;
+  int ni = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
-    int ni = stack[--sp];
+    if (ni < 0) break;
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
+    int skip = int(exFetch(exPartSkip, ni).x);
     vec3 q = clamp(p, N0.xyz, N1.xyz);
     float same = 4e-6 + 2e-6 * best;
-    if (length(q - p) > best + same) continue;
+    if (length(q - p) > best + same) { ni = skip; continue; }
     int first = int(N0.w), count = int(N1.w);
-    if (count == 0) {
-      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
-      continue;
-    }
+    // (the second child's subtree first, then the first's)
+    if (count == 0) { ni = first + 1; continue; }
+    ni = skip;
     for (int k = 0; k < 4; k++) {
       if (k >= count) break;
       int ti = first + k;
@@ -795,20 +829,16 @@ float exLeftAt(vec3 p) {
 
 // Whether the part is under or over p (its outline from above holds it).
 bool exOverPart(vec2 p) {
-  int stack[48];
-  int sp = 0;
-  stack[sp++] = 0;
+  int ni = 0;
   for (int guard = 0; guard < 20000 * exLoop; guard++) {
-    if (sp == 0) break;
-    int ni = stack[--sp];
+    if (ni < 0) break;
     vec4 N0 = exFetch(exPartNodes, 2 * ni);
     vec4 N1 = exFetch(exPartNodes, 2 * ni + 1);
-    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) continue;
+    int skip = int(exFetch(exPartSkip, ni).x);
+    if (any(lessThan(p, N0.xy)) || any(greaterThan(p, N1.xy))) { ni = skip; continue; }
     int first = int(N0.w), count = int(N1.w);
-    if (count == 0) {
-      if (sp < 46) { stack[sp++] = first; stack[sp++] = first + 1; }
-      continue;
-    }
+    if (count == 0) { ni = first + 1; continue; }
+    ni = skip;
     for (int k = 0; k < 4; k++) {
       if (k >= count) break;
       int ti = first + k;
@@ -1393,7 +1423,7 @@ export class ExactStock {
     // (the part, for material left: its triangles and the hierarchy over them)
     const pn = data.part_nodes ? floats(data.part_nodes) : new Float32Array(8);
     const pt = data.part_tris ? floats(data.part_tris) : new Float32Array(12);
-    this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt)];
+    this.partTextures = [dataTexture(THREE, pn), dataTexture(THREE, pt), dataTexture(THREE, partSkips(pn))];
     const partCount = pt.length / 12;
     const u = (this.uniforms = {
       exLeftMode: { value: 0 },
@@ -1404,6 +1434,7 @@ export class ExactStock {
       exOvercut: { value: overcut.mm },
       exPartNodes: { value: this.partTextures[0] },
       exPartTris: { value: this.partTextures[1] },
+      exPartSkip: { value: this.partTextures[2] },
       exPartX: { value: new THREE.Vector2(...(data.part_x || [0, 0])) },
       exPartSign: { value: data.part_sign ?? 1 },
       exPartCount: { value: data.part_x ? partCount : 0 },
