@@ -367,7 +367,8 @@ with no NC issue. The usereye section "font text" opens the project and checks t
 setup plans. On the op test part (`tests/op_parts_survey44f.rs`, through the shared helper
 `tests/op_parts/mod.rs`): op_block's V-carve with "Ok" in DejaVu Sans as its paths, after the
 facing: three outlines, no NC issue, nothing cut into the part, its program within a fifth of
-5,984 lines.
+2,410 lines (5,984 before main's facing crossed the
+flat's holes in one pass, v6.2).
 
 Choosing the roughing tools (survey item 26): `tests/tool_sequence.rs` on
 `tests/fixtures/tool_sequence/tool_sequence_before_after.marcam` (a tray, `tray.scad`: a wide

@@ -40,8 +40,9 @@ fn op_block_v_carves_a_fonts_text() {
         own.lines, own.secs, font.lines, font.secs, font.gouge
     );
     op_parts::assert_clean(&font, "the font's V-carve", 0.05);
-    // (5,984 lines on 12-12: a change of more than a fifth is looked at)
-    assert!((4800..7200).contains(&font.lines), "{} lines", font.lines);
+    // (2,410 lines on 12-13, the app's own font 2,544: a change of more than a fifth is looked
+    // at. 5,984 on 12-12, before main's facing crossed the flat's holes in one pass, v6.2)
+    assert!((1930..2900).contains(&font.lines), "{} lines", font.lines);
     // the V-carve itself is there: more than the facing alone
     let face = op_parts::run(&op_parts::only(&p, "setup1", &["op1"], &[]));
     assert!(
