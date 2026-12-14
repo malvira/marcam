@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed: a drill's canned cycle after its own tool change
+
+- A drill operation set to write a canned cycle (on a machine that has them) that changed the tool
+  first, as the first operation of a program does, wrote its holes as moves instead. It is now
+  written as the cycle, after the tool change.
+
 ### Tests: scad_eye's light screenshot of a CRLF .scad is the light look (2026-12-14)
 
 scad_eye's "a CRLF .scad" section took its light screenshot before it set the light scheme, and the test browser starts dark: scad_crlf_light.png and scad_crlf_dark.png were the same dark picture. It now sets light before the light shot, and checks that the two looks differ. Nothing in the app changes.

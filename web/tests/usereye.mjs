@@ -5930,6 +5930,43 @@ try {
   // its top (the starting depth) typed 1.5 mm under the bar, deeper than 0.3 of its 3 mm tool:
   // refused; typed 0.5 mm under it: the export's line goes out of sync,
   // written again the file starts its cut there (a plunge from over the bar), in sync again
+  // ---------------------------------------------------------------- a drill's canned cycle
+  // (fix) a drill set to a canned cycle, first in its program with its own tool change, on a
+  // machine with canned cycles (LinuxCNC's): its program writes the cycle (G81) after the M6, not
+  // the holes as moves
+  if (want("a drill's canned cycle after its tool change")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-eye-canned-"));
+    const project = join(dir, "canned_drill.marcam");
+    writeFileSync(project, storedZip([
+      ["project.toml", Buffer.from(['schema_version = "0.2"', 'name = "canned_drill"', "", "[[models]]", 'id = "part"', 'name = "op_block.stl"', 'kind = "mesh"', 'file = "op_block.stl"', 'axis = "x"', "translate = [0.0, 0.0, 0.0]", "", "[[tools]]", "number = 1", 'description = "3 mm drill"', 'kind = "flat"', "diameter = 3.0", "flute_length = 12.0", "", "[[setups]]", 'id = "setup1"', 'name = "Vise"', 'machine = "linuxcnc-4axis"', 'kind = "vise"', "clearance = 3.0", 'part = ["part"]', "spindle_rpm = 12000", "", "[setups.stock]", 'shape = "box"', "min = [0.0, 0.0, -15.0]", "max = [60.0, 48.0, 0.0]", "", "[setups.holding]", 'kind = "vise"', "tailstock = false", "", "[[setups.operations]]", 'id = "op1"', 'name = "Holes"', 'type = "drill"', "tool = 1", "canned = true", "points = [[31.0, 9.5], [31.0, 18.5]]", "top = 0.0", "depth = 12.0", "peck = 0.0", "retract = 1.0", "feed = 120.0", "", "[[setups.outputs]]", 'name = "holes"', 'title = "holes"', 'operations = ["op1"]', ""].join("\n"))],
+      ["op_block.stl", readFileSync(join(root, "tests", "fixtures", "op_tests", "op_block.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("window.confirm = () => true");
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [project], nodeId });
+    }
+    await waitFor(() => where("#tree .tree-op .tree-label", "Holes"), "the drill in the tree", 120000).catch(() => {});
+    await settled();
+    // (an opened project's operations plan; one left paused is planned with a click on its badge)
+    await waitFor(() => read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 60000).catch(() => {});
+    if (!(await read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"))) {
+      await click("#tree .op-state");
+      await waitFor(() => read("[...document.querySelectorAll('#tree .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 120000).catch(() => {});
+    }
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "idle", 120000).catch(() => {});
+    await settled();
+    const g = await read(`(() => { const vis = ${VISIBLE}; const p = (window.__marcam.state.result?.programs || [])[0]; const ls = (p?.gcode || '').split('\\n'); const m6 = ls.findIndex((l) => /\\bM6\\b/.test(l)); const cyc = ls.map((l, i) => /\\bG81\\b/.test(l) ? i : -1).filter((i) => i >= 0); return { m6, cyc, fedDown: ls.filter((l) => /^G1\\b.*Z-12\\.000/.test(l)).length, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("canned_drill");
+    check("a drill's canned cycle after its tool change: two G81 lines after the M6, the holes not written as moves too, no issue",
+      g.m6 >= 0 && g.cyc.length === 2 && g.cyc[0] > g.m6 && g.fedDown === 0 && !g.error && g.tabs.length >= 1 && g.tabs.every((x) => /OK/.test(x)), JSON.stringify(g));
+    await clean("a drill's canned cycle after its tool change");
+    rmSync(dir, { recursive: true, force: true });
+  }
   if (want("a parting's starting depth in its NC export")) {
     const dl = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
     await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
