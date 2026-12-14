@@ -1136,12 +1136,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** (Mar: hovering a picked entry lights that geometry on the part) the chip of feature `id`
    *  hovered (null: none): lit in 3D until the pointer leaves it or it is no longer picked. */
   let lit = null;
-  function hoverChip(id) {
-    const x = (id != null && t.pick?.sel.has(id) && t.pick.list.find((y) => y.id === id)) || null;
+  function hoverChip(id, found = false) {
+    const x = (id != null && (found || t.pick?.sel.has(id)) && t.pick?.list.find((y) => y.id === id)) || null;
     if (lit && lit.x === x && lit.pick === t.pick) return;
     if (!lit && !x) return;
     lit?.out();
-    lit = x ? { x, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
+    lit = x ? { x, found, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
     window.__marcam.kickView?.();
   }
 
@@ -1388,6 +1388,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           .filter(Boolean)
           .map((x) => `<span class="pick-chip" data-chip="${esc(x.id)}">${esc(x.label)}<button type="button" data-unpick="${esc(x.id)}" aria-label="Remove ${esc(x.label)}">×</button></span>`)
           .join("")}</div>`;
+        // (Mar: "detect the edges / contours and add them to the pick list") the closed walls found
+        // on the part, not yet picked, listed ready to pick: outer ones first, longest first
+        if (mode.kinds.includes("wall")) {
+          const found = pk.list
+            .filter((x) => x.kind === "wall" && !pk.sel.has(x.id))
+            .sort((x, y) => (y.data?.side === "outside") - (x.data?.side === "outside") || (y.data?.length || 0) - (x.data?.length || 0));
+          if (found.length) html += `<div id="pickFound" class="pick-chips"><span class="muted">Found:</span>${found.map((x) => `<button type="button" class="pick-found" data-found="${esc(x.id)}" title="Pick this wall (hover to see it on the part)">+ ${esc(x.label)}</button>`).join("")}</div>`;
+        }
         if (pk.notes.length) html += `<div id="pickNotes" class="pick-notes small">${pk.notes.map(esc).join("<br>")}</div>`;
         if (op.type === "drill" && pk.notes.some((n) => /Bore/.test(n))) html += '<div class="row small"><button type="button" id="boreInstead" title="Bore the picked holes (the tool interpolates them)">Bore instead</button></div>';
       }
@@ -1766,7 +1774,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** An operation with nothing picked, in one line: what to pick on the part, and what it
    *  uses meanwhile (the coordinates typed under Advanced, the part's own defaults). */
   function nothingPicked(op, ty, mode) {
-    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
+    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", wall: "a wall", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
     const list = [...new Set(mode.kinds.map((k) => names[k] || k.replace(/_/g, " ")))];
     const what = list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}` : list[0];
     const typed = ty.params.some((p) => TYPED_GEOMETRY.has(p.name) && (Array.isArray(op[p.name]) ? op[p.name].length : op[p.name] != null));
@@ -2002,7 +2010,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     t.pickMesh.geometry.attributes.color.needsUpdate = true;
     if (surf.allowed(opById(t.selected))) surf.paint();
     // (the hovered one just removed: out)
-    if (lit) hoverChip(lit.x.id);
+    if (lit) hoverChip(lit.x.id, lit.found && !t.pick?.sel.has(lit.x.id));
   }
 
   /** The face region under a canvas point (CSS pixels relative to the canvas), or null. */
@@ -2649,6 +2657,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (surf.onClick(el)) return;
     if (el.id === "pickSimilar") return pickSimilar();
     if (el.id === "boreInstead") return boreInstead();
+    if (el.dataset?.found && t.pick) {
+      t.pick.sel.add(el.dataset.found);
+      return applySel();
+    }
     if (el.dataset?.unpick && t.pick) {
       t.pick.sel.delete(el.dataset.unpick);
       return applySel();
@@ -2884,7 +2896,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   $("tree").addEventListener("mouseover", (ev) => {
     const row = ev.target.closest?.(".geom-row");
     hoverUse(row ? Number(row.dataset.geom) : null);
-    hoverChip(ev.target.closest?.(".pick-chip")?.dataset.chip ?? null);
+    const found = ev.target.closest?.(".pick-found")?.dataset.found;
+    hoverChip(found ?? ev.target.closest?.(".pick-chip")?.dataset.chip ?? null, found != null);
   });
   $("tree").addEventListener("mouseleave", () => {
     hoverUse(null);

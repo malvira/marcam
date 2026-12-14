@@ -1969,13 +1969,14 @@ try {
     const buttons = await read("[...document.querySelectorAll('#carryQuick button')].map((b) => b.textContent.trim())");
     check("carried onto the 4th axis: the piece centred on A (Y, Z), its length along X, nothing else drawn as stock; the A axis and its ends labelled; plain-word buttons, typed coordinates folded away",
       onAxis(p0.piece) && p0.extra === 0 && p0.guide && buttons.some((b) => /Flip end for end/.test(b)) && buttons.some((b) => /Turn 90/.test(b)) && !(await read("document.getElementById('stTyped')?.open")), JSON.stringify({ p0, buttons }));
-    // (Mar: the carried piece "drawn as striped slabs") at the Fine grid too: one opaque solid,
-    // drawn from the solid it was sampled from, the samples holding the same material (1%)
+    // (Mar: the carried piece "drawn as striped slabs") at the Fine grid too: one solid, drawn from
+    // the solid it was sampled from, the samples holding the same material (1%); (Mar, 2026-12-13)
+    // drawn as the stock is, see-through, not opaque
     await read("(() => { const s = document.getElementById('simRes'); s.value = 'fine'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await settled();
-    const fine = await read("(async () => { const v = window.__marcam.state.three; const ms = v.groups.stock.children.filter((c) => c.userData.carried); const mats = []; for (const c of ms) c.traverse((o) => { if (o.isMesh) mats.push(o.material); }); const t = window.__marcam.state.tree; const r = (await window.__marcam.engine('carriedMesh', t.doc, { setup: t.setup, res: 'fine' }, window.__marcam.state.mesh)).result; return { pieces: ms.length, meshes: mats.length, opaque: mats.every((m) => !m.transparent && m.opacity === 1), solid: r.solid, vol: r.volume }; })()");
-    check("the carried piece at the Fine grid: one opaque solid (not slabs), its samples within 1% of its volume",
-      fine.pieces === 1 && fine.meshes >= 1 && fine.opaque && fine.solid && Math.abs(fine.vol.simulated - fine.vol.drawn) <= 0.01 * fine.vol.drawn, JSON.stringify(fine));
+    const fine = await read("(async () => { const v = window.__marcam.state.three; const ms = v.groups.stock.children.filter((c) => c.userData.carried); const mats = []; for (const c of ms) c.traverse((o) => { if (o.isMesh) mats.push(o.material); }); const t = window.__marcam.state.tree; const r = (await window.__marcam.engine('carriedMesh', t.doc, { setup: t.setup, res: 'fine' }, window.__marcam.state.mesh)).result; return { pieces: ms.length, meshes: mats.length, seeThrough: mats.every((m) => m.transparent && m.opacity < 1), solid: r.solid, vol: r.volume }; })()");
+    check("the carried piece at the Fine grid: one solid (not slabs), drawn see-through as the stock is, its samples within 1% of its volume",
+      fine.pieces === 1 && fine.meshes >= 1 && fine.seeThrough && fine.solid && Math.abs(fine.vol.simulated - fine.vol.drawn) <= 0.01 * fine.vol.drawn, JSON.stringify(fine));
     await read("(() => { const s = document.getElementById('simRes'); s.value = 'normal'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     await settled();
     const imgA = await shot("carry_orient_before");
@@ -2178,14 +2179,15 @@ try {
     check("the view: the pocket's step-down changed: its new path drawn (no hide/show); its colour changed: drawn in it at once",
       s1 > s0 && (drawn.still >= 2 * (s1 - 2) * 0.5 || drawn.playback > 0) && pocket?.hex === "#ff00ff" && pocket.seen >= 0.5, JSON.stringify({ s0, s1, drawn, pocket, sw }));
     await clean("the paths in their colours");
-    // the carried piece: a solid (as the setup before's simulation), no stripes of edges
+    // the carried piece: drawn as the stock is (Mar, 2026-12-13: see-through, its outline), no
+    // stripes of edges
     await read("(() => { for (const [id, v] of [['treeAddKind', 'vise'], ['treeAddFrom', 'carry']]) { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } return true; })()");
     await click("#treeAddSetup");
     await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried)"), "the carried piece", 120000 * SLACK).catch(() => {});
     await settled();
     await read("window.__marcam.setView('iso', {})");
     await sleep(1500);
-    const box = await read("(() => { const v = window.__marcam.state.three; const g = v.groups.stock; const b = new v.THREE.Box3().setFromObject(g); const r = v.renderer.domElement.getBoundingClientRect(); let lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const q = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = r.left + (q.x + 1) / 2 * r.width, sy = r.top + (1 - q.y) / 2 * r.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return { lo, hi, edges: g.children.some((o) => o.children.some((c) => c.isLineSegments)), opaque: g.children.every((o) => o.children.every((c) => !c.material?.transparent)) }; })()");
+    const box = await read("(() => { const v = window.__marcam.state.three; const g = v.groups.stock; const b = new v.THREE.Box3().setFromObject(g); const r = v.renderer.domElement.getBoundingClientRect(); let lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const q = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = r.left + (q.x + 1) / 2 * r.width, sy = r.top + (1 - q.y) / 2 * r.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return { lo, hi, edges: g.children.some((o) => o.children.some((c) => c.isLineSegments)), seeThrough: g.children.filter((o) => !o.userData.guide).every((o) => o.children.every((c) => c.isLineSegments || (c.material?.transparent && c.material.opacity < 1))) }; })()");
     const pimg = await shot("carried_piece_solid");
     // the middle of its outline: covered (not the background), and few sharp light/dark
     // alternations along rows (stripes of edge lines)
@@ -2207,7 +2209,7 @@ try {
         prev = l;
       }
     }
-    check("the carried piece: drawn solid (opaque, no edge lines), no stripes across it", !box.edges && box.opaque && covered > n * 0.9 && flips < steps * 0.05, JSON.stringify({ edges: box.edges, opaque: box.opaque, covered, n, flips, steps }));
+    check("the carried piece: drawn as the stock is (see-through, its outline), no stripes across it", box.edges && box.seeThrough && covered > n * 0.9 && flips < steps * 0.05, JSON.stringify({ edges: box.edges, seeThrough: box.seeThrough, covered, n, flips, steps }));
     // the setup's type, from its icon cards at the top of its details (Mar: "just move up the
     // icon based one"): for the carried setup, the
     // plate's first (a part, operations), and a setup with no part
@@ -8394,6 +8396,107 @@ try {
     check("the pointer off the edge's entry: the part as it was", edgeOff.n === edgeRest.n && edgeOff.still === edgeRest.still, JSON.stringify({ rest: edgeRest.n, off: edgeOff.n }));
     await key("Escape");
   }
+  // ---------------------------------------------------------------- walls picked for a contour
+  // (Mar, 2026-12-14: "there is no way to mill these walls. I should be able to select them with a
+  // contour path"; then the walls inside the pocket, "a simple contour like path that just traces the
+  // wall and cuts them with the side of the mill") a bin like Mar's Gridfinity one, open side up: a
+  // contour added, its outer wall clicked on the part, then the pocket's wall; each an entry, the
+  // contour planned round them, no error. With Mar's own projects (fixtures-local) the same on his bin.
+  if (want("walls picked for a contour")) {
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 120000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const openFile = async (file) => {
+      await S("Page.navigate", { url });
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-op, #tree .tree-setup').length > 0 && document.body.dataset.state !== 'busy'"), "the project", 60000);
+      await settled();
+    };
+    /** A contour added from the tree's add row (its tool, if the library asks), picking on. */
+    const addContour = async () => {
+      await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'contour'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await waitFor(() => read("window.__marcam.state.tree.pick?.mode.kinds.includes('wall') && !!window.__marcam.state.tree.pickMesh"), "picking for the contour", 60000);
+      await sleep(800);
+    };
+    /** The wall `pred` picks clicked on the part, as a person clicks it; its entry and the plan. */
+    const pickWall = async (pred, tag) => {
+      const at = await read(faceAt(pred));
+      if (!at) return { at: null };
+      const n = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await sleep(300);
+      const hover = await read("document.getElementById('pickInfo')?.textContent || ''");
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length > ${n}`), "the wall's entry", 60000).catch(() => {});
+      await planned();
+      await sleep(1500);
+      await shot(tag);
+      return { at, hover, ...JSON.parse(await read("JSON.stringify({ chips: [...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.textContent.replace('×', '').trim()), notes: document.getElementById('pickNotes')?.textContent || '', state: [...document.querySelectorAll('#tree .tree-op.selected .op-state, #tree .tree-op .op-state')].map((e) => e.dataset.state).pop() || '', error: [document.getElementById('error'), document.getElementById('opErrors')].map((e) => e && !e.classList.contains('hidden') ? e.textContent.trim() : '').join('') })")) };
+    };
+    const fx = join(root, "tests", "fixtures", "walls");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-walls-")), "bin.marcam.json");
+    const project = JSON.parse(readFileSync(join(fx, "bin.project.json"), "utf8"));
+    writeFileSync(file, JSON.stringify({ format: "marcam-project", version: 1, project, meshes: { "bin.stl": readFileSync(join(fx, "bin.stl")).toString("base64") } }));
+    await openFile(file);
+    await addContour();
+    // (Mar: "detect the edges / contours and add them to the pick list") the walls found, listed
+    // ready to pick before any is clicked: outer first
+    const foundOf = () => read("JSON.stringify([...document.querySelectorAll('#pickFound .pick-found')].map((e) => e.textContent.trim()))").then(JSON.parse);
+    const found0 = await foundOf();
+    await shot("walls_found_listed");
+    check("walls: the bin's three walls listed as found, ready to pick, the outer first", found0.length === 3 && /^\+ Wall Z4\.75\.\.25\.00 \(outer/.test(found0[0]) && found0.some((f) => /\(inner/.test(f)), JSON.stringify(found0));
+    const outer = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top > 20", "walls_outer_picked");
+    check("walls: the bin's outer wall clicked for a contour: picked (its entry), planned round it, no error", !!outer.at && outer.chips.some((c) => /^Wall Z4\.75\.\.25\.00 \(outer/.test(c)) && outer.state === "planned" && !outer.error, JSON.stringify(outer));
+    // (Mar: "circle around the wall in a spiral") picking the wall turned Spiral on, in its form
+    const spiral = await read("(() => { const e = document.querySelector('#tree form input[name=spiral]'); return e ? e.checked : null; })()");
+    check("walls: picking the wall turned the contour's Spiral on", spiral === true, String(spiral));
+    const inner = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'inside'", "walls_inner_picked");
+    check("walls: the pocket's wall clicked too: both picked, planned, no error", !!inner.at && inner.chips.length === 2 && inner.chips.some((c) => /^Wall Z6\.50\.\.25\.00 \(inner/.test(c)) && inner.state === "planned" && !inner.error, JSON.stringify(inner));
+    // the toolpath drawn round the outer wall and in the pocket: the contour's lines in the view
+    const drawn = await read("(() => { const v = window.__marcam.state.three; let n = 0; v.scene.traverse((o) => { if ((o.isLine || o.isLineSegments) && o.visible && o.geometry?.attributes?.position) n += o.geometry.attributes.position.count; }); return n; })()");
+    check("walls: the contour's toolpath is drawn", drawn > 100, String(drawn));
+    // the one left listed (the band under the foot) picked from the list: a third entry, planned
+    const found1 = await foundOf();
+    await click("#pickFound .pick-found");
+    await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length === 3"), "the third entry", 60000).catch(() => {});
+    await planned();
+    await shot("walls_found_picked");
+    const third = JSON.parse(await read("JSON.stringify({ chips: document.querySelectorAll('#pickChips .pick-chip').length, found: document.querySelectorAll('#pickFound .pick-found').length, error: [document.getElementById('error'), document.getElementById('opErrors')].map((e) => e && !e.classList.contains('hidden') ? e.textContent.trim() : '').join('') })"));
+    check("walls: the wall left in the found list picked from it: three entries, none left listed, no error", found1.length === 1 && third.chips === 3 && third.found === 0 && !third.error, JSON.stringify({ found1, third }));
+    await key("Escape");
+    // Mar's own bin (skipped without it): its outer walls, then (the bin turned over) its pocket's
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local");
+    for (const [name, setupName, pred, label] of [
+      ["wood-gridfinity-bin-2.marcam", null, "(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top - x.data.bottom > 12", "outer"],
+      ["wood-gridfinity-bin-5.marcam", "Setup 2", "(x) => x.kind === 'wall' && x.data.side === 'inside' && x.data.top - x.data.bottom > 12", "inner"],
+    ]) {
+      const f = join(local, "gridfinity", name);
+      if (!existsSync(f)) {
+        console.log(`      (skipped: no ${f})`);
+        continue;
+      }
+      await openFile(f);
+      if (setupName) {
+        await click("#tree .tree-setuphead .tree-label[data-act=setup]", `^${setupName}`);
+        await settled();
+      }
+      await addContour();
+      const got = await pickWall(pred, `walls_mars_${label}`);
+      check(`walls: Mar's bin (${name}): its ${label} wall clicked for a contour, picked and planned, no error`, !!got.at && got.chips.some((c) => /^Wall /.test(c)) && got.state === "planned" && !got.error, JSON.stringify(got));
+      await key("Escape");
+    }
+  }
   // ---------------------------------------------------------------- the work zero (WCS)
   // (Mar: "need a way to pick / edit the WCS for a setup") the setup's name clicked: its work
   // zero in its details, its triad in the view; Pick, the dots of the stock and the part, a hole;
@@ -12662,6 +12765,75 @@ try {
     const sh6 = await shown();
     check("Position again: the arrows back, the cubes and the scale fields gone", sh6.arrows && !sh6.rings && !sh6.cubes && sh6.x === null, JSON.stringify(sh6));
     await clean("the part scaled");
+  }
+
+  // ---------------------------------------------------------------- a flipped setup's stock see-through
+  // (Mar, 2026-12-13: "when doing a flipped setup, the stock outline is rendering as solid. it should
+  // just be an outline") Mar's wood bin (a copy, where it is beside the checkout): setup 1 faces the
+  // block, setup 2 takes what it left turned over (x180). In light and dark: setup 2's stock drawn as
+  // setup 1's is (the see-through tint, its outline), and the part seen through it: the Part toggle
+  // clicked off and on changes the view where the part is, and nothing of the page is over it there
+  if (want("a flipped setup's stock see-through")) {
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures-local");
+    const file = join(local, "wood-gridfinity-bin.marcam");
+    if (!existsSync(file)) console.log("      (skipped: no wood-gridfinity-bin.marcam beside the checkout)");
+    else {
+      for (const theme of ["light", "dark"]) {
+        await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+        await S("Page.navigate", { url });
+        await appUp();
+        await sleep(1000);
+        await read("(() => { window.confirm = () => true; return true; })()");
+        {
+          const doc = await S("DOM.getDocument");
+          const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+          await S("DOM.setFileInputFiles", { files: [file], nodeId });
+        }
+        await waitFor(() => read("/wood-gridfinity-bin/.test(document.getElementById('job').value)"), "the project open", 60000).catch(() => {});
+        await settled();
+        // the stock as it is drawn: its see-through solids' look, whether its outline is drawn
+        const look = () => read(`(() => { const v = window.__marcam.state.three; const out = { solids: [], lines: 0, carried: v.groups.stock.children.some((c) => c.userData.carried), dark: matchMedia('(prefers-color-scheme: dark)').matches };
+          v.groups.stock.traverse((o) => { if (o.userData.guide) return; if (o.isLineSegments) out.lines++; else if (o.isMesh) out.solids.push({ transparent: o.material.transparent, opacity: +o.material.opacity.toFixed(3), color: o.material.color.getHexString(), depthWrite: o.material.depthWrite }); });
+          return out; })()`);
+        // the Part toggle clicked off, then on: how much of the view changed, and what is under the
+        // part's middle on the screen
+        const throughPart = async (name) => {
+          await read("window.__marcam.setView('iso', {})");
+          await sleep(1500);
+          const vr = await viewRect();
+          const mid = await read(`(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.part); if (b.isEmpty()) return null; const c = b.getCenter(new v.THREE.Vector3()).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const x = r.left + (c.x + 1) / 2 * r.width, y = r.top + (1 - c.y) / 2 * r.height; const e = document.elementFromPoint(x, y); return { at: [Math.round(x), Math.round(y)], view: e === v.renderer.domElement || !!e?.closest?.('#view3d') && e.tagName === 'CANVAS' }; })()`);
+          const on = await shot(`${name}_${theme}`);
+          await click("#viewToggles button[data-v=part]");
+          await sleep(1200);
+          const off = await shot(`${name}_${theme}_part_off`);
+          await click("#viewToggles button[data-v=part]");
+          await sleep(1200);
+          let changed = 0, near = 0;
+          for (let y = vr[1]; y < vr[1] + vr[3]; y += 3)
+            for (let x = vr[0]; x < vr[0] + vr[2]; x += 3) {
+              const p = on.at(x, y), q = off.at(x, y);
+              if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 30) changed++;
+            }
+          if (mid) for (let dy = -12; dy <= 12; dy += 2) for (let dx = -12; dx <= 12; dx += 2) { const p = on.at(mid.at[0] + dx, mid.at[1] + dy), q = off.at(mid.at[0] + dx, mid.at[1] + dy); if (p && q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 30) near++; }
+          return { changed, near, mid };
+        };
+        const l1 = await look();
+        const s1 = await throughPart("flipped_stock_setup1");
+        await click('#tree .tree-setup[data-setup="setup2"] [data-act=setup]');
+        await settled();
+        await waitFor(() => read("window.__marcam.state.three.groups.stock.children.some((o) => o.userData.carried) && !window.__marcam.state.three.drawing"), "the carried stock drawn", 120000 * SLACK).catch(() => {});
+        await settled();
+        const l2 = await look();
+        const s2 = await throughPart("flipped_stock_setup2");
+        const same = l1.solids.length > 0 && l2.solids.length > 0 && l2.solids.every((m) => m.transparent && !m.depthWrite && m.opacity < 1 && l1.solids.some((n) => n.opacity === m.opacity && n.color === m.color && n.transparent === m.transparent));
+        check(`(${theme}) the flipped setup 2's stock drawn as setup 1's: the see-through tint and its outline, not a solid`,
+          l2.carried && same && l2.lines > 0 && l1.lines > 0 && l2.dark === (theme === "dark"), JSON.stringify({ l1, l2 }));
+        check(`(${theme}) the part seen through the flipped setup's stock: the Part toggle changes the view where the part is (as in setup 1), nothing over it on the page`,
+          !!s2.mid && s2.mid.view && s2.near > 20 && s2.changed > 300 && s1.changed > 300, JSON.stringify({ s1, s2 }));
+        await clean(`a flipped setup's stock (${theme})`);
+      }
+      await S("Emulation.setEmulatedMedia", { features: [] });
+    }
   }
 
   // ---------------------------------------------------------------- saved with its toolpaths

@@ -172,7 +172,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     { k: "stock", key: "s", title: "Simulated stock (the background simulation's result; while playing, simulated along)", svg: '<path d="M3 8h14v8H3z M3 8l2-3h10l2 3 M7 8v3h6V8"/>' },
     // (Mar: "the material left view is useful. But there doesn't seem to be a way to trigger it")
     { k: "left", key: "m", title: "Material left on the part (the stock coloured by how much is left over the part, 0 to 0.5 mm)", svg: '<path d="M3 15h14 M3 15c2-6 4-9 7-9s5 3 7 9" /><path d="M6 15v-3 M10 15v-6 M14 15v-3" stroke-dasharray="1 1.5"/>' },
-    // (Mar) the stock the setup starts with (see-through, its edges; a carried piece solid): on or off
+    // (Mar) the stock the setup starts with (see-through, its edges; a carried piece too): on or off
     { k: "outline", key: "b", title: "The stock as the setup starts with it (its outline)", svg: '<path d="M3 6h14v9H3z" stroke-dasharray="2 1.5"/>' },
     { k: "paths", key: "t", title: "Toolpaths: all, up to the playhead, or off", svg: '<path d="M3 15l3-9 3 9 3-9 3 9 2-6"/>' },
     { k: "rapids", key: "r", title: "Rapid moves", svg: '<path d="M3 10h9 M3 10h1 M6 10h2 M10 10h2 M12 6l5 4-5 4" stroke-dasharray="2 2"/>' },

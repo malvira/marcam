@@ -861,6 +861,68 @@ pub fn drill(
     Ok(())
 }
 
+/// Whether a closed polygon's edges cross (any two not side by side).
+fn crosses_itself(p: &[[f64; 2]]) -> bool {
+    let n = p.len();
+    let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let lo = |a: [f64; 2], b: [f64; 2]| [a[0].min(b[0]), a[1].min(b[1])];
+    let hi = |a: [f64; 2], b: [f64; 2]| [a[0].max(b[0]), a[1].max(b[1])];
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        let (la, ha) = (lo(a, b), hi(a, b));
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let (c, d) = (p[j], p[(j + 1) % n]);
+            let (lc, hc) = (lo(c, d), hi(c, d));
+            if lc[0] > ha[0] || la[0] > hc[0] || lc[1] > ha[1] || la[1] > hc[1] {
+                continue;
+            }
+            let (d1, d2) = (cross(a, b, c), cross(a, b, d));
+            let (d3, d4) = (cross(c, d, a), cross(c, d, b));
+            if ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The loop `dist` from a closed polygon (out when positive), as the distance from it reaches
+/// that much on a fine grid: round a convex corner an arc, into a corner tighter than `dist` only
+/// as far as it fits. The largest loop, None if there is none (an outline smaller than that).
+fn offset_traced(src: &[[f64; 2]], dist: f64) -> Option<Vec<[f64; 2]>> {
+    let mut closed = src.to_vec();
+    closed.push(src[0]);
+    let h = 0.02;
+    let field =
+        crate::offset::DistanceField::padded(&[closed], h, f64::INFINITY, dist.max(0.0) + 4.0 * h);
+    // (inside the outline positive)
+    let best = field
+        .loops(-dist)
+        .into_iter()
+        .map(|l| {
+            let a = (0..l.len())
+                .map(|i| {
+                    let (p, q) = (l[i], l[(i + 1) % l.len()]);
+                    p[0] * q[1] - q[0] * p[1]
+                })
+                .sum::<f64>()
+                .abs();
+            (a, l)
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))?
+        .1;
+    let mut l = crate::offset::simplify(&best, 0.001);
+    while l.len() > 3 && l.first() == l.last() {
+        l.pop();
+    }
+    (l.len() >= 3).then_some(l)
+}
+
 /// Offset a closed polygon by `dist` (outward for a counter-clockwise polygon when positive),
 /// joining edges with miters.
 pub fn offset_polygon(path: &[[f64; 2]], dist: f64) -> Vec<[f64; 2]> {
@@ -927,11 +989,23 @@ pub fn contour(
             "inside" => -lv,
             _ => 0.0,
         };
-    let mut path = match op.side.as_str() {
-        "outside" => offset_polygon(&src, if g == 0.0 { r } else { r + g }),
-        "inside" => offset_polygon(&src, if g == 0.0 { -r } else { -r + g }),
-        _ if g != 0.0 => offset_polygon(&src, g),
-        _ => src,
+    let out = match op.side.as_str() {
+        "outside" => r + g,
+        "inside" => -r + g,
+        _ => g,
+    };
+    let mut path = if out == 0.0 {
+        src
+    } else {
+        let p = offset_polygon(&src, out);
+        // (Mar's Gridfinity bin, 2026-12-14) round a corner of short edges tighter than the move,
+        // the edges moved over cross the wrong way and the path loops back into the part: then
+        // the loop that far from the outline, traced on a fine grid
+        if crosses_itself(&p) {
+            offset_traced(&src, out).ok_or("contour: the outline is too small for the tool")?
+        } else {
+            p
+        }
     };
     // Climb milling, spindle clockwise, keeps the wall it cuts on the tool's right: round an
     // outline (outside, or on it) clockwise, round a hole counter-clockwise (as a bore).
@@ -1040,6 +1114,61 @@ pub fn contour(
     } else {
         Vec::new()
     };
+    // spiral: one ramp round and round from the top down to the bottom (with tabs: their top),
+    // at most a step down a lap, then a lap there; the levels below the tabs' top as before
+    let spiral_to = if tabs.is_empty() {
+        bottom
+    } else {
+        tab_top.max(bottom)
+    };
+    if op.spiral && spiral_to < top - 1e-9 {
+        let [x, y] = arc_in.first().copied().unwrap_or(p0);
+        enter(
+            b,
+            safe,
+            x,
+            y,
+            top + op.step_down.max(0.5),
+            top,
+            op.plunge_feed,
+        );
+        for q in arc_in.iter().skip(1) {
+            b.line3(q[0], q[1], top, UP, op.feed);
+        }
+        let ring: Vec<[f64; 2]> = path
+            .iter()
+            .skip(1)
+            .chain(std::iter::once(&path[0]))
+            .copied()
+            .collect();
+        let lap: f64 = (0..path.len())
+            .map(|i| {
+                let (a, c) = (path[i], path[(i + 1) % path.len()]);
+                (c[0] - a[0]).dhypot(c[1] - a[1])
+            })
+            .sum::<f64>()
+            .max(1e-9);
+        let laps = ((top - spiral_to) / op.step_down - 1e-9).ceil().max(1.0) as usize;
+        let drop = (top - spiral_to) / (laps as f64 * lap);
+        let mut gone = 0.0;
+        let mut at = p0;
+        for _ in 0..laps {
+            for &q in &ring {
+                gone += (q[0] - at[0]).dhypot(q[1] - at[1]);
+                at = q;
+                b.line3(q[0], q[1], (top - gone * drop).max(spiral_to), UP, op.feed);
+            }
+        }
+        // the last lap flat, at the bottom
+        for &q in &ring {
+            b.line3(q[0], q[1], spiral_to, UP, op.feed);
+        }
+        for q in &arc_out {
+            b.line3(q[0], q[1], spiral_to, UP, op.feed);
+        }
+        leave(b, safe);
+        zs.retain(|&z| z < spiral_to - 1e-9);
+    }
     for z in zs {
         if crate::budget::over() {
             break;

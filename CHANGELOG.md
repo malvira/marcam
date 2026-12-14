@@ -10,6 +10,22 @@
   one height the tip runs 0.5 deep at the high end and 5 mm in the air at the low end; on the
   part's edges it is 0.5 all along. Same time (1:19 on the Z1).
 
+### A contour spirals down a wall (2026-12-14)
+
+Mar: "have the end mill circle around the wall in a spiral". A contour takes Spiral: one continuous ramp down round its outline (at most the step down a lap, the same each lap) and then a lap at the bottom, instead of a lap at each level with a step down between. With tabs it ramps down to their top so, then goes level by level over them. Picking a wall turns it on; other contours keep their levels unless it is ticked.
+
+### Walls found listed to pick for a contour (2026-12-14)
+
+Mar: "I would want marcam to detect the edges / contours and add them to the pick list". Picking for a contour, the closed walls found on the part that are not picked yet are listed under the picked ones (Found:, outer walls first, longest first). A click on one picks it, as a click on the wall in the view does; hovering one lights the wall on the part.
+
+### Walls picked for a contour (2026-12-14)
+
+Mar's Gridfinity bin: "there is no way to mill these walls". A contour took only the edge loops of flat faces and the part's outline (cut it out), so a click on a wall picked nothing: the bin's outer walls between its chamfered foot and stepped lip (picked only as the outline, to below the part's bottom), the outer walls of the bin turned over and the walls of its pocket (a surface, or the pocket's). Now a closed vertical wall, outer or inner, is a pick for a contour: a click on it picks it (an entry "Wall Z.. (outer|inner, .. mm round)"), and the contour traces it with the side of the mill, from the stock's top down to the wall's foot. Several walls are worked in turn. Where the part hangs over the wall above its foot (the stacking lip's ledge over the bin's pocket walls, 1.6 mm), no straight cutter from above reaches under it: the contour keeps that far off the wall, as close as it gets without cutting the part, and says so. `tests/contour_walls.rs`, usereye's "walls picked for a contour".
+
+### A contour keeps a radius off corners tighter than the tool (2026-12-14)
+
+A contour's path was its outline's every edge moved over by the tool's radius and joined where they cross. Round a corner made of many short edges and rounder than the tool by less than that (a pocket's 1.1 mm corners for a 3.175 mm cutter), the moved edges crossed the wrong way and the path looped back out into the part: 0.35 mm into the corners of Mar's Gridfinity bin's pocket. Where the moved edges cross, the path is now the loop a radius from the outline, traced on a 0.02 mm grid: into such a corner only as far as the tool fits. Every other contour is as it was. `tests/contour_corners.rs`.
+
 ### Order: pieces cut in a short tour (2026-12-10, branch feature/survey-7-order)
 
 (The toolpath survey's item 7) Rotary deburr, adaptive finishing and rotary adaptive finishing have a new field, **Order**. `nearest` is as it was: rotary deburr cuts its edges in the order it finds them, and the adaptive finishes go to the nearest chain of levels on the steep walls next, one at a time. `tour` plans the order as a whole: nearest next first, then runs of one to three pieces moved to where they add least travel, for as long as that shortens the tour. Rotary deburr's edges are also cut from whichever end is nearer, and A starts from the turn nearest where it is. On a bar studded with 48 small bosses (`tests/fixtures/studded_bar`), deburring their edges took 9 min 05 s (5 min 55 s of rapids); in a tour, the same cuts take 4 min 14 s (1 min 04 s of rapids). On the finned hub, the fins' edges take 1 s less, and the adaptive finish of its fins about the same (its chains were already well ordered).
@@ -44,6 +60,14 @@
 - (fix, 12-12) The passes along the walls beside a seam on the part no longer cut into a blade
   where the wall turns sharply round (op_impeller: 0.1 mm into a blade, now 0.0055 mm): they go
   cell by cell through what the level cleared.
+
+### Fixed: a flipped setup's stock hid the part (2026-12-14)
+
+A setup that starts with what the setup before left (turned over, or carried onto the 4th axis) drew
+that piece as an opaque solid, so the part inside it could not be seen. It is drawn as any stock a
+setup starts with: the light see-through tint and its outline (Mar: "it should just be an outline").
+Its outline is the edges on its outside (the block's edges, a pocket's rim on its top, a bar's ends),
+not the steps of the cut inside it.
 
 ### usereye's NC exports writes its file again into a folder of its own (2026-12-14)
 

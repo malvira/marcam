@@ -2790,10 +2790,11 @@ async function drawModel(opts) {
         if (v.modelKey !== key) return;
         v.carriedError = r?.triangles?.length ? null : "no triangles";
         if (r?.triangles?.length) {
-          // (Mar: "the carried over stock looks weird ... should be solid render") the cut
-          // piece as the setup before's simulation drew it: solid, smooth, no edge lines (a
-          // fine mesh's edges were hundreds of stripes through a see-through tint)
-          const o = carriedSolid(THREE, r.triangles);
+          // (Mar, 2026-12-13: "when doing a flipped setup, the stock outline is rendering as
+          // solid. it should just be an outline") the cut piece drawn as any stock a setup
+          // starts with: the see-through tint and its outline (stockObject), so the part shows
+          // through it. (It was an opaque solid since 2026-11-24, and hid the part.)
+          const o = carriedStock(THREE, r.triangles);
           o.userData.carried = true;
           clear(groups.stock);
           groups.stock.add(o);
@@ -2963,7 +2964,11 @@ function carryGuide(THREE, [lo, hi]) {
   return g;
 }
 
-function carriedSolid(THREE, tris) {
+/** The cut piece a setup starts with, welded (shared corners, so its outline is drawn only where
+ *  its faces meet at an angle), drawn as the stock is: see meshes.js stockObject. Its outline is
+ *  the edges on its outside (on its box's sides: the block's edges, a pocket's rim on its top, a
+ *  bar's ends), not the cut's steps inside it (hundreds of stripes, Mar 2026-11-24). */
+function carriedStock(THREE, tris) {
   const at = new Map();
   const pos = [];
   const idx = new Uint32Array(tris.length / 3);
@@ -2981,8 +2986,19 @@ function carriedSolid(THREE, tris) {
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals();
-  const grp = new THREE.Group();
-  grp.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(...colorRgb("uncut")), roughness: 0.7 })));
+  const grp = stockObject(THREE, g);
+  const lines = grp.children.find((c) => c.isLineSegments);
+  g.computeBoundingBox();
+  const lo = g.boundingBox.min.toArray(), hi = g.boundingBox.max.toArray();
+  const eps = 1e-3 * Math.max(1, ...hi.map((h, k) => h - lo[k]));
+  const on = (a, b, k, v) => Math.abs(a[k] - v) <= eps && Math.abs(b[k] - v) <= eps;
+  const all = lines.geometry.getAttribute("position").array, kept = [];
+  for (let i = 0; i < all.length; i += 6) {
+    const a = [all[i], all[i + 1], all[i + 2]], b = [all[i + 3], all[i + 4], all[i + 5]];
+    if ([0, 1, 2].some((k) => on(a, b, k, lo[k]) || on(a, b, k, hi[k]))) kept.push(...a, ...b);
+  }
+  lines.geometry.dispose();
+  lines.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(kept, 3));
   return grp;
 }
 

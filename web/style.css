@@ -290,6 +290,8 @@ body.stale #gcode, body.stale #view3d, body.stale #side { opacity: 0.45; }
 .pick-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 4px 1px 9px; font-size: 12px; }
 .pick-chip:hover { box-shadow: 0 0 0 2px #f59e0b; } /* lit on the part, as here */
 .pick-chip button { background: transparent; border: none; color: #fff; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 4px; }
+.pick-found { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px dashed var(--accent); background: var(--bg); color: var(--ink); cursor: pointer; }
+.pick-found:hover { box-shadow: 0 0 0 2px #f59e0b; } /* lit on the part, as a picked chip */
 .pick-notes { color: var(--warn); margin: 2px 0 4px; }
 .detected { flex-wrap: wrap; gap: 4px; align-items: center; }
 .detected-btn { font-size: 12px; padding: 1px 8px; border-radius: 999px; }

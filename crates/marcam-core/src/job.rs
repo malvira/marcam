@@ -1305,6 +1305,11 @@ pub struct Contour {
     /// tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// Spiral (Mar's Gridfinity bin: "circle around the wall in a spiral"): one continuous ramp
+    /// down round the outline, at most `step_down` a lap, then one lap at the bottom; with tabs
+    /// down to their top so, then a level at a time over them. Off: a lap at each level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spiral: bool,
 }
 
 fn is_true(v: &bool) -> bool {
