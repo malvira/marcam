@@ -6803,7 +6803,7 @@ try {
     if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
     await waitFor(() => read("!!document.querySelector('#opForm [name=follow]')"), "the trace's form", 60000);
     await settled();
-    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => vis(l)).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(side|follow the edge|depth|offset|cut through)/i.test(f)); })()`);
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(side|follow the edge|depth|offset|cut through)/i.test(f)); })()`);
     const prompt = await read("document.getElementById('pickNone')?.textContent || ''");
     check("trace: its form (side, follow the edge's heights, depth, offset, cut through) and the prompt to pick an edge",
       fields.length >= 5 && /edge/.test(prompt), JSON.stringify({ fields, prompt }));
