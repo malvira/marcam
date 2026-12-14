@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Pocket areas (Kiri:Moto set K4, branch feature/kiri-k4-area)
+
+- A pocket's picks at one top and depth are now one area, cleared as one, instead of each
+  cleared on its own: faces side by side too narrow for the tool alone are cleared together.
+- An edge loop can be picked for a pocket: the area inside it, down to its height.
+- New pocket fields: Expand area (grow or shrink the area), Smooth area (round its corners),
+  Walls only (the lap round the walls alone) and Finish cut (the lap before the walls' that far
+  in, so the last lap takes exactly that much).
+
 ### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 - A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every

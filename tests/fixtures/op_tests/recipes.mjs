@@ -108,6 +108,10 @@ export const RECIPES = {
     await op(app, "3D waterline finishing", T.flat25, [], { min_slope: 0, step_down: 2 });
     // K1 after: Outline, nothing picked
     await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
+    // K4 before: a pocket on the bin's top rim, every offset loop; after: the walls' lap only
+    // with a 0.2 mm finish cut, and the area shrunk 0.3 mm off the walls
+    await op(app, "Pocket (3-axis)", T.flat25, ["^Flat face at Z-1\\.00"], {});
+    await op(app, "Pocket (3-axis)", T.flat25, ["^Flat face at Z-1\\.00"], { walls_only: true, area_offset: -0.3 });
     await finish(app, "kiri_set");
   },
 

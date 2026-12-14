@@ -1468,13 +1468,74 @@ pub fn metric_by_major(d: f64) -> (f64, f64) {
         .expect("a list")
 }
 
+/// (Kiri:Moto set, K4) Pocket regions at the same top and depth (and a flat floor) merged into
+/// one each: their outlines' union. Others as they are, in their order.
+fn one_area(regions: Vec<Value>) -> Vec<Value> {
+    let key = |r: &Value| {
+        (r["follow_floor"] != true).then(|| {
+            (
+                (r["top"].as_f64().unwrap_or(f64::NAN) * 1000.0).round() as i64,
+                (r["depth"].as_f64().unwrap_or(f64::NAN) * 1000.0).round() as i64,
+            )
+        })
+    };
+    let mut out: Vec<Value> = Vec::new();
+    let mut groups: Vec<((i64, i64), Vec<usize>)> = Vec::new();
+    for (i, r) in regions.iter().enumerate() {
+        if let Some(k) = key(r) {
+            match groups.iter_mut().find(|(g, _)| *g == k) {
+                Some((_, v)) => v.push(i),
+                None => groups.push((k, vec![i])),
+            }
+        }
+    }
+    let mut done = vec![false; regions.len()];
+    for (i, r) in regions.iter().enumerate() {
+        if done[i] {
+            continue;
+        }
+        let Some(k) = key(r) else {
+            out.push(r.clone());
+            continue;
+        };
+        let members = &groups.iter().find(|(g, _)| *g == k).expect("grouped").1;
+        if members.len() == 1 {
+            out.push(r.clone());
+            continue;
+        }
+        let sets: Vec<Vec<Vec<[f64; 2]>>> = members
+            .iter()
+            .map(|&m| serde_json::from_value(regions[m]["paths"].clone()).unwrap_or_default())
+            .collect();
+        let paths = crate::offset::area(
+            &sets,
+            0.0,
+            0.0,
+            crate::strategy::three_axis::POCKET_FIELD_CELL,
+        );
+        let mut m = r.clone();
+        m["paths"] = json!(paths
+            .iter()
+            .map(|l| l
+                .iter()
+                .map(|q| [round_um(q[0]), round_um(q[1])])
+                .collect::<Vec<_>>())
+            .collect::<Vec<_>>());
+        out.push(m);
+        for &j in members {
+            done[j] = true;
+        }
+    }
+    out
+}
+
 /// The kinds an operation type takes, in order of preference (empty: picking does not apply).
 pub fn accepts(op_type: &str) -> &'static [&'static str] {
     match op_type {
         "drill" | "bore" => &["hole", "counterbore"],
         "thread_mill" => &["hole", "boss"],
         "chamfer" => &["hole", "pocket", "outline", "edge_loop"],
-        "pocket" => &["pocket", "slot", "flat_face", "step"],
+        "pocket" => &["pocket", "slot", "flat_face", "step", "edge_loop"],
         "contour" => &["edge_loop", "outline"],
         "face" => &["flat_face", "step", "side_face"],
         "raster3d" | "rough3d" | "waterline" | "adaptive_finish" => {
@@ -1625,11 +1686,40 @@ pub fn apply(
             first.get_or_insert(v);
         }
         let mut v = first.unwrap_or_default();
-        v.insert("regions".into(), Value::Array(regions));
-        notes.push(format!(
-            "{} picked: each is worked in turn (nearest next), to its own depth",
-            picks.len()
-        ));
+        // (Kiri:Moto set, K4) a pocket's picks at one top and depth are one area: their
+        // outlines' union, cleared as one (two faces side by side left a ridge between them,
+        // each cleared a tool's radius inside its own outline)
+        let before = regions.len();
+        if op_type == "pocket" {
+            regions = one_area(regions);
+        }
+        if regions.len() == 1 {
+            let r = regions.remove(0);
+            for k in ["paths", "top", "depth"] {
+                if let Some(x) = r.get(k) {
+                    v.insert(k.into(), x.clone());
+                }
+            }
+            v.insert("regions".into(), json!([]));
+            notes.push(format!(
+                "{} picked: one area (their outlines together), cleared as one",
+                picks.len()
+            ));
+            return Ok((v, notes));
+        }
+        v.insert("regions".into(), Value::Array(regions.clone()));
+        notes.push(if regions.len() < before {
+            format!(
+                "{} picked: those at one top and depth are one area; {} areas worked in turn, each to its own depth",
+                picks.len(),
+                regions.len()
+            )
+        } else {
+            format!(
+                "{} picked: each is worked in turn (nearest next), to its own depth",
+                picks.len()
+            )
+        });
         return Ok((v, notes));
     }
     let f = |p: &Pickable, k: &str| p.data[k].as_f64().unwrap_or(0.0);
@@ -1759,6 +1849,9 @@ pub fn apply(
             }
             let paths = if p.kind == "flat_face" || p.kind == "step" {
                 face_paths(p, cx.tool_diameter.map(|d| d / 2.0))
+            } else if p.kind == "edge_loop" {
+                // (K4) an edge loop as the area, down to its height
+                vec![p.data["path"].clone()]
             } else {
                 let outline = p.data["outline"].clone();
                 // (open at the part's side: run past it there)
@@ -1819,7 +1912,11 @@ pub fn apply(
             } else if cx.op.as_ref().is_some_and(|o| o["follow_floor"] == true) {
                 v.insert("follow_floor".into(), json!(false));
             }
-            if p.kind == "flat_face" || p.kind == "step" {
+            if p.kind == "edge_loop" {
+                let top = cx.stock_top.unwrap_or(f(p, "z")).max(f(p, "z"));
+                v.insert("top".into(), json!(round_um(top)));
+                v.insert("depth".into(), json!(round_um((top - f(p, "z")).max(0.01))));
+            } else if p.kind == "flat_face" || p.kind == "step" {
                 // a flat face as the floor: from the stock top (or the face) down to it
                 let top = cx.stock_top.unwrap_or(f(p, "z"));
                 v.insert("top".into(), json!(round_um(top)));

@@ -182,7 +182,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
-  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. Features picked for a pocket at one top and depth are one area, their outlines' union (Kiri:Moto set, K4), and an edge loop is an area down to its height; the area can be grown or shrunk (`area_offset`), its corners rounded (`area_smooth`), cleared by its walls' lap alone (`walls_only`), or with a `finish_cut` before that lap.
   A tool given an `edge_radius` (and `runout`) in the project (survey item 39) has its cuts fed
   fast enough for a clean chip ([docs/profiles.md](docs/profiles.md)). A `contour` is cut `climb` (the default, or the
 
