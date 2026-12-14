@@ -29,7 +29,7 @@ function run(cost, frames, turns) {
   const ex = Object.create(ExactStock.prototype);
   const q = (value) => ({ value });
   Object.assign(ex, {
-    uniforms: { exLeftR: q(2), exCut: q(10), exReuse: q(0), exBgOn: q(0), exDirtyLo: q(V()), exDirtyHi: q(V()), exReuseColor: q(0), exReuseDepth: q(0), exReusePos: q(0), exMVP: q({ copy() {} }) },
+    uniforms: { exLeftR: q(2), exCut: q(10), exReuse: q(0), exBgOn: q(0), exDirtyLo: q(V()), exDirtyHi: q(V()), exReuseColor: q(0), exReuseDepth: q(0), exReusePos: q(0), exMVP: q({ copy() {} }), exWorkMax: q(20000) },
     mesh: { matrix: m([1]), matrixWorld: m([1]) }, splatRt: { texture: [0, 0], depthTexture: 0 }, prev: { cut: 10, rt: { width: 800, height: 600 } }, prevExact: true, segBoxes: null, THREE: { Vector2: class {} }, _size: {},
     lights() {}, relight() {}, withPose: (c, f) => f(), movesBox: () => [[1, 1, 1], [-1, -1, -1]], screenShare: () => 0, setDirty() {}, barRect: () => [0, 0, 800, 600], runJob() { throw new Error("no job asked for"); },
     castHoles(r, c, rt, size, points, y0, y1) {
@@ -53,7 +53,9 @@ function run(cost, frames, turns) {
   try {
     for (let f = 0; f < frames; f++) {
       if (turns(f)) cam.matrixWorld = m([f + 1]);
-      globalThis.__marcam = { exactNoRefine: true };
+      // (the moving frame's stopped rays resumed before it is shown: exact_same and usereye's, on a
+      // real GPU; here the bands' batches only)
+      globalThis.__marcam = { exactNoRefine: true, exactMoveWork: 0 };
       ex.step(renderer, cam, {}, work);
       if (!turns(f)) still++;
       now += 1000 / 60;

@@ -67,6 +67,11 @@ pub enum ToolEntry {
         /// [`crate::profiles::pick_preset`]).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         cutting: Vec<crate::profiles::Preset>,
+        /// (survey item 39) The tool's edge radius and runout (mm): the feed guard's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edge_radius: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runout: Option<f64>,
     },
     Inline(Tool),
 }
@@ -447,6 +452,10 @@ pub struct Setup {
     /// (3-axis on a block). Absent: a bar takes any operation, a block the 3-axis ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// (survey item 44) What its part's features are recognised as for picking: "more" adds
+    /// slots, steps, counterbores and (indexed) holes into its sides; absent, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<String>,
     pub stock: StockDef,
     /// Stock material (see [`crate::profiles::MATERIALS`]): picks the tools' cutting data
     /// for new operations. Absent: not set (computed defaults).
@@ -555,6 +564,7 @@ impl Project {
                 name: "Rotary setup".into(),
                 machine: job.machine.clone(),
                 kind: None,
+                features: None,
                 stock: StockDef::Cylinder {
                     radius: job.stock.radius,
                     length: job.stock.length,
@@ -2246,6 +2256,8 @@ mod tests {
             tool: "spiral-o-metal-3.175x12".into(),
             description: None,
             cutting: vec![],
+            edge_radius: None,
+            runout: None,
         };
         let text = serde_json::to_string(&p).unwrap();
         let (p2, _) = Project::from_json_any(&text).unwrap();

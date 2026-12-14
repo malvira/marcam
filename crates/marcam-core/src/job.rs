@@ -88,6 +88,12 @@ pub struct PostOptions {
     /// the G-code's numbers are written from there; nothing planned changes (Mar: the WCS).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub origin: [f64; 3],
+    /// (survey item 44) Fit the program's tools into a tool changer of this many slots (a
+    /// Carvera's 6): each tool change to a slot, the tools loaded before it listed, and a stop
+    /// (`M0`) before each tool to swap in by hand, the one wanted furthest ahead giving up its
+    /// slot. None: the tools' own numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changer_slots: Option<u32>,
 }
 
 impl PostOptions {
@@ -672,6 +678,18 @@ pub struct Tool {
     /// library: see [`crate::finish_profile`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<Box<crate::finish_profile::FinishProfile>>,
+    /// (survey item 39) Its cutting edges' radius (mm, a few microns: 0.002 to 0.005 for
+    /// carbide): with it set, cuts are fed fast enough for a clean chip (see
+    /// [`crate::feed_guard`]). None: no guard (as before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_radius: Option<f64>,
+    /// (survey item 39) Its runout in the spindle (mm, measured): over half the guard's chip,
+    /// one flute is counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runout: Option<f64>,
+    /// Its number of flutes (from the tool library when the edge radius is set; 2 if not known).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flutes: Option<u32>,
 }
 
 impl Tool {
@@ -692,6 +710,9 @@ impl Tool {
             holder_diameter: None,
             holder_length: None,
             finish: None,
+            edge_radius: None,
+            runout: None,
+            flutes: None,
         }
     }
 }
@@ -1309,6 +1330,11 @@ pub struct Raster3d {
     /// (ball or V-bit); `stepover` is used otherwise.
     #[serde(default)]
     pub scallop: f64,
+    /// (survey item 40) A finish's target roughness Ra (microns): sets the scallop (and so the
+    /// stepover) from it, less the feed marks at the feed and spindle speed (see
+    /// [`crate::roughness`]); the program says the estimate. 0: the scallop or stepover as set.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ra: f64,
     /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
     /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
     /// spacing as given.
@@ -1978,6 +2004,10 @@ pub struct RotaryFinish {
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
+    /// (survey item 26) Write runs of moves at one A that lie on a circle in X-Z (within the
+    /// tolerance) as G2/G3 arcs in G18, not straight segments. Off: straight moves (as before).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arc_fit: bool,
 
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
