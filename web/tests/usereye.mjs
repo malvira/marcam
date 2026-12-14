@@ -6814,6 +6814,14 @@ try {
       await still();
       at = await read(faceAt(pred));
     }
+    // (a 4 mm hole's wall is small in the whole part's view: the camera close to it, looking
+    // down into it at a slant)
+    if (!at) {
+      await read(`(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick.list.find(${pred}); if (!target) return false; const want = new Set(target.faces); const tri = t.regions.tri; const c = [0, 0, 0]; let n = 0; for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (let d = 0; d < 9; d++) c[d % 3] += tri[9 * k + d]; n += 3; } if (!n) return false; const w = t.pickMesh.localToWorld(new v.THREE.Vector3(c[0] / n, c[1] / n, c[2] / n)); v.controls.target.copy(w); v.camera.position.set(w.x + 6, w.y - 6, w.z + 14); v.controls.update(); window.__marcam.kickView?.(); return true; })()`);
+      await sleep(800);
+      await still();
+      at = await read(faceAt(pred));
+    }
     if (at) {
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
