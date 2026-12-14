@@ -3269,7 +3269,13 @@ try {
     check("rotary deburr, offered in the menu and picked with the 90° V-bit on the finned hub: the fins' top edges followed (X and A together), clean",
       offeredW && wallR.xa > 50 && wallR.plunges >= 4 && wallR.tabs.length && wallR.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallR.verifier) && !wallR.error, JSON.stringify({ offeredW, wallR }));
     // (survey item 7) Order in its form, nearest at first; tour: the same edges, planned again, clean
-    const ord = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=order]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    // (an advanced field: under the form's More, as the UI overhaul put those, and a choice of two
+    // shown as its segmented control, its select hidden; full-31: read as not shown)
+    await openMore("opEditor");
+    // (full-31: below the form's fold, read as not shown) brought into view first
+    await read(`(() => { const e = document.querySelector('#opForm [name=order]'); (e?.__seg || e)?.scrollIntoView({ block: 'center' }); return true; })()`);
+    await sleep(300);
+    const ord = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=order]'); return { shown: !!e && vis(e.__seg || e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
     await read(`document.querySelector('#opForm [name=order]')?.scrollIntoView({ block: 'center' }), true`);
     await read(`(() => { const e = document.querySelector('#opForm [name=order]'); if (!e) return false; e.value = 'tour'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await waitFor(() => read("JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_deburr')?.order === 'tour'"), "order tour", 20000).catch(() => {});
@@ -4407,7 +4413,10 @@ try {
       await sleep(300);
     }
     const keep = await read("document.querySelector('#opForm [name=x_range]').value");
-    await read("document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }), true");
+    // (full-31: Advanced still folded, the field below the form's fold: the click landed on
+    // Advanced's title and nothing was typed) Advanced open, the field brought into view
+    await read("(() => { const d = document.getElementById('opAdvanced'); if (d) d.open = true; document.querySelector('#opForm [name=x_range]').scrollIntoView({ block: 'center' }); return true; })()");
+    await sleep(300);
     await typeInto("#opForm [name=x_range]", "59.6 69.6");
     const offPart = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; for (const e of document.querySelectorAll('body *')) if (!e.children.length && vis(e) && /is off the part, at/.test(e.textContent)) return e.textContent.trim(); return null; })()`), "said to be off the part", 60000).catch(() => null);
     check("its X range typed off the part: \"its X range 59.6 to 69.6 is off the part, at ... to ...\" on the screen, nothing of flutes", !!offPart && /X range 59\.6 to 69\.6 is off the part, at -?[0-9.]+ to -?[0-9.]+/.test(offPart) && !/flute/.test(offPart), offPart || "nothing said");
@@ -4426,7 +4435,8 @@ try {
       const vis = ${VISIBLE};
       const st = window.__marcam.state, g = window.__marcam.partingHandles.state;
       const f = document.getElementById('opForm');
-      const val = (n) => { const e = f?.elements[n]; return e && vis(e) && !e.closest('#opAdvanced') && !e.closest('#opMore') ? e.value : null; };
+      // (a choice of 2 to 4 shown as its segmented control since the UI overhaul, its select hidden)
+      const val = (n) => { const e = f?.elements[n]; return e && vis(e.__seg || e) && !e.closest('#opAdvanced') && !e.closest('#opMore') ? e.value : null; };
       let lo = Infinity, hi = -Infinity, deep = Infinity;
       for (const p of st.result?.programs || []) { let on = false, x = null, z = null; for (const l of String(p.gcode || '').split('\\n')) { if (/^\\(---/.test(l)) on = /parting at X/.test(l); if (!on) continue; const X = /X(-?[0-9.]+)/.exec(l), Z = /Z(-?[0-9.]+)/.exec(l); if (X) x = +X[1]; if (Z) z = +Z[1]; if (x != null && z != null && z < st.three.bounds.R - 0.5) { lo = Math.min(lo, x); hi = Math.max(hi, x); deep = Math.min(deep, z); } } }
       return { x: val('x'), side: val('side'), stop: val('stop_radius'), shown: !!g.root?.visible, line: g.ring ? +g.ring.position.x.toFixed(2) : null, neck: g.neck ? +g.neck.scale.y.toFixed(2) : null, band: g.now ? [g.now.lo, g.now.hi].map((v) => +v.toFixed(2)) : null, cuts: [lo, hi, deep].map((v) => +v.toFixed(2)), marks: (g.marks || []).filter((m) => m.visible).map((m) => +m.position.x.toFixed(2)), at: ['x', 'stop_radius'].map((k) => window.__marcam.partingHandles.screenOf(k)) };

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye reads the operation form as the UI overhaul draws it (2026-12-14)
+
+Three usereye checks read the form as it was before the UI overhaul (full-31): rotary deburr's Order (under More, a segmented control, below the form's fold), a roughing's X range typed off the part (under Advanced, still folded: nothing was typed) and a parting's tool side (a segmented control, its select hidden). They now open the section, bring the field into view and read the control shown. Tests only.
+
 ### Descents fed by the stock (survey item 45, branch feature/survey-45-descent)
 
 - 3D finishing, waterline, adaptive finishing, rotary wall finishing, rotary flowline and rotary
