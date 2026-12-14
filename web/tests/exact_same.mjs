@@ -177,9 +177,12 @@ try {
     // by tile, whole 128 px tiles a ten-thousandth of a millimetre apart, the same with no budget at
     // all and on the shader before this one (v4.3.1): how many pixels differ is not held to the
     // allowance. Each the stock in both or neither, of the same operation, its colour as the
-    // allowance holds it and its point within 0.001 mm (the tiles differing printed)
+    // allowance holds it and its point within 0.002 mm (the tiles differing printed). (Mar,
+    // 2026-12-13: "allow 0.002mm") the RTX 5080's two answers reach 0.00118 mm on 11 whole tiles
+    // at budgets of 1,000 and more, with no budget too: 0.001 mm held this check red there
+    const TILE_MM = 0.002;
     const r = JSON.parse(await js(`await window.__resumed(${b}, ${ref})`));
-    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.worstMm <= ALLOWED_MM, r);
+    check(`rays stopped at a budget of ${b} and resumed: as cast ${ref ? `at ${ref}` : "with no budget"}`, r.drawn && r.rounds >= 1 && r.stoppedFirst > 0 && r.left === 0 && r.coverage === 0 && r.op === 0 && r.colour <= ALLOWED * r.all && r.worstMm <= TILE_MM, r);
     }
     await js("(delete window.__marcam.exactWorkScale, delete window.__marcam.exactResumeWork, true)");
   }

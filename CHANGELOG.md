@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Tests: the resumed rays' check allows 0.002 mm across a tile (2026-12-13)
+
+exact_same's check of rays stopped at a budget and resumed allowed whole 128 px tiles of the knob to take
+the GPU's other answer within 0.001 mm; on the RTX 5080 they reach 0.00118 mm at budgets of 1,000 and
+more, with or without a budget. Now within 0.002 mm (Mar, 2026-12-13: "allow 0.002mm"). The other checks
+keep 0.001 mm.
+
 ### Fixed: a hand tool swap stops a Makera machine
 
 - The stop before a tool swapped in by hand (a setup's `changer_slots`) was written as `M0`,
