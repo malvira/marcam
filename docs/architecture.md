@@ -119,6 +119,12 @@ facing and rect pockets, offset loops (outline pockets, faces bounded by a face,
 part's floor), rows of facing to the stock's edges and adaptive pockets' wall laps cut so; an
 adaptive pocket clears only the cells where the block stands above the level (`standing`). With
 nothing cut before (or the material all along a pass) a pass is planned byte for byte as before.
+Such an operation's `Move::Operation` carries `on_stock_from`: the first operation whose cuts it
+planned around (the program's first, or the setup's first when it saw the programs before). A named
+NC export posts the operations as planned for the setup (`export::splice`), so one that holds it
+without one of those (and with no export before it holding it, the exports run in their order) would
+cut stock it took for air: `export::left_out` names them, and the app does not write that export but
+says which operation to tick (`exports_json`'s `refused`).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
@@ -405,6 +411,14 @@ hundredths, 2026-12-10). The GPU block simulation's numbers (`marcam-wasm`, from
 mesh at hand there) are still along Z.
 
 ## Verification
+
+- **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids. Between a
+  `SOFT_BEGIN` and a `SOFT_END` comment (survey item 45: operations with `descents = "stock"`,
+  `soft_op` in `lib.rs`; marked by `relax_descents` on a 0.05 mm heightmap of the stock as cut so
+  far, next to `guard_descents`, and on the bar by `relax_descents_bar` on a 0.05 mm dexel stock;
+  a run of descents is checked on the stock before the run) descents are not held to the plunge
+  feed.
+- **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation.
 
 - **Verifier (`verify.rs`)**: G-code read back for fast descents and low X/A rapids.
 - **Gouge check (`gouge_check`, `lib.rs`)**: drop-cutter against the part, by operation. Turned

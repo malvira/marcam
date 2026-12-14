@@ -415,6 +415,7 @@ mod tests {
             cycle: None,
             verbatim: None,
             verbatim_at: None,
+            on_stock_from: None,
         });
         b.tool_change(1, 12000);
         b.rapid_r(15.0);

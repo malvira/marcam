@@ -178,8 +178,11 @@ posted = "9f0c3a1b2d4e5f60"          # written by the app; optional
 posted_at = "2026-11-28T05:10:00Z"
 ```
 
-`plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, lines,
-fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint}`.
+`plan_and_post` (WebAssembly) returns `exports: [{name, operations, missing, refused, lines,
+fingerprint, gcode}]` for the setup planned; Rust: `marcam::export::{splice, fingerprint,
+left_out}`. `refused` (else null): why the export is not written, no G-code: it holds an operation
+planned on the stock earlier ones left (`Move::Operation`'s `on_stock_from`) without one of them,
+and no export before it (exports run in their order) holds it (`left_out`).
 An export's header carries the program's notes and the warnings of the operations in it only
 (`Toolpath::note_ops` says which operation each warning came from).
 

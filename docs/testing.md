@@ -317,7 +317,11 @@ material left in its way; a facing, a rect pocket, an outline pocket, ramped or 
 after a deeper pocket feed under 5% (adaptive 15%) of what they did over it, the simulated block the same as
 cutting everything; a facing or a pocket alone byte for byte as with in-process stock off), and usereye's
 "facing after a deeper cut" (`tests/fixtures/rest_facing/rest_facing.marcam.toml` opened: the facing's
-G-code under 30 mm over the cleared pocket, the program clean).
+G-code under 30 mm over the cleared pocket, the program clean). An NC export of the facing without the
+pocket it skips (and none before it with the pocket): `in_process.rs` (`export::left_out` names the
+pocket; with it in the export or one before, nothing) and usereye's "an export without the cut it
+skips" (`tests/fixtures/rest_export`: the facing's export first not written, its row saying to tick
+pocket1; the pocket's export, then the facing's again, written).
 Adaptive 3D roughing's flats: `crates/marcam-core/tests/rough_flats.rs` (a block with a pocket whose
 floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
 simulated floor at that height, no gouge; a floor on a step-down adds no level; survey item 45's ridge
@@ -492,6 +496,13 @@ helper `tests/op_parts/mod.rs`): both plan clean (gouge <= 0.01 mm, no NC issue;
 build ran the flat 3.03 mm into the back disc and fed its descents at the cutting feed), the flank
 program under a tenth of the lines and 0.3 of the time, warning that it cut 8 walls short at the
 disc and cannot follow the blades' twist (mean 0.14 mm left on the faces against 0.013).
+
+Descents fed by the stock (survey item 45): `crates/marcam-core/tests/descents.rs` on
+`tests/fixtures/descents/descents_before_after.marcam` (item 38's ridge, roughed, then up and
+down its flanks; item 33's pocket, 3.175 then 1 mm ball rows): the same moves, marked descents,
+clean NC, quicker (about 45 s; the ridge's roughing is most of it; the project's rotary setups
+on item 3's blades are checked by the CLI run in the item's README, not here); `verify.rs`'s
+`marked_descents_may_run_at_the_cutting_feed`. The usereye section "descents by stock" opens it. On the op test part `op_impeller`: `tests/op_parts_survey45.rs` runs its wall finishing after its roughing with descents at the plunge feed and fed by the stock (both clean; the same moves, the stock's descents marked, the time saved and the marked runs each in a band).
 
 ## Goldens
 

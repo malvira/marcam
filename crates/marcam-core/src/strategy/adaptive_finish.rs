@@ -3334,6 +3334,7 @@ pub fn plan_bar(
         plunge_feed: op.plunge_feed,
         ramp_angle: op.ramp_angle,
         smoothing: None,
+        descents: op.descents.clone(),
         order: op.order,
     };
     let grown = stock.map(|s| grow(s, dc.cutter().radius()));

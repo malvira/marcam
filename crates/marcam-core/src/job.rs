@@ -1430,6 +1430,16 @@ pub struct Raster3d {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) How its descents along the surface are fed. "plunge" (the default,
+    /// as before): every descent steeper than the ramp at the plunge feed. "stock": at the
+    /// cutting feed, unless the tool's tip goes down into more than [`soft_stock`] of the stock
+    /// as cut so far (the block's first levels, a corner the tools before did not reach): those
+    /// keep the plunge feed. The program marks the descents fed so, for the NC check.
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// 3-axis: the part's surface finished to one scallop height, region by region (see
@@ -1481,6 +1491,14 @@ pub struct AdaptiveFinish {
     /// Smoothing tolerance (mm); None: a small part of the scallop; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
     /// The order its pieces are cut in ([`ChainOrder`]).
     #[serde(default, skip_serializing_if = "is_default_order")]
     pub order: ChainOrder,
@@ -1595,6 +1613,21 @@ pub struct Vcarve {
 
 fn default_pattern() -> String {
     "zigzag".into()
+}
+
+fn default_descents() -> String {
+    "plunge".into()
+}
+
+fn is_plunge_descents(d: &String) -> bool {
+    d == "plunge"
+}
+
+/// (survey item 45) The stock (mm) a tool's tip may go down into at the cutting feed, with
+/// `descents = "stock"`: a finishing allowance, `leave` mm left on the part plus 0.05, and at
+/// least a tenth of the tool's diameter.
+pub fn soft_stock(leave: f64, diameter: f64) -> f64 {
+    (leave.max(0.0) + 0.05).max(0.1 * diameter)
 }
 
 fn default_on_faces_by() -> String {
@@ -2232,6 +2265,14 @@ pub struct RotaryFlowline {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// Rotary wall finishing: finish the walls that radiate from the axis (an impeller's blade
@@ -2301,6 +2342,14 @@ pub struct RotaryWall {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
 }
 
 /// Rotary adaptive finishing (4-axis simultaneous): the part's surface round the bar finished to
@@ -2363,6 +2412,14 @@ pub struct RotaryAdaptiveFinish {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 45) Descents along the surface: "plunge" (the default, as before) or
+    /// "stock" (at the cutting feed unless the tool's bottom goes into more than
+    /// [`soft_stock`] of the stock as cut so far), as [`Raster3d::descents`].
+    #[serde(
+        default = "default_descents",
+        skip_serializing_if = "is_plunge_descents"
+    )]
+    pub descents: String,
     /// The order its pieces are cut in ([`ChainOrder`]).
     #[serde(default, skip_serializing_if = "is_default_order")]
     pub order: ChainOrder,

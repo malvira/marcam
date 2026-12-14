@@ -17,6 +17,26 @@
   8 walls, up to 0.9 mm along X left uncut, with a warning); a wall it cannot reach at all is
   left out with a warning.
 
+### Descents fed by the stock (survey item 45, branch feature/survey-45-descent)
+
+- 3D finishing, waterline, adaptive finishing, rotary wall finishing, rotary flowline and rotary
+  adaptive finishing take Descents (advanced): Plunge feed (the default, as before) or By the
+  stock: descents along the surface at the cutting feed, unless the tool's bottom goes into more
+  than a finishing allowance of the stock as cut so far; those keep the plunge feed. The same
+  moves. Item 33's pocket: 2 h 56 → 1 h 09; item 38's ridge, up and down the flanks: 20:38 →
+  14:16, adaptive finish 25:16 → 20:06; item 3's blades: wall finishing 20:11 → 15:15, rotary
+  adaptive finish 3 h 05 → 1 h 19.
+
+### An NC export without the cut a facing or pocket skips is not written (2026-12-14)
+
+- Since v7.14.2 a 3-axis facing or pocket skips what earlier operations cleared. A named NC export
+  posts the operations as they were planned, so an export of such a facing without the pocket it
+  skips (and with no export before it holding that pocket) would have rapided or fed through stock
+  it took for air. Such an export is now not written: its row shows "⚠ not written" and says which
+  operation to tick ("Tick pocket1 in this export or in one before it"). Exports run in their
+  order, so splitting by tool (the pocket's export, then the facing's) still writes both. The
+  setup's own NC files were safe: each holds its operations in the order they were planned.
+
 ### Rotary flowline passes on the picked faces themselves (2026-12-10, branch feature/survey-5-field)
 
 (The toolpath survey's items 5 and 6) Rotary flowline with picked faces has a new field, **Passes**. `angle` is as it was: passes along the channels, stepped across them by a share of their angle, kept to where the tool rests on the picks. `morph` lays the passes on the picks themselves: a smooth field between the picks' two sides (their edge cut at its front and back, or their two edges), its level curves the passes, as many as the widest place needs for the stepover, so they run from one side to the other, cannot leave the picks and never cross. `geodesic` lays rings a stepover apart in from the picks' edge. The tool is turned to face the part as Lean says (smooth: the whole pass at once). On a twisted, leaning blade's side with root fillets (a 2 mm ball, stepover 0.4 mm): 1,461 moves with morph and the smooth lean against 2,636 by angle, at most 0.21 mm left against 0.31, 9.2% of the side with over 0.05 mm left against 9.9%, planned in 0.23 s against 1.5 s; nothing gouged. `angle` stays the default.

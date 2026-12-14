@@ -7079,6 +7079,42 @@ try {
       form.edges === "part" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify({ form, res }));
     await clean("3D chamfer");
   }
+  // ---------------------------------------------------------------- descents by stock
+  // (survey item 45) its before/after project opened as a person opens it: the pocket's rest
+  // finish has Descents: stock, the project plans clean
+  if (want("descents by stock")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "descents", "descents_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (its setup may start folded: opened as a person does, a click on it)
+    // (below the fold of a long tree, the setup scrolled to first, as a person scrolls to it)
+    await read(`document.querySelector('#tree .tree-setup[data-setup="pocket_after"] [data-act=setup]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
+    await click(`#tree .tree-setup[data-setup="pocket_after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=pocket_after2]')"), "the pocket_after setup's operation", 60000 * SLACK);
+    // (the tree settled after the setup opened, the op scrolled to, and clicked again if its form
+    // did not open: a click while the tree redraws lands on what was there)
+    await settled();
+    const opCss = "#tree .tree-op[data-op=pocket_after2] .tree-label";
+    await read(`document.querySelector('${opCss}')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(300);
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read("(() => { const f = document.getElementById('opForm'); return { d: f?.elements['descents']?.value ?? null }; })()");
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("descents_pocket_after");
+    check("descents by stock: the pocket's rest finish with descents by the stock, the project planned clean",
+      form.d === "stock" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("descents by stock");
+  }
   // ---------------------------------------------------------------- flank cut
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the blades cut with the side of a flat end mill) plans clean, its Flank cut field on
@@ -11615,6 +11651,36 @@ try {
     check("facing after a deeper cut: the program plans clean",
       res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("facing after a deeper cut");
+  }
+  // ---------------------------------------------------------------- an export without the cut it skips
+  // (machine safety) tests/fixtures/rest_export: the facing after the pocket skips what the pocket
+  // cleared. Its NC exports in order: the facing alone (no export before it has the pocket: not
+  // written, and the row and the export's details say which operation to tick), the pocket, then
+  // the facing again (the pocket in the export before it: written)
+  if (want("an export without the cut it skips")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest_export", "rest_export.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=face1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && (window.__marcam.state.result?.exports || []).length === 3"), "its exports made", 240000 * SLACK).catch(() => {});
+    await settled();
+    const ex = await read("(window.__marcam.state.result?.exports || []).map((e) => ({ name: e.name, refused: e.refused || null, fp: !!e.fingerprint, lines: e.lines }))");
+    const rows = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#treeExports .tree-exp')].map((r) => { r.scrollIntoView({ block: 'nearest' }); return { text: vis(r) ? r.textContent.replace(/\\s+/g, ' ').trim() : '', title: [...r.querySelectorAll('[title]')].map((e) => e.title).join(' | ') }; }); })()`);
+    await shot("export_refused");
+    const [alone, pocket, after] = ex;
+    check("an export without the cut it skips: the facing alone first is not written, and it says to tick the pocket",
+      !!alone && !alone.fp && /face1/.test(alone.refused || "") && /pocket1/.test(alone.refused || "") && /Tick pocket1/.test(alone.refused || ""), JSON.stringify(alone));
+    check("an export without the cut it skips: the pocket, then the facing after it: both written",
+      !!pocket && pocket.fp && !pocket.refused && !!after && after.fp && !after.refused && after.lines > 100, JSON.stringify({ pocket, after }));
+    check("an export without the cut it skips: its row in the tree says not written (⚠), with why; the facing after the pocket's does not",
+      rows.length === 3 && /⚠ not written/.test(rows[0].text) && /Tick pocket1/.test(rows[0].title) && !/⚠/.test(rows[2].text), JSON.stringify(rows));
+    await clean("an export without the cut it skips");
   }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
