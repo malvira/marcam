@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Play starts where the playhead was put after Stock is turned off (2026-12-14)
+
+With the playback opened with its stock, then Stock turned off and the playhead put back to the start, Play went straight to the end of the job instead of playing from the start (full-31's e2e). Play now starts from where the playhead was put.
+
+### e2e turns the playback's stock off once it is open (2026-12-14)
+
+The e2e playback check switched Stock off while the playback was still being opened with its stock, and the playback came up with the stock all the same (full-31, a timeout). It now waits for the playback, then switches Stock off. Tests only; the app showing Stock off over a playback opened with it, when switched that early, is noted as its own glitch.
+
 ### e2e expects the drill's counterbore wording (2026-12-14)
 
 The e2e drill check expected "Pick a hole on the part"; since survey item 44 a drill takes a counterbore too and says "Pick a hole or counterbore on the part" (full-31). Tests only.
