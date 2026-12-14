@@ -153,6 +153,248 @@ impl Drop for MaterialGuard {
     }
 }
 
+thread_local! {
+    /// The stock as the operations before left it, for the facing or pocket being planned
+    /// (Mar: "3axis facing or pocket ... recuts them"): see [`InProcessGuard`].
+    static IN_PROCESS: std::cell::RefCell<Option<std::rc::Rc<InProcess>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// How far above a level the material left must stand for a pass there to cut it (mm): what
+/// an earlier cut left at the level itself is not cut again.
+pub const IN_PROCESS_TOL: f64 = 0.02;
+
+/// What the operations before a facing or a pocket left of the stock (in-process stock): its
+/// passes cut only where material is left above their level, linked over the rest.
+pub struct InProcess {
+    /// The block's top per cell (as the operations before left it).
+    pub hm: crate::sim3::Heightmap3,
+    /// The highest material within the tool's reach of each cell (widened past the tool's
+    /// radius by a cell and a half: where a point is in its cell, and the samples between).
+    pub reach: RestMap,
+    /// How far apart a pass is looked at (mm).
+    pub step: f64,
+    /// The longest stretch of air between two cuts of a pass fed through at its level rather
+    /// than left over (mm).
+    pub bridge: f64,
+}
+
+impl InProcess {
+    /// From the block left (`hm`) and the tool's radius.
+    pub fn new(hm: crate::sim3::Heightmap3, radius: f64) -> InProcess {
+        let step = hm.cell;
+        let top = disk_max(&hm.z, hm.nx, hm.ny, hm.cell, radius + 1.5 * hm.cell);
+        let reach = RestMap {
+            x0: hm.x0,
+            y0: hm.y0,
+            cell: hm.cell,
+            nx: hm.nx,
+            ny: hm.ny,
+            top,
+            bot: None,
+        };
+        InProcess {
+            hm,
+            reach,
+            step,
+            bridge: 4.0 * radius,
+        }
+    }
+
+    /// Whether the tool centred at `p` with its tip at `z` cuts material left.
+    pub fn cuts(&self, p: [f64; 2], z: f64) -> bool {
+        self.reach.at_point(p) > z + IN_PROCESS_TOL
+    }
+
+    /// Whether the block at `p` itself stands above `z` (no tool round it).
+    pub fn stands(&self, p: [f64; 2], z: f64) -> bool {
+        self.hm.at(p[0], p[1]) > z + IN_PROCESS_TOL
+    }
+}
+
+/// [`InProcess`] set for the facing or pocket planned while it lives.
+pub struct InProcessGuard;
+
+impl InProcessGuard {
+    pub fn set(v: Option<InProcess>) -> InProcessGuard {
+        IN_PROCESS.with(|m| *m.borrow_mut() = v.map(std::rc::Rc::new));
+        InProcessGuard
+    }
+}
+
+impl Drop for InProcessGuard {
+    fn drop(&mut self) {
+        IN_PROCESS.with(|m| *m.borrow_mut() = None);
+    }
+}
+
+fn in_process() -> Option<std::rc::Rc<InProcess>> {
+    IN_PROCESS.with(|m| m.borrow().clone())
+}
+
+/// The stretches of a pass that cut what the operations before left, at its level `z`.
+struct Runs {
+    /// Each stretch's points, from the last place before it where the tool cuts nothing (or the
+    /// pass's start) to the first after it (or its end); air between two shorter than
+    /// [`InProcess::bridge`] fed through.
+    runs: Vec<Vec<[f64; 2]>>,
+    /// Whether the first stretch starts at the pass's start in the material (entered as the
+    /// pass is: the others from above, in the air).
+    starts_in: bool,
+}
+
+/// `pass` (a polyline at `z`) cut only where the in-process stock is left: None when there is
+/// none set or the pass cuts material all along (cut as it is). A closed pass (its last point
+/// its first) is started in the air.
+fn rest_runs(pass: &[[f64; 2]], z: f64) -> Option<Runs> {
+    let ip = in_process()?;
+    if pass.len() < 2 {
+        return None;
+    }
+    // the samples: (point, a vertex of the pass, cuts there)
+    let mut s: Vec<([f64; 2], bool, bool)> = vec![(pass[0], true, ip.cuts(pass[0], z))];
+    for w in pass.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let n = ((len / ip.step).ceil() as usize).max(1);
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            let p = if k == n {
+                b
+            } else {
+                [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+            };
+            s.push((p, k == n, ip.cuts(p, z)));
+        }
+    }
+    if s.iter().all(|q| q.2) {
+        return None;
+    }
+    let closed = pass.len() > 2 && pass[0] == pass[pass.len() - 1];
+    if closed {
+        // (round from a sample in the air, that again at the end)
+        s.pop();
+        let k = s.iter().position(|q| !q.2).expect("one is in the air");
+        s.rotate_left(k);
+        s[0].1 = true;
+        s.push(s[0]);
+    }
+    let len = |i: usize, j: usize| -> f64 {
+        (i..j)
+            .map(|k| (s[k + 1].0[0] - s[k].0[0]).hypot(s[k + 1].0[1] - s[k].0[1]))
+            .sum()
+    };
+    // the stretches as sample ranges: from the sample before the first that cuts to the one
+    // after the last
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < s.len() {
+        if !s[i].2 {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j + 1 < s.len() && s[j + 1].2 {
+            j += 1;
+        }
+        let (a, b) = (i.saturating_sub(1), (j + 1).min(s.len() - 1));
+        match spans.last_mut() {
+            Some(last) if a <= last.1 || len(last.1, a) < ip.bridge => last.1 = b,
+            _ => spans.push((a, b)),
+        }
+        i = j + 1;
+    }
+    let starts_in = s[0].2;
+    let runs = spans
+        .into_iter()
+        .map(|(a, b)| {
+            let mut r = vec![s[a].0];
+            r.extend((a + 1..b).filter(|&k| s[k].1).map(|k| s[k].0));
+            if b > a {
+                r.push(s[b].0);
+            }
+            r
+        })
+        .filter(|r| r.len() >= 2)
+        .collect();
+    Some(Runs { runs, starts_in })
+}
+
+/// Cut `runs` at `z`: each entered from above at the plunge feed (from `z_start`) and left to
+/// the safe height; the first by `first` (the pass's own way in: it ends at the pass's start
+/// at depth) when it starts in the material.
+#[allow(clippy::too_many_arguments)]
+fn cut_runs(
+    b: &mut Builder,
+    safe: f64,
+    runs: &Runs,
+    z: f64,
+    z_start: f64,
+    plunge: f64,
+    feed: f64,
+    first: &mut dyn FnMut(&mut Builder),
+) {
+    for (k, r) in runs.runs.iter().enumerate() {
+        if crate::budget::over() {
+            break;
+        }
+        if k == 0 && runs.starts_in {
+            first(b);
+        } else {
+            enter(b, safe, r[0][0], r[0][1], z_start, z, plunge);
+        }
+        for q in &r[1..] {
+            b.line3(q[0], q[1], z, UP, feed);
+        }
+        leave(b, safe);
+    }
+}
+
+/// Where the block stands above `z` among `cells` (in-process stock; all of them when there is
+/// none set).
+pub(super) fn standing(cells: &[bool], point: &dyn Fn(usize) -> [f64; 2], z: f64) -> Vec<bool> {
+    match in_process() {
+        Some(ip) => cells
+            .iter()
+            .enumerate()
+            .map(|(k, &c)| c && ip.stands(point(k), z))
+            .collect(),
+        None => cells.to_vec(),
+    }
+}
+
+/// A lap along `lp` at `z` (closed or not), entered from `z_start` above its start at the plunge
+/// feed: only where material is left (in-process stock).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn lap(
+    b: &mut Builder,
+    safe: f64,
+    lp: &[[f64; 2]],
+    z_start: f64,
+    z: f64,
+    plunge: f64,
+    feed: f64,
+) {
+    let Some(runs) = rest_runs(lp, z) else {
+        enter(b, safe, lp[0][0], lp[0][1], z_start, z, plunge);
+        for q in lp.iter().skip(1) {
+            b.line3(q[0], q[1], z, UP, feed);
+        }
+        leave(b, safe);
+        return;
+    };
+    cut_runs(
+        b,
+        safe,
+        &runs,
+        z,
+        z_start,
+        plunge,
+        feed,
+        &mut |b: &mut Builder| enter(b, safe, lp[0][0], lp[0][1], z_start, z, plunge),
+    );
+}
+
 /// Where the material in the way of the operation being planned starts: `top`, or lower
 /// when the operations before it cut it down.
 pub fn material_top(top: f64) -> f64 {
@@ -194,6 +436,20 @@ pub(super) fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z:
 
 pub(super) fn leave(b: &mut Builder, safe: f64) {
     b.rapid3(None, None, Some(safe));
+}
+
+/// The points [`zigzag`] feeds to, in turn.
+fn zigzag_pass(area: [f64; 4], stepover: f64) -> Vec<[f64; 2]> {
+    let [x0, x1, y0, y1] = area;
+    let n = (((y1 - y0) / stepover.max(1e-3)).ceil() as usize).max(1);
+    let mut out = Vec::with_capacity(2 * n + 2);
+    for k in 0..=n {
+        let y = y0 + (y1 - y0) * k as f64 / n as f64;
+        let (xa, xb) = if k % 2 == 0 { (x0, x1) } else { (x1, x0) };
+        out.push([xa, y]);
+        out.push([xb, y]);
+    }
+    out
 }
 
 /// Back-and-forth passes along X covering [x0, x1] x [y0, y1] (tool centre) at height z.
@@ -256,16 +512,27 @@ pub fn face_clear(
             let flush = |run: &mut Vec<f64>, b: &mut Builder, down: &mut bool| {
                 if run.len() >= 2 {
                     let (xa, xb) = (run[0], run[run.len() - 1]);
-                    if !*down {
-                        enter(b, safe, xa, y, z + 1.0, z, op.plunge_feed);
-                        *down = true;
-                    } else {
-                        // over the part (or to the next row's start): up clear, across, down
-                        b.rapid3(None, None, Some(safe));
-                        b.rapid3(Some(xa), Some(y), None);
-                        b.line3(xa, y, z, UP, op.plunge_feed);
+                    // (in-process stock: only where material is left at this level)
+                    let pieces = match rest_runs(&[[xa, y], [xb, y]], z) {
+                        Some(r) => r
+                            .runs
+                            .iter()
+                            .map(|p| (p[0][0], p[p.len() - 1][0]))
+                            .collect(),
+                        None => vec![(xa, xb)],
+                    };
+                    for (xa, xb) in pieces {
+                        if !*down {
+                            enter(b, safe, xa, y, z + 1.0, z, op.plunge_feed);
+                            *down = true;
+                        } else {
+                            // over the part (or to the next row's start): up clear, across, down
+                            b.rapid3(None, None, Some(safe));
+                            b.rapid3(Some(xa), Some(y), None);
+                            b.line3(xa, y, z, UP, op.plunge_feed);
+                        }
+                        b.line3(xb, y, z, UP, op.feed);
                     }
-                    b.line3(xb, y, z, UP, op.feed);
                 }
                 run.clear();
             };
@@ -283,7 +550,7 @@ pub fn face_clear(
             leave(b, safe);
         }
     }
-    if !any {
+    if !any && in_process().is_none() {
         return Err(
             "facing to the stock's edges: the part stands above the whole stock at that depth"
                 .into(),
@@ -380,6 +647,22 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
         if crate::budget::over() {
             break;
         }
+        // (in-process stock: only where material is left at this level)
+        let mut pass = vec![[x0 - r - 1.0, y0], [x0, y0]];
+        pass.extend(zigzag_pass([x0, x1, y0, y1], op.stepover * d));
+        if let Some(runs) = rest_runs(&pass, z) {
+            cut_runs(
+                b,
+                safe,
+                &runs,
+                z,
+                z + 1.0,
+                op.plunge_feed,
+                op.feed,
+                &mut |b: &mut Builder| enter(b, safe, x0 - r - 1.0, y0, z + 1.0, z, op.plunge_feed),
+            );
+            continue;
+        }
         enter(b, safe, x0 - r - 1.0, y0, z + 1.0, z, op.plunge_feed);
         b.line3(x0, y0, z, UP, op.feed);
         zigzag(b, [x0, x1, y0, y1], z, op.stepover * d, op.feed);
@@ -441,21 +724,40 @@ pub fn pocket(
         // in: down along X, back and forth at the ramp's angle (or straight down at the
         // plunge feed), clear, then one finishing lap of the walls
         let z_start = z + op.step_down.max(0.5);
-        if op.ramp > 0.0 && x1 - x0 > 1e-6 {
-            ramp_in(
+        let way_in = |b: &mut Builder| {
+            if op.ramp > 0.0 && x1 - x0 > 1e-6 {
+                ramp_in(
+                    b,
+                    safe,
+                    [x0, y0],
+                    [x1, y0],
+                    z_start,
+                    z,
+                    op.ramp,
+                    op.feed,
+                    op.plunge_feed,
+                );
+            } else {
+                enter(b, safe, x0, y0, z_start, z, op.plunge_feed);
+            }
+        };
+        // (in-process stock: only where material is left at this level)
+        let mut pass = zigzag_pass([x0, x1, y0, y1], op.stepover * d);
+        pass.extend([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]);
+        if let Some(runs) = rest_runs(&pass, z) {
+            cut_runs(
                 b,
                 safe,
-                [x0, y0],
-                [x1, y0],
-                z_start,
+                &runs,
                 z,
-                op.ramp,
-                op.feed,
+                z_start,
                 op.plunge_feed,
+                op.feed,
+                &mut |b: &mut Builder| way_in(b),
             );
-        } else {
-            enter(b, safe, x0, y0, z_start, z, op.plunge_feed);
+            continue;
         }
+        way_in(b);
         zigzag(b, [x0, x1, y0, y1], z, op.stepover * d, op.feed);
         for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)] {
             b.line3(x, y, z, UP, op.feed);
@@ -724,6 +1026,22 @@ pub(super) fn cut_loops(
             .unwrap_or(0);
         let start = lp[s];
         let z_start = z + op.step_down.max(0.5);
+        // (in-process stock: only where material is left at this level, from the air)
+        let from_s: Vec<[f64; 2]> = lp[s..n].iter().chain(&lp[..=s]).copied().collect();
+        if let Some(runs) = rest_runs(&from_s, z) {
+            cut_runs(
+                b,
+                safe,
+                &runs,
+                z,
+                z_start,
+                op.plunge_feed,
+                op.feed,
+                &mut |_: &mut Builder| unreachable!("a loop is started in the air"),
+            );
+            *at = start;
+            continue;
+        }
         // in: down along the loop itself at the ramp's angle (it stays in the pocket),
         // round it again if one lap is not long enough, then a whole lap at depth from
         // where it got there; or straight down at the plunge feed
@@ -3535,7 +3853,9 @@ fn adaptive_pocket(
         if crate::budget::over() {
             break;
         }
-        let cl = clear_level(g, &allowed, &inside, &mut open, params, None);
+        // (in-process stock: where the block still stands above this level)
+        let stock = standing(&inside, &|k| g.point(k), z);
+        let cl = clear_level(g, &allowed, &stock, &mut open, params, None);
         plunges += cl.plunges;
         // (a pocket's every level is the same area: in from just above the one before)
         let above = z_top;
@@ -3552,19 +3872,7 @@ fn adaptive_pocket(
             None,
         );
         for lp in &laps {
-            enter(
-                b,
-                safe,
-                lp[0][0],
-                lp[0][1],
-                z_top.max(z) + 0.5,
-                z,
-                op.plunge_feed,
-            );
-            for q in lp.iter().skip(1) {
-                b.line3(q[0], q[1], z, UP, op.feed);
-            }
-            leave(b, safe);
+            lap(b, safe, lp, z_top.max(z) + 0.5, z, op.plunge_feed, op.feed);
         }
         z_top = z;
     }

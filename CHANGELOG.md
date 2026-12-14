@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 3-axis facing and pockets no longer recut what earlier operations cleared (2026-12-14)
+
+- A facing or a pocket after other cuts in the setup (in-process stock on, the default) only cuts
+  where material is left at each of its levels: over an area an earlier operation already cleared
+  deeper it goes up and over, or feeds straight through a short gap, instead of cutting air pass
+  after pass. Each stretch comes down in the air beside the material. On the wood Gridfinity bin
+  with its facing after the 3D roughing, the facing's moves at depth go from 992 mm to 308 mm and
+  its plunges from 12 to 2 (4:44 to 2:08); the block left is the same. A facing or pocket with
+  nothing cut before it plans exactly as before.
+
 ### A contour spirals down a wall (2026-12-14)
 
 Mar: "have the end mill circle around the wall in a spiral". A contour takes Spiral: one continuous ramp down round its outline (at most the step down a lap, the same each lap) and then a lap at the bottom, instead of a lap at each level with a step down between. With tabs it ramps down to their top so, then goes level by level over them. Picking a wall turns it on; other contours keep their levels unless it is ticked.

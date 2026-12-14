@@ -91,6 +91,21 @@ operation (`finish_profile::driven`); adaptive finishing, which spaces each plac
 tightens the point spacing and the tolerance to the scallop; on the 4th axis, whose moves are split where the surface
 rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
+**In-process stock for 2D vise operations (`lib.rs`, `strategy/three_axis.rs`).** A face, pocket,
+contour, drill or bore with `in_process` on, after cuts in the setup (or on a stock carried in), is
+planned once and, where its moves start above the highest material the moves before left in their way
+(`material_in_way`), again with the levels wholly above that left out (`MaterialGuard`, `levels`). A
+face or pocket also gets the block those moves left (`InProcessGuard`: its heightmap, and each cell's
+highest material within the tool's radius plus a cell and a half), so each of its passes at a level
+cuts only where material stands more than `IN_PROCESS_TOL` above it (`rest_runs`): a stretch runs from
+the last sample in the air before the material to the first after it, air shorter than four tool
+radii between two stretches is fed through, and each stretch starts from above, in the air, at the
+plunge feed (the first, where the pass starts in the material, by the pass's own way in). Zigzag
+facing and rect pockets, offset loops (outline pockets, faces bounded by a face, pockets to the
+part's floor), rows of facing to the stock's edges and adaptive pockets' wall laps cut so; an
+adaptive pocket clears only the cells where the block stands above the level (`standing`). With
+nothing cut before (or the material all along a pass) a pass is planned byte for byte as before.
+
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
 contour traces one, outer or inner, down to its foot), bands) and fills an operation's fields

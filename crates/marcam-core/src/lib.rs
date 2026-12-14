@@ -3672,6 +3672,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 // way of its moves, when they start above it)
                 let start = (b.moves.len(), b.warnings.len(), b.x, b.r, b.a, b.p3);
                 let mut material: Option<f64> = None;
+                // (Mar: "3axis facing or pocket ... recuts them") a facing or a pocket cuts only
+                // where the operations before left material at each level
+                let _rest = t3::InProcessGuard::set(
+                    if aware && matches!(op3, Operation::Face(_) | Operation::Pocket(_)) {
+                        let cell = (d / 8.0).clamp(0.05, 0.25);
+                        let hm = cut_heightmap(
+                            job,
+                            &ctx.prior,
+                            &b.moves[..start.0],
+                            sb,
+                            cell,
+                            d / 2.0,
+                            "in-process stock",
+                        )
+                        .map_err(err)?;
+                        Some(t3::InProcess::new(hm, d / 2.0))
+                    } else {
+                        None
+                    },
+                );
                 loop {
                     let guard = t3::MaterialGuard::set(material);
                     // (Mar) the stock it leaves: its floors and its walls

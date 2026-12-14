@@ -44,7 +44,9 @@ sh scripts/check.sh --fast
   `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
   until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and
   the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
-  thicker than the part's reads 0.1, not the 0.9 along the ray);
+  thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
+  operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
+  fed over it again at every level);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -302,6 +304,13 @@ While fixing, rerun only what failed. Each suite runs alone:
 | how closely a playback's stock follows the playhead (with the GPU) | `node web/tests/exact_play.mjs --project knob` (`--rays`: without the mesh) |
 | STEP | `sh scripts/check-step.sh` |
 | C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
+
+In-process stock for 2D vise operations: `crates/marcam-core/tests/in_process.rs` (each operation from the
+material left in its way; a facing, a rect pocket, an outline pocket, ramped or not, and an adaptive pocket
+after a deeper pocket feed under 5% (adaptive 15%) of what they did over it, the simulated block the same as
+cutting everything; a facing or a pocket alone byte for byte as with in-process stock off), and usereye's
+"facing after a deeper cut" (`tests/fixtures/rest_facing/rest_facing.marcam.toml` opened: the facing's
+G-code under 30 mm over the cleared pocket, the program clean).
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of

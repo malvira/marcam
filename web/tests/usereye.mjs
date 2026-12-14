@@ -11166,6 +11166,66 @@ try {
     }
     await clean("stock snaps");
   }
+  // ---------------------------------------------------------------- facing after a deeper cut
+  // (Mar: "it doesn't seem like 3axis facing or pocket takes previous cuts into consideration and
+  // recuts them") tests/fixtures/rest_facing: a pocket clears [8, 8, 32, 32] to -5, then the
+  // facing takes the plate to -3. Opened as a person opens it, the facing clicked in the tree: its
+  // G-code feeds round the pocket, not over it, and the program plans clean
+  if (want("facing after a deeper cut")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest_facing", "rest_facing.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=face1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=face1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the facing's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy' && /--- facing ---/.test(document.getElementById('gcode').value)"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // the facing's feeds at depth (its G-code from its comment on): how far with the tool wholly
+    // over the pocket (0.1 mm in from the tool's edge), and in all
+    const fed = await read(`(() => {
+      const g = document.getElementById('gcode').value;
+      const k = g.indexOf('--- facing ---');
+      if (k < 0) return null;
+      const r = 3.175 / 2 + 0.1;
+      const inside = (x, y) => x > 8 + r && x < 32 - r && y > 8 + r && y < 32 - r;
+      let at = null, g1 = false, over = 0, all = 0;
+      for (const line of g.slice(k).split('\\n')) {
+        if (line.startsWith('(')) continue;
+        const m = line.match(/\\bG0?([01])\\b/);
+        if (m) g1 = m[1] === '1';
+        const v = {};
+        for (const [, a, n] of line.matchAll(/([XYZ])(-?[\\d.]+)/g)) v[a] = +n;
+        if (!Object.keys(v).length) continue;
+        const to = [v.X ?? at?.[0], v.Y ?? at?.[1], v.Z ?? at?.[2]];
+        if (g1 && at && Math.abs(to[2] - at[2]) < 1e-9) {
+          const l = Math.hypot(to[0] - at[0], to[1] - at[1]);
+          const n = Math.max(1, Math.ceil(l / 0.1));
+          for (let i = 0; i < n; i++) {
+            const t = (i + 0.5) / n;
+            if (inside(at[0] + (to[0] - at[0]) * t, at[1] + (to[1] - at[1]) * t)) over += l / n;
+          }
+          all += l;
+        }
+        at = to;
+      }
+      return { over: Math.round(over), all: Math.round(all) };
+    })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rest_facing");
+    // (each stretch's way in from the air beside the pocket: a sample's worth at most)
+    check("facing after a deeper cut: the facing feeds round the cleared pocket, not over it",
+      !!fed && fed.all > 2000 && fed.over < 30, JSON.stringify(fed));
+    check("facing after a deeper cut: the program plans clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("facing after a deeper cut");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size
