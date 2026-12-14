@@ -102,8 +102,11 @@ fn op_block_roughing_fed_from_engagement() {
     // it (0.1 mm cells against the schedule's own)
     assert!(r0 > 1.5 * CAP, "as given {r0}");
     assert!(r1 < CAP * 1.15, "scheduled {r1}");
+    // the time about the same: the slotting cuts slowed, the light ones and the air sped up (12-12
+    // 674 against 667 s; 12-14, with main's roughing levels at each flat, more light passes:
+    // 671 against 672 s)
     assert!(
-        sched.secs > given.secs,
+        (sched.secs - given.secs).abs() < 0.03 * given.secs,
         "{} against {}",
         sched.secs,
         given.secs
