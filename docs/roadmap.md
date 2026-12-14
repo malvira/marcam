@@ -17,6 +17,15 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 4-axis simultaneous operation | Status |
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
+| Arcs at one A (G18) in rotary finishing (survey item 26; its other parts not started) | on branch feature/survey-26-arcs, for Mar to review (2026-12-10) |
+
+| A job's tools fitted into the 6-slot changer (survey item 44, its last part) | on branch feature/survey-44-changer-fit, for Mar to review (2026-12-11) |
+
+| More mesh features: slots, steps, counterbores, holes in the sides (survey item 44) | on branch feature/survey-44-more-features, for Mar to review (2026-12-11) |
+
+| Text in TrueType/OpenType fonts (survey item 44) | on branch feature/survey-44-truetype, for Mar to review (2026-12-11) |
+
+| Choosing the roughing tools (survey item 26: tool-sequence wizard) | on branch feature/survey-26-tool-sequence, for Mar to review (2026-12-11) |
 | Rotary flowline / morph: floor, sector, blade sides (either or both), picked faces | done (2026-11-25 to 29) |
 | Rotary flowline on blade sides: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary flowline on blade sides: a pencil pass along each blade-to-hub fillet (A + Y) | done (2026-12-04, Mar asked) |
@@ -25,7 +34,23 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
 | G-code operation: verbatim lines alone between operations (survey item 50, from Kiri:Moto) | on branch feature/survey-50-gcode-op, for Mar to review (2026-12-10) |
+
+| Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
+| Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
+| 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
+| Flip wizard for a vise part's second side, CLI `wizard flip` (survey item 36; no button on the page: no UI change asked) | on branch feature/survey-36-flip, for Mar to review (2026-12-10) |
+| Flip wizard register: dowel holes on the flip axis, checked when flipped (survey item 36, from Kiri:Moto) | on branch feature/survey-36-flip, for Mar to review (2026-12-10) |
+
+| Stock and setup suggestions, CLI `suggest` (survey item 35; 4th-axis indices not done) | on branch feature/survey-35-suggest, for Mar to review (2026-12-10) |
+
+| Micro-tool feed guard: edge radius and runout per tool (survey item 39; set in the project file, no tool-editor field: no UI change asked) | on branch feature/survey-39-microfeed, for Mar to review (2026-12-10) |
+
+| Roughness readout and Ra target for 3D finishing (survey item 40; not calibrated on a cut plate yet; height-grid topography simulation later) | on branch feature/survey-40-roughness, for Mar to review (2026-12-10) |
+
+| Planner queue in the time estimate (survey item 13; Smoothieware's arc segmentation and a split into cutting, linking and acceleration not done) | on branch feature/survey-13-lookahead, for Mar to review (2026-12-10) |
+
+| Material left face by face, reach by 4-axis lean, rest picks (survey item 11, `left3d --faces`; the colours in the view only if Mar asks) | on branch feature/survey-11-coverage, for Mar to review (2026-12-10) |
 | Rotary rest roughing on the 3D stock | done (2026-11-25) |
 | Continuous 4-axis optimization, as in Zhang et al., CGF 2024 | researched, not started |
 | Iso-scallop spiral | researched, not started |
@@ -97,6 +122,11 @@ Steps 3, 5 and 6 wait for Mar.
 - **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; on the
   branch `feature/rotary-a-limits`): an `a_range` for rotary turning, roughing, flowline, wall,
   deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.
+- **UI overhaul** (Mar asked 2026-12-09/10, merged 2026-12-13 after the bug-fix queue cleared and
+  v6.0.0 went stable): SolidCraft's look in light and dark, compact and segmented controls, scrub
+  number fields as in Blender (`web/scrub.js`) with every number centred, separate planning and
+  simulation view modes, the stock drawn live while its size is scrubbed, and handles for the
+  stock's size in the 3D view, a vise's bar too (`web/stockgizmo.js`).
 - **Hosts:** C ABI, Python, WebAssembly, npm, MCP server, SolidCraft and FreeCAD adapters, embedding
   examples. Packaging is prepared, not published ([packaging.md](packaging.md)).
 
@@ -117,7 +147,8 @@ Steps 3, 5 and 6 wait for Mar.
 Not planned for now, kept possible:
 
 - a second rotary axis (5-axis heads and tables): a move already carries a tip and a tool direction
-  (`Move::Pose`); a direction leaning along X posts a comment and `M0`;
+  (`Move::Pose`); a direction leaning along X posts a comment and the machine's pause
+  (`M0`; `M600` on the Makera machines);
 - curves and 2D paths as geometry selections; B-rep face ids from SolidCraft;
 - other typefaces for engraving; OpenSCAD `include`/`use` files and `text()` fonts;
 - engraved and indexed features in the part model (the simulation summary counts them as gouges);
