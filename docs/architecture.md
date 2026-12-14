@@ -64,12 +64,13 @@ defaults live in the engine, not in the page.
 Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
 3+1 plans a 3-axis type at fixed A angles.
 
-**Adaptive 3D roughing's levels (`three_axis::adaptive_rough`, `with_flats`).** Step-downs at most
-`step_down` apart from the material's top to the floor (`levels`), and a level at each flat of the
-part between them (up-facing triangles at one height, at least the tool's disc of them, their middles
-in the X/Y range and on the picked faces), raised by the floors' stock to leave: a pocket's floor
-between two step-downs is cut to its own height, not left up to a step-down high. A flat within
-`LEVEL_TOL` of a step-down adds none.
+**Adaptive 3D roughing's levels (`three_axis::adaptive_rough`, `with_flats`).** A level at each flat of
+the part between the material's top and the floor (up-facing triangles at one height, at least the
+tool's disc of them, their middles in the X/Y range and on the picked faces), raised by the floors'
+stock to leave, and step-downs at most `step_down` apart spread evenly from the top to the first flat,
+from each flat to the next and down to the floor (`levels` on each stretch): a pocket's floor between
+two step-downs is cut to its own height, not left up to a step-down high, and no level is added just
+under another (a whole level more of clearing: survey item 45's ridge was refused as too fine).
 
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
 through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
@@ -155,7 +156,7 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   where no flat floor reaches the walls (99.5 % of the opening). A chamfered or rounded rim over straight
   walls is still a flat pocket, and a round hole with a drill point or a countersink a hole. Where both are
   found (a filleted floor whose flat is a face of its own, as in STEP) both are in the list, the rim's first:
-  what a click on that floor picks. A rim pocket has a `floor_kind` in its data ("curved", "sloped", "stepped",
+  what a click on that floor picks. On a pocket operation a second click on the floor of a pocket just picked takes its floor face alone in its place (`floorOf` in `web/tree.js`: bounded by the floor's outline, cut from the stock's top down to it; Mar: "pocket can't pick only the bottom face"), and a third unpicks it; what lights under the pointer is what the click would take. A rim pocket has a `floor_kind` in its data ("curved", "sloped", "stepped",
   "drafted") and a flat one none; `replace.rs` matches a pick only with one of the same kind.
 - *Planned:* picking one sets the operation's `follow_floor` (and its regions'). At each level the tool's
   centre may stand a radius in from the outline where the drop-cutter, over the part inside the

@@ -320,7 +320,9 @@ cutting everything; a facing or a pocket alone byte for byte as with in-process 
 G-code under 30 mm over the cleared pocket, the program clean).
 Adaptive 3D roughing's flats: `crates/marcam-core/tests/rough_flats.rs` (a block with a pocket whose
 floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
-simulated floor at that height, no gouge; a floor on a step-down adds no level), and usereye's "rough to a
+simulated floor at that height, no gouge; a floor on a step-down adds no level; survey item 45's ridge
+on its base, the step-downs spread evenly down to the base's flat, planned, not refused as too fine),
+and usereye's "rough to a
 flat floor" (`tests/fixtures/rough_flats/rough_flats.marcam.toml` opened: the roughing's G-code cuts at
 Z-6.3, the program clean).
 
@@ -330,7 +332,7 @@ any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Fl
 `tests/ridge_gouge.rs` the survey's 45° ridge finished adaptively: no gouge on the block in 3D, 0.3+ mm along Z,
 while 0.3 mm into a wall or a floor is still said. Finishes beside steep walls: `tests/steep_finish.rs` (a parallel finish down 82-degree walls kept off the top's rounded corners: `tests/steep_core_corners.rs`, 0.0050 mm, the path's own tolerance; 0.013 before), on the 4th axis `tests/steep_rotary.rs`; usereye's "finishes beside steep walls" and "a wall on the simulation's cells".) Open ones: `tests/pocket_open.rs` and usereye's
 "pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
-`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed". A pocket picked and its chip hovered must light on
+`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed". A pocket's floor picked alone by a second click on it (the bracket: the pocket, then its flat floor face, 5 mm deep, planned clean, then nothing): usereye's "a pocket's floor picked alone". A pocket picked and its chip hovered must light on
 the part: counted as the pixels that turn amber, or that turn warmer (redder, less blue) than the same view at rest,
 as the selected pocket's faint blue depth faces are drawn over it (since 2026-12-09; full-27 counted only amber and
 went red).

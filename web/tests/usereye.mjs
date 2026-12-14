@@ -7290,6 +7290,55 @@ try {
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
     await clean("pockets of any floor");
   }
+  // ---------------------------------------------------------------- a pocket's floor picked alone
+  // (Mar: "pocket can't pick only the bottom face. it does the walls too"; his pick: "Click the floor
+  // once for the whole cavity, again for the floor face alone, a third time to unpick") the
+  // bracket's pocket: its floor clicked on the part with a pocket being picked: the pocket; again: its
+  // floor face alone (cut down to the floor inside its outline, planned clean); again: nothing picked
+  if (want("a pocket's floor picked alone")) {
+    const { addPocket, seenAt, move, still, planned, summary, cleanLines } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    await addPocket();
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent.trim())");
+    const floor = [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]];
+    await still();
+    let p = null;
+    for (const q of floor) if (!p) p = await seenAt(q);
+    const press = async () => {
+      // (where the floor is now: the view is fitted again once a pick is planned)
+      let q2 = null;
+      for (const q of floor) if (!q2) q2 = await seenAt(q);
+      if (q2) p = q2;
+      const before = JSON.stringify(await chips());
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await waitFor(async () => JSON.stringify(await chips()) !== before, "the picks changed", 30000).catch(() => {});
+      await planned();
+      return chips();
+    };
+    check("a pocket's floor picked alone: its floor seen on the screen", !!p, JSON.stringify(p));
+    if (p) {
+      const one = await press();
+      check("a pocket's floor picked alone: the floor clicked once, the whole pocket picked", one.length === 1 && /^Pocket /.test(one[0]), JSON.stringify(one));
+      // (moved off and back: what lights under the pointer is what a click there takes, the floor)
+      await move([p[0] + 1, p[1]]);
+      await sleep(400);
+      const two = await press();
+      const op = await read("(() => { const st = window.__marcam.state, t = st.tree; const s = t.doc.setups.find((x) => x.id === t.setup); const o = s.operations.find((x) => x.id === t.selected); return { depth: o?.depth, top: o?.top, regions: (o?.regions || []).length, follow: !!o?.follow_floor }; })()");
+      await shot("pocket_floor_alone");
+      // (cut from the operation's top down to the floor's own Z, the chip's)
+      const fz = +((two[0] || "").match(/^Flat face at Z(-?[\d.]+)/) || [])[1];
+      check("a pocket's floor picked alone: clicked again, its floor face alone in its place, cut down to the floor and not following a floor",
+        two.length === 1 && Number.isFinite(fz) && Math.abs((+op.top || 0) - +op.depth - fz) < 0.01 && !op.follow, JSON.stringify({ two, op }));
+      const l = await summary();
+      check("a pocket's floor picked alone: planned clean", cleanLines(l), l.join(" | "));
+      const three = await press();
+      check("a pocket's floor picked alone: clicked a third time, nothing picked", three.length === 0, JSON.stringify(three));
+    }
+    await clean("a pocket's floor picked alone");
+  }
   // ---------------------------------------------------------------- every pick removed
   // (Mar: "can't delete all the picked geometries": the × on a pocket's only pick left it there, and
   // the flat face of its floor beside it) the bracket: for each kind of operation its features clicked

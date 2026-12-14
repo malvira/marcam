@@ -432,8 +432,12 @@ pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
 /// y0, y1]: their middles) and on the picked faces (`sel`), between `floor` and `top`, raised by
 /// `leave` (the floors' stock to leave): a flat between two step-downs is cut to its height, not
 /// left a part of a step-down high. One within [`LEVEL_TOL`] of a level is that level.
+/// (2026-12-14, survey item 45's ridge: a flat added to the even step-downs, 0.42 mm under the
+/// last, took a whole level more of clearing, and a roughing planned before was refused as too
+/// fine) the step-downs are spread evenly from one flat to the next instead, `step` apart at most:
+/// as many levels as the even ones over the part's flats, each flat one of them.
 fn with_flats(
-    zs: Vec<f64>,
+    step: f64,
     dc: &DropCutter3,
     sel: Option<&DropCutter3>,
     range: [f64; 4],
@@ -467,18 +471,23 @@ fn with_flats(
         e.0 += 0.5 * l;
         e.1 = e.1.max(z);
     }
-    let mut out = zs;
-    for (_, (a, z)) in at {
-        let z = z + leave;
-        if a >= area
-            && z > floor + LEVEL_TOL
-            && z < top - LEVEL_TOL
-            && !out.iter().any(|&l| (l - z).abs() < LEVEL_TOL)
-        {
-            out.push(z);
-        }
+    // (the flats' heights, highest first: where the step-downs from the top break)
+    let mut breaks: Vec<f64> = at
+        .into_values()
+        .filter(|&(a, _)| a >= area)
+        .map(|(_, z)| z + leave)
+        .filter(|&z| z > floor + LEVEL_TOL && z < top - LEVEL_TOL)
+        .collect();
+    breaks.sort_by(|a, b| b.total_cmp(a));
+    breaks.dedup_by(|a, b| (*a - *b).abs() < LEVEL_TOL);
+    breaks.push(floor);
+    let mut out: Vec<f64> = Vec::new();
+    let mut from = top;
+    for b in breaks {
+        out.extend(levels(from, b, step));
+        from = b;
     }
-    out.sort_by(|a, b| b.total_cmp(a));
+    out.dedup_by(|a, b| (*a - *b).abs() < LEVEL_TOL);
     out
 }
 
@@ -4139,7 +4148,7 @@ pub fn adaptive_rough(
     let mut reach_low = f64::INFINITY;
     let mut slow_left = 0usize;
     let zs = with_flats(
-        levels(top, floor, op.step_down.max(d * 0.05)),
+        op.step_down.max(d * 0.05),
         dc,
         sel,
         [x0, x1, y0, y1],
