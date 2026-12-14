@@ -8202,8 +8202,12 @@ try {
     const choose = async (id, name, value) => {
       await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
       await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
-      await click(`#opForm [name=${name}]`);
-      await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      // (2 to 4 choices: a segmented control stands for the select, hidden behind it)
+      if (await read(`!!document.querySelector('#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]')`)) await click(`#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]`);
+      else {
+        await click(`#opForm [name=${name}]`);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
       await waitFor(async () => (await op(id))?.[name] === value, `${name} ${value}`, 20000).catch(() => {});
     };
     // the G-code's A words in order, per program: how often A turns back on itself (a turn over
@@ -8224,7 +8228,7 @@ try {
       await settled();
       // (optional fields: folded under the form's More)
       await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
-      return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
+      return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); const sg = document.querySelector('#opForm [data-seg-for=lean]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
     };
     const l1 = await lean("op1");
     const l2 = await lean("op2");
@@ -8236,14 +8240,14 @@ try {
     check("smooth lean: both planned, clean", before.n > 0 && after.n > 0 && c0 === "clean", JSON.stringify({ c0 }));
     check("smooth lean: A turns back on itself less often than per point, in fewer lines", after.back < before.back && after.lines < before.lines, JSON.stringify({ before, after }));
     // (survey item 4) Side Y in the after's form, one at first; per_x: planned again, clean
-    const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    const sy = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=side_y]'); const sg = document.querySelector('#opForm [data-seg-for=side_y]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
     await choose("op2", "side_y", "per_x");
     await planned();
     const c2 = await cleanPlan();
     await shot("side_y_per_x");
     check("Side Y: in rotary flowline's form, one or per_x, one at first; per_x planned clean", sy.shown && sy.value === "one" && sy.options.join() === "one,per_x" && (await op("op2"))?.side_y === "per_x" && c2 === "clean", JSON.stringify({ sy, c2 }));
     // (survey item 10) Pose check in the same form, ends at first; between: checked again, clean
-    const pc = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=pose_check]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    const pc = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=pose_check]'); const sg = document.querySelector('#opForm [data-seg-for=pose_check]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
     await choose("op2", "pose_check", "between");
     await planned();
     const c3 = await cleanPlan();
