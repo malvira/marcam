@@ -7,10 +7,16 @@ stale JavaScript after an update (Mar's Ctrl+F5 still saw an old app).
 `--isolated`: the page cross-origin isolated (COOP/COEP headers), so it has SharedArrayBuffer:
 a plan shared by the engine's workers in step (web/aheadpool.js). Without it the app plans on
 one worker, as before.
+
+WebAssembly modules go gzip-compressed to a browser that takes it (the STEP module 28 MB is about
+7 MB sent, the SolidCraft design module 96 MB about 25 MB): compressed once per file version, kept
+in memory, and a 304 when the browser already has that version.
 """
 
 import functools
+import gzip
 import http.server
+import os
 import subprocess
 import sys
 import time
@@ -52,7 +58,56 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path.split("?")[0].endswith(".wasm") and "gzip" in self.headers.get("Accept-Encoding", ""):
+            if self.send_gzipped():
+                return
         super().do_GET()
+
+    def send_gzipped(self):
+        """A .wasm gzip-compressed: True when answered, False to answer it plainly."""
+        path = self.translate_path(self.path)
+        try:
+            st = os.stat(path)
+        except OSError:
+            return False
+        tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-gz"'
+        if self.headers.get("If-None-Match") == tag:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        body = _gzipped(path, tag)
+        if body is None:
+            return False
+        self.send_response(200)
+        self.send_header("Content-Type", "application/wasm")
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", tag)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
+
+_gz = {}
+_gz_lock = __import__("threading").Lock()
+
+
+def _gzipped(path, tag):
+    """`path` gzip-compressed (level 6), kept for its version `tag`; None when it cannot be read."""
+    with _gz_lock:
+        got = _gz.get(path)
+        if got and got[0] == tag:
+            return got[1]
+        try:
+            with open(path, "rb") as f:
+                body = gzip.compress(f.read(), 6, mtime=0)
+        except OSError:
+            return None
+        _gz[path] = (tag, body)
+        return body
 
 
 _described = {}

@@ -86,7 +86,8 @@ this run finds them. Its reds go into the normal fix queue.
 
 There is no deploy script. `:8000` serves `C:\Users\malvira\ClaudeCode\marcam-serve`, a git worktree
 of the main clone, detached at the deployed commit and kept clean, with `scripts/serve.py`
-(`Cache-Control: no-cache`, so a browser never runs stale JavaScript). It serves the files on disk: a
+(`Cache-Control: no-cache`, so a browser never runs stale JavaScript; `.wasm` gzip-compressed to a
+browser that takes it, kept in memory per file version, with a 304 when unchanged). It serves the files on disk: a
 deploy swaps files, and the server keeps running. It also answers `/web/version.txt` with `git describe
 --tags --always` of its checkout, asked again at most every 5 s, which the app shows in its lower right
 corner: after the deploy `v1.4.0-1-gabc1234` (the commit past the last tag), once `release.mjs` has tagged
