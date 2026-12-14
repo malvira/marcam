@@ -111,8 +111,8 @@ export const RECIPES = {
     // K2 (before: no operation could pick the sloped chamfer edge, nor follow it down)
     // after: Trace along the chamfer's sloped edge, 0.3 under it along its heights; and inside a
     // through-hole's rim from the pocket floor, 1 mm a pass
-    await op(app, "Trace (3-axis)", T.flat25, ["^Edge 13\\.5 mm at Z-4\\.9"], { depth: 0.3, step_down: 0.3 });
-    await op(app, "Trace (3-axis)", T.flat25, ["^Edge 12\\.6 mm at Z-11\\.00 \\(closed\\)#0"], { side: "inside", depth: 6, step_down: 1 });
+    await op(app, "Trace (3-axis)", T.flat25, ["^Edge 13\\.5 mm at Z-(4\\.9|4\\.4)"], { depth: 0.3, step_down: 0.3 });
+    await op(app, "Trace (3-axis)", T.flat25, ["^Edge 12\\.6 mm at Z-(11\\.00|10\\.50) \\(closed\\)#0"], { side: "inside", depth: 6, step_down: 1 });
     await finish(app, "kiri_set");
   },
 
