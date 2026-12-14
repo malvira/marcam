@@ -6605,6 +6605,55 @@ try {
       +form.ra === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
     await clean("roughness target");
   }
+  // ---------------------------------------------------------------- rough to a flat floor
+  // (Mar: "a hard time getting the bottom of that pocket to final dimension. I think the 3d rough
+  // with floor 0 should work") tests/fixtures/rough_flats: a pocket's floor at Z-6.3, between the
+  // adaptive roughing's step-downs (1.8 apart). Opened as a person opens it, the roughing clicked
+  // in the tree: its G-code cuts a level at the floor, Z-6.300, and the program plans clean
+  if (want("rough to a flat floor")) {
+    // the project with its mesh in one .marcam, as File > Save writes it (a bare .toml has no mesh)
+    const fx = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rough_flats");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-flats-")), "rough_flats.marcam");
+    writeFileSync(file, storedZip([
+      ["project.toml", readFileSync(join(fx, "rough_flats.marcam.toml"))],
+      ["pocket_block.stl", readFileSync(join(fx, "pocket_block.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=rough1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=rough1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the roughing's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy' && /3D roughing/.test(document.getElementById('gcode').value)"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // the heights the roughing cuts at (feed moves' Z, 20 or more of them: a level)
+    const lv = await read(`(() => {
+      const g = document.getElementById('gcode').value;
+      const n = new Map();
+      let g1 = false;
+      for (const line of g.split('\\n')) {
+        if (line.startsWith('(')) continue;
+        const m = line.match(/\\bG0?([01])\\b/);
+        if (m) g1 = m[1] === '1';
+        const z = line.match(/Z(-?[\\d.]+)/);
+        if (g1 && z && /[XY]/.test(line)) n.set(z[1], (n.get(z[1]) || 0) + 1);
+      }
+      return [...n].filter(([, c]) => c >= 20).map(([z]) => +z).sort((a, b) => b - a);
+    })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rough_flat_floor");
+    check("rough to a flat floor: the roughing cuts a level at the pocket's floor, Z-6.3 (none below it)",
+      lv.some((z) => Math.abs(z + 6.3) < 1e-6) && Math.min(...lv) > -6.3 - 1e-6, JSON.stringify(lv));
+    check("rough to a flat floor: the program plans clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("rough to a flat floor");
+  }
   // ---------------------------------------------------------------- feed guard
   // (survey item 39) its before/after project opened as a person opens it: every setup plans
   // clean, the after program's G-code fed at 72 with the guard's comment

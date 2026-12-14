@@ -46,7 +46,8 @@ sh scripts/check.sh --fast
   the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
   thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
   operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
-  fed over it again at every level);
+  fed over it again at every level), and adaptive roughing's flats (`rough_flats.rs`, about 4 s: until
+  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -311,6 +312,11 @@ after a deeper pocket feed under 5% (adaptive 15%) of what they did over it, the
 cutting everything; a facing or a pocket alone byte for byte as with in-process stock off), and usereye's
 "facing after a deeper cut" (`tests/fixtures/rest_facing/rest_facing.marcam.toml` opened: the facing's
 G-code under 30 mm over the cleared pocket, the program clean).
+Adaptive 3D roughing's flats: `crates/marcam-core/tests/rough_flats.rs` (a block with a pocket whose
+floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
+simulated floor at that height, no gouge; a floor on a step-down adds no level), and usereye's "rough to a
+flat floor" (`tests/fixtures/rough_flats/rough_flats.marcam.toml` opened: the roughing's G-code cuts at
+Z-6.3, the program clean).
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of

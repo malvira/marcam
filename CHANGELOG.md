@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Adaptive 3D roughing takes a pocket's flat floor to its height (2026-12-14)
+
+- Adaptive 3D roughing adds a level at each flat floor of the part that falls between two
+  step-downs, so the floor is cut to its height plus the floors' stock to leave (Floors (Z), 0:
+  to size), not left as much as a step-down high. On the wood Gridfinity bin the cavity's floor
+  at Z-19.75 was left 0.625 mm high (the last step-down over it at Z-19.125); it is now cut at
+  Z-19.75. Parts with no flat between step-downs plan as before.
+
 ### An OpenSCAD part with Windows line ends lists all its variables (2026-12-14)
 
 A .scad saved with Windows (CRLF) line ends showed a wrong Variables list (Mar: "the scoop options are not showing up correctly"). On UltraLightGridfinityBins.scad, captions and group headings were a line or more off from their variables, and only 14 of its 22 variables were listed: Dividers_Y, the Labels group and both Scoop variables were missing. OpenSCAD's WebAssembly build reads the file's bytes as they are, and it lists a CRLF file wrong; the desktop OpenSCAD on Windows reads CRLF as LF. marcam now gives OpenSCAD the file with LF line ends, so the list is the desktop Customizer's: every variable before [Hidden], in its group, the comment above it as its caption. The .scad kept in a project is unchanged. A project saved before this fix with a CRLF .scad gets its list read again when it opens, and its values are kept.

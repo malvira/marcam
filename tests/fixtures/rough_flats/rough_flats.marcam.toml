@@ -1,0 +1,65 @@
+# marcam project (TOML). Lengths in mm, angles in degrees, feeds in mm/min unless a
+# key says otherwise. Comments are allowed and ignored. See docs/api.md.
+#
+# (Mar: "a hard time getting the bottom of that pocket to final dimension") a block with a pocket
+# whose floor (Z-6.3) is between two of the adaptive roughing's step-downs (1.8 apart): the
+# roughing cuts a level at the floor. Opened by usereye's "rough to a flat floor"; the engine's
+# own check is crates/marcam-core/tests/rough_flats.rs.
+
+schema_version = "0.2"
+name = "rough to a flat floor"
+
+[[models]]
+id = "block"
+name = "pocket_block.stl"
+kind = "mesh"
+file = "pocket_block.stl"
+axis = "x"
+translate = [0.0, 0.0, 0.0]
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-metal-3.175x12"
+
+[[setups]]
+id = "vise1"
+name = "Vise, top side"
+machine = "makera-carvera-4axis"
+clearance = 3.0
+part = ["block"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+tailstock = false
+
+[[setups.operations]]
+id = "rough1"
+name = "Rough the pocket"
+enabled = true
+type = "rough3d"
+tool = 1
+index_a = 0.0
+x_range = [-2.0, 62.0]
+y_range = [-2.0, 42.0]
+stepover = 0.4
+sample = 0.4
+step_down = 2.0
+floor = -9.0
+leave_xy = 0.3
+feed = 600.0
+plunge_feed = 100.0
+pattern = "adaptive"
+ramp_angle = 3.0
+
+[[setups.outputs]]
+name = "rough_flats"
+title = "Adaptive roughing to a flat floor (T1 flat)"
+reset_a = false
+operations = ["rough1"]

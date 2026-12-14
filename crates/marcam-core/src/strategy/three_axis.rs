@@ -426,6 +426,62 @@ pub fn levels(top: f64, bottom: f64, step: f64) -> Vec<f64> {
     }
 }
 
+/// (Mar: "a hard time getting the bottom of that pocket to final dimension ... 3d rough with
+/// floor 0") `zs` (a roughing's levels, highest first) with a level added at each flat of the
+/// part (up-facing triangles at one height, `area` mm2 of them or more) within `range` ([x0, x1,
+/// y0, y1]: their middles) and on the picked faces (`sel`), between `floor` and `top`, raised by
+/// `leave` (the floors' stock to leave): a flat between two step-downs is cut to its height, not
+/// left a part of a step-down high. One within [`LEVEL_TOL`] of a level is that level.
+fn with_flats(
+    zs: Vec<f64>,
+    dc: &DropCutter3,
+    sel: Option<&DropCutter3>,
+    range: [f64; 4],
+    (floor, top, leave, area): (f64, f64, f64, f64),
+) -> Vec<f64> {
+    let mut at: std::collections::BTreeMap<i64, (f64, f64)> = std::collections::BTreeMap::new();
+    for t in &dc.tris {
+        let (u, v) = (
+            [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]],
+            [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]],
+        );
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if l < 1e-12 || n[2] / l < 0.9999 {
+            continue;
+        }
+        let mean = |k: usize| (t[0][k] + t[1][k] + t[2][k]) / 3.0;
+        let (x, y) = (mean(0), mean(1));
+        if x < range[0] || x > range[1] || y < range[2] || y > range[3] {
+            continue;
+        }
+        if sel.is_some_and(|s| !on_sel(dc, s, x, y)) {
+            continue;
+        }
+        let z = t[0][2].max(t[1][2]).max(t[2][2]);
+        let e = at.entry((z * 1000.0).round() as i64).or_insert((0.0, z));
+        e.0 += 0.5 * l;
+        e.1 = e.1.max(z);
+    }
+    let mut out = zs;
+    for (_, (a, z)) in at {
+        let z = z + leave;
+        if a >= area
+            && z > floor + LEVEL_TOL
+            && z < top - LEVEL_TOL
+            && !out.iter().any(|&l| (l - z).abs() < LEVEL_TOL)
+        {
+            out.push(z);
+        }
+    }
+    out.sort_by(|a, b| b.total_cmp(a));
+    out
+}
+
 /// Feed down to `z` at the plunge feed, from the safe height above (x, y).
 pub(super) fn enter(b: &mut Builder, safe: f64, x: f64, y: f64, z_start: f64, z: f64, plunge: f64) {
     b.rapid3(None, None, Some(safe));
@@ -4077,7 +4133,14 @@ pub fn adaptive_rough(
     let mut reach_left = 0usize;
     let mut reach_low = f64::INFINITY;
     let mut slow_left = 0usize;
-    for z in levels(top, floor, op.step_down.max(d * 0.05)) {
+    let zs = with_flats(
+        levels(top, floor, op.step_down.max(d * 0.05)),
+        dc,
+        sel,
+        [x0, x1, y0, y1],
+        (floor, top, op.leave_z, std::f64::consts::PI * r * r),
+    );
+    for z in zs {
         if crate::budget::over() {
             break;
         }
