@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A part's whole side clicked for a contour cuts the part out again (2026-12-14)
+
+Since walls became picks for a contour, a click on the side of a part whose side runs its whole height (the oval grip block) picked a wall traced to its foot instead of the part's outline, and the cut-out no longer cut the part free (full-31's e2e). An outer wall over the part's whole height is now its outline again, cut out through. A wall that stops short of the part's top or bottom (Mar's Gridfinity bins, under their base's band) and every inner wall stay walls.
+
 ### usereye's path colours are looked at again until drawn (2026-12-14)
 
 The three swatch-colour checks in "the view's paths and setups" went red under load (full-31's ubuntu usereye-4, and twice in another thread's runs) and passed when run again by themselves: 7 runs alone on the PC, light and dark, all green. They took one screenshot 1.5 s after the view turned. Each now looks again every second, up to 10 s, until every operation's colour is seen where its path is. Nothing in the app changes.

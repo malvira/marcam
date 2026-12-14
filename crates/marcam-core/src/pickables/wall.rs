@@ -23,6 +23,9 @@ use std::collections::{HashMap, HashSet};
 const ON_LOOP: f64 = 0.02;
 /// The lowest wall worth tracing (mm).
 const MIN_HEIGHT: f64 = 0.2;
+/// How near the part's top and bottom an outer wall's ends may be for it to be the part's whole
+/// side (mm): then it is the part's outline, cut out through, not a wall.
+const FULL_HEIGHT: f64 = 0.05;
 
 fn find(p: &mut [usize], mut i: usize) -> usize {
     while p[i] != i {
@@ -74,6 +77,13 @@ pub(super) fn walls(
     edge_tri: &HashMap<(Key, Key), usize>,
 ) -> Vec<Pickable> {
     let tris = &mesh.triangles;
+    // (the part's height: an outer wall over all of it is its outline)
+    let (zmin, zmax) = tris
+        .iter()
+        .flatten()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+            (a.min(p[2]), b.max(p[2]))
+        });
     let vertical = |r: &Region| r.area > 1e-6 && r.nz[0] > -WALL && r.nz[1] < WALL;
     let cand: Vec<bool> = regions.iter().map(vertical).collect();
     if !cand.iter().any(|&c| c) {
@@ -199,6 +209,14 @@ pub(super) fn walls(
             continue;
         }
         let outer = out_w / tot > 0.5;
+        // (2026-12-14, full-31's e2e: the oval grip block's side, clicked for its cut-out, picked as a
+        // wall traced to its foot, the part not cut free) an outer wall that runs the part's whole
+        // height is its outline: a click there picks the outline, cut out through. One that stops
+        // below the part's top (Mar's Gridfinity bin, the base's band over its outer wall) stays a
+        // wall. Inner walls are walls.
+        if outer && z0 <= zmin + FULL_HEIGHT && z1 >= zmax - FULL_HEIGHT {
+            continue;
+        }
         let side = if outer { "outside" } else { "inside" };
         // what of the part stands on the tool's side above the wall's foot (an overhang over an
         // outer wall, the ledge of a lip over a pocket's wall): how far it

@@ -115,7 +115,8 @@ nothing cut before (or the material all along a pass) a pass is planned byte for
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
-contour traces one, outer or inner, down to its foot), bands) and fills an operation's fields
+contour traces one, outer or inner, down to its foot; an outer one over the part's whole height is its outline instead,
+cut out through), bands) and fills an operation's fields
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
 leaves the tool no `room`; when planned on a vise it comes down and goes in on the side open furthest out on the
 block as the operations before it left it, as far out as that is open; a flat face for facing or a pocket: bounded by
