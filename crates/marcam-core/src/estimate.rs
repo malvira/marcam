@@ -38,6 +38,10 @@ pub struct Dynamics {
     pub surface_radius_pad: f64,
     /// Junction deviation (mm).
     pub junction_deviation: f64,
+    /// (survey item 13) The controller's planner queue (blocks): each block may leave only as
+    /// fast as it could still stop by the end of the blocks queued behind it (Smoothieware: 32).
+    /// 0: the whole program seen at once (as before).
+    pub lookahead: usize,
     pub tool_change_s: f64,
     pub spindle_start_s: f64,
 }
@@ -58,6 +62,7 @@ impl Dynamics {
             feed_mode: p.post.feed_mode,
             surface_radius_pad: p.post.surface_radius_pad,
             junction_deviation: 0.02,
+            lookahead: 0,
             tool_change_s: match p.tool_changer.as_ref().map(|t| t.kind.as_str()) {
                 Some("atc") => 20.0,
                 _ => 60.0,
@@ -99,6 +104,9 @@ impl Dynamics {
             }
             if let Some(v) = t.spindle_start_s {
                 d.spindle_start_s = v;
+            }
+            if let Some(v) = t.lookahead_blocks {
+                d.lookahead = v;
             }
         }
         d
@@ -156,6 +164,8 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
     let mut feed: Option<f64> = None;
     let mut blocks: Vec<Block> = Vec::new();
     let mut stop = true;
+    // (survey item 26) the arcs' plane: G17 (XY) or G18 (XZ)
+    let mut plane_xz = false;
     let note = |est: &mut Estimate, s: &str| {
         if !est.notes.iter().any(|n| n == s) {
             est.notes.push(s.to_string());
@@ -168,6 +178,7 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
         }
         let mut target: [Option<f64>; 4] = [None; 4];
         let (mut ij, mut dwell, mut g92) = ([0.0f64, 0.0f64], None::<f64>, false);
+        let mut k_off = 0.0f64;
         let mut has_motion_word = false;
         for &(c, v) in &w {
             match c {
@@ -177,6 +188,8 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
                         has_motion_word = true;
                     }
                     40 => dwell = Some(0.0),
+                    170 => plane_xz = false,
+                    180 => plane_xz = true,
                     200 => scale = 25.4,
                     210 => scale = 1.0,
                     900 => absolute = true,
@@ -192,6 +205,7 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
                 'A' => target[3] = Some(v),
                 'I' => ij[0] = v * scale,
                 'J' => ij[1] = v * scale,
+                'K' => k_off = v * scale,
                 'F' => feed = Some(if inverse { v } else { v * scale }),
                 'P' if dwell.is_some() => dwell = Some(v),
                 'M' => match v.round() as i64 {
@@ -247,7 +261,28 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
         }
         // arcs in XY (G17): the arc length replaces the chord's XY part
         let mut xy_len = d[0].dhypot(d[1]);
-        if motion == 2 || motion == 3 {
+        if (motion == 2 || motion == 3) && plane_xz {
+            // in XZ (G18): counter-clockwise in (X, Z) seen from the front is G2; the arc's
+            // length replaces the chord's, its Z part kept
+            if let (Some(x0), Some(z0)) = (pos[0], pos[2]) {
+                let (cx, cz) = (x0 + ij[0], z0 + k_off);
+                let r = ij[0].dhypot(k_off);
+                let a0 = (z0 - cz).datan2(x0 - cx);
+                let a1 = (z0 + d[2] - cz).datan2(x0 + d[0] - cx);
+                let mut sweep = a1 - a0;
+                if motion == 2 && sweep <= 0.0 {
+                    sweep += std::f64::consts::TAU;
+                } else if motion == 3 && sweep >= 0.0 {
+                    sweep -= std::f64::consts::TAU;
+                }
+                let arc = r * sweep.abs();
+                xy_len = (arc * arc - d[2] * d[2]).max(0.0).sqrt();
+                note(
+                    &mut est,
+                    "arcs (G2/G3) timed along their length, without look-ahead inside the arc",
+                );
+            }
+        } else if motion == 2 || motion == 3 {
             if let (Some(x0), Some(y0)) = (pos[0], pos[1]) {
                 let (cx, cy) = (x0 + ij[0], y0 + ij[1]);
                 let r = ij[0].dhypot(ij[1]);
@@ -362,6 +397,21 @@ pub fn estimate_gcode(text: &str, dy: &Dynamics) -> Estimate {
             vj.min(b.v).min(p.v)
         };
     }
+    // (survey item 13) a planner queue of `lookahead` blocks: block i leaves no faster than it
+    // could still stop by the end of the queue behind it (the junctions' limits on the way)
+    if dy.lookahead > 0 {
+        let junction = entry.clone();
+        for i in 0..n {
+            let last = (i + dy.lookahead).min(n) - 1;
+            // backwards from a stop at the end of `last`
+            let mut v = 0.0f64;
+            for j in (i + 1..=last).rev() {
+                let b = &blocks[j];
+                v = junction[j].min((v * v + 2.0 * b.a * b.len).sqrt());
+            }
+            entry[i + 1] = entry[i + 1].min(v);
+        }
+    }
     for i in (0..n).rev() {
         let b = &blocks[i];
         entry[i] = entry[i].min((entry[i + 1].powi(2) + 2.0 * b.a * b.len).sqrt());
@@ -466,6 +516,7 @@ mod tests {
             feed_mode: FeedMode::DegreesAsLength,
             surface_radius_pad: 0.0,
             junction_deviation: 0.02,
+            lookahead: 0,
             tool_change_s: 30.0,
             spindle_start_s: 2.0,
         }

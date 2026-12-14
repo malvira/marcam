@@ -52,7 +52,7 @@ USAGE:
   marcam pickables <project.json> [--setup <id>] [--model <id>] [--index <deg>]
                   [--type <operation>] [--json]
       The features of a setup's part an operation can be pointed at: holes,
-      pockets, flat faces, edge loops, surfaces (vise, indexed at --index) or
+      pockets, flat faces, edge loops, walls, surfaces (vise, indexed at --index) or
       cylindrical and revolved bands (rotary). --type: only those it takes.
   marcam work-zero <project> [--setup <id>] [--faces] [--json]
                   [--set <point>] [--offset <x,y,z>] [--wcs <G54..>] [--out <file>]
@@ -62,9 +62,18 @@ USAGE:
       anchors it to one by its name or face id (\"setup\" takes the anchor off),
       --offset moves it from there (4th axis: X only), --wcs picks the register.
       Writes the project (--out, else in place).
+  marcam wizard tool-sequence <project> --setup <id> --op <id> --tools <n,n,..> [--out <file>]
+      (Survey item 26) Which of the tools to rough a 3D roughing with, biggest first and
+      the rest as rest roughing: every sequence ending with the smallest planned, timed and
+      simulated; the fastest that leaves no more than the smallest alone replaces the
+      operation. Prints each sequence tried; writes the project (--out .toml or .json).
   marcam wizard knurl <job-or-project.json> [--params <p.json>] [--out <file>]
       Add turning, a diamond knurl on the body face and a V-bit front chamfer,
       derived from the model's faces (defaults: the Z1 knob).
+  marcam wizard flip <project> --setup <id> [--params <p.json>] [--out <file>]
+      (survey item 36) The setup's cut-outs stop at the part's bottom; a setup after it takes
+      the block turned over about X and faces it down to the part's old bottom. Params
+      register = dowels (in --params): two holes through the block on the flip axis, checked first.
   marcam ops list | show <type> | check <job-or-project.json>
   marcam ops defaults <type> <job-or-project.json> [--setup id] [--tool n] [--machine id]
       A new operation with every parameter filled from the setup's tools,
@@ -73,7 +82,7 @@ USAGE:
       accepted tools and geometry; check validates a file's operations.
   marcam profiles list|show|import|export|dir ...
       Machine profiles and tool libraries (`marcam profiles help`).
-  marcam estimate <file.nc> [--machine <id|file|url>]
+  marcam estimate <file.nc> [--machine <id|file|url>] [--lookahead <blocks>]
       Estimate the machining time of any G-code file: feeds as the machine's
       controller reads them (degrees-as-length, linear-only, inverse time), rapids,
       acceleration and corner slow-downs, dwells and tool changes. `run` prints the
@@ -89,14 +98,29 @@ USAGE:
       (default fine: 0.05 mm x 720 cells around; coarse 0.2 x 180, normal
       0.1 x 240, ultra 0.025 x 1440), compare with the part, and write a
       <program>_stock.png per program. Fails on rapids through stock or gouges.
-  marcam left3d <project> [--h <mm>] [--reach <mm>] [--json]
+  marcam text-paths <font.ttf|.otf> --text <text> [--height <mm>] [--at <x,y>]
+                    [--rotate <deg>] [--tolerance <mm>]
+      (Survey item 44) Text in a TrueType/OpenType font as closed outlines (JSON
+      {paths: ...}) for a V-carve's or an engraving's paths.
+  marcam left3d <project> [--h <mm>] [--reach <mm>] [--json] [--faces [--picks <id,...>]] [--vectors [--spacing <mm>]]
       What is left on the finished part in 3D: every program replayed through a
       tri-dexel stock (--h, default 0.1 mm), each point of its surface measured
       against the part's mesh (a rotary job). Inside corners a ball of --reach
       (default: the job's smallest ball's radius) cannot reach are counted apart.
       Exits 1 when more than 0.05 mm is left anywhere it can reach.
+      --faces: face by face instead (each face region, or the --picks given): the
+      stock left along each point's normal, the deepest gouge, how many degrees
+      round the axis a tool square to X may lean there (0: no 4-axis pass
+      reaches it), and the triangles left for a rest finish as one painted id
+      to pick. Exits 1 when a face has more than 0.05 mm left.
+      --vectors: by point vectors instead (rotary and vise jobs): the surface sampled
+      --spacing mm apart (default 0.2), each point's segment along its normal (2 mm
+      out, 2 mm in) clipped by every tool pose 0.05 mm apart. Exits 1 on a gouge.
   marcam mesh-info <file.stl|file.3mf>
       Print triangle count, bounding box and largest radius about X.
+  marcam suggest <file.stl|file.3mf> [--margin 2] [--reach 12] [--json]
+      The smallest block for the part (laid flat, rounded up to stock sizes) and the fewest
+      3-axis setups that reach its faces (--reach: the tool's flute length; 0: any depth).
 ";
 
 /// The `marcam` command: its arguments from the command line. (The `marcam-step` command of
@@ -281,6 +305,141 @@ fn cmd_wizard_knurl(o: &Opts) -> Result<ExitCode, String> {
         Some(out) => std::fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,
         None => print!("{text}"),
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// (survey item 36) The flip wizard: [`marcam::wizards::FlipWizard`].
+fn cmd_wizard_flip(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let (mut p, _) = marcam::project::Project::from_json_any(&read(path)?)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let mut w: marcam::wizards::FlipWizard = match o.flag("params") {
+        Some(f) => serde_json::from_str(&read(f)?).map_err(|e| format!("{f}: {e}"))?,
+        None => Default::default(),
+    };
+    if let Some(s) = o.flag("setup") {
+        w.setup = s.to_string();
+    }
+    let dir = project_dir(path);
+    let setup = p
+        .setups
+        .iter()
+        .find(|s| s.id == w.setup)
+        .ok_or(format!("no setup {:?}", w.setup))?;
+    // the part's lowest and highest Z: its meshes' bounds
+    let mut z = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut x = [f64::INFINITY, f64::NEG_INFINITY];
+    for id in &setup.part {
+        if let Some(m) = p.models.iter().find(|m| &m.id == id) {
+            if let marcam::project::ModelKind::Mesh(src) = &m.kind {
+                let mesh = src.load(&dir).map_err(|e| format!("model {id}: {e}"))?;
+                if let Some((lo, hi)) = mesh.bounds() {
+                    z = [z[0].min(lo[2]), z[1].max(hi[2])];
+                    x = [x[0].min(lo[0]), x[1].max(hi[0])];
+                }
+            }
+        }
+    }
+    if !z[0].is_finite() {
+        return Err("flip wizard: the setup's part has no mesh to find its bottom from".into());
+    }
+    let res = w.run_xy(&mut p, z, x[0].is_finite().then_some(x))?;
+    for n in &res.notes {
+        eprintln!("note: {n}");
+    }
+    let text = serde_json::to_string_pretty(&p).map_err(|e| e.to_string())? + "\n";
+    match o.flag("out") {
+        Some(out) => std::fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,
+        None => print!("{text}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_wizard_tool_sequence(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let (p, _) = marcam::project::Project::from_json_any(&read(path)?)
+        .map_err(|e| format!("{path}: {e}"))?;
+    let need = |k: &str| o.flag(k).ok_or(format!("--{k} is needed"));
+    let tools: Vec<u32> = need("tools")?
+        .split(',')
+        .map(|t| t.trim().parse().map_err(|_| format!("--tools: {t}")))
+        .collect::<Result<_, _>>()?;
+    let w = marcam::wizards::ToolSequence {
+        setup: need("setup")?.to_string(),
+        op: need("op")?.to_string(),
+        tools,
+    };
+    let dir = project_dir(path);
+    let setup = p
+        .setups
+        .iter()
+        .find(|s| s.id == w.setup)
+        .ok_or(format!("no setup {:?}", w.setup))?;
+    let mesh = setup
+        .part
+        .iter()
+        .find_map(|id| match &p.models.iter().find(|m| &m.id == id)?.kind {
+            marcam::project::ModelKind::Mesh(src) => src.load(&dir).ok(),
+            _ => None,
+        })
+        .ok_or("the setup's part has no mesh model")?;
+    let reg = profiles_cmd::Registry::load();
+    let (out, tried) = marcam::wizards::tool_sequence(&p, &reg.libraries(), &mesh, &w)?;
+    for (k, t) in tried.iter().enumerate() {
+        let tools: Vec<String> = t.tools.iter().map(|n| format!("T{n}")).collect();
+        eprintln!(
+            "{} {:<16} {:>4.0} min {:02.0} s, {} cells over 0.5 mm",
+            if k == 0 { "chosen:" } else { "       " },
+            tools.join(" then "),
+            (t.seconds / 60.0).floor(),
+            t.seconds % 60.0,
+            t.over
+        );
+    }
+    let text = match o.flag("out") {
+        Some(f) if f.ends_with(".toml") => marcam::project_file::project_to_toml(&out)?,
+        _ => serde_json::to_string_pretty(&out).map_err(|e| e.to_string())? + "\n",
+    };
+    match o.flag("out") {
+        Some(f) => std::fs::write(f, text).map_err(|e| format!("{f}: {e}"))?,
+        None => print!("{text}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_text_paths(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let font = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let num = |k: &str, d: f64| -> Result<f64, String> {
+        o.flag(k)
+            .map_or(Ok(d), |v| v.parse().map_err(|_| format!("--{k}: {v}")))
+    };
+    let at: Vec<f64> = match o.flag("at") {
+        Some(v) => v
+            .split(',')
+            .map(|x| x.trim().parse().map_err(|_| format!("--at: {v}")))
+            .collect::<Result<_, _>>()?,
+        None => vec![0.0, 0.0],
+    };
+    if at.len() != 2 {
+        return Err("--at x,y".into());
+    }
+    let paths = marcam::engrave::font_text(
+        &font,
+        o.flag("text").ok_or("--text is needed")?,
+        num("height", 5.0)?,
+        [at[0], at[1]],
+        num("rotate", 0.0)?,
+        num("tolerance", 0.01)?,
+    )
+    .map_err(|e| format!("{path}: {e}"))?;
+    let r = |v: f64| (v * 1000.0).round() / 1000.0;
+    let paths: Vec<Vec<[f64; 2]>> = paths
+        .iter()
+        .map(|p| p.iter().map(|q| [r(q[0]), r(q[1])]).collect())
+        .collect();
+    eprintln!("{} outlines", paths.len());
+    println!("{}", serde_json::json!({ "paths": paths }));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -704,7 +863,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "verify" => cmd_verify(&parse(rest, &["plunge", "safe", "ramp"])?),
-        "estimate" => cmd_estimate(&parse(rest, &["machine"])?),
+        "estimate" => cmd_estimate(&parse(rest, &["machine", "lookahead"])?),
         "pickables" => cmd_pickables(&parse(rest, &["setup", "model", "index", "type", "json?"])?),
         "work-zero" => cmd_work_zero(&parse(
             rest,
@@ -724,20 +883,68 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "wizard" => {
             let (name, more) = rest
                 .split_first()
-                .ok_or("wizard knurl <file> [--params p.json] [--out file]")?;
-            if name != "knurl" {
-                return Err(format!("unknown wizard {name:?} (available: knurl)"));
+                .ok_or("wizard knurl|flip|tool-sequence <file> [--params p.json] [--out file]")?;
+            match name.as_str() {
+                "knurl" => cmd_wizard_knurl(&parse(more, &["params", "out"])?),
+                "flip" => cmd_wizard_flip(&parse(more, &["setup", "params", "out"])?),
+                "tool-sequence" => {
+                    cmd_wizard_tool_sequence(&parse(more, &["setup", "op", "tools", "out"])?)
+                }
+                _ => Err(format!(
+                    "unknown wizard {name:?} (available: knurl, flip, tool-sequence)"
+                )),
             }
-            cmd_wizard_knurl(&parse(more, &["params", "out"])?)
         }
+        "text-paths" => cmd_text_paths(&parse(
+            rest,
+            &["text", "height", "at", "rotate", "tolerance"],
+        )?),
         "mesh-info" => cmd_mesh_info(&parse(rest, &[])?),
+        "suggest" => cmd_suggest(&parse(rest, &["margin", "reach", "json?"])?),
         "simulate" => cmd_simulate(&parse(rest, &["out", "dx", "na", "sim-res", "gpu?"])?),
-        "left3d" => cmd_left3d(&parse(rest, &["h", "reach", "json?"])?),
+        "left3d" => cmd_left3d(&parse(
+            rest,
+            &[
+                "h", "reach", "json?", "faces?", "picks", "vectors?", "spacing",
+            ],
+        )?),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
         }
         other => Err(format!("unknown command {other:?}\n\n{USAGE}")),
+    }
+}
+
+/// (survey item 40) Each 3D parallel finish's roughness, estimated from its tool, stepover
+/// and feed ([`marcam::roughness`]).
+fn surface_readout(job: &marcam::Job) {
+    for p in &job.programs {
+        for op in &p.operations {
+            let marcam::job::Operation::Raster3d(o) = op else {
+                continue;
+            };
+            let Some(c) = job
+                .tool(o.tool)
+                .and_then(|t| marcam::cutter_for(o.tool, t.shape).ok())
+            else {
+                continue;
+            };
+            let fz = marcam::roughness::feed_per_tooth(o.feed, job.spindle_rpm as f64);
+            let mut o = o.clone();
+            if o.ra > 0.0 {
+                if let Some(h) = marcam::roughness::scallop_for_ra(&c, o.ra, fz) {
+                    o.scallop = h;
+                }
+            }
+            let step = marcam::strategy::three_axis::raster_stepover(&o, &c);
+            if let Some(r) = marcam::roughness::roughness(&c, step, fz) {
+                println!(
+                    "surface {}: stepover {:.3} mm, scallop {:.2} um + feed marks {:.2} um: Rz {:.2} um, Ra {:.2} um (estimate)",
+                    p.name, step, r.scallop_um, r.feed_mark_um, r.rz_um, r.ra_um
+                );
+            }
+        }
     }
 }
 
@@ -805,6 +1012,7 @@ fn run_setup(
     // (the indexes planning made, kept for the gouge check: see marcam::index_cache)
     let indexes = marcam::index_cache::scope();
     let (tps, mesh) = plan_job_with_mesh(&job, job_path)?;
+    surface_readout(&job);
     let gouges = gouge_check(&job, &tps, mesh.as_ref()).map_err(|e| e.to_string())?;
     drop(indexes);
     let collisions = marcam::collision_check(&job, &tps, &machine).map_err(|e| e.to_string())?;
@@ -1194,10 +1402,14 @@ fn cmd_estimate(o: &Opts) -> Result<ExitCode, String> {
     let reg = profiles_cmd::Registry::load();
     let profile =
         profiles_cmd::resolve_machine(&reg, o.flag("machine").unwrap_or("makera-z1-4axis"))?;
-    let e = marcam::estimate::estimate_gcode(
-        &text,
-        &marcam::estimate::Dynamics::from_profile(&profile),
-    );
+    let mut dy = marcam::estimate::Dynamics::from_profile(&profile);
+    // (survey item 13) the controller's planner queue, in blocks
+    if let Some(v) = o.flag("lookahead") {
+        dy.lookahead = v
+            .parse()
+            .map_err(|_| format!("--lookahead: not a whole number: {v}"))?;
+    }
+    let e = marcam::estimate::estimate_gcode(&text, &dy);
     let fmt = marcam::estimate::format_duration;
     println!("machine: {} ({})", profile.id, profile.name);
     println!(
@@ -1310,6 +1522,52 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
     let h: f64 = o
         .flag("h")
         .map_or(Ok(0.1), |v| v.parse().map_err(|_| format!("--h: {v}")))?;
+    // (survey item 22) by point vectors instead
+    if o.has("vectors") {
+        let mut prm = marcam::pvec::PvParams::default();
+        if let Some(v) = o.flag("spacing") {
+            prm.spacing = v.parse().map_err(|_| format!("--spacing: {v}"))?;
+        }
+        let t = std::time::Instant::now();
+        let l = marcam::pvec::left_by_vectors(&job, &tps, &mesh, prm);
+        let secs = t.elapsed().as_secs_f64();
+        if o.has("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&l).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!(
+                "point vectors: {} points {} mm apart ({} with no stock over them, {} no tool came to, {} on faces inside the part left out), {secs:.1} s",
+                l.points, prm.spacing, l.bare, l.untouched, l.inner
+            );
+            println!(
+                "left on the part: max {:.3} mm, mean {:.3} mm; points over 0.05 / 0.1 / 0.2 / 0.5 mm: {} / {} / {} / {}",
+                l.max_left, l.mean_left, l.over[0], l.over[1], l.over[2], l.over[3]
+            );
+            println!(
+                "below the part: deepest {:.3} mm ({} points over 0.02 mm)",
+                l.max_gouge, l.gouges
+            );
+            for w in l.worst_gouges.iter().take(5) {
+                println!(
+                    "  gouge {:.3} mm at X {:.2}, Y {:.2}, Z {:.2}",
+                    w[0], w[1], w[2], w[3]
+                );
+            }
+            for w in l.worst.iter().take(5) {
+                println!(
+                    "  {:.3} mm left at X {:.2}, Y {:.2}, Z {:.2}",
+                    w[0], w[1], w[2], w[3]
+                );
+            }
+        }
+        return Ok(if l.gouges > 0 {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     // (a block in a vise: the block simulated, as `simulate` does, at h mm cells)
     if job.stock_box.is_some() {
         return left_on_block(&job, &tps, &mesh, h, o.has("json"));
@@ -1327,6 +1585,56 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
         .map_or(Ok(if ball.is_finite() { ball } else { 1.5875 }), |v| {
             v.parse().map_err(|_| format!("--reach: {v}"))
         })?;
+    // (survey item 11) face by face: the point-vector check on each face (or the ones named),
+    // how far a 4-axis tool may lean there, and the faces left for a rest finish
+    if o.has("faces") {
+        let ids: Vec<String> = o
+            .flag("picks")
+            .filter(|v| !v.is_empty())
+            .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+            .unwrap_or_default();
+        let c = marcam::left3d::coverage(&job, &tps, &mesh, &ids, h, reach, 0.3)?;
+        if o.has("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?
+            );
+        } else {
+            println!("face by face (grid {h} mm, a {reach} mm ball): left along each point's normal; lean: degrees round the axis a tool square to X may lean and reach it");
+            println!(
+                "{:<14} {:>7} {:>9} {:>8} {:>8} {:>9} {:>11}",
+                "face", "points", "worst mm", "over .05", "gouge", "lean deg", "no 4-axis"
+            );
+            for f in &c.faces {
+                // (a painted pick's id is long: its start)
+                let id = if f.id.chars().count() > 14 {
+                    format!("{}...", f.id.chars().take(11).collect::<String>())
+                } else {
+                    f.id.clone()
+                };
+                println!(
+                    "{:<14} {:>7} {:>9.3} {:>7.1}% {:>8.3} {:>9.0} {:>10.1}%",
+                    id,
+                    f.points,
+                    f.worst,
+                    100.0 * f.over,
+                    f.gouge,
+                    f.lean_deg,
+                    100.0 * f.unreachable
+                );
+            }
+            match &c.rest {
+                Some(id) => println!("left for a rest finish (picks): {id}"),
+                None => println!("nothing left over 0.05 mm that a tool reaches"),
+            }
+        }
+        let left = c.faces.iter().any(|f| f.over > 0.0);
+        return Ok(if left {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
     let l = marcam::left3d::left_in_3d(&job, &tps, &mesh, h, reach);
     if o.has("json") {
         println!(
@@ -1338,6 +1646,9 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             "stock surface points on the part's length: {} (grid {h} mm)",
             l.points
         );
+        if l.part_frame {
+            println!("measured in the part's frame: the stock from its file (not a round bar), the fixture and the uncut blank outside the part's box left out");
+        }
         let m = l.mesh;
         if m.sound() {
             println!(
@@ -1355,7 +1666,11 @@ fn cmd_left3d(o: &Opts) -> Result<ExitCode, String> {
             l.max_left,
             l.max_at
                 .map(|a| format!(" at X {:.2}, radius {:.2}, part angle {:.1}", a[0], a[1], a[2]))
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                + &l.max_xyz
+                    .filter(|_| l.part_frame)
+                    .map(|p| format!(" (X {:.2}, Y {:.2}, Z {:.2})", p[0], p[1], p[2]))
+                    .unwrap_or_default(),
             l.over[0],
             l.over[1],
             l.over[2],
@@ -1656,6 +1971,61 @@ fn simulate_block(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// (survey item 35) Stock and setups for a part: [`marcam::suggest`].
+fn cmd_suggest(o: &Opts) -> Result<ExitCode, String> {
+    let path = o.one_input()?;
+    let mesh = Mesh::load(Path::new(path)).map_err(|e| e.to_string())?;
+    let num = |k: &str, d: f64| -> Result<f64, String> {
+        o.flag(k).map_or(Ok(d), |v| {
+            v.parse().map_err(|_| format!("--{k}: not a number: {v}"))
+        })
+    };
+    let (margin, reach) = (num("margin", 2.0)?, num("reach", 0.0)?);
+    let stock =
+        marcam::suggest::suggest_stock(&mesh, margin).ok_or("the model has no triangles")?;
+    // (the setups found as the part lies in the block)
+    let turned = Mesh {
+        triangles: mesh
+            .triangles
+            .iter()
+            .map(|t| {
+                let m = marcam::carry_mesh::rotation(stock.rotate);
+                [0, 1, 2].map(|k| marcam::carry_mesh::apply(m, t[k]))
+            })
+            .collect(),
+        faces: Vec::new(),
+    };
+    let setups = marcam::suggest::suggest_setups(&turned, reach);
+    if o.flag("json").is_some() {
+        let v = serde_json::json!({"stock": stock, "setups": setups});
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "stock: {:.0} x {:.0} x {:.0} mm (the part {:.2} x {:.2} x {:.2}, turned X{:.0} Y{:.0} Z{:.0} deg; {:.1}x its box)",
+        stock.size[0], stock.size[1], stock.size[2], stock.part[0], stock.part[1], stock.part[2],
+        stock.rotate[0], stock.rotate[1], stock.rotate[2], stock.waste
+    );
+    for (k, s) in setups.setups.iter().enumerate() {
+        println!(
+            "setup {}: from {} ({:.0} mm2 more, {:.1}% of the part reached)",
+            k + 1,
+            s.from,
+            s.area,
+            100.0 * s.covered
+        );
+    }
+    println!(
+        "no setup reaches: {:.0} mm2 ({:.1}%)",
+        setups.unreached_area,
+        100.0 * setups.unreached
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_mesh_info(o: &Opts) -> Result<ExitCode, String> {

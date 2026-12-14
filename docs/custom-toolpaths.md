@@ -56,6 +56,10 @@ in the same frame and units.
   through the stock, a feed cap) names the line each move was planned from (the moves to and
   from the safe height, the line before). (In a setup whose work zero is moved, they are
   re-posted from that zero all the same, with a warning: their own numbers are the setup's.)
+- (survey item 50, Kiri:Moto's G-code operation) Verbatim, a program may be lines alone, with
+  no feed moves: an `M0 (check the pocket)` to stop and look, a coolant or vacuum switch, a
+  probe call. They are written where the operation stands, between the operations before and
+  after it, in one program. Not verbatim, a program with no feed moves is refused as before.
 
 ## How to add one
 

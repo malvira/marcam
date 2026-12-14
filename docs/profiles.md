@@ -75,6 +75,7 @@ if a machine has none.
 | `surface_radius_pad` | `surface_speed` only: mm the controller adds to that distance (stock Carvera firmware: 15, i.e. 30 mm on the diameter; community firmware 2.1.0c: 0). |
 | `decimals` | Number of decimals in axis words. |
 | `origin_comment`, `preamble`, `reset_rotary`, `tool_change`, `spindle_on`, `dwell`, `postamble` | Lines of G-code. They may contain `{tool}`, `{rpm}` and `{safe}`. |
+| `pause` | The word that pauses the program for the operator (a tool swapped in by hand, a pose it cannot reach): `M0` when unset. The Makera profiles (Carvera, Carvera Air, Z1) say `M600`: Carvera firmware comments M0 out (it does nothing), and M600 is its pause. Not yet checked on a machine. |
 | `canned_cycles` | `true`: the controller runs G81/G83 drilling cycles (G80, G98), so a drill operation asking for one is written so (LinuxCNC's profile has it; the Makera ones do not). Default `false`. |
 
 **Validation.** A profile is checked when it loads. The error names the field, for example
@@ -87,7 +88,8 @@ toolpaths:
   - spindle rpm outside the range;
   - stock larger than the rotary envelope;
   - a tool wider than the spindle takes;
-  - a tool number outside the ATC slots;
+  - a tool number outside the ATC slots (unless the setup's G-code options fit the tools into
+    them, `changer_slots`, survey item 44), or `changer_slots` more than the changer has;
   - X or Z travel exceeded;
   - A outside its limits.
 - *Warnings*, which run but not as planned: feeds or A rates above the controller's caps. The
@@ -197,6 +199,22 @@ by reference:
 
 `number` sets the T number. An optional `description` replaces the library name in the G-code
 header.
+
+### Edge radius and runout (survey item 39)
+
+A project's tool entry (library or inline) may give `edge_radius` (its cutting edges' radius,
+mm: a few microns for carbide) and `runout` (measured in the spindle, mm). With an edge radius,
+planning feeds every sideways cut at least 1.5 x 0.3 x the edge radius per tooth (the library's
+`flutes`, 2 if not known; one when the runout is over half that chip) at the spindle's speed,
+so a micro tool takes a chip instead of rubbing; a `feed guard:` comment in the program says so.
+Without one nothing changes.
+
+### Planner queue (survey item 13)
+
+A machine profile's `timing` may give `lookahead_blocks`: how many moves its controller plans
+ahead (Smoothieware, the Carvera's firmware: 32). The time estimate then lets each move leave
+only as fast as the machine could stop by the end of that queue, which slows long runs of short
+moves (fine finishing). Not given: the whole program seen at once (as before).
 
 ## Importing
 

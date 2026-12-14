@@ -18,6 +18,7 @@ import { setupWcs } from "./wcs.js";
 import { setupOptions } from "./setupoptions.js";
 import { canPickFile, chosenFile, exportKey, exportStatus, moveChosen, writeExport } from "./exports.js";
 import { RANGE_KEYS } from "./rangegizmo.js";
+import { scrubbing, scrubWrap } from "./scrub.js";
 
 /** The types whose geometry is a placeholder until something is picked (a contour round the whole
  *  bar, a pocket's rectangle): a new one is not planned before a pick. */
@@ -249,8 +250,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
 
-  /** Whether a slider of the operation's form is held. */
-  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]);
+  /** Whether a slider of the operation's form is held, or a scrub field in the panel dragged. */
+  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree")) || document.body.classList.contains("handle-dragging");
+  // (Mar's spec) not scrub fields: positions and coordinates (where, not how much), the tool's
+  // number, and lists
+  const NOT_SCRUBBED = new Set(["x", "x_start", "x_end", "top", "floor", "index_a", "rest_tool", "tool"]);
+  /** Whether an operation's field is drawn as a scrub field. */
+  const scrubs = (p, v) => (p.kind === "number" || p.kind === "integer") && !NOT_SCRUBBED.has(p.name) && !TYPED_GEOMETRY.has(p.name) && !Array.isArray(v) && !Array.isArray(p.default);
   function render() {
     if (held()) return void (t.renderLater = true);
     const box = $("tree");
@@ -1130,12 +1136,12 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** (Mar: hovering a picked entry lights that geometry on the part) the chip of feature `id`
    *  hovered (null: none): lit in 3D until the pointer leaves it or it is no longer picked. */
   let lit = null;
-  function hoverChip(id) {
-    const x = (id != null && t.pick?.sel.has(id) && t.pick.list.find((y) => y.id === id)) || null;
+  function hoverChip(id, found = false) {
+    const x = (id != null && (found || t.pick?.sel.has(id)) && t.pick?.list.find((y) => y.id === id)) || null;
     if (lit && lit.x === x && lit.pick === t.pick) return;
     if (!lit && !x) return;
     lit?.out();
-    lit = x ? { x, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
+    lit = x ? { x, found, pick: t.pick, out: lightUp(state.three, x, t.regions, t.pick.indexA) } : null;
     window.__marcam.kickView?.();
   }
 
@@ -1214,7 +1220,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const kept = t.keepEd;
     t.keepEd = null;
     const op = t.selected && opById(t.selected);
-    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh()));
+    queueMicrotask(() => (window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh()));
     if (!op) {
       if (t.picking) endPicking(false);
       ed.innerHTML = "";
@@ -1283,7 +1289,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           <div class="slider-ends small"><span>${esc(p.slider.ends[0])}</span><span>${esc(p.slider.ends[1])}</span></div>
           <div class="small muted" data-slider-info="${p.name}" aria-live="polite"></div></div>`;
       } else if (p.kind === "choice") {
-        html += `<label>${label}<select name="${p.name}">${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
+        // (2 to 4 choices: shown as a segmented control, see segmented.js)
+        html += `<label>${label}<select name="${p.name}" data-seg>${p.choices.map((c) => `<option ${c === v ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
       } else if (p.kind === "boolean") {
         html += `<label>${label}<input type="checkbox" name="${p.name}" ${(v ?? p.default) ? "checked" : ""}></label>`;
       } else if (p.kind === "string") {
@@ -1318,7 +1325,16 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         // (a number left at its default, not written in the project: its default shown; so too
         // a pair, as a full turn's A range [0, 360], left out of the project)
         const text = v == null ? (typeof p.default === "number" ? p.default : Array.isArray(p.default) && p.default.length ? p.default.join(", ") : "") : Array.isArray(v) ? v.join(", ") : v;
-        html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.required ? "required" : ""}"></label>`;
+        const ph = p.default != null ? esc(Array.isArray(p.default) ? p.default.join(", ") : p.default) : p.auto ? "Auto" : p.required ? "required" : "";
+        if (scrubs(p, v)) {
+          // (a scrub field, see scrub.js: dragged, typed, nudged)
+          const data = `data-scrub="${p.kind === "integer" ? "int" : ""}" data-unit="${esc(p.unit || "")}"${p.min != null ? ` data-min="${p.min}"` : ""}${p.max != null ? ` data-max="${p.max}"` : ""}${p.typical != null ? ` data-typical="${p.typical}"` : ""}${typeof p.default === "number" ? ` data-default="${p.default}"` : ""}`;
+          html += `<label title="${esc(p.help)}">${label}${scrubWrap(`<input name="${p.name}" value="${esc(text)}" placeholder="${ph}" ${data}>`)}</label>`;
+        } else {
+          // (Mar: a position's number centred as the scrub fields' are; a list stays left)
+          const one = (p.kind === "number" || p.kind === "integer") && !Array.isArray(v);
+          html += `<label title="${esc(p.help)}">${label}<input name="${p.name}" value="${esc(text)}" placeholder="${ph}"${one ? ' class="num" inputmode="decimal"' : ""}></label>`;
+        }
       }
     };
     for (const p of ty.params) {
@@ -1335,7 +1351,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       }
     }
     html += svg;
-    if (more) html += `<details class="op-more" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary>${more}</details>`;
+    if (more) html += `<details class="op-more op-group" id="opMore" ${t.moreOpen ? "open" : ""}><summary>More</summary><div class="op-fields">${more}</div></details>`;
     const faces = op.geometry?.find((g) => g.kind === "faces");
     const ax = op.geometry?.find((g) => g.kind === "axial_range");
     if (op.type === "raster3d") html += `<div class="muted small" id="rasterInfo"></div>`;
@@ -1362,7 +1378,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       // what it uses (when not picking): a row per pick, × to remove it, hover to see it
       if (!pk && op.picks?.length) {
         const missing = (label) => op.error && op.error.includes(label);
-        html += `<div id="geometryList" class="geometry-list"><div class="small muted">Geometry (${op.picks.length}) <button type="button" id="geomClear" title="Clear every pick">Clear all</button></div>${op.picks
+        html += `<div id="geometryList" class="geometry-list"><div class="group-head">Geometry <span class="state-chip">${op.picks.length} picked</span><span class="spacer"></span><button type="button" id="geomClear" title="Clear every pick">Clear all</button></div>${op.picks
           .map((sg, i) => `<div class="geom-row ${missing(sg.label) ? "missing" : ""}" data-geom="${i}" title="${missing(sg.label) ? "Not on the model now: pick it again" : "Hover to see it on the model"}">${esc(sg.label || sg.kind)}${missing(sg.label) ? " (missing)" : ""}<button type="button" data-ungeom="${i}" aria-label="Remove ${esc(sg.label || sg.kind)}">×</button></div>`)
           .join("")}</div>`;
       }
@@ -1372,13 +1388,21 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           .filter(Boolean)
           .map((x) => `<span class="pick-chip" data-chip="${esc(x.id)}">${esc(x.label)}<button type="button" data-unpick="${esc(x.id)}" aria-label="Remove ${esc(x.label)}">×</button></span>`)
           .join("")}</div>`;
+        // (Mar: "detect the edges / contours and add them to the pick list") the closed walls found
+        // on the part, not yet picked, listed ready to pick: outer ones first, longest first
+        if (mode.kinds.includes("wall")) {
+          const found = pk.list
+            .filter((x) => x.kind === "wall" && !pk.sel.has(x.id))
+            .sort((x, y) => (y.data?.side === "outside") - (x.data?.side === "outside") || (y.data?.length || 0) - (x.data?.length || 0));
+          if (found.length) html += `<div id="pickFound" class="pick-chips"><span class="muted">Found:</span>${found.map((x) => `<button type="button" class="pick-found" data-found="${esc(x.id)}" title="Pick this wall (hover to see it on the part)">+ ${esc(x.label)}</button>`).join("")}</div>`;
+        }
         if (pk.notes.length) html += `<div id="pickNotes" class="pick-notes small">${pk.notes.map(esc).join("<br>")}</div>`;
         if (op.type === "drill" && pk.notes.some((n) => /Bore/.test(n))) html += '<div class="row small"><button type="button" id="boreInstead" title="Bore the picked holes (the tool interpolates them)">Bore instead</button></div>';
       }
     }
     // face and axial selections bound rotary operations (X/A) and the 3D raster
     if (mode?.legacy) adv += `<label>axial range (mm)<input name="__axial" value="${ax ? ax.x.join(", ") : ""}" placeholder="all"></label>`;
-    if (adv) html += `<details class="op-advanced" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary>${adv}</details>`;
+    if (adv) html += `<details class="op-advanced op-group" id="opAdvanced" ${t.advOpen ? "open" : ""}><summary>Advanced: coordinates typed by hand</summary><div class="op-fields">${adv}</div></details>`;
     const feedy = ty.params.some((p) => ["feed", "rough_feed", "finish_feed", "plunge_feed"].includes(p.name));
     html += `<div id="opErrors" class="error small hidden"></div>${feedy ? '<div id="opFeedsNotes" class="small muted" aria-live="polite">' + (t.feedsNote?.op === op.id ? esc(t.feedsNote.text) : "") + "</div>" : ""}<div class="row">${feedy ? '<button type="button" id="opCalcFeeds" title="Calculate the feeds for this tool, its stepover and depth in the setup\'s material at the setup\'s spindle speed (chip load, chip thinning), within the machine\'s cap">Calculate feeds</button>' : ""}</div></form>`;
     const cur = kept?.el || ed;
@@ -1750,7 +1774,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** An operation with nothing picked, in one line: what to pick on the part, and what it
    *  uses meanwhile (the coordinates typed under Advanced, the part's own defaults). */
   function nothingPicked(op, ty, mode) {
-    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
+    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", wall: "a wall", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
     const list = [...new Set(mode.kinds.map((k) => names[k] || k.replace(/_/g, " ")))];
     const what = list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}` : list[0];
     const typed = ty.params.some((p) => TYPED_GEOMETRY.has(p.name) && (Array.isArray(op[p.name]) ? op[p.name].length : op[p.name] != null));
@@ -1859,6 +1883,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const b = g.boundingBox;
       const c = b.getCenter(new THREE.Vector3());
       const span = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+      v.toPerspective?.();
       v.camera.position.set(c.x - span * 0.3, c.y - span * 1.2, c.z + span * 0.9);
       v.controls.target.copy(c);
       v.controls.update();
@@ -1986,7 +2011,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     t.pickMesh.geometry.attributes.color.needsUpdate = true;
     if (surf.allowed(opById(t.selected))) surf.paint();
     // (the hovered one just removed: out)
-    if (lit) hoverChip(lit.x.id);
+    if (lit) hoverChip(lit.x.id, lit.found && !t.pick?.sel.has(lit.x.id));
   }
 
   /** The face region under a canvas point (CSS pixels relative to the canvas), or null. */
@@ -2103,19 +2128,40 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return best[0];
   }
 
+  /** On a pocket operation, a click on a pocket's floor: its floor face, and the pocket picked
+   *  there (by its rim) if one is. The pocket picked: a second click picks the floor instead. (By
+   *  the face's candidates, not by which one ranks first: that is not the same once one is picked.) */
+  function floorOf(region) {
+    if (opById(t.selected)?.type !== "pocket") return null;
+    const cands = featuresAt(region);
+    const floor = cands.find((c) => c.kind === "flat_face" || c.kind === "step");
+    if (!floor) return null;
+    return { floor, pocket: cands.find((c) => c.kind === "pocket" && t.pick.sel.has(c.id)) || null };
+  }
+
   /** Toggle the feature under a canvas point; returns the face region hit (with the feature
    *  picked as `.pickable`), or null. */
   async function pickAt(px, py) {
     const region = regionAt(px, py);
     if (!region) return null;
     const pk = t.pick;
-    const x = pickOf(region);
+    let x = pickOf(region);
     if (!x) {
       pk.notes = [`not a ${pk.mode.kinds.map((k) => k.replace(/_/g, " ")).join(" or ")}`];
       renderEditor();
       return { ...region, pickable: null };
     }
-    if (pk.mode.single) pk.sel = pk.sel.has(x.id) ? new Set() : new Set([x.id]);
+    // (Mar: "pocket can't pick only the bottom face") a pocket picked by its rim, its floor
+    // clicked again: its floor face alone in its place; that floor clicked again: unpicked
+    const f = floorOf(region);
+    if (f && pk.sel.has(f.floor.id)) {
+      pk.sel.delete(f.floor.id);
+      x = f.floor;
+    } else if (f?.pocket) {
+      pk.sel.delete(f.pocket.id);
+      pk.sel.add(f.floor.id);
+      x = f.floor;
+    } else if (pk.mode.single) pk.sel = pk.sel.has(x.id) ? new Set() : new Set([x.id]);
     else if (pk.sel.has(x.id)) pk.sel.delete(x.id);
     else pk.sel.add(x.id);
     await applySel();
@@ -2177,7 +2223,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (!t.pick) return;
       const r = regionAt(px, py);
       const first = r && featuresAt(r)[0];
-      const id = (first?.data.floor_kind ? pickOf(r) : first)?.id ?? null;
+      const x = first?.data.floor_kind ? pickOf(r) : first;
+      // (a picked pocket's floor, or its floor face picked: the floor face, what a click there takes)
+      const f = r && floorOf(r);
+      const id = (f && (f.pocket || t.pick.sel.has(f.floor.id)) ? f.floor : x)?.id ?? null;
       if (id === t.pick.hover) return;
       t.pick.hover = id;
       paintPicked();
@@ -2633,6 +2682,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (surf.onClick(el)) return;
     if (el.id === "pickSimilar") return pickSimilar();
     if (el.id === "boreInstead") return boreInstead();
+    if (el.dataset?.found && t.pick) {
+      t.pick.sel.add(el.dataset.found);
+      return applySel();
+    }
     if (el.dataset?.unpick && t.pick) {
       t.pick.sel.delete(el.dataset.unpick);
       return applySel();
@@ -2868,7 +2921,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   $("tree").addEventListener("mouseover", (ev) => {
     const row = ev.target.closest?.(".geom-row");
     hoverUse(row ? Number(row.dataset.geom) : null);
-    hoverChip(ev.target.closest?.(".pick-chip")?.dataset.chip ?? null);
+    const found = ev.target.closest?.(".pick-found")?.dataset.found;
+    hoverChip(found ?? ev.target.closest?.(".pick-chip")?.dataset.chip ?? null, found != null);
   });
   $("tree").addEventListener("mouseleave", () => {
     hoverUse(null);
@@ -3071,6 +3125,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (await wcs.onField(el)) return;
     if (el.dataset?.scad) return applyScad(el);
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
+      // (applied now: not again a moment later, as typed; a scrub field let go sends both)
+      if (el.tagName === "INPUT" && el.dataset?.scrub != null) clearTimeout(paneTimer);
       const s = setup();
       if (!s) return;
       // (Mar #30) X, Y and Z kept equal as they are typed, or not; a scale typed applies as typed
@@ -3266,6 +3322,27 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       await commit({ label, typing: true });
     });
   });
+  // (Mar: "using the blender sliders should live update the view on the right") a stock or
+  // holding size being dragged: the stock and its holding drawn from a copy of the project with
+  // it, each step (once a frame); nothing applied or planned until it is let go. Let go
+  // unchanged (or cancelled): the project's own drawing back
+  $("tree").addEventListener("scrubstep", (ev) => {
+    const el = ev.target;
+    const pane = el.closest?.("#stockPane") ? "stock" : el.closest?.("#fixturePane") ? "fixture" : null;
+    if (!pane || el.value === "" || !Number.isFinite(+el.value) || !t.doc) return;
+    const doc = structuredClone(t.doc);
+    const s = doc.setups.find((x) => x.id === t.setup);
+    if (!s) return;
+    let label = null;
+    try {
+      label = pane === "fixture" ? applyFixtureField(doc, s, el.id, el.value) : applyStockField(doc, s, el.id, el.value, null);
+    } catch {}
+    if (label) window.__marcam?.previewDoc?.(doc);
+  });
+  $("tree").addEventListener("scrubend", (ev) => {
+    if (!(ev.target.closest?.("#stockPane") || ev.target.closest?.("#fixturePane"))) return;
+    window.__marcam?.previewEnd?.(!ev.detail?.changed);
+  });
   // (Mar: no Apply) the operation's form applies as it is typed in, half a second after the
   // typing stops (a burst one Undo step); the toolpath planned again in the background
   // (Mar) a depth less than its neck set to the neck, said (unless it is to go right through)
@@ -3326,13 +3403,14 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   // (a slider held: the form is not drawn again under it, the drag was lost; drawn, and what it was dragged
   // to applied, once it is let go)
   const letGo = () => {
-    if (!t.sliding) return;
+    if (!t.sliding && !t.renderLater) return;
+    if (scrubbing($("tree"))) return;
     t.sliding = null;
     if (!t.renderLater) return;
     t.renderLater = false;
     setTimeout(render, 0);
   };
-  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, letGo);
+  for (const ev of ["pointerup", "pointercancel", "scrubend"]) addEventListener(ev, letGo);
   addEventListener("blur", (ev) => ev.target === window && letGo());
   // (the operation form's More: kept open or shut as the person left it)
   $("tree").addEventListener("toggle", (ev) => {
@@ -3692,7 +3770,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const names = new Set(ty.params.map((p) => p.name));
     // (a depth is a limit below a top, or a face's below the stock's top; a deburr's is how far
     // below the edge its tip goes)
-    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")));
+    // (a facing of a picked face: its outline bounds it, no X and Y area to drag)
+    const picked = op.type === "face" && ((Array.isArray(op.paths) && op.paths.length) || (Array.isArray(op.regions) && op.regions.length));
+    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")) && !(picked && (k === "x_range" || k === "y_range")));
     if (!keys.length) return null;
     const box = isBox(s);
     const st = s.stock?.shape === "from_previous" ? null : s.stock;
@@ -3700,7 +3780,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const index = box ? 0 : Array.isArray(op.indexes) && op.indexes.length ? op.indexes[0] : op.index_a || 0;
     // (a limit reset to its full range: its default, else nothing typed where it may be left out)
     const params = Object.fromEntries(ty.params.filter((p) => keys.includes(p.name)).map((p) => [p.name, { default: p.default, required: !!p.required }]));
-    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params };
+    // (a facing's area unset is the stock's, not the part's)
+    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params, area: op.type === "face" ? "stock" : "part" };
   }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {
