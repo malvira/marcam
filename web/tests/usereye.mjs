@@ -13067,8 +13067,9 @@ try {
     }
     const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
     const cam = () => read("window.__marcam.state.three.camera.type");
-    /** The stock's top and bottom faces through the view's camera: two page rectangles. */
-    const faces = () => read(`(() => { const v = window.__marcam.state.three; const g = v.groups.stock; g.updateMatrixWorld(true); const b = new v.THREE.Box3().setFromObject(g); if (b.isEmpty()) return null; const rc = v.renderer.domElement.getBoundingClientRect(); const rect = (z) => { let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { const p = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return [...lo, ...hi].map((q) => +q.toFixed(1)); }; return JSON.stringify({ top: rect(b.max.z), bottom: rect(b.min.z) }); })()`).then((t) => (t ? JSON.parse(t) : null));
+    /** The stock's top and bottom faces through the view's camera: two page rectangles; and its
+     *  outline at the orbit target's height (where the two cameras are framed the same). */
+    const faces = () => read(`(() => { const v = window.__marcam.state.three; const g = v.groups.stock; g.updateMatrixWorld(true); const b = new v.THREE.Box3().setFromObject(g); if (b.isEmpty()) return null; const rc = v.renderer.domElement.getBoundingClientRect(); const rect = (z) => { let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { const p = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return [...lo, ...hi].map((q) => +q.toFixed(1)); }; return JSON.stringify({ top: rect(b.max.z), bottom: rect(b.min.z), mid: rect(v.controls.target.z) }); })()`).then((t) => (t ? JSON.parse(t) : null));
     const same = (a, b, tol) => a && b && a.every((q, i) => Math.abs(q - b[i]) <= tol);
     const topFace = async () => {
       const p = JSON.parse(await read("JSON.stringify(window.__marcam.viewCube.screenOf('top'))"));
@@ -13129,7 +13130,13 @@ try {
       const mid = [Math.round(x0 + w * 0.5), Math.round(y0 + h * 0.55)];
       await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: -240 });
       await sleep(600);
-      const fz = await faces();
+      let fz = await faces();
+      for (let i = 0; i < 20; i++) {
+        await sleep(200);
+        const again = await faces();
+        if (same(again.top, fz.top, 0.1)) break;
+        fz = again;
+      }
       const kz = await cam();
       const wide = (r) => r[2] - r[0];
       check(`${scheme}: zoomed in the Top view: still orthographic, the stock drawn bigger, still one rectangle`,
@@ -13142,10 +13149,11 @@ try {
       const ko = await cam();
       await shot(`ortho_${scheme}_orbited`);
       const centre = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
-      const moved = fo ? Math.hypot(...centre(fo.top).map((q, i) => q - centre(fz.top)[i])) : Infinity;
-      const ratio = fo ? wide(fo.top) / wide(fz.top) : 0;
+      // (at the target's height: the top face, nearer the camera, is drawn bigger in perspective)
+      const moved = fo ? Math.hypot(...centre(fo.mid).map((q, i) => q - centre(fz.mid)[i])) : Infinity;
+      const ratio = fo ? wide(fo.mid) / wide(fz.mid) : 0;
       check(`${scheme}: orbited away by a drag: perspective again, the stock where it was and as big (no jump)`,
-        ko === "PerspectiveCamera" && moved < 0.06 * w && ratio > 0.92 && ratio < 1.08, JSON.stringify({ ko, moved: +moved.toFixed(1), ratio: +ratio.toFixed(3) }));
+        ko === "PerspectiveCamera" && moved < 0.06 * w && ratio > 0.92 && ratio < 1.08, JSON.stringify({ ko, moved: +moved.toFixed(1), ratio: +ratio.toFixed(3), top: fo?.top, mid: fo?.mid, was: fz.mid }));
       // a facing on it, its faces picked by a click in the Top view
       await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
       await click("#treeAdd");
