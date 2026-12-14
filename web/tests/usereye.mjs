@@ -8200,6 +8200,7 @@ try {
     await planned();
     const op = (id) => read(`JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === ${JSON.stringify(id)}) || null`);
     const choose = async (id, name, value) => {
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
       await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
       await click(`#opForm [name=${name}]`);
       await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
@@ -8221,6 +8222,8 @@ try {
     const lean = async (id) => {
       await click(`#tree .tree-op[data-op=${id}] .tree-label`);
       await settled();
+      // (optional fields: folded under the form's More)
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
       return read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=lean]'); const lab = e?.closest('label'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [], label: lab ? lab.textContent.trim().split(String.fromCharCode(10))[0] : '' }; })()`);
     };
     const l1 = await lean("op1");
