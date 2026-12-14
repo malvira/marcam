@@ -9,6 +9,10 @@
   it, in one program (it was refused: "no feed moves"). On the test plate one program takes
   4:19 against 5:21 for the two it took before.
 
+### The stall watch also stops a grandchild started after its first look (2026-12-14)
+
+`web/tests/stallwatch.test.mjs` failed again under load after v6.6.1: the frozen command's grandchild was still alive after the stop. v6.6.1 looked at the tree once and then kept stopping only what that look found; a child still starting when the stall was called started its own child after it (and past taskkill's own walk), so the grandchild was never looked for. The stall watch (`scripts/stall-watch.mjs`, the PC full run's) now looks at the tree again each round, by the parent links of every process it ever held (Windows keeps a dead parent's id on its children), until a fresh look finds none of it left (15 s at most). Nothing in the app changes.
+
 ### Arcs at one A in rotary finishing (survey item 26, branch feature/survey-26-arcs)
 
 - Rotary finishing and rotary parallel take Arc fit (advanced, off by default: as before): runs of moves at one A that lie on a circle along the bar (a bead, a cove) are written as G2/G3 arcs in G18. On the test bar the program is 1,815 lines instead of 5,534, the same path and time (4:05). The checks and the time estimate read G18 arcs. Not yet run on a Z1.

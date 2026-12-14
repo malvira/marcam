@@ -35,14 +35,19 @@ export function killTree(pid) {
   // looked at after it. taskkill /F only starts a process's end, and its /T walks the tree as it is
   // then: a child ending under it may leave its own child out) every process of the tree, found first,
   // looked at until each has ended, any still there stopped again; 15 s at most
+  // (12-14, the survey thread's gate under load, after that: the grandchild still alive, never in that
+  // first look: a child still starting when the stall was called started its own child after it, past
+  // taskkill's walk too) the tree looked at again each round, by the parent links of all it ever held
+  // (Windows keeps a dead parent's id on its children), until a fresh look finds none of it left
   const roots = [...msysGroup(pid)];
-  const all = new Set([...roots, ...descendants(roots)]);
+  const all = new Set(roots);
   for (const p of roots) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
   const until = Date.now() + 15000;
   for (;;) {
+    for (const p of descendants([...all])) all.add(p);
     const left = [...all].filter(alive);
     if (!left.length || Date.now() > until) return;
-    for (const p of left) spawnSync("taskkill", ["/F", "/PID", p], { stdio: "ignore" });
+    for (const p of left) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
     sleepSync(200);
   }
 }
