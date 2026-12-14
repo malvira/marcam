@@ -794,7 +794,8 @@ try {
   await js("(() => { const d = document.getElementById('opAdvanced'); if (d?.open) d.querySelector('summary').click(); return true; })()");
   await sleep(200);
   const folded = await js("(() => { const e = document.getElementById('opForm').elements.points; return { hidden: !e.checkVisibility(), inAdvanced: !!e.closest('#opAdvanced'), open: !!document.getElementById('opAdvanced')?.open, none: document.getElementById('pickNone')?.textContent || '' }; })()");
-  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole on the part/.test(folded.none), JSON.stringify(folded));
+  // (a drill takes a counterbore too since survey item 44: "Pick a hole or counterbore on the part")
+  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole (or counterbore )?on the part/.test(folded.none), JSON.stringify(folded));
   await js("document.querySelector('#opAdvanced > summary').click(); true");
   await js("const f = document.getElementById('opForm'); f.elements.points.value = '30 20; 33 20'; f.elements.points.dispatchEvent(new Event('input', { bubbles: true })); f.requestSubmit(); true");
   await waitFor(() => js(`document.querySelectorAll('#tree .tree-op').length === ${plateOps + 1}`), "the drill to be added", 60000);
@@ -2630,6 +2631,10 @@ try {
     // (the background simulation after the plan stopped first: on a slow machine it takes minutes)
     await stopBackground();
     await js("document.getElementById('simOpen').click(); true");
+    // (full-31: Stock switched off while the playback was still being opened, with the stock
+    // simulated along, as the simulation's toggles have it: that playback came up with its
+    // stock all the same. Opened first, then Stock off: made again without it.)
+    await waitFor(() => js("window.__marcam.state.machining.open && !!window.__marcam.state.machining.session"), "the playback open", 240000);
     // (the simulation's own toggles: Stock off there, the playback made again without it)
     await js("const s = document.getElementById('simStock'); s.checked = false; s.dispatchEvent(new Event('change')); true");
     await waitFor(() => js("window.__marcam.state.machining.open && window.__marcam.state.machining.session?.path_only === true"), "the playback without stock", 60000);

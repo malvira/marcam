@@ -17,6 +17,26 @@
   8 walls, up to 0.9 mm along X left uncut, with a warning); a wall it cannot reach at all is
   left out with a warning.
 
+### Play starts where the playhead was put after Stock is turned off (2026-12-14)
+
+With the playback opened with its stock, then Stock turned off and the playhead put back to the start, Play went straight to the end of the job instead of playing from the start (full-31's e2e). Play now starts from where the playhead was put.
+
+### e2e turns the playback's stock off once it is open (2026-12-14)
+
+The e2e playback check switched Stock off while the playback was still being opened with its stock, and the playback came up with the stock all the same (full-31, a timeout). It now waits for the playback, then switches Stock off. Tests only; the app showing Stock off over a playback opened with it, when switched that early, is noted as its own glitch.
+
+### e2e expects the drill's counterbore wording (2026-12-14)
+
+The e2e drill check expected "Pick a hole on the part"; since survey item 44 a drill takes a counterbore too and says "Pick a hole or counterbore on the part" (full-31). Tests only.
+
+### usereye counts rotary deburr's plunges straight down only (2026-12-14)
+
+Rotary deburr's Order check counted every move down at one X as a plunge: in a tour a run cut the other way goes down the fin's edge as A turns, and 26 plunges read as 4,967 (full-31). A plunge is now straight down, X and A still. Tests only.
+
+### usereye reads the operation form as the UI overhaul draws it (2026-12-14)
+
+Three usereye checks read the form as it was before the UI overhaul (full-31): rotary deburr's Order (under More, a segmented control, below the form's fold), a roughing's X range typed off the part (under Advanced, still folded: nothing was typed) and a parting's tool side (a segmented control, its select hidden). They now open the section, bring the field into view and read the control shown. Tests only.
+
 ### Descents fed by the stock (survey item 45, branch feature/survey-45-descent)
 
 - 3D finishing, waterline, adaptive finishing, rotary wall finishing, rotary flowline and rotary

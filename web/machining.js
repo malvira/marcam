@@ -1619,6 +1619,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     // no stock: only the tool and the path move
     if (!m.stock) {
       m.pos = Math.max(0, Math.min(n, m.session.segments));
+      // (2026-12-14, full-31: the playback opened with its stock, then Stock off, put back at its
+      // start: Play went at once to the end, the clock taken from the place the stock had been
+      // headed for, the end) the place asked for is where Play starts from
+      m.target = m.pos;
       $("simScrub").value = String(m.pos);
       placeTool();
       return;
