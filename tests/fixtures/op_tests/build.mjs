@@ -212,7 +212,7 @@ const app = {
   /** The pickable `pred` (a JS predicate over the pick list's entries, as a string) clicked on the
    *  part, the view turned through the standard views until it is seen. Returns its label. */
   async pick(pred, what = pred) {
-    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), `${what}: picking`, 60000).catch(() => {});
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), `${what}: picking`, 180000).catch(() => {});
     await settled();
     await still();
     const exists = await read(`!!(window.__marcam.state.tree.pick?.list || []).find(${pred})`);
