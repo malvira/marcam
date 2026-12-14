@@ -53,9 +53,10 @@ fn op_impeller_wall_descents_by_the_stock() {
     assert_eq!(differ, 0, "{differ} moves differ");
     assert_eq!(mb, 0);
     assert!(ma > 0);
-    // (12-12, with the roughing: 2,735 s to 2,552 s, 41 marked runs)
+    // (12-12, with the roughing: 2,735 s to 2,552 s, 41 marked runs; 12-14, main's later rotary
+    // wall and roughing changes: 2,899 s to 2,649 s, 45 marked runs, 250 s saved)
     let saved = before.secs - after.secs;
-    assert!((146.0..220.0).contains(&saved), "{saved:.0} s saved");
+    assert!((146.0..300.0).contains(&saved), "{saved:.0} s saved");
     assert!((33..50).contains(&ma), "{ma} marked runs");
     assert!(
         (2040.0..3060.0).contains(&after.secs),
