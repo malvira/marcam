@@ -13045,6 +13045,142 @@ try {
   // changed for show done at once, not planned again; the paused ones still paused; a file
   // saved without them plans as before) the plate example, op4 paused, saved with the box
   // ticked and again unticked, each opened again
+  // (Mar: "the fixed views (such as top) need to use the projection that doesn't show depth ...
+  // this should just be a wide rectangle with a square inside it") New project, a 3-axis setup,
+  // a square block imported into a wider stock; the view cube's Top face clicked: orthographic,
+  // the stock's top and bottom drawn as one rectangle; zoomed with the wheel and orbited with a
+  // drag: perspective again, framed as it was; a face picked by a click in the Top view. In the
+  // dark and the light page.
+  if (want("fixed views drawn flat")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-ortho-"));
+    const sq = join(dir, "square_block.stl");
+    {
+      // a 20 x 20 x 10 block, its top at Z0
+      const v = (i) => [i & 1 ? 20 : 0, i & 2 ? 20 : 0, i & 4 ? 0 : -10];
+      const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+      const tris = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]);
+      const buf = Buffer.alloc(84 + 50 * tris.length);
+      buf.write("marcam test: a square block", 0);
+      buf.writeUInt32LE(tris.length, 80);
+      tris.forEach((t, k) => t.forEach((i, j) => v(i).forEach((x, q) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * q))));
+      writeFileSync(sq, buf);
+    }
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
+    const cam = () => read("window.__marcam.state.three.camera.type");
+    /** The stock's top and bottom faces through the view's camera: two page rectangles. */
+    const faces = () => read(`(() => { const v = window.__marcam.state.three; const g = v.groups.stock; g.updateMatrixWorld(true); const b = new v.THREE.Box3().setFromObject(g); if (b.isEmpty()) return null; const rc = v.renderer.domElement.getBoundingClientRect(); const rect = (z) => { let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { const p = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return [...lo, ...hi].map((q) => +q.toFixed(1)); }; return JSON.stringify({ top: rect(b.max.z), bottom: rect(b.min.z) }); })()`).then((t) => (t ? JSON.parse(t) : null));
+    const same = (a, b, tol) => a && b && a.every((q, i) => Math.abs(q - b[i]) <= tol);
+    const topFace = async () => {
+      const p = JSON.parse(await read("JSON.stringify(window.__marcam.viewCube.screenOf('top'))"));
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await sleep(200);
+      await waitFor(() => read("!window.__marcam.viewCube.busy()"), "the view turned to the top", 5000).catch(() => {});
+      await sleep(600);
+    };
+    for (const scheme of ["dark", "light"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectNew");
+      await settled();
+      await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'vise'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAddSetup");
+      await settled();
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(800);
+      const chooser = new Promise((resolve) => {
+        const t0 = events.length;
+        const tick = setInterval(() => {
+          const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+          if (e) {
+            clearInterval(tick);
+            resolve(e.params);
+          }
+        }, 50);
+      });
+      await click("#ptReplace", "Import model");
+      const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+      if (!fc) throw new Error("no file chooser opened by the Part line's Import model");
+      await S("DOM.setFileInputFiles", { files: [sq], backendNodeId: fc.backendNodeId });
+      await waitFor(() => read("/square_block/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the square block as the part", 60000);
+      await settled();
+      // the stock selected (drawn, no handles), wider than the part
+      await click("#tree [data-act=stock]");
+      await sleep(800);
+      const stock = await read("document.querySelector('#tree .tree-setup.active [data-act=stock]')?.textContent.trim() || ''");
+      await settled();
+      const iso = await cam();
+      await shot(`ortho_${scheme}_iso`);
+      await topFace();
+      const f = await faces();
+      const kind = await cam();
+      await shot(`ortho_${scheme}_top`);
+      check(`${scheme}: the view cube's Top clicked: orthographic, the stock's top and bottom drawn as one rectangle (no depth); the home view was perspective`,
+        iso === "PerspectiveCamera" && kind === "OrthographicCamera" && !!f && same(f.top, f.bottom, 0.6) && f.top[2] - f.top[0] > 40,
+        JSON.stringify({ stock, iso, kind, f }));
+      // zoomed in with the wheel: still orthographic, drawn bigger
+      const [x0, y0, w, h] = await viewRect();
+      const mid = [Math.round(x0 + w * 0.5), Math.round(y0 + h * 0.55)];
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: -240 });
+      await sleep(600);
+      const fz = await faces();
+      const kz = await cam();
+      const wide = (r) => r[2] - r[0];
+      check(`${scheme}: zoomed in the Top view: still orthographic, the stock drawn bigger, still one rectangle`,
+        kz === "OrthographicCamera" && !!fz && wide(fz.top) > wide(f.top) * 1.05 && same(fz.top, fz.bottom, 0.6), JSON.stringify({ kz, before: f.top, after: fz?.top }));
+      // orbited by a small drag: perspective, framed as it was (no jump)
+      // (upward: from straight above, a drag down only pushes against the pole)
+      await drag([mid[0], mid[1]], [mid[0] + 4, mid[1] - 10], 5);
+      await sleep(600);
+      const fo = await faces();
+      const ko = await cam();
+      await shot(`ortho_${scheme}_orbited`);
+      const centre = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
+      const moved = fo ? Math.hypot(...centre(fo.top).map((q, i) => q - centre(fz.top)[i])) : Infinity;
+      const ratio = fo ? wide(fo.top) / wide(fz.top) : 0;
+      check(`${scheme}: orbited away by a drag: perspective again, the stock where it was and as big (no jump)`,
+        ko === "PerspectiveCamera" && moved < 0.06 * w && ratio > 0.92 && ratio < 1.08, JSON.stringify({ ko, moved: +moved.toFixed(1), ratio: +ratio.toFixed(3) }));
+      // a facing on it, its faces picked by a click in the Top view
+      await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await settled();
+      if (!(await read("!!window.__marcam.state.tree.pickMesh"))) await click("#tree .tree-op [data-act=select]");
+      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick"), "picking for the facing", 60000).catch(() => {});
+      await sleep(500);
+      await topFace();
+      const kp = await cam();
+      // (the block's top: the highest flat face)
+      const at = await read(faceAt("(x) => x.kind === 'flat_face' && x.data.z === Math.max(...t.pick.list.filter((y) => y.kind === 'flat_face').map((y) => y.data.z))"));
+      const kinds = await read("JSON.stringify((window.__marcam.state.tree.pick?.list || []).map((x) => x.kind + (x.data?.z != null ? '@' + (+x.data.z).toFixed(2) : '')))");
+      const n0 = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      if (at) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      }
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length !== ${n0}`), "the pick", 10000).catch(() => {});
+      await sleep(500);
+      const chips = await read("[...document.querySelectorAll('#pickChips .pick-chip')].map((c) => c.textContent.replace('×', '').trim())");
+      await shot(`ortho_${scheme}_picked`);
+      check(`${scheme}: in the Top view (orthographic) a click on the block's top face picks it`,
+        kp === "OrthographicCamera" && !!at && chips.length === n0 + 1 && chips.some((c) => /Flat face/i.test(c)), JSON.stringify({ kp, at, n0, chips, kinds }));
+      await key("Escape");
+      await settled();
+      await clean(`fixed views drawn flat (${scheme})`);
+    }
+    await S("Emulation.setEmulatedMedia", { features: scheme0 ? [{ name: "prefers-color-scheme", value: scheme0 }] : [] });
+    rmSync(dir, { recursive: true, force: true });
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   if (want("saved with its toolpaths")) {
     await S("Page.navigate", { url });
     await appUp();

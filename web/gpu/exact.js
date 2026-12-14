@@ -133,6 +133,8 @@ uniform vec3 exRayF;
 uniform vec3 exRayX;
 uniform vec3 exRayY;
 uniform float exNear;
+// (1: an orthographic view, its rays parallel, each from its own point across the view)
+uniform float exOrtho;
 uniform int exReuse;
 // (the view the same: the near plane's cap moved with the camera, its points valid now)
 uniform int exIdentity;
@@ -1008,6 +1010,10 @@ void exactCast() {
   // (by the camera's axes in the stock's frame, worked out in double precision on the page: an
   // inverse matrix in 32 bits here moved the ray some thousandths of a pixel)
   vec3 d = normalize(exRayF + ndc.x * exRayX + ndc.y * exRayY);
+  if (exOrtho > 0.5) {
+    o = exCam + ndc.x * exRayX + ndc.y * exRayY;
+    d = normalize(exRayF);
+  }
   // (counted from the ray's point nearest the stock's middle: small numbers)
   float tb = dot(exMid - o, d);
   o = o + d * tb;
@@ -1446,6 +1452,7 @@ export class ExactStock {
       exRayX: { value: new THREE.Vector3(1, 0, 0) },
       exRayY: { value: new THREE.Vector3(0, 1, 0) },
       exNear: { value: 0.1 },
+      exOrtho: { value: 0 },
       exReuse: { value: 0 },
       exIdentity: { value: 0 },
       exBgMask: { value: null },
@@ -1678,6 +1685,7 @@ void main() {
         u.exRayY.value.set(ay[0], ay[1], ay[2]).multiplyScalar(1 / pm[5]);
         u.exRayF.value.set(-az[0] + (pm[8] / pm[0]) * ax[0] + (pm[9] / pm[5]) * ay[0], -az[1] + (pm[8] / pm[0]) * ax[1] + (pm[9] / pm[5]) * ay[1], -az[2] + (pm[8] / pm[0]) * ax[2] + (pm[9] / pm[5]) * ay[2]);
         u.exNear.value = camera.near;
+        u.exOrtho.value = camera.isOrthographicCamera ? 1 : 0;
       }
       u.exCam.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inv.copy(mesh.matrixWorld).invert());
       inv.copy(mvp).invert();

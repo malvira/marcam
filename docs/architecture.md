@@ -546,6 +546,21 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **Badges by place.** An operation shows as current when it, and every operation planned before
   it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
   moved leaves the ones before it current, never every badge "being planned".
+- **The view's two cameras** (`makeThree` in `app.js`). `v.camera` is a getter: the perspective
+  camera, or, in one of the view cube's six face views (Top, Bottom, Front, Back, Left, Right), an
+  orthographic one (no depth: a block seen from the top is one rectangle). The cube's `goTo` turns
+  in perspective (`v.toPerspective()` first) and, a face reached, calls `v.toOrtho()`: the ortho
+  camera takes the perspective one's place and turn, its frustum as tall as the perspective view
+  showed at the orbit target (`distance × tan(fov/2)`), so nothing jumps; its near and far reach
+  4000 mm either side. Pan and the wheel stay orthographic (the wheel changes its `zoom`). An orbit
+  that turns the view off the face (`orbitedAway`, on the controls' change and each frame), the home
+  button, an edge or corner of the cube, `setView` and the fits go back to perspective at the distance
+  that shows the same height. Switching sets the OrbitControls' `object` and every
+  `TransformControls`' `camera`; everything else reads `v.camera` when it acts, so never keep the
+  camera in a variable across frames. Picking (`Raycaster.setFromCamera`), the handles' screen sizes
+  (`isPerspectiveCamera ? … : (top - bottom) / zoom`), the sharp stock's rays (`exOrtho` in
+  `gpu/exact.js`: parallel rays, each from its own point across the view) and `pixelsPerMm` in
+  `machining.js` handle both. The view cube's own camera is always orthographic.
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 

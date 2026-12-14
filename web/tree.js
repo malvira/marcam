@@ -1883,6 +1883,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       const b = g.boundingBox;
       const c = b.getCenter(new THREE.Vector3());
       const span = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+      v.toPerspective?.();
       v.camera.position.set(c.x - span * 0.3, c.y - span * 1.2, c.z + span * 0.9);
       v.controls.target.copy(c);
       v.controls.update();

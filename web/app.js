@@ -2281,9 +2281,58 @@ async function makeThree() {
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     host.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
-    camera.up.set(0, 0, 1);
+    // Two cameras, one in use (v.camera): the perspective one, and (Mar: "the fixed views
+    // (such as top) need to use the projection that doesn't show depth") an orthographic one
+    // for the view cube's six face views. A face view switches to it framed as the
+    // perspective view showed the target (same middle, same height across there), so nothing
+    // jumps; pan and zoom stay orthographic; turning the view away (an orbit, the home button,
+    // another cube face on its way) goes back to perspective at the distance that shows the
+    // same height. Everything that draws or picks reads v.camera when it acts.
+    const persp = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
+    persp.up.set(0, 0, 1);
+    // (near and far a long way either side: the ortho camera sits where the perspective one
+    // was, and a part behind that point still shows, as orthographic drawings do)
+    const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
+    ortho.up.set(0, 0, 1);
+    let camera = persp, orthoDir = null;
     const controls = new OrbitControls(camera, renderer.domElement);
+    const halfFov = () => Math.tan((persp.fov * Math.PI) / 360);
+    const useCamera = (c) => {
+      camera = c;
+      controls.object = c;
+      // (the stock, part and range handles' TransformControls point at the camera too)
+      scene.traverse((o) => o.isTransformControls && (o.camera = c));
+      window.__marcam.kickView?.();
+    };
+    /** Into the orthographic view, looking as the camera looks now (a face view's end). */
+    const toOrtho = () => {
+      const d = persp.position.distanceTo(controls.target);
+      const h = d * halfFov(), a = persp.aspect;
+      ortho.position.copy(persp.position);
+      ortho.quaternion.copy(persp.quaternion);
+      ortho.up.copy(persp.up);
+      Object.assign(ortho, { top: h, bottom: -h, left: -h * a, right: h * a, zoom: 1, near: -4000 - d, far: 4000 + d });
+      ortho.updateProjectionMatrix();
+      orthoDir = persp.position.clone().sub(controls.target).normalize();
+      useCamera(ortho);
+    };
+    /** Back to perspective, showing the same height across at the target (no-op if in it). */
+    const toPerspective = () => {
+      if (camera === persp) return;
+      const h = (ortho.top - ortho.bottom) / 2 / ortho.zoom;
+      const dir = ortho.position.clone().sub(controls.target).normalize();
+      persp.position.copy(controls.target).addScaledVector(dir, h / halfFov());
+      persp.up.copy(ortho.up);
+      persp.lookAt(controls.target);
+      orthoDir = null;
+      useCamera(persp);
+    };
+    /** An orbit away from the face view (its direction turned): perspective again. */
+    const orbitedAway = () => {
+      if (camera !== ortho || !orthoDir) return;
+      const dir = ortho.position.clone().sub(controls.target).normalize();
+      if (dir.dot(orthoDir) < Math.cos(0.002)) toPerspective();
+    };
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(20, -30, 40);
@@ -2295,13 +2344,17 @@ async function makeThree() {
     const resize = () => {
       const w = host.clientWidth, h = host.clientHeight;
       renderer.setSize(w, h);
-      camera.aspect = w / Math.max(h, 1);
-      camera.updateProjectionMatrix();
+      persp.aspect = w / Math.max(h, 1);
+      persp.updateProjectionMatrix();
+      const oh = (ortho.top - ortho.bottom) / 2;
+      ortho.left = -oh * persp.aspect;
+      ortho.right = oh * persp.aspect;
+      ortho.updateProjectionMatrix();
     };
     new ResizeObserver(resize).observe(host);
     resize();
     // the view cube (upper right): view only, it turns the camera
-    const cube = addViewCube({ THREE, renderer, camera, controls }, host);
+    const cube = addViewCube({ THREE, renderer, get camera() { return camera; }, controls, toOrtho, toPerspective }, host);
     // Drawn when something may have changed, not every frame regardless: at rest an idle
     // view took a CPU's worth of drawing (all of it with software WebGL), which the engine's
     // workers then lacked. At full rate a moment after any input, while the camera moves or
@@ -2311,6 +2364,7 @@ async function makeThree() {
     const kick = () => (activeUntil = performance.now() + 1500);
     for (const ev of ["pointerdown", "pointermove", "wheel", "keydown", "resize"]) window.addEventListener(ev, kick, { passive: true, capture: true });
     controls.addEventListener("change", kick);
+    controls.addEventListener("change", orbitedAway);
     window.__marcam.kickView = kick;
     kick();
     const signature = () => {
@@ -2320,11 +2374,12 @@ async function makeThree() {
         const g = v?.groups?.[k];
         parts.push(g ? `${g.visible ? g.children.length : -1}:${g.position.x},${g.position.y},${g.position.z}:${g.rotation.x}` : "");
       }
-      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, partialGen, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
+      return [camera.type, camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, partialGen, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
     };
     const loop = (t) => {
       requestAnimationFrame(loop);
       controls.update();
+      orbitedAway();
       window.__marcam.machining?.syncFrame?.();
       // (the playback's exact stock drawn on while the view rests: see machining.js exactStep)
       const exactBusy = window.__marcam.machining?.exactStep?.() || false;
@@ -2343,7 +2398,7 @@ async function makeThree() {
       }
     };
     requestAnimationFrame(loop);
-    state.three = { THREE, renderer, scene, camera, controls, groups, axes, fitted: null, cube };
+    state.three = { THREE, renderer, scene, get camera() { return camera; }, controls, groups, axes, fitted: null, cube, toOrtho, toPerspective, persp, ortho };
     window.__marcam.viewCube = cube;
     $("viewNote").textContent = "Drag to orbit, scroll to zoom. Blue: cuts, red: rapids. The part turns, so the path is drawn around it (A rotates about X).";
   } catch (e) {
@@ -2889,6 +2944,7 @@ async function drawModel(opts) {
   legacyLayers();
   // frame the view when the stock changes; keep the person's orbit otherwise
   if (fitKey && v.fitted !== fitKey && v.fitted !== "picking") {
+    v.toPerspective();
     if (sb) {
       // (a block standing tall, as a plate stood on its end: its height counts too)
       const c = [0, 1, 2].map((k) => (sb.min[k] + sb.max[k]) / 2), span = Math.max(sb.max[0] - sb.min[0], sb.max[1] - sb.min[1], sb.max[2] - sb.min[2]);
@@ -3979,6 +4035,7 @@ window.__marcam.setView = async (name, show = {}) => {
   if (!v || v.failed || !v.bounds) return false;
   const { xmin, xmax, R } = v.bounds;
   const cx = (xmin + xmax) / 2, span = xmax - xmin;
+  v.toPerspective();
   if (name === "front") v.camera.position.set(xmax + 6 * R, 0, 0);
   else if (name === "back") v.camera.position.set(xmin - 6 * R, 0, 0);
   else v.camera.position.set(cx - span * 0.2, -span * 1.3, R * 2.2);
