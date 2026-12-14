@@ -15,8 +15,15 @@ import { carryTyped } from "./follow.js";
 import { setupHandles } from "./handles.js";
 import { partingHandles } from "./partgizmo.js";
 import { rangeHandles } from "./rangegizmo.js";
+import { stockHandles } from "./stockgizmo.js";
 import { calcFeeds, feedsSummary } from "./feeds.js";
 import { color, colorNum, colorRgb, overcut, COLOR_DEFAULTS, COLOR_LABELS, onColorsChange, resetColors, setColor } from "./colors.js";
+import { startSegmented } from "./segmented.js";
+// (choices of 2 to 4 options shown as segmented controls: a <select data-seg>, see segmented.js)
+startSegmented();
+import { startScrub } from "./scrub.js";
+// (number fields dragged, typed and nudged as in Blender: <span class="scrub"><input data-scrub>, see scrub.js)
+startScrub();
 
 // Settings saved before the rename (4cam -> marcam) carry over once: "4cam.x" -> "marcam.x".
 try {
@@ -2267,7 +2274,9 @@ async function makeThree() {
     const THREE = await import("three");
     const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
     const host = $("view3d");
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    // (see-through: the view's ground is the page's, style.css --viewport-bg, or View > Colours)
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+    renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     host.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
@@ -2389,7 +2398,7 @@ function openColors() {
     });
   }
   const fill = () => {
-    const bgDefault = getComputedStyle(document.body).getPropertyValue("--panel").trim() || "#1e2430";
+    const bgDefault = getComputedStyle(document.body).getPropertyValue("--viewport").trim() || "#1e2430";
     dlg.innerHTML = `<h3>Colours</h3><div class="muted small">Kept in this browser.</div><table class="tn-table">${Object.keys(COLOR_DEFAULTS).filter((k) => k in COLOR_LABELS)
       .map((k) => {
         const v = color(k) || (/^#[0-9a-f]{6}$/i.test(bgDefault) ? bgDefault : "#1e2430");
@@ -2623,12 +2632,16 @@ function toXYZ(x, r, aDeg) {
  * The current setup's part and stock, from the project itself: shown with or without
  * results (a project with no operation, one just opened, one whose results were cleared).
  */
-async function drawModel() {
+async function drawModel(opts) {
+  // (Mar: "using the blender sliders should live update the view") `opts.preview`: a copy of the
+  // project with a size being dragged: the stock and its holding drawn from it at once, the part
+  // as it is (nothing asked of the engine, nothing planned); the project's own draw after
+  const preview = opts?.preview || null;
   const v = await getThree();
   if (!v || v.failed) return;
   let doc;
   try {
-    doc = readJob();
+    doc = preview || readJob();
   } catch {
     return;
   }
@@ -2644,9 +2657,11 @@ async function drawModel() {
   const carried = v2 && (setup?.stock?.shape === "from_previous" || setup?.stock?.shape === "file");
   const key = JSON.stringify([setup?.id, setup?.stock, setup?.kind, setup?.holding, models, v2 ? null : [doc.stock, doc.part], carried ? [doc.setups.map((s) => [s.id, s.stock, s.part, s.kind, s === setup ? null : s.operations]), doc.models, doc.tools] : null, state.mesh?.length || 0, state.meshesGen, state.partLook ? state.partLook.bytes.length : 0, colorsGen]);
   // the work zero's triad: where X0 Y0 Z0 of the programs is
-  state.tree?.wcs?.refresh();
-  if (v.modelKey === key) return;
-  v.modelKey = key;
+  if (!preview) {
+    state.tree?.wcs?.refresh();
+    if (v.modelKey === key) return;
+    v.modelKey = key;
+  } else if (carried) return;
   // built aside and swapped in at once when complete: the old part stays shown meanwhile
   const partNew = [], stockNew = [];
   // the part: a mesh model (as the engine places it) or a revolved profile
@@ -2665,7 +2680,8 @@ async function drawModel() {
   // (carried: the part as the engine turns it, if it goes on at all)
   const prof = frame ? frame.profile?.points : v2 ? models.find((m) => m.kind === "profile")?.points : doc.part?.profile?.points;
   let bounds = null;
-  if (mesh && state.mesh && (!frame || frame.mesh)) {
+  if (preview) bounds = v.partBounds ?? null;
+  else if (mesh && state.mesh && (!frame || frame.mesh)) {
     try {
       // (a part being drawn: tests wait for it)
       v.drawing = (v.drawing || 0) + 1;
@@ -2701,6 +2717,7 @@ async function drawModel() {
     partNew.push(new THREE.Mesh(toGeometry(THREE, revolveProfile(prof, 120)), partMat));
     bounds = [[Math.min(...prof.map((q) => q[0])), 0, 0], [Math.max(...prof.map((q) => q[0])), 0, 0]];
   }
+  if (!preview) v.partBounds = bounds;
   // the stock: the setup's block or bar (a 0.1 job's bar)
   // (a light tint with its edges drawn: see meshes.js stockObject)
   const st0 = frame ? (frame.stock_box ? { shape: "box", ...frame.stock_box } : { shape: "cylinder", ...frame.stock }) : v2 ? setup?.stock : doc.stock ? { shape: "cylinder", ...doc.stock } : null;
@@ -2756,9 +2773,9 @@ async function drawModel() {
   // swapped for the cut result when that comes
   const carriedLater = !!(carried && frame);
   clear(groups.stock);
-  clear(groups.part);
-  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh()), 0);
-  for (const o of partNew) groups.part.add(o);
+  if (!preview) clear(groups.part);
+  setTimeout(() => (window.__marcam.handles?.refresh?.(), window.__marcam.partingHandles?.refresh(), window.__marcam.rangeHandles?.refresh(), window.__marcam.stockHandles?.refresh()), 0);
+  if (!preview) for (const o of partNew) groups.part.add(o);
   for (const o of stockNew) groups.stock.add(o);
   if (carriedLater) {
     (async () => {
@@ -3321,7 +3338,11 @@ $("mesh").addEventListener("change", async () => {
       } else if (/\.scad$/i.test(f.name)) {
         const { readPart, encodeStl } = await import("./project.js");
         setMesh(encodeStl((await readPart(bytes, f.name)).tris), f.name);
-      } else setMesh(bytes, f.name);
+      } else {
+        // (an ASCII STL: as a binary one, read in a worker)
+        const { binaryPartFile } = await import("./project.js");
+        setMesh(await binaryPartFile(bytes, f.name), f.name);
+      }
     } catch (e) {
       return showError(`${f.name}: ${e.message}`);
     }
@@ -3823,6 +3844,7 @@ window.__marcam.setupSwitched = () => markStale();
 window.__marcam.handles = setupHandles({ state, edit: (fn) => window.__marcam.tree?.edit(fn) });
 window.__marcam.partingHandles = partingHandles({ state, $, opInfo: () => window.__marcam.tree?.opInfo() ?? null });
 window.__marcam.rangeHandles = rangeHandles({ state, $, rangeInfo: () => window.__marcam.tree?.rangeInfo?.() ?? null });
+window.__marcam.stockHandles = stockHandles({ state, $ });
 window.__marcam.tree = setupTree({
   engine, $, state, readJob, writeJob, showError, getThree,
   machineArg: () => (typeof machineArg() === "string" && machineArg() !== "custom" ? machineArg() : null),
@@ -3888,6 +3910,30 @@ window.__marcam.whenSettled = whenSettled;
 window.__marcam.planIdle = planIdle;
 window.__marcam.setHidden = setHidden;
 window.__marcam.drawModel = drawModel;
+// (a size being dragged: the stock drawn from a copy of the project, at most once a frame; the
+// project's own drawing back when it is let go unchanged)
+{
+  let wanted = null, queued = false;
+  window.__marcam.previewDoc = (doc) => {
+    wanted = doc;
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const d = wanted;
+      wanted = null;
+      if (d) drawModel({ preview: d });
+    });
+  };
+  window.__marcam.previewEnd = async (redraw = true) => {
+    wanted = null;
+    if (!redraw) return;
+    const v = await getThree();
+    if (!v || v.failed) return;
+    v.modelKey = null;
+    await drawModel();
+  };
+}
 window.__marcam.hiddenStoreKey = hiddenStoreKey;
 // what Generate plans with (the tests plan the saved project again with it)
 window.__marcam.planArgs = () => ({ machine: machineArg(), libraries: libraries() });

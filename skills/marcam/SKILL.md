@@ -566,7 +566,10 @@ included), prints the material left and the deepest gouge per program, and write
 per program; look at them. `left3d` measures what is left after the last program (exit 1 over
 0.05 mm anywhere the tool can reach) and names the worst points: on the 4th axis by X, radius
 and angle (and it first says whether the part's mesh is closed), in a vise by X and Y against
-the part's top, with the deepest cell below it (`gouge_at` in `--json`). They say which operation to extend or refine: a front edge (section 5's
+the part's top, with the deepest cell below it (`gouge_at` in `--json`). A 4th-axis part on a stock from a file (a flat panel on its fixture) is measured
+in the part's frame: from that file's solid, the fixture left out, the worst point also as X, Y, Z
+(`max_xyz`); export fixture and blank as one closed solid (an OpenSCAD `union`), not overlapping
+shells. They say which operation to extend or refine: a front edge (section 5's
 `x_range`), a scallop (a smaller stepover or `finish`; the plate example's fillet needs
 `finish = 0.1`, at 0.5 it left 0.08 mm in its corners). Rest material in corners a ball cannot
 reach is counted apart and is expected, and so is what is "left under an overhang" (`undercut*` in

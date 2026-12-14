@@ -195,13 +195,15 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
     // F as the program reads it: the machine's way, or units per minute after G94 (canned
     // cycles), inverse time after G93
     let mut mode = limits.feed_mode;
+    // (survey item 26) the arcs' plane: G17 (XY) or G18 (XZ, rotary arcs at one A)
+    let mut plane_xz = false;
     for (idx, line) in expand_cycles(text) {
         let w = words(&line);
         let mut nx = None;
         let mut ny = None;
         let mut nz = None;
         let mut na = None;
-        let (mut ni, mut nj) = (0.0f64, 0.0f64);
+        let (mut ni, mut nj, mut nk) = (0.0f64, 0.0f64, 0.0f64);
         let mut g92 = false;
         for &(c, v) in &w {
             match c {
@@ -210,6 +212,8 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                     match g {
                         0..=3 => motion = Some(g),
                         92 => g92 = true,
+                        17 => plane_xz = false,
+                        18 => plane_xz = true,
                         93 => mode = FeedMode::InverseTime,
                         94 if limits.feed_mode == FeedMode::InverseTime => {
                             mode = FeedMode::DegreesAsLength
@@ -223,6 +227,7 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                 'A' => na = Some(v),
                 'I' => ni = v,
                 'J' => nj = v,
+                'K' => nk = v,
                 'F' => feed = Some(v),
                 _ => {}
             }
@@ -266,7 +271,23 @@ pub fn verify(text: &str, limits: &Limits) -> Vec<Issue> {
                     if dz < 0.0 && f > 0.0 {
                         let mut dx = tx.zip(x).map_or(0.0, |(p, q)| p - q);
                         let (y0, mut y1) = (y.unwrap_or(0.0), ny.or(y).unwrap_or(0.0));
-                        if m != 1 {
+                        if m != 1 && plane_xz {
+                            // an arc in XZ (G18): from the centre at I, K; counter-clockwise
+                            // in (X, Z) seen from the front is G2
+                            let (x0, x1) = (x.unwrap_or(0.0), tx.unwrap_or(0.0));
+                            let (cx, cz) = (x0 + ni, z0 + nk);
+                            let r = ni.dhypot(nk);
+                            let a0 = (z0 - cz).datan2(x0 - cx);
+                            let a1 = (z1 - cz).datan2(x1 - cx);
+                            let mut sweep = a1 - a0;
+                            if m == 2 && sweep <= 0.0 {
+                                sweep += std::f64::consts::TAU;
+                            } else if m == 3 && sweep >= 0.0 {
+                                sweep -= std::f64::consts::TAU;
+                            }
+                            let arc = r * sweep.abs();
+                            dx = (arc * arc - dz * dz).max(0.0).sqrt();
+                        } else if m != 1 {
                             // an arc in XY (G17): its length, from the centre at I, J
                             let (x0, x1) = (x.unwrap_or(0.0), tx.unwrap_or(0.0));
                             let (cx, cy) = (x0 + ni, y0 + nj);
