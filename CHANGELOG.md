@@ -53,6 +53,14 @@ A contour's path was its outline's every edge moved over by the tool's radius an
   where the wall turns sharply round (op_impeller: 0.1 mm into a blade, now 0.0055 mm): they go
   cell by cell through what the level cleared.
 
+### Fixed: a flipped setup's stock hid the part (2026-12-14)
+
+A setup that starts with what the setup before left (turned over, or carried onto the 4th axis) drew
+that piece as an opaque solid, so the part inside it could not be seen. It is drawn as any stock a
+setup starts with: the light see-through tint and its outline (Mar: "it should just be an outline").
+Its outline is the edges on its outside (the block's edges, a pocket's rim on its top, a bar's ends),
+not the steps of the cut inside it.
+
 ### usereye's NC exports writes its file again into a folder of its own (2026-12-14)
 
 Once in a survey ship's gate, "NC exports: written again from its line" found no new file within a minute, though the export's line said in sync (the page had written it). Chrome writes a download of the same name over the file by replacing it, and on Windows that fails when something still holds the old file. The second write now goes to an empty folder of its own, so nothing has to be replaced. If the file still doesn't come, the check reports what Chrome said of the download. The cause wasn't reproduced: a page download started 0, 7 or 12 s after its click always arrived (headless Chrome, CDP). Nothing in the app changes.

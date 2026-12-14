@@ -603,6 +603,11 @@ part centred with a picked and a painted operation (usereye's "an odd count cent
 follow a part moved: `tests/picks_moved.rs`), and its rotary adaptive finish dragged from Best finish to
 Fastest, planned at each place with the gouge check within 0.02 mm (usereye's "rotary adaptive finish
 across its slider at 0", "at 0.4", "at 0.6" and "at 1", a section each).
+Mar's wood bin (`fixtures-local/wood-gridfinity-bin.marcam`, skipped without it): setup 2 takes what
+setup 1 left turned over; in light and dark, its stock drawn as setup 1's (see-through, its outline)
+and the part seen through it, the Part toggle clicked off and on (usereye's "a flipped setup's stock
+see-through"). A carried piece is drawn see-through in "the cut piece carried on" and "the view's
+paths and setups" too.
 An X range typed on rotary adaptive finishing (the finned hub on the 4th axis) stays in the project
 and its form after it is planned again, saved and opened again (usereye's "a typed x range on rotary
 adaptive finishing sticks"; op test parts, bug 5, not seen again).
