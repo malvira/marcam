@@ -21,6 +21,7 @@ pub mod rotary_thread;
 mod rotary_turning;
 mod rotary_wall;
 pub mod three_axis;
+pub mod trace;
 
 pub use flank_chamfer::flank_chamfer;
 pub use helical_knurl::helical_knurl;

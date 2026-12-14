@@ -58,7 +58,7 @@ defaults live in the engine, not in the page.
 | --- | --- |
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `rotary_thread` (single-point threading, X and A together: `strategy/rotary_thread.rs`), `parting` |
 | 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
-| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
+| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `trace`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
 `outline` (`strategy/outline.rs`, Kiri:Moto's Outline, plan item K1) samples where the tool rests
@@ -79,6 +79,19 @@ not where the one above it was (a draft), so straight down over it the tool woul
 sliver between. The registry's default bottom on a vise is the jaws' top when the tool round the
 part would pass the block's Y faces.
 
+`trace` (`strategy/trace.rs`, Kiri:Moto's Trace, plan item K2) follows edges picked on the part:
+the pickable `edge_chain` (`pickables.rs`, `edge_chains`) is every run of mesh edges between two
+different face regions, chained end to end (open) or round (closed), at any heights, at least
+1 mm long, the 400 longest. Each edge is its own points (`paths`, X Y Z; a closed one ends where
+it starts). On it, or moved beside it in XY (left or right as it runs; inside or outside a
+closed one, by its winding) by the offset or the tool's radius: point by point with mitred bends
+(an open edge, or one followed), or as a region's offset on the distance field (a closed one in
+level passes). `follow` keeps each pass the edge's shape, lower by the depth so far; off, level
+passes from its highest point (`levels`). Clearing inside a closed edge is `pocket_loops`. A
+sloped pass is fed so Z never falls faster than the plunge feed (`descent_feed`). It is a
+part-shaping type (`shapes_part`): what it cuts is what was asked for. A click in the view on a
+face with several edges round it picks the edge nearest the click (`pickOf`, `web/tree.js`).
+
 Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
 3+1 plans a 3-axis type at fixed A angles.
 
@@ -97,7 +110,7 @@ tightens the point spacing and the tolerance to the scallop; on the 4th axis, wh
 rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
-recognises features (holes, round bosses, pockets, faces, edge loops, bands) and fills an operation's fields
+recognises features (holes, round bosses, pockets, faces, edge loops, edge chains at any heights, bands) and fills an operation's fields
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
 leaves the tool no `room`; when planned on a vise it comes down and goes in on the side open furthest out on the
 block as the operations before it left it, as far out as that is open; a flat face for facing or a pocket: bounded by

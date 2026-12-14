@@ -391,6 +391,7 @@ impl ProjectOp {
                     | Operation::Bore(_)
                     | Operation::Chamfer(_)
                     | Operation::ThreadMill(_)
+                    | Operation::Trace(_)
             )
     }
 }
