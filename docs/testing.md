@@ -320,7 +320,9 @@ cutting everything; a facing or a pocket alone byte for byte as with in-process 
 G-code under 30 mm over the cleared pocket, the program clean).
 Adaptive 3D roughing's flats: `crates/marcam-core/tests/rough_flats.rs` (a block with a pocket whose
 floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
-simulated floor at that height, no gouge; a floor on a step-down adds no level), and usereye's "rough to a
+simulated floor at that height, no gouge; a floor on a step-down adds no level; survey item 45's ridge
+on its base, the step-downs spread evenly down to the base's flat, planned, not refused as too fine),
+and usereye's "rough to a
 flat floor" (`tests/fixtures/rough_flats/rough_flats.marcam.toml` opened: the roughing's G-code cuts at
 Z-6.3, the program clean).
 
