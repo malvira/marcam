@@ -482,10 +482,15 @@ pub fn face_clear(
     let r = d / 2.0;
     let top = stock.max[2];
     let bottom = top - op.depth;
-    let (x0, x1) = (stock.min[0] - r * 0.5, stock.max[0] + r * 0.5);
-    let (y0, y1) = (stock.min[1] + r * 0.5, stock.max[1] - r * 0.5);
+    let ([ax0, ax1], [ay0, ay1]) = face_area(stock, op);
+    let (x0, x1) = (ax0 - r * 0.5, ax1 + r * 0.5);
+    let (y0, y1) = (ay0 + r * 0.5, ay1 - r * 0.5);
     if x1 <= x0 || y1 <= y0 {
-        return Err("facing: the stock is narrower than the tool".into());
+        return Err(if op.y_range.is_some() || op.x_range.is_some() {
+            "facing: the area set (X and Y ranges) is narrower than the tool".into()
+        } else {
+            "facing: the stock is narrower than the tool".into()
+        });
     }
     b.comment("--- facing to the stock's edges ---");
     let step = op.stepover * d;
@@ -595,6 +600,16 @@ fn grow_outline_only(paths: &[Vec<[f64; 2]>], g: f64) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
+/// (Mar: "3axis facing should have handles to set full boundary") the faced area's X and Y
+/// extents, each low to high: the op's ranges where set, else the stock's.
+pub fn face_area(stock: &StockBox, op: &Face) -> ([f64; 2], [f64; 2]) {
+    let span = |r: Option<[f64; 2]>, k: usize| match r {
+        Some([a, b]) if a.is_finite() && b.is_finite() => [a.min(b), a.max(b)],
+        _ => [stock.min[k], stock.max[k]],
+    };
+    (span(op.x_range, 0), span(op.y_range, 1))
+}
+
 pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> Result<(), String> {
     if !op.paths.is_empty() {
         // bounded by a face: cleared like a shaped pocket from the stock top down
@@ -632,15 +647,18 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
     let r = d / 2.0;
     let top = stock.max[2];
     let bottom = top - op.depth;
-    // overhang the stock by the tool radius so the edges are cleared (and by the boundary
-    // offset: past the stock, or short of its edges)
+    // overhang the stock (or the area set) by the tool radius so the edges are cleared (and
+    // by the boundary offset: past them, or short of them)
     let g = op.boundary_offset;
-    let (x0, x1) = (stock.min[0] - r * 0.5 - g, stock.max[0] + r * 0.5 + g);
-    let (y0, y1) = (stock.min[1] + r * 0.5 - g, stock.max[1] - r * 0.5 + g);
+    let ([ax0, ax1], [ay0, ay1]) = face_area(stock, op);
+    let (x0, x1) = (ax0 - r * 0.5 - g, ax1 + r * 0.5 + g);
+    let (y0, y1) = (ay0 + r * 0.5 - g, ay1 - r * 0.5 + g);
     if x1 <= x0 || y1 <= y0 {
-        return Err(format!(
-            "facing: a boundary offset of {g} mm leaves nothing of the stock to face"
-        ));
+        return Err(if op.x_range.is_some() || op.y_range.is_some() {
+            format!("facing: the area set (X and Y ranges, boundary offset {g} mm) is narrower than the tool")
+        } else {
+            format!("facing: a boundary offset of {g} mm leaves nothing of the stock to face")
+        });
     }
     b.comment("--- facing ---");
     for z in levels(top, bottom, op.step_down) {

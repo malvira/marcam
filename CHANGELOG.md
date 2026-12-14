@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Facing (3-axis): handles for its area and its depth (2026-12-14)
+
+- (Mar: "3axis facing should have handles to set full boundary as well as depth") With a Facing
+  (3-axis) selected, the area it faces is drawn as a box in the view with a handle on each side
+  (X start and end, Y start and end) and one at the bottom of the cut for the depth. Drag one: the
+  box and the field under "Advanced: coordinates typed by hand" follow as you drag, and it plans
+  once when you let go. Double-click an X or Y handle to go back to the whole stock.
+- The facing has two new fields, X range and Y range. Left empty (the default, and every project
+  saved before), it faces the whole stock top as before. Not used when a face is picked (its
+  outline bounds it, and those handles aren't shown).
+- Every operation's limit handles now snap like the stock's: 0.1 mm, and with Shift held 0.01 mm,
+  moving a tenth as far for the same pointer travel, with no jump when Shift goes down or up. While
+  a handle is held, nothing is applied or planned under it, even if you pause mid-drag.
+
 ### 3-axis facing and pockets no longer recut what earlier operations cleared (2026-12-14)
 
 - A facing or a pocket after other cuts in the setup (in-process stock on, the default) only cuts

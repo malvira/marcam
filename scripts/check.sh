@@ -126,6 +126,7 @@ if [ "$1" = "--fast" ]; then
   step "the full run's stall watch" node web/tests/stallwatch.test.mjs
   step "scrub fields: steps and typed values" node web/tests/scrub.test.mjs
   step "the stock's size handles: snaps, Shift fine" node web/tests/stockgizmo.test.mjs
+  step "the handles' snaps: 0.1 mm, Shift fine" node web/tests/dragsnap.test.mjs
   step "web app: loads, plans, simulates, plays, saves G-code" env MARCAM_E2E_FAST=1 node web/tests/e2e.mjs
   # (Mar) the core path as a person drives it: real clicks and typing
   step "web app: the core path as a person drives it" node web/tests/usereye.mjs --fast
@@ -191,6 +192,7 @@ step "exact stock: one batch on the GPU at a time" $RETRY web/tests/exact_fence.
 step "the full run's stall watch" $RETRY web/tests/stallwatch.test.mjs
 step "scrub fields: steps and typed values" $RETRY web/tests/scrub.test.mjs
 step "the stock's size handles: snaps, Shift fine" $RETRY web/tests/stockgizmo.test.mjs
+step "the handles' snaps: 0.1 mm, Shift fine" $RETRY web/tests/dragsnap.test.mjs
 step "OpenSCAD parts: variables, values, files" $RETRY web/tests/scad.test.mjs
 PART=e2e
 step "web app (e2e)" $RETRY web/tests/e2e.mjs

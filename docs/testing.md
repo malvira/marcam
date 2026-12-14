@@ -689,6 +689,16 @@ typed, the handles follow; a drag from the middle of the view turns the view and
 4 mm in, the floor 1.5 mm up; the bore shows only its top's and depth's: usereye's "an operation's
 limits dragged in the view".
 
+A facing's handles (Mar: "3axis facing should have handles to set full boundary as well as
+depth"): the plate, a Facing (3-axis) added by the tree's Add, its area drawn as a box with X, Y
+and depth handles; each dragged with real mouse moves and a 1.2 s pause on the way: the box, the
+handle, the field and the readout follow live, nothing applied or planned while held; let go, one
+edit and one plan, the facing's passes moved with it in 0.1 mm steps, the camera unmoved. The X end
+dragged with Shift held: 0.01 mm steps, about a tenth of the travel. An X handle double-clicked:
+the stock's area again. Run `--light` and `--dark`: usereye's "facing handles". The snap rule
+(`web/dragsnap.js`) is unit-tested in `web/tests/dragsnap.test.mjs` (in the fast gate); the engine's
+area in `crates/marcam-core/tests/boundary_offset.rs` (`facing_x_and_y_ranges_set_the_faced_area`).
+
 Every operation's limit handles (Mar: each operation has the handles its limits allow): every
 example's every operation selected in turn shows a handle for each limit its type has (X: a range, a
 thread's From and To, a knurl's body ends, a flank chamfer's corner; Y; A; the floor; the tip's

@@ -12090,6 +12090,137 @@ try {
     check("an operation with no X, Y or floor limits selected (the bore): no X, Y or floor handles, only its top's and depth's", p3.shown && !p3.at.x_range0 && !p3.at.y_range0 && !p3.at.floor0 && p3z[0] && p3z[1], JSON.stringify({ p3, p3z }));
     await clean("an operation's limits on a vise");
   }
+  // ---------------------------------------------------------------- facing handles
+  // (Mar: "3axis facing should have handles to set full boundary as well as depth") the plate, a
+  // Facing (3-axis) added as a person adds it: the area it faces drawn as a box with a handle on
+  // each side (X start and end, Y start and end) and one at the bottom of the cut. Each dragged with
+  // real mouse moves (and a pause mid-drag: nothing applied under the hand): the box and the field
+  // follow live, nothing planned; let go, one edit and one plan, the facing's passes there, the
+  // camera unmoved. Then the X end with Shift held: 0.01 mm steps, a tenth as far, no jump
+  if (want("facing handles")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await settled();
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'face'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "3\\.175"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "3\\.175");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=clear_to_stock]')"), "the facing's form", 60000);
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, rh = window.__marcam.rangeHandles, g = rh.state;
+      const f = document.getElementById('opForm');
+      const op = st.tree.doc.setups.flatMap((s) => s.operations).find((o) => o.id === st.tree.selected);
+      const at = {};
+      for (const [k, n] of [['x_range', 2], ['y_range', 2], ['depth', 1], ['top', 1]]) for (let i = 0; i < n; i++) { const p = rh.screenOf(k, i); if (p) at[k + i] = p.map(Math.round); }
+      // the facing's cutting moves: their extents
+      let ext = null;
+      for (const p of st.result?.programs || []) { const ops = (p.toolpath?.ops || []).filter((o) => o.start != null).sort((a, b) => a.start - b.start); const k = ops.findIndex((o) => o.id === op?.id); if (k < 0) continue; const end = k + 1 < ops.length ? ops[k + 1].start : p.toolpath.points.length / 4; const P = p.toolpath.points; const e = [Infinity, -Infinity, Infinity, -Infinity, Infinity]; for (let i = ops[k].start; i < end; i++) { if (!(P[4 * i + 3] % 2)) continue; e[0] = Math.min(e[0], P[4 * i]); e[1] = Math.max(e[1], P[4 * i]); e[2] = Math.min(e[2], P[4 * i + 1]); e[3] = Math.max(e[3], P[4 * i + 1]); e[4] = Math.min(e[4], P[4 * i + 2]); } ext = e.map((x) => +x.toFixed(3)); }
+      const e = document.getElementById('error');
+      return { type: op?.type, id: op?.id, shown: !!g.root?.visible, box: !!g.box?.visible, at, op: op && { x: op.x_range ?? null, y: op.y_range ?? null, depth: op.depth }, field: { x: f?.elements.x_range?.value ?? null, y: f?.elements.y_range?.value ?? null, depth: f?.elements.depth?.value ?? null }, now: g.now && { x: g.now.x, y: g.now.y, zBot: g.now.zBot, zTop: g.now.zTop }, ext, plans: window.__marcam.calls.planAndPost || 0, cam: st.three.camera.position.toArray().map((v) => +v.toFixed(3)), error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title), readout: document.getElementById('rangeReadout')?.classList.contains('hidden') ? '' : document.getElementById('rangeReadout')?.textContent || '' };
+    })()`);
+    /** Where a handle would be on the screen moved \`mm\` along its line (key, end). */
+    const ahead = (k, i, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.rangeHandles.state; const h = g.handles.find((x) => x.userData.key === ${JSON.stringify(k)} && x.userData.i === ${i}); const p = new v.THREE.Vector3(); h.getWorldPosition(p); const d = ${JSON.stringify(k)} === 'x_range' ? new v.THREE.Vector3(1, 0, 0) : ${JSON.stringify(k)} === 'y_range' ? new v.THREE.Vector3(0, 1, 0) : new v.THREE.Vector3(0, 0, 1); p.addScaledVector(d, ${mm}); p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const near = (a, b, tol) => a != null && b != null && Math.abs(+a - +b) <= tol;
+    const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+    const hundredth = (x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6;
+    // (the project's edits as they land: the facing's area and depth)
+    await read(`(() => { const j = document.getElementById('job'); const seen = window.__faceSeen = []; const at = () => { try { const o = JSON.parse(j.value).setups.flatMap((s) => s.operations).find((o) => o.id === window.__marcam.state.tree.selected); return JSON.stringify([o?.x_range, o?.y_range, o?.depth]); } catch { return null; } }; let last = at(); clearInterval(window.__faceWatch); window.__faceWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()`);
+    const f0 = await look();
+    await shot("facing_handles_selected");
+    check("a Facing (3-axis) added to the plate and selected: its area drawn as a box with handles for X's two ends, Y's two ends and the bottom of the cut, its area the stock's (nothing set), planned, nothing in red",
+      f0.type === "face" && f0.shown && f0.box && f0.at.x_range0 && f0.at.x_range1 && f0.at.y_range0 && f0.at.y_range1 && f0.at.depth0 && f0.op.x == null && f0.op.y == null && !!f0.ext && !f0.error && !f0.red.length, JSON.stringify(f0));
+    /** A handle dragged with real moves, a pause of 1.2 s on the way (nothing applied under the
+     *  hand), the box and field seen mid-drag; `shift`: Shift held from the start. */
+    const dragHandle = async (k, i, mm, name, { shift = false, steps = 14 } = {}) => {
+      const from = (await look()).at[k + i];
+      const to = await ahead(k, i, mm);
+      const mods = shift ? 8 : 0;
+      const pre = await look();
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1, modifiers: mods });
+      const fields = [];
+      let mid = null;
+      for (let s = 1; s <= steps; s++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * s) / steps, y: from[1] + ((to[1] - from[1]) * s) / steps, button: "left", buttons: 1, modifiers: mods });
+        await sleep(30);
+        if (s === Math.round(steps * 0.6)) {
+          await sleep(1200);
+          mid = await look();
+          await shot(`${name}_mid_drag`);
+        }
+        fields.push(await read(`document.getElementById('opForm')?.elements[${JSON.stringify(k === "top" ? "top" : k)}]?.value ?? ''`));
+      }
+      const held = await look();
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1, modifiers: mods });
+      await planned();
+      const after = await look();
+      return { pre, mid, held, after, fields };
+    };
+    const edits0 = () => read("window.__faceSeen.length");
+    const results = {};
+    for (const [k, i, mm, label] of [["x_range", 0, 6, "X start"], ["x_range", 1, -9, "X end"], ["y_range", 0, 4, "Y start"], ["y_range", 1, -5, "Y end"], ["depth", 0, -1.2, "the depth"]]) {
+      const e0 = await edits0();
+      const r = await dragHandle(k, i, mm, `facing_${k}${i}`);
+      const e1 = await edits0();
+      results[label] = r;
+      const pi = k === "depth" ? null : i;
+      const live = k === "depth" ? r.mid?.now && near(r.mid.now.zBot, r.pre.now.zBot + mm * 0.6, 0.6) && r.mid.field.depth !== r.pre.field.depth
+        : r.mid?.now && near(r.mid.now[k === "x_range" ? "x" : "y"][pi], r.pre.now[k === "x_range" ? "x" : "y"][pi] + mm * 0.6, 0.6) && r.mid.field[k === "x_range" ? "x" : "y"] !== r.pre.field[k === "x_range" ? "x" : "y"];
+      // (the handle moved on the screen with it)
+      const px = r.mid?.at[k + i] ? Math.hypot(r.mid.at[k + i][0] - r.pre.at[k + i][0], r.mid.at[k + i][1] - r.pre.at[k + i][1]) : 0;
+      const moved = px > 2;
+      check(`facing handles: ${label} dragged (real moves, a 1.2 s pause on the way): the box, its handle and the field follow live, the readout says it, nothing applied or planned while held`,
+        !!live && moved && /mm|\d/.test(r.mid?.readout || "") && r.mid.plans === r.pre.plans && r.held.plans === r.pre.plans && JSON.stringify(r.mid.op) === JSON.stringify(r.pre.op),
+        JSON.stringify({ px: +px.toFixed(1), pre: r.pre.now, mid: r.mid && { now: r.mid.now, field: r.mid.field, readout: r.mid.readout, plans: r.mid.plans, op: r.mid.op }, prePlans: r.pre.plans }));
+      const a = r.after, p = r.pre;
+      let landed;
+      if (k === "depth") landed = near(a.op.depth, p.op.depth - mm, 0.3) && tenth(a.op.depth) && a.ext && near(a.ext[4], p.ext[4] + mm, 0.31);
+      else {
+        const key = k === "x_range" ? "x" : "y", e = k === "x_range" ? [0, 1] : [2, 3];
+        landed = Array.isArray(a.op[key]) && near(a.op[key][i], p.now[key][i] + mm, 0.3) && a.op[key].every(tenth) && a.field[key] === a.op[key].join(", ") && a.ext && near(a.ext[e[i]], p.ext[e[i]] + mm, 0.31) && near(a.ext[e[1 - i]], p.ext[e[1 - i]], 0.001);
+      }
+      check(`facing handles: ${label} let go: one edit, one plan, the facing's passes moved with it (0.1 mm steps), the camera unmoved, nothing in red`,
+        landed && e1 - e0 === 1 && a.plans - p.plans === 1 && JSON.stringify(a.cam) === JSON.stringify(p.cam) && !a.error && !a.red.length,
+        JSON.stringify({ op: [p.op, a.op], field: a.field, ext: [p.ext, a.ext], edits: e1 - e0, plans: a.plans - p.plans, cam: [p.cam, a.cam], error: a.error, red: a.red }));
+    }
+    // Shift held: the X end in 0.01 mm steps, a tenth as far for the same travel
+    const e0 = await edits0();
+    const sh = await dragHandle("x_range", 1, 8, "facing_x_end_fine", { shift: true, steps: 20 });
+    const e1 = await edits0();
+    const xs = sh.fields.map((t) => +t.split(",")[1]).filter(Number.isFinite);
+    const moved = sh.after.op.x[1] - sh.pre.now.x[1];
+    check("facing handles: Shift held, the X end moves in 0.01 mm steps (off the 0.1 grid seen), about a tenth of the travel, the readout says fine; let go, one edit and one plan",
+      xs.length > 5 && xs.every(hundredth) && xs.some((x) => !tenth(x)) && moved > 0.3 && moved < 1.6 && /fine/.test(sh.mid?.readout || "") && e1 - e0 === 1 && sh.after.plans - sh.pre.plans === 1 && !sh.after.error,
+      JSON.stringify({ xs, moved, readout: sh.mid?.readout, edits: e1 - e0, plans: sh.after.plans - sh.pre.plans }));
+    // double-clicked: the X range back to the stock's (emptied), planned once
+    const z0 = await look();
+    const p = z0.at.x_range0;
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+    for (const c of [1, 2]) {
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: c });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: c });
+    }
+    await planned();
+    const z1 = await look();
+    await shot("facing_handles_reset");
+    check("facing handles: an X handle double-clicked: the X range emptied (the stock's again), the passes back over the stock's length",
+ z1.type === "face" && z1.op.x == null && z1.field.x === "" && z1.ext && near(z1.ext[0], f0.ext[0], 0.001) && near(z1.ext[1], f0.ext[1], 0.001) && !z1.error, JSON.stringify({ op: z1.op, field: z1.field, ext: [f0.ext, z1.ext] }));
+    await read("(() => { clearInterval(window.__faceWatch); return true; })()");
+    await clean("facing handles");
+  }
   if (want("every operation's limit handles")) {
     // (Mar: "consider checking for each op that they have the range handles that are available
     // to them") every example's every operation selected in turn: a handle for each limit its

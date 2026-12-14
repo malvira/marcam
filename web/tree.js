@@ -251,7 +251,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   const pointsText = (v) => v.map((q) => q.join(" ")).join("; ");
 
   /** Whether a slider of the operation's form is held, or a scrub field in the panel dragged. */
-  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree"));
+  const held = () => !!(t.sliding && $("opForm")?.elements[t.sliding]) || scrubbing($("tree")) || document.body.classList.contains("handle-dragging");
   // (Mar's spec) not scrub fields: positions and coordinates (where, not how much), the tool's
   // number, and lists
   const NOT_SCRUBBED = new Set(["x", "x_start", "x_end", "top", "floor", "index_a", "rest_tool", "tool"]);
@@ -3745,7 +3745,9 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const names = new Set(ty.params.map((p) => p.name));
     // (a depth is a limit below a top, or a face's below the stock's top; a deburr's is how far
     // below the edge its tip goes)
-    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")));
+    // (a facing of a picked face: its outline bounds it, no X and Y area to drag)
+    const picked = op.type === "face" && ((Array.isArray(op.paths) && op.paths.length) || (Array.isArray(op.regions) && op.regions.length));
+    const keys = RANGE_KEYS.filter((k) => names.has(k) && (k !== "depth" || names.has("top") || op.type === "face") && (k !== "max_depth" || names.has("top")) && !(picked && (k === "x_range" || k === "y_range")));
     if (!keys.length) return null;
     const box = isBox(s);
     const st = s.stock?.shape === "from_previous" ? null : s.stock;
@@ -3753,7 +3755,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const index = box ? 0 : Array.isArray(op.indexes) && op.indexes.length ? op.indexes[0] : op.index_a || 0;
     // (a limit reset to its full range: its default, else nothing typed where it may be left out)
     const params = Object.fromEntries(ty.params.filter((p) => keys.includes(p.name)).map((p) => [p.name, { default: p.default, required: !!p.required }]));
-    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params };
+    // (a facing's area unset is the stock's, not the part's)
+    return { op, keys, box, radius, index, indexed: names.has("index_a") || names.has("indexes"), params, area: op.type === "face" ? "stock" : "part" };
   }
   /** An OpenSCAD part's text, variables and render, for its fields; null for another part. */
   function scadInfo(file) {

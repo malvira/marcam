@@ -10,8 +10,9 @@
 // to fine adjust") Sizes snap to 0.1 mm; Shift held: fine, 0.01 mm and the pointer's travel a
 // tenth as far. Never below 0.1.
 
+import { dragSnap } from "./dragsnap.js";
+
 const COLOR = { x: 0xff5a3c, y: 0x35c46a, z: 0x3c8cff };
-const r2 = (x) => Math.round(x * 100) / 100;
 
 /** The size a handle's drag gives: `dr` is the drag ({ from, t0, k }, `from` the size where the
  *  pointer was at `t0` along the handle's line, `k` how much the size grows per mm the face moves),
@@ -20,15 +21,8 @@ const r2 = (x) => Math.round(x * 100) / 100;
  *  (`dr.at`, the last pointer place, and `dr.value`, the size shown), so the size never jumps:
  *  `dr` is updated (at, fine, and on a change from and t0). Snapped to the step, never below 0.1. */
 export function stockDragSize(dr, t, fine) {
-  if (dr.fine != null && dr.fine !== fine) {
-    dr.from = dr.value ?? dr.from;
-    dr.t0 = dr.at ?? dr.t0;
-  }
-  dr.fine = fine;
-  dr.at = t;
-  const q = fine ? 0.01 : 0.1;
-  const raw = dr.from + dr.k * (t - dr.t0) * (fine ? 0.1 : 1);
-  return r2(Math.max(0.1, Math.round(raw / q) * q));
+  // (the one rule, dragsnap.js: the operations' limit handles snap as these do)
+  return dragSnap(dr, t, fine, 0.1);
 }
 
 export function stockHandles({ state, $ }) {
