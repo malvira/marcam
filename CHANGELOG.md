@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A pocket can pick a pocket's floor alone: click the floor again (2026-12-14)
+
+- On a pocket operation, a click on a pocket's floor picks the whole pocket, as before; a second
+  click there now picks its floor face alone in its place ("Flat face at Z..."): the pocket is
+  bounded by the floor's outline and cut down to it, not cleared as the whole cavity to its walls.
+  A third click unpicks it. Hovering shows which one a click would take. (Mar picked this
+  behaviour.)
+
 ### Adaptive 3D roughing over a flat plans again where it did before (2026-12-14)
 
 Since adaptive roughing cuts a level at each flat floor (v7.15.1), a flat just under a step-down added a whole level more of clearing, and a roughing that planned before was refused as too fine (survey item 45's 45° ridge on its base). The step-downs are now spread evenly from the top to each flat and on down to the floor: each flat is still cut to its height, with no more levels than the step-down asks for.

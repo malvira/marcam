@@ -152,7 +152,7 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
   where no flat floor reaches the walls (99.5 % of the opening). A chamfered or rounded rim over straight
   walls is still a flat pocket, and a round hole with a drill point or a countersink a hole. Where both are
   found (a filleted floor whose flat is a face of its own, as in STEP) both are in the list, the rim's first:
-  what a click on that floor picks. A rim pocket has a `floor_kind` in its data ("curved", "sloped", "stepped",
+  what a click on that floor picks. On a pocket operation a second click on the floor of a pocket just picked takes its floor face alone in its place (`floorOf` in `web/tree.js`: bounded by the floor's outline, cut from the stock's top down to it; Mar: "pocket can't pick only the bottom face"), and a third unpicks it; what lights under the pointer is what the click would take. A rim pocket has a `floor_kind` in its data ("curved", "sloped", "stepped",
   "drafted") and a flat one none; `replace.rs` matches a pick only with one of the same kind.
 - *Planned:* picking one sets the operation's `follow_floor` (and its regions'). At each level the tool's
   centre may stand a radius in from the outline where the drop-cutter, over the part inside the
