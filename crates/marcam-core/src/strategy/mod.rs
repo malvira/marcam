@@ -9,6 +9,7 @@ pub mod engrave;
 mod facing;
 mod flank_chamfer;
 mod helical_knurl;
+pub mod outline;
 pub mod parting;
 pub mod pocket_floor;
 mod rotary_deburr;

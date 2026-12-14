@@ -6704,6 +6704,67 @@ try {
     check("flip register: the flipped setup with its register check planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
     await clean("flip register");
   }
+  // ---------------------------------------------------------------- kiri outline
+  // (Kiri:Moto set, K1) the op test part kiri_set (a bin: drafted wall, foot fillet, pocket, two
+  // through-holes) imported as a person does, on a vise, the block fitted; "Outline (3-axis)"
+  // found in the list by its name, added with nothing picked: it plans clean, its form shows
+  // its own fields; then "Skip through-holes" ticked (a click): planned again with it, clean
+  if (want("kiri outline")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    // the operation by its name in the list, as a person finds it
+    const offered = await read("[...document.getElementById('treeAddType').options].map((o) => o.textContent.trim())");
+    check("outline: offered in the vise setup's list as \"Outline (3-axis)\"", offered.includes("Outline (3-axis)"), JSON.stringify(offered));
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Outline (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=omit_through]')"), "the outline's form", 60000);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'outline') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => vis(l)).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(Side|Skip through-holes|Skip pockets|Ramp|Wide|Tabs)/.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    await shot("outline_planned");
+    check("outline: added with nothing picked, its fields shown (side, skip through-holes, skip pockets, ramp, wide, tabs), planned clean with cuts",
+      !!a.op && a.op.side === "both" && a.fields.length >= 5 && a.moves > 100 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ ...a, op: a.op && { side: a.op.side, step_down: a.op.step_down } }));
+    await read("document.querySelector('#opForm [name=omit_through]').scrollIntoView({ block: 'center' }), true");
+    await settled();
+    await click("#opForm [name=omit_through]");
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned again", 240000 * SLACK).catch(() => {});
+    await settled();
+    const b = await look();
+    await shot("outline_skip_through");
+    check("outline: \"Skip through-holes\" ticked: planned again with it, clean, fewer cuts (the two holes left out)",
+      b.op?.omit_through === true && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, omit: b.op?.omit_through, tabs: b.tabs, error: b.error }));
+    await clean("kiri outline");
+  }
   // ---------------------------------------------------------------- tool sequence
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean

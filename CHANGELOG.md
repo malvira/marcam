@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
+
+- A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every
+  step-down, with nothing to pick. Each level follows the part as it is at that height, so a
+  drafted wall or a foot fillet is followed down and never undercut. It cuts round the outside,
+  round the holes and pockets, or both, in one operation. Through-holes or pockets can be skipped.
+  A wide cut-out adds passes further out for deep cuts, the tool ramps in along the wall instead
+  of plunging (a small hole it plunges), and tabs can be left at the bottom. It comes down only
+  where it has already cut, so no rapid goes into the stock. On a vise, where the tool round the
+  part would pass the block's sides, it stops at the jaws' top unless set lower.
+- A new op test part, `tests/fixtures/op_tests/kiri_set.scad`: a small Gridfinity-style bin
+  (drafted wall, foot fillet, filleted pocket, dome, two through-holes, an open slot, a sloped
+  corner chamfer) for the Kiri:Moto set's operations, with its project beside it.
+
 ### Rotary pocket seam (survey item 17, branch feature/survey-17-rotary-rough)
 
 - Rotary pocket roughing takes Seam (advanced): over a full turn, where its levels join round

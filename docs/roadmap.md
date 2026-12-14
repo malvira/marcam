@@ -37,6 +37,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Rotary pocket: entries from the open axial ends, clearing ordered by pocket (survey item 17's other fixes) | not started (2026-12-10) |
 
 | G-code operation: verbatim lines alone between operations (survey item 50, from Kiri:Moto) | on branch feature/survey-50-gcode-op, for Mar to review (2026-12-10) |
+| Outline op: the part's walls at every step-down, nothing picked (Kiri:Moto set, K1) | on branch feature/kiri-k1-outline, for Mar to review (2026-12-14) |
 
 | Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
 | Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |

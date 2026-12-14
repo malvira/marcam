@@ -58,8 +58,24 @@ defaults live in the engine, not in the page.
 | --- | --- |
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `rotary_thread` (single-point threading, X and A together: `strategy/rotary_thread.rs`), `parting` |
 | 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
-| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
+| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
+
+`outline` (`strategy/outline.rs`, Kiri:Moto's Outline, plan item K1) samples where the tool rests
+on the part (the drop-cutter, the walls' stock to leave in the tool's radius) over a grid round it,
+then at each level traces where the tool stands above it (marching squares, each crossing halved
+onto the part to under a micron; a hair above the level, `FLOOR_TOL`, so a floor at the level's
+own height has a clean edge): loops with the part on the right, clockwise round the outside,
+counter-clockwise round holes. A hole is through when most of what is free inside it has no part
+under it. The wide cut-out's passes are the same on the rest heights grown by each pass's
+distance (`disk_max`). Loops are cut nearest first, in down `ramp_along`'s ramp (a loop narrower
+than the tool's radius plunges), over tab spans round each outside loop at the tabs' top. It keeps
+what it has cut (`Cleared`: the loops, and the lowest the tool came over each grid point) and
+comes down by rapid only over a loop already cut no higher than the level above, the nearest
+within a tool's width, then across to the new loop at that height (`ramp_down`): a level's loop is
+not where the one above it was (a draft), so straight down over it the tool would catch the
+sliver between. The registry's default bottom on a vise is the jaws' top when the tool round the
+part would pass the block's Y faces.
 
 Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
 3+1 plans a 3-axis type at fixed A angles.

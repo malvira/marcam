@@ -797,6 +797,9 @@ pub enum Operation {
     Drill(Drill),
     Bore(Bore),
     Contour(Contour),
+    /// Outline (Kiri:Moto's): the part's walls profiled at every step-down with nothing picked,
+    /// outside, inside or both, following walls that change with depth.
+    Outline(Outline),
     Raster3d(Raster3d),
     /// 3D roughing: the parallel raster with a flat (or ball) tool in step-down levels,
     /// leaving stock for the finish.
@@ -1272,6 +1275,86 @@ pub struct Contour {
     pub boundary_offset: f64,
 }
 
+/// Outline: the part's walls cut with the side of the mill at every step-down, nothing picked
+/// (Kiri:Moto's Outline, plan item K1). Each level's outline is where the tool may stand at it,
+/// clear of everything of the part above (seen from above, with the tool's shape), so a wall
+/// that leans out going down is followed and never undercut. See
+/// [`crate::strategy::outline`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Outline {
+    pub tool: u32,
+    /// Rotary setups: the A angle (deg) the part is indexed to first (indexed 3+1). Vise
+    /// setups: 0.
+    #[serde(default)]
+    pub index_a: f64,
+    /// "outside" (round the part), "inside" (its holes and pockets, and islands in them) or
+    /// "both".
+    #[serde(default = "default_outline_side")]
+    pub side: String,
+    /// Leave out holes that go right through the part.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub omit_through: bool,
+    /// Leave out pockets (holes with a floor).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub omit_pockets: bool,
+    /// A wide cut-out: this many passes more, each `wide_stepover` further out into the waste
+    /// (the farthest first), for a slot wider than the tool in deep cuts.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub wide: u32,
+    /// The wide cut-out's passes' spacing (mm); 0: half the tool.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub wide_stepover: f64,
+    /// "climb" or "conventional" (spindle clockwise); None: climb.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    pub step_down: f64,
+    /// The highest level (mm); None: the stock's top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<f64>,
+    /// The lowest level (mm); None: the part's bottom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<f64>,
+    /// Stock to leave on the walls (mm, across).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_xy: f64,
+    /// Stock to leave on the floors (mm, up).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub leave_z: f64,
+    /// Into each level down a ramp along the loop at this angle (deg from the horizontal);
+    /// 0: plunge.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ramp: f64,
+    /// Tabs left round each outside loop at the bottom (0: none), evenly spaced.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub tabs: u32,
+    /// Each tab's length along the outline (mm).
+    #[serde(default = "default_tab_width")]
+    pub tab_width: f64,
+    /// Each tab's height above the bottom of the cut (mm).
+    #[serde(default = "default_tab_height")]
+    pub tab_height: f64,
+    /// The grid the levels' outlines are found on (mm); 0: a twentieth of the tool.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub sample: f64,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    /// Smoothing tolerance (mm); None: the type's default; 0: off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<f64>,
+    /// Start from the stock as the operations before it left it: no level wholly above the
+    /// material.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub in_process: bool,
+}
+
+fn default_outline_side() -> String {
+    "both".into()
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 fn is_true(v: &bool) -> bool {
     *v
 }
@@ -1566,6 +1649,7 @@ impl Operation {
             Operation::Drill(o) => Some(o.index_a),
             Operation::Bore(o) => Some(o.index_a),
             Operation::Contour(o) => Some(o.index_a),
+            Operation::Outline(o) => Some(o.index_a),
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
                 Some(o.index_a)
             }
@@ -1615,6 +1699,7 @@ impl Operation {
             Operation::RotaryRough(o) => Some(o.ramp_angle),
             Operation::Bore(o) => Some(o.ramp_angle),
             Operation::Parting(o) => Some(o.ramp_angle),
+            Operation::Outline(o) => Some(o.ramp),
             _ => None,
         }
     }
@@ -1648,6 +1733,7 @@ impl Operation {
             Operation::Engrave(o) => (o.smoothing, true),
             Operation::Vcarve(o) => (o.smoothing, true),
             Operation::Contour(o) => (o.smoothing, true),
+            Operation::Outline(o) => (o.smoothing, true),
             Operation::Chamfer(o) => (o.smoothing, true),
             Operation::Pocket(o) => (o.smoothing, false),
             Operation::Parting(o) => (o.smoothing, false),
@@ -1670,6 +1756,7 @@ impl Operation {
             Operation::Drill(o) => o.tool,
             Operation::Bore(o) => o.tool,
             Operation::Contour(o) => o.tool,
+            Operation::Outline(o) => o.tool,
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => o.tool,
             Operation::AdaptiveFinish(o) => o.tool,
             Operation::Engrave(o) => o.tool,

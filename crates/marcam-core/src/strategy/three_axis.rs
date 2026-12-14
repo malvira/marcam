@@ -98,7 +98,7 @@ impl Drop for ReachGuard {
 
 /// Each cell's highest value within `radius` of it (a disk), on a grid `h` apart: row by row,
 /// each row's sliding maximum over the disk's width at that offset.
-fn disk_max(v: &[f64], nx: usize, ny: usize, h: f64, radius: f64) -> Vec<f64> {
+pub(super) fn disk_max(v: &[f64], nx: usize, ny: usize, h: f64, radius: f64) -> Vec<f64> {
     let k = (radius / h).floor() as isize;
     let mut out = vec![f64::NEG_INFINITY; v.len()];
     let mut row = vec![f64::NEG_INFINITY; nx];
@@ -525,7 +525,7 @@ fn unit2(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
 /// than `plunge`), round it as often as needed. Returns where it reached the depth: the
 /// segment it is on (its first point's index) and the point.
 #[allow(clippy::too_many_arguments)]
-fn ramp_along(
+pub(super) fn ramp_along(
     b: &mut Builder,
     safe: f64,
     lp: &[[f64; 2]],
@@ -536,11 +536,26 @@ fn ramp_along(
     feed: f64,
     plunge: f64,
 ) -> (usize, [f64; 2]) {
-    let n = lp.len() - 1;
-    let tan = angle.clamp(0.5, 45.0).to_radians().dtan();
     b.rapid3(None, None, Some(safe));
     b.rapid3(Some(lp[s][0]), Some(lp[s][1]), None);
     b.rapid3(None, None, Some(z_start));
+    ramp_down(b, lp, s, z_start, z, angle, feed, plunge)
+}
+
+/// [`ramp_along`] from where the tool already is: over `lp[s]` at `z_start`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn ramp_down(
+    b: &mut Builder,
+    lp: &[[f64; 2]],
+    s: usize,
+    z_start: f64,
+    z: f64,
+    angle: f64,
+    feed: f64,
+    plunge: f64,
+) -> (usize, [f64; 2]) {
+    let n = lp.len() - 1;
+    let tan = angle.clamp(0.5, 45.0).to_radians().dtan();
     let (mut k, mut at, mut zz) = (s, lp[s], z_start);
     // (a loop shorter than a hair: nothing to ramp along)
     let perimeter: f64 = (0..n)

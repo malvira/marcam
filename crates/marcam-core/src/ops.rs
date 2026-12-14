@@ -255,7 +255,7 @@ pub fn registry() -> Vec<OperationType> {
             "Stock to leave on the floor, up (for a finish after it).",
         );
         let add: Vec<ParamSpec> = match t.kind {
-            "face" | "pocket" | "contour" => vec![walls, floors],
+            "face" | "pocket" | "contour" | "outline" => vec![walls, floors],
             "drill" => vec![lv(
                 "leave_z",
                 "Bottom",
@@ -335,7 +335,7 @@ pub fn registry() -> Vec<OperationType> {
     }
     // (Mar) in-process stock: the 2D vise operations start at the material left
     for t in all.iter_mut() {
-        if ["face", "pocket", "contour", "drill", "bore"].contains(&t.kind) {
+        if ["face", "pocket", "contour", "outline", "drill", "bore"].contains(&t.kind) {
             t.params.push(p("in_process", "boolean", "", "Start where the operations before it in the setup (and a stock carried in) left the material: no passes in the air above it. Off: from the stock's top.").opt(json!(true)).adv());
         }
     }
@@ -895,6 +895,37 @@ fn types() -> Vec<OperationType> {
             shapes_part: false,
         },
         OperationType {
+            kind: "outline",
+            title: "Outline (3-axis)",
+            description: "The part's walls cut with the side of the mill at every step-down, nothing to pick: round the outside, round its holes and pockets, or both. Each level follows the part as it is there (a draft, a foot fillet), never under what is above it.",
+            group: "finishing",
+            params: vec![
+                tool(),
+                p("index_a", "number", "deg", "Rotary setups: the A angle the part is turned to first (indexed 3+1); 0 on a vise.").opt(json!(0.0)),
+                p("side", "choice", "", "Which walls: round the outside of the part, inside it (its holes and pockets, and islands in them), or both.").choices(&["outside", "inside", "both"]).opt(json!("both")),
+                p("omit_through", "boolean", "", "Leave out holes that go right through the part.").opt(json!(false)).label("Skip through-holes"),
+                p("omit_pockets", "boolean", "", "Leave out pockets (holes with a floor).").opt(json!(false)).label("Skip pockets"),
+                p("step_down", "number", "mm", "Depth per level.").min(0.01),
+                p("top", "number", "mm", "The highest level (default: the stock's top).").opt(Value::Null),
+                p("bottom", "number", "mm", "The lowest level (default: the part's bottom).").opt(Value::Null),
+                p("direction", "choice", "", "Climb (the usual on a rigid machine) or conventional milling, spindle clockwise; new operations take the machine's preference.").choices(&["climb", "conventional"]).opt(json!("climb")),
+                p("ramp", "number", "deg", "Into each level down a ramp along the wall at this angle from the horizontal, instead of plunging (0: plunge).").opt(json!(0.0)).min(0.0).max(45.0),
+                p("wide", "integer", "", "Wide cut-out: this many passes more, each further out into the waste (the farthest first), so a deep cut has room for the tool (0: one pass).").opt(json!(0)).min(0.0).max(20.0),
+                p("wide_stepover", "number", "mm", "The wide cut-out's spacing between passes (0: half the tool).").opt(json!(0.0)).min(0.0),
+                p("tabs", "integer", "", "Tabs left to hold the part (0: none), evenly round each outside wall at the bottom.").opt(json!(0)).min(0.0).max(64.0),
+                p("tab_width", "number", "mm", "Length of each tab along the wall.").opt(json!(4.0)).min(0.1),
+                p("tab_height", "number", "mm", "Height of each tab above the bottom of the cut.").opt(json!(1.0)).min(0.05),
+                feed(),
+                plunge(),
+                p("sample", "number", "mm", "The grid each level's outline is found on (0: a twentieth of the tool); finer follows small features more closely.").opt(json!(0.0)).min(0.0).adv(),
+                smoothing(),
+            ],
+            tool_shapes: &["flat", "ball"],
+            geometry: &["mesh"],
+            machine_needs: &["xyz"],
+            shapes_part: false,
+        },
+        OperationType {
             kind: "raster3d",
             title: "3D parallel finishing",
             description: "Drop-cutter passes over the part mesh (or an image relief) at an angle, zigzag or one-way, stepover from a scallop target; in step-down levels if the stock is above it.",
@@ -1266,6 +1297,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::Chamfer(_) => "chamfer",
         Operation::ThreadMill(_) => "thread_mill",
         Operation::Contour(_) => "contour",
+        Operation::Outline(_) => "outline",
         Operation::Raster3d(_) => "raster3d",
         Operation::Waterline(_) => "waterline",
         Operation::AdaptiveFinish(_) => "adaptive_finish",
@@ -1815,8 +1847,8 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("feed".into(), json!(feed));
             v.insert("plunge_feed".into(), json!(plunge));
         }
-        "face" | "pocket" | "drill" | "bore" | "contour" | "raster3d" | "rough3d" | "waterline"
-        | "adaptive_finish" | "chamfer" | "thread_mill" => {
+        "face" | "pocket" | "drill" | "bore" | "contour" | "outline" | "raster3d" | "rough3d"
+        | "waterline" | "adaptive_finish" | "chamfer" | "thread_mill" => {
             // the vise block, or around the bar over the part (indexed 3+1 on a rotary setup)
             let rad = job.stock.radius;
             let sb = job.stock_box.unwrap_or(crate::job::StockBox {
@@ -1925,6 +1957,29 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                     // in and out along arcs the tool's radius
                     v.insert("lead_in".into(), json!(nice(d / 2.0, 0.05)));
                     v.insert("lead_out".into(), json!(nice(d / 2.0, 0.05)));
+                }
+                "outline" => {
+                    // the whole part, levels as a contour's, in down a gentle ramp
+                    v.insert("side".into(), json!("both"));
+                    v.insert("step_down".into(), json!(depth));
+                    let dir = cx
+                        .machine
+                        .and_then(|m| m.cut_direction.clone())
+                        .unwrap_or_else(|| "climb".into());
+                    v.insert("direction".into(), json!(dir));
+                    v.insert("ramp".into(), json!(3.0));
+                    v.insert("wide_stepover".into(), json!(nice(0.5 * d, 0.05)));
+                    // (Mar's gridfinity bin: its outside within a tool of the block's Y faces,
+                    // the loop round it ran into the vise's jaws below their top) on a vise,
+                    // when the tool round the part would reach past the block's Y faces, down
+                    // to the jaws' top only
+                    if let (Some(grip), Some((_, yr)), Some(pz)) = (job.jaws, cx.part_xy, cx.part_z)
+                    {
+                        let jaw_top = sb.min[2] + grip;
+                        if (yr[0] - d < sb.min[1] || yr[1] + d > sb.max[1]) && pz[0] < jaw_top {
+                            v.insert("bottom".into(), json!(nice(jaw_top, 0.01)));
+                        }
+                    }
                 }
                 _ => {
                     // over the part mesh, or the block

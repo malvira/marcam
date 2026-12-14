@@ -7,6 +7,8 @@ import { join } from "node:path";
 const T = {
   flat: "Spiral O Metal 3\\.175 x 12",
   flat2: "Spiral O Metal 2 x 8",
+  // (kiri_set's walls are 16 deep: a 25 mm flute)
+  flat25: "Spiral O 3\\.175 x 25",
   ball: "Ball nose metal 2 x 6",
   drill3: "Drill 3 x 12",
   thread6: "Thread mill M6",
@@ -89,6 +91,24 @@ export const RECIPES = {
     await op(app, "V-carve", T.engrave, [TOP], { paths: "", text: "OK", text_height: 3.5, text_at: "28, 22.5" });
     await op(app, "2D contour (3-axis)", T.flat, ["^Part outline"], { tabs: 4 });
     await finish(app, "op_block");
+  },
+
+  // The Kiri:Moto 3-axis set (K1-K8): each new operation beside the closest one marcam had
+  // before, on the same part (the before/after). Only the new operation is left on; the befores
+  // are paused (a click on their badge plans them).
+  async kiri_set(app, { here }) {
+    await app.newProject(join(here, "kiri_set.stl"));
+    await app.setupKind("vise");
+    await app.stock({ type: "block", margin: 12, fit: true });
+    app.note({ after_fit: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate })) });
+    await app.shot("imported");
+    // K1 before: the part's outline as a 2D contour the bin's whole height (the draft and the
+    // foot are wider lower down), and a waterline with the flat tool round every wall
+    await op(app, "2D contour (3-axis)", T.flat25, ["^Part outline"], { depth: 16 });
+    await op(app, "3D waterline finishing", T.flat25, [], { min_slope: 0, step_down: 2 });
+    // K1 after: Outline, nothing picked
+    await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
+    await finish(app, "kiri_set");
   },
 
   async op_turned(app, { here }) {

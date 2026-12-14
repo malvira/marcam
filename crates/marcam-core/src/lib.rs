@@ -141,6 +141,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::Chamfer(_) => "chamfer",
         Operation::ThreadMill(_) => "thread_mill",
         Operation::Contour(_) => "contour",
+        Operation::Outline(_) => "outline",
         Operation::Raster3d(_) => "raster3d",
         Operation::Waterline(_) => "waterline",
         Operation::AdaptiveFinish(_) => "adaptive_finish",
@@ -531,6 +532,7 @@ fn in_process(op: &Operation) -> bool {
         Operation::Face(o) => o.in_process,
         Operation::Pocket(o) => o.in_process,
         Operation::Contour(o) => o.in_process,
+        Operation::Outline(o) => o.in_process,
         Operation::Drill(o) => o.in_process,
         Operation::Bore(o) => o.in_process,
         _ => false,
@@ -1811,6 +1813,7 @@ fn is_three_axis(op: &Operation) -> bool {
             | Operation::Drill(_)
             | Operation::Bore(_)
             | Operation::Contour(_)
+            | Operation::Outline(_)
             | Operation::Raster3d(_)
             | Operation::Rough3d(_)
             | Operation::Waterline(_)
@@ -2317,6 +2320,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 | Operation::Raster3d(_)
                 | Operation::Rough3d(_)
                 | Operation::Waterline(_)
+                | Operation::Outline(_)
                 | Operation::AdaptiveFinish(_),
                 shape,
             ) => Some(cutter_for(number, shape)?),
@@ -3938,6 +3942,43 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 );
                             }
                         }
+                        // (Kiri's Outline: the part's walls at every level, nothing picked)
+                        Operation::Outline(o) => {
+                            let mesh: &Mesh = if three {
+                                ctx.mesh.ok_or_else(|| {
+                                    err("outline needs the part's model".to_string())
+                                })?
+                            } else {
+                                ctx.surface(&prog.name)?
+                            };
+                            let turned = (index != 0.0).then_some(index);
+                            let tool = cutter.expect("set above");
+                            let r = tool.radius();
+                            // (the walls' stock to leave: the tool wider by it)
+                            let c = tool.grown(o.leave_xy).ok_or_else(|| {
+                                err(format!(
+                                    "stock to leave on the walls ({} mm) takes a flat or ball tool, no thinner than it",
+                                    o.leave_xy
+                                ))
+                            })?;
+                            let dc = index_cache::dc3(mesh, turned, c);
+                            let part = match turned {
+                                Some(a) => mesh.rotated_x(a).bounds(),
+                                None => mesh.bounds(),
+                            }
+                            .ok_or_else(|| err("outline: the part's model is empty".to_string()))?;
+                            strategy::outline::outline(
+                                &mut b,
+                                &dc,
+                                r + o.leave_xy,
+                                part,
+                                sb,
+                                safe_r,
+                                &tool,
+                                o,
+                            )
+                            .map_err(err)?
+                        }
                         Operation::Raster3d(o)
                         | Operation::Rough3d(o)
                         | Operation::Waterline(o) => {
@@ -4240,7 +4281,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             && op.index_a().unwrap_or(0.0) == 0.0
             && matches!(
                 op,
-                Operation::Contour(_) | Operation::Pocket(_) | Operation::Face(_)
+                Operation::Contour(_)
+                    | Operation::Outline(_)
+                    | Operation::Pocket(_)
+                    | Operation::Face(_)
             )
         {
             if let (Some(mesh), Ok(c)) = (ctx.mesh, cutter_for(number, tool.shape)) {
@@ -4391,6 +4435,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Drill(o) => Some(o.feed),
                         Operation::Bore(o) => Some(o.plunge_feed),
                         Operation::Contour(o) => Some(o.plunge_feed),
+                        Operation::Outline(o) => Some(o.plunge_feed),
                         Operation::Chamfer(o) => Some(o.plunge_feed),
                         Operation::ThreadMill(o) => Some(o.plunge_feed),
                         Operation::Raster3d(o)
