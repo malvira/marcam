@@ -13121,6 +13121,108 @@ try {
     await S("Page.navigate", { url });
     await appUp();
   }
+  // ---------------------------------------------------------------- text size
+  // (Mar 2026-12-14: "add a way to scale the font size / UI. The text is all a little small")
+  // View > Text size found by its name as a person finds it, made larger: the menus, the tree and
+  // the fields' text grow together (measured on what is under the pointer), the 3D view still one
+  // view under the pointer; remembered after a reload; the keys Ctrl+Shift+= and Ctrl+Shift+0; at
+  // 150% and 90% nothing in the bar or the left pane runs out of its box.
+  if (want("text size")) {
+    const scheme = (await read("matchMedia('(prefers-color-scheme: dark)').matches")) ? "dark" : "light";
+    /** The font size of what is under the pointer at the middle of the visible `css` (its `text`). */
+    const fontAt = async (css, text) => {
+      const p = await where(css, text);
+      if (!p) return null;
+      return read(`(() => { const e = document.elementFromPoint(${p[0]}, ${p[1]}); return e ? parseFloat(getComputedStyle(e).fontSize) : null; })()`);
+    };
+    const sizes = async () => ({
+      menu: await fontAt("#projectBar details.menu > summary", "^View$"),
+      tree: await fontAt("#tree .tree-label"),
+      body: await read("parseFloat(getComputedStyle(document.body).fontSize)"),
+    });
+    const shownValue = () => read(`(() => { const vis = ${VISIBLE}; const g = [...document.querySelectorAll('[role=group]')].find((e) => /Text size/i.test(e.getAttribute('aria-label') || '') && vis(e)); return g ? g.querySelector('output')?.textContent.trim() ?? '' : null; })()`);
+    const viewMenuOpen = async () => {
+      if (!(await read("document.getElementById('menuView').open"))) await click("#projectBar details.menu > summary", "^View$");
+      await sleep(200);
+    };
+    const keys = async (code, key, vk) => {
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, modifiers: 2 | 8, windowsVirtualKeyCode: vk });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers: 2 | 8, windowsVirtualKeyCode: vk });
+      await sleep(300);
+    };
+    /** What runs out of its box: bar items overlapping, the left pane wider than itself, labels cut. */
+    const overflow = () => read(`(() => { const vis = ${VISIBLE}; const out = []; const bar = [...document.getElementById('projectBar').children].filter((e) => vis(e) || e.tagName === 'DETAILS').map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width > 2);
+      for (let i = 0; i < bar.length; i++) for (let j = i + 1; j < bar.length; j++) { const [a, ra] = bar[i], [b, rb] = bar[j]; if (ra.left < rb.right - 1 && rb.left < ra.right - 1 && ra.top < rb.bottom - 1 && rb.top < ra.bottom - 1) out.push('bar: ' + (a.id || a.textContent.trim().slice(0, 20)) + ' over ' + (b.id || b.textContent.trim().slice(0, 20))); }
+      for (const e of document.querySelectorAll('#projectBar select')) if (vis(e) && e.getBoundingClientRect().width < 100) out.push('bar: ' + (e.id || 'a list') + ' squeezed to ' + Math.round(e.getBoundingClientRect().width) + ' px');
+      const left = document.getElementById('left'); if (left.scrollWidth > left.clientWidth + 1) out.push('left pane scrolls sideways: ' + left.scrollWidth + ' > ' + left.clientWidth);
+      for (const e of document.querySelectorAll('#left button, #left label, #left summary, #left .tree-label, #projectBar summary, #projectBar button')) { if (!vis(e)) continue; const s = getComputedStyle(e); if (s.overflow === 'visible' && s.overflowX === 'visible') continue; if (s.textOverflow === 'ellipsis') continue; if (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2) out.push('cut: ' + e.textContent.trim().slice(0, 30)); }
+      return out; })()`);
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s0 = await sizes();
+    // found by its name: the View menu, its "Text size", the larger button
+    await viewMenuOpen();
+    const named = await shownValue();
+    check(`[${scheme}] View > Text size is there by its name, at 100% to begin with`, named === "100%", JSON.stringify({ named, s0 }));
+    await shot(`text_size_100_${scheme}`);
+    await click("[role=group][aria-label='Text size'] button[aria-label='Larger text']");
+    await click("[role=group][aria-label='Text size'] button[aria-label='Larger text']");
+    await sleep(300);
+    const v125 = await shownValue();
+    const s1 = await sizes();
+    await shot(`text_size_125_menu_${scheme}`);
+    const near = (a, b) => a != null && b != null && Math.abs(a - b) < 0.3;
+    check(`[${scheme}] two clicks on Larger: 125%, the menu still open, the menus' text, the tree's and the page's 1.25 times as big`,
+      v125 === "125%" && near(s1.menu, s0.menu * 1.25) && near(s1.tree, s0.tree * 1.25) && near(s1.body, s0.body * 1.25), JSON.stringify({ v125, s0, s1 }));
+    // remembered: a reload comes back at 125%, before anything is clicked
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s2 = await sizes();
+    await shot(`text_size_125_${scheme}`);
+    const vw = await views();
+    check(`[${scheme}] reloaded: still 125% (the text as big as before the reload), the 3D view one view, under the pointer`,
+      near(s2.menu, s1.menu) && near(s2.tree, s1.tree) && vw.n === 1 && vw.top === "CANVAS", JSON.stringify({ s2, vw }));
+    // the keys: Ctrl+Shift+= twice, 150%
+    await keys("Equal", "+", 187);
+    await keys("Equal", "+", 187);
+    await viewMenuOpen();
+    const v150 = await shownValue();
+    const s3 = await sizes();
+    await click("#projectBar details.menu > summary", "^View$");
+    await sleep(200);
+    // the op tree usable at 150%: a click on an operation selects it, its fields at the bigger size
+    const op = await where("#tree .tree-op .tree-label");
+    if (op) await click("#tree .tree-op .tree-label");
+    await sleep(800);
+    const field = await fontAt("#treeDetails .scrub input[data-scrub]");
+    await shot(`text_size_150_${scheme}`);
+    const o150 = await overflow();
+    check(`[${scheme}] Ctrl+Shift+= twice: 150%, the text 1.5 times as big, an operation's fields too after a click on it`,
+      v150 === "150%" && near(s3.tree, s0.tree * 1.5) && (!op || (field != null && field > 12 * 1.4)), JSON.stringify({ v150, s3, field, op: !!op }));
+    check(`[${scheme}] at 150%: nothing in the bar over something else, nothing cut in the left pane`, o150.length === 0, JSON.stringify(o150));
+    // 90%: the Smaller button from 100%
+    await keys("Digit0", ")", 48);
+    await viewMenuOpen();
+    await click("[role=group][aria-label='Text size'] button[aria-label='Smaller text']");
+    await sleep(300);
+    const v90 = await shownValue();
+    const s4 = await sizes();
+    await click("#projectBar details.menu > summary", "^View$");
+    await sleep(200);
+    await shot(`text_size_90_${scheme}`);
+    const o90 = await overflow();
+    check(`[${scheme}] Ctrl+Shift+0 then Smaller: 90%, the text 0.9 times as big, nothing over something else or cut`,
+      v90 === "90%" && near(s4.tree, s0.tree * 0.9) && o90.length === 0, JSON.stringify({ v90, s4, o90 }));
+    // back to 100% by the key, and so after a reload (the sections after this one at 100%)
+    await keys("Digit0", ")", 48);
+    await S("Page.navigate", { url });
+    await appUp();
+    const s5 = await sizes();
+    check(`[${scheme}] Ctrl+Shift+0: back to 100%, and so after a reload`, near(s5.menu, s0.menu) && near(s5.body, s0.body), JSON.stringify({ s5, s0 }));
+    await clean("text size");
+  }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
   await shot("failure").catch(() => {});

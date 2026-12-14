@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Text size (View > Text size)
+
+- View > Text size makes the whole interface larger or smaller: 90%, 100%, 110%, 125%, 140%, 150%.
+  The menus, panes, tree, fields, dialogs and hints grow together; the 3D view keeps its own size.
+  Keys: Ctrl+Shift+= larger, Ctrl+Shift+- smaller, Ctrl+Shift+0 back to 100% (plain Ctrl+= is still
+  the browser's zoom). Remembered in this browser, not in the project; 100% looks as before.
+
 ### Two engine tests read the machine's own pause (2026-12-14)
 
 full-31's engine-2 was red on both systems: `kinematics.rs` (the stop before a move that needs a second rotary axis) and `op_parts_survey44c.rs` (the hand tool swap on the Carvera) still looked for `M0`. Since v7.5.2 the Makera profiles pause with `M600`, which is what the programs write. Both now look for the machine's own pause. Nothing in the app changes.
