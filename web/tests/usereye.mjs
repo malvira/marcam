@@ -6769,6 +6769,7 @@ try {
   // (Kiri:Moto set, K7) drilling's extras on kiri_set: a hole picked, Mark only and Dwell in the
   // form; marked: one feed down each hole, fewer points; a dwell: G4 at each hole's bottom
   if (want("kiri drill")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
