@@ -306,7 +306,10 @@ fn words(line: &str) -> Vec<(char, f64)> {
 fn linuxcnc_inverse_time_feeds() {
     let tps = plan(&knob_job()).unwrap();
     for tp in &tps {
-        let z1 = post(tp, &Machine::makera_z1());
+        // (degrees counted as mm: the Z1 post's F until 2026-12-12, an exact cross-check)
+        let mut dal = Machine::makera_z1();
+        dal.feed_mode = marcam::machine::FeedMode::DegreesAsLength;
+        let z1 = post(tp, &dal);
         let lc = post(tp, &Machine::linuxcnc());
         assert!(lc.contains("\nG93 "));
         assert!(verify_gcode(&lc, &limits_for(tp, &Machine::linuxcnc())).is_empty());
@@ -357,7 +360,7 @@ fn linuxcnc_inverse_time_feeds() {
                     tp.name,
                     1.0 / dt
                 );
-                // cross-check with the Z1 post (degrees counted as mm, F = dist / dt)
+                // cross-check with a degrees-as-mm post (F = dist / dt)
                 let dist = ((nx - x).powi(2) + (nz - z).powi(2) + (na - ang).powi(2)).sqrt();
                 if dist > 0.05 {
                     let want = z1_f[i] / dist;
@@ -404,4 +407,51 @@ fn linuxcnc_finish_golden() {
             assert!((p.1 - q.1).abs() <= 1.0001e-3, "line {}: {a} vs {b}", i + 1);
         }
     }
+}
+
+/// (op test parts) a flat tool's "around" with the 3 degrees a new operation has and no
+/// `stepover_mm` failed ("around needs stepover_mm"): the degrees are read as that arc at the
+/// part's largest radius, as "along" reads a `stepover_mm`
+#[test]
+fn around_without_stepover_mm_takes_the_degrees_as_an_arc() {
+    let turns = |job: &Job| {
+        let tps = plan(job).unwrap();
+        let a: Vec<f64> = tps[0]
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Cut { a, .. } => Some(*a),
+                _ => None,
+            })
+            .collect();
+        (a.last().unwrap() - a[0]) / 360.0
+    };
+    let mut job = finish_job("around");
+    for p in &mut job.programs {
+        for op in &mut p.operations {
+            if let marcam::job::Operation::RotaryFinish(o) = op {
+                (o.stepover_mm, o.stepover_deg) = (None, Some(3.0));
+            }
+        }
+    }
+    let by_deg = turns(&job);
+    // (the knob's largest radius: its mesh's, the profile turned)
+    let r_max = knob_profile()
+        .points
+        .iter()
+        .map(|p| p[1])
+        .fold(0.0, f64::max);
+    let mut job_mm = finish_job("around");
+    for p in &mut job_mm.programs {
+        for op in &mut p.operations {
+            if let marcam::job::Operation::RotaryFinish(o) = op {
+                o.stepover_mm = Some(3f64.to_radians() * r_max);
+            }
+        }
+    }
+    let by_mm = turns(&job_mm);
+    assert!(
+        (by_deg - by_mm).abs() < 0.02 && by_deg > 4.0,
+        "{by_deg} {by_mm} r {r_max}"
+    );
 }
