@@ -197,18 +197,22 @@ pub fn thread_mill(
             // (thread milling: "external thread_mill always leads in from +X") round a boss: in
             // and out on the side with the most room; +X unless the part stands there
             let out = r + 2.0 * tool_r + 1.0;
-            let th = match part_z {
+            let (th, out) = match part_z {
                 Some(pz) if !op.internal => {
-                    let (th, room) = entry_angle(pz, [cx, cy], half + tool_r, out, z0.min(z1));
-                    if room < out {
+                    let from = half + tool_r;
+                    let (th, room) = entry_angle(pz, [cx, cy], from, out, z0.min(z1));
+                    // (op test parts, bug 1: on op_block's shoulder no side was open 10 mm
+                    // out, and the tool came down there anyway, in the block not yet cut)
+                    // no side open all the way out: it comes down as far out as that side is
+                    // open, the tool still clear of the boss
+                    if room < from + 1e-9 {
                         b.warnings.push(format!(
-                            "thread mill: round the boss at X{cx:.3} Y{cy:.3} no side is open {:.1} mm out: it goes in where it is most open ({room:.1} mm)",
-                            out - half - tool_r
+                            "thread mill: round the boss at X{cx:.3} Y{cy:.3} no side is open: it goes in where the part stands lowest"
                         ));
                     }
-                    th
+                    (th, room.clamp(from, out))
                 }
-                _ => 0.0,
+                _ => (0.0, out),
             };
             let at = |a: f64, z: f64| [cx + r * (th + a).dcos(), cy + r * (th + a).dsin(), z];
             let side = |d: f64| (cx + d * th.dcos(), cy + d * th.dsin());
@@ -276,12 +280,17 @@ pub fn entry_angle(
     for k in 0..SIDES {
         let th = 360.0 * k as f64 / SIDES as f64;
         let (dx, dy) = (th.dcos(), th.dsin());
-        // from the far end in: the tool comes down there, then goes in
+        // from the boss out: as far as the tool can come down and go in without meeting
+        // anything on the way (just clear of the boss blocked: no room, `from` less a little)
         let mut open = out;
         for i in 0..=steps {
-            let d = out - (out - from) * i as f64 / steps as f64;
+            let d = from + (out - from) * i as f64 / steps as f64;
             if part_z(c[0] + d * dx, c[1] + d * dy) > z + 1e-6 {
-                open = if i == 0 { from } else { d };
+                open = if i == 0 {
+                    from - 1e-6
+                } else {
+                    from + (out - from) * (i - 1) as f64 / steps as f64
+                };
                 break;
             }
         }

@@ -68,7 +68,7 @@ impl State {
             Move::YOffset { y, ball_r } => {
                 self.y_offset = (*y != 0.0).then_some((*y, *ball_r));
             }
-            Move::Comment { .. } | Move::Operation { .. } => {}
+            Move::Comment { .. } | Move::Stop { .. } | Move::Operation { .. } => {}
         }
     }
 }
