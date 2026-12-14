@@ -987,6 +987,14 @@ pub fn contour(
     let tab_top = bottom + op.tab_height;
     let mut tabs = tab_spans(&path, op.tabs, op.tab_width + d);
     tabs.extend(placed_spans(&src0, &path, &op.tab_at, op.tab_width + d));
+    // (Kiri:Moto set, K8) the setup's tabs: where the path passes nearest each (within the tool
+    // and the offset from the part's edge)
+    tabs.extend(super::outline::tab_spans(
+        &path,
+        &op.tab_points,
+        op.tab_width + d,
+        r + g.abs() + d + 1.0,
+    ));
     let mut zs = levels(top, bottom, op.step_down);
     if !tabs.is_empty() && tab_top < top && !zs.iter().any(|z| (z - tab_top).abs() < 1e-6) {
         // a level at the tabs' top, so the cut above them is a whole one

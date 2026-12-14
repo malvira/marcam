@@ -510,6 +510,12 @@ person does, over the DevTools protocol, under the PC test lock; `recipes.mjs` s
 for each part; a field it types empty it clears, all selected and deleted). Not run by any suite: open a project to see an operation on a part made for it, or
 `marcam run` / `marcam simulate` one to see that every operation still plans clean.
 
+Setup tabs (Kiri:Moto set, K8): `crates/marcam-core/tests/setup_tabs.rs` on `kiri_set`: an
+outline with the setup's 4 tabs rises onto them at 4 places, one on each side; with its own 2 it
+keeps those; stopped above the part's bottom it leaves none; one clicked beside the left wall is
+one tab there; an outside contour on the part's outline leaves the 4 (its own 3 win); 3D roughing's
+cut-out leaves none and says so; the setup's tabs are saved, and a zero width refused.
+
 Outline (Kiri:Moto set, K1): `crates/marcam-core/tests/outline.rs` on the op test part
 `kiri_set` (a project built in code): the outer wall and the pocket's wall in one operation with
 no gouge on the drafted wall or the foot fillet; outside only, inside only, through-holes and

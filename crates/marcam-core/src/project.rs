@@ -468,6 +468,9 @@ pub struct Setup {
     /// Model ids that make up the finished part (a profile and/or a mesh).
     pub part: Vec<String>,
     pub spindle_rpm: u32,
+    /// (Kiri:Moto set, K8) Tabs every cut-out in it leaves, unless it has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<job::SetupTabs>,
     pub operations: Vec<ProjectOp>,
     pub outputs: Vec<Output>,
     /// Named NC exports (as Fusion's NC programs): a chosen set of its operations written to
@@ -574,6 +577,7 @@ impl Project {
                 holding: Holding::default(),
                 part,
                 spindle_rpm: job.spindle_rpm,
+                tabs: job.tabs.clone(),
                 operations,
                 outputs,
                 exports: Vec::new(),
@@ -1565,6 +1569,15 @@ impl Project {
         });
         if let Some(m) = &setup.machine {
             v["machine"] = Value::String(m.clone());
+        }
+        if let Some(t) = setup.tabs.as_ref().filter(|t| t.any()) {
+            if !(t.width > 0.0 && t.height > 0.0 && t.width.is_finite() && t.height.is_finite()) {
+                return Err(format!(
+                    "setup {:?}: its tabs need a width and a height above 0",
+                    setup.id
+                ));
+            }
+            v["tabs"] = serde_json::to_value(t).map_err(|e| e.to_string())?;
         }
         if let Some(sb) = frame.stock_box {
             v["stock_box"] = serde_json::json!({"min": sb.min, "max": sb.max});

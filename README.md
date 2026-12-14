@@ -193,7 +193,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `tabs` evenly round the outline, or placed by hand (`tab_at`, a click on the outline in the
   app: a fraction of the way round the outline as written, so it stays put when the operation
   is planned again, its direction changes or the model is replaced), each `tab_width` long
-  and `tab_height` high. A rapid that would come straight down into the stock (as the moves
+  and `tab_height` high. A setup may carry tabs for all its cut-outs (Kiri:Moto set K8: `tabs = {
+  count, at, width, height }` on the setup: `count` evenly round the part's outline at its bottom,
+  one at each point of `at` beside it): an outside contour cutting down to the part's bottom and an
+  outline's outside walls leave them when they have no tabs of their own; 3D roughing's cut-out
+  says it cannot (its passes clear beside the part to the floor). A rapid that would come straight down into the stock (as the moves
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws;
   with `inside_only` it clears only inside the part's outline seen from above, `omit_through` leaves

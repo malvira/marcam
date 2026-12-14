@@ -3757,6 +3757,32 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             strategy::bore::bore(&mut b, d, sb, safe_r, o).map_err(err)?
                         }
                         Operation::Contour(o) => {
+                            // (Kiri:Moto set, K8) the setup's tabs, on an outside contour with
+                            // none of its own that cuts the part free
+                            let tabbed;
+                            let o = match ctx.mesh.filter(|_| {
+                                o.tabs == 0
+                                    && o.tab_at.is_empty()
+                                    && o.side == "outside"
+                                    && o.index_a == 0.0
+                            }) {
+                                Some(mesh)
+                                    if cuts_free(mesh, o.top.unwrap_or(sb.max[2]) - o.depth) =>
+                                {
+                                    match setup_tab_points(job, mesh) {
+                                        Some((pts, w, hgt)) => {
+                                            let mut c = o.clone();
+                                            c.tab_points = pts;
+                                            c.tab_width = w;
+                                            c.tab_height = hgt;
+                                            tabbed = c;
+                                            &tabbed
+                                        }
+                                        None => o,
+                                    }
+                                }
+                                _ => o,
+                            };
                             t3::contour(&mut b, d, sb, safe_r, o).map_err(err)?
                         }
                         Operation::Chamfer(o) => {
@@ -3968,6 +3994,26 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 None => mesh.bounds(),
                             }
                             .ok_or_else(|| err("outline: the part's model is empty".to_string()))?;
+                            // (K8) the setup's tabs, on an outline with none of its own that
+                            // cuts the part free round its outside
+                            let tabbed;
+                            let o = match setup_tab_points(job, mesh).filter(|_| {
+                                three
+                                    && turned.is_none()
+                                    && o.tabs == 0
+                                    && o.side != "inside"
+                                    && cuts_free(mesh, o.bottom.unwrap_or(part.0[2]))
+                            }) {
+                                Some((pts, w, hgt)) => {
+                                    let mut c = o.clone();
+                                    c.tab_points = pts;
+                                    c.tab_width = w;
+                                    c.tab_height = hgt;
+                                    tabbed = c;
+                                    &tabbed
+                                }
+                                None => o,
+                            };
                             strategy::outline::outline(
                                 &mut b,
                                 &dc,
@@ -4034,6 +4080,15 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             })?;
                             let dc = index_cache::dc3(mesh, turned, c);
                             let part_bounds = mesh.bounds();
+                            // (K8) the setup's tabs, which the roughing's cut-out cannot leave
+                            let cut_out_tabs = if o.cut_out && three {
+                                job.tabs
+                                    .as_ref()
+                                    .filter(|t| t.any())
+                                    .map(|_| ((), part_bounds.map(|b| b.0[2])))
+                            } else {
+                                None
+                            };
                             // (survey item 40) a target roughness: the scallop from it
                             let ra_o;
                             let o = if o.ra > 0.0 && matches!(op, Operation::Raster3d(_)) {
@@ -4234,11 +4289,23 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     tab_width: 4.0,
                                     tab_height: 1.0,
                                     sample: 0.0,
+                                    tab_points: Vec::new(),
                                     feed: o.feed,
                                     plunge_feed: o.plunge_feed,
                                     smoothing: None,
                                     in_process: true,
                                 };
+                                // (K8) the setup's tabs are not left here: the roughing's passes
+                                // clear the stock beside the part down to its floor, tabs and all
+                                // (keeping them out of the tabs' way to the block's edge: not yet)
+                                if cut_out_tabs
+                                    .as_ref()
+                                    .is_some_and(|(_, lo)| lo.is_some_and(|lo| bottom <= lo + 0.05))
+                                {
+                                    b.warnings.push(
+                                        "the setup's tabs are not left by 3D roughing (its passes clear beside the part to the floor): cut the part free with an outline or a contour, which leave them".into(),
+                                    );
+                                }
                                 strategy::outline::outline(
                                     &mut b,
                                     &dc,
@@ -5105,6 +5172,28 @@ impl GougeReport {
 /// (Kiri:Moto set, K3) How low 3D roughing's cut-out pass goes: its floor, no lower than the
 /// part, and on a vise no lower than the jaws' top where the tool round the part passes the
 /// block's Y faces (as Outline's default bottom).
+/// (Kiri:Moto set, K8) The setup's tabs, for a cut-out with none of its own: their centres (the
+/// points clicked, and `count` evenly round the part's outline at its bottom), width and height.
+fn setup_tab_points(job: &Job, mesh: &Mesh) -> Option<(Vec<[f64; 2]>, f64, f64)> {
+    let t = job.tabs.as_ref().filter(|t| t.any())?;
+    let mut pts = t.at.clone();
+    if t.count > 0 {
+        if let Some(part) = mesh.bounds() {
+            // (a thin tool: the part's own edge; a grid fine enough, at most about a million points)
+            let area = (part.1[0] - part.0[0] + 4.0) * (part.1[1] - part.0[1] + 4.0);
+            let h = (area / 1.0e6).sqrt().max(0.1);
+            let dc = index_cache::dc3(mesh, None, Cutter::Flat { radius: 0.05 });
+            pts.extend(strategy::outline::tab_places(&dc, part, t.count, h));
+        }
+    }
+    (!pts.is_empty()).then_some((pts, t.width, t.height))
+}
+
+/// Whether a cut reaching down to `bottom` cuts the part free (to its bottom, within 0.05 mm).
+fn cuts_free(mesh: &Mesh, bottom: f64) -> bool {
+    mesh.bounds().is_some_and(|b| bottom <= b.0[2] + 0.05)
+}
+
 fn rough_cut_out_bottom(
     job: &Job,
     sb: &job::StockBox,

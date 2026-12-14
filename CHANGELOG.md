@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Setup tabs (Kiri:Moto set K8, branch feature/kiri-k8-tabs)
+
+- A setup can hold tabs for all its cut-outs: a number of them evenly round the part, and tabs
+  at points beside it, each with a width and a height. An outline round the part, or an outside
+  contour cut down to the part's bottom, leaves them unless it has tabs of its own. 3D roughing's
+  cut-out cannot (its passes clear beside the part), and its program says so. In the project file
+  and the engine's API for now.
+
 ### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 - A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every

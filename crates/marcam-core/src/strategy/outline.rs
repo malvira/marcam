@@ -377,7 +377,12 @@ fn keep(op: &Outline, l: &Loop) -> bool {
 }
 
 /// Spans (arc length from the loop's first point) of the tabs whose centres are near it.
-fn tab_spans(path: &[[f64; 2]], centres: &[[f64; 2]], len: f64, near: f64) -> Vec<(f64, f64)> {
+pub(crate) fn tab_spans(
+    path: &[[f64; 2]],
+    centres: &[[f64; 2]],
+    len: f64,
+    near: f64,
+) -> Vec<(f64, f64)> {
     let n = path.len();
     let total: f64 = (0..n)
         .map(|i| {
@@ -514,7 +519,8 @@ pub fn outline(
     }
     let tab_top = bottom + op.tab_height;
     let mut zs = levels(material_top(top), bottom, op.step_down);
-    if op.tabs > 0 && tab_top < top && !zs.iter().any(|z| (z - tab_top).abs() < LEVEL_TOL) {
+    let tabs_any = op.tabs > 0 || !op.tab_points.is_empty();
+    if tabs_any && tab_top < top && !zs.iter().any(|z| (z - tab_top).abs() < LEVEL_TOL) {
         // a level at the tabs' top, so the cut above them is a whole one
         zs.push(tab_top);
         zs.sort_by(|a, b| b.total_cmp(a));
@@ -524,33 +530,17 @@ pub fn outline(
     let grown: Vec<Vec<f64>> = (1..=op.wide)
         .map(|k| disk_grow(&g, k as f64 * wide_so))
         .collect();
-    // the tabs: evenly round each outside loop at the bottom, where they hold the part
+    // the tabs: evenly round each outside loop at the bottom, where they hold the part (or, with
+    // none of its own, the setup's)
     let mut centres: Vec<[f64; 2]> = Vec::new();
     if op.tabs > 0 {
         for l in level_loops(&g, &g.v, bottom, Some(&exact)) {
-            if !l.outside || !keep(op, &l) {
-                continue;
-            }
-            let n = l.pts.len();
-            let len = |i: usize| {
-                let (a, c) = (l.pts[i], l.pts[(i + 1) % n]);
-                (c[0] - a[0]).dhypot(c[1] - a[1])
-            };
-            let total: f64 = (0..n).map(len).sum();
-            for t in 0..op.tabs {
-                let mut want = total * (t as f64 + 0.5) / op.tabs as f64;
-                for i in 0..n {
-                    let li = len(i);
-                    if want <= li || i + 1 == n {
-                        let (a, c) = (l.pts[i], l.pts[(i + 1) % n]);
-                        let f = if li > 0.0 { (want / li).min(1.0) } else { 0.0 };
-                        centres.push([a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f]);
-                        break;
-                    }
-                    want -= li;
-                }
+            if l.outside && keep(op, &l) {
+                centres.extend(even_round(&l.pts, op.tabs));
             }
         }
+    } else {
+        centres = op.tab_points.clone();
     }
     let climb = op.direction.as_deref() != Some("conventional");
     b.comment(if centres.is_empty() {
@@ -650,6 +640,111 @@ pub fn outline(
         );
     }
     Ok(())
+}
+
+/// `n` points evenly round a closed loop (by length), each in the middle of its share.
+fn even_round(pts: &[[f64; 2]], n: u32) -> Vec<[f64; 2]> {
+    let m = pts.len();
+    if m < 2 || n == 0 {
+        return Vec::new();
+    }
+    let len = |i: usize| {
+        let (a, c) = (pts[i], pts[(i + 1) % m]);
+        (c[0] - a[0]).dhypot(c[1] - a[1])
+    };
+    let total: f64 = (0..m).map(len).sum();
+    let mut out = Vec::new();
+    for t in 0..n {
+        let mut want = total * (t as f64 + 0.5) / n as f64;
+        for i in 0..m {
+            let li = len(i);
+            if want <= li || i + 1 == m {
+                let (a, c) = (pts[i], pts[(i + 1) % m]);
+                let f = if li > 0.0 { (want / li).min(1.0) } else { 0.0 };
+                out.push([a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f]);
+                break;
+            }
+            want -= li;
+        }
+    }
+    out
+}
+
+/// (Kiri:Moto set, K8) Where a setup's `count` tabs go: evenly round the part's outline at its
+/// bottom (where `dc`, a thin tool's drop-cutter, rests on the part; each outside loop its share
+/// by length), on a grid `h` apart.
+pub fn tab_places(
+    dc: &DropCutter3,
+    part: ([f64; 3], [f64; 3]),
+    count: u32,
+    h: f64,
+) -> Vec<[f64; 2]> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let (lo, hi) = part;
+    let pad = 3.0 * h + 1.0;
+    let (x0, y0) = (lo[0] - pad, lo[1] - pad);
+    let nx = ((hi[0] + pad - x0) / h).ceil() as usize + 1;
+    let ny = ((hi[1] + pad - y0) / h).ceil() as usize + 1;
+    let rest = |x: f64, y: f64| {
+        let z = dc.z_at(x, y, NO_PART);
+        if z <= NO_PART * 0.5 {
+            NO_PART
+        } else {
+            z
+        }
+    };
+    let mut v = vec![NO_PART; nx * ny];
+    for j in 0..ny {
+        for i in 0..nx {
+            v[j * nx + i] = rest(x0 + h * i as f64, y0 + h * j as f64);
+        }
+    }
+    let g = Grid {
+        x0,
+        y0,
+        h,
+        nx,
+        ny,
+        v,
+    };
+    let exact = |p: [f64; 2]| rest(p[0], p[1]);
+    let loops: Vec<Loop> = level_loops(&g, &g.v, lo[2], Some(&exact))
+        .into_iter()
+        .filter(|l| l.outside)
+        .collect();
+    let lengths: Vec<f64> = loops
+        .iter()
+        .map(|l| {
+            let m = l.pts.len();
+            (0..m)
+                .map(|i| {
+                    let (a, c) = (l.pts[i], l.pts[(i + 1) % m]);
+                    (c[0] - a[0]).dhypot(c[1] - a[1])
+                })
+                .sum()
+        })
+        .collect();
+    let total: f64 = lengths.iter().sum();
+    if total <= 0.0 {
+        return Vec::new();
+    }
+    // (each loop its share, the longest first; at least one on each when there are enough)
+    let mut order: Vec<usize> = (0..loops.len()).collect();
+    order.sort_by(|&a, &b| lengths[b].total_cmp(&lengths[a]));
+    let mut left = count;
+    let mut out = Vec::new();
+    for (k, &i) in order.iter().enumerate() {
+        let n = if k + 1 == order.len() {
+            left
+        } else {
+            ((count as f64 * lengths[i] / total).round() as u32).min(left)
+        };
+        out.extend(even_round(&loops[i].pts, n));
+        left -= n;
+    }
+    out
 }
 
 /// The grid's rest heights grown by `dist` (each point the highest within it): the part as if

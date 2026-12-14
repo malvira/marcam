@@ -36,6 +36,11 @@ pub struct Job {
     /// Radial clearance above the stock for safe rapids (mm).
     #[serde(default = "default_clearance")]
     pub clearance: f64,
+    /// (Kiri:Moto set, K8) The setup's tabs: every cut-out (an outside contour down to the
+    /// part's bottom, an outline's outside walls, 3D roughing's cut-out) with none of its own
+    /// leaves them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<SetupTabs>,
     pub part: Part,
     pub tools: Vec<Tool>,
     pub spindle_rpm: u32,
@@ -1262,6 +1267,10 @@ pub struct Contour {
     /// Each tab's height above the bottom of the cut (mm).
     #[serde(default = "default_tab_height")]
     pub tab_height: f64,
+    /// (Kiri:Moto set, K8; not saved) The setup's tabs, as planning hands them to a cut-out with
+    /// none of its own: each where the path passes nearest this point.
+    #[serde(skip)]
+    pub tab_points: Vec<[f64; 2]>,
     /// Lead-in: a quarter arc of this radius (mm) from the waste side onto the contour,
     /// tangent to it, instead of plunging on it; 0: none.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -1336,6 +1345,10 @@ pub struct Outline {
     /// The grid the levels' outlines are found on (mm); 0: a twentieth of the tool.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub sample: f64,
+    /// (Kiri:Moto set, K8; not saved) The setup's tabs, as planning hands them to an outline
+    /// with none of its own: on each outside wall where it passes nearest these points.
+    #[serde(skip)]
+    pub tab_points: Vec<[f64; 2]>,
     pub feed: f64,
     pub plunge_feed: f64,
     /// Smoothing tolerance (mm); None: the type's default; 0: off.
@@ -1366,6 +1379,39 @@ fn is_zero_f64(v: &f64) -> bool {
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
+/// (Kiri:Moto set, K8) Tabs for the whole setup, left by every cut-out: `count` evenly round
+/// the part's outline at its bottom, and one at each of `at` (points beside the part, as clicked
+/// on it), each `width` long and `height` high.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SetupTabs {
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub count: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Vec<[f64; 2]>,
+    #[serde(default = "default_tab_width")]
+    pub width: f64,
+    #[serde(default = "default_tab_height")]
+    pub height: f64,
+}
+
+impl Default for SetupTabs {
+    fn default() -> Self {
+        SetupTabs {
+            count: 0,
+            at: Vec::new(),
+            width: default_tab_width(),
+            height: default_tab_height(),
+        }
+    }
+}
+
+impl SetupTabs {
+    /// Whether it asks for any tab.
+    pub fn any(&self) -> bool {
+        self.count > 0 || !self.at.is_empty()
+    }
+}
+
 fn default_tab_width() -> f64 {
     4.0
 }

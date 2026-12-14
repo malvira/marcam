@@ -61,6 +61,17 @@ defaults live in the engine, not in the page.
 | 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
+Setup tabs (Kiri:Moto set, plan item K8): `Job::tabs` (`SetupTabs`, from the project setup's
+`tabs`). Planning (`setup_tab_points`, `lib.rs`) turns them into centres: the points given, and
+`count` evenly round the part's outside loops at its bottom (`outline::tab_places`: a thin tool's
+rest heights on a grid of at most about a million points, the loops traced as an outline's, each
+its share by length). A cut-out with no tabs of its own gets them in its `tab_points` (not saved):
+`contour` when it is outside and reaches the part's bottom (`cuts_free`), `outline` when it is
+not inside only and its bottom reaches the part's; each makes a tab span where its path passes
+nearest a centre (`outline::tab_spans`, within the tool and the offset). 3D roughing's cut-out
+takes none: its raster clears beside the part to the floor, tabs and all, and the program says
+so; keeping the raster out of the tabs to the block's edge is not done.
+
 `outline` (`strategy/outline.rs`, Kiri:Moto's Outline, plan item K1) samples where the tool rests
 on the part (the drop-cutter, the walls' stock to leave in the tool's radius) over a grid round it,
 then at each level traces where the tool stands above it (marching squares, each crossing halved

@@ -38,6 +38,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 
 | G-code operation: verbatim lines alone between operations (survey item 50, from Kiri:Moto) | on branch feature/survey-50-gcode-op, for Mar to review (2026-12-10) |
 | Outline op: the part's walls at every step-down, nothing picked (Kiri:Moto set, K1) | on branch feature/kiri-k1-outline, for Mar to review (2026-12-14) |
+| Setup tabs left by every cut-out: outline, outside contour (Kiri:Moto set, K8; engine and project file; the app's control waits for Mar; 3D roughing's cut-out not yet: its raster must keep out of the tabs to the block's edge) | on branch feature/kiri-k8-tabs (built on K3's), for Mar to review (2026-12-14) |
 | 3D roughing's cut-out pass, inside the outline only, through-holes skipped (Kiri:Moto set, K3) | on branch feature/kiri-k3-rough (on K1's), for Mar to review (2026-12-14) |
 
 | Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |
