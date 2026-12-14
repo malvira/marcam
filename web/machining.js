@@ -880,6 +880,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     const { lo, hi } = ex.data.stock;
     const p = v.groups.work.worldToLocal(v.camera.position.clone());
     const d = Math.hypot(...["x", "y", "z"].map((k, i) => Math.max(lo[i] - p[k], 0, p[k] - hi[i])));
+    if (v.camera.isOrthographicCamera) return (size.y * v.camera.zoom) / (v.camera.top - v.camera.bottom);
     return (size.y * v.camera.zoom) / (2 * Math.tan((v.camera.fov * Math.PI) / 360) * Math.max(d, v.camera.near));
   }
 

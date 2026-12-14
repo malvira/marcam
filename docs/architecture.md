@@ -64,6 +64,13 @@ defaults live in the engine, not in the page.
 Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
 3+1 plans a 3-axis type at fixed A angles.
 
+**Adaptive 3D roughing's levels (`three_axis::adaptive_rough`, `with_flats`).** Step-downs at most
+`step_down` apart from the material's top to the floor (`levels`), and a level at each flat of the
+part between them (up-facing triangles at one height, at least the tool's disc of them, their middles
+in the X/Y range and on the picked faces), raised by the floors' stock to leave: a pocket's floor
+between two step-downs is cut to its own height, not left up to a step-down high. A flat within
+`LEVEL_TOL` of a step-down adds none.
+
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
 through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
 the drop-cutter's surface: on a vise over X and Y, round the bar over X and the arc, unrolled, the last row
@@ -452,6 +459,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
 | `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
+| `uiscale.js` | View > Text size (90% to 150%) and its keys, Ctrl+Shift+= / - / 0 (plain Ctrl+= stays the browser's zoom): `--ui-scale` on `<html>`, kept in the browser (`marcam.uiScale`, not in the project); `index.html` puts it on before the first paint; its steps and keys tested in `web/tests/uiscale.test.mjs` |
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
@@ -543,6 +551,21 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **Badges by place.** An operation shows as current when it, and every operation planned before
   it in its setup (each in its file), is as planned (`placeKey`): an operation added, deleted or
   moved leaves the ones before it current, never every badge "being planned".
+- **The view's two cameras** (`makeThree` in `app.js`). `v.camera` is a getter: the perspective
+  camera, or, in one of the view cube's six face views (Top, Bottom, Front, Back, Left, Right), an
+  orthographic one (no depth: a block seen from the top is one rectangle). The cube's `goTo` turns
+  in perspective (`v.toPerspective()` first) and, a face reached, calls `v.toOrtho()`: the ortho
+  camera takes the perspective one's place and turn, its frustum as tall as the perspective view
+  showed at the orbit target (`distance × tan(fov/2)`), so nothing jumps; its near and far reach
+  4000 mm either side. Pan and the wheel stay orthographic (the wheel changes its `zoom`). An orbit
+  that turns the view off the face (`orbitedAway`, on the controls' change and each frame), the home
+  button, an edge or corner of the cube, `setView` and the fits go back to perspective at the distance
+  that shows the same height. Switching sets the OrbitControls' `object` and every
+  `TransformControls`' `camera`; everything else reads `v.camera` when it acts, so never keep the
+  camera in a variable across frames. Picking (`Raycaster.setFromCamera`), the handles' screen sizes
+  (`isPerspectiveCamera ? … : (top - bottom) / zoom`), the sharp stock's rays (`exOrtho` in
+  `gpu/exact.js`: parallel rays, each from its own point across the view) and `pixelsPerMm` in
+  `machining.js` handle both. The view cube's own camera is always orthographic.
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 
@@ -571,6 +594,17 @@ never fetched from elsewhere. Body text 12.5 px, buttons 13 px, panel titles 14 
 (the left pane's folds, legends) uppercase at 10.5 px, weight 600, letter spacing 0.04em. Mono
 (`--mono`) for G-code and the version string. Controls have 6 px corners. A colour a person picks
 in View > Colours is set on the element itself and wins over these.
+
+**Sizes scale with View > Text size.** Every length in `style.css` that sets the size of text or of
+a control (font sizes, padding, margins, gaps, widths and heights, positions of overlays) is a number
+of `--u`, one CSS pixel times `--ui-scale`: write `calc(12 * var(--u))`, never `12px`. Borders,
+shadows, corners and 1 px lines stay in px. So at 125% the panes, menus, dialogs, tree, scrub fields
+and hints all grow together and the layout keeps its proportions. The 3D view's own drawing (the
+canvas, its gizmos, the view cube, picking) stays in screen pixels: there is no CSS `zoom`, so
+pointer maths (`getBoundingClientRect` against `clientX`) is untouched. The left pane's, the
+G-code's and the tool list's splitters (`splitters.js`, `scaled: true`) keep their sizes at 100%
+and scale them, so a pane set wide enough for its text stays so. The sizes given here are at 100%.
+Native `title` tooltips are drawn by the browser at its own size.
 
 Controls follow SolidCraft's compact feature panel. The operation form, the stock pane, the setup's
 form and the tool form are rows: a fixed label column (`--label-w`, 96 px), the control filling the

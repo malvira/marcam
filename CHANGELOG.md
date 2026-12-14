@@ -10,6 +10,25 @@
   one height the tip runs 0.5 deep at the high end and 5 mm in the air at the low end; on the
   part's edges it is 0.5 all along. Same time (1:19 on the Z1).
 
+### Text size (View > Text size)
+
+- View > Text size makes the whole interface larger or smaller: 90%, 100%, 110%, 125%, 140%, 150%.
+  The menus, panes, tree, fields, dialogs and hints grow together; the 3D view keeps its own size.
+  Keys: Ctrl+Shift+= larger, Ctrl+Shift+- smaller, Ctrl+Shift+0 back to 100% (plain Ctrl+= is still
+  the browser's zoom). Remembered in this browser, not in the project; 100% looks as before.
+
+### Two engine tests read the machine's own pause (2026-12-14)
+
+full-31's engine-2 was red on both systems: `kinematics.rs` (the stop before a move that needs a second rotary axis) and `op_parts_survey44c.rs` (the hand tool swap on the Carvera) still looked for `M0`. Since v7.5.2 the Makera profiles pause with `M600`, which is what the programs write. Both now look for the machine's own pause. Nothing in the app changes.
+
+### Adaptive 3D roughing takes a pocket's flat floor to its height (2026-12-14)
+
+- Adaptive 3D roughing adds a level at each flat floor of the part that falls between two
+  step-downs, so the floor is cut to its height plus the floors' stock to leave (Floors (Z), 0:
+  to size), not left as much as a step-down high. On the wood Gridfinity bin the cavity's floor
+  at Z-19.75 was left 0.625 mm high (the last step-down over it at Z-19.125); it is now cut at
+  Z-19.75. Parts with no flat between step-downs plan as before.
+
 ### An OpenSCAD part with Windows line ends lists all its variables (2026-12-14)
 
 A .scad saved with Windows (CRLF) line ends showed a wrong Variables list (Mar: "the scoop options are not showing up correctly"). On UltraLightGridfinityBins.scad, captions and group headings were a line or more off from their variables, and only 14 of its 22 variables were listed: Dividers_Y, the Labels group and both Scoop variables were missing. OpenSCAD's WebAssembly build reads the file's bytes as they are, and it lists a CRLF file wrong; the desktop OpenSCAD on Windows reads CRLF as LF. marcam now gives OpenSCAD the file with LF line ends, so the list is the desktop Customizer's: every variable before [Hidden], in its group, the comment above it as its caption. The .scad kept in a project is unchanged. A project saved before this fix with a CRLF .scad gets its list read again when it opens, and its values are kept.

@@ -46,7 +46,8 @@ sh scripts/check.sh --fast
   the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
   thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
   operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
-  fed over it again at every level);
+  fed over it again at every level), and adaptive roughing's flats (`rough_flats.rs`, about 4 s: until
+  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -297,7 +298,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | one Rust test file | `cargo test -p marcam-core --test <name>` |
 | command line | `cargo test --release -p marcam-cli --lib --test cli` |
 | engine in WebAssembly | `node crates/marcam-wasm/js/test.mjs` |
-| JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs` (a part with a flat on one side centred on its own axis on the 4th axis; with a 33 MB ASCII STL read a piece at a time: the same triangles, its share read said, at least 15 MB a second; in the page: usereye's "a big ASCII STL", 134 MB imported and in a project, the page answering all the while, and a broken one's line said), `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
+| JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs` (a part with a flat on one side centred on its own axis on the 4th axis; with a 33 MB ASCII STL read a piece at a time: the same triangles, its share read said, at least 15 MB a second; in the page: usereye's "a big ASCII STL", 134 MB imported and in a project, the page answering all the while, and a broken one's line said), `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries), `uiscale.test.mjs` (View > Text size: its steps, Ctrl+Shift+= / - / 0 and not plain Ctrl+=, what is remembered; in the page: usereye's "text size", run with `--light` and `--dark`) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
 | web app | `node web/tests/e2e.mjs` |
 | the CLI and the browser plan the same G-code | `node web/tests/same_plan.mjs` (needs the release CLI) |
 | stateful UI | `node web/tests/stress.mjs --only scenarios --match "<words>"`; a failure prints `--seeds` to replay |
@@ -317,6 +318,11 @@ after a deeper pocket feed under 5% (adaptive 15%) of what they did over it, the
 cutting everything; a facing or a pocket alone byte for byte as with in-process stock off), and usereye's
 "facing after a deeper cut" (`tests/fixtures/rest_facing/rest_facing.marcam.toml` opened: the facing's
 G-code under 30 mm over the cleared pocket, the program clean).
+Adaptive 3D roughing's flats: `crates/marcam-core/tests/rough_flats.rs` (a block with a pocket whose
+floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
+simulated floor at that height, no gouge; a floor on a step-down adds no level), and usereye's "rough to a
+flat floor" (`tests/fixtures/rough_flats/rough_flats.marcam.toml` opened: the roughing's G-code cuts at
+Z-6.3, the program clean).
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of

@@ -6605,6 +6605,55 @@ try {
       +form.ra === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
     await clean("roughness target");
   }
+  // ---------------------------------------------------------------- rough to a flat floor
+  // (Mar: "a hard time getting the bottom of that pocket to final dimension. I think the 3d rough
+  // with floor 0 should work") tests/fixtures/rough_flats: a pocket's floor at Z-6.3, between the
+  // adaptive roughing's step-downs (1.8 apart). Opened as a person opens it, the roughing clicked
+  // in the tree: its G-code cuts a level at the floor, Z-6.300, and the program plans clean
+  if (want("rough to a flat floor")) {
+    // the project with its mesh in one .marcam, as File > Save writes it (a bare .toml has no mesh)
+    const fx = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rough_flats");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-flats-")), "rough_flats.marcam");
+    writeFileSync(file, storedZip([
+      ["project.toml", readFileSync(join(fx, "rough_flats.marcam.toml"))],
+      ["pocket_block.stl", readFileSync(join(fx, "pocket_block.stl"))],
+    ]));
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=rough1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    const opCss = "#tree .tree-op[data-op=rough1] .tree-label";
+    await click(opCss);
+    if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the roughing's form", 20000 * SLACK).catch(() => false))) await click(opCss);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy' && /3D roughing/.test(document.getElementById('gcode').value)"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // the heights the roughing cuts at (feed moves' Z, 20 or more of them: a level)
+    const lv = await read(`(() => {
+      const g = document.getElementById('gcode').value;
+      const n = new Map();
+      let g1 = false;
+      for (const line of g.split('\\n')) {
+        if (line.startsWith('(')) continue;
+        const m = line.match(/\\bG0?([01])\\b/);
+        if (m) g1 = m[1] === '1';
+        const z = line.match(/Z(-?[\\d.]+)/);
+        if (g1 && z && /[XY]/.test(line)) n.set(z[1], (n.get(z[1]) || 0) + 1);
+      }
+      return [...n].filter(([, c]) => c >= 20).map(([z]) => +z).sort((a, b) => b - a);
+    })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("rough_flat_floor");
+    check("rough to a flat floor: the roughing cuts a level at the pocket's floor, Z-6.3 (none below it)",
+      lv.some((z) => Math.abs(z + 6.3) < 1e-6) && Math.min(...lv) > -6.3 - 1e-6, JSON.stringify(lv));
+    check("rough to a flat floor: the program plans clean",
+      res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
+    await clean("rough to a flat floor");
+  }
   // ---------------------------------------------------------------- feed guard
   // (survey item 39) its before/after project opened as a person opens it: every setup plans
   // clean, the after program's G-code fed at 72 with the guard's comment
@@ -13032,6 +13081,150 @@ try {
   // changed for show done at once, not planned again; the paused ones still paused; a file
   // saved without them plans as before) the plate example, op4 paused, saved with the box
   // ticked and again unticked, each opened again
+  // (Mar: "the fixed views (such as top) need to use the projection that doesn't show depth ...
+  // this should just be a wide rectangle with a square inside it") New project, a 3-axis setup,
+  // a square block imported into a wider stock; the view cube's Top face clicked: orthographic,
+  // the stock's top and bottom drawn as one rectangle; zoomed with the wheel and orbited with a
+  // drag: perspective again, framed as it was; a face picked by a click in the Top view. In the
+  // dark and the light page.
+  if (want("fixed views drawn flat")) {
+    const dir = mkdtempSync(join(tmpdir(), "marcam-ortho-"));
+    const sq = join(dir, "square_block.stl");
+    {
+      // a 20 x 20 x 10 block, its top at Z0
+      const v = (i) => [i & 1 ? 20 : 0, i & 2 ? 20 : 0, i & 4 ? 0 : -10];
+      const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+      const tris = quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]);
+      const buf = Buffer.alloc(84 + 50 * tris.length);
+      buf.write("marcam test: a square block", 0);
+      buf.writeUInt32LE(tris.length, 80);
+      tris.forEach((t, k) => t.forEach((i, j) => v(i).forEach((x, q) => buf.writeFloatLE(x, 84 + 50 * k + 12 + 12 * j + 4 * q))));
+      writeFileSync(sq, buf);
+    }
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
+    const cam = () => read("window.__marcam.state.three.camera.type");
+    /** The stock's top and bottom faces through the view's camera: two page rectangles; and its
+     *  outline at the orbit target's height (where the two cameras are framed the same). */
+    const faces = () => read(`(() => { const v = window.__marcam.state.three; const g = v.groups.stock; g.updateMatrixWorld(true); const b = new v.THREE.Box3().setFromObject(g); if (b.isEmpty()) return null; const rc = v.renderer.domElement.getBoundingClientRect(); const rect = (z) => { let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) { const p = new v.THREE.Vector3(x, y, z).project(v.camera); const sx = rc.left + ((p.x + 1) / 2) * rc.width, sy = rc.top + ((1 - p.y) / 2) * rc.height; lo = [Math.min(lo[0], sx), Math.min(lo[1], sy)]; hi = [Math.max(hi[0], sx), Math.max(hi[1], sy)]; } return [...lo, ...hi].map((q) => +q.toFixed(1)); }; return JSON.stringify({ top: rect(b.max.z), bottom: rect(b.min.z), mid: rect(v.controls.target.z) }); })()`).then((t) => (t ? JSON.parse(t) : null));
+    const same = (a, b, tol) => a && b && a.every((q, i) => Math.abs(q - b[i]) <= tol);
+    const topFace = async () => {
+      const p = JSON.parse(await read("JSON.stringify(window.__marcam.viewCube.screenOf('top'))"));
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await sleep(200);
+      await waitFor(() => read("!window.__marcam.viewCube.busy()"), "the view turned to the top", 5000).catch(() => {});
+      await sleep(600);
+    };
+    for (const scheme of ["dark", "light"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      await click("#menuFile > summary");
+      await sleep(200);
+      await click("#projectNew");
+      await settled();
+      await read("(() => { const s = document.getElementById('treeAddKind'); s.value = 'vise'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAddSetup");
+      await settled();
+      await click("#tree .tree-setup.active [data-act=part]");
+      await sleep(800);
+      const chooser = new Promise((resolve) => {
+        const t0 = events.length;
+        const tick = setInterval(() => {
+          const e = events.slice(t0).find((x) => x.method === "Page.fileChooserOpened");
+          if (e) {
+            clearInterval(tick);
+            resolve(e.params);
+          }
+        }, 50);
+      });
+      await click("#ptReplace", "Import model");
+      const fc = await Promise.race([chooser, sleep(10000).then(() => null)]);
+      if (!fc) throw new Error("no file chooser opened by the Part line's Import model");
+      await S("DOM.setFileInputFiles", { files: [sq], backendNodeId: fc.backendNodeId });
+      await waitFor(() => read("/square_block/.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')"), "the square block as the part", 60000);
+      await settled();
+      // the stock selected (drawn, no handles), wider than the part
+      await click("#tree [data-act=stock]");
+      await sleep(800);
+      const stock = await read("document.querySelector('#tree .tree-setup.active [data-act=stock]')?.textContent.trim() || ''");
+      await settled();
+      const iso = await cam();
+      await shot(`ortho_${scheme}_iso`);
+      await topFace();
+      const f = await faces();
+      const kind = await cam();
+      await shot(`ortho_${scheme}_top`);
+      check(`${scheme}: the view cube's Top clicked: orthographic, the stock's top and bottom drawn as one rectangle (no depth); the home view was perspective`,
+        iso === "PerspectiveCamera" && kind === "OrthographicCamera" && !!f && same(f.top, f.bottom, 0.6) && f.top[2] - f.top[0] > 40,
+        JSON.stringify({ stock, iso, kind, f }));
+      // zoomed in with the wheel: still orthographic, drawn bigger
+      const [x0, y0, w, h] = await viewRect();
+      const mid = [Math.round(x0 + w * 0.5), Math.round(y0 + h * 0.55)];
+      await S("Input.dispatchMouseEvent", { type: "mouseWheel", x: mid[0], y: mid[1], deltaX: 0, deltaY: -240 });
+      await sleep(600);
+      let fz = await faces();
+      for (let i = 0; i < 20; i++) {
+        await sleep(200);
+        const again = await faces();
+        if (same(again.top, fz.top, 0.1)) break;
+        fz = again;
+      }
+      const kz = await cam();
+      const wide = (r) => r[2] - r[0];
+      check(`${scheme}: zoomed in the Top view: still orthographic, the stock drawn bigger, still one rectangle`,
+        kz === "OrthographicCamera" && !!fz && wide(fz.top) > wide(f.top) * 1.05 && same(fz.top, fz.bottom, 0.6), JSON.stringify({ kz, before: f.top, after: fz?.top }));
+      // orbited by a small drag: perspective, framed as it was (no jump)
+      // (upward: from straight above, a drag down only pushes against the pole)
+      await drag([mid[0], mid[1]], [mid[0] + 4, mid[1] - 10], 5);
+      await sleep(600);
+      const fo = await faces();
+      const ko = await cam();
+      await shot(`ortho_${scheme}_orbited`);
+      const centre = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
+      // (at the target's height: the top face, nearer the camera, is drawn bigger in perspective)
+      const moved = fo ? Math.hypot(...centre(fo.mid).map((q, i) => q - centre(fz.mid)[i])) : Infinity;
+      const ratio = fo ? wide(fo.mid) / wide(fz.mid) : 0;
+      check(`${scheme}: orbited away by a drag: perspective again, the stock where it was and as big (no jump)`,
+        ko === "PerspectiveCamera" && moved < 0.06 * w && ratio > 0.92 && ratio < 1.08, JSON.stringify({ ko, moved: +moved.toFixed(1), ratio: +ratio.toFixed(3), top: fo?.top, mid: fo?.mid, was: fz.mid }));
+      // a facing on it, its faces picked by a click in the Top view
+      await read("(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => /^Facing/.test(o.textContent.trim())); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await settled();
+      if (!(await read("!!window.__marcam.state.tree.pickMesh"))) await click("#tree .tree-op [data-act=select]");
+      await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick"), "picking for the facing", 60000).catch(() => {});
+      await sleep(500);
+      await topFace();
+      const kp = await cam();
+      // (the block's top: the highest flat face)
+      const at = await read(faceAt("(x) => x.kind === 'flat_face' && x.data.z === Math.max(...t.pick.list.filter((y) => y.kind === 'flat_face').map((y) => y.data.z))"));
+      const kinds = await read("JSON.stringify((window.__marcam.state.tree.pick?.list || []).map((x) => x.kind + (x.data?.z != null ? '@' + (+x.data.z).toFixed(2) : '')))");
+      const n0 = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      if (at) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+        await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      }
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length !== ${n0}`), "the pick", 10000).catch(() => {});
+      await sleep(500);
+      const chips = await read("[...document.querySelectorAll('#pickChips .pick-chip')].map((c) => c.textContent.replace('×', '').trim())");
+      await shot(`ortho_${scheme}_picked`);
+      check(`${scheme}: in the Top view (orthographic) a click on the block's top face picks it`,
+        kp === "OrthographicCamera" && !!at && chips.length === n0 + 1 && chips.some((c) => /Flat face/i.test(c)), JSON.stringify({ kp, at, n0, chips, kinds }));
+      await key("Escape");
+      await settled();
+      await clean(`fixed views drawn flat (${scheme})`);
+    }
+    await S("Emulation.setEmulatedMedia", { features: scheme0 ? [{ name: "prefers-color-scheme", value: scheme0 }] : [] });
+    rmSync(dir, { recursive: true, force: true });
+    await S("Page.navigate", { url });
+    await appUp();
+  }
   if (want("saved with its toolpaths")) {
     await S("Page.navigate", { url });
     await appUp();
@@ -13107,6 +13300,108 @@ try {
     await clean("saved with its toolpaths");
     await S("Page.navigate", { url });
     await appUp();
+  }
+  // ---------------------------------------------------------------- text size
+  // (Mar 2026-12-14: "add a way to scale the font size / UI. The text is all a little small")
+  // View > Text size found by its name as a person finds it, made larger: the menus, the tree and
+  // the fields' text grow together (measured on what is under the pointer), the 3D view still one
+  // view under the pointer; remembered after a reload; the keys Ctrl+Shift+= and Ctrl+Shift+0; at
+  // 150% and 90% nothing in the bar or the left pane runs out of its box.
+  if (want("text size")) {
+    const scheme = (await read("matchMedia('(prefers-color-scheme: dark)').matches")) ? "dark" : "light";
+    /** The font size of what is under the pointer at the middle of the visible `css` (its `text`). */
+    const fontAt = async (css, text) => {
+      const p = await where(css, text);
+      if (!p) return null;
+      return read(`(() => { const e = document.elementFromPoint(${p[0]}, ${p[1]}); return e ? parseFloat(getComputedStyle(e).fontSize) : null; })()`);
+    };
+    const sizes = async () => ({
+      menu: await fontAt("#projectBar details.menu > summary", "^View$"),
+      tree: await fontAt("#tree .tree-label"),
+      body: await read("parseFloat(getComputedStyle(document.body).fontSize)"),
+    });
+    const shownValue = () => read(`(() => { const vis = ${VISIBLE}; const g = [...document.querySelectorAll('[role=group]')].find((e) => /Text size/i.test(e.getAttribute('aria-label') || '') && vis(e)); return g ? g.querySelector('output')?.textContent.trim() ?? '' : null; })()`);
+    const viewMenuOpen = async () => {
+      if (!(await read("document.getElementById('menuView').open"))) await click("#projectBar details.menu > summary", "^View$");
+      await sleep(200);
+    };
+    const keys = async (code, key, vk) => {
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, modifiers: 2 | 8, windowsVirtualKeyCode: vk });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers: 2 | 8, windowsVirtualKeyCode: vk });
+      await sleep(300);
+    };
+    /** What runs out of its box: bar items overlapping, the left pane wider than itself, labels cut. */
+    const overflow = () => read(`(() => { const vis = ${VISIBLE}; const out = []; const bar = [...document.getElementById('projectBar').children].filter((e) => vis(e) || e.tagName === 'DETAILS').map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width > 2);
+      for (let i = 0; i < bar.length; i++) for (let j = i + 1; j < bar.length; j++) { const [a, ra] = bar[i], [b, rb] = bar[j]; if (ra.left < rb.right - 1 && rb.left < ra.right - 1 && ra.top < rb.bottom - 1 && rb.top < ra.bottom - 1) out.push('bar: ' + (a.id || a.textContent.trim().slice(0, 20)) + ' over ' + (b.id || b.textContent.trim().slice(0, 20))); }
+      for (const e of document.querySelectorAll('#projectBar select')) if (vis(e) && e.getBoundingClientRect().width < 100) out.push('bar: ' + (e.id || 'a list') + ' squeezed to ' + Math.round(e.getBoundingClientRect().width) + ' px');
+      const left = document.getElementById('left'); if (left.scrollWidth > left.clientWidth + 1) out.push('left pane scrolls sideways: ' + left.scrollWidth + ' > ' + left.clientWidth);
+      for (const e of document.querySelectorAll('#left button, #left label, #left summary, #left .tree-label, #projectBar summary, #projectBar button')) { if (!vis(e)) continue; const s = getComputedStyle(e); if (s.overflow === 'visible' && s.overflowX === 'visible') continue; if (s.textOverflow === 'ellipsis') continue; if (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2) out.push('cut: ' + e.textContent.trim().slice(0, 30)); }
+      return out; })()`);
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s0 = await sizes();
+    // found by its name: the View menu, its "Text size", the larger button
+    await viewMenuOpen();
+    const named = await shownValue();
+    check(`[${scheme}] View > Text size is there by its name, at 100% to begin with`, named === "100%", JSON.stringify({ named, s0 }));
+    await shot(`text_size_100_${scheme}`);
+    await click("[role=group][aria-label='Text size'] button[aria-label='Larger text']");
+    await click("[role=group][aria-label='Text size'] button[aria-label='Larger text']");
+    await sleep(300);
+    const v125 = await shownValue();
+    const s1 = await sizes();
+    await shot(`text_size_125_menu_${scheme}`);
+    const near = (a, b) => a != null && b != null && Math.abs(a - b) < 0.3;
+    check(`[${scheme}] two clicks on Larger: 125%, the menu still open, the menus' text, the tree's and the page's 1.25 times as big`,
+      v125 === "125%" && near(s1.menu, s0.menu * 1.25) && near(s1.tree, s0.tree * 1.25) && near(s1.body, s0.body * 1.25), JSON.stringify({ v125, s0, s1 }));
+    // remembered: a reload comes back at 125%, before anything is clicked
+    await S("Page.navigate", { url });
+    await appUp();
+    await settled();
+    const s2 = await sizes();
+    await shot(`text_size_125_${scheme}`);
+    const vw = await views();
+    check(`[${scheme}] reloaded: still 125% (the text as big as before the reload), the 3D view one view, under the pointer`,
+      near(s2.menu, s1.menu) && near(s2.tree, s1.tree) && vw.n === 1 && vw.top === "CANVAS", JSON.stringify({ s2, vw }));
+    // the keys: Ctrl+Shift+= twice, 150%
+    await keys("Equal", "+", 187);
+    await keys("Equal", "+", 187);
+    await viewMenuOpen();
+    const v150 = await shownValue();
+    const s3 = await sizes();
+    await click("#projectBar details.menu > summary", "^View$");
+    await sleep(200);
+    // the op tree usable at 150%: a click on an operation selects it, its fields at the bigger size
+    const op = await where("#tree .tree-op .tree-label");
+    if (op) await click("#tree .tree-op .tree-label");
+    await sleep(800);
+    const field = await fontAt("#treeDetails .scrub input[data-scrub]");
+    await shot(`text_size_150_${scheme}`);
+    const o150 = await overflow();
+    check(`[${scheme}] Ctrl+Shift+= twice: 150%, the text 1.5 times as big, an operation's fields too after a click on it`,
+      v150 === "150%" && near(s3.tree, s0.tree * 1.5) && (!op || (field != null && field > 12 * 1.4)), JSON.stringify({ v150, s3, field, op: !!op }));
+    check(`[${scheme}] at 150%: nothing in the bar over something else, nothing cut in the left pane`, o150.length === 0, JSON.stringify(o150));
+    // 90%: the Smaller button from 100%
+    await keys("Digit0", ")", 48);
+    await viewMenuOpen();
+    await click("[role=group][aria-label='Text size'] button[aria-label='Smaller text']");
+    await sleep(300);
+    const v90 = await shownValue();
+    const s4 = await sizes();
+    await click("#projectBar details.menu > summary", "^View$");
+    await sleep(200);
+    await shot(`text_size_90_${scheme}`);
+    const o90 = await overflow();
+    check(`[${scheme}] Ctrl+Shift+0 then Smaller: 90%, the text 0.9 times as big, nothing over something else or cut`,
+      v90 === "90%" && near(s4.tree, s0.tree * 0.9) && o90.length === 0, JSON.stringify({ v90, s4, o90 }));
+    // back to 100% by the key, and so after a reload (the sections after this one at 100%)
+    await keys("Digit0", ")", 48);
+    await S("Page.navigate", { url });
+    await appUp();
+    const s5 = await sizes();
+    check(`[${scheme}] Ctrl+Shift+0: back to 100%, and so after a reload`, near(s5.menu, s0.menu) && near(s5.body, s0.body), JSON.stringify({ s5, s0 }));
+    await clean("text size");
   }
 } catch (e) {
   check(`the path could be followed (${e.message.replace(/\s*\n\s*/g, " | ")})`, false, (e.stack || "").split("\n").filter((l) => /usereye\.mjs/.test(l)).map((l) => l.trim()).join(" < "));
