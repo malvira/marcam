@@ -5,6 +5,10 @@
 // as a STEP part's), with each face's SolidCraft name. It runs in a worker that keeps the design
 // open, so a second value change recomputes only the features it reaches; the latest values win.
 //
+// A design opened as SolidCraft saved it (no values asked of it) is shown at once from the model
+// saved in it, read by the STEP module (step.js `scSavedToStl`, 28 MB against this module's 96):
+// its parameters come when this module has loaded, in the background (`sc.ready`).
+//
 // What a project keeps is the STL (so every other marcam reads it as any part), the design file
 // beside it and only the values that differ from the file's own: see `sidecar`.
 
@@ -167,18 +171,56 @@ export async function scBuild(sc, values = {}, { configuration = null, chord = 0
   return { stl: r.stl, info: r.info, ms: performance.now() - t0 };
 }
 
-/** A design opened: its parameters, configurations, and its part as the file has it, or at
- *  `asked` ({ values, configuration }: a project's entry for it). */
-export async function openSolidCraft(bytes, name, asked = null) {
-  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const hash = await digest(b);
-  const sc = { file: name, bytes: b, hash, params: [], configurations: [], active: null, configuration: null, values: {} };
+/** Its parameters, configurations and active row, from the design module, into `sc`. */
+async function readParams(sc) {
   const w = await opened(sc);
   const { info } = await ask(w, { kind: "params" });
   sc.params = info.params;
   sc.configurations = info.configurations || [];
   sc.active = info.active ?? null;
   sc.configuration = sc.active && sc.configurations.some((c) => c.name === sc.active) ? sc.active : null;
+}
+
+/** A design's saved model's part as `built` keeps one (its bodies' names from its faces'). */
+const savedBuilt = (r) => ({ bodies: new Set(r.face_names.map((n) => n.split("/")[0])).size, faces: r.faces, names: [...new Set(r.face_names.map((n) => n.split("/")[0]))], face_names: r.face_names, inferred: [], failures: [] });
+
+/** A design shown from its saved model has its parameters (or could not have them): the page
+ *  is told ("marcam-sc-params", detail: the design, its `bytes` the same as the part's). */
+const onParams = (sc) => typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("marcam-sc-params", { detail: sc }));
+
+/** A design opened: its parameters, configurations, and its part as the file has it, or at
+ *  `asked` ({ values, configuration }: a project's entry for it). Opened as the file has it, the
+ *  part comes from the model saved in it when it has one (the STEP module): then `sc.ready` is the
+ *  parameters still coming (`sc.loading` until then, `sc.loadError` if they cannot). */
+export async function openSolidCraft(bytes, name, asked = null) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const hash = await digest(b);
+  const sc = { file: name, bytes: b, hash, params: [], configurations: [], active: null, configuration: null, values: {} };
+  // (as saved: nothing asked of it but the design itself)
+  const asSaved = !asked || (!Object.keys(asked.values || {}).length && asked.configuration === undefined);
+  if (asSaved) {
+    try {
+      const { scSavedToStl } = await import("./step.js");
+      const r = await scSavedToStl(b);
+      sc.built = savedBuilt(r);
+      sc.loading = true;
+      sc.ready = readParams(sc).then(
+        () => {
+          sc.loading = false;
+          onParams(sc);
+        },
+        (e) => {
+          sc.loading = false;
+          sc.loadError = e.message || String(e);
+          onParams(sc);
+        },
+      );
+      return { ...sc, stl: r.stl };
+    } catch {
+      // (no saved model of its own document: built by the design module)
+    }
+  }
+  await readParams(sc);
   if (asked) {
     if (asked.configuration !== undefined) sc.configuration = asked.configuration ?? null;
     sc.values = changedValues(sc.params, asked.values || {});

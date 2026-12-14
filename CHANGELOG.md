@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A SolidCraft design shown before its 96 MB module (branch feature/solidcraft-slim)
+
+- A design opened as SolidCraft saved it is shown at once from the model saved in it, read by the
+  STEP module (28.5 MB, 7.2 MB sent compressed) instead of the design module (96.4 MB): the same
+  triangles, faces and face names. Its Parameters say "Reading the design's parameters..." until
+  the design module has come, in the background; a value changed meanwhile waits for it. A design
+  without a saved model of its own document (plain JSON, a design changed since it was saved), or
+  asked other values, is built by the design module as before.
+- `scripts/serve.py` sends WebAssembly modules gzip-compressed (the design module 24.7 MB sent).
+
 ### STEP import on SolidCraft's kernel of 2026-12-13 (branch feature/solidcraft-parts)
 
 - The STEP reader's SolidCraft pin moves from `31a14ba` to `60935004` (SolidCraft main, 2026-12-13).

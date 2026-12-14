@@ -50,4 +50,25 @@ export async function stepToStl(bytes, chord = 0.01) {
   return { stl, ...info };
 }
 
-window.__marcam = Object.assign(window.__marcam || {}, { step: { isStep, stepToStl, loaded: () => !!loading } });
+/**
+ * A SolidCraft design (.sc) at its saved values, from the model SolidCraft saved with it (no
+ * feature engine, so no new values: solidcraft.js builds those): { stl, faces, triangles,
+ * face_names }. Throws when the design has no saved model of its own document.
+ */
+export async function scSavedToStl(bytes, chord = 0.01) {
+  const x = await load();
+  const p = x.ms_alloc(bytes.length);
+  new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+  let ok;
+  try {
+    ok = x.ms_sc_cache(p, bytes.length, chord);
+  } finally {
+    x.ms_free(p, bytes.length);
+  }
+  const info = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, x.ms_result_ptr(), x.ms_result_len())));
+  if (!ok) throw new Error(info.error || "the design has no saved model");
+  const stl = new Uint8Array(x.memory.buffer, x.ms_stl_ptr(), x.ms_stl_len()).slice();
+  return { stl, ...info };
+}
+
+window.__marcam = Object.assign(window.__marcam || {}, { step: { isStep, stepToStl, scSavedToStl, loaded: () => !!loading } });

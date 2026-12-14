@@ -145,6 +145,7 @@ export async function readPart(bytes, name = "", progress) {
 export function partSummary(parsed) {
   const n = parsed.tris.length / 9;
   if (parsed.scad) return `OpenSCAD, ${parsed.scad.params.length} variables, ${n} triangles`;
+  if (parsed.sc?.loading) return `SolidCraft, ${parsed.sc.built?.bodies ?? 0} bod${parsed.sc.built?.bodies === 1 ? "y" : "ies"}, ${parsed.sc.built?.faces ?? 0} faces, ${n} triangles (as saved)`;
   if (parsed.sc) {
     const k = parsed.sc.params.filter((p) => p.source === "user" || p.source === "other").length, b = parsed.sc.built?.bodies ?? 0;
     return `SolidCraft, ${k} parameter${k === 1 ? "" : "s"}, ${b} bod${b === 1 ? "y" : "ies"}, ${parsed.sc.built?.faces ?? 0} faces, ${n} triangles`;
@@ -1188,6 +1189,8 @@ export function setupProject(ctx) {
     // (a SolidCraft part: its entry names the design beside it and the values asked of it; older
     // versions read the STL and leave the key alone)
     const { projectEntry } = await import("./solidcraft.js");
+    // (a design whose parameters are still coming: saved with them)
+    for (const d of [src?.sc, ...[...state.extraMeshes.values()].map((e) => e.sc)]) if (d?.loading) await d.ready;
     for (const m of project.models || []) {
       const d = m.kind === "mesh" && (src?.name === m.file ? src.sc : state.extraMeshes.get(m.file)?.sc);
       if (d) m.solidcraft = projectEntry(m.file, d);
@@ -2221,6 +2224,16 @@ export function setupProject(ctx) {
     return run && run.sc === scOf(file) ? run : null;
   };
   const scShown = () => window.__marcam.tree?.scState?.();
+  // (a design shown from its saved model: its parameters, when the design module has them, into
+  // the part's design, then its fields)
+  window.addEventListener("marcam-sc-params", ({ detail }) => {
+    const all = [state.meshSource?.sc, ...[...state.extraMeshes.values()].map((e) => e.sc)];
+    for (const d of all) {
+      if (!d || d.bytes !== detail.bytes) continue;
+      Object.assign(d, { params: detail.params, configurations: detail.configurations, active: detail.active, configuration: detail.configuration, loading: false, loadError: detail.loadError });
+    }
+    window.__marcam.tree?.refresh?.();
+  });
   /** Part `file`'s values and configuration row as asked for: what the fields show. */
   function scAsked(file) {
     const sc = scOf(file), run = scRuns.get(file);
@@ -2239,6 +2252,12 @@ export function setupProject(ctx) {
   async function setSc(file, change) {
     const sc = scOf(file);
     if (!sc) return;
+    // (shown from its saved model: its parameters first)
+    if (sc.loading) {
+      await sc.ready;
+      if (scOf(file) !== sc) return;
+    }
+    if (sc.loadError) return;
     const asked = scAsked(file);
     let values = { ...asked.values }, configuration = asked.configuration;
     if (change.reset) {

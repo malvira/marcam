@@ -205,6 +205,8 @@ export function scadFields(file, { scad, values, run }, esc) {
  *  1 body, 23 faces"), red with SolidCraft's reason when the values cannot be built. */
 export function scStatus({ sc, run }, esc) {
   if (run?.error) return `<span class="scad-bad">${esc(run.error)} (the part is as it was)</span>`;
+  if (sc.loading) return "Reading the design's parameters...";
+  if (sc.loadError) return `<span class="scad-bad">${esc(sc.loadError)} (the part is as saved)</span>`;
   if (run) return "Rebuilding...";
   const user = sc.params.filter((p) => p.source === "user" || p.source === "other").length;
   const b = sc.built?.bodies ?? 0, f = sc.built?.faces ?? 0;
@@ -248,7 +250,7 @@ export function scFields(file, { sc, asked, run, dimsOpen, shown, changed }, esc
   }
   if (favs.length) html += `<div class="small scad-group">Favourites</div>${favs.map(one).join("")}${rest.length ? `<div class="small scad-group">Parameters</div>` : ""}`;
   html += rest.map(one).join("");
-  if (!user.length) html += `<div class="small muted">No parameters of its own in this design: its dimensions are under Model dimensions.</div>`;
+  if (!user.length && !sc.loading && !sc.loadError) html += `<div class="small muted">No parameters of its own in this design: its dimensions are under Model dimensions.</div>`;
   if (dims.length) html += `<details class="op-more sc-dims" id="scDims" ${dimsOpen ? "open" : ""}><summary>Model dimensions (${dims.length})</summary>${dims.map(one).join("")}</details>`;
   return html + `</div>`;
 }

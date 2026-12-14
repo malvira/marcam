@@ -8577,11 +8577,24 @@ try {
     };
     const partPane = async () => {
       await click("#tree .tree-setup.active [data-act=part]").catch(() => {});
-      await waitFor(() => pane(), "the Part pane's parameters", 60000).catch(() => {});
+      await waitFor(async () => { const p = await pane(); return p && !/Reading the design/.test(p.status); }, "the Part pane's parameters", 180000 * SLACK).catch(() => {});
       await sleep(500);
     };
-    // opened: the design built at the project's values, its parameters shown
+    // (feature/solidcraft-slim) opened as saved: the part shown from the model saved in the design
+    // (the STEP module) before the design module (marcam_sc.wasm) has come; held back here, its
+    // parameters say they are coming, and come once it has
+    await read(`(() => { const f = window.fetch; window.__scHeld = 0; window.__scGo = null; const go = new Promise((r) => (window.__scGo = r)); window.fetch = async (u, ...a) => { if (/marcam_sc\\.wasm/.test(String(u))) { window.__scHeld++; await go; } return f(u, ...a); }; return true; })()`);
     await give("#projectOpenFile", bundle);
+    await waitFor(async () => /^Opened/.test(await read("document.getElementById('status').textContent")) && (await partDrawn()), "the bracket shown as saved", 180000 * SLACK).catch(() => {});
+    await click("#tree .tree-setup.active [data-act=part]").catch(() => {});
+    await waitFor(() => pane(), "the Part pane", 60000).catch(() => {});
+    const early = await read(`(async () => { const M = window.__marcam; const d = JSON.parse(document.getElementById('job').value); const [lo, hi] = (await M.engine('meshTriangles', d, { setup: d.setups[0].id }, M.state.mesh)).result.bounds; return { held: window.__scHeld, size: [0, 1, 2].map((i) => +(hi[i] - lo[i]).toFixed(3)), status: document.getElementById('scStatus')?.textContent || null }; })()`);
+    await shot("solidcraft_as_saved");
+    check("opened as saved: the part drawn (80 x 40 x 38) from its saved model while the design module is still held back, its parameters \"Reading the design's parameters...\"",
+      !!(await partDrawn()) && early.held >= 1 && JSON.stringify(early.size) === "[80,40,38]" && early.status === "Reading the design's parameters...", JSON.stringify(early));
+    await read("(() => { window.__scGo(); return true; })()");
+    // opened: the design built at the project's values, its parameters shown
+
     await waitFor(async () => /^Opened/.test(await read("document.getElementById('status').textContent")) && (await partDrawn()), "the bracket opened", 180000 * SLACK).catch(() => {});
     await planned();
     await partPane();

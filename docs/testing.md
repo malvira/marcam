@@ -87,7 +87,9 @@ names (a pocket made deeper stays picked, a suppressed one falls back to its sha
 inferred names must agree with the shape), and `crates/marcam-step/tests/cli.rs`: `--param`,
 `--configuration`, `replace-model` and MCP `replace_model` with a design; `MARCAM_SKIP_STEP=1`
 leaves it out). In the page: usereye's "a SolidCraft part and its parameters" opens
-`tests/fixtures/solidcraft/bracket.marcam.toml` (with the design, as `marcam-step` writes it), types a
+`tests/fixtures/solidcraft/bracket.marcam.toml` (with the design, as `marcam-step` writes it; the
+part drawn from its saved model while the design module is held back, its parameters said to be
+coming), types a
 value and scrubs one (built once let go), the pocket still picked and planned deeper, a bad value in red
 with the part as it was, saved and reopened. The Python wheel's SolidCraft functions are tested when it is built with
 `MARCAM_PY_FEATURES=step`. It runs every check whatever fails; `--stop` ends at the
