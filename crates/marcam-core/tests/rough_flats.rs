@@ -188,3 +188,87 @@ fn a_flat_on_a_step_down_adds_no_level() {
         "{lv:?}"
     );
 }
+
+/// Survey item 45's ridge (item 38's `auto_angle.stl`): a 45° ridge, its top a line at Z0, on a
+/// base whose top is flat at -8, the block 60 x 60 from -12 to 0.
+fn ridge() -> Mesh {
+    let p = |x: f64, y: f64, z: f64| [x, y, z];
+    let (a, b, c, d) = (
+        p(0.0, 0.0, -8.0),
+        p(60.0, 0.0, -8.0),
+        p(60.0, 60.0, -8.0),
+        p(0.0, 60.0, -8.0),
+    );
+    let (f0, f1, f2, f3) = (
+        p(8.68, 26.93, -8.0),
+        p(16.68, 13.07, -8.0),
+        p(51.32, 33.07, -8.0),
+        p(43.32, 46.93, -8.0),
+    );
+    let (r0, r1) = (p(12.68, 20.0, 0.0), p(47.32, 40.0, 0.0));
+    let (a0, b0, c0, d0) = (
+        p(0.0, 0.0, -12.0),
+        p(60.0, 0.0, -12.0),
+        p(60.0, 60.0, -12.0),
+        p(0.0, 60.0, -12.0),
+    );
+    let mut t: Vec<Triangle> = vec![
+        // the base's top round the ridge's foot (up)
+        [a, f0, d],
+        [a, f1, f0],
+        [a, b, f1],
+        [d, f0, f3],
+        [d, f3, c],
+        [f1, b, f2],
+        [f3, f2, c],
+        [f2, b, c],
+        // the ridge's flanks and ends
+        [f0, r0, f3],
+        [f0, f1, r0],
+        [r0, f1, r1],
+        [r0, r1, f3],
+        [f1, f2, r1],
+        [f3, r1, f2],
+        // the bottom (down)
+        [a0, c0, b0],
+        [a0, d0, c0],
+    ];
+    t.extend(quad(a0, b0, b, a));
+    t.extend(quad(b0, c0, c, b));
+    t.extend(quad(c0, d0, d, c));
+    t.extend(quad(d0, a0, a, d));
+    Mesh {
+        triangles: t,
+        faces: Vec::new(),
+    }
+}
+
+#[test]
+fn a_flat_spreads_the_step_downs_over_it_and_adds_no_level() {
+    // (2026-12-14, survey item 45: since the flats' levels, this roughing, planned before, was
+    // refused as too fine: the base's flat (-8, its stock to leave 0.2: -7.8) added 0.42 mm under
+    // the last even step-down at -7.378, a whole level more of clearing) the step-downs now spread
+    // evenly down to the flat: 8 levels to -7.8 (0.975 apart), and the one at the floor
+    let mesh = ridge();
+    let mut op = json!({"id": "r", "type": "rough3d", "tool": 1, "x_range": [0.0, 60.0], "y_range": [0.0, 60.0],
+        "stepover": 0.6, "sample": 0.2, "step_down": 1.0, "floor": -8.5, "leave_z": 0.2,
+        "feed": 1200.0, "plunge_feed": 100.0, "pattern": "adaptive"});
+    let mut job = job(op.take());
+    let sb = job.stock_box.as_mut().unwrap();
+    sb.min = [0.0, 0.0, -12.0];
+    sb.max = [60.0, 60.0, 0.0];
+    let tps = plan_with_mesh(&job, Some(&mesh)).expect("planned, not refused as too fine");
+    let lv = levels(&tps);
+    assert!(
+        lv.iter().any(|&z| (z + 7.8).abs() < 1e-3),
+        "no level at the base's flat: {lv:?}"
+    );
+    // (the levels under the ridge's top: no more than the even step-downs had, none 0.42 apart)
+    let cut: Vec<f64> = lv.into_iter().filter(|&z| z < -0.5 && z > -7.85).collect();
+    assert_eq!(cut.len(), 8, "{cut:?}");
+    for w in cut.windows(2) {
+        assert!((w[1] - w[0] - 0.975).abs() < 1e-3, "{cut:?}");
+    }
+    let g = marcam::gouge_check(&job, &tps, Some(&mesh)).unwrap();
+    assert!(g.iter().all(|r| r.max_depth < 0.02), "{g:?}");
+}

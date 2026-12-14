@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Adaptive 3D roughing over a flat plans again where it did before (2026-12-14)
+
+Since adaptive roughing cuts a level at each flat floor (v7.15.1), a flat just under a step-down added a whole level more of clearing, and a roughing that planned before was refused as too fine (survey item 45's 45° ridge on its base). The step-downs are now spread evenly from the top to each flat and on down to the floor: each flat is still cut to its height, with no more levels than the step-down asks for.
+
 ### The gouge check between turned poses (2026-12-09, branch feature/survey-3-lean)
 
 (The toolpath survey's item 10) Rotary flowline, rotary wall finishing and rotary adaptive finishing have a new field, **Pose check**. `ends` is as it was: the gouge check takes each turned pose where it ends, so a move between two clear poses that swings the tool through the part went unseen. `between` also checks the moves between: where the tool turns over 1 degree from one pose to the next, the move is cut into 1 degree steps, the tip and A going straight as the machine takes them, and each step is checked. On a square bar, a move from the middle of one flat to the next (A turning 90 degrees) shows 2.07 mm into the corner, where the check at the ends showed 0. On the twisted-blade test part, flowline on both blade sides with the per-point lean: 0.004 mm between its poses, unseen before; with the smooth lean nothing. `ends` stays the default.

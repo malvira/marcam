@@ -64,12 +64,13 @@ defaults live in the engine, not in the page.
 Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
 3+1 plans a 3-axis type at fixed A angles.
 
-**Adaptive 3D roughing's levels (`three_axis::adaptive_rough`, `with_flats`).** Step-downs at most
-`step_down` apart from the material's top to the floor (`levels`), and a level at each flat of the
-part between them (up-facing triangles at one height, at least the tool's disc of them, their middles
-in the X/Y range and on the picked faces), raised by the floors' stock to leave: a pocket's floor
-between two step-downs is cut to its own height, not left up to a step-down high. A flat within
-`LEVEL_TOL` of a step-down adds none.
+**Adaptive 3D roughing's levels (`three_axis::adaptive_rough`, `with_flats`).** A level at each flat of
+the part between the material's top and the floor (up-facing triangles at one height, at least the
+tool's disc of them, their middles in the X/Y range and on the picked faces), raised by the floors'
+stock to leave, and step-downs at most `step_down` apart spread evenly from the top to the first flat,
+from each flat to the next and down to the floor (`levels` on each stretch): a pocket's floor between
+two step-downs is cut to its own height, not left up to a step-down high, and no level is added just
+under another (a whole level more of clearing: survey item 45's ridge was refused as too fine).
 
 **Strategies (`strategy/`).** Each emits moves into a `Builder` (`toolpath.rs`). Surface work goes
 through the drop-cutter (`dropcutter.rs`). `adaptive_finish.rs` plans both adaptive finishes on a grid of
