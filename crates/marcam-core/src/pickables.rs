@@ -2007,6 +2007,10 @@ pub fn apply(
                         (l.min(q[2]), h.max(q[2]))
                     });
                 sloped |= hi - lo > 1e-3;
+                // (a pick as its signature keeps it: no points, its heights in `z`)
+                if let [zl, zh] = p.data["z"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                    sloped |= zh.as_f64().unwrap_or(0.0) - zl.as_f64().unwrap_or(0.0) > 1e-3;
+                }
                 paths.push(json!(pts));
             }
             v.insert("paths".into(), Value::Array(paths));

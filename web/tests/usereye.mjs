@@ -6803,7 +6803,7 @@ try {
     if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
     await waitFor(() => read("!!document.querySelector('#opForm [name=follow]')"), "the trace's form", 60000);
     await settled();
-    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => vis(l)).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(Side|Follow the edge|Depth|Offset|Cut through)/.test(f)); })()`);
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => vis(l)).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(side|follow the edge|depth|offset|cut through)/i.test(f)); })()`);
     const prompt = await read("document.getElementById('pickNone')?.textContent || ''");
     check("trace: its form (side, follow the edge's heights, depth, offset, cut through) and the prompt to pick an edge",
       fields.length >= 5 && /edge/.test(prompt), JSON.stringify({ fields, prompt }));
@@ -6811,6 +6811,7 @@ try {
     const pred = "(x) => x.kind === 'edge_chain' && !x.data.closed && x.data.z[1] - x.data.z[0] > 3 && x === window.__marcam.state.tree.pick.list.filter((y) => y.kind === 'edge_chain' && !y.data.closed && y.data.z[1] - y.data.z[0] > 3).sort((a, b) => Math.max(...b.data.path3.map((q) => q[0])) - Math.max(...a.data.path3.map((q) => q[0])))[0]";
     // a point beside the edge on one of its faces, where a click picks that edge (the nearest)
     const edgeAt = `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const l = target.data.path3; for (let k = 0; k + 1 < l.length; k++) { const m = [0, 1, 2].map((d) => (l[k][d] + l[k + 1][d]) / 2); for (const o of [[0.4, 0, 0], [-0.4, 0, 0], [0, 0.4, 0], [0, -0.4, 0], [0, 0, 0.4], [0, 0, -0.4]]) { const c = t.pickMesh.localToWorld(new v.THREE.Vector3(m[0] + o[0], m[1] + o[1], m[2] + o[2])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; if (!h) continue; const region = t.regions.list[t.regions.of[h.faceIndex]]; if (!want.has(region.id)) continue; const q = t.pickMesh.worldToLocal(h.point.clone()); if (Math.hypot(q.x - m[0], q.y - m[1], q.z - m[2]) > 0.8) continue; return [Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]; } } return null; })()`;
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
     await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "trace: picking", 60000);
     await still();
     let at = await read(edgeAt);
