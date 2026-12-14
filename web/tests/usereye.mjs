@@ -11629,6 +11629,36 @@ try {
       res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("facing after a deeper cut");
   }
+  // ---------------------------------------------------------------- an export without the cut it skips
+  // (machine safety) tests/fixtures/rest_export: the facing after the pocket skips what the pocket
+  // cleared. Its NC exports in order: the facing alone (no export before it has the pocket: not
+  // written, and the row and the export's details say which operation to tick), the pocket, then
+  // the facing again (the pocket in the export before it: written)
+  if (want("an export without the cut it skips")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "rest_export", "rest_export.marcam.toml");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=face1]') && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && (window.__marcam.state.result?.exports || []).length === 3"), "its exports made", 240000 * SLACK).catch(() => {});
+    await settled();
+    const ex = await read("(window.__marcam.state.result?.exports || []).map((e) => ({ name: e.name, refused: e.refused || null, fp: !!e.fingerprint, lines: e.lines }))");
+    const rows = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#treeExports .tree-exp')].map((r) => { r.scrollIntoView({ block: 'nearest' }); return { text: vis(r) ? r.textContent.replace(/\\s+/g, ' ').trim() : '', title: [...r.querySelectorAll('[title]')].map((e) => e.title).join(' | ') }; }); })()`);
+    await shot("export_refused");
+    const [alone, pocket, after] = ex;
+    check("an export without the cut it skips: the facing alone first is not written, and it says to tick the pocket",
+      !!alone && !alone.fp && /face1/.test(alone.refused || "") && /pocket1/.test(alone.refused || "") && /Tick pocket1/.test(alone.refused || ""), JSON.stringify(alone));
+    check("an export without the cut it skips: the pocket, then the facing after it: both written",
+      !!pocket && pocket.fp && !pocket.refused && !!after && after.fp && !after.refused && after.lines > 100, JSON.stringify({ pocket, after }));
+    check("an export without the cut it skips: its row in the tree says not written (⚠), with why; the facing after the pocket's does not",
+      rows.length === 3 && /⚠ not written/.test(rows[0].text) && /Tick pocket1/.test(rows[0].title) && !/⚠/.test(rows[2].text), JSON.stringify(rows));
+    await clean("an export without the cut it skips");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size

@@ -119,6 +119,12 @@ facing and rect pockets, offset loops (outline pockets, faces bounded by a face,
 part's floor), rows of facing to the stock's edges and adaptive pockets' wall laps cut so; an
 adaptive pocket clears only the cells where the block stands above the level (`standing`). With
 nothing cut before (or the material all along a pass) a pass is planned byte for byte as before.
+Such an operation's `Move::Operation` carries `on_stock_from`: the first operation whose cuts it
+planned around (the program's first, or the setup's first when it saw the programs before). A named
+NC export posts the operations as planned for the setup (`export::splice`), so one that holds it
+without one of those (and with no export before it holding it, the exports run in their order) would
+cut stock it took for air: `export::left_out` names them, and the app does not write that export but
+says which operation to tick (`exports_json`'s `refused`).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
