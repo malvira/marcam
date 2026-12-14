@@ -448,7 +448,7 @@ A contour traces a picked wall: `tests/contour_walls.rs` (the bin of `tests/fixt
 its outer wall, its pocket's wall and both, from the stock's top to each wall's foot a radius off it, no gouge; the band under
 its chamfered foot found hung over; and Mar's Gridfinity bin projects `fixtures-local/gridfinity/wood-gridfinity-bin-2.marcam`,
 its outer walls, and `-5.marcam`, its pocket's walls under the stacking lip's ledge, skipped without them), and usereye's
-"walls picked for a contour" (the bin's outer wall and its pocket's clicked for a contour, planned, no error; Mar's two bins too
+"walls picked for a contour" (the bin's three walls listed as found before any click, outer first; its outer wall and its pocket's clicked for a contour, planned, no error; the one left picked from the found list; Mar's two bins too
 when they are there).
 
 The caches that make planning faster must not change a bit of what is planned or checked:

@@ -8412,6 +8412,12 @@ try {
     writeFileSync(file, JSON.stringify({ format: "marcam-project", version: 1, project, meshes: { "bin.stl": readFileSync(join(fx, "bin.stl")).toString("base64") } }));
     await openFile(file);
     await addContour();
+    // (Mar: "detect the edges / contours and add them to the pick list") the walls found, listed
+    // ready to pick before any is clicked: outer first
+    const foundOf = () => read("JSON.stringify([...document.querySelectorAll('#pickFound .pick-found')].map((e) => e.textContent.trim()))").then(JSON.parse);
+    const found0 = await foundOf();
+    await shot("walls_found_listed");
+    check("walls: the bin's three walls listed as found, ready to pick, the outer first", found0.length === 3 && /^\+ Wall Z4\.75\.\.25\.00 \(outer/.test(found0[0]) && found0.some((f) => /\(inner/.test(f)), JSON.stringify(found0));
     const outer = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top > 20", "walls_outer_picked");
     check("walls: the bin's outer wall clicked for a contour: picked (its entry), planned round it, no error", !!outer.at && outer.chips.some((c) => /^Wall Z4\.75\.\.25\.00 \(outer/.test(c)) && outer.state === "planned" && !outer.error, JSON.stringify(outer));
     const inner = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'inside'", "walls_inner_picked");
@@ -8419,6 +8425,14 @@ try {
     // the toolpath drawn round the outer wall and in the pocket: the contour's lines in the view
     const drawn = await read("(() => { const v = window.__marcam.state.three; let n = 0; v.scene.traverse((o) => { if ((o.isLine || o.isLineSegments) && o.visible && o.geometry?.attributes?.position) n += o.geometry.attributes.position.count; }); return n; })()");
     check("walls: the contour's toolpath is drawn", drawn > 100, String(drawn));
+    // the one left listed (the band under the foot) picked from the list: a third entry, planned
+    const found1 = await foundOf();
+    await click("#pickFound .pick-found");
+    await waitFor(() => read("document.querySelectorAll('#pickChips .pick-chip').length === 3"), "the third entry", 60000).catch(() => {});
+    await planned();
+    await shot("walls_found_picked");
+    const third = JSON.parse(await read("JSON.stringify({ chips: document.querySelectorAll('#pickChips .pick-chip').length, found: document.querySelectorAll('#pickFound .pick-found').length, error: [document.getElementById('error'), document.getElementById('opErrors')].map((e) => e && !e.classList.contains('hidden') ? e.textContent.trim() : '').join('') })"));
+    check("walls: the wall left in the found list picked from it: three entries, none left listed, no error", found1.length === 1 && third.chips === 3 && third.found === 0 && !third.error, JSON.stringify({ found1, third }));
     await key("Escape");
     // Mar's own bin (skipped without it): its outer walls, then (the bin turned over) its pocket's
     const local = process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local");

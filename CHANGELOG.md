@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Walls found listed to pick for a contour (2026-12-14)
+
+Mar: "I would want marcam to detect the edges / contours and add them to the pick list". Picking for a contour, the closed walls found on the part that are not picked yet are listed under the picked ones (Found:, outer walls first, longest first). A click on one picks it, as a click on the wall in the view does; hovering one lights the wall on the part.
+
 ### Walls picked for a contour (2026-12-14)
 
 Mar's Gridfinity bin: "there is no way to mill these walls". A contour took only the edge loops of flat faces and the part's outline (cut it out), so a click on a wall picked nothing: the bin's outer walls between its chamfered foot and stepped lip (picked only as the outline, to below the part's bottom), the outer walls of the bin turned over and the walls of its pocket (a surface, or the pocket's). Now a closed vertical wall, outer or inner, is a pick for a contour: a click on it picks it (an entry "Wall Z.. (outer|inner, .. mm round)"), and the contour traces it with the side of the mill, from the stock's top down to the wall's foot. Several walls are worked in turn. Where the part hangs over the wall above its foot (the stacking lip's ledge over the bin's pocket walls, 1.6 mm), no straight cutter from above reaches under it: the contour keeps that far off the wall, as close as it gets without cutting the part, and says so. `tests/contour_walls.rs`, usereye's "walls picked for a contour".

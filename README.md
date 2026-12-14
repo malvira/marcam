@@ -201,7 +201,7 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   is planned again, its direction changes or the model is replaced), each `tab_width` long
   and `tab_height` high. A `contour` also takes a picked `wall` (a closed vertical wall of the part, outer or
   a pocket's): traced with the side of the mill from the stock's top down to the wall's foot; under an overhang (a
-  lip's ledge over a pocket's wall) as close as a cutter from above gets. A rapid that would come straight down into the stock (as the moves
+  lip's ledge over a pocket's wall) as close as a cutter from above gets. Picking for a contour, the app lists the walls it found on the part (Found:, outer first) to pick with a click. A rapid that would come straight down into the stock (as the moves
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
