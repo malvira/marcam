@@ -6811,7 +6811,15 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     // (how many toolpath points are at the tabs' top, 1.5 mm over the lowest cut; the setup's tabs and its line)
-    const look = async () => read(`(() => { const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const pts = (st.result?.programs || []).flatMap((p) => { const a = p.toolpath?.points || []; const z = []; for (let k = 2; k < a.length; k += 4) z.push(a[k]); return z; }); const lo = Math.min(...pts); const top = pts.filter((z) => Math.abs(z - lo - 1.5) < 0.02).length; const line = document.querySelector('#tree .tree-setup.active [data-act=tabs]')?.textContent.trim().replace(/\\s+/g, ' ') || ''; const t = [...document.querySelectorAll('#summary *')].map((e) => e.textContent.trim()); return { tabs: s.tabs || null, top, moves: pts.length, line, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 3), error: document.getElementById('opErrors')?.textContent.trim() || '' }; })()`);
+    const look = async () => read(`(() => { const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const pts = (st.result?.programs || []).flatMap((p) => { const a = p.toolpath?.points || []; const z = []; for (let k = 2; k < a.length; k += 4) z.push(a[k]); return z; }); const lo = Math.min(...pts); const top = pts.filter((z) => Math.abs(z - lo - 1.5) < 0.02).length; const line = document.querySelector('#tree .tree-setup.active [data-act=tabs]')?.textContent.trim().replace(/\\s+/g, ' ') || ''; const t = [...document.querySelectorAll('#summary *')].map((e) => e.textContent.trim()); const js = st.job?.setups?.find((x) => x.id === st.tree.setup); return { tabs: s.tabs || null, top, moves: pts.length, dbg: { jobTabs: js?.tabs || null, state: window.__marcam.opState?.(s.id, s.operations[0]?.id), idle: window.__marcam.planIdle?.(), auto: document.getElementById('autoGen')?.checked, stale: !!st.stale, err: st.planError || null },  line, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 3), error: document.getElementById('opErrors')?.textContent.trim() || '' }; })()`);
+    // (the block fitted to the bin is within a tool of the jaws: the outline stops at their top,
+    // the part not cut free, and no setup tabs are left; its Bottom typed to the part's bottom,
+    // as a person cutting it out does)
+    const partLow = await read("(() => { const v = window.__marcam.state.three; const b = new v.THREE.Box3().setFromObject(v.groups.part); return +b.min.z.toFixed(2); })()");
+    await read("(() => { const f = document.querySelector('#opForm [name=bottom]'); f.scrollIntoView({ block: 'center' }); return true; })()");
+    await typeIn("#opForm [name=bottom]", String(partLow));
+    await settled();
+    await idle();
     const a = await look();
     // the Tabs line, clicked as a person does: its pane
     const hasLine = await where("#tree .tree-setup.active [data-act=tabs]");
@@ -6835,7 +6843,7 @@ try {
     check("tabs: 4 typed: the outline planned again leaving them (passes over them at their top), its line says so, clean",
       b.tabs?.count === 4 && b.top > a.top && /4 round/.test(b.line) && !b.red.length && !b.error, JSON.stringify({ before: { top: a.top, moves: a.moves }, after: b }));
     // a click on the part's side: a tab placed there; again: removed
-    const side = await read(`(() => { const v = window.__marcam.state.three; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const bb = new v.THREE.Box3().setFromObject(v.groups.part); for (let y = 0.2; y < 0.8; y += 0.02) for (let x = 0.2; x < 0.8; x += 0.02) { ray.setFromCamera(new v.THREE.Vector2(x * 2 - 1, -(y * 2 - 1)), v.camera); const h = ray.intersectObject(v.groups.part, true)[0]; if (!h || !h.face) continue; const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (Math.abs(n.z) > 0.2) continue; const p = h.point; const outer = Math.min(Math.abs(p.x - bb.min.x), Math.abs(p.x - bb.max.x), Math.abs(p.y - bb.min.y), Math.abs(p.y - bb.max.y)) < 1; if (!outer) continue; return [Math.round(rc.left + x * rc.width), Math.round(rc.top + y * rc.height)]; } return null; })()`);
+    const side = await read(`(() => { const v = window.__marcam.state.three; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const bb = new v.THREE.Box3().setFromObject(v.groups.part); for (let y = 0.1; y < 0.95; y += 0.01) for (let x = 0.1; x < 0.9; x += 0.01) { ray.setFromCamera(new v.THREE.Vector2(x * 2 - 1, -(y * 2 - 1)), v.camera); const h = ray.intersectObject(v.groups.part, true)[0]; if (!h || !h.face) continue; const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (Math.abs(n.z) > 0.2) continue; const p = h.point; const outer = Math.min(Math.abs(p.x - bb.min.x), Math.abs(p.x - bb.max.x), Math.abs(p.y - bb.min.y), Math.abs(p.y - bb.max.y)) < 3 && p.z < bb.min.z + 4; if (!outer) continue; return [Math.round(rc.left + x * rc.width), Math.round(rc.top + y * rc.height)]; } window.__tabsDbg = { kids: v.groups.part.children.length, bb: [bb.min.toArray(), bb.max.toArray()] }; return null; })()`);
     const clickAt = async (at) => {
       await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
@@ -6849,8 +6857,9 @@ try {
     const c = await look();
     const info = await read("document.getElementById('tbInfo')?.textContent || ''");
     await shot("tabs_placed");
+    const sideDbg = side ? null : await read("window.__tabsDbg || null");
     check("tabs: a click on the part's side places a tab there (1 placed), planned again clean",
-      !!side && c.tabs?.at?.length === 1 && /^1 placed/.test(info) && /1 placed/.test(c.line) && !c.red.length && !c.error, JSON.stringify({ side, info, ...c }));
+      !!side && c.tabs?.at?.length === 1 && /^1 placed/.test(info) && /1 placed/.test(c.line) && !c.red.length && !c.error, JSON.stringify({ side, sideDbg, info, ...c }));
     if (side) await clickAt(side);
     await idle();
     const d = await look();
