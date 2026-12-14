@@ -501,7 +501,9 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   tile (Mar, 2026-12-10: "allow whole tiles"): the knob's cast, with no budget too and on the shader
   before this one, takes one of two answers a 128 px tile at a time, a ten-thousandth of a millimetre
   apart, so the pixels that differ are not counted; none the stock in one only, none another
-  operation's, the colour within the allowance and every point within 0.001 mm. Mar's impeller: 2,000
+  operation's, the colour within the allowance and every point within 0.002 mm (Mar, 2026-12-13:
+  "allow 0.002mm"; the RTX 5080's two answers reach 0.00118 mm on 11 whole tiles of the knob at budgets
+  of 1,000 and more, the same with no fix and no budget, and held it red at 0.001 mm). Mar's impeller: 2,000
   (5,600 rays stopped, 4 rounds) against 80,000, as uncapped it nears the driver's reset. It starts once the plan and its simulation's line are in (the line comes in above the view and makes it shorter). `web/tests/exact_mesh.mjs` holds the mesh to the
   exact picture pixel by pixel (mm, pixels, what only one of them has) and times both;
   with `--play` the playback's too, at playheads played and scrubbed to. `web/tests/exact_play.mjs`
