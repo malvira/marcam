@@ -7,6 +7,7 @@ import { addViewCube } from "./viewcube.js";
 import { setupToolDialogs } from "./tooldialog.js";
 import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
+import { startUiScale } from "./uiscale.js";
 import { cleared, setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
 import { CHUCK_D } from "./stockpane.js";
@@ -3829,10 +3830,10 @@ $("job").addEventListener("change", renderTools);
 
 // ---------------------------------------------------------------- resizable panes
 window.__marcam.splitters = {
-  left: splitter({ bar: $("splitLeft"), target: $("left"), axis: "x", min: 300, max: () => window.innerWidth - 520, id: "left" }),
-  code: splitter({ bar: $("splitCode"), target: $("codeWrap"), axis: "x", after: true, min: 200, max: () => $("views").clientWidth - 288, id: "code" }),
+  left: splitter({ bar: $("splitLeft"), target: $("left"), axis: "x", min: 300, max: () => window.innerWidth - 520, id: "left", scaled: true }),
+  code: splitter({ bar: $("splitCode"), target: $("codeWrap"), axis: "x", after: true, min: 200, max: () => $("views").clientWidth - 288, id: "code", scaled: true }),
   side: splitter({ bar: $("split3d"), target: $("side"), axis: "y", after: true, min: 80, max: () => Math.max(80, $("viewWrap").clientHeight - 260), id: "side" }),
-  tools: splitter({ bar: $("splitTools"), target: $("toolTableWrap"), axis: "y", min: 80, max: 900, id: "tools" }),
+  tools: splitter({ bar: $("splitTools"), target: $("toolTableWrap"), axis: "y", min: 80, max: 900, id: "tools", scaled: true }),
 };
 // the 2D side view redraws at its new size (the 3D view has its own ResizeObserver)
 new ResizeObserver(() => drawSide()).observe($("side"));
@@ -4033,9 +4034,12 @@ $("menuImport").addEventListener("click", () => $("importStlFile").click());
 $("menuReplace").addEventListener("click", () => $("replaceModelFile").click());
 $("menuDownload").addEventListener("click", () => $("download").click());
 $("menuColors").addEventListener("click", () => openColors());
+// View > Text size, and Ctrl+Shift+= / - / 0 (web/uiscale.js)
+startUiScale({ down: $("uiScaleDown"), up: $("uiScaleUp"), value: $("uiScaleValue") });
 for (const d of document.querySelectorAll("details.menu")) {
   d.addEventListener("click", (ev) => {
-    if (ev.target.closest("button")) d.open = false;
+    // (View > Text size stays open: the text is seen growing as it is clicked)
+    if (ev.target.closest("button") && !ev.target.closest(".menu-scale")) d.open = false;
   });
 }
 document.addEventListener("click", (ev) => {

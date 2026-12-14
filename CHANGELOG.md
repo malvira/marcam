@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Text size (View > Text size)
+
+- View > Text size makes the whole interface larger or smaller: 90%, 100%, 110%, 125%, 140%, 150%.
+  The menus, panes, tree, fields, dialogs and hints grow together; the 3D view keeps its own size.
+  Keys: Ctrl+Shift+= larger, Ctrl+Shift+- smaller, Ctrl+Shift+0 back to 100% (plain Ctrl+= is still
+  the browser's zoom). Remembered in this browser, not in the project; 100% looks as before.
+
 ### Rotary pocket seam (survey item 17, branch feature/survey-17-rotary-rough)
 
 - Rotary pocket roughing takes Seam (advanced): over a full turn, where its levels join round

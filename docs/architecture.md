@@ -416,6 +416,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
 | `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
+| `uiscale.js` | View > Text size (90% to 150%) and its keys, Ctrl+Shift+= / - / 0 (plain Ctrl+= stays the browser's zoom): `--ui-scale` on `<html>`, kept in the browser (`marcam.uiScale`, not in the project); `index.html` puts it on before the first paint; its steps and keys tested in `web/tests/uiscale.test.mjs` |
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
   stock, indexed roughing's angles). A simulation never holds up an edit; a cancel ends only the
@@ -535,6 +536,17 @@ never fetched from elsewhere. Body text 12.5 px, buttons 13 px, panel titles 14 
 (the left pane's folds, legends) uppercase at 10.5 px, weight 600, letter spacing 0.04em. Mono
 (`--mono`) for G-code and the version string. Controls have 6 px corners. A colour a person picks
 in View > Colours is set on the element itself and wins over these.
+
+**Sizes scale with View > Text size.** Every length in `style.css` that sets the size of text or of
+a control (font sizes, padding, margins, gaps, widths and heights, positions of overlays) is a number
+of `--u`, one CSS pixel times `--ui-scale`: write `calc(12 * var(--u))`, never `12px`. Borders,
+shadows, corners and 1 px lines stay in px. So at 125% the panes, menus, dialogs, tree, scrub fields
+and hints all grow together and the layout keeps its proportions. The 3D view's own drawing (the
+canvas, its gizmos, the view cube, picking) stays in screen pixels: there is no CSS `zoom`, so
+pointer maths (`getBoundingClientRect` against `clientX`) is untouched. The left pane's, the
+G-code's and the tool list's splitters (`splitters.js`, `scaled: true`) keep their sizes at 100%
+and scale them, so a pane set wide enough for its text stays so. The sizes given here are at 100%.
+Native `title` tooltips are drawn by the browser at its own size.
 
 Controls follow SolidCraft's compact feature panel. The operation form, the stock pane, the setup's
 form and the tool form are rows: a fixed label column (`--label-w`, 96 px), the control filling the
