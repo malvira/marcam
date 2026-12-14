@@ -425,7 +425,9 @@ commit. It registers a reader with the core (`mesh::set_step_reader`), so `marca
 depend on it; the published `marcam` is without it, and the `marcam-step` command has it. In the browser
 its own WebAssembly module is fetched only when a STEP file is opened (`web/step.js`). Triangles carry
 B-rep face ids, so face regions are the file's faces. **OpenSCAD** parts run in OpenSCAD's own
-WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`);
+WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`). OpenSCAD is given the
+file with CRLF line ends read as LF (`scadSource`), as the desktop OpenSCAD on Windows reads it: the
+WebAssembly build lists a CRLF file's Customizer variables wrong. The file itself is kept as it was;
 licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## The web app

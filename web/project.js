@@ -995,14 +995,16 @@ export function setupProject(ctx) {
     }
     const fileBytes = (f) => conv.get(f.name) ?? un(f.bytes);
     // (an OpenSCAD part: its .scad and values beside its STL)
-    const { fromSidecar } = await import("./scad.js");
+    const { fromSidecar, relisted } = await import("./scad.js");
     const beside = result.files.filter((f) => /\.scad(\.json)?$/i.test(f.name)).map((f) => ({ name: f.name, bytes: un(f.bytes) }));
-    const scadOf = (name) => fromSidecar(name, beside);
-    const extras = result.files.filter((f) => others.has(f.name)).map((f) => {
-      const scad = scadOf(f.name);
-      return [f.name, { bytes: fileBytes(f), name: f.name, ...(scad ? { scad } : {}) }];
-    });
-    await openParsed({ project: result.project, mesh: part ? fileBytes(part) : null, meshName: part?.name || "", view, extras, scad: part && scadOf(part.name), toolpaths }, fileName);
+    // (a CRLF .scad saved with the list the WebAssembly OpenSCAD gave it before scadSource: listed again)
+    const scadOf = (name) => relisted(fromSidecar(name, beside));
+    const extras = [];
+    for (const f of result.files.filter((f) => others.has(f.name))) {
+      const scad = await scadOf(f.name);
+      extras.push([f.name, { bytes: fileBytes(f), name: f.name, ...(scad ? { scad } : {}) }]);
+    }
+    await openParsed({ project: result.project, mesh: part ? fileBytes(part) : null, meshName: part?.name || "", view, extras, scad: part && (await scadOf(part.name)), toolpaths }, fileName);
   }
 
   async function openText(text, fileName) {

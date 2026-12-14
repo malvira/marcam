@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### An OpenSCAD part with Windows line ends lists all its variables (2026-12-14)
+
+A .scad saved with Windows (CRLF) line ends showed a wrong Variables list (Mar: "the scoop options are not showing up correctly"). On UltraLightGridfinityBins.scad, captions and group headings were a line or more off from their variables, and only 14 of its 22 variables were listed: Dividers_Y, the Labels group and both Scoop variables were missing. OpenSCAD's WebAssembly build reads the file's bytes as they are, and it lists a CRLF file wrong; the desktop OpenSCAD on Windows reads CRLF as LF. marcam now gives OpenSCAD the file with LF line ends, so the list is the desktop Customizer's: every variable before [Hidden], in its group, the comment above it as its caption. The .scad kept in a project is unchanged. A project saved before this fix with a CRLF .scad gets its list read again when it opens, and its values are kept.
+
+
 ### Facing (3-axis): handles for its area and its depth (2026-12-14)
 
 - (Mar: "3axis facing should have handles to set full boundary as well as depth") With a Facing

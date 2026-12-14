@@ -2,11 +2,13 @@
 // the screen): a .scad imported, its variables as fields, one typed and the part on the screen
 // made again with nothing pressed, the field keeping its focus and the camera where it was; a
 // broken value said and the part kept; Undo; saved, opened again, the values and variables back.
+// A .scad with Windows (CRLF) line ends: its Variables as the desktop OpenSCAD's Customizer lists
+// them, the same as an LF copy's, in the light and the dark look (screenshots scad_crlf_*.png).
 //
 //   node web/tests/scad_eye.mjs [--url http://127.0.0.1:8000/web/]
 //
 // Needs web/pkg/openscad (scripts/get-openscad.sh); says so and skips without it.
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { root, sleep, startApp, waitFor } from "./harness.mjs";
@@ -169,6 +171,77 @@ try {
   console.log(`      (count_y typed after opening: ${JSON.stringify({ field: cy, aim, atAim, atPress, focused, after })})`);
   await waitFor(async () => same(await drawn(), [106, 50, before[2]]), "made again after opening", 60000).catch(() => {});
   check("and still live (count_y 2: 50 wide)", same(await drawn(), [106, 50, before[2]]), (await drawn()).join(" x "));
+
+  // (Mar, 2026-12-14: "the scoop options are not showing up correctly") a CRLF .scad: every
+  // variable before [Hidden], in its group, the comment above it as its caption, its value
+  const CRLF = join(root, "tests", "fixtures", "scad_crlf", "UltraLightGridfinityBins.scad");
+  const crlfText = readFileSync(CRLF, "utf8");
+  const expected = [];
+  {
+    let group = null, said = "";
+    for (const line of crlfText.split(/\r?\n/)) {
+      if (/\[Hidden\]/.test(line)) break;
+      const g = line.match(/^\/\*\s*\[(.+?)\]\s*\*\/$/);
+      const v = line.match(/^(\w+)\s*=\s*([^;]+);/);
+      if (g) expected.push(["group", (group = g[1])]);
+      else if (v) {
+        const raw = v[2].trim();
+        expected.push(["var", v[1], raw.startsWith('"') ? JSON.parse(raw) : raw === "true" || raw === "false" ? raw : String(+raw)]);
+        if (said) expected.push(["caption", said]);
+      }
+      said = /^\/\/ /.test(line) ? line.slice(3).trim() : "";
+    }
+  }
+  const rows = () => js(`JSON.stringify([...document.querySelectorAll('#scadFields > .scad-group, #scadFields > label, #scadFields > .scad-cap')].map((e) => {
+    if (e.classList.contains('scad-group')) return ['group', e.textContent.trim()];
+    if (e.classList.contains('scad-cap')) return ['caption', e.textContent.trim()];
+    const f = e.querySelector('[data-scad]');
+    const v = f.tagName === 'SELECT' ? f.selectedOptions[0].textContent : f.type === 'checkbox' ? String(f.checked) : f.value;
+    return ['var', e.firstChild.textContent.trim(), v];
+  }))`).then(JSON.parse);
+  const variables = async (file, name) => {
+    await app.open();
+    await js("(window.confirm = () => true, 1)");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await app.settle(800);
+    await setFile("#importStlFile", file);
+    await waitFor(() => js(`/${name}/i.test(document.querySelector('#tree .tree-setup.active [data-act=part]')?.textContent || '')`), `${name} as the part`, 180000);
+    await app.settle();
+    await click("#tree .tree-setup.active [data-act=part]");
+    await app.settle();
+    await waitFor(() => js("document.querySelectorAll('#scadFields label').length > 0"), "its Variables", 60000);
+    return rows();
+  };
+  const got = await variables(CRLF, "UltraLight");
+  const crlfNames = expected.filter((e) => e[0] === "var").map((e) => e[1]);
+  check(`a CRLF .scad: all ${crlfNames.length} variables before [Hidden] listed, in its order`, got.filter((e) => e[0] === "var").map((e) => e[1]).join() === crlfNames.join(), got.filter((e) => e[0] === "var").map((e) => e[1]).join());
+  const firstOff = expected.findIndex((e, k) => JSON.stringify(e) !== JSON.stringify(got[k]));
+  check("its groups, the comment above each as its caption and its values as in the file", firstOff < 0 && got.length === expected.length, firstOff < 0 ? `${got.length} rows` : `row ${firstOff}: ${JSON.stringify(got[firstOff])}, the file has ${JSON.stringify(expected[firstOff])}`);
+  check("its Scoop group: Scoops off, Scoop_Radius 15", JSON.stringify(got.slice(-5)) === JSON.stringify([["group", "Scoop"], ["var", "Scoops", "false"], ["caption", "Scoop on the front of the bin"], ["var", "Scoop_Radius", "15"], ["caption", "Radius of the scoop (0.0 = no scoop, Recommended: 15.0 mm, Min.: 0.0 mm, Max.: 42.0 mm)"]]), JSON.stringify(got.slice(-5)));
+  check("Label_Position: a list of Full, Left, Center, Right", (await js(`(() => { for (const l of document.querySelectorAll('#scadFields label')) if (l.firstChild.textContent.trim() === 'Label_Position') { const s = l.querySelector('select'); return s && [...s.options].map((o) => o.textContent).join(); } return null; })()`)) === "Full,Left,Center,Right");
+  await js("document.getElementById('scadFields').scrollIntoView({ block: 'start' })");
+  const end = "document.querySelector('#scadFields > :last-child').scrollIntoView({ block: 'end' })";
+  const start = "document.getElementById('scadFields').scrollIntoView({ block: 'start' })";
+  await app.shot("scad_crlf_light");
+  await js(end);
+  await app.shot("scad_crlf_light_end");
+  await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await app.settle(400);
+  await js(start);
+  await app.shot("scad_crlf_dark");
+  await js(end);
+  await app.shot("scad_crlf_dark_end");
+  await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  const lfDir = mkdtempSync(join(tmpdir(), "marcam-scad-lf-"));
+  const LF = join(lfDir, "UltraLightGridfinityBins.scad");
+  writeFileSync(LF, crlfText.replace(/\r\n/g, "\n"));
+  const gotLf = await variables(LF, "UltraLight");
+  check("an LF copy: the same Variables", JSON.stringify(gotLf) === JSON.stringify(got), `${gotLf.length} rows against ${got.length}`);
+  // (a project saved before the fix keeps the list it had: a CRLF one listed again when it opens)
+  const again = await js(`const m = await import('./scad.js'); const r = await m.relisted({ file: 'b.scad', text: ${JSON.stringify(crlfText)}, params: [{ name: 'Grids_X' }], values: { Scoops: true, gone: 1 } }); JSON.stringify([r.params.map((p) => p.name).join(), r.values]);`).then((v) => (typeof v === "string" ? JSON.parse(v) : [String(v), v]));
+  check("a CRLF .scad read back from a project: listed again, its values kept", again[0] === crlfNames.join() && JSON.stringify(again[1]) === '{"Scoops":true}', JSON.stringify(again));
   const errs = app.pageErrors();
   check("no page errors", !errs.length, errs.slice(0, 3).join(" | "));
 } catch (e) {

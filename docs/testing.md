@@ -605,7 +605,12 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 ```
 
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
-`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
+`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it). It also imports a
+.scad with Windows line ends (`tests/fixtures/scad_crlf`, kept CRLF by `.gitattributes`) and an LF copy:
+the Variables pane lists every variable before `[Hidden]` in its group, with the comment above it
+as its caption and its value as in the file, the same for both (screenshots
+`web/tests/screenshots/scad_crlf_light.png`, `scad_crlf_dark.png`, and `_end` ones at its last group); `scad.test.mjs` checks the
+line ends OpenSCAD is given.
 
 Mar's impeller project (`fixtures-local/impeller-adaptive-finish.marcam`, skipped without it): its
 part centred with a picked and a painted operation (usereye's "an odd count centred"; the picks that
