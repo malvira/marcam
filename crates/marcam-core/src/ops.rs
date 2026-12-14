@@ -1019,6 +1019,12 @@ fn types() -> Vec<OperationType> {
                 // before the feeds
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("rest", "boolean", "", "Rest roughing (vise): cut only where the operations before it in the setup left material, e.g. a smaller tool after a larger one.").opt(json!(false)));
+                // (Kiri:Moto set, K3) a clean side wall from the roughing itself, inside only,
+                // through-holes left
+                let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
+                ps.insert(at, p("cut_out", "boolean", "", "Vise: end with a pass round the outside of the part at every level (its stock to leave this roughing's), so the side walls come out clean.").opt(json!(false)).label("Cut-out pass"));
+                ps.insert(at + 1, p("inside_only", "boolean", "", "Vise: clear only inside the part's outline seen from above (its pockets and what stands inside its outside edge), not the stock round it.").opt(json!(false)).label("Inside the part only"));
+                ps.insert(at + 2, p("omit_through", "boolean", "", "Vise: leave the part's through-holes uncut (for a drill or a later operation).").opt(json!(false)).label("Skip through-holes"));
                 // (Mar's impeller) on the 4th axis: several angles in turn, indexed 3+1
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("indexes", "numbers", "deg", "4th axis: rough at each of these A angles in turn (indexed 3+1: the tool upright, Y used), adaptive, from the stock the angles before left; empty: one angle (index_a).").opt(json!([])));

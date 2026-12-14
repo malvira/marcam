@@ -6765,6 +6765,73 @@ try {
       b.op?.omit_through === true && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, omit: b.op?.omit_through, tabs: b.tabs, error: b.error }));
     await clean("kiri outline");
   }
+  // ---------------------------------------------------------------- kiri rough
+  // (Kiri:Moto set, K3) 3D roughing's Kiri options, on the kiri_set bin imported as a person
+  // imports it: the roughing added with the 3.175 mm flat shows Cut-out pass, Inside the part
+  // only and Skip through-holes, off, and plans clean; the cut-out ticked: planned again with
+  // more cuts; inside the part only ticked: fewer than at first
+  if (want("kiri rough")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === '3D roughing')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=cut_out]')"), "the roughing's form", 60000);
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rough3d') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => vis(l)).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { op, fields: fields.filter((f) => /^(Cut-out pass|Inside the part only|Skip through-holes)/.test(f)), moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const ok = (x) => x.moves > 100 && !x.red.length && !x.error && x.tabs.length >= 1 && x.tabs.every((t) => /OK/.test(t));
+    const a = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    await shot("rough_kiri_planned");
+    check("kiri rough: 3D roughing shows Cut-out pass, Inside the part only and Skip through-holes, all off, and plans clean",
+      !!a.op && a.fields.length === 3 && !a.op.cut_out && !a.op.inside_only && !a.op.omit_through && ok(a), JSON.stringify({ ...a, op: a.op && { cut_out: a.op.cut_out, inside_only: a.op.inside_only } }));
+    const tick = async (name) => {
+      await read(`document.querySelector('#opForm [name=${name}]').scrollIntoView({ block: 'center' }), true`);
+      await settled();
+      await click(`#opForm [name=${name}]`);
+      await settled();
+      await idle();
+      await settled();
+      return look();
+    };
+    const b = await tick("cut_out");
+    await shot("rough_kiri_cut_out");
+    check("kiri rough: \"Cut-out pass\" ticked: planned again with it, clean, more cuts (the pass round the part)",
+      b.op?.cut_out === true && ok(b) && b.moves > a.moves, JSON.stringify({ before: a.moves, after: b.moves, tabs: b.tabs, error: b.error }));
+    const c = await tick("inside_only");
+    await shot("rough_kiri_inside_only");
+    check("kiri rough: \"Inside the part only\" ticked too: clean, fewer cuts than the whole block",
+      c.op?.inside_only === true && ok(c) && c.moves < a.moves, JSON.stringify({ first: a.moves, now: c.moves, tabs: c.tabs, error: c.error }));
+    await clean("kiri rough");
+  }
   // ---------------------------------------------------------------- tool sequence
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean

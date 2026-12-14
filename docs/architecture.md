@@ -79,6 +79,15 @@ not where the one above it was (a draft), so straight down over it the tool woul
 sliver between. The registry's default bottom on a vise is the jaws' top when the tool round the
 part would pass the block's Y faces.
 
+3D roughing's Kiri options (K3): `three_axis::Keep` is a grid of the part seen from above
+(`part_top` at each point), its outside the cells reached from the border without crossing the
+part. Where the stock is kept (within the tool's radius of the outside, `inside_only`; enclosed
+cells with no part, `omit_through`) both clearing engines (`raster3d_on`'s `surf` and
+`adaptive_rough`'s) hold the tool at the block's top, as they hold it above the jaws. `cut_out`
+runs `strategy::outline` after the roughing, outside only, the roughing's step-down, stock to
+leave and floor (no lower than the part, nor the jaws' top where Outline's default stops there:
+`rough_cut_out_bottom`).
+
 Which types an app offers depends on the setup; a `rotary_a` type needs a rotary axis about X. Indexed
 3+1 plans a 3-axis type at fixed A angles.
 

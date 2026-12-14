@@ -1453,6 +1453,19 @@ pub struct Raster3d {
     /// (between blades); used when `indexes` is empty.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub index_count: u32,
+    /// (Kiri:Moto set, K3) 3D roughing on a vise: end with a pass round the outside of the
+    /// part at every level (an [`Outline`]'s, its stock to leave the roughing's), so the side
+    /// walls are left clean by the roughing itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cut_out: bool,
+    /// (K3) 3D roughing: clear only inside the part's outline seen from above (its pockets
+    /// and what stands inside its outside edge), not the stock round it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inside_only: bool,
+    /// (K3) 3D roughing: leave the part's through-holes (nothing of the part under them)
+    /// uncut, for a drill or a later operation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub omit_through: bool,
     pub feed: f64,
     pub plunge_feed: f64,
     /// Descents gentler than this (degrees below the horizontal, along the path) run at

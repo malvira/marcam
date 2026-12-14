@@ -3525,6 +3525,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             None,
                             seld.as_deref(),
                             None,
+                            None,
                         )
                         .map_err(err)?;
                     }
@@ -4032,6 +4033,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 ))
                             })?;
                             let dc = index_cache::dc3(mesh, turned, c);
+                            let part_bounds = mesh.bounds();
                             // (survey item 40) a target roughness: the scallop from it
                             let ra_o;
                             let o = if o.ra > 0.0 && matches!(op, Operation::Raster3d(_)) {
@@ -4059,15 +4061,24 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                             };
                             // 3D roughing in a vise: a range that ends at the part's outline
                             // clears on to the block's edges
+                            // (K3) inside the part's outline only: not on to the block's edges
                             let wide = (three
                                 && matches!(op, Operation::Rough3d(_))
-                                && o.faces.is_empty())
-                            .then(|| mesh.bounds())
-                            .flatten()
-                            .and_then(|part| {
-                                let jaws = job.jaws.map(|g| sb.min[2] + g);
-                                t3::ToBlock::of(o, part, sb, jaws)
-                            });
+                                && o.faces.is_empty()
+                                && !o.inside_only)
+                                .then(|| mesh.bounds())
+                                .flatten()
+                                .and_then(|part| {
+                                    let jaws = job.jaws.map(|g| sb.min[2] + g);
+                                    t3::ToBlock::of(o, part, sb, jaws)
+                                });
+                            // (Kiri:Moto set, K3) the stock outside the part's outline, or over its
+                            // through-holes, left as it is
+                            let keep = if matches!(op, Operation::Rough3d(_)) && three {
+                                t3::Keep::of(&dc, sb, o.inside_only, o.omit_through)
+                            } else {
+                                None
+                            };
                             // rest finishing: the earlier finish's tool, to find where it could not reach
                             let bigger = if o.rest_tool > 0 && matches!(op, Operation::Raster3d(_))
                             {
@@ -4140,6 +4151,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     wide.as_ref(),
                                     picked.as_deref(),
                                     job.jaws.filter(|_| three).map(|g| sb.min[2] + g),
+                                    keep.as_ref(),
                                 )
                                 .map_err(err)?
                             } else if matches!(op, Operation::Waterline(_)) {
@@ -4157,6 +4169,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     o,
                                     matches!(op, Operation::Rough3d(_)),
                                     wide.as_ref(),
+                                    keep.as_ref(),
                                 )
                                 .map_err(err)?
                             } else {
@@ -4190,6 +4203,51 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                     &o,
                                     matches!(op, Operation::Rough3d(_)),
                                     None,
+                                    keep.as_ref(),
+                                )
+                                .map_err(err)?
+                            }
+                            // (Kiri:Moto set, K3) the roughing's closing pass round the part's
+                            // outside, at its levels, its stock to leave
+                            if o.cut_out && three && matches!(op, Operation::Rough3d(_)) {
+                                let part = part_bounds.ok_or_else(|| {
+                                    err("cut-out: the part's model is empty".to_string())
+                                })?;
+                                let tool = cutter.expect("set above");
+                                let bottom = rough_cut_out_bottom(job, sb, part, &tool, o.floor);
+                                let ol = job::Outline {
+                                    tool: o.tool,
+                                    index_a: 0.0,
+                                    side: "outside".into(),
+                                    omit_through: o.omit_through,
+                                    omit_pockets: true,
+                                    wide: 0,
+                                    wide_stepover: tool.radius(),
+                                    direction: Some(o.direction.clone()),
+                                    step_down: o.step_down,
+                                    top: None,
+                                    bottom: Some(bottom),
+                                    leave_xy: o.leave_xy,
+                                    leave_z: o.leave_z,
+                                    ramp: 3.0,
+                                    tabs: 0,
+                                    tab_width: 4.0,
+                                    tab_height: 1.0,
+                                    sample: 0.0,
+                                    feed: o.feed,
+                                    plunge_feed: o.plunge_feed,
+                                    smoothing: None,
+                                    in_process: true,
+                                };
+                                strategy::outline::outline(
+                                    &mut b,
+                                    &dc,
+                                    tool.radius() + o.leave_xy,
+                                    part,
+                                    sb,
+                                    safe_r,
+                                    &tool,
+                                    &ol,
                                 )
                                 .map_err(err)?
                             }
@@ -5042,6 +5100,27 @@ impl GougeReport {
             })
             .collect()
     }
+}
+
+/// (Kiri:Moto set, K3) How low 3D roughing's cut-out pass goes: its floor, no lower than the
+/// part, and on a vise no lower than the jaws' top where the tool round the part passes the
+/// block's Y faces (as Outline's default bottom).
+fn rough_cut_out_bottom(
+    job: &Job,
+    sb: &job::StockBox,
+    part: ([f64; 3], [f64; 3]),
+    tool: &Cutter,
+    floor: f64,
+) -> f64 {
+    let mut bottom = floor.max(part.0[2]);
+    if let Some(grip) = job.jaws {
+        let d = 2.0 * tool.radius();
+        let jaw_top = sb.min[2] + grip;
+        if part.0[1] - d < sb.min[1] || part.1[1] + d > sb.max[1] {
+            bottom = bottom.max(jaw_top);
+        }
+    }
+    bottom
 }
 
 /// Cuts that reach the vise's jaws: a tool below the jaws' top with its edge past the stock's

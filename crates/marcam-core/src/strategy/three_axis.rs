@@ -1721,7 +1721,7 @@ pub fn raster3d(
     safe: f64,
     op: &Raster3d,
 ) -> Result<(), String> {
-    raster3d_on(b, dc, None, None, None, stock, safe, op, false, None)
+    raster3d_on(b, dc, None, None, None, stock, safe, op, false, None, None)
 }
 
 /// Material thicker than this (mm) left by the earlier finish is cut by a rest finish.
@@ -2038,6 +2038,124 @@ pub const JAW_CLEAR: f64 = 0.5;
 /// And how far from their faces (mm) adaptive roughing keeps the tool's edge below that.
 pub const JAW_SIDE: f64 = 0.2;
 
+/// (Kiri:Moto set, K3) Where 3D roughing leaves the stock as it is: outside the part's outline
+/// seen from above (inside only: the tool's centre a radius in from it, so the tool stays
+/// within it), or over a through-hole (nothing of the part under it, inside the outline). A
+/// grid of the part's top over each point round the block.
+pub struct Keep {
+    x0: f64,
+    y0: f64,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+    kept: Vec<bool>,
+    top: f64,
+}
+
+impl Keep {
+    /// None when neither is asked for.
+    pub fn of(
+        dc: &DropCutter3,
+        stock: &StockBox,
+        inside_only: bool,
+        omit_through: bool,
+    ) -> Option<Keep> {
+        if !inside_only && !omit_through {
+            return None;
+        }
+        let r = dc.cutter.radius();
+        let cell = (r / 4.0).clamp(0.05, 0.25);
+        // (a cell's margin past the tool round the block: the border is outside the part)
+        let pad = r + 2.0 * cell;
+        let (x0, y0) = (stock.min[0] - pad, stock.min[1] - pad);
+        let nx = ((stock.max[0] + pad - x0) / cell).ceil() as usize + 1;
+        let ny = ((stock.max[1] + pad - y0) / cell).ceil() as usize + 1;
+        let part: Vec<bool> = (0..nx * ny)
+            .map(|c| {
+                let (x, y) = (x0 + cell * (c % nx) as f64, y0 + cell * (c / nx) as f64);
+                dc.part_top(x, y, f64::NEG_INFINITY) > f64::NEG_INFINITY
+            })
+            .collect();
+        // outside: no part, reached from the border without crossing the part
+        let mut outside = vec![false; nx * ny];
+        let mut todo: Vec<usize> = (0..nx * ny)
+            .filter(|&c| {
+                let (i, j) = (c % nx, c / nx);
+                (i == 0 || j == 0 || i + 1 == nx || j + 1 == ny) && !part[c]
+            })
+            .collect();
+        for &c in &todo {
+            outside[c] = true;
+        }
+        while let Some(c) = todo.pop() {
+            let (i, j) = (c % nx, c / nx);
+            let mut go = |k: usize| {
+                if !part[k] && !outside[k] {
+                    outside[k] = true;
+                    todo.push(k);
+                }
+            };
+            if i > 0 {
+                go(c - 1);
+            }
+            if i + 1 < nx {
+                go(c + 1);
+            }
+            if j > 0 {
+                go(c - nx);
+            }
+            if j + 1 < ny {
+                go(c + nx);
+            }
+        }
+        let mut kept: Vec<bool> = if omit_through {
+            part.iter().zip(&outside).map(|(&p, &o)| !p && !o).collect()
+        } else {
+            vec![false; nx * ny]
+        };
+        if inside_only {
+            // within the tool's radius of the outside
+            let k = (r / cell).ceil() as isize;
+            let near: Vec<(isize, isize)> = (-k..=k)
+                .flat_map(|a| (-k..=k).map(move |b| (a, b)))
+                .filter(|&(a, b)| ((a * a + b * b) as f64).sqrt() * cell <= r + 1e-9)
+                .collect();
+            for (c, _) in outside.iter().enumerate().filter(|(_, &o)| o) {
+                let (i, j) = ((c % nx) as isize, (c / nx) as isize);
+                for &(a, b) in &near {
+                    let (ii, jj) = (i + a, j + b);
+                    if ii >= 0 && jj >= 0 && (ii as usize) < nx && (jj as usize) < ny {
+                        kept[jj as usize * nx + ii as usize] = true;
+                    }
+                }
+            }
+        }
+        Some(Keep {
+            x0,
+            y0,
+            cell,
+            nx,
+            ny,
+            kept,
+            top: stock.max[2],
+        })
+    }
+
+    /// The lowest the tool may go over (x, y): the block's top where it is kept, else no limit.
+    pub fn floor(&self, x: f64, y: f64) -> f64 {
+        let i = ((x - self.x0) / self.cell).round();
+        let j = ((y - self.y0) / self.cell).round();
+        if i < 0.0 || j < 0.0 || i >= self.nx as f64 || j >= self.ny as f64 {
+            return f64::NEG_INFINITY;
+        }
+        if self.kept[j as usize * self.nx + i as usize] {
+            self.top
+        } else {
+            f64::NEG_INFINITY
+        }
+    }
+}
+
 /// A roughing range's sides that end at the part's outline (the default), taken on to the
 /// block's edges. (Mar's impeller in the vise: the block 2 mm past the part, the tool's centre
 /// stopping at the part and its edge 1.59 mm past it: a 0.41 mm shell left standing round the
@@ -2104,6 +2222,7 @@ pub fn raster3d_on(
     op: &Raster3d,
     rough: bool,
     wide: Option<&ToBlock>,
+    keep: Option<&Keep>,
 ) -> Result<(), String> {
     let [x0, x1] = op.x_range;
     let [y0, y1] = op.y_range;
@@ -2201,6 +2320,9 @@ pub fn raster3d_on(
             if y < own_y[0] - 1e-9 || y > own_y[1] + 1e-9 {
                 z = z.max(t.jaws);
             }
+        }
+        if let Some(k) = keep {
+            z = z.max(k.floor(x, y));
         }
         // (past the budget nothing more is kept: the operation is failing)
         if !crate::budget::over() {
@@ -3484,6 +3606,7 @@ pub fn adaptive_rough(
     sel: Option<&DropCutter3>,
     // the top of the vise's jaws, beside the block's Y faces
     jaw_top: Option<f64>,
+    keep: Option<&Keep>,
 ) -> Result<(), String> {
     use crate::strategy::adaptive::{clear_level, Grid, Params};
     let r = dc.cutter.radius();
@@ -3559,6 +3682,9 @@ pub fn adaptive_rough(
                 if p[1] < clear_y[0] - 1e-9 || p[1] > clear_y[1] + 1e-9 {
                     surf[c] = surf[c].max(j);
                 }
+            }
+            if let Some(k) = keep {
+                surf[c] = surf[c].max(k.floor(p[0], p[1]));
             }
         }
         if inside_block {

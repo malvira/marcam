@@ -521,6 +521,14 @@ a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
 
+3D roughing's Kiri options (K3): `crates/marcam-core/tests/rough_kiri.rs` on `kiri_set`: the
+through-holes roughed as before and left with `omit_through` (zigzag and adaptive); `inside_only`
+cuts nothing past the part's foot and takes under half the time; `cut_out` adds a pass round the
+outside at the floor plus the stock to leave, against the foot, never inside the bin; all three
+with the adaptive clean. The usereye section "kiri rough" adds 3D roughing on the imported bin,
+sees the three boxes off and a clean plan, ticks Cut-out pass (more cuts) then Inside the part
+only (fewer than at first).
+
 ## User-eye checks
 
 `web/tests/usereye.mjs` drives the app only as a person does, and believes only what is on the

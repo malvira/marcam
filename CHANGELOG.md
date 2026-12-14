@@ -16,6 +16,14 @@
   (drafted wall, foot fillet, filleted pocket, dome, two through-holes, an open slot, a sloped
   corner chamfer) for the Kiri:Moto set's operations, with its project beside it.
 
+### 3D roughing: cut-out pass, inside only, skip through-holes (Kiri:Moto set K3, branch feature/kiri-k3-rough)
+
+- 3D roughing on a vise has three new options. Cut-out pass ends the roughing with a pass round the
+  outside of the part at every level, so the side walls come out clean without a separate contour.
+  Inside the part only clears just inside the part's outline seen from above, not the stock round
+  it. Skip through-holes leaves the part's through-holes uncut. They work with the zigzag and the
+  adaptive patterns.
+
 ### Rotary pocket seam (survey item 17, branch feature/survey-17-rotary-rough)
 
 - Rotary pocket roughing takes Seam (advanced): over a full turn, where its levels join round
