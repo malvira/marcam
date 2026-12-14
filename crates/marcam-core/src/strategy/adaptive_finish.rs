@@ -1409,22 +1409,51 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
     let faced_stop = &mut false;
     // (each chain its share of the walls; faced, told move by move: see face_chain)
     let all_chains = chains.len().max(1);
+    // (`order: tour`, survey item 7: the chains in a tour short as a whole, each from its top;
+    // else the nearest next, one at a time)
+    let mut toured: Option<std::collections::VecDeque<usize>> =
+        (cx.op.order == crate::job::ChainOrder::Tour).then(|| {
+            let pieces: Vec<super::order::Piece<[f64; 2]>> = chains
+                .iter()
+                .map(|c| super::order::Piece {
+                    start: xy(c[0].pts[0]),
+                    end: c
+                        .last()
+                        .and_then(|p| p.pts.last())
+                        .map_or(xy(c[0].pts[0]), |&q| xy(q)),
+                    turns: false,
+                })
+                .collect();
+            let from = cx.here(b).map_or([f.x0, f.y0], xy);
+            super::order::tour(from, &pieces, &|p, q| f.gap(q, p))
+                .into_iter()
+                .map(|(k, _)| k)
+                .collect()
+        });
+    let mut chains: Vec<Option<Vec<Pass>>> = chains.into_iter().map(Some).collect();
+    let mut left = chains.len();
     crate::prefetch::using(ahead, || {
-        while !chains.is_empty() && !crate::budget::over() {
-            let done = all_chains - chains.len();
+        while left > 0 && !crate::budget::over() {
+            let done = all_chains - left;
             crate::step_span(Some((
                 WALLS_FROM + (WALLS_TO - WALLS_FROM) * done / all_chains,
                 WALLS_FROM + (WALLS_TO - WALLS_FROM) * (done + 1) / all_chains,
             )));
             crate::phase_step("walls", 0, 1);
             let from = cx.here(b).map_or([f.x0, f.y0], xy);
-            let k = (0..chains.len())
-                .min_by(|&p, &q| {
-                    let d = |k: usize| f.gap(xy(chains[k][0].pts[0]), from);
-                    d(p).total_cmp(&d(q))
-                })
-                .expect("not empty");
-            let chain = chains.remove(k);
+            let k = match toured.as_mut() {
+                Some(t) => t.pop_front().expect("one a chain"),
+                None => (0..chains.len())
+                    .filter(|&k| chains[k].is_some())
+                    .min_by(|&p, &q| {
+                        let d =
+                            |k: usize| f.gap(xy(chains[k].as_ref().expect("left")[0].pts[0]), from);
+                        d(p).total_cmp(&d(q))
+                    })
+                    .expect("not empty"),
+            };
+            let chain = chains[k].take().expect("not cut yet");
+            left -= 1;
             let (s, from) = (b.moves.len(), (b.x, b.r, b.a));
             emit_chain(b, cx, &chain, first);
             if let Part::Bar(Bar {
@@ -1433,7 +1462,13 @@ fn steep(b: &mut Builder, cx: &Ctx, mask: &[bool], first: &mut bool) -> f64 {
             {
                 // (turning costs drops of the tool off the axis: up to half the operation's
                 // planning work, the rest of the walls cut upright past that, and said)
-                if crate::budget::share() < FACE_SHARE {
+                // (the smooth lean: every wall faced while the plan has room, not half of it)
+                let room = if fc.smooth {
+                    !crate::budget::over()
+                } else {
+                    crate::budget::share() < FACE_SHARE
+                };
+                if room {
                     face_chain(b, cx, fc, s, from);
                 } else if !*faced_stop {
                     *faced_stop = true;
@@ -1610,9 +1645,15 @@ fn face_chain(
     let (mut x, mut r, mut a) = from;
     // the last point cut and its pose (a pose off the planned place: turned)
     let mut cur: Option<Pt> = None;
-    let between = |p: [f64; 3], q: [f64; 3], t: f64| {
-        let m = [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
-        (m, fc.pose(0.0, m))
+    let between = |p: Pt, q: Pt, t: f64| {
+        let m = [0, 1, 2].map(|k| p.0[k] + (q.0[k] - p.0[k]) * t);
+        (m, fc.pose_between(0.0, m, p.1, q.1, t))
+    };
+    // (the smooth lean: each run of cuts posed together, from its start upright)
+    let pre = if fc.smooth {
+        smooth_runs(fc, &moves, from)
+    } else {
+        Vec::new()
     };
     let back = |out: &mut Vec<Move>, c: Option<Pt>, x: Option<f64>, a: f64| {
         if let (Some((q, p4)), Some(x)) = (c, x) {
@@ -1626,6 +1667,7 @@ fn face_chain(
     };
     for (k, m) in moves.into_iter().enumerate() {
         crate::phase_step("walls", k, all);
+        let pre_k = pre.get(k).copied().flatten();
         match m {
             Move::Cut {
                 x: nx,
@@ -1640,13 +1682,13 @@ fn face_chain(
                     Some((c, c4)) if c == p => c4,
                     _ => [p[0], 0.0, p[1], p[2]],
                 };
-                let mut q4 = fc.pose(0.0, q);
+                let mut q4 = pre_k.unwrap_or_else(|| fc.pose(0.0, q));
                 let n0 = b.moves.len();
                 fc.follow(
                     &mut b.moves,
                     (p, p4),
                     (q, q4),
-                    0.0,
+                    &|_| 0.0,
                     &between,
                     &|o, _, q| {
                         o.push(Move::Cut {
@@ -1740,6 +1782,76 @@ fn face_chain(
     }
 }
 
+/// The poses of the cuts in `moves` (the tool at `from` before them: X, radius, A) with the smooth
+/// lean: each run of cuts one after the other a pass, its start upright ([`Facing::poses`]); by
+/// the moves' index (None: not a cut posed so). The runs as [`face_chain`] finds them.
+fn smooth_runs(
+    fc: &Facing,
+    moves: &[Move],
+    from: (Option<f64>, Option<f64>, f64),
+) -> Vec<Option<[f64; 4]>> {
+    let (mut x, mut r, mut a) = from;
+    let mut out: Vec<Option<[f64; 4]>> = vec![None; moves.len()];
+    // the run being gathered: its start, its cuts' points and their moves' indices
+    let mut run: Vec<[f64; 3]> = Vec::new();
+    let mut at: Vec<usize> = Vec::new();
+    let flush = |run: &mut Vec<[f64; 3]>, at: &mut Vec<usize>, out: &mut Vec<Option<[f64; 4]>>| {
+        if run.len() > 1 {
+            let mut free = vec![true; run.len()];
+            free[0] = false;
+            let (ps, _) = fc.poses(&|_| 0.0, run, &free);
+            for (j, &k) in at.iter().enumerate() {
+                out[k] = Some(ps[j + 1]);
+            }
+        }
+        run.clear();
+        at.clear();
+    };
+    for (k, m) in moves.iter().enumerate() {
+        match *m {
+            Move::Cut {
+                x: nx,
+                r: nr,
+                a: na,
+                ..
+            } if x.is_some() && r.is_some() => {
+                let p = [x.unwrap_or(nx), r.unwrap_or(nr), a];
+                if run.last() != Some(&p) {
+                    flush(&mut run, &mut at, &mut out);
+                    run.push(p);
+                }
+                run.push([nx, nr, na]);
+                at.push(k);
+                (x, r, a) = (Some(nx), Some(nr), na);
+            }
+            ref m => {
+                flush(&mut run, &mut at, &mut out);
+                match *m {
+                    Move::Rapid {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                    } => {
+                        x = nx.or(x);
+                        r = nr.or(r);
+                        a = na.unwrap_or(a);
+                    }
+                    Move::Plunge { r: nr, .. } => r = Some(nr),
+                    Move::Cut {
+                        x: nx,
+                        r: nr,
+                        a: na,
+                        ..
+                    } => (x, r, a) = (Some(nx), Some(nr), na),
+                    _ => {}
+                }
+            }
+        }
+    }
+    flush(&mut run, &mut at, &mut out);
+    out
+}
+
 /// Whether the ball's centre in these poses stays on the straight way between those of `p0` and
 /// `p1` (X, Y, tip Z, A), as [`Facing`] moves it, but where it was lifted.
 fn between_kept(moves: &[Move], p0: [f64; 4], p1: [f64; 4], ball: f64) -> bool {
@@ -1779,6 +1891,9 @@ fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
         // down along the ring onto the next: on round the last one, moving over to it
         let link = match (&last, cx.here(b)) {
             (Some(l), Some(at)) if l.closed && p.closed => ring_link(cx, l, &p, at),
+            (Some(l), Some(_)) if !l.closed && !p.closed => {
+                open_link(cx, l, &p).map(|way| (way, p.clone()))
+            }
             _ => None,
         };
         match link {
@@ -1807,6 +1922,58 @@ fn emit_chain(b: &mut Builder, cx: &Ctx, chain: &[Pass], first: &mut bool) {
     if let Some(l) = &last {
         cx.leave(b, l);
     }
+}
+
+/// The way from the end of the open pass `from` to the start of the next, `to`, a level below
+/// it: back along `from` to its point nearest `to`'s start, and over to it resting on the
+/// surface. None when that is far, or not on the surface. (Mar's impeller, its body picked, at
+/// 0.4: the levels down the blades' ends at the nose came as pieces a millimetre long, each led
+/// out, up over the stock and down to the next at the plunge feed: 1,200 of them, 1 h 23 of the
+/// 5 h 17.)
+fn open_link(cx: &Ctx, from: &Pass, to: &Pass) -> Option<Vec<[f64; 3]>> {
+    let f = &cx.f;
+    // (round the bar, where it was found; on a vise the leads stay as they were)
+    if !matches!(cx.part, Part::Bar(_)) {
+        return None;
+    }
+    let start = to.pts[0];
+    // (by whole turns: not)
+    if (f.near(xy(start), xy(*from.pts.last()?))[1] - start[1]).abs() > 1e-9 {
+        return None;
+    }
+    let k = (0..from.pts.len()).min_by(|&a, &c| {
+        let d = |k: usize| f.gap(xy(from.pts[k]), xy(start));
+        d(a).total_cmp(&d(c))
+    })?;
+    let q = from.pts[k];
+    if f.gap(xy(q), xy(start)) > 2.0 * cx.flat + f.h || start[2] > q[2] + cx.tol {
+        return None;
+    }
+    // (back no further than a lead in and out)
+    let back: f64 = from.pts[k..].windows(2).map(|w| d3(w[0], w[1])).sum();
+    if back > 4.0 * cx.lead_size().1 {
+        return None;
+    }
+    // over to it, down onto it: on the surface or above it all the way
+    let ok = |a: [f64; 3], c: [f64; 3]| {
+        (1..8).all(|i| {
+            let t = i as f64 / 8.0;
+            let m = [0, 1, 2].map(|j| a[j] + (c[j] - a[j]) * t);
+            cx.z(m[0], m[1]) <= m[2] + cx.tol
+        })
+    };
+    let over = [start[0], start[1], q[2]];
+    if !ok(q, over) || !ok(over, start) {
+        return None;
+    }
+    let mut way: Vec<[f64; 3]> = from.pts[k..from.pts.len() - 1]
+        .iter()
+        .rev()
+        .cloned()
+        .collect();
+    way.push(over);
+    way.push(start);
+    Some(way)
 }
 
 /// A ring begun at its point nearest `q`.
@@ -3168,6 +3335,7 @@ pub fn plan_bar(
         ramp_angle: op.ramp_angle,
         smoothing: None,
         descents: op.descents.clone(),
+        order: op.order,
     };
     let grown = stock.map(|s| grow(s, dc.cutter().radius()));
     let over = grown.as_ref().map(|m| {
@@ -3208,6 +3376,7 @@ pub fn plan_bar(
         ),
         clear: (!far_body.is_empty())
             .then_some(&clearf as &(dyn Fn(f64, f64, f64, f64) -> bool + Sync)),
+        smooth: op.lean == crate::job::Lean::Smooth,
     });
     let mut cx = Ctx {
         part: Part::Bar(Bar {
