@@ -8336,9 +8336,15 @@ try {
     const op = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.type === 'rotary_flowline') || null");
     const opId = (await op())?.id;
     const choose = async (name, value) => {
+      // (optional fields: folded under the form's More; 2 to 4 choices: a segmented control stands
+      // for the select, hidden behind it)
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
       await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
-      await click(`#opForm [name=${name}]`);
-      await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (await read(`!!document.querySelector('#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]')`)) await click(`#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]`);
+      else {
+        await click(`#opForm [name=${name}]`);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
       await waitFor(async () => (await op())?.[name] === value, `${name} ${value}`, 20000).catch(() => {});
     };
     if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
@@ -8368,7 +8374,8 @@ try {
       const err = await read("(() => { const e = document.getElementById('error'); return e && e.offsetParent ? e.textContent : ''; })()");
       return !err && out.filter((l) => /^Verifier/.test(l)).length > 0 && out.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !out.some((l) => /GOUGE:/.test(l)) ? "clean" : `${err} ${out.join(" | ")}`;
     };
-    const field = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=passes]'); return { shown: !!e && vis(e), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    const field = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=passes]'); const sg = document.querySelector('#opForm [data-seg-for=passes]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
     check("field passes: Passes in rotary flowline's form, angle, morph or geodesic, angle at first; a patch picked", field.shown && field.value === "angle" && field.options.join() === "angle,morph,geodesic" && picks > 0, JSON.stringify({ field, picks }));
     const l0 = await lines();
     const c0 = await cleanPlan();
