@@ -2110,10 +2110,17 @@ try {
       }
       return at.length ? hit / at.length : 0;
     };
-    const coloursSeen = async (tag) => {
-      const ops = await read(opsAt);
-      const img = await shot(`paths_colours_${tag}`);
-      return ops.map((o) => ({ id: o.id, hex: o.hex, at: o.at.length, seen: +near(img, o.hex, o.at).toFixed(2) }));
+    // (full-31, ubuntu under load, and the flipped-stock thread's runs: these three checks red once,
+    // green run again alone; 1.5 s after the view turned, the paths not yet all drawn there) looked
+    // at again, up to 10 s, until `ok` of what is seen holds
+    const coloursSeen = async (tag, ok = (seen) => seen.filter((o) => o.at >= 3).every((o) => o.seen >= 0.5)) => {
+      let seen;
+      for (const t0 = Date.now(); ; await sleep(1000)) {
+        const ops = await read(opsAt);
+        const img = await shot(`paths_colours_${tag}`);
+        seen = ops.map((o) => ({ id: o.id, hex: o.hex, at: o.at.length, seen: +near(img, o.hex, o.at).toFixed(2) }));
+        if (ok(seen) || Date.now() - t0 > 10000) return seen;
+      }
     };
     const normal = await coloursSeen("normal");
     check("the view: each operation's path drawn in its own swatch colour, where its path is", normal.length >= 3 && normal.filter((o) => o.at >= 3).every((o) => o.seen >= 0.5), JSON.stringify(normal));
@@ -2137,7 +2144,7 @@ try {
     await settled();
     await read("window.__marcam.setView('top', {})");
     await sleep(1500);
-    const added = await coloursSeen("added");
+    const added = await coloursSeen("added", (a) => a.length === normal.length + 1 && a.filter((o) => o.at >= 3 && o.id !== "op3").length > 0 && Math.max(...a.filter((o) => o.id === "op3" || !normal.some((n) => n.id === o.id)).map((o) => o.seen)) >= 0.5 && a.filter((o) => o.at >= 3 && o.id !== "op3" && normal.some((n) => n.id === o.id)).every((o) => o.seen >= 0.5));
     const tools = await read("[...new Set(window.__marcam.state.tree.doc.setups[0].operations.map((o) => o.tool))].length");
     // (the copy goes in after its original: the id that is new)
     const copyOf = await read(`window.__marcam.state.tree.doc.setups[0].operations.map((o) => o.id).find((id) => !${JSON.stringify(idsBefore)}.includes(id))`);
