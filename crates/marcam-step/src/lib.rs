@@ -11,10 +11,13 @@
 //!   web app and the bindings hand to the engine);
 //! - [`register`]: makes `marcam::Mesh::from_bytes` (and so every project and job) read STEP.
 //! - [`solidcraft`]: SolidCraft designs as parts with live parameters (the same face numbering).
+//! - [`sc_cache`]: a SolidCraft design at its saved values, from the model saved with it (no
+//!   feature engine).
 
 use marcam::Mesh;
 
 mod fallback;
+pub mod sc_cache;
 #[cfg(feature = "solidcraft")]
 pub mod solidcraft;
 
@@ -230,6 +233,30 @@ mod wasm {
             }
             Ok(part) => (
                 serde_json::json!({"error": format!("STEP: {} faces, more than 65535", part.faces)}),
+                Vec::new(),
+            ),
+            Err(e) => (serde_json::json!({ "error": e }), Vec::new()),
+        };
+        let ok = json.get("error").is_none();
+        RESULT.with(|r| *r.borrow_mut() = (json.to_string().into_bytes(), stl));
+        ok as u32
+    }
+
+    /// A SolidCraft design (`.sc`, the `len` bytes at `p`) at its saved values (`sc_cache`).
+    ///
+    /// # Safety
+    /// `p` and `len` from [`ms_alloc`], holding the design.
+    #[no_mangle]
+    pub unsafe extern "C" fn ms_sc_cache(p: *const u8, len: usize, chord: f64) -> u32 {
+        // SAFETY: the caller wrote `len` bytes there.
+        let bytes = unsafe { std::slice::from_raw_parts(p, len) };
+        let (json, stl) = match super::sc_cache::read_design(bytes, chord) {
+            Ok(part) if part.faces <= u16::MAX as usize => (
+                serde_json::json!({"faces": part.faces, "triangles": part.mesh.triangles.len(), "face_names": part.face_names}),
+                part.mesh.to_stl(),
+            ),
+            Ok(part) => (
+                serde_json::json!({"error": format!("{} faces, more than 65535", part.faces)}),
                 Vec::new(),
             ),
             Err(e) => (serde_json::json!({ "error": e }), Vec::new()),

@@ -362,7 +362,7 @@ of such a part keep their faces' names beside their numbers (`names`); `replace:
 finds them by name first, by shape when a name is gone (`OpReport.by_shape`), and an inferred name
 only where the shape agrees. In the browser the design module is a second, larger WebAssembly module
 (`web/pkg/marcam_sc.wasm`, 96 MB: SolidCraft's design reader and feature engine) fetched only when a
-design is opened. Both modules import nothing: `getrandom` 0.2 and 0.4, `chrono` and `web-time` are
+design is opened. A design at its saved values needs no feature engine: `marcam_step::sc_cache` reads the model SolidCraft saved with it (`cache/model.json`, `cache/bodies.bin`: the final bodies in SolidCraft's native B-rep encoding, and every face's name) and meshes it with the kernel the STEP module already holds, the same triangles and names as a build (`ms_sc_cache` in `marcam_step.wasm`, about 0.15 MB more). Only a saved model whose digests match `document.json` and `cache/bodies.bin` is read; a design without one (plain JSON, a browser download) needs the design module. Evaluation on `feature/solidcraft-slim`: the web app does not use it yet. Both modules import nothing: `getrandom` 0.2 and 0.4, `chrono` and `web-time` are
 patched with stand-ins (`crates/*-shim`) and the page seeds the random numbers (`ms_seed`). **OpenSCAD** parts run in OpenSCAD's own
 WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`);
 licences: [THIRD-PARTY.md](THIRD-PARTY.md).

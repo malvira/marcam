@@ -40,6 +40,8 @@ solidcore-tess = { git = "https://github.com/tangency-labs/solidcraft", rev = "6
 # triangulation (spade, MIT OR Apache-2.0; already in the kernel's tree)
 solidcore-step = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41" }
 spade = "2.15"
+# a design's saved model is read only when its digests match (src/sc_cache.rs; already in the kernel's tree)
+sha2 = "0.11"
 # SolidCraft designs (.sc): open one, list its parameters, build it at new values (src/solidcraft.rs)
 solidcraft-exchange = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41", optional = true }
 solidcraft-io = { git = "https://github.com/tangency-labs/solidcraft", rev = "60935004cf0b9c4e65f689dc7338da0d8550fd41", optional = true }

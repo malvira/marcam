@@ -473,3 +473,50 @@ fn an_inferred_name_must_agree_with_the_shape() {
         a.id
     );
 }
+
+/// The saved model (`sc_cache`, what the STEP module alone reads) is the part a build at the
+/// saved values gives: the same triangles, faces and face names.
+#[test]
+fn the_saved_model_is_the_part_built_at_the_saved_values() {
+    for name in ["bracket.sc", "knob.sc"] {
+        let sc = fixture(name);
+        let saved = marcam_step::sc_cache::read_design(&sc, marcam_step::DEFAULT_CHORD).unwrap();
+        let built = build(&solidcraft::open(&sc).unwrap(), &[]).unwrap();
+        assert_eq!(saved.face_names, built.face_names, "{name}");
+        assert_eq!(saved.mesh.faces, built.mesh.faces, "{name}");
+        assert_eq!(
+            saved.mesh.triangles.len(),
+            built.mesh.triangles.len(),
+            "{name}"
+        );
+        for (a, b) in saved.mesh.triangles.iter().zip(&built.mesh.triangles) {
+            assert!(
+                a.iter().zip(b).all(|(p, q)| close(*p, *q)),
+                "{name}: {a:?} vs {b:?}"
+            );
+        }
+    }
+}
+
+/// A design changed since it was saved has a saved model of another document: refused.
+#[test]
+fn a_saved_model_of_another_document_is_refused() {
+    let sc = fixture("bracket.sc");
+    let list = marcam::archive::entries(&sc).unwrap();
+    let mut doc = marcam::archive::read(&sc, "document.json", &list).unwrap();
+    doc.push(b' ');
+    // the same entries with document.json one byte longer
+    let mut files: Vec<(String, Vec<u8>)> = list
+        .iter()
+        .map(|(n, _)| (n.clone(), marcam::archive::read(&sc, n, &list).unwrap()))
+        .collect();
+    files
+        .iter_mut()
+        .find(|(n, _)| n == "document.json")
+        .unwrap()
+        .1 = doc;
+    let zip = marcam::project_file::write_bundle("", &files);
+    let e = marcam_step::sc_cache::read_design(&zip, 0.01).unwrap_err();
+    assert!(e.contains("not of this document"), "{e}");
+    assert!(marcam_step::sc_cache::read_design(b"{}", 0.01).is_err());
+}

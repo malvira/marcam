@@ -2071,6 +2071,7 @@ dependencies = [
  "marcam-core",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "solidcore-record",
  "solidcore-step",
  "solidcore-tess",
