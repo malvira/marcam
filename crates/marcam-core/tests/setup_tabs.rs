@@ -133,6 +133,13 @@ fn a_tab_clicked_beside_the_part() {
     let at = places(&rises(&r, BOTTOM + 1.5));
     assert_eq!(at.len(), 1, "{at:?}");
     assert!((at[0][1] - 20.0).abs() < 5.0 && at[0][0] < 14.0, "{at:?}");
+    // (a click on the wall's top, 2 mm in from its outside, lands there too: moved onto the
+    // outline; one far off the part is dropped)
+    let t = json!({"at": [[14.2, 20.0], [-40.0, 20.0]], "width": 5.0, "height": 1.5});
+    let r = op_parts::run(&project(&[outline(json!({}))], Some(t)));
+    let at = places(&rises(&r, BOTTOM + 1.5));
+    assert_eq!(at.len(), 1, "{at:?}");
+    assert!((at[0][1] - 20.0).abs() < 5.0 && at[0][0] < 14.0, "{at:?}");
 }
 
 #[test]

@@ -104,7 +104,7 @@ marcam writes projects as TOML and reads TOML or JSON (JSON forever: `.marcam.js
   written as typed (3.175, not 3.1750000000000003). Comments (`# ...`) are allowed and
   ignored. Lengths are mm, angles degrees, feeds mm/min unless a key says otherwise.
 - A setup's `tabs` (Kiri:Moto set K8): `[setups.tabs]` with `count` (evenly round the part's
-  outline at its bottom), `at` (`[[x, y], ...]`, each a tab where a cut passes nearest it),
+  outline at its bottom), `at` (`[[x, y], ...]`, each moved onto the part's outline at its bottom, a tab where a cut passes nearest it; more than 10 mm off it: none),
   `width` and `height` (mm, default 4 and 1; above 0, or the project is refused). Every cut-out
   with no tabs of its own leaves them: an outside `contour` down to the part's bottom, an
   `outline`'s outside walls down to it. A `rough3d` cut-out leaves none and its program says so.

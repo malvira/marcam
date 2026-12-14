@@ -5176,16 +5176,12 @@ impl GougeReport {
 /// points clicked, and `count` evenly round the part's outline at its bottom), width and height.
 fn setup_tab_points(job: &Job, mesh: &Mesh) -> Option<(Vec<[f64; 2]>, f64, f64)> {
     let t = job.tabs.as_ref().filter(|t| t.any())?;
-    let mut pts = t.at.clone();
-    if t.count > 0 {
-        if let Some(part) = mesh.bounds() {
-            // (a thin tool: the part's own edge; a grid fine enough, at most about a million points)
-            let area = (part.1[0] - part.0[0] + 4.0) * (part.1[1] - part.0[1] + 4.0);
-            let h = (area / 1.0e6).sqrt().max(0.1);
-            let dc = index_cache::dc3(mesh, None, Cutter::Flat { radius: 0.05 });
-            pts.extend(strategy::outline::tab_places(&dc, part, t.count, h));
-        }
-    }
+    let part = mesh.bounds()?;
+    // (a thin tool: the part's own edge; a grid fine enough, at most about a million points)
+    let area = (part.1[0] - part.0[0] + 4.0) * (part.1[1] - part.0[1] + 4.0);
+    let h = (area / 1.0e6).sqrt().max(0.1);
+    let dc = index_cache::dc3(mesh, None, Cutter::Flat { radius: 0.05 });
+    let pts = strategy::outline::tab_places(&dc, part, t.count, &t.at, h);
     (!pts.is_empty()).then_some((pts, t.width, t.height))
 }
 

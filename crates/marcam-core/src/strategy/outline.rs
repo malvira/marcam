@@ -670,16 +670,20 @@ fn even_round(pts: &[[f64; 2]], n: u32) -> Vec<[f64; 2]> {
     out
 }
 
-/// (Kiri:Moto set, K8) Where a setup's `count` tabs go: evenly round the part's outline at its
-/// bottom (where `dc`, a thin tool's drop-cutter, rests on the part; each outside loop its share
-/// by length), on a grid `h` apart.
+/// (Kiri:Moto set, K8) Where a setup's tabs go, on the part's outline at its bottom (where `dc`,
+/// a thin tool's drop-cutter, rests on the part), traced on a grid `h` apart: each point of `at`
+/// moved to the outline's nearest point (one more than `SNAP` mm from it dropped: a click on the
+/// part's side lands on its wall, above the outline), then `count` evenly round it (each outside
+/// loop its share by length).
 pub fn tab_places(
     dc: &DropCutter3,
     part: ([f64; 3], [f64; 3]),
     count: u32,
+    at: &[[f64; 2]],
     h: f64,
 ) -> Vec<[f64; 2]> {
-    if count == 0 {
+    const SNAP: f64 = 10.0;
+    if count == 0 && at.is_empty() {
         return Vec::new();
     }
     let (lo, hi) = part;
@@ -730,11 +734,38 @@ pub fn tab_places(
     if total <= 0.0 {
         return Vec::new();
     }
+    let mut out = Vec::new();
+    for &q in at {
+        let mut best = (f64::INFINITY, q);
+        for l in &loops {
+            let m = l.pts.len();
+            for i in 0..m {
+                let (a, c) = (l.pts[i], l.pts[(i + 1) % m]);
+                let (dx, dy) = (c[0] - a[0], c[1] - a[1]);
+                let l2 = dx * dx + dy * dy;
+                let u = if l2 > 0.0 {
+                    (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let p = [a[0] + dx * u, a[1] + dy * u];
+                let d = (p[0] - q[0]).dhypot(p[1] - q[1]);
+                if d < best.0 {
+                    best = (d, p);
+                }
+            }
+        }
+        if best.0 <= SNAP {
+            out.push(best.1);
+        }
+    }
+    if count == 0 {
+        return out;
+    }
     // (each loop its share, the longest first; at least one on each when there are enough)
     let mut order: Vec<usize> = (0..loops.len()).collect();
     order.sort_by(|&a, &b| lengths[b].total_cmp(&lengths[a]));
     let mut left = count;
-    let mut out = Vec::new();
     for (k, &i) in order.iter().enumerate() {
         let n = if k + 1 == order.len() {
             left

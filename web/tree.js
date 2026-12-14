@@ -279,7 +279,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     // (and the Fixture's: Mar, "why are the chuck parameters ghosted out ... I can't edit them":
     // 70 typed in Chuck Ø kept the 7, the pane drawn again after it and the 0 typed into nothing)
     let paneFocus = null;
-    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#fixturePane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
+    if ((fa?.closest?.("#stockPane") || fa?.closest?.("#partPane") || fa?.closest?.("#fixturePane") || fa?.closest?.("#tabsPane") || fa?.closest?.("#wcsPane") || fa?.closest?.("#exportPane") || fa?.closest?.("#setupOptions")) && fa.id && (fa.tagName === "INPUT" || fa.tagName === "TEXTAREA") && fa.type !== "checkbox") {
       paneFocus = { id: fa.id, v: fa.value, s: fa.selectionStart, e: fa.selectionEnd };
     }
     const scrolls = [];
@@ -394,6 +394,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       html += partPane(t.doc, s, esc, { handleMode: state.handleMode, scaleLock: state.scaleLock, moreOpen: t.ptMore, choices: modelChoices(s), scad: scadInfo(meshModelOf(t.doc, s)?.file), size: partSize(s), sizeMinH: sizeEl?.dataset.setup === s.id ? sizeEl.getBoundingClientRect().height : 0 });
     } else if (t.focus === "fixture" && !t.selected) {
       html += fixturePane(t.doc, s, esc);
+    } else if (t.focus === "tabs" && !t.selected && kindOfSetup(s) === "vise") {
+      html += tabsPane(s);
     } else if (!t.selected) {
       // (Mar) everything about the setup here: its stock, its
       // type, machine, holding, material, G-code options and work zero (applied as changed)
@@ -468,7 +470,34 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const part = from ? "with the stock" : m ? m.file : x.part?.length ? "revolved profile" : "no model";
     const row = (act, name, what, title) =>
       `<div class="tree-stock ${t.focus === act && !t.selected ? "sel" : ""}" data-node="${act}"><span class="tree-label" data-act="${act}" title="${esc(title)}">${name} <span class="muted">${esc(what)}</span></span></div>`;
-    return row("stock", "Stock", st, "The stock: its type and sizes") + row("part", "Part", part, "Where the part sits in the stock (handles in the 3D view)") + row("fixture", "Fixture", FIXTURES[fixtureOf(x)], "What holds the stock: its preset and sizes (drawn, and the tool checked against it)");
+    // (Kiri:Moto set K8, Mar 2026-12-14) a vise setup's Tabs: every cut-out in it leaves them unless it has its own
+    const tabs = kindOfSetup(x) === "vise" ? row("tabs", "Tabs", tabsSummary(x.tabs), "Tabs every cut-out in this setup leaves (an outline, an outside contour to the part's bottom) unless it has its own: a number evenly round the part, and ones clicked on its side") : "";
+    return row("stock", "Stock", st, "The stock: its type and sizes") + row("part", "Part", part, "Where the part sits in the stock (handles in the 3D view)") + row("fixture", "Fixture", FIXTURES[fixtureOf(x)], "What holds the stock: its preset and sizes (drawn, and the tool checked against it)") + tabs;
+  }
+
+  /** (K8) A setup's tabs in a few words, for its Tabs line. */
+  function tabsSummary(tb) {
+    const n = tb?.count || 0, k = tb?.at?.length || 0;
+    if (!n && !k) return "none";
+    const parts = [];
+    if (n) parts.push(`${n} round`);
+    if (k) parts.push(`${k} placed`);
+    return `${parts.join(", ")} · ${tb.width ?? 4} x ${tb.height ?? 1} mm`;
+  }
+
+  /** (K8) The setup's Tabs pane: how many evenly round the part, each one's width and height,
+   *  and the ones placed by a click on the part's side (while this pane is open). */
+  function tabsPane(s) {
+    const tb = s.tabs || {};
+    const k = tb.at?.length || 0;
+    const f = (id, label, v, ph, unit, title) => `<label title="${esc(title)}">${label} <input id="${id}" type="text" inputmode="decimal" value="${v ?? ""}" placeholder="${ph}"> <span class="u">${unit}</span></label>`;
+    return `<div id="tabsPane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Tabs <span class="muted">${esc(tabsSummary(s.tabs))}</span></div>
+      ${f("tbCount", "Count", tb.count || "", "0", "", "How many tabs evenly round the part's outline at its bottom (0: none but those placed)")}
+      ${f("tbWidth", "Width", tb.width, "4", "mm", "Each tab's length along the part's side")}
+      ${f("tbHeight", "Height", tb.height, "1", "mm", "Each tab's height above the bottom of the cut")}
+      <div class="row small"><span id="tbInfo" class="muted">${k ? `${k} placed` : "none placed"} · click the part's side in the 3D view to add one there (on one: remove it)</span>
+      ${k ? '<button type="button" id="tbClear" title="Remove the tabs placed by clicking">Clear</button>' : ""}</div>
+      <div class="small muted">Every cut-out in this setup leaves them unless it has tabs of its own: an outline round the part, an outside contour down to its bottom.</div></div>`;
   }
 
   /** (Mar: "a way in 4th to center up a part") The part on the rotary axis placed in one edit:
@@ -2437,7 +2466,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       t.retype = null;
       return render();
     }
-    if (el.dataset?.act === "stock" || el.dataset?.act === "part" || el.dataset?.act === "fixture") {
+    if (el.dataset?.act === "stock" || el.dataset?.act === "part" || el.dataset?.act === "fixture" || el.dataset?.act === "tabs") {
       if (t.picking) endPicking(false);
       t.focus = el.dataset.act;
       t.selected = null;
@@ -2637,6 +2666,17 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.id === "geomClear") return removeUse(null);
     if (el.dataset?.ungeom != null) return removeUse(Number(el.dataset.ungeom));
 
+    if (el.id === "tbClear") {
+      const s = setup();
+      if (s?.tabs?.at) {
+        const tb = { ...s.tabs };
+        delete tb.at;
+        if (Object.keys(tb).length) s.tabs = tb;
+        else delete s.tabs;
+        await commit({ label: "Removed the placed tabs." });
+      }
+      return;
+    }
     if (el.id === "placeTabs") {
       t.tabMode = !t.tabMode;
       return renderEditor();
@@ -3086,6 +3126,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.closest?.("#setupOptions")) return options.onField(el);
     if (await wcs.onField(el)) return;
     if (el.dataset?.scad) return applyScad(el);
+    if (el.closest?.("#tabsPane")) {
+      clearTimeout(paneTimer);
+      const s = setup();
+      const label = s && applyTabsField(s, el.id, el.value);
+      if (label) await commit({ label });
+      return;
+    }
     if (el.closest?.("#stockPane") || el.closest?.("#partPane")) {
       // (applied now: not again a moment later, as typed; a scrub field let go sends both)
       if (el.tagName === "INPUT" && el.dataset?.scrub != null) clearTimeout(paneTimer);
@@ -3263,6 +3310,13 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (el.id === "stMargin") {
       if (el.value.trim() !== "" && Number.isFinite(+el.value)) t.stMargin = +el.value;
       return;
+    }
+    if (el.closest?.("#tabsPane") && el.tagName === "INPUT") {
+      return paneLater(el, 150, async (el) => {
+        const s = setup();
+        const label = s && applyTabsField(s, el.id, el.value);
+        if (label) await commit({ label, typing: true });
+      });
     }
     if (!(el.closest?.("#stockPane") || el.closest?.("#partPane") || el.closest?.("#fixturePane")) || el.tagName !== "INPUT") return;
     if (el.dataset?.scad) return paneLater(el, 400, (e) => applyScad(e));
@@ -3566,7 +3620,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     hoverAt(ev.clientX - r.left, ev.clientY - r.top);
   });
   host.addEventListener("click", (ev) => {
-    if (!t.picking && !t.tabMode) return;
+    if (!t.picking && !t.tabMode && !setupTabsOpen()) return;
     // (a click on the view's own buttons, its toolbar or playback controls over the 3D view, is
     // not a pick of what is under them: only a click on the view itself picks)
     if (ev.target !== state.three?.renderer?.domElement) return;
@@ -3575,6 +3629,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (down && Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
     const r = state.three.renderer.domElement.getBoundingClientRect();
     if (t.tabMode) return tabAt(ev.clientX - r.left, ev.clientY - r.top);
+    if (!t.picking && setupTabsOpen()) return setupTabAt(ev.clientX - r.left, ev.clientY - r.top);
     // (off the part: empty space, the operation deselected)
     if (!regionAt(ev.clientX - r.left, ev.clientY - r.top)) {
       if (ev.target === state.three.renderer.domElement) deselect();
@@ -3583,6 +3638,58 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (surf.click(ev, ev.clientX - r.left, ev.clientY - r.top)) return;
     pickAt(ev.clientX - r.left, ev.clientY - r.top);
   });
+
+  /** (K8) The setup's Tabs pane open: a click on the part places or removes one of its tabs. */
+  function setupTabsOpen() {
+    return t.focus === "tabs" && !t.selected && !t.draft && kindOfSetup(setup()) === "vise";
+  }
+
+  /** (K8) A click on the part with the setup's Tabs open: a tab where it hit the part (its X
+   *  and Y; the engine puts it on the part's outline at its bottom), or, within 3 mm of one
+   *  placed, that one removed. */
+  async function setupTabAt(px, py) {
+    const v = state.three, s = setup();
+    if (!v || v.failed || !s || !v.groups?.part) return null;
+    const el = v.renderer.domElement;
+    const ndc = new v.THREE.Vector2((px / el.clientWidth) * 2 - 1, -(py / el.clientHeight) * 2 + 1);
+    const ray = new v.THREE.Raycaster();
+    ray.setFromCamera(ndc, v.camera);
+    const hit = ray.intersectObject(v.groups.part, true)[0];
+    if (!hit) return { at: null };
+    const q = [Math.round(hit.point.x * 1000) / 1000, Math.round(hit.point.y * 1000) / 1000];
+    const tb = { ...(s.tabs || {}) };
+    const at = [...(tb.at || [])];
+    const near = at.findIndex((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 3);
+    if (near >= 0) at.splice(near, 1);
+    else at.push(q);
+    if (at.length) tb.at = at;
+    else delete tb.at;
+    if (Object.keys(tb).length) s.tabs = tb;
+    else delete s.tabs;
+    await commit({ label: near >= 0 ? "Removed a tab." : "Placed a tab." });
+    return { at: q, removed: near >= 0, n: at.length };
+  }
+
+  /** (K8) A field of the setup's Tabs pane applied: its label, or null (not a number). */
+  function applyTabsField(s, id, value) {
+    const key = { tbCount: "count", tbWidth: "width", tbHeight: "height" }[id];
+    if (!key) return null;
+    const tb = { ...(s.tabs || {}) };
+    const v = String(value).trim();
+    if (v === "") delete tb[key];
+    else {
+      const n = +v;
+      if (!Number.isFinite(n) || n < 0) return null;
+      if (key === "count") {
+        if (Math.round(n)) tb.count = Math.round(n);
+        else delete tb.count;
+      } else if (n > 0) tb[key] = n;
+      else return null;
+    }
+    if (Object.keys(tb).length) s.tabs = tb;
+    else delete s.tabs;
+    return "Changed the setup's tabs.";
+  }
 
   /** A closed outline's length, and the fraction of the way round it nearest `q` (and how
    *  far `q` is from it). */

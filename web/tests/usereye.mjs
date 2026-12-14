@@ -6764,7 +6764,100 @@ try {
     check("outline: \"Skip through-holes\" ticked: planned again with it, clean, fewer cuts (the two holes left out)",
       b.op?.omit_through === true && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, omit: b.op?.omit_through, tabs: b.tabs, error: b.error }));
     await clean("kiri outline");
+  }  // ---------------------------------------------------------------- kiri tabs
+  // (Kiri:Moto set, K8; Mar 2026-12-14 "Add the Tabs line") the setup's Tabs line in the tree: a
+  // count typed there gives the outline its tabs, a click on the part's side places one
+  if (want("kiri tabs")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    const typeIn = async (css, text) => {
+      await click(css);
+      await key("a", 2);
+      for (const ch of text) await type(ch);
+      await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    };
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Outline (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=omit_through]')"), "the outline's form", 60000);
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    // (how many toolpath points are at the tabs' top, 1.5 mm over the lowest cut; the setup's tabs and its line)
+    const look = async () => read(`(() => { const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const pts = (st.result?.programs || []).flatMap((p) => { const a = p.toolpath?.points || []; const z = []; for (let k = 2; k < a.length; k += 4) z.push(a[k]); return z; }); const lo = Math.min(...pts); const top = pts.filter((z) => Math.abs(z - lo - 1.5) < 0.02).length; const line = document.querySelector('#tree .tree-setup.active [data-act=tabs]')?.textContent.trim().replace(/\\s+/g, ' ') || ''; const t = [...document.querySelectorAll('#summary *')].map((e) => e.textContent.trim()); return { tabs: s.tabs || null, top, moves: pts.length, line, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 3), error: document.getElementById('opErrors')?.textContent.trim() || '' }; })()`);
+    const a = await look();
+    // the Tabs line, clicked as a person does: its pane
+    const hasLine = await where("#tree .tree-setup.active [data-act=tabs]");
+    check("tabs: the vise setup has a Tabs line in the tree (none set)", !!hasLine && /^Tabs none/.test(a.line), JSON.stringify({ line: a.line }));
+    await click("#tree .tree-setup.active [data-act=tabs]");
+    await settled();
+    const pane = await read(`(() => { const vis = ${VISIBLE}; const p = document.getElementById('tabsPane'); return p ? [...p.querySelectorAll('label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')) : null; })()`);
+    check("tabs: its pane shows Count, Width and Height", Array.isArray(pane) && ["Count", "Width", "Height"].every((n) => pane.some((l) => l.startsWith(n))), JSON.stringify(pane));
+    await shot("tabs_pane");
+    // a count and a height typed: the outline planned again with them
+    await typeIn("#tbHeight", "1.5");
+    await settled();
+    await typeIn("#tbCount", "4");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    await shot("tabs_four");
+    check("tabs: 4 typed: the outline planned again leaving them (passes over them at their top), its line says so, clean",
+      b.tabs?.count === 4 && b.top > a.top && /4 round/.test(b.line) && !b.red.length && !b.error, JSON.stringify({ before: { top: a.top, moves: a.moves }, after: b }));
+    // a click on the part's side: a tab placed there; again: removed
+    const side = await read(`(() => { const v = window.__marcam.state.three; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let y = 0.2; y < 0.8; y += 0.02) for (let x = 0.2; x < 0.8; x += 0.02) { ray.setFromCamera(new v.THREE.Vector2(x * 2 - 1, -(y * 2 - 1)), v.camera); const h = ray.intersectObject(v.groups.part, true)[0]; if (!h || !h.face) continue; const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (Math.abs(n.z) > 0.2) continue; const p = h.point; const outer = Math.min(Math.abs(p.x - v.partBounds[0][0]), Math.abs(p.x - v.partBounds[1][0]), Math.abs(p.y - v.partBounds[0][1]), Math.abs(p.y - v.partBounds[1][1])) < 1; if (!outer) continue; return [Math.round(rc.left + x * rc.width), Math.round(rc.top + y * rc.height)]; } return null; })()`);
+    const clickAt = async (at) => {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(800);
+      await settled();
+    };
+    if (side) await clickAt(side);
+    await idle();
+    await settled();
+    const c = await look();
+    const info = await read("document.getElementById('tbInfo')?.textContent || ''");
+    await shot("tabs_placed");
+    check("tabs: a click on the part's side places a tab there (1 placed), planned again clean",
+      !!side && c.tabs?.at?.length === 1 && /^1 placed/.test(info) && /1 placed/.test(c.line) && !c.red.length && !c.error, JSON.stringify({ side, info, ...c }));
+    if (side) await clickAt(side);
+    await idle();
+    const d = await look();
+    check("tabs: a click on it again removes it", !d.tabs?.at?.length && /none placed/.test(await read("document.getElementById('tbInfo')?.textContent || ''")), JSON.stringify(d.tabs));
+    await clean("kiri tabs");
   }
+
   // ---------------------------------------------------------------- kiri rough
   // (Kiri:Moto set, K3) 3D roughing's Kiri options, on the kiri_set bin imported as a person
   // imports it: the roughing added with the 3.175 mm flat shows Cut-out pass, Inside the part
