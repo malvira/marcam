@@ -61,6 +61,15 @@ defaults live in the engine, not in the page.
 | 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
+Ring finishing (Kiri:Moto set, plan item K5): `raster3d`'s pattern "rings" (`rings_on`,
+`three_axis.rs`) samples the area (the X and Y ranges; with faces picked, where the tool rests on
+them, `on_sel`) on a grid a third of the stepover (`rings_cell`), takes its exact Euclidean
+distance transform (`edt`, by rows then columns) and traces rings at the stepover's multiples in
+from the edge (`area_rings`, a `DistanceField` built from it), outermost first, each started
+nearest where the last ended and cut by `masked_row` on the drop-cutter surface (the step-down
+levels as the rows have). The rings are not tested against the faces again along them. Roughing
+refuses it.
+
 `outline` (`strategy/outline.rs`, Kiri:Moto's Outline, plan item K1) samples where the tool rests
 on the part (the drop-cutter, the walls' stock to leave in the tool's radius) over a grid round it,
 then at each level traces where the tool stands above it (marching squares, each crossing halved

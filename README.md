@@ -186,6 +186,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A tool given an `edge_radius` (and `runout`) in the project (survey item 39) has its cuts fed
   fast enough for a clean chip ([docs/profiles.md](docs/profiles.md)). A `contour` is cut `climb` (the default, or the
 
+  A `raster3d` finish may run in rings (`pattern` "rings", Kiri:Moto set K5): offsets stepping in
+  from the area's edge (its X and Y ranges, or the faces picked), each dropped onto the surface,
+  the next reached at depth, so a round or pocket-shaped area has no row ends at its walls.
   A `raster3d` finish may target a roughness (survey item 40): `ra` (microns) sets its scallop
   from it, less the feed marks at its feed and the spindle's speed; the program and `marcam run`
   say the estimate (Rz about scallop plus feed marks fz^2/8R, Ra about 0.257 Rz). A `contour` is cut `climb` (the default, or the

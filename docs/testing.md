@@ -521,6 +521,14 @@ a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
 
+Ring finishing (Kiri:Moto set, K5): `crates/marcam-core/tests/rings.rs`: a rectangle's rings
+start at its edge and step in by the stepover, a disk's are round; on `kiri_set` with a 3.175 mm
+ball, rings over a square round the dome stay in it, reach its edge and middle, sit on the dome's
+top and link at depth (at most 4 lifts); with the pocket's surface picked they stay in the pocket,
+clean, in at most 6 lifts (the rows: about 200). The usereye section "kiri rings" adds 3D parallel
+finishing with the ball, sees "rings" offered, picks the pocket's surface (rows, clean), sets
+rings and sees it planned clean with fewer points.
+
 ## User-eye checks
 
 `web/tests/usereye.mjs` drives the app only as a person does, and believes only what is on the
