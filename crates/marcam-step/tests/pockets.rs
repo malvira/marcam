@@ -48,6 +48,7 @@ fn every_kind_is_found_and_planned() {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     );
     let found: Vec<&Pickable> = list

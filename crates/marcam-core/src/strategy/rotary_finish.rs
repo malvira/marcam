@@ -97,6 +97,15 @@ fn wall_feet(cl: &dyn Fn(f64, f64) -> f64, lo: f64, hi: f64) -> Vec<f64> {
     feet
 }
 
+/// The X step of the patterns that advance along the axis (around, spiral, circular): its
+/// `stepover_mm`, else its `stepover_deg` as that arc at the largest radius, as `along` reads a
+/// `stepover_mm` (op test parts: a flat tool's "around" kept the 3 degrees a new operation has,
+/// no `stepover_mm`, and the program failed).
+fn x_step(op: &RotaryFinish, r_max: f64) -> Option<f64> {
+    op.stepover_mm
+        .or_else(|| op.stepover_deg.map(|d| d.to_radians() * r_max))
+}
+
 /// Plan a finishing pass. `r_max` is the part's largest radius (for `stepover_mm` in `along`).
 /// Returns the lowest tip radius used.
 pub fn rotary_finish(
@@ -392,9 +401,8 @@ pub fn rotary_finish_picked(
                 b.rapid_r(safe_r);
             }
             FinishPattern::Around | FinishPattern::Spiral => {
-                let step = op
-                    .stepover_mm
-                    .ok_or("around needs stepover_mm (X advance per turn)")?;
+                let step =
+                    x_step(op, r_max).ok_or("around needs stepover_mm (X advance per turn)")?;
                 if step <= 0.0 {
                     return Err("stepover_mm must be > 0".into());
                 }
@@ -455,9 +463,8 @@ pub fn rotary_finish_picked(
         // X: a full turn each, the A axis going on round; or across `a_range`, back and forth.
         // From ring to ring along X at the angle it ended at.
         if op.pattern == FinishPattern::Circular {
-            let step = op
-                .stepover_mm
-                .ok_or("circular needs stepover_mm (X between the rings)")?;
+            let step =
+                x_step(op, r_max).ok_or("circular needs stepover_mm (X between the rings)")?;
             if step <= 0.0 {
                 return Err("stepover_mm must be > 0".into());
             }
@@ -516,7 +523,7 @@ fn targets(op: &RotaryFinish, r_max: f64) -> Vec<(f64, f64)> {
     let mut pts = Vec::new();
     match op.pattern {
         FinishPattern::Circular => {
-            let Some(step) = op.stepover_mm.filter(|s| *s > 0.0) else {
+            let Some(step) = x_step(op, r_max).filter(|s| *s > 0.0) else {
                 return pts;
             };
             let n = ((x1 - x0).abs() / step).ceil().max(1.0) as usize;
@@ -594,7 +601,7 @@ fn targets(op: &RotaryFinish, r_max: f64) -> Vec<(f64, f64)> {
             }
         }
         FinishPattern::Around | FinishPattern::Spiral => {
-            let Some(step) = op.stepover_mm.filter(|s| *s > 0.0) else {
+            let Some(step) = x_step(op, r_max).filter(|s| *s > 0.0) else {
                 return pts;
             };
             let a0 = op.a_range[0];

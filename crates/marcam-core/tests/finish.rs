@@ -408,3 +408,50 @@ fn linuxcnc_finish_golden() {
         }
     }
 }
+
+/// (op test parts) a flat tool's "around" with the 3 degrees a new operation has and no
+/// `stepover_mm` failed ("around needs stepover_mm"): the degrees are read as that arc at the
+/// part's largest radius, as "along" reads a `stepover_mm`
+#[test]
+fn around_without_stepover_mm_takes_the_degrees_as_an_arc() {
+    let turns = |job: &Job| {
+        let tps = plan(job).unwrap();
+        let a: Vec<f64> = tps[0]
+            .moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Cut { a, .. } => Some(*a),
+                _ => None,
+            })
+            .collect();
+        (a.last().unwrap() - a[0]) / 360.0
+    };
+    let mut job = finish_job("around");
+    for p in &mut job.programs {
+        for op in &mut p.operations {
+            if let marcam::job::Operation::RotaryFinish(o) = op {
+                (o.stepover_mm, o.stepover_deg) = (None, Some(3.0));
+            }
+        }
+    }
+    let by_deg = turns(&job);
+    // (the knob's largest radius: its mesh's, the profile turned)
+    let r_max = knob_profile()
+        .points
+        .iter()
+        .map(|p| p[1])
+        .fold(0.0, f64::max);
+    let mut job_mm = finish_job("around");
+    for p in &mut job_mm.programs {
+        for op in &mut p.operations {
+            if let marcam::job::Operation::RotaryFinish(o) = op {
+                o.stepover_mm = Some(3f64.to_radians() * r_max);
+            }
+        }
+    }
+    let by_mm = turns(&job_mm);
+    assert!(
+        (by_deg - by_mm).abs() < 0.02 && by_deg > 4.0,
+        "{by_deg} {by_mm} r {r_max}"
+    );
+}

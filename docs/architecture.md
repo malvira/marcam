@@ -72,11 +72,13 @@ of cells beside the first (its module comment has the geometry). Round the bar a
 of cells beside the first (its module comment has the geometry). Round the bar a short move that falls more than twice its length is checked a quarter, half and three quarters along, and goes up, across and down where the surface stands over it (off a boss's edge the ball rolls down, then falls sheer). A narrow strip of it to cut (no wider than four spacings either side of its middle, three times as long as it is wide: a blade's tip picked) is cut along itself first (`along`): rings at even distances in from its edges on the surface, linked ring to ring. With faces picked, a cell is cut where the tool rests on them and lower on the rest of the part beside them (`faces_and_beside`, `rotary_finish::on_faces_only`; a rotary flowline's too, over the axis and on blade sides, its `Picked`): resting on their edge, which the face beside them shares, is rolling over it, not cutting them. A steep level's contour broken along that edge (a staircase across the grid) is joined piece to piece where one ends within `JOIN_CELLS` of the next's start (`joined`), not led in and out of each. A rotary flowline on picks lifts off them by `LINK_LIFT` and links to the next pass over the surface where it comes back onto them within `LINK_NEAR` (or four stepovers), the safe radius only beyond. `rotary_deburr.rs` puts the V-bit's tip `depth` below each edge and, where the edge's wall slopes away from the bit's axis, out over that wall by `depth` over the slope's tangent (on the wall, not buried under it), a run of its own each side of a corner where the wall turns. `rotary_wall.rs` runs the upright tool along each wall at its level; where the wall's line, found between two samples round the axis, has the tip above the level (on a blade that leans over its channel the drop jumps from the floor onto the blade's edge between them), the line is moved back towards the channel to where the tip is at the level and a little clear of such a jump (`settle`), and a stretch between two of its points is split where the tip rises off the level between (`along_wall`). `facing.rs` turns the upright tool off the axis about its ball's centre to face a wall (Y and A together), for rotary flowline on blade sides, rotary wall finishing (not where the ball spans the channel; the points between a pass's own posed as those are, `Facing::follow`'s `between`) and rotary adaptive finishing's steep levels (`follow_walls`; there each pose turned only as far as the shank and the holder stay clear, `Facing::clear`). The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
 
 of cells beside the first (its module comment has the geometry). Round the bar a short move that falls more than twice its length is checked a quarter, half and three quarters along, and goes up, across and down where the surface stands over it (off a boss's edge the ball rolls down, then falls sheer). A narrow strip of it to cut (no wider than four spacings either side of its middle, three times as long as it is wide: a blade's tip picked) is cut along itself first (`along`): rings at even distances in from its edges on the surface, linked ring to ring. With faces picked, a cell is cut where the tool rests on them and lower on the rest of the part beside them (`faces_and_beside`, `rotary_finish::on_faces_only`; a rotary flowline's too, over the axis and on blade sides, its `Picked`; rotary wall finishing's waterlines too, over the axis and facing the walls, off them lifted by its own `LINK_LIFT` and linked low within `LINK_NEAR`, or to the safe radius when facing the walls); a rotary deburr's picks keep its edges to theirs, one of an edge's two faces picked, `face_mask`; a rotary pocket's keep its cells to those where the tool's drop on the picks alone meets them: resting on their edge, which the face beside them shares, is rolling over it, not cutting them. A steep level's contour broken along that edge (a staircase across the grid) is joined piece to piece where one ends within `JOIN_CELLS` of the next's start (`joined`), not led in and out of each. A rotary flowline on picks lifts off them by `LINK_LIFT` and links to the next pass over the surface where it comes back onto them within `LINK_NEAR` (or four stepovers), the safe radius only beyond. `rotary_deburr.rs` puts the V-bit's tip `depth` below each edge and, where the edge's wall slopes away from the bit's axis, out over that wall by `depth` over the slope's tangent (on the wall, not buried under it), a run of its own each side of a corner where the wall turns. `rotary_wall.rs` runs the upright tool along each wall at its level; where the wall's line, found between two samples round the axis, has the tip above the level (on a blade that leans over its channel the drop jumps from the floor onto the blade's edge between them), the line is moved back towards the channel to where the tip is at the level and a little clear of such a jump (`settle`), and a stretch between two of its points is split where the tip rises off the level between (`along_wall`). `facing.rs` turns the upright tool off the axis about its ball's centre to face a wall (Y and A together), for rotary flowline on blade sides, rotary wall finishing (not where the ball spans the channel; the points between a pass's own posed as those are, `Facing::follow`'s `between`) and rotary adaptive finishing's steep levels (`follow_walls`; there each pose turned only as far as the shank and the holder stay clear, `Facing::clear`). The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
+
+of cells beside the first (its module comment has the geometry). Round the bar a short move that falls more than twice its length is checked a quarter, half and three quarters along, and goes up, across and down where the surface stands over it (off a boss's edge the ball rolls down, then falls sheer). A narrow strip of it to cut (no wider than four spacings either side of its middle, three times as long as it is wide: a blade's tip picked) is cut along itself first (`along`): rings at even distances in from its edges on the surface, linked ring to ring. With faces picked, a cell is cut where the tool rests on them and lower on the rest of the part beside them (`faces_and_beside`, `rotary_finish::on_faces_only`; a rotary flowline's too, over the axis and on blade sides, its `Picked`; rotary wall finishing's waterlines too, over the axis and facing the walls, off them lifted by its own `LINK_LIFT` and linked low within `LINK_NEAR`, or to the safe radius when facing the walls); a rotary deburr's picks keep its edges to theirs, one of an edge's two faces picked, `face_mask`; a rotary pocket's keep its cells to those where the tool's drop on the picks alone meets them: resting on their edge, which the face beside them shares, is rolling over it, not cutting them. A steep level's contour broken along that edge (a staircase across the grid) is joined piece to piece where one ends within `JOIN_CELLS` of the next's start (`joined`), not led in and out of each. A rotary flowline on picks lifts off them by `LINK_LIFT` and links to the next pass over the surface where it comes back onto them within `LINK_NEAR` (or four stepovers), the safe radius only beyond. `rotary_deburr.rs` puts the V-bit's tip `depth` below each edge and, where the edge's wall slopes away from the bit's axis, out over that wall by `depth` over the slope's tangent (on the wall, not buried under it), a run of its own each side of a corner where the wall turns. `rotary_wall.rs` runs the upright tool along each wall at its level; where the wall's line, found between two samples round the axis, has the tip above the level (on a blade that leans over its channel the drop jumps from the floor onto the blade's edge between them), the line is moved back towards the channel to where the tip is at the level and a little clear of such a jump (`settle`), and a stretch between two of its points is split where the tip rises off the level between (`along_wall`). `facing.rs` turns the upright tool off the axis about its ball's centre to face a wall (Y and A together), for rotary flowline on blade sides, rotary wall finishing (not where the ball spans the channel; the points between a pass's own posed as those are, `Facing::follow`'s `between`) and rotary adaptive finishing's steep levels (`follow_walls`; there, and in rotary wall finishing, each pose turned only as far as the shank and the holder stay clear, `Facing::clear`). Rotary wall finishing off the axis also keeps the upright tool up where its shank or holder, each dropped as a flat cylinder at the offset, would meet the part (on a grid round the axis, each widened by what the part turns between points, `body_grow`), or the stock the operations before left on it (each that much wider and starting that much lower: the largest `leave_radial`, `leave_xy` or `leave_z` before it, `prior_left`), and with faces picked searches for its passes only within `PICK_MARGIN` of them. The finish test is made by `finish_test.rs` (the vise block: roughed with the flat; a flat bigger than
 the ball, or one that leaves too much between the domes, followed by a rest roughing with the ball) and
 `finish_bar.rs` (the bar), its grades turned into a profile by `finish_profile.rs`; `pick` takes the one tested
 on the setup's own axis first. Rest operations work on the stock the operations before
 them left (`dexel.rs` on a bar, a heightmap in a vise). Rest finishes cut only where their tool reaches deeper than an earlier finish's bigger one (`rest_tool`): the 3D raster by the bigger ball's envelope (`RestFinish`), a rotary flowline where its tip goes lower than the bigger ball's at the same X and A. `awindow.rs` cuts a rotary operation that otherwise goes all the way round to its `a_range` (`Operation::a_window`): its feed moves kept within the window, the tool lifted to the safe radius between (lib.rs, right after the strategy). `smoothing.rs` thins moves within a
-tolerance; `budget.rs` bounds the work, so a setting far too fine fails in seconds with a reason (adaptive finishing, whose slider reaches a 2-micron scallop, a rotary flowline over the blades' sides facing the walls, 549 million on Mar's impeller at a 0.4 finish, and rotary wall finishing with the tool off the axis have a larger limit: `op_limit`). The finish
+tolerance; `budget.rs` bounds the work (surface queries, moves kept, and adaptive clearing's grid cells, a quarter unit each), so a setting far too fine fails in seconds with a reason (adaptive finishing, whose slider reaches a 2-micron scallop, a rotary flowline over the blades' sides facing the walls, 549 million on Mar's impeller at a 0.4 finish, and rotary wall finishing with the tool off the axis have a larger limit: `op_limit`). The finish
 slider (`finish`) is turned into a spacing, and with a finish profile a feed, before a strategy sees the
 operation (`finish_profile::driven`); adaptive finishing, which spaces each place its own way, does it itself. On a vise it also
 tightens the point spacing and the tolerance to the scallop; on the 4th axis, whose moves are split where the surface
@@ -85,7 +87,9 @@ rises above them, only the tolerance, and to the scallop at most (finer, the imp
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, bands) and fills an operation's fields
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
-leaves the tool no `room`); `surface.rs` picks finer than faces (patches, grow, brush; offered on the operations `PAINTABLE` in `web/surfacepick.js` lists: the raster, waterline and the rotary finishes, rotary adaptive finishing among them). `replace.rs` finds picks
+leaves the tool no `room`; when planned on a vise it comes down and goes in on the side open furthest out on the
+block as the operations before it left it, as far out as that is open; a flat face for facing or a pocket: bounded by
+its outline, what stands up in it kept out as islands, its holes and lower openings cut over, `islands_up`); `surface.rs` picks finer than faces (patches, grow, brush; offered on the operations `PAINTABLE` in `web/surfacepick.js` lists: the raster, waterline and the rotary finishes, rotary adaptive finishing among them). `replace.rs` finds picks
 again on a new version of the part (`resolve`), and where the part is after it moved or turned (`moved`:
 each pick's feature as it was, then the one of the same faces where it is). Either way the operation is derived again from the features found, but a plain field the person changed from what the picks gave (`merge`: worked out again from the saved signatures, `as_picked`) stays theirs: a typed spot depth is not reset to the hole's. Coordinates typed by hand are an Advanced option.
 An operation's `picks` tell three things apart: picked (their signatures), never picked or not known (absent: typed
@@ -154,7 +158,8 @@ flat (filleted, domed, sloped, stepped, or between sloped walls).
 
 **Plan cache (`PlanCache`, `lib.rs`).** An operation is planned again only when something it
 depends on changed. The key covers the operation, tool, stock, part, frame and start position, and
-the cuts before it where it uses them.
+the cuts before it where it uses them. An operation that cut nothing is kept as taken back out:
+replayed, it leaves the tool before it in the spindle, as a fresh plan does.
 
 **Drop-cutter indexes made once (`index_cache.rs`).** Within a scope (`plan_and_post` in every
 host, `plan_with_mesh`, `gouge_check`) each drop-cutter index (`DropCutter3`, the rotary
@@ -209,6 +214,74 @@ says nothing.
 on its operation's marker (`Move::Operation`'s `verbatim`), with the line each move after the
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
+
+Arcs at one A (survey item 26): a rotary finish or parallel with `arc_fit` sets its operation marker's `arcs` (its tolerance); `post.rs`'s `fit_arc_xz` takes the longest run of `Cut` moves from the last point at the same A and feed, none descending faster than its plunge cap allows, on one circle in (X, radius) (`fit_arc_pts`, shared with the vise's `fit_arc`), and writes `G18 G2|G3 X Z I K` (counter-clockwise in X-Z seen from the front is G2), `G17` again at the next operation or the end. `verify.rs` and `estimate.rs` read G18 arcs (their length from the centre at I, K); `gcode_in.rs` already did.
+
+Tool changer fit (survey item 44): `changer.rs` places a program's tool changes in a changer of
+`PostOptions::changer_slots` slots: the first tools wanted loaded before it (a tool's own number
+when that slot is free), and when one is wanted with the changer full, the tool wanted furthest
+ahead (or never) gives up its slot ("keep tool needed soonest", Tang and Denardo 1988), never the
+slot of the tool in the spindle. Planning (`fit_changer` in `lib.rs`) adds the program's notes
+(the tools to load) and a `Move::Stop` (a comment and the machine's `pause`, `M0` unless the profile says otherwise:
+`M600` on the Makera machines) before each hand swap; the toolpath
+keeps the tools' own numbers, which the simulation and the checks look the tools up by; the post
+writes each change as its slot (`changer::fit` again on the same changes).
+
+More mesh features (survey item 44): a setup's `features = "more"` sets `Frame::Xyz.more`
+(`pickables::setup_part`); recognition then also adds, from what it found already
+(`more_features`), counterbores (a blind hole over a narrower one on its axis), slots (a pocket
+with no island, at least twice as long as wide, its area a stadium's within 3 %) and steps (an
+up face open on part of its edge), and in indexed setups (`side_holes`) holes square to the
+rotary axis: each region whose normals are all square to one axis in the YZ plane is looked
+at with the part turned to the A index bringing that axis up (`atan2(uy, uz)`, and +180), and
+kept if the hole recogniser finds it there; `index_a` in its data (the surfaces it was stay).
+The features they are made of stay, so earlier picks are found again. `apply` fills a drill
+from a counterbore's floor, a bore with its wide part, and `index_a` from a side hole.
+
+Text in a font (survey item 44): `engrave::font_text` reads a TrueType/OpenType file with
+`ttf-parser` (MIT OR Apache-2.0, no dependencies, `std` only), scales it to the cap height
+(the font's, else its H's), advances by the glyphs' widths and `kern` pairs, and flattens the
+quadratic and cubic contours to within a tolerance (`Flatten`, an `OutlineBuilder`). The
+outlines go into an operation's `paths` (`marcam text-paths`, wasm `fontPaths`): no font file
+in projects, the operations unchanged.
+
+Choosing the roughing tools (survey item 26): `wizards::tool_sequence` takes a setup's
+`rough3d` and a list of flat end mills, builds each sequence ending with the smallest (the
+operation copied per tool, its stepover scaled with the diameter, the later ones `rest`),
+plans, times (`estimate`) and simulates each (`simulate_block_job`, 0.1 mm cells, cells over
+0.5 mm counted) and keeps the fastest within 2 % (+50 cells) of the smallest tool alone. Every
+path is tried whole, not a graph of tool pairs: a handful of tools, and what each rest pass
+inherits counts. A wizard: it writes ordinary operations, the planner is unchanged.
+
+The flip wizard (survey item 36): `wizards::FlipWizard` edits the project as JSON: the setup's
+contours down to the block's bottom or past it stop at the part's bottom (`tabs` 0), and a setup
+`<id>_flip` after it takes `from_previous` stock turned `x180` (Y mirrored, X kept: a stop at the
+jaws' left end finds the block again) with one `face` down to the part's old bottom, less `skin`. `register = "dowels"` (`run_xy`, the
+part's X extent): a `drill` `<id>_dowels` through the block at the stock's middle Y (which the
+turn about X keeps) halfway into the margins left and right of the part (each at least 2 mm), in
+the setup's first output; the flipped setup's first operation `<id>_flip_register` drills 1 mm
+at the same points, in an output of its own.
+
+Stock and setup suggestions (survey item 35): `suggest.rs`. `suggest_stock` tries each of the
+part's six sides down and each of its six largest flat areas down (`flat_normals`, `down_for`: a
+part drawn turned has no side on an axis), turned about Z every degree over a quarter turn, the box with a margin
+rounded up (thickness to `THICKNESSES`, sides to 5 mm): the least volume, the lowest, the long
+side along X. `suggest_setups` marks for each triangle the directions (of +/-X, Y, Z) it faces or
+is a wall along, unblocked out of the part that way (a ray, boxes first) and within `reach` of
+the part's extent, then picks directions greedily by the area each adds facing it (a wall it sees edge on counts a
+thousandth: from the side every top and bottom is edge on, yet no side setup cuts them).
+
+The micro-tool feed guard (survey item 39): `feed_guard` (lib.rs), the last step of `plan`:
+for a tool with an `edge_radius`, every sideways `Line3` slower than `CHIP_MARGIN` x `MIN_CHIP`
+x the edge radius per tooth (its `flutes`, one when its `runout` is over `RUNOUT_ONE_FLUTE` of
+that chip) at the tool change's rpm is raised to it, with a `feed guard:` comment after the tool
+change. A library tool takes `edge_radius` and `runout` in the project's tool entry, and then
+the library's `flutes`.
+
+Roughness (survey item 40): `roughness.rs` estimates a finish's scallop (the inverse of
+`Cutter::scallop_width`), its feed marks (fz^2 / 8 R, 2 flutes assumed: the project's tools do
+not carry their flute count on main), Rz (their sum) and Ra (0.257 Rz, uncalibrated). `plan`
+sets a `raster3d`'s `scallop` from `ra` when given, with a `surface estimate:` comment.
 
 ## Conventions
 
@@ -280,13 +353,26 @@ mesh at hand there) are still along Z.
   the vise's jaws, the chuck and the tailstock; a near miss is within 0.5 mm. A setup whose
   `holding.none` is set (Fixture: None) has no jaws or fixture in its job, so none is checked.
 - **Rapids through stock and overloaded moves**: from the simulation, rapids confirmed on the 3D stock.
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts.
+  `left3d::coverage` (survey item 11) is the same face by face: points over each face region (or each
+  pick) about 0.3 mm apart by area, each checked along its normal (Jerard and Drysdale's point-vector
+  check) against the tri-dexel for the stock left, against the balls' centres along the feed moves for
+  gouges, and for the leans a tool square to X may take there (its ball touching, its shank clear of
+  the part, in 10 degree steps round the axis); the triangles left that a tool reaches are returned as
+  one painted id, picks for a rest finish.
+
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts. `pvec.rs` (survey item 22, `left3d --vectors`): point-vector clipping, the surface sampled into points each with a segment along its normal (2 mm out, 2 mm in, inward no further than the part goes), clipped by the tool's own shape at every pose 0.05 mm apart; left and gouges with no cells, rotary and vise alike. Points on faces inside the part (a mesh not closed) are left out.
+
   `marcam run` and MCP's `plan` find the rapids the same way without the rest of the simulation
   (`rapids_through_stock`: the radial map at the Normal grid, the 3D replay only when it flags one;
   a block: `simulate_block_job`), so a rapid the app shows in red fails `run` too.
 - **Rotary links in A**: a pass coming back onto picked faces (rotary finishing's helix, flowline's
   passes) comes down at the turn of its angle nearest where A is, never on round a turn in the air.
-- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts,
-  replayed from the setup's stock (a bar, or a file's or carried solid: `Dexel::carve`).
+- **Left material**: from the simulation, and `left3d.rs` (3D, against the mesh) for rotary parts:
+  the bar's tri-dexel, or (a stock from a file, or carried as a solid) the bar carved to that solid
+  (`Dexel::carve`, even-odd along each ray) and measured in the part's frame (the solid's own uncut
+  surface outside the part's box, the fixture, left out). The app's Material left view
+  (`stock_surface`) starts from the same stock.
   On the 4th axis the most left (`sim::deviation_with`) is, for a mesh part, the stock point's
   distance to the part's surface, not its height over the part along the ray (beside a wall
   that runs out nearly along the ray that reads many times what is on it); cells are measured
@@ -294,6 +380,9 @@ mesh at hand there) are still along Z.
   is along the ray.
 - **Machine limits (`profiles::check_limits`)**: travel, envelope, speeds, feeds, tools.
 - **Time (`estimate.rs`)**: read from the G-code as the controller reads it, with acceleration and look-ahead.
+  (Survey item 13) `Dynamics::lookahead` (the profile's `timing.lookahead_blocks`, the CLI's
+  `estimate --lookahead`): a planner queue of that many blocks, each leaving only as fast as it
+  could stop by the queue's end (Smoothieware: 32); 0, the default, sees the whole program.
 
 ## Hosts and bindings
 
@@ -328,8 +417,10 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `stl.js`, `stl-worker.js` | STL files: binary ones written (`encodeStl`), ASCII ones read a piece at a time (`parseAsciiStl`); a part's ASCII STL read in a worker of its own and kept as a binary one (`asciiToBinary` in `project.js`), on import, replace, a stock's file and a project's part files |
 | `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say; its bar's operation strip and marks from the path's operation tags, `opMarks`, snapping, ⏮ ⏭ and the keys), the sharp stock, the GPU simulation |
 | `worker.js`, `shading.js` | the engine in a worker, results as transferred arrays; the part's normals for the view (`meshTriangles` with `shade`: smooth across a surface, sharp where it turns 30° or more, `creasedNormals`) worked out there; a part over `max_triangles` (150k) is thinned in the engine first (`thin_for_display`, `marcam-wasm`: vertex clustering, each cell's point where the planes of its triangles meet, so sharp edges and corners stay on them) |
-| `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `viewcube.js` | handles in the 3D view (`rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth), written to its form's fields; `tree.rangeInfo()` says which it has) |
+| `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `stockgizmo.js`, `viewcube.js` | handles in the 3D view (`stockgizmo.js`: the stock's sizes while the Stock's pane is shown (a block's X, Y and bottom, a bar's back end and top, a rectangular bar's side; a bar in a vise: its far end and its section's free sides, its top at Z0 and its low side kept, as `lyingBar`), each writing its field in the pane live with `scrubstep` and applying it as typed on release; `rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth), written to its form's fields; `tree.rangeInfo()` says which it has) |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
+| `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
+| `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |
 | `exports.js`, `feeds.js`, `tooldialog.js`, `finishtest.js`, `colors.js` | NC exports, feeds, tools, finish test, colours |
 
 - **Workers.** One plans and answers the editor, one simulates, and others start when needed (3D
@@ -425,7 +516,84 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 - **One source of truth.** The project in the editor; the tree rewrites it on each edit.
 - **Debug hook.** `window.__marcam` is for tests and diagnostics only.
 
+### The look (`style.css`)
+
+The web app's colours and sizes follow SolidCraft's theme tokens (`crates/theme/src/palettes.rs`,
+`Tokens::light()` and `Tokens::dark()`; see [THIRD-PARTY.md](THIRD-PARTY.md)), light or dark as the
+system's colour scheme says (`prefers-color-scheme`). Every colour is a custom property at the top
+of `style.css`; rules use the properties, never a colour of their own (the one exception: the app
+bar's own controls, light on the bar, dark in both schemes).
+
+| Property | What | Light / dark |
+| --- | --- | --- |
+| `--appbar`, `--appbar-ink`, `--appbar-dim`, `--appbar-line` | the top bar (menus, project, examples, status) | `#343840` / `#1C1F26`; text `#E6EAF2` |
+| `--panel`, `--panel-head` | panes and dialogs; the left pane's section strips | `#FAFBFC` / `#272B34`; `#ECEEF2` / `#2F343E` |
+| `--line`, `--rule` | borders; rules between rows | `#D5DBE3` / `#3F4552`; `#E6EAF0` / `#353B47` |
+| `--ink`, `--ink2`, `--muted` | text, labels, dim text | `#1B2430` / `#DEE2E8`, `#4A5868` / `#B4BBC8`, `#6E7480` / `#949BA8` |
+| `--bg`, `--field-line`, `--code-bg` | controls' fill and border (and the G-code's) | `#FFFFFF` / `#1C1F26`, `#C3CBD6` / `#4A5262` |
+| `--accent`, `--hover` | primary; a row under the pointer | `#236EAD` / `#3A88EE` |
+| `--sel-bg`, `--sel-ink` | the selected row or tab: filled, its text in this colour at weight 600 | `#E8F1FA` / `#2A466E`, `#1A507F` / `#9CC7F5` |
+| `--ok`, `--warn`, `--bad` (and `-bg`) | success, warning, error | `#276B2C` / `#7FD1AE`, `#B84A00` / `#F0A27A`, `#A1342C` / `#FF9C98` |
+| `--viewport-bg`, `--viewport` | the 3D view's ground (light: a gradient `#F0F3F7` to `#CBD2DD`; dark: `#2E3440` with a 24 px `#3B414C` grid); its flat colour, the Colours dialog's default | |
+
+Type: IBM Plex Sans and IBM Plex Mono, bundled in `web/fonts/` (SIL OFL 1.1, `web/fonts/OFL.txt`),
+never fetched from elsewhere. Body text 12.5 px, buttons 13 px, panel titles 14 px; section headers
+(the left pane's folds, legends) uppercase at 10.5 px, weight 600, letter spacing 0.04em. Mono
+(`--mono`) for G-code and the version string. Controls have 6 px corners. A colour a person picks
+in View > Colours is set on the element itself and wins over these.
+
+Controls follow SolidCraft's compact feature panel. The operation form, the stock pane, the setup's
+form and the tool form are rows: a fixed label column (`--label-w`, 96 px), the control filling the
+rest, 28 px tall (`--ctl-h`) with a 9 px inset and 6 px corners; focus is a primary border and a
+ring in `--sel-bg`. Checkboxes sit two to a row, the box before its name. Groups (More, Advanced,
+Geometry, the stock's and the part's folds) have uppercase 10.5 px headers over a 1 px rule; folded
+ones a chevron, and their state on the header line in a chip (`.state-chip`, e.g. "2 picked"). A
+choice of 2 to 4 options marked `data-seg` is a segmented control (`segmented.js`), the chosen
+segment in the selection colours; longer lists stay dropdowns, and so does the tool list.
+
+Number fields are scrub fields (`scrub.js`), as in Blender, the number centred. Dragged sideways on the number, the
+value moves one fine step every 6 px: a tenth of the value's power of ten (0.01 at 0.4, 100 at
+1200), fixed when the drag starts; at 0 a tenth of the registry's `typical` size's (else 1 for mm
+and degrees, 100 for feeds). Ctrl moves whole steps snapped to that grid (0.1 at 0.4), Shift ten
+times finer; whole numbers step 1 (Ctrl 10). The value shows live while it is dragged, with no
+events: the forms see nothing until it is let go, then one `input` and one `change`, so the
+operation plans once. Each step of a drag or a nudge sends a bubbling `scrubstep` for the view: a
+stock or holding size in the Stock's pane (`tree.js`) draws the stock, the vise's jaws and the
+chuck from a copy of the project with that value (`window.__marcam.previewDoc`, `drawModel({
+preview })`: the part as drawn, nothing asked of the engine, at most once a frame), and the setup
+dialog draws its preview; `scrubend` says whether the value let go is new, and if it is not, the
+project's own drawing comes back (`previewEnd`). An operation's fields have nothing to draw before
+they plan, so the view waits for the release. While one is pressed or dragged the panel is not drawn again under it (`held()` in
+`tree.js`). A click without moving (under 3 px) puts the caret where it was clicked, to type; Enter
+or leaving it sets it, Esc puts it back. What is typed may carry inches (`2in`, `2"`, `1/8 in`) and
+is read into the field's unit before the form reads it; what cannot be read or is outside the
+field's `min` and `max` stays red with the reason under it ("Highest is 90") and is not applied,
+never clamped. Arrows at the ends, the arrow keys and the wheel nudge one fine step; the wheel only
+once the pointer has rested on the field 300 ms or it has the focus (otherwise the pane scrolls).
+A field at its default is grey italic; an empty Auto field says Auto. Not scrub fields: tools,
+choices, checkboxes, positions and coordinates (`x`, `x_start`, `x_end`, `top`, `floor`,
+`index_a`, the ranges, the typed geometry under Advanced), the finish slider, lists and driven
+fields. Every single number is centred, a scrub field or not (`input.num`, decimal and number
+inputs); names and lists stay left. The viewer's toolbar (`.view-toggles`) is a card floating at the bottom
+centre of the 3D view, over it, so the view keeps all its room; the view cube stays in its corner.
+
+The toggles come in two sets (`machining.js`, `setViewMode`): planning (`marcam.view.plan`: the
+part with its toolpaths by default) and the simulation, which is the playback's controls open
+(`marcam.view.sim`: the simulated stock, no toolpaths). Opening the playback (`expand`, Playback)
+switches to the simulation's set, and folding or closing it switches back. Each set is remembered
+as it was left, and the material-left bar's extents are shared by both.
+
 ## Adding to the architecture
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Rotary pocket seam (survey item 17): `rotary_pocket.rs` with `seam = "part"` over a full turn
+puts the unrolled level's middle (`a_mid`) half a turn from the angle where the part, summed over
+the X range and its lowest within a tool's radius round, stands highest; ties (a rib narrower than
+the tool) go to the most part over three tools' widths, the rib's middle. The walls each side of
+the seam are cleared by the level's laps round its walls (`wall_laps`, main's v5.0.6), as every
+other wall; the item's own passes along them were dropped then (12-12: they added 80 s on its
+fixtures and 580 s on op_impeller and left the same).
+
+G-code operation (survey item 50): `strategy/custom.rs` accepts a verbatim program with no feed moves (lines alone); planned as the move to the safe height and back, which the post replaces by the lines (`post.rs`, at the operation's first motion), so they stand between the operations around it.

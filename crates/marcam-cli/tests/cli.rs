@@ -820,6 +820,29 @@ fn prism(x0: f32, x1: f32, yz: &[[f32; 2]]) -> Vec<u8> {
     stl(&tris)
 }
 
+/// A box's 12 triangles, wound outward.
+fn cuboid(lo: [f32; 3], hi: [f32; 3]) -> Vec<[[f32; 3]; 3]> {
+    let p = |k: usize| {
+        [
+            if k & 1 == 0 { lo[0] } else { hi[0] },
+            if k & 2 == 0 { lo[1] } else { hi[1] },
+            if k & 4 == 0 { lo[2] } else { hi[2] },
+        ]
+    };
+    // (each face's corners counter-clockwise seen from outside)
+    [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ]
+    .iter()
+    .flat_map(|f| [[p(f[0]), p(f[1]), p(f[2])], [p(f[0]), p(f[2]), p(f[3])]])
+    .collect()
+}
+
 /// The numbers `simulate` printed after "<name>: ... tool positions, " for its cells cut.
 fn cells_cut(stdout: &str) -> Vec<u64> {
     stdout
@@ -1055,4 +1078,112 @@ fn run_simulate_and_toolpath_check_the_operations() {
         .unwrap();
     assert!(!String::from_utf8_lossy(&o.stderr).contains("operation check"));
     std::fs::remove_dir_all(&out).ok();
+}
+
+#[test]
+fn left3d_measures_a_flat_part_on_a_fixture_in_its_own_frame() {
+    // (Mar, 2026-12-10: "on the 4th axis, the material-left check measures all the way around
+    // the bar. For a flat panel on a fixture, its numbers are meaningless": his dovetailed side
+    // on its saddle read 43.5 mm left, the air round it counted as a bar's stock)
+    let dir = out_dir("left3d-part-frame");
+    // the panel, 6 thick above the axis; its blank 3 mm thicker, on a block of a fixture
+    std::fs::write(
+        dir.join("panel.stl"),
+        stl(&cuboid([-60.0, -20.0, 6.0], [-10.0, 20.0, 12.0])),
+    )
+    .unwrap();
+    let mut stock = cuboid([-60.0, -20.0, 6.0], [-10.0, 20.0, 15.0]);
+    stock.extend(cuboid([-62.0, -12.0, -6.0], [-8.0, 12.0, 6.0]));
+    std::fs::write(dir.join("stock.stl"), stl(&stock)).unwrap();
+    let project = |floor: f64| {
+        format!(
+            r#"schema_version = "0.2"
+name = "a panel on a fixture"
+
+[[models]]
+id = "part"
+name = "panel.stl"
+kind = "mesh"
+file = "panel.stl"
+axis = "x"
+
+[[tools]]
+number = 1
+library = "makera-starter"
+tool = "spiral-o-3.175x25"
+
+[[setups]]
+id = "s1"
+name = "the panel at A0"
+kind = "indexed"
+machine = "makera-z1-4axis"
+clearance = 3.0
+part = ["part"]
+spindle_rpm = 12000
+
+[setups.stock]
+shape = "file"
+file = "stock.stl"
+min = [-62.0, -20.0, -6.0]
+max = [-8.0, 20.0, 15.0]
+
+[setups.holding]
+kind = "rotary_chuck"
+chuck = 20.0
+
+[[setups.operations]]
+id = "top"
+name = "face the panel's top"
+type = "raster3d"
+tool = 1
+indexes = [0.0]
+x_range = [-62.0, -8.0]
+y_range = [-22.0, 22.0]
+pattern = "zigzag"
+stepover = 0.5
+sample = 0.32
+step_down = 2.0
+floor = {floor}
+leave_z = 0.0
+leave_xy = 0.0
+feed = 1200.0
+plunge_feed = 360.0
+
+[[setups.outputs]]
+name = "panel"
+title = "panel"
+operations = ["top"]
+"#
+        )
+    };
+    let run = |floor: f64| {
+        let p = dir.join(format!("panel_{floor}.marcam.toml"));
+        std::fs::write(&p, project(floor)).unwrap();
+        let o = bin()
+            .args(["left3d", "--h", "0.2", "--json"])
+            .arg(&p)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap_or_else(|e| {
+            panic!(
+                "{e}: {}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            )
+        })
+    };
+    // faced to the part's top: nothing left on it, the fixture and the bar round it not counted
+    let done = run(12.0);
+    let most = done["max_left"].as_f64().unwrap();
+    assert!(done["part_frame"] == true && most < 0.05, "{done}");
+    // a floor left 0.3 mm over the top (planted): said, over the whole top
+    let high = run(12.3);
+    let most = high["max_left"].as_f64().unwrap();
+    let over = high["over"][2].as_u64().unwrap();
+    let z = high["max_xyz"][2].as_f64().unwrap();
+    assert!(
+        (0.25..0.36).contains(&most) && over > 1000 && (12.2..12.4).contains(&z),
+        "{high}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }
