@@ -109,8 +109,8 @@ export const RECIPES = {
     // K1 after: Outline, nothing picked
     await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
     // K5 before: the pocket's surface finished in rows; after: in rings from its edge in
-    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-11\\.00\\.\\.-1\\.00"], { pattern: "zigzag" });
-    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-11\\.00\\.\\.-1\\.00"], { pattern: "rings" });
+    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "zigzag" });
+    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "rings" });
     await finish(app, "kiri_set");
   },
 

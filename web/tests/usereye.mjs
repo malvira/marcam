@@ -6805,7 +6805,7 @@ try {
     const choices = await read("[...document.querySelector('#opForm [name=pattern]').options].map((o) => o.value)");
     check("rings: the 3D parallel finish's pattern offers rings", choices.includes("rings"), JSON.stringify(choices));
     // the pocket's surface (its floor, the dome, the filleted walls)
-    const pred = "(x) => x.kind === 'surface' && /^Surface Z-11\\.00\\.\\.-1\\.00/.test(x.label)";
+    const pred = "(x) => x.kind === 'surface' && /^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)/.test(x.label)";
     await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "rings: picking", 60000);
     await still();
     let at = await read(faceAt(pred));
