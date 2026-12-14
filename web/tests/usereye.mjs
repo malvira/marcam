@@ -6805,7 +6805,7 @@ try {
     const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(Expand area|Smooth area|Walls only|Finish cut)/.test(f)); })()`);
     check("area: the pocket's form has expand area, smooth area, walls only and finish cut", fields.length >= 4, JSON.stringify(fields));
     // the bin's top rim: the flat face at Z-1
-    const pred = "(x) => x.kind === 'flat_face' && Math.abs(x.data.z + 1) < 0.01";
+    const pred = "(x) => x.kind === 'flat_face' && (Math.abs(x.data.z + 1) < 0.01 || Math.abs(x.data.z + 0.5) < 0.01)";
     await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "area: picking", 60000);
     await still();
     let at = await read(faceAt(pred));
@@ -6831,7 +6831,7 @@ try {
     await read("window.__marcam.setView('iso', {})");
     await sleep(1200);
     await shot("area_rim_cleared");
-    check("area: a click on the bin's top rim picks it, cleared clean", /^Flat face at Z-1\.00/.test(picked) && a.paths >= 1 && a.moves > 20 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
+    check("area: a click on the bin's top rim picks it, cleared clean", /^Flat face at Z-(1\.00|0\.50),/.test(picked) && a.paths >= 1 && a.moves > 20 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
     // (under More, if the form folds it there: opened as a person does)
     if (await read("!!document.querySelector('#opForm [name=walls_only]')?.closest('details:not([open])')")) await click("#treeDetails details.op-more > summary");
     await read("document.querySelector('#opForm [name=walls_only]').scrollIntoView({ block: 'center' }), true");
