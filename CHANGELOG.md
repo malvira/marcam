@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye's NC exports writes its file again into a folder of its own (2026-12-14)
+
+Once in a survey ship's gate, "NC exports: written again from its line" found no new file within a minute, though the export's line said in sync (the page had written it). Chrome writes a download of the same name over the file by replacing it, and on Windows that fails when something still holds the old file. The second write now goes to an empty folder of its own, so nothing has to be replaced. If the file still doesn't come, the check reports what Chrome said of the download. The cause wasn't reproduced: a page download started 0, 7 or 12 s after its click always arrived (headless Chrome, CDP). Nothing in the app changes.
+
 ### G-code operation (survey item 50, branch feature/survey-50-gcode-op)
 
 - A custom toolpath posted verbatim may be lines alone, with no moves: an M0 to stop and check

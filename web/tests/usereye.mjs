@@ -5883,13 +5883,23 @@ try {
     await waitFor(async () => /out of sync/.test(await row()), "out of sync", 60000).catch(() => {});
     const r4 = await row();
     check("NC exports: the chamfer's feed changed, the toolpaths updated by themselves: its line says out of sync", /out of sync/.test(r4), r4);
+    // (12-14, a survey ship's gate: once the file written again never came, the line in sync: the page
+    // had written it. Chrome writes a download of the same name over the file there, by replacing
+    // it, which on Windows fails when something holds the old file then, a virus scan of the new
+    // file just written say) written again into a folder of its own, nothing there to replace; and
+    // what Chrome said of the download, should it not come
+    const dl2 = mkdtempSync(join(tmpdir(), "marcam-eye-dl-"));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl2, eventsEnabled: true });
+    const ev0 = events.length;
     await click("#treeExports .tree-exp button[data-act=writeexp]");
-    // (a download of the same name: Chrome writes it over the file, or beside it numbered)
-    const newer = () => readdirSync(dl).filter((f) => /^knob_turn_chamfer.*\.nc$/.test(f)).map((f) => [f, readFileSync(join(dl, f), "utf8")]).find(([, t]) => t && t !== text);
+    const newer = () => readdirSync(dl2).filter((f) => /^knob_turn_chamfer.*\.nc$/.test(f)).map((f) => [f, readFileSync(join(dl2, f), "utf8")]).find(([, t]) => t && t !== text);
     const [file2, text2] = (await waitFor(newer, "the file written again", 60000).catch(() => null)) || [null, ""];
     await settled();
     const r5 = await row();
-    check("NC exports: written again from its line: the file changed, in sync again", !!text2 && text2 !== text && /in sync/.test(r5) && !/out of sync/.test(r5), JSON.stringify({ file2, r5 }));
+    const said = text2 ? undefined : events.slice(ev0).filter((e) => /^Browser\.download/.test(e.method)).map((e) => e.params.state || e.params.suggestedFilename || e.method).slice(-6);
+    check("NC exports: written again from its line: the file changed, in sync again", !!text2 && text2 !== text && /in sync/.test(r5) && !/out of sync/.test(r5), JSON.stringify({ file2, r5, said }));
+    await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+    rmSync(dl2, { recursive: true, force: true });
     await shot("nc_exports");
     await clean("NC exports");
   }
