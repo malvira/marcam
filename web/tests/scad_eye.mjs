@@ -221,18 +221,25 @@ try {
   check("its groups, the comment above each as its caption and its values as in the file", firstOff < 0 && got.length === expected.length, firstOff < 0 ? `${got.length} rows` : `row ${firstOff}: ${JSON.stringify(got[firstOff])}, the file has ${JSON.stringify(expected[firstOff])}`);
   check("its Scoop group: Scoops off, Scoop_Radius 15", JSON.stringify(got.slice(-5)) === JSON.stringify([["group", "Scoop"], ["var", "Scoops", "false"], ["caption", "Scoop on the front of the bin"], ["var", "Scoop_Radius", "15"], ["caption", "Radius of the scoop (0.0 = no scoop, Recommended: 15.0 mm, Min.: 0.0 mm, Max.: 42.0 mm)"]]), JSON.stringify(got.slice(-5)));
   check("Label_Position: a list of Full, Left, Center, Right", (await js(`(() => { for (const l of document.querySelectorAll('#scadFields label')) if (l.firstChild.textContent.trim() === 'Label_Position') { const s = l.querySelector('select'); return s && [...s.options].map((o) => o.textContent).join(); } return null; })()`)) === "Full,Left,Center,Right");
-  await js("document.getElementById('scadFields').scrollIntoView({ block: 'start' })");
   const end = "document.querySelector('#scadFields > :last-child').scrollIntoView({ block: 'end' })";
   const start = "document.getElementById('scadFields').scrollIntoView({ block: 'start' })";
+  // (the browser's own scheme may be either: light set before the light look)
+  const look = "getComputedStyle(document.getElementById('scadFields')).color + ' on ' + getComputedStyle(document.body).backgroundColor";
+  await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await app.settle(400);
+  await js(start);
   await app.shot("scad_crlf_light");
   await js(end);
   await app.shot("scad_crlf_light_end");
+  const lightBg = await js(look);
   await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await app.settle(400);
   await js(start);
   await app.shot("scad_crlf_dark");
   await js(end);
   await app.shot("scad_crlf_dark_end");
+  const darkBg = await js(look);
+  check("the light and the dark look shot (two looks)", lightBg !== darkBg, `${lightBg} / ${darkBg}`);
   await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   const lfDir = mkdtempSync(join(tmpdir(), "marcam-scad-lf-"));
   const LF = join(lfDir, "UltraLightGridfinityBins.scad");

@@ -14,6 +14,19 @@
 
 (The toolpath literature survey's item 3) Rotary flowline on blade sides, rotary wall finishing and rotary adaptive finishing have a new field, **Lean**, next to Face the walls. `per_point` is the lean as it was: each point turned toward the wall on its own, as far as the part lets it, so on twisted blades with tight fillets A and Y could rock from one point to the next. `smooth` chooses the lean along the whole pass at once: near the wall's, changing as little as it can, A's turn capped, split only where nothing smooth goes on. On the twisted-blade test part (four blades twisting 2 degrees a mm, leaning 12 degrees, 0.5 mm root fillets, a 2 mm ball): flowline on both blade sides 15,727 → 12,516 moves, A turning back 304 → 184 times, the tool's rocking about its ball 5,619 → 1,104 degrees; wall finishing 1,674 → 465 degrees of rocking; adaptive finishing 109,694 → 86,481 moves, every wall faced. `per_point` stays the default until Mar picks.
 
+### Tests: scad_eye's light screenshot of a CRLF .scad is the light look (2026-12-14)
+
+scad_eye's "a CRLF .scad" section took its light screenshot before it set the light scheme, and the test browser starts dark: scad_crlf_light.png and scad_crlf_dark.png were the same dark picture. It now sets light before the light shot, and checks that the two looks differ. Nothing in the app changes.
+
+
+### A part's whole side clicked for a contour cuts the part out again (2026-12-14)
+
+Since walls became picks for a contour, a click on the side of a part whose side runs its whole height (the oval grip block) picked a wall traced to its foot instead of the part's outline, and the cut-out no longer cut the part free (full-31's e2e). An outer wall over the part's whole height is now its outline again, cut out through. A wall that stops short of the part's top or bottom (Mar's Gridfinity bins, under their base's band) and every inner wall stay walls.
+
+### usereye's path colours are looked at again until drawn (2026-12-14)
+
+The three swatch-colour checks in "the view's paths and setups" went red under load (full-31's ubuntu usereye-4, and twice in another thread's runs) and passed when run again by themselves: 7 runs alone on the PC, light and dark, all green. They took one screenshot 1.5 s after the view turned. Each now looks again every second, up to 10 s, until every operation's colour is seen where its path is. Nothing in the app changes.
+
 ### 3D chamfer on a vise (survey item 42, branch feature/survey-42-deburr3d)
 
 - A Chamfer with Edges "part" chamfers the part's own sharp edges that face up, at whatever

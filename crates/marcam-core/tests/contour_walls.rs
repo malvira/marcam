@@ -440,3 +440,44 @@ fn a_picked_walls_contour_spirals_down_it() {
     zs.dedup();
     assert!(zs.len() <= 25, "{} heights with spiral off", zs.len());
 }
+
+/// (2026-12-14, full-31's e2e: the oval grip block's side, clicked for its cut-out, was picked as a
+/// wall traced to its foot, and the part was not cut free) an outer wall that runs the part's whole
+/// height is the part's outline, cut out through: no wall pick of it. The bin's outer wall, under
+/// the band of its base, stays a wall; its pocket's wall too.
+#[test]
+fn a_full_height_outer_wall_is_the_outline_a_banded_one_a_wall() {
+    let frame = Frame::Xyz {
+        index_a: 0.0,
+        sides: false,
+        more: false,
+    };
+    let grip = Mesh::load(&root().join("tests/fixtures/picking/oval_grip.stl")).unwrap();
+    let p = pickables(&grip, frame);
+    let outer: Vec<_> = walls(&p)
+        .into_iter()
+        .filter(|x| x.data["side"] == "outside")
+        .collect();
+    assert!(
+        outer.is_empty(),
+        "{:?}",
+        outer.iter().map(|x| &x.label).collect::<Vec<_>>()
+    );
+    let outline = p
+        .iter()
+        .find(|x| x.kind == "outline")
+        .expect("the grip's outline");
+    assert!(outline.label.contains("cut it out"), "{}", outline.label);
+    // (the grip's two ovals' walls, inside: still walls)
+    assert!(walls(&p).iter().all(|x| x.data["side"] == "inside"));
+    // the bin: its outer wall stops under its base's band, below the part's top
+    let bin = Mesh::load(&fixture().join("bin.stl")).unwrap();
+    let (_, top) = bin.bounds().unwrap();
+    let w = pickables(&bin, frame);
+    let banded = walls(&w)
+        .into_iter()
+        .find(|x| x.data["side"] == "outside" && f(x, "top") - f(x, "bottom") > 12.0)
+        .expect("the bin's outer wall");
+    assert!(f(banded, "top") < top[2] - 0.05 || f(banded, "bottom") > 0.05);
+    assert!(walls(&w).iter().any(|x| x.data["side"] == "inside"));
+}
