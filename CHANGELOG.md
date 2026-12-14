@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Tests: scad_eye's light screenshot of a CRLF .scad is the light look (2026-12-14)
+
+scad_eye's "a CRLF .scad" section took its light screenshot before it set the light scheme, and the test browser starts dark: scad_crlf_light.png and scad_crlf_dark.png were the same dark picture. It now sets light before the light shot, and checks that the two looks differ. Nothing in the app changes.
+
+
 ### A part's whole side clicked for a contour cuts the part out again (2026-12-14)
 
 Since walls became picks for a contour, a click on the side of a part whose side runs its whole height (the oval grip block) picked a wall traced to its foot instead of the part's outline, and the cut-out no longer cut the part free (full-31's e2e). An outer wall over the part's whole height is now its outline again, cut out through. A wall that stops short of the part's top or bottom (Mar's Gridfinity bins, under their base's band) and every inner wall stay walls.
