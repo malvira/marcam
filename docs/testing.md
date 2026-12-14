@@ -515,7 +515,9 @@ Outline (Kiri:Moto set, K1): `crates/marcam-core/tests/outline.rs` on the op tes
 no gouge on the drafted wall or the foot fillet; outside only, inside only, through-holes and
 pockets left out as asked; ramps in, a wide cut-out further out, tabs at the bottom; and every
 rapid down only where the operation has cut (each level a little further out than the one above
-it, down over a loop cut above and across), on the roughing rapid test's cells. The usereye
+it, down over a loop cut above and across), on the roughing rapid test's cells; and every level's
+loop whole (no chord into the wall, no GOUGE note) on three stock heights at step-down 0.4, where
+a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
 

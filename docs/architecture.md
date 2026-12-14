@@ -65,7 +65,9 @@ defaults live in the engine, not in the page.
 on the part (the drop-cutter, the walls' stock to leave in the tool's radius) over a grid round it,
 then at each level traces where the tool stands above it (marching squares, each crossing halved
 onto the part to under a micron; a hair above the level, `FLOOR_TOL`, so a floor at the level's
-own height has a clean edge): loops with the part on the right, clockwise round the outside,
+own height has a clean edge; each segment's direction told by which corners are up, not by
+the crossing points' geometry, which a level a hair from a grid row puts on the corners): loops
+with the part on the right, clockwise round the outside,
 counter-clockwise round holes. A hole is through when most of what is free inside it has no part
 under it. The wide cut-out's passes are the same on the rest heights grown by each pass's
 distance (`disk_max`). Loops are cut nearest first, in down `ramp_along`'s ramp (a loop narrower

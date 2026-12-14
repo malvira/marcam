@@ -261,12 +261,6 @@ fn level_loops(g: &Grid, v: &[f64], z: f64, exact: Option<&dyn Fn([f64; 2]) -> f
             let k = j * nx + i;
             // the cell's edges: bottom, right, top, left (between corners 0-1, 1-2, 2-3, 3-0)
             let edges = [2 * k, 2 * (k + 1) + 1, 2 * (k + nx), 2 * k + 1];
-            let corner = [
-                [g.x(i), g.y(j)],
-                [g.x(i + 1), g.y(j)],
-                [g.x(i + 1), g.y(j + 1)],
-                [g.x(i), g.y(j + 1)],
-            ];
             let cross: Vec<usize> = (0..4).filter(|&e| u[e] != u[(e + 1) % 4]).collect();
             let pairs: Vec<(usize, usize)> = if cross.len() == 2 {
                 vec![(cross[0], cross[1])]
@@ -280,12 +274,11 @@ fn level_loops(g: &Grid, v: &[f64], z: f64, exact: Option<&dyn Fn([f64; 2]) -> f
                 }
             };
             for (ea, eb) in pairs {
-                // (an up corner next to edge ea: on the side the part is)
-                let q = if u[ea] { ea } else { (ea + 1) % 4 };
-                let (pa, pb) = (edge_point(edges[ea]), edge_point(edges[eb]));
-                let s = (pb[0] - pa[0]) * (corner[q][1] - pa[1])
-                    - (pb[1] - pa[1]) * (corner[q][0] - pa[0]);
-                segs.push(if s < 0.0 {
+                // the corner at edge ea's counter-clockwise end is on the right going from ea to
+                // eb: up, the segment goes that way. (Told by the crossing points' geometry, a
+                // level a hair from a grid row put them on the corners and the sign flipped by
+                // rounding: loops broke into pieces, closed by chords 0.2 mm into the part.)
+                segs.push(if u[(ea + 1) % 4] {
                     (edges[ea], edges[eb])
                 } else {
                     (edges[eb], edges[ea])

@@ -234,3 +234,30 @@ fn outline_comes_down_only_where_it_has_cut() {
         assert!(r.lines < most, "{extra}: {} lines", r.lines);
     }
 }
+
+/// (The app's check, stock fitted to the part, step-down 0.4) a level a hair from a grid row put
+/// the loop's crossing points on the grid's corners: their side told by geometry flipped by
+/// rounding, the loop broke into pieces and was closed by a chord 0.2 mm into the wall, which the
+/// plan's 2.5D check called a cut into the part. Every level whole, on three stock heights.
+#[test]
+fn outline_loops_stay_whole_at_every_level() {
+    for (lo, hi) in [
+        ([10.161, 4.161, -19.0], [61.839, 55.839, -0.5]),
+        ([10.161, 4.161, -18.5], [61.839, 55.839, 0.0]),
+        ([10.161, 4.161, -17.5], [61.839, 55.839, 1.0]),
+    ] {
+        let mut p = project(&[outline(json!({
+            "step_down": 0.4, "feed": 300.0, "plunge_feed": 60.0, "bottom": -15.5
+        }))]);
+        p["setups"][0]["stock"] = json!({"shape": "box", "min": lo, "max": hi});
+        let r = op_parts::run(&p);
+        op_parts::assert_clean(&r, "outline", 0.02);
+        let gouges: Vec<&String> = r
+            .tps
+            .iter()
+            .flat_map(|t| t.notes.iter())
+            .filter(|w| w.contains("GOUGE"))
+            .collect();
+        assert!(gouges.is_empty(), "stock {lo:?}..{hi:?}: {gouges:?}");
+    }
+}
