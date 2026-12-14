@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Walls picked for a contour (2026-12-14)
+
+Mar's Gridfinity bin: "there is no way to mill these walls". A contour took only the edge loops of flat faces and the part's outline (cut it out), so a click on a wall picked nothing: the bin's outer walls between its chamfered foot and stepped lip (picked only as the outline, to below the part's bottom), the outer walls of the bin turned over and the walls of its pocket (a surface, or the pocket's). Now a closed vertical wall, outer or inner, is a pick for a contour: a click on it picks it (an entry "Wall Z.. (outer|inner, .. mm round)"), and the contour traces it with the side of the mill, from the stock's top down to the wall's foot. Several walls are worked in turn. Where the part hangs over the wall above its foot (the stacking lip's ledge over the bin's pocket walls, 1.6 mm), no straight cutter from above reaches under it: the contour keeps that far off the wall, as close as it gets without cutting the part, and says so. `tests/contour_walls.rs`, usereye's "walls picked for a contour".
+
 ### A contour keeps a radius off corners tighter than the tool (2026-12-14)
 
 A contour's path was its outline's every edge moved over by the tool's radius and joined where they cross. Round a corner made of many short edges and rounder than the tool by less than that (a pocket's 1.1 mm corners for a 3.175 mm cutter), the moved edges crossed the wrong way and the path looped back out into the part: 0.35 mm into the corners of Mar's Gridfinity bin's pocket. Where the moved edges cross, the path is now the loop a radius from the outline, traced on a 0.02 mm grid: into such a corner only as far as the tool fits. Every other contour is as it was. `tests/contour_corners.rs`.

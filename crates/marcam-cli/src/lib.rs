@@ -52,7 +52,7 @@ USAGE:
   marcam pickables <project.json> [--setup <id>] [--model <id>] [--index <deg>]
                   [--type <operation>] [--json]
       The features of a setup's part an operation can be pointed at: holes,
-      pockets, flat faces, edge loops, surfaces (vise, indexed at --index) or
+      pockets, flat faces, edge loops, walls, surfaces (vise, indexed at --index) or
       cylindrical and revolved bands (rotary). --type: only those it takes.
   marcam work-zero <project> [--setup <id>] [--faces] [--json]
                   [--set <point>] [--offset <x,y,z>] [--wcs <G54..>] [--out <file>]

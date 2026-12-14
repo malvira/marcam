@@ -444,6 +444,12 @@ up in it: `tests/pickables.rs`'s `facing_cuts_over_holes_and_keeps_off_what_stan
 A contour round an outline whose corners are tighter than the tool keeps a radius off them all the way
 round (no loop back into the part): `tests/contour_corners.rs` (inside rounded squares, corners 0.5 to 1.5 mm round, a
 3.175 mm cutter).
+A contour traces a picked wall: `tests/contour_walls.rs` (the bin of `tests/fixtures/walls`, marcam-fixtures `bin_walls`:
+its outer wall, its pocket's wall and both, from the stock's top to each wall's foot a radius off it, no gouge; the band under
+its chamfered foot found hung over; and Mar's Gridfinity bin projects `fixtures-local/gridfinity/wood-gridfinity-bin-2.marcam`,
+its outer walls, and `-5.marcam`, its pocket's walls under the stacking lip's ledge, skipped without them), and usereye's
+"walls picked for a contour" (the bin's outer wall and its pocket's clicked for a contour, planned, no error; Mar's two bins too
+when they are there).
 
 The caches that make planning faster must not change a bit of what is planned or checked:
 `tests/plan_cache.rs` (operations reused), `crates/marcam-wasm/tests/cache_tool_change.rs` (full-30's

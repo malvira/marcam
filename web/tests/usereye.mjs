@@ -8358,6 +8358,90 @@ try {
     check("the pointer off the edge's entry: the part as it was", edgeOff.n === edgeRest.n && edgeOff.still === edgeRest.still, JSON.stringify({ rest: edgeRest.n, off: edgeOff.n }));
     await key("Escape");
   }
+  // ---------------------------------------------------------------- walls picked for a contour
+  // (Mar, 2026-12-14: "there is no way to mill these walls. I should be able to select them with a
+  // contour path"; then the walls inside the pocket, "a simple contour like path that just traces the
+  // wall and cuts them with the side of the mill") a bin like Mar's Gridfinity one, open side up: a
+  // contour added, its outer wall clicked on the part, then the pocket's wall; each an entry, the
+  // contour planned round them, no error. With Mar's own projects (fixtures-local) the same on his bin.
+  if (want("walls picked for a contour")) {
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 120000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const openFile = async (file) => {
+      await S("Page.navigate", { url });
+      await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [file], nodeId });
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-op, #tree .tree-setup').length > 0 && document.body.dataset.state !== 'busy'"), "the project", 60000);
+      await settled();
+    };
+    /** A contour added from the tree's add row (its tool, if the library asks), picking on. */
+    const addContour = async () => {
+      await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'contour'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row"), "the library", 4000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row");
+      await waitFor(() => read("window.__marcam.state.tree.pick?.mode.kinds.includes('wall') && !!window.__marcam.state.tree.pickMesh"), "picking for the contour", 60000);
+      await sleep(800);
+    };
+    /** The wall `pred` picks clicked on the part, as a person clicks it; its entry and the plan. */
+    const pickWall = async (pred, tag) => {
+      const at = await read(faceAt(pred));
+      if (!at) return { at: null };
+      const n = await read("document.querySelectorAll('#pickChips .pick-chip').length");
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await sleep(300);
+      const hover = await read("document.getElementById('pickInfo')?.textContent || ''");
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await waitFor(() => read(`document.querySelectorAll('#pickChips .pick-chip').length > ${n}`), "the wall's entry", 60000).catch(() => {});
+      await planned();
+      await sleep(1500);
+      await shot(tag);
+      return { at, hover, ...JSON.parse(await read("JSON.stringify({ chips: [...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.textContent.replace('×', '').trim()), notes: document.getElementById('pickNotes')?.textContent || '', state: [...document.querySelectorAll('#tree .tree-op.selected .op-state, #tree .tree-op .op-state')].map((e) => e.dataset.state).pop() || '', error: [document.getElementById('error'), document.getElementById('opErrors')].map((e) => e && !e.classList.contains('hidden') ? e.textContent.trim() : '').join('') })")) };
+    };
+    const fx = join(root, "tests", "fixtures", "walls");
+    const file = join(mkdtempSync(join(tmpdir(), "marcam-walls-")), "bin.marcam.json");
+    const project = JSON.parse(readFileSync(join(fx, "bin.project.json"), "utf8"));
+    writeFileSync(file, JSON.stringify({ format: "marcam-project", version: 1, project, meshes: { "bin.stl": readFileSync(join(fx, "bin.stl")).toString("base64") } }));
+    await openFile(file);
+    await addContour();
+    const outer = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top > 20", "walls_outer_picked");
+    check("walls: the bin's outer wall clicked for a contour: picked (its entry), planned round it, no error", !!outer.at && outer.chips.some((c) => /^Wall Z4\.75\.\.25\.00 \(outer/.test(c)) && outer.state === "planned" && !outer.error, JSON.stringify(outer));
+    const inner = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'inside'", "walls_inner_picked");
+    check("walls: the pocket's wall clicked too: both picked, planned, no error", !!inner.at && inner.chips.length === 2 && inner.chips.some((c) => /^Wall Z6\.50\.\.25\.00 \(inner/.test(c)) && inner.state === "planned" && !inner.error, JSON.stringify(inner));
+    // the toolpath drawn round the outer wall and in the pocket: the contour's lines in the view
+    const drawn = await read("(() => { const v = window.__marcam.state.three; let n = 0; v.scene.traverse((o) => { if ((o.isLine || o.isLineSegments) && o.visible && o.geometry?.attributes?.position) n += o.geometry.attributes.position.count; }); return n; })()");
+    check("walls: the contour's toolpath is drawn", drawn > 100, String(drawn));
+    await key("Escape");
+    // Mar's own bin (skipped without it): its outer walls, then (the bin turned over) its pocket's
+    const local = process.env.MARCAM_FIXTURES_LOCAL || join(root, "..", "fixtures-local");
+    for (const [name, setupName, pred, label] of [
+      ["wood-gridfinity-bin-2.marcam", null, "(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top - x.data.bottom > 12", "outer"],
+      ["wood-gridfinity-bin-5.marcam", "Setup 2", "(x) => x.kind === 'wall' && x.data.side === 'inside' && x.data.top - x.data.bottom > 12", "inner"],
+    ]) {
+      const f = join(local, "gridfinity", name);
+      if (!existsSync(f)) {
+        console.log(`      (skipped: no ${f})`);
+        continue;
+      }
+      await openFile(f);
+      if (setupName) {
+        await click("#tree .tree-setuphead .tree-label[data-act=setup]", `^${setupName}`);
+        await settled();
+      }
+      await addContour();
+      const got = await pickWall(pred, `walls_mars_${label}`);
+      check(`walls: Mar's bin (${name}): its ${label} wall clicked for a contour, picked and planned, no error`, !!got.at && got.chips.some((c) => /^Wall /.test(c)) && got.state === "planned" && !got.error, JSON.stringify(got));
+      await key("Escape");
+    }
+  }
   // ---------------------------------------------------------------- the work zero (WCS)
   // (Mar: "need a way to pick / edit the WCS for a setup") the setup's name clicked: its work
   // zero in its details, its triad in the view; Pick, the dots of the stock and the part, a hole;

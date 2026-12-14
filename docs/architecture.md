@@ -92,7 +92,8 @@ tightens the point spacing and the tolerance to the scallop; on the 4th axis, wh
 rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
-recognises features (holes, round bosses, pockets, faces, edge loops, bands) and fills an operation's fields
+recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
+contour traces one, outer or inner, down to its foot), bands) and fills an operation's fields
 from them (a thread mill: a hole inside, by its tap drill; a boss outside, at its size, warned when what is beside it
 leaves the tool no `room`; when planned on a vise it comes down and goes in on the side open furthest out on the
 block as the operations before it left it, as far out as that is open; a flat face for facing or a pocket: bounded by
