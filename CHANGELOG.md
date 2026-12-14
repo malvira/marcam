@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed: a drill's canned cycle after its own tool change
+
+- A drill operation set to write a canned cycle (on a machine that has them) that changed the tool
+  first, as the first operation of a program does, wrote its holes as moves instead. It is now
+  written as the cycle, after the tool change.
+
 ### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 - A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every

@@ -64,7 +64,8 @@ below; JSON reads too). It holds:
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck: `peck = 0`, one pass to the depth; a negative peck, or one that takes
   over 10 000 pecks, is refused; then `G80`) on a machine whose post has
-  `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it;
+  `"canned_cycles": true` (LinuxCNC's), switching from inverse-time feeds to G94 around it,
+  written at the operation's first motion (after its own tool change, when it has one);
   elsewhere as its moves, with a comment saying so. The toolpath keeps the moves, so the
   simulation and the checks are the same; the verifier and the G-code time estimate read
   the cycles as the moves they make.

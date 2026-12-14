@@ -840,7 +840,12 @@ pub fn drill(
         f64::INFINITY
     };
     if canned && !op.points.is_empty() {
-        if let Some(crate::Move::Operation { cycle, .. }) = b.moves.last_mut() {
+        // (its operation's mark: before the tool change, when it changes the tool; the last move
+        // only, a drill first with its tool lost the cycle)
+        if let Some(cycle) = b.moves.iter_mut().rev().find_map(|m| match m {
+            crate::Move::Operation { cycle, .. } => Some(cycle),
+            _ => None,
+        }) {
             *cycle = Some(Box::new(crate::toolpath::DrillCycle {
                 points: op.points.clone(),
                 bottom,
