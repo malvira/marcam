@@ -6769,6 +6769,7 @@ try {
   // (Kiri:Moto set, K4) a pocket on a picked area: the bin's top rim picked on kiri_set, cleared,
   // then its walls only, then the area shrunk
   if (want("kiri area")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
