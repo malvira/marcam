@@ -193,3 +193,33 @@ fn the_setups_tabs_saved_and_checked() {
     let got = marcam::project::jobs_from_any_with(&text, &libs, &move |src| src.load(&d).ok());
     assert!(got.is_err(), "a zero width taken");
 }
+
+#[test]
+fn the_setups_tabs_changed_plan_the_cut_outs_again() {
+    // (the app's plan cache: the outline planned, then the setup's tabs set; its plan not reused)
+    let job_of = |p: &Value| {
+        let mut p = p.clone();
+        p.as_object_mut().unwrap().remove("test_setup");
+        let libs = marcam::profiles::builtin_libraries();
+        let d = op_parts::dir();
+        let jobs = marcam::project::jobs_from_any_with(&p.to_string(), &libs, &move |src| {
+            src.load(&d).ok()
+        })
+        .unwrap();
+        jobs.into_iter().find(|(n, _)| n == "setup1").unwrap().1
+    };
+    let plain = job_of(&project(&[outline(json!({}))], None));
+    let tabbed = job_of(&project(&[outline(json!({}))], Some(tabs4())));
+    let mesh = marcam::load_mesh(&plain, &op_parts::dir()).unwrap();
+    let mut cache = marcam::PlanCache::default();
+    let a = marcam::plan_with_mesh_cached(&plain, mesh.as_ref(), &mut cache).unwrap();
+    let b = marcam::plan_with_mesh_cached(&tabbed, mesh.as_ref(), &mut cache).unwrap();
+    let lifts = |tps: &[marcam::toolpath::Toolpath]| {
+        tps.iter()
+            .flat_map(|t| t.moves.iter())
+            .filter(|m| matches!(m, Move::Line3 { z, .. } if (z - (BOTTOM + 1.5)).abs() < 1e-6))
+            .count()
+    };
+    assert_eq!(lifts(&a), 0);
+    assert!(lifts(&b) > 0, "the cached plan came back without the tabs");
+}

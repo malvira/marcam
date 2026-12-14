@@ -68,7 +68,8 @@ rest heights on a grid of at most about a million points, the loops traced as an
 its share by length); each given point is moved onto those loops' nearest point first (a click on
 the part's side lands on its wall; one more than 10 mm off is dropped). In the app the setup's Tabs
 line (`tree.js` `tabsPane`, `setupTabAt`: a ray onto the drawn part, its X and Y kept; within 3 mm
-of one placed, that one removed). A cut-out with no tabs of its own gets them in its `tab_points` (not saved):
+of one placed, that one removed). The tabs are in `job_key`, the plan cache's key for the whole setup:
+changed, every operation is planned again. A cut-out with no tabs of its own gets them in its `tab_points` (not saved):
 `contour` when it is outside and reaches the part's bottom (`cuts_free`), `outline` when it is
 not inside only and its bottom reaches the part's; each makes a tab span where its path passes
 nearest a centre (`outline::tab_spans`, within the tool and the offset). 3D roughing's cut-out

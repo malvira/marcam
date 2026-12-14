@@ -515,7 +515,8 @@ outline with the setup's 4 tabs rises onto them at 4 places, one on each side; w
 keeps those; stopped above the part's bottom it leaves none; one clicked beside the left wall is
 one tab there; an outside contour on the part's outline leaves the 4 (its own 3 win); 3D roughing's
 cut-out leaves none and says so; the setup's tabs are saved, and a zero width refused; a point
-clicked on the wall's top is moved onto the outline, one far off dropped. Its usereye section
+clicked on the wall's top is moved onto the outline, one far off dropped. With the plan cache, the outline planned
+and then the setup's tabs set is planned again with them. Its usereye section
 "kiri tabs": the vise setup's Tabs line clicked, Count, Width and Height in its pane, 4 typed (and
 a height): the outline planned again over them; a click on the part's side places one, again
 removes it.

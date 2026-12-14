@@ -1519,6 +1519,8 @@ pub(crate) fn job_key(job: &Job, mesh: Option<&Mesh>) -> u64 {
         job.spindle_rpm,
         &job.part.profile,
         &job.part.mesh,
+        // (K8: the setup's tabs, which its cut-outs leave)
+        &job.tabs,
     ))
     .unwrap_or_default();
     // (the stock carried from the setup before)
