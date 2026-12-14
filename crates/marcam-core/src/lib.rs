@@ -2229,6 +2229,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
     // (each operation's warnings: its number, the first and past the last of them, so that an NC
     // export of some of the operations says only theirs)
     let mut warn_ops: Vec<(u32, usize, usize)> = Vec::new();
+    // (the first operation of this program: what an in-process operation's stock came from,
+    // with the programs before when it saw them too)
+    let prog_first = *next_op;
     for op in &prog.operations {
         let (op_id, op_warn_start) = (*next_op, b.warnings.len());
         // the work it may take (see budget): counted until the end of this iteration
@@ -2377,6 +2380,9 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             && op.index_a().unwrap_or(0.0) == 0.0
             && in_process(op)
             && (job.carried.is_some() || has_cuts(&ctx.prior, &b.moves));
+        // (an NC export of some of the operations: it needs the ones whose cuts this one
+        // planned around, see export::left_out)
+        let on_stock_from = aware.then_some(if ctx.prior.is_empty() { prog_first } else { 0 });
         // planned before with everything the same: replay it (renumbered)
         if !ctx.tools_so_far.contains(&number) {
             ctx.tools_so_far.push(number);
@@ -2425,8 +2431,14 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     return Err(Error::Invalid(why.clone()));
                 }
                 let mut moves = hit.moves.clone();
-                if let Some(Move::Operation { id, .. }) = moves.first_mut() {
+                if let Some(Move::Operation {
+                    id,
+                    on_stock_from: from,
+                    ..
+                }) = moves.first_mut()
+                {
                     *id = *next_op;
+                    *from = on_stock_from;
                 }
                 b.moves.extend(moves);
                 // (Mar, 2026-12-09: a replan clears the toolpaths and draws them again as they are
@@ -2451,6 +2463,13 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
         b.warnings.extend(x_warning);
         let op_number = *next_op;
         b.operation(*next_op, op_name(op));
+        if let Some(Move::Operation {
+            on_stock_from: from,
+            ..
+        }) = b.moves.last_mut()
+        {
+            *from = on_stock_from;
+        }
         // (survey item 26) rotary finishing's runs at one A on a circle in X-Z: arcs
         if let Operation::RotaryFinish(o) | Operation::RotaryParallel(o) = op {
             if o.arc_fit {

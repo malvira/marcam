@@ -284,3 +284,38 @@ fn a_facing_or_pocket_alone_plans_as_before() {
         );
     }
 }
+
+#[test]
+fn an_export_without_the_cut_a_facing_skips_is_refused() {
+    // (machine safety) a named NC export posts the operations as planned for the setup: the
+    // facing after the pocket skips what the pocket cleared, so an export of the facing without
+    // the pocket (and no export before it holding the pocket) would cut stock it took for air
+    let pocket = json!({"id": "p0", "type": "pocket", "tool": 1, "rect": [8.0, 8.0, 32.0, 32.0], "depth": 5.0, "step_down": 1.0, "stepover": 0.5, "feed": 300.0, "plunge_feed": 60.0});
+    let tps = marcam::plan(&jobs(&plate_with(json!([pocket, face("f", 3.0)])))[0].1).unwrap();
+    let from: Vec<(u32, Option<u32>)> = tps
+        .iter()
+        .flat_map(|t| &t.moves)
+        .filter_map(|m| match m {
+            Move::Operation {
+                id, on_stock_from, ..
+            } => Some((*id, *on_stock_from)),
+            _ => None,
+        })
+        .collect();
+    // the pocket cut the block as it came; the facing planned on what the pocket left
+    assert_eq!(from, vec![(0, None), (1, Some(0))]);
+    let left = |picked: &[u32], before: &[u32]| {
+        marcam::export::left_out(&tps, &|k| picked.contains(&k), &|k| before.contains(&k))
+    };
+    // the facing alone: it needs the pocket
+    assert_eq!(left(&[1], &[]), vec![(1, vec![0])]);
+    // the pocket in an export before it, or in the same one: written
+    assert!(left(&[1], &[0]).is_empty());
+    assert!(left(&[0, 1], &[]).is_empty());
+    // the pocket alone needs nothing
+    assert!(left(&[0], &[]).is_empty());
+    // the facing with nothing before it: planned on the block as it came, written alone
+    let alone = marcam::plan(&jobs(&plate_with(json!([face("f", 3.0)])))[0].1).unwrap();
+    assert!(marcam::export::left_out(&alone, &|_| true, &|_| false).is_empty());
+    assert!(marcam::export::left_out(&alone, &|k| k == 0, &|_| false).is_empty());
+}

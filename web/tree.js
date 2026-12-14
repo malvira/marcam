@@ -732,6 +732,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     if (t.expBusy.has(k) || states.includes("planning")) return ["generating", "⟳", "Generating: its G-code is being made from its operations' toolpaths"];
     const res = exportResult(s, e.name);
     if (!res || states.includes("pending")) return ["waiting", "◌", "Waiting on its operations' toolpaths"];
+    if (res.refused) return ["error", "⚠", res.refused];
     if (!res.fingerprint) return ["error", "⚠", "Nothing to write: none of its operations is planned (tick some, or enable them)"];
     if (states.includes("error")) return ["error", "⚠", `Ready without ${res.missing?.length || "some"} of its operations: they are not planned (see their messages)`];
     return ["ready", "●", `Ready: its G-code made from the toolpaths (${res.lines.toLocaleString("en")} lines)`];
