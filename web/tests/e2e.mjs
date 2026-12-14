@@ -2631,6 +2631,10 @@ try {
     // (the background simulation after the plan stopped first: on a slow machine it takes minutes)
     await stopBackground();
     await js("document.getElementById('simOpen').click(); true");
+    // (full-31: Stock switched off while the playback was still being opened, with the stock
+    // simulated along, as the simulation's toggles have it: that playback came up with its
+    // stock all the same. Opened first, then Stock off: made again without it.)
+    await waitFor(() => js("window.__marcam.state.machining.open && !!window.__marcam.state.machining.session"), "the playback open", 240000);
     // (the simulation's own toggles: Stock off there, the playback made again without it)
     await js("const s = document.getElementById('simStock'); s.checked = false; s.dispatchEvent(new Event('change')); true");
     await waitFor(() => js("window.__marcam.state.machining.open && window.__marcam.state.machining.session?.path_only === true"), "the playback without stock", 60000);
