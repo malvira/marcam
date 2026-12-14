@@ -8420,6 +8420,9 @@ try {
     check("walls: the bin's three walls listed as found, ready to pick, the outer first", found0.length === 3 && /^\+ Wall Z4\.75\.\.25\.00 \(outer/.test(found0[0]) && found0.some((f) => /\(inner/.test(f)), JSON.stringify(found0));
     const outer = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'outside' && x.data.top > 20", "walls_outer_picked");
     check("walls: the bin's outer wall clicked for a contour: picked (its entry), planned round it, no error", !!outer.at && outer.chips.some((c) => /^Wall Z4\.75\.\.25\.00 \(outer/.test(c)) && outer.state === "planned" && !outer.error, JSON.stringify(outer));
+    // (Mar: "circle around the wall in a spiral") picking the wall turned Spiral on, in its form
+    const spiral = await read("(() => { const e = document.querySelector('#tree form input[name=spiral]'); return e ? e.checked : null; })()");
+    check("walls: picking the wall turned the contour's Spiral on", spiral === true, String(spiral));
     const inner = await pickWall("(x) => x.kind === 'wall' && x.data.side === 'inside'", "walls_inner_picked");
     check("walls: the pocket's wall clicked too: both picked, planned, no error", !!inner.at && inner.chips.length === 2 && inner.chips.some((c) => /^Wall Z6\.50\.\.25\.00 \(inner/.test(c)) && inner.state === "planned" && !inner.error, JSON.stringify(inner));
     // the toolpath drawn round the outer wall and in the pocket: the contour's lines in the view

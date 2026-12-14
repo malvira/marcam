@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A contour spirals down a wall (2026-12-14)
+
+Mar: "have the end mill circle around the wall in a spiral". A contour takes Spiral: one continuous ramp down round its outline (at most the step down a lap, the same each lap) and then a lap at the bottom, instead of a lap at each level with a step down between. With tabs it ramps down to their top so, then goes level by level over them. Picking a wall turns it on; other contours keep their levels unless it is ticked.
+
 ### Walls found listed to pick for a contour (2026-12-14)
 
 Mar: "I would want marcam to detect the edges / contours and add them to the pick list". Picking for a contour, the closed walls found on the part that are not picked yet are listed under the picked ones (Found:, outer walls first, longest first). A click on one picks it, as a click on the wall in the view does; hovering one lights the wall on the part.

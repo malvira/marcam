@@ -1114,6 +1114,61 @@ pub fn contour(
     } else {
         Vec::new()
     };
+    // spiral: one ramp round and round from the top down to the bottom (with tabs: their top),
+    // at most a step down a lap, then a lap there; the levels below the tabs' top as before
+    let spiral_to = if tabs.is_empty() {
+        bottom
+    } else {
+        tab_top.max(bottom)
+    };
+    if op.spiral && spiral_to < top - 1e-9 {
+        let [x, y] = arc_in.first().copied().unwrap_or(p0);
+        enter(
+            b,
+            safe,
+            x,
+            y,
+            top + op.step_down.max(0.5),
+            top,
+            op.plunge_feed,
+        );
+        for q in arc_in.iter().skip(1) {
+            b.line3(q[0], q[1], top, UP, op.feed);
+        }
+        let ring: Vec<[f64; 2]> = path
+            .iter()
+            .skip(1)
+            .chain(std::iter::once(&path[0]))
+            .copied()
+            .collect();
+        let lap: f64 = (0..path.len())
+            .map(|i| {
+                let (a, c) = (path[i], path[(i + 1) % path.len()]);
+                (c[0] - a[0]).dhypot(c[1] - a[1])
+            })
+            .sum::<f64>()
+            .max(1e-9);
+        let laps = ((top - spiral_to) / op.step_down - 1e-9).ceil().max(1.0) as usize;
+        let drop = (top - spiral_to) / (laps as f64 * lap);
+        let mut gone = 0.0;
+        let mut at = p0;
+        for _ in 0..laps {
+            for &q in &ring {
+                gone += (q[0] - at[0]).dhypot(q[1] - at[1]);
+                at = q;
+                b.line3(q[0], q[1], (top - gone * drop).max(spiral_to), UP, op.feed);
+            }
+        }
+        // the last lap flat, at the bottom
+        for &q in &ring {
+            b.line3(q[0], q[1], spiral_to, UP, op.feed);
+        }
+        for q in &arc_out {
+            b.line3(q[0], q[1], spiral_to, UP, op.feed);
+        }
+        leave(b, safe);
+        zs.retain(|&z| z < spiral_to - 1e-9);
+    }
     for z in zs {
         if crate::budget::over() {
             break;

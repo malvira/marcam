@@ -259,7 +259,7 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     the fields picked features set on an operation of that type (drill: points, top, depth,
     peck; pocket: paths, top, depth, and `follow_floor` for one whose floor is not flat (its
     `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
-    its outline); contour: path, side, top, depth; face: depth; finishing:
+    its outline); contour: path, side, top, depth (a wall: spiral on too); face: depth; finishing:
     faces; rotary roughing: x_range), and notes such as "use Bore instead" for a hole the
     tool cannot drill. Python: `marcam.pickables(project, mesh, setup=...)` and
     `marcam.apply_picks(project, type, ids, mesh, ...)`; C: `marcam_pickables`,

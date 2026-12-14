@@ -882,6 +882,7 @@ fn types() -> Vec<OperationType> {
                 p("depth", "number", "mm", "Depth below the top.").min(0.01),
                 p("top", "number", "mm", "Top (default: stock top).").opt(Value::Null),
                 p("step_down", "number", "mm", "Depth per pass.").min(0.01),
+                p("spiral", "boolean", "", "One continuous ramp down round the outline (at most the step down a lap), then a lap at the bottom, instead of a lap at each level; with tabs down to their top so. Picking a wall turns it on.").opt(json!(false)),
                 p("direction", "choice", "", "Climb (the usual on a rigid machine) or conventional milling, spindle clockwise; new operations take the machine's preference.").choices(&["climb", "conventional"]).opt(json!("climb")),
                 p("tabs", "integer", "", "Tabs left to hold the part (0: none), evenly round the outline.").opt(json!(0)).min(0.0).max(64.0),
                 p("tab_at", "numbers", "", "Tabs placed by hand (a click on the outline in the 3D view): each a fraction of the way round the outline as written, so it stays put when replanned or the model is replaced.").opt(json!([])),

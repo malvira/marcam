@@ -447,8 +447,8 @@ round (no loop back into the part): `tests/contour_corners.rs` (inside rounded s
 A contour traces a picked wall: `tests/contour_walls.rs` (the bin of `tests/fixtures/walls`, marcam-fixtures `bin_walls`:
 its outer wall, its pocket's wall and both, from the stock's top to each wall's foot a radius off it, no gouge; the band under
 its chamfered foot found hung over; and Mar's Gridfinity bin projects `fixtures-local/gridfinity/wood-gridfinity-bin-2.marcam`,
-its outer walls, and `-5.marcam`, its pocket's walls under the stacking lip's ledge, skipped without them), and usereye's
-"walls picked for a contour" (the bin's three walls listed as found before any click, outer first; its outer wall and its pocket's clicked for a contour, planned, no error; the one left picked from the found list; Mar's two bins too
+its outer walls, and `-5.marcam`, its pocket's walls under the stacking lip's ledge, skipped without them); a picked wall's contour spirals down it (`a_picked_walls_contour_spirals_down_it`: never up while cutting, at most a step down a lap, a whole lap at the foot, a ramp in the G-code; off, a lap a level) and `contour_tabs.rs` spirals down to the tabs' top, then steps over them, and usereye's
+"walls picked for a contour" (the bin's three walls listed as found before any click, outer first; its outer wall and its pocket's clicked for a contour, planned, no error, Spiral turned on; the one left picked from the found list; Mar's two bins too
 when they are there).
 
 The caches that make planning faster must not change a bit of what is planned or checked:

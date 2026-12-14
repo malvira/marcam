@@ -1872,6 +1872,8 @@ pub fn apply(
                 p.data["path"].clone()
             };
             v.insert("path".into(), path);
+            // (Mar: "have the end mill circle around the wall in a spiral") down it in one ramp
+            v.insert("spiral".into(), json!(true));
             v.insert("side".into(), p.data["side"].clone());
             v.insert("top".into(), json!(round_um(top)));
             v.insert(

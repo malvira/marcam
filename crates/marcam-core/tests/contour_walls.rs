@@ -354,3 +354,89 @@ fn mars_bin_outer_walls() {
 fn mars_bin_pocket_walls() {
     marss_wall("wood-gridfinity-bin-5.marcam", "setup2", "inside");
 }
+
+/// (Mar: "have the end mill circle around the wall in a spiral") a picked wall's contour goes
+/// down it in one continuous ramp, at most a step down a lap, then a flat lap at its foot: no
+/// level by level steps (as with spiral off).
+#[test]
+fn a_picked_walls_contour_spirals_down_it() {
+    let dir = fixture();
+    let project: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("bin.project.json")).unwrap())
+            .unwrap();
+    let mesh = Mesh::load(&dir.join("bin.stl")).unwrap();
+    let p = pickables(
+        &mesh,
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+            more: false,
+        },
+    );
+    let outer = *walls(&p)
+        .iter()
+        .find(|x| x.data["side"] == "outside" && f(x, "top") > 20.0)
+        .unwrap();
+    let cx = ApplyContext {
+        stock_top: Some(26.0),
+        tool_diameter: Some(3.175),
+        model: "bin".into(),
+        op: None,
+    };
+    let op = contour("spiral", &[outer], &cx, 1);
+    assert_eq!(op["spiral"], json!(true), "picking a wall turns spiral on");
+    let run = plan(&project, &dir, "vise", std::slice::from_ref(&op));
+    assert!(run.gouge <= 0.01, "{:.4} mm into the part", run.gouge);
+    // the cutting moves below the stock's top, in order
+    let low = cuts(&run.tps, 25.999);
+    assert!(!low.is_empty());
+    // never up while cutting, and down a little at every move until the foot
+    for w in low.windows(2) {
+        assert!(w[1][2] <= w[0][2] + 1e-6, "up while cutting: {w:?}");
+    }
+    let lap = f(outer, "length") + std::f64::consts::TAU * 3.175 / 2.0;
+    let foot = 4.75;
+    let ramp: Vec<&[f64; 3]> = low.iter().filter(|q| q[2] > foot + 1e-6).collect();
+    let mut s = 0.0;
+    for w in ramp.windows(2) {
+        s += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    }
+    let dz = ramp[0][2] - ramp[ramp.len() - 1][2];
+    assert!(
+        dz / s * lap <= 1.0 + 1e-3,
+        "{:.3} mm a lap, step down 1",
+        dz / s * lap
+    );
+    // many heights, not a few levels; a whole lap at the foot
+    let mut zs: Vec<i64> = low.iter().map(|q| (q[2] * 1e4).round() as i64).collect();
+    zs.dedup();
+    assert!(zs.len() > 100, "{} heights", zs.len());
+    let flat: Vec<&[f64; 3]> = low.iter().filter(|q| (q[2] - foot).abs() < 1e-6).collect();
+    let mut at_foot = 0.0;
+    for w in flat.windows(2) {
+        at_foot += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    }
+    assert!(
+        at_foot >= lap * 0.95,
+        "{at_foot:.2} mm at the foot, a lap {lap:.2}"
+    );
+    // the G-code ramps: Z on the cutting moves round the wall
+    let g = run.nc.join("\n");
+    let ramping = g
+        .lines()
+        .filter(|l| l.starts_with("G1") || l.starts_with('X') || l.starts_with('Y'))
+        .filter(|l| l.contains('X') && l.contains('Z'))
+        .count();
+    assert!(ramping > 50, "{ramping} moves in XY and Z at once");
+    // off: a lap at each level, as before
+    let mut off = op.clone();
+    off["spiral"] = json!(false);
+    let run = plan(&project, &dir, "vise", &[off]);
+    let mut zs: Vec<i64> = cuts(&run.tps, 25.999)
+        .iter()
+        .map(|q| (q[2] * 1e4).round() as i64)
+        .collect();
+    zs.sort();
+    zs.dedup();
+    assert!(zs.len() <= 25, "{} heights with spiral off", zs.len());
+}
