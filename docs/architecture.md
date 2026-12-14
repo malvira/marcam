@@ -239,6 +239,13 @@ slot of the tool in the spindle. Planning (`fit_changer` in `lib.rs`) adds the p
 keeps the tools' own numbers, which the simulation and the checks look the tools up by; the post
 writes each change as its slot (`changer::fit` again on the same changes).
 
+A `Move::Dwell { s }` (Kiri:Moto set, K7) holds the tool where it is: a drill's `dwell` at each
+hole's bottom, posted as `G4 P<s>` (seconds); the simulation and the checks pass over it, the
+G-code estimate counts it. A drill's `mark` cuts each hole only that deep, in one pass. A canned
+cycle with a dwell and no pecks is `G82 ... P<s>` (`DrillCycle::dwell`; with pecks the moves, as
+G83 has no dwell); the verifier and the estimate read G82 as the moves and the dwell it makes. A
+cycle is written at its operation's first motion, after the tool change it may begin with.
+
 More mesh features (survey item 44): a setup's `features = "more"` sets `Frame::Xyz.more`
 (`pickables::setup_part`); recognition then also adds, from what it found already
 (`more_features`), counterbores (a blind hole over a narrower one on its axis), slots (a pocket

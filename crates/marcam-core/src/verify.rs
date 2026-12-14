@@ -99,7 +99,7 @@ pub(crate) fn words(line: &str) -> Vec<(char, f64)> {
 /// from. Other lines are as they are.
 pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>)> {
     use std::borrow::Cow;
-    if !text.contains("G81") && !text.contains("G83") {
+    if !text.contains("G81") && !text.contains("G82") && !text.contains("G83") {
         return text
             .lines()
             .enumerate()
@@ -108,8 +108,8 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
     }
     let f3 = |v: f64| format!("{v:.4}");
     let mut out = Vec::new();
-    // the cycle in force: (83 or 81, Z, R, Q, F), the return to the initial level (G98)
-    let mut cycle: Option<(u32, f64, f64, f64, f64)> = None;
+    // the cycle in force: (83, 82 or 81, Z, R, Q, F, P), the return to the initial level (G98)
+    let mut cycle: Option<(u32, f64, f64, f64, f64, f64)> = None;
     let mut initial_level = true;
     let mut z_now: Option<f64> = None;
     let mut initial: f64 = 0.0;
@@ -127,7 +127,10 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
         if g.contains(&990) {
             initial_level = false;
         }
-        let starts = g.iter().find(|&&x| x == 810 || x == 830).copied();
+        let starts = g
+            .iter()
+            .find(|&&x| x == 810 || x == 820 || x == 830)
+            .copied();
         if g.contains(&800) || g.iter().any(|&x| x <= 30) {
             cycle = None;
         }
@@ -135,13 +138,14 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
             if cycle.is_none() {
                 initial = z_now.unwrap_or(0.0);
             }
-            let prev = cycle.unwrap_or((s / 10, 0.0, 0.0, 0.0, 0.0));
+            let prev = cycle.unwrap_or((s / 10, 0.0, 0.0, 0.0, 0.0, 0.0));
             cycle = Some((
                 s / 10,
                 val('Z').unwrap_or(prev.1),
                 val('R').unwrap_or(prev.2),
                 val('Q').unwrap_or(prev.3),
                 val('F').unwrap_or(prev.4),
+                val('P').unwrap_or(prev.5),
             ));
         }
         let hole =
@@ -153,7 +157,7 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
             out.push((i, Cow::Borrowed(line)));
             continue;
         }
-        let (kind, bottom, r, q, f) = cycle.expect("in a cycle");
+        let (kind, bottom, r, q, f, p) = cycle.expect("in a cycle");
         let mut xy = String::new();
         if let Some(x) = val('X') {
             xy += &format!(" X{}", f3(x));
@@ -178,6 +182,9 @@ pub(crate) fn expand_cycles(text: &str) -> Vec<(usize, std::borrow::Cow<'_, str>
             }
         } else {
             push(format!("G1 Z{} F{f}", f3(bottom)));
+            if kind == 82 && p > 0.0 {
+                push(format!("G4 P{}", f3(p)));
+            }
         }
         push(format!("G0 Z{}", f3(back)));
         z_now = Some(back);

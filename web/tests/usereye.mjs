@@ -6765,6 +6765,84 @@ try {
       b.op?.omit_through === true && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, omit: b.op?.omit_through, tabs: b.tabs, error: b.error }));
     await clean("kiri outline");
   }
+  // ---------------------------------------------------------------- kiri drill
+  // (Kiri:Moto set, K7) drilling's extras on kiri_set: a hole picked, Mark only and Dwell in the
+  // form; marked: one feed down each hole, fewer points; a dwell: G4 at each hole's bottom
+  if (want("kiri drill")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Drilling / pecking (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Drill 3 x 12"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Drill 3 x 12");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=mark]')"), "the drill's form", 60000);
+    await settled();
+    // a hole picked
+    const pred = "(x) => x.kind === 'hole' && /^Hole 4\\.00/.test(x.label)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "drill: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["top", "iso", "front"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'drill') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => vis(l)).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const progs = st.result?.programs || []; const moves = progs.reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const g4 = progs.reduce((n, p) => n + ((p.gcode || '').match(/^G4 P1\\.000?$/gm) || []).length, 0); return { points: op?.points?.length || 0, mark: op?.mark, dwell: op?.dwell, fields: fields.filter((f) => /^(mark only|dwell)/i.test(f)), moves, g4, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("drill_holes");
+    check("drill: a hole picked, Mark only and Dwell in the form, planned clean", a.points >= 1 && a.fields.length === 2 && a.moves > 3 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify(a));
+    const setField = (name, v) => read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await setField("mark", "0.5");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    check("drill: Mark only 0.5: planned again clean, fewer points (one feed down each hole)", b.mark === 0.5 && b.moves > 3 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, ...b }));
+    await setField("mark", "0");
+    await setField("dwell", "1");
+    await settled();
+    await idle();
+    await settled();
+    const c = await look();
+    await shot("drill_dwell");
+    check("drill: Dwell 1 s: the program holds at each hole's bottom (G4 P1)", c.dwell === 1 && c.g4 === c.points && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
+    await clean("kiri drill");
+  }
   // ---------------------------------------------------------------- tool sequence
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean

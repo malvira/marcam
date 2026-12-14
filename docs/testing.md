@@ -514,6 +514,14 @@ A drill's canned cycle after its own tool change: `crates/marcam-core/tests/cann
 on `kiri_set`, a drill first in its program with `canned` on LinuxCNC's post: two `G81` lines
 after the `M6`, and no feed down to the bottom written as well.
 
+Drilling's extras (Kiri:Moto set, K7): `crates/marcam-core/tests/drill_extras.rs` on
+`kiri_set`'s two holes: mark only spots each in one feed (the peck set or not), quicker; a dwell is
+a `Move::Dwell` after each bottom, `G4 P1.5` twice, the estimate 3 s longer; in a canned cycle on
+LinuxCNC's post `G82 ... P1.5` (no G4), read by the verifier and the estimate; with pecks, the
+moves; a negative mark or dwell is refused. The usereye section "kiri drill" adds Drilling with
+the 3 mm drill, picks a hole, sees Mark only and Dwell, marks (fewer points) and dwells (a `G4 P1`
+per hole).
+
 Outline (Kiri:Moto set, K1): `crates/marcam-core/tests/outline.rs` on the op test part
 `kiri_set` (a project built in code): the outer wall and the pocket's wall in one operation with
 no gouge on the drafted wall or the foot fillet; outside only, inside only, through-holes and

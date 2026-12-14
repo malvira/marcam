@@ -8,6 +8,12 @@
   first, as the first operation of a program does, wrote its holes as moves instead. It is now
   written as the cycle, after the tool change.
 
+### Drilling: mark only and a dwell (Kiri:Moto set K7, branch feature/kiri-k7-drill)
+
+- Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot
+  or centre drill before the drill, or holes to drill by hand. Dwell holds the drill at the
+  bottom of each hole for some seconds (G4, or G82 when written as a canned cycle).
+
 ### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 - A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every

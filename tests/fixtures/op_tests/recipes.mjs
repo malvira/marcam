@@ -108,6 +108,11 @@ export const RECIPES = {
     await op(app, "3D waterline finishing", T.flat25, [], { min_slope: 0, step_down: 2 });
     // K1 after: Outline, nothing picked
     await op(app, "Outline (3-axis)", T.flat25, [], { step_down: 2 });
+    // K7 before: the two through-holes pecked; after: spotted (mark only, a dwell), then drilled
+    // with a dwell at the bottom
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"]);
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"], { mark: 0.5, dwell: 0.5 });
+    await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"], { peck: 0, dwell: 1 });
     await finish(app, "kiri_set");
   },
 

@@ -831,15 +831,26 @@ pub fn drill(
             op.peck, op.depth
         ));
     }
+    if !(op.mark.is_finite() && op.mark >= 0.0 && op.dwell.is_finite() && op.dwell >= 0.0) {
+        return Err(format!(
+            "drill: mark ({}) and dwell ({}) must be 0 or more",
+            op.mark, op.dwell
+        ));
+    }
     let top = op.top.unwrap_or(stock.max[2]);
-    let bottom = top - op.depth;
+    // (K7) mark only: a spot that deep, in one pass
+    let marking = op.mark > 0.0;
+    let bottom = top - if marking { op.mark } else { op.depth };
+    let dwell = (op.dwell > 0.0).then_some(op.dwell);
     // (no pecking: the whole depth at once)
-    let peck = if op.peck > 0.0 {
+    let peck = if op.peck > 0.0 && !marking {
         op.peck
     } else {
         f64::INFINITY
     };
-    if canned && !op.points.is_empty() {
+    let cycle_peck = (!marking && op.peck > 1e-9 && op.peck < op.depth - 1e-9).then_some(op.peck);
+    // (a dwell with pecks: G83 has none, so the moves)
+    if canned && !op.points.is_empty() && !(cycle_peck.is_some() && dwell.is_some()) {
         // (its operation's mark: before the tool change, when it changes the tool; the last move
         // only, a drill first with its tool lost the cycle)
         if let Some(cycle) = b.moves.iter_mut().rev().find_map(|m| match m {
@@ -850,9 +861,10 @@ pub fn drill(
                 points: op.points.clone(),
                 bottom,
                 r: top + op.retract,
-                peck: (op.peck > 1e-9 && op.peck < op.depth - 1e-9).then_some(op.peck),
+                peck: cycle_peck,
                 feed: op.feed,
                 safe,
+                dwell,
             }));
         }
     }
@@ -870,6 +882,11 @@ pub fn drill(
             // (always deeper: a peck too small to move z is the last one, to the bottom)
             let next = if next < z { next } else { bottom };
             b.line3(x, y, next, UP, op.feed);
+            if next <= bottom + 1e-9 {
+                if let Some(s) = dwell {
+                    b.dwell(s);
+                }
+            }
             b.rapid3(None, None, Some(from + op.retract));
             if next > bottom + 1e-9 {
                 b.rapid3(None, None, Some(next + 0.2));
