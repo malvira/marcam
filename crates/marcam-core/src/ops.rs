@@ -733,6 +733,8 @@ fn types() -> Vec<OperationType> {
                 p("boundary_offset", "number", "mm", "Grow the faced area this far past its boundary (the picked faces' outlines, or the stock's); negative: shrink it.").opt(json!(0.0)),
                 p("outward_only", "boolean", "", "The boundary offset grows the picked outline outward only, not into its openings (where the part stands inside them).").opt(json!(false)),
                 p("clear_to_stock", "boolean", "", "Face everything of the stock at this depth, out to its edges (its corners too), round what of the part stands above it.").opt(json!(false)),
+                p("x_range", "vec2", "mm", "The faced area's X extent [from, to], in place of the stock's (not with a picked face); empty: the stock's.").auto(),
+                p("y_range", "vec2", "mm", "The faced area's Y extent [from, to], in place of the stock's (not with a picked face); empty: the stock's.").auto(),
                 feed(),
                 plunge(),
             ],

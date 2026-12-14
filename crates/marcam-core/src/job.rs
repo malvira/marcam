@@ -1077,6 +1077,15 @@ pub struct Face {
     /// stock's), or shrink it (negative).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// (Mar: "3axis facing should have handles to set full boundary as well as depth") the
+    /// faced area's X extent (mm, either order), in place of the stock's: the passes overhang
+    /// and stop short of it as they do the stock's edges. None: the stock's. Not used with
+    /// `paths` or `regions` (a picked face's outline bounds those).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_range: Option<[f64; 2]>,
+    /// The faced area's Y extent (mm, either order), as `x_range`. None: the stock's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_range: Option<[f64; 2]>,
 }
 
 /// 3-axis: rectangular pocket `[x0, y0, x1, y1]`, `depth` below `top` (default: stock top).

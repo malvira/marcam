@@ -91,6 +91,21 @@ operation (`finish_profile::driven`); adaptive finishing, which spaces each plac
 tightens the point spacing and the tolerance to the scallop; on the 4th axis, whose moves are split where the surface
 rises above them, only the tolerance, and to the scallop at most (finer, the impeller's flowline ran past the budget).
 
+**In-process stock for 2D vise operations (`lib.rs`, `strategy/three_axis.rs`).** A face, pocket,
+contour, drill or bore with `in_process` on, after cuts in the setup (or on a stock carried in), is
+planned once and, where its moves start above the highest material the moves before left in their way
+(`material_in_way`), again with the levels wholly above that left out (`MaterialGuard`, `levels`). A
+face or pocket also gets the block those moves left (`InProcessGuard`: its heightmap, and each cell's
+highest material within the tool's radius plus a cell and a half), so each of its passes at a level
+cuts only where material stands more than `IN_PROCESS_TOL` above it (`rest_runs`): a stretch runs from
+the last sample in the air before the material to the first after it, air shorter than four tool
+radii between two stretches is fed through, and each stretch starts from above, in the air, at the
+plunge feed (the first, where the pass starts in the material, by the pass's own way in). Zigzag
+facing and rect pockets, offset loops (outline pockets, faces bounded by a face, pockets to the
+part's floor), rows of facing to the stock's edges and adaptive pockets' wall laps cut so; an
+adaptive pocket clears only the cells where the block stands above the level (`standing`). With
+nothing cut before (or the material all along a pass) a pass is planned byte for byte as before.
+
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
 recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
 contour traces one, outer or inner, down to its foot), bands) and fills an operation's fields
@@ -415,7 +430,9 @@ commit. It registers a reader with the core (`mesh::set_step_reader`), so `marca
 depend on it; the published `marcam` is without it, and the `marcam-step` command has it. In the browser
 its own WebAssembly module is fetched only when a STEP file is opened (`web/step.js`). Triangles carry
 B-rep face ids, so face regions are the file's faces. **OpenSCAD** parts run in OpenSCAD's own
-WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`);
+WebAssembly build, in a worker, likewise fetched on demand (`web/scad.js`). OpenSCAD is given the
+file with CRLF line ends read as LF (`scadSource`), as the desktop OpenSCAD on Windows reads it: the
+WebAssembly build lists a CRLF file's Customizer variables wrong. The file itself is kept as it was;
 licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## The web app
@@ -430,7 +447,7 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
 | `stl.js`, `stl-worker.js` | STL files: binary ones written (`encodeStl`), ASCII ones read a piece at a time (`parseAsciiStl`); a part's ASCII STL read in a worker of its own and kept as a binary one (`asciiToBinary` in `project.js`), on import, replace, a stock's file and a project's part files |
 | `machining.js`, `gpu/exact.js`, `gpu/exactmesh.js`, `gpu/gpusim.js` | playback (it draws copies of the main view's part and stock outline, turning with A, as the view's toggles say; its bar's operation strip and marks from the path's operation tags, `opMarks`, snapping, ⏮ ⏭ and the keys), the sharp stock, the GPU simulation |
 | `worker.js`, `shading.js` | the engine in a worker, results as transferred arrays; the part's normals for the view (`meshTriangles` with `shade`: smooth across a surface, sharp where it turns 30° or more, `creasedNormals`) worked out there; a part over `max_triangles` (150k) is thinned in the engine first (`thin_for_display`, `marcam-wasm`: vertex clustering, each cell's point where the planes of its triangles meet, so sharp edges and corners stay on them) |
-| `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `stockgizmo.js`, `viewcube.js` | handles in the 3D view (`stockgizmo.js`: the stock's sizes while the Stock's pane is shown (a block's X, Y and bottom, a bar's back end and top, a rectangular bar's side; a bar in a vise: its far end and its section's free sides, its top at Z0 and its low side kept, as `lyingBar`), each writing its field in the pane live with `scrubstep` and applying it as typed on release; the size snapped to 0.1 mm, Shift held 0.01 mm with a tenth of the pointer's travel, re-anchored where it is when Shift changes so it never jumps (`stockDragSize`, unit-tested in `web/tests/stockgizmo.test.mjs`); `rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth), written to its form's fields; `tree.rangeInfo()` says which it has) |
+| `handles.js`, `protractor.js`, `scalegizmo.js`, `partgizmo.js`, `rangegizmo.js`, `stockgizmo.js`, `viewcube.js` | handles in the 3D view (`stockgizmo.js`: the stock's sizes while the Stock's pane is shown (a block's X, Y and bottom, a bar's back end and top, a rectangular bar's side; a bar in a vise: its far end and its section's free sides, its top at Z0 and its low side kept, as `lyingBar`), each writing its field in the pane live with `scrubstep` and applying it as typed on release; the size snapped to 0.1 mm, Shift held 0.01 mm with a tenth of the pointer's travel, re-anchored where it is when Shift changes so it never jumps (`stockDragSize`, unit-tested in `web/tests/stockgizmo.test.mjs`); the rule `dragSnap` in `dragsnap.js`, shared with the operations' limit handles; `rangegizmo.js`: the selected operation's limits (X, Y, A ranges, a thread's or knurl's X ends, a chamfer's corner, floor, tip radius, top and depth; a facing's X and Y ranges are its area, unset the stock's, `rangeInfo().area`), written to its form's fields, snapped by `dragSnap` (unit-tested in `web/tests/dragsnap.test.mjs`); `tree.rangeInfo()` says which it has; while one is held the body has the class `handle-dragging` and the form is neither applied nor drawn again (`held()` in `tree.js`), so a drag is one edit and one plan) |
 | `surfacepick.js`, `pickhighlight.js` | picking finer than faces, and highlighting |
 | `segmented.js` | a `<select data-seg>` of 2 to 4 options shown as a segmented control; the select stays the field (hidden), its change events as before |
 | `scrub.js` | scrub fields: a `<span class="scrub"><input data-scrub>` dragged, typed (inches read into mm) and nudged; the input stays the field; its step maths exported for `web/tests/scrub.test.mjs` |

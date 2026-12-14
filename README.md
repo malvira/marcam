@@ -191,6 +191,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   where), the V-bit's axis through each edge. A `contour` is cut `climb` (the default, or the
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `custom` operation posted `verbatim` may be lines alone (an `M0` to stop and look between two operations; survey item 50). A `pocket` is cleared to a flat floor, or
+
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `custom` operation posted `verbatim` may be lines alone (an `M0` to stop and look between two operations; survey item 50). A `face` faces the stock's top, or only its `x_range` and `y_range` (an area set by hand or with its handles in the view; empty: the stock's), or a picked face. A `pocket` is cleared to a flat floor, or
   (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` is cut `climb` (the default, or the
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or

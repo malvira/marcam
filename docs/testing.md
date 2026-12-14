@@ -44,7 +44,9 @@ sh scripts/check.sh --fast
   `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
   until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and
   the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
-  thicker than the part's reads 0.1, not the 0.9 along the ray);
+  thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
+  operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
+  fed over it again at every level);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -308,6 +310,13 @@ While fixing, rerun only what failed. Each suite runs alone:
 | how closely a playback's stock follows the playhead (with the GPU) | `node web/tests/exact_play.mjs --project knob` (`--rays`: without the mesh) |
 | STEP | `sh scripts/check-step.sh` |
 | C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
+
+In-process stock for 2D vise operations: `crates/marcam-core/tests/in_process.rs` (each operation from the
+material left in its way; a facing, a rect pocket, an outline pocket, ramped or not, and an adaptive pocket
+after a deeper pocket feed under 5% (adaptive 15%) of what they did over it, the simulated block the same as
+cutting everything; a facing or a pocket alone byte for byte as with in-process stock off), and usereye's
+"facing after a deeper cut" (`tests/fixtures/rest_facing/rest_facing.marcam.toml` opened: the facing's
+G-code under 30 mm over the cleared pocket, the program clean).
 
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
@@ -602,7 +611,12 @@ node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"
 ```
 
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
-`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
+`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it). It also imports a
+.scad with Windows line ends (`tests/fixtures/scad_crlf`, kept CRLF by `.gitattributes`) and an LF copy:
+the Variables pane lists every variable before `[Hidden]` in its group, with the comment above it
+as its caption and its value as in the file, the same for both (screenshots
+`web/tests/screenshots/scad_crlf_light.png`, `scad_crlf_dark.png`, and `_end` ones at its last group); `scad.test.mjs` checks the
+line ends OpenSCAD is given.
 
 Mar's impeller project (`fixtures-local/impeller-adaptive-finish.marcam`, skipped without it): its
 part centred with a picked and a painted operation (usereye's "an odd count centred"; the picks that
@@ -685,6 +699,16 @@ radius 4 mm out, each set in its field under Advanced and in the operation, the 
 typed, the handles follow; a drag from the middle of the view turns the view and moves no limit. The A and X handles double-clicked: the whole turn and the part's ends again. Then the plate's dome (X, Y and floor handles on its box): Y's end dragged
 4 mm in, the floor 1.5 mm up; the bore shows only its top's and depth's: usereye's "an operation's
 limits dragged in the view".
+
+A facing's handles (Mar: "3axis facing should have handles to set full boundary as well as
+depth"): the plate, a Facing (3-axis) added by the tree's Add, its area drawn as a box with X, Y
+and depth handles; each dragged with real mouse moves and a 1.2 s pause on the way: the box, the
+handle, the field and the readout follow live, nothing applied or planned while held; let go, one
+edit and one plan, the facing's passes moved with it in 0.1 mm steps, the camera unmoved. The X end
+dragged with Shift held: 0.01 mm steps, about a tenth of the travel. An X handle double-clicked:
+the stock's area again. Run `--light` and `--dark`: usereye's "facing handles". The snap rule
+(`web/dragsnap.js`) is unit-tested in `web/tests/dragsnap.test.mjs` (in the fast gate); the engine's
+area in `crates/marcam-core/tests/boundary_offset.rs` (`facing_x_and_y_ranges_set_the_faced_area`).
 
 Every operation's limit handles (Mar: each operation has the handles its limits allow): every
 example's every operation selected in turn shows a handle for each limit its type has (X: a range, a

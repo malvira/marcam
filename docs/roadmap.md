@@ -127,7 +127,9 @@ Steps 3, 5 and 6 wait for Mar.
   Rotary thread milling round the A axis (`rotary_thread`) on the same branch.
 - **An operation's limits as handles in the 3D view** (2026-12-08, Mar asked; merged 2026-12-09): X,
   Y and A range ends, a thread's or knurl's X ends, a chamfer's corner, the floor, the tip's radius,
-  the top and the depth dragged, written to the operation's fields (`web/rangegizmo.js`).
+  the top and the depth dragged, written to the operation's fields (`web/rangegizmo.js`). A facing's
+  area (`x_range`, `y_range`, new, unset: the stock's) and depth (Mar asked 2026-12-13, 0.1 mm snaps,
+  Shift fine).
 - **A limits for the rotary operations that cut all the way round** (Mar asked 2026-12-09; on the
   branch `feature/rotary-a-limits`): an `a_range` for rotary turning, roughing, flowline, wall,
   deburr, knurl, flank chamfer and rotary thread, their moves cut to it (`awindow.rs`), with A handles.

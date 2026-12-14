@@ -10,6 +10,35 @@
   one height the tip runs 0.5 deep at the high end and 5 mm in the air at the low end; on the
   part's edges it is 0.5 all along. Same time (1:19 on the Z1).
 
+### An OpenSCAD part with Windows line ends lists all its variables (2026-12-14)
+
+A .scad saved with Windows (CRLF) line ends showed a wrong Variables list (Mar: "the scoop options are not showing up correctly"). On UltraLightGridfinityBins.scad, captions and group headings were a line or more off from their variables, and only 14 of its 22 variables were listed: Dividers_Y, the Labels group and both Scoop variables were missing. OpenSCAD's WebAssembly build reads the file's bytes as they are, and it lists a CRLF file wrong; the desktop OpenSCAD on Windows reads CRLF as LF. marcam now gives OpenSCAD the file with LF line ends, so the list is the desktop Customizer's: every variable before [Hidden], in its group, the comment above it as its caption. The .scad kept in a project is unchanged. A project saved before this fix with a CRLF .scad gets its list read again when it opens, and its values are kept.
+
+
+### Facing (3-axis): handles for its area and its depth (2026-12-14)
+
+- (Mar: "3axis facing should have handles to set full boundary as well as depth") With a Facing
+  (3-axis) selected, the area it faces is drawn as a box in the view with a handle on each side
+  (X start and end, Y start and end) and one at the bottom of the cut for the depth. Drag one: the
+  box and the field under "Advanced: coordinates typed by hand" follow as you drag, and it plans
+  once when you let go. Double-click an X or Y handle to go back to the whole stock.
+- The facing has two new fields, X range and Y range. Left empty (the default, and every project
+  saved before), it faces the whole stock top as before. Not used when a face is picked (its
+  outline bounds it, and those handles aren't shown).
+- Every operation's limit handles now snap like the stock's: 0.1 mm, and with Shift held 0.01 mm,
+  moving a tenth as far for the same pointer travel, with no jump when Shift goes down or up. While
+  a handle is held, nothing is applied or planned under it, even if you pause mid-drag.
+
+### 3-axis facing and pockets no longer recut what earlier operations cleared (2026-12-14)
+
+- A facing or a pocket after other cuts in the setup (in-process stock on, the default) only cuts
+  where material is left at each of its levels: over an area an earlier operation already cleared
+  deeper it goes up and over, or feeds straight through a short gap, instead of cutting air pass
+  after pass. Each stretch comes down in the air beside the material. On the wood Gridfinity bin
+  with its facing after the 3D roughing, the facing's moves at depth go from 992 mm to 308 mm and
+  its plunges from 12 to 2 (4:44 to 2:08); the block left is the same. A facing or pocket with
+  nothing cut before it plans exactly as before.
+
 ### A contour spirals down a wall (2026-12-14)
 
 Mar: "have the end mill circle around the wall in a spiral". A contour takes Spiral: one continuous ramp down round its outline (at most the step down a lap, the same each lap) and then a lap at the bottom, instead of a lap at each level with a step down between. With tabs it ramps down to their top so, then goes level by level over them. Picking a wall turns it on; other contours keep their levels unless it is ticked.
