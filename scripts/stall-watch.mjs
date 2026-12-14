@@ -31,7 +31,48 @@ export function killTree(pid) {
     }
     return;
   }
-  for (const p of msysGroup(pid)) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
+  // (a fast gate on the PC under load, 2026-12-13: the frozen command's grandchild still alive when
+  // looked at after it. taskkill /F only starts a process's end, and its /T walks the tree as it is
+  // then: a child ending under it may leave its own child out) every process of the tree, found first,
+  // looked at until each has ended, any still there stopped again; 15 s at most
+  // (12-14, the survey thread's gate under load, after that: the grandchild still alive, never in that
+  // first look: a child still starting when the stall was called started its own child after it, past
+  // taskkill's walk too) the tree looked at again each round, by the parent links of all it ever held
+  // (Windows keeps a dead parent's id on its children), until a fresh look finds none of it left
+  const roots = [...msysGroup(pid)];
+  const all = new Set(roots);
+  for (const p of roots) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
+  const until = Date.now() + 15000;
+  for (;;) {
+    for (const p of descendants([...all])) all.add(p);
+    const left = [...all].filter(alive);
+    if (!left.length || Date.now() > until) return;
+    for (const p of left) spawnSync("taskkill", ["/T", "/F", "/PID", p], { stdio: "ignore" });
+    sleepSync(200);
+  }
+}
+const alive = (p) => {
+  try {
+    process.kill(+p, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** (Windows) the processes started under `roots`, at any depth, by their parent links. */
+function descendants(roots) {
+  const ps = `Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }`;
+  const kids = new Map();
+  for (const l of (spawnSync("powershell", ["-NoProfile", "-Command", ps], { encoding: "utf8", windowsHide: true }).stdout || "").split(/\r?\n/)) {
+    const m = /^(\d+) (\d+)/.exec(l.trim());
+    if (m && m[1] !== m[2]) (kids.get(m[2]) || kids.set(m[2], []).get(m[2])).push(m[1]);
+  }
+  const out = [];
+  const todo = [...roots];
+  const seen = new Set(todo);
+  while (todo.length) for (const c of kids.get(todo.pop()) || []) if (!seen.has(c)) (seen.add(c), out.push(c), todo.push(c));
+  return out;
 }
 
 /** CPU seconds used so far by each process of the tree under `pid`: a promise of Map pid -> seconds. */
