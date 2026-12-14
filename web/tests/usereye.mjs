@@ -6769,6 +6769,7 @@ try {
   // (Kiri:Moto set, K5) 3D parallel finishing in rings: the pocket's surface on kiri_set picked,
   // finished in rows, then the pattern set to rings: fewer points, planned clean
   if (want("kiri rings")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
     await S("Page.navigate", { url });
     await appUp();
     await sleep(1000);
