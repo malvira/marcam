@@ -12,6 +12,18 @@
   14:16, adaptive finish 25:16 → 20:06; item 3's blades: wall finishing 20:11 → 15:15, rotary
   adaptive finish 3 h 05 → 1 h 19.
 
+### Rotary flowline passes on the picked faces themselves (2026-12-10, branch feature/survey-5-field)
+
+(The toolpath survey's items 5 and 6) Rotary flowline with picked faces has a new field, **Passes**. `angle` is as it was: passes along the channels, stepped across them by a share of their angle, kept to where the tool rests on the picks. `morph` lays the passes on the picks themselves: a smooth field between the picks' two sides (their edge cut at its front and back, or their two edges), its level curves the passes, as many as the widest place needs for the stepover, so they run from one side to the other, cannot leave the picks and never cross. `geodesic` lays rings a stepover apart in from the picks' edge. The tool is turned to face the part as Lean says (smooth: the whole pass at once). On a twisted, leaning blade's side with root fillets (a 2 mm ball, stepover 0.4 mm): 1,461 moves with morph and the smooth lean against 2,636 by angle, at most 0.21 mm left against 0.31, 9.2% of the side with over 0.05 mm left against 9.9%, planned in 0.23 s against 1.5 s; nothing gouged. `angle` stays the default.
+
+### A pocket can pick a pocket's floor alone: click the floor again (2026-12-14)
+
+- On a pocket operation, a click on a pocket's floor picks the whole pocket, as before; a second
+  click there now picks its floor face alone in its place ("Flat face at Z..."): the pocket is
+  bounded by the floor's outline and cut down to it, not cleared as the whole cavity to its walls.
+  A third click unpicks it. Hovering shows which one a click would take. (Mar picked this
+  behaviour.)
+
 ### Adaptive 3D roughing over a flat plans again where it did before (2026-12-14)
 
 Since adaptive roughing cuts a level at each flat floor (v7.15.1), a flat just under a step-down added a whole level more of clearing, and a roughing that planned before was refused as too fine (survey item 45's 45° ridge on its base). The step-downs are now spread evenly from the top to each flat and on down to the floor: each flat is still cut to its height, with no more levels than the step-down asks for.
@@ -27,6 +39,7 @@ Since adaptive roughing cuts a level at each flat floor (v7.15.1), a flat just u
 ### A smooth lean for the passes that face the walls (2026-12-09, branch feature/survey-3-lean)
 
 (The toolpath literature survey's item 3) Rotary flowline on blade sides, rotary wall finishing and rotary adaptive finishing have a new field, **Lean**, next to Face the walls. `per_point` is the lean as it was: each point turned toward the wall on its own, as far as the part lets it, so on twisted blades with tight fillets A and Y could rock from one point to the next. `smooth` chooses the lean along the whole pass at once: near the wall's, changing as little as it can, A's turn capped, split only where nothing smooth goes on. On the twisted-blade test part (four blades twisting 2 degrees a mm, leaning 12 degrees, 0.5 mm root fillets, a 2 mm ball): flowline on both blade sides 15,727 → 12,516 moves, A turning back 304 → 184 times, the tool's rocking about its ball 5,619 → 1,104 degrees; wall finishing 1,674 → 465 degrees of rocking; adaptive finishing 109,694 → 86,481 moves, every wall faced. `per_point` stays the default until Mar picks.
+
 
 ### Fixed: a drill's canned cycle after its own tool change
 

@@ -7326,6 +7326,55 @@ try {
     check("cut to the filleted floor's flat, and round the dome's foot", Math.abs(low[0] + 6) < 0.01 && low[1] < -4, JSON.stringify(low));
     await clean("pockets of any floor");
   }
+  // ---------------------------------------------------------------- a pocket's floor picked alone
+  // (Mar: "pocket can't pick only the bottom face. it does the walls too"; his pick: "Click the floor
+  // once for the whole cavity, again for the floor face alone, a third time to unpick") the
+  // bracket's pocket: its floor clicked on the part with a pocket being picked: the pocket; again: its
+  // floor face alone (cut down to the floor inside its outline, planned clean); again: nothing picked
+  if (want("a pocket's floor picked alone")) {
+    const { addPocket, seenAt, move, still, planned, summary, cleanLines } = await pocketEye(readFileSync(join(root, "tests", "fixtures", "picking", "bracket.stl")));
+    await addPocket();
+    const chips = () => read("[...document.querySelectorAll('#pickChips .pick-chip')].map((e) => e.firstChild.textContent.trim())");
+    const floor = [[-18, -8, -5], [-18, 8, -5], [-6, 8, -5], [-6, -8, -5]];
+    await still();
+    let p = null;
+    for (const q of floor) if (!p) p = await seenAt(q);
+    const press = async () => {
+      // (where the floor is now: the view is fitted again once a pick is planned)
+      let q2 = null;
+      for (const q of floor) if (!q2) q2 = await seenAt(q);
+      if (q2) p = q2;
+      const before = JSON.stringify(await chips());
+      await move([p[0] - 1, p[1]]);
+      await move(p);
+      await sleep(300);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
+      await waitFor(async () => JSON.stringify(await chips()) !== before, "the picks changed", 30000).catch(() => {});
+      await planned();
+      return chips();
+    };
+    check("a pocket's floor picked alone: its floor seen on the screen", !!p, JSON.stringify(p));
+    if (p) {
+      const one = await press();
+      check("a pocket's floor picked alone: the floor clicked once, the whole pocket picked", one.length === 1 && /^Pocket /.test(one[0]), JSON.stringify(one));
+      // (moved off and back: what lights under the pointer is what a click there takes, the floor)
+      await move([p[0] + 1, p[1]]);
+      await sleep(400);
+      const two = await press();
+      const op = await read("(() => { const st = window.__marcam.state, t = st.tree; const s = t.doc.setups.find((x) => x.id === t.setup); const o = s.operations.find((x) => x.id === t.selected); return { depth: o?.depth, top: o?.top, regions: (o?.regions || []).length, follow: !!o?.follow_floor }; })()");
+      await shot("pocket_floor_alone");
+      // (cut from the operation's top down to the floor's own Z, the chip's)
+      const fz = +((two[0] || "").match(/^Flat face at Z(-?[\d.]+)/) || [])[1];
+      check("a pocket's floor picked alone: clicked again, its floor face alone in its place, cut down to the floor and not following a floor",
+        two.length === 1 && Number.isFinite(fz) && Math.abs((+op.top || 0) - +op.depth - fz) < 0.01 && !op.follow, JSON.stringify({ two, op }));
+      const l = await summary();
+      check("a pocket's floor picked alone: planned clean", cleanLines(l), l.join(" | "));
+      const three = await press();
+      check("a pocket's floor picked alone: clicked a third time, nothing picked", three.length === 0, JSON.stringify(three));
+    }
+    await clean("a pocket's floor picked alone");
+  }
   // ---------------------------------------------------------------- every pick removed
   // (Mar: "can't delete all the picked geometries": the × on a pocket's only pick left it there, and
   // the flat face of its floor beside it) the bracket: for each kind of operation its features clicked
@@ -8326,6 +8375,109 @@ try {
     const c3 = await cleanPlan();
     check("Pose check: in rotary flowline's form, ends or between, ends at first; between checked clean", pc.shown && pc.value === "ends" && pc.options.join() === "ends,between" && (await op("op2"))?.pose_check === "between" && c3 === "clean", JSON.stringify({ pc, c3 }));
     await clean("smooth lean on twisted blades");
+  }
+  if (want("field passes on picked faces")) {
+    // (survey items 5 and 6) a patch of the twisted blades picked for a rotary flowline; Passes
+    // angle (as before), then morph and geodesic: planned on the picks, clean
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile > summary");
+    await sleep(200);
+    await click("#projectNew");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "twisted_blades", "twisted_blades.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const planned = async () => {
+      await settled();
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && [...document.querySelectorAll('#tree .tree-op:not(.off) .op-state')].every((e) => e.dataset.state === 'planned')"), "planned", 300000 * SLACK).catch(() => {});
+      await settled();
+    };
+    const there = await read(`(() => { const s = document.getElementById('treeAddType'); const o = [...s.options].find((o) => o.textContent.trim().startsWith("Rotary flowline")); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    if (there) {
+      const n0 = await read("document.querySelectorAll('#tree .tree-op').length");
+      await click("#treeAdd");
+      const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+      if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+      await waitFor(() => read(`document.querySelectorAll('#tree .tree-op').length > ${n0}`), "added", 60000).catch(() => {});
+    }
+    const op = () => read("JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.type === 'rotary_flowline') || null");
+    const opId = (await op())?.id;
+    const choose = async (name, value) => {
+      // (optional fields: folded under the form's More; 2 to 4 choices: a segmented control stands
+      // for the select, hidden behind it)
+      await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+      await read(`document.querySelector('#opForm [name=${name}]')?.scrollIntoView({ block: 'center' }), true`);
+      if (await read(`!!document.querySelector('#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]')`)) await click(`#opForm [data-seg-for=${name}] [data-seg-val=${JSON.stringify(value)}]`);
+      else {
+        await click(`#opForm [name=${name}]`);
+        await read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      }
+      await waitFor(async () => (await op())?.[name] === value, `${name} ${value}`, 20000).catch(() => {});
+    };
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${opId}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${opId}"] .op-state`);
+    await planned();
+    if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
+    // a patch picked where the view's middle is
+    const toolsSeen = await waitFor(() => where("#surfTools [data-surf=patches]"), "the surface tools", 30000).catch(() => null);
+    if (toolsSeen) {
+      await read("document.querySelector('#surfTools')?.scrollIntoView({ block: 'center' }), true");
+      await click("#surfTools [data-surf=patches]");
+      await sleep(1500);
+    }
+    const [vx, vy, vw, vh] = await viewRect();
+    const at = [vx + vw * 0.5, vy + vh * 0.5];
+    for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await S("Input.dispatchMouseEvent", { type: t, x: at[0], y: at[1], button: t === "mouseMoved" ? "none" : "left", clickCount: t === "mouseMoved" ? 0 : 1 });
+    await sleep(1500);
+    await planned();
+    const picks = await read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.id === '${opId}'); return [...(o.faces || []), ...(o.geometry || []).flatMap((g) => g.ids || [])].length; })()`);
+    const lines = () => read("(() => { const p = window.__marcam.state.result?.programs || []; return p.reduce((n, x) => n + (x.lines || 0), 0); })()");
+    const cleanPlan = async () => {
+      const out = [];
+      for (const t of await read("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim())")) {
+        await click("#tabs button", `^${t.replace(/[^A-Za-z0-9]/g, ".")}$`);
+        await sleep(800);
+        out.push(...(await read("document.getElementById('summary').innerText.split(String.fromCharCode(10)).filter((l) => /^Verifier|^Gouge check|GOUGE:|^Error/i.test(l))")));
+      }
+      const err = await read("(() => { const e = document.getElementById('error'); return e && e.offsetParent ? e.textContent : ''; })()");
+      return !err && out.filter((l) => /^Verifier/.test(l)).length > 0 && out.filter((l) => /^Verifier/.test(l)).every((l) => /: 0 issues/.test(l)) && !out.some((l) => /GOUGE:/.test(l)) ? "clean" : `${err} ${out.join(" | ")}`;
+    };
+    await read("(() => { const d = document.getElementById('opMore'); if (d && !d.open) d.querySelector('summary').click(); return true; })()");
+    const field = await read(`(() => { const vis = ${VISIBLE}; const e = document.querySelector('#opForm [name=passes]'); const sg = document.querySelector('#opForm [data-seg-for=passes]'); return { shown: !!e && (vis(e) || (!!sg && vis(sg))), value: e?.value, options: e ? [...e.options].map((o) => o.textContent.trim()) : [] }; })()`);
+    check("field passes: Passes in rotary flowline's form, angle, morph or geodesic, angle at first; a patch picked", field.shown && field.value === "angle" && field.options.join() === "angle,morph,geodesic" && picks > 0, JSON.stringify({ field, picks }));
+    const l0 = await lines();
+    const c0 = await cleanPlan();
+    await shot("field_angle");
+    await choose("lean", "smooth");
+    await choose("passes", "morph");
+    await planned();
+    const l1 = await lines();
+    const c1 = await cleanPlan();
+    await shot("field_morph");
+    await choose("passes", "geodesic");
+    await planned();
+    const l2 = await lines();
+    const c2 = await cleanPlan();
+    await shot("field_geodesic");
+    check("field passes: morph and geodesic planned on the picks by themselves, clean, as angle was", (await op())?.passes === "geodesic" && l1 > 0 && l2 > 0 && c0 === "clean" && c1 === "clean" && c2 === "clean", JSON.stringify({ l0, l1, l2, c0, c1, c2 }));
+    await clean("field passes on picked faces");
   }
   // ---------------------------------------------------------------- finish slider
   // (Mar: the finish slider on the other finishing operations) each one added by its name with a

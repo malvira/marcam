@@ -155,6 +155,13 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   with the offset worked out take `side_y`: `one` (the default) one Y for each side, `per_x` one
   for each 2 mm of X, that stretch's own, changing gently along X. `pose_check` is what the gouge
   check takes of the turned poses: `ends` (the default) each pose where it ends, `between` also the
+  moves between, in 1 degree steps where the tool turns more. With picked faces, `passes` says
+  where a flowline's passes run: `angle` (the default) along the channels by a share of their
+  angle, kept to where the tool rests on the picks; `morph` on the picks themselves, the level
+  curves of a field between their two sides (from one to the other, never leaving the picks or
+  crossing); `geodesic` rings a stepover apart in from the picks' edge. Both turn the tool to face
+  the part as `lean` says.
+
   moves between, in 1 degree steps where the tool turns more.
 
   (0: from over the axis). With faces picked (`faces`), `rotary_wall` finishes only their walls,

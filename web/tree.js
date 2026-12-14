@@ -2128,19 +2128,40 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     return best[0];
   }
 
+  /** On a pocket operation, a click on a pocket's floor: its floor face, and the pocket picked
+   *  there (by its rim) if one is. The pocket picked: a second click picks the floor instead. (By
+   *  the face's candidates, not by which one ranks first: that is not the same once one is picked.) */
+  function floorOf(region) {
+    if (opById(t.selected)?.type !== "pocket") return null;
+    const cands = featuresAt(region);
+    const floor = cands.find((c) => c.kind === "flat_face" || c.kind === "step");
+    if (!floor) return null;
+    return { floor, pocket: cands.find((c) => c.kind === "pocket" && t.pick.sel.has(c.id)) || null };
+  }
+
   /** Toggle the feature under a canvas point; returns the face region hit (with the feature
    *  picked as `.pickable`), or null. */
   async function pickAt(px, py) {
     const region = regionAt(px, py);
     if (!region) return null;
     const pk = t.pick;
-    const x = pickOf(region);
+    let x = pickOf(region);
     if (!x) {
       pk.notes = [`not a ${pk.mode.kinds.map((k) => k.replace(/_/g, " ")).join(" or ")}`];
       renderEditor();
       return { ...region, pickable: null };
     }
-    if (pk.mode.single) pk.sel = pk.sel.has(x.id) ? new Set() : new Set([x.id]);
+    // (Mar: "pocket can't pick only the bottom face") a pocket picked by its rim, its floor
+    // clicked again: its floor face alone in its place; that floor clicked again: unpicked
+    const f = floorOf(region);
+    if (f && pk.sel.has(f.floor.id)) {
+      pk.sel.delete(f.floor.id);
+      x = f.floor;
+    } else if (f?.pocket) {
+      pk.sel.delete(f.pocket.id);
+      pk.sel.add(f.floor.id);
+      x = f.floor;
+    } else if (pk.mode.single) pk.sel = pk.sel.has(x.id) ? new Set() : new Set([x.id]);
     else if (pk.sel.has(x.id)) pk.sel.delete(x.id);
     else pk.sel.add(x.id);
     await applySel();
@@ -2202,7 +2223,10 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       if (!t.pick) return;
       const r = regionAt(px, py);
       const first = r && featuresAt(r)[0];
-      const id = (first?.data.floor_kind ? pickOf(r) : first)?.id ?? null;
+      const x = first?.data.floor_kind ? pickOf(r) : first;
+      // (a picked pocket's floor, or its floor face picked: the floor face, what a click there takes)
+      const f = r && floorOf(r);
+      const id = (f && (f.pocket || t.pick.sel.has(f.floor.id)) ? f.floor : x)?.id ?? null;
       if (id === t.pick.hover) return;
       t.pick.hover = id;
       paintPicked();
