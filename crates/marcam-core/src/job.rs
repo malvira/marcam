@@ -88,6 +88,12 @@ pub struct PostOptions {
     /// the G-code's numbers are written from there; nothing planned changes (Mar: the WCS).
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub origin: [f64; 3],
+    /// (survey item 44) Fit the program's tools into a tool changer of this many slots (a
+    /// Carvera's 6): each tool change to a slot, the tools loaded before it listed, and a stop
+    /// (`M0`) before each tool to swap in by hand, the one wanted furthest ahead giving up its
+    /// slot. None: the tools' own numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changer_slots: Option<u32>,
 }
 
 impl PostOptions {
@@ -672,6 +678,18 @@ pub struct Tool {
     /// library: see [`crate::finish_profile`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<Box<crate::finish_profile::FinishProfile>>,
+    /// (survey item 39) Its cutting edges' radius (mm, a few microns: 0.002 to 0.005 for
+    /// carbide): with it set, cuts are fed fast enough for a clean chip (see
+    /// [`crate::feed_guard`]). None: no guard (as before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_radius: Option<f64>,
+    /// (survey item 39) Its runout in the spindle (mm, measured): over half the guard's chip,
+    /// one flute is counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runout: Option<f64>,
+    /// Its number of flutes (from the tool library when the edge radius is set; 2 if not known).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flutes: Option<u32>,
 }
 
 impl Tool {
@@ -692,6 +710,9 @@ impl Tool {
             holder_diameter: None,
             holder_length: None,
             finish: None,
+            edge_radius: None,
+            runout: None,
+            flutes: None,
         }
     }
 }
@@ -841,6 +862,25 @@ pub struct Chamfer {
     /// Round holes: [x, y, diameter].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<[f64; 3]>,
+    /// (survey item 42) "outline" (the paths and holes at one height, as before) or "part": the
+    /// part's own sharp edges with a face looking up, at any height (a vise; see
+    /// [`crate::strategy::edges::part_chamfer`]).
+    #[serde(
+        default = "default_chamfer_edges",
+        skip_serializing_if = "is_default_chamfer_edges"
+    )]
+    pub edges: String,
+    /// (edges "part") An edge: where the faces turn by this much or more (degrees).
+    #[serde(
+        default = "default_edge_angle",
+        skip_serializing_if = "is_default_edge_angle"
+    )]
+    pub min_angle: f64,
+    /// (edges "part") Only edges within these X and Y (None: all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_range: Option<[f64; 2]>,
     /// The chamfer's width on the top face (mm).
     pub width: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -858,6 +898,22 @@ pub struct Chamfer {
 
 fn default_outside() -> String {
     "outside".into()
+}
+
+fn default_chamfer_edges() -> String {
+    "outline".into()
+}
+
+fn is_default_chamfer_edges(v: &String) -> bool {
+    v == "outline"
+}
+
+fn default_edge_angle() -> f64 {
+    45.0
+}
+
+fn is_default_edge_angle(v: &f64) -> bool {
+    *v == 45.0
 }
 
 fn default_tip_clearance() -> f64 {
@@ -1021,6 +1077,15 @@ pub struct Face {
     /// stock's), or shrink it (negative).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// (Mar: "3axis facing should have handles to set full boundary as well as depth") the
+    /// faced area's X extent (mm, either order), in place of the stock's: the passes overhang
+    /// and stop short of it as they do the stock's edges. None: the stock's. Not used with
+    /// `paths` or `regions` (a picked face's outline bounds those).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_range: Option<[f64; 2]>,
+    /// The faced area's Y extent (mm, either order), as `x_range`. None: the stock's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_range: Option<[f64; 2]>,
 }
 
 /// 3-axis: rectangular pocket `[x0, y0, x1, y1]`, `depth` below `top` (default: stock top).
@@ -1249,6 +1314,11 @@ pub struct Contour {
     /// tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub boundary_offset: f64,
+    /// Spiral (Mar's Gridfinity bin: "circle around the wall in a spiral"): one continuous ramp
+    /// down round the outline, at most `step_down` a lap, then one lap at the bottom; with tabs
+    /// down to their top so, then a level at a time over them. Off: a lap at each level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spiral: bool,
 }
 
 fn is_true(v: &bool) -> bool {
@@ -1309,6 +1379,11 @@ pub struct Raster3d {
     /// (ball or V-bit); `stepover` is used otherwise.
     #[serde(default)]
     pub scallop: f64,
+    /// (survey item 40) A finish's target roughness Ra (microns): sets the scallop (and so the
+    /// stepover) from it, less the feed marks at the feed and spindle speed (see
+    /// [`crate::roughness`]); the program says the estimate. 0: the scallop or stepover as set.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ra: f64,
     /// The finish slider (0: the best finish, 1: the fastest): the spacing, and with the tool's
     /// finish profile the feed, for a ball (see [`crate::finish_profile::driven`]). None: the
     /// spacing as given.
@@ -1406,6 +1481,9 @@ pub struct AdaptiveFinish {
     /// Smoothing tolerance (mm); None: a small part of the scallop; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The order its pieces are cut in ([`ChainOrder`]).
+    #[serde(default, skip_serializing_if = "is_default_order")]
+    pub order: ChainOrder,
 }
 fn default_finish() -> f64 {
     0.5
@@ -1517,6 +1595,22 @@ pub struct Vcarve {
 
 fn default_pattern() -> String {
     "zigzag".into()
+}
+
+fn default_on_faces_by() -> String {
+    "height".into()
+}
+
+fn is_height_on_faces_by(s: &String) -> bool {
+    s == "height"
+}
+
+fn default_seam() -> String {
+    "start".into()
+}
+
+fn is_start_seam(s: &String) -> bool {
+    s == "start"
 }
 
 fn default_direction() -> String {
@@ -1970,6 +2064,19 @@ pub struct RotaryFinish {
     /// only where the tool rests on them, following the whole part. Empty: the whole part.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<String>,
+    /// (survey item 2) How "rests on the picked faces" is told: "height" (the default, as
+    /// before: dropped on them alone the tool sits as high as on the whole part, to 1e-6 mm) or
+    /// "contact" (it rests on a picked triangle and on no other as high: not rolling off their
+    /// edge down a tangent fillet; the moves between two points are tested along them too).
+    #[serde(
+        default = "default_on_faces_by",
+        skip_serializing_if = "is_height_on_faces_by"
+    )]
+    pub on_faces_by: String,
+    /// (survey item 26) Write runs of moves at one A that lie on a circle in X-Z (within the
+    /// tolerance) as G2/G3 arcs in G18, not straight segments. Off: straight moves (as before).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arc_fit: bool,
 
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
@@ -2097,6 +2204,9 @@ pub struct RotaryFlowline {
     /// together), for what the passes across it leave in the corner.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub fillet_pencil: bool,
+    /// How the fillet pencil pass finds the wall's foot at each X ([`FilletFind`]).
+    #[serde(default, skip_serializing_if = "is_default_fillet_find")]
+    pub fillet_find: FilletFind,
     /// On blade sides (Mar's #17): passes that roll round each blade's ends, its leading and
     /// trailing edges where it ends before the part and the X range do, from one side to the other
     /// at levels down the blade, for edges that come out round, not stepped.
@@ -2138,6 +2248,10 @@ pub struct RotaryWall {
     /// Stock to leave on the faces across the bar, along X (mm).
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub leave_axial: f64,
+    /// Face regions of the part mesh to finish (see [`RotaryFinish::faces`]): only their walls,
+    /// where the tool rests on them alone. Empty: every wall in the X range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
     /// Radial distance between waterlines (mm).
@@ -2243,6 +2357,9 @@ pub struct RotaryAdaptiveFinish {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The order its pieces are cut in ([`ChainOrder`]).
+    #[serde(default, skip_serializing_if = "is_default_order")]
+    pub order: ChainOrder,
 }
 
 /// Rotary pocket roughing (4-axis simultaneous): a pocket round the bar (between an
@@ -2254,6 +2371,10 @@ pub struct RotaryAdaptiveFinish {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RotaryPocket {
     pub tool: u32,
+    /// Face regions of the part mesh whose pocket it clears: only where the tool over them comes
+    /// down on them (a channel's floor picked: that channel). Empty: the whole range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the tool tip.
     pub x_range: [f64; 2],
     /// Angular extent `[from, to]` (degrees) round the axis.
@@ -2282,6 +2403,12 @@ pub struct RotaryPocket {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 17) Over a full turn, where its unrolled levels join round the axis (the
+    /// clearing does not cross it): "start" (the default, as before) at the A range's start;
+    /// "part" where the part stands highest round the axis (on a blade or a rib, not across a
+    /// pocket, which would be cleared as two halves with an entry each).
+    #[serde(default = "default_seam", skip_serializing_if = "is_start_seam")]
+    pub seam: String,
 }
 
 /// Rotary deburring (4-axis simultaneous): the part's sharp convex edges within `x_range` that
@@ -2297,6 +2424,10 @@ pub struct RotaryDeburr {
     /// [`crate::awindow`]).
     #[serde(default = "default_a_range", skip_serializing_if = "is_full_turn")]
     pub a_range: [f64; 2],
+    /// Face regions of the part mesh whose edges are deburred (one of an edge's two faces among
+    /// them). Empty: every edge in the X range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<String>,
     /// Axial extent `[start, end]` of the edges.
     pub x_range: [f64; 2],
     /// How far below the edge the tip goes (mm).
@@ -2314,6 +2445,45 @@ pub struct RotaryDeburr {
     pub ramp_angle: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// The order its pieces are cut in ([`ChainOrder`]).
+    #[serde(default, skip_serializing_if = "is_default_order")]
+    pub order: ChainOrder,
+}
+
+/// The order an operation's pieces (adaptive finishing's chains of levels on steep walls, the
+/// edges to deburr) are cut in.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ChainOrder {
+    /// The nearest next, one at a time (as before; for deburring, the edges as they were found).
+    #[default]
+    Nearest,
+    /// A tour short as a whole (`strategy/order.rs`, survey item 7): nearest next, then runs of
+    /// pieces moved to where they add least (Or-opt); edges to deburr turned round where shorter.
+    Tour,
+}
+
+fn is_default_order(o: &ChainOrder) -> bool {
+    *o == ChainOrder::Nearest
+}
+
+/// How rotary flowline's fillet pencil pass finds the foot of a blade's wall at each X.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FilletFind {
+    /// The first point of the tip's profile, after the wall, no steeper than 45 degrees (as
+    /// before; over the faces as a whole only, not with picks).
+    #[default]
+    Foot,
+    /// The rolling ball (survey item 8): where the tip's curves off the wall and off the floor
+    /// meet (the ball touching both), between the profile's points; followed from one X to the
+    /// next, a jump over a ball's radius lifting the tool; with picks too, where the ball
+    /// touches them.
+    RollingBall,
+}
+
+fn is_default_fillet_find(f: &FilletFind) -> bool {
+    *f == FilletFind::Foot
 }
 
 fn default_deburr_depth() -> f64 {

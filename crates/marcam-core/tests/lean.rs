@@ -437,6 +437,7 @@ fn the_check_between_poses_sees_a_cut_corner() {
                 arcs: None,
                 cycle: None,
                 verbatim: None,
+                verbatim_at: None,
             },
             Move::ToolChange {
                 tool: 1,

@@ -137,3 +137,150 @@ fn a_carried_block_is_faced_from_where_it_was_left() {
     let z = zs(&marcam::plan(&js[1].1).unwrap());
     assert!((top(&z[0]) + 1.0).abs() < 1e-9, "{:?}", top(&z[0]));
 }
+
+/// The block after `tps` (0.1 mm cells).
+fn block(job: &Job, tps: &[Toolpath]) -> marcam::sim3::Heightmap3 {
+    let sb = job.stock_box.unwrap();
+    let mut hm = marcam::sim3::Heightmap3::new(&sb, 0.1);
+    let cutter = |t: u32| {
+        job.tool(t)
+            .and_then(|d| marcam::cutter_for(t, d.shape).ok())
+    };
+    for seg in marcam::sim3::segments3(tps) {
+        let c = seg.tool.and_then(cutter);
+        marcam::sim3::apply_segment3(&mut hm, &seg, c.as_ref(), 0.05);
+    }
+    hm
+}
+
+/// How far the last operation feeds level with its tool wholly inside `area` ([x0, y0, x1,
+/// y1], the tool's radius in from it): in the air there, where the one before cleared deeper.
+fn fed_inside(tps: &[Toolpath], area: [f64; 4]) -> f64 {
+    let r = 3.175 / 2.0 + 0.1;
+    let inside = |p: [f64; 2]| {
+        p[0] > area[0] + r && p[0] < area[2] - r && p[1] > area[1] + r && p[1] < area[3] - r
+    };
+    let (mut at, mut len) = (None::<[f64; 3]>, 0.0);
+    for m in tps.iter().flat_map(|t| &t.moves) {
+        match m {
+            Move::Operation { .. } => len = 0.0,
+            Move::Rapid3 { x, y, z } => {
+                let a = at.unwrap_or([0.0; 3]);
+                at = Some([x.unwrap_or(a[0]), y.unwrap_or(a[1]), z.unwrap_or(a[2])]);
+            }
+            Move::Line3 { x, y, z, .. } => {
+                if let Some(a) = at {
+                    if (a[2] - z).abs() < 1e-9 {
+                        // (sampled every 0.1 mm)
+                        let l = (x - a[0]).hypot(y - a[1]);
+                        let n = (l / 0.1).ceil().max(1.0) as usize;
+                        for i in 0..n {
+                            let t = (i as f64 + 0.5) / n as f64;
+                            if inside([a[0] + (x - a[0]) * t, a[1] + (y - a[1]) * t]) {
+                                len += l / n as f64;
+                            }
+                        }
+                    }
+                }
+                at = Some([*x, *y, *z]);
+            }
+            _ => {}
+        }
+    }
+    len
+}
+
+#[test]
+fn a_facing_or_pocket_after_a_deeper_cut_leaves_out_what_it_cleared() {
+    // (Mar: "it doesn't seem like 3axis facing or pocket takes previous cuts into
+    // consideration and recuts them") a pocket clears [8, 8, 32, 32] to -5 first; then each of
+    // these faces or pockets the plate to -3, over it: no pass in the air over that pocket, the
+    // same block left as when it cut everything
+    let first = json!({"id": "p0", "type": "pocket", "tool": 1, "rect": [8.0, 8.0, 32.0, 32.0], "depth": 5.0, "step_down": 1.0, "stepover": 0.5, "feed": 300.0, "plunge_feed": 60.0});
+    let square = json!([[
+        [2.0, 2.0],
+        [58.0, 2.0],
+        [58.0, 38.0],
+        [2.0, 38.0],
+        [2.0, 2.0]
+    ]]);
+    let pocket = |extra: Value| {
+        let mut p = json!({"id": "p1", "type": "pocket", "tool": 1, "depth": 3.0, "step_down": 1.0, "stepover": 0.5, "feed": 300.0, "plunge_feed": 60.0});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    let seconds = [
+        ("facing", face("f", 3.0)),
+        (
+            "rect pocket",
+            pocket(json!({"rect": [2.0, 2.0, 58.0, 38.0]})),
+        ),
+        ("outline pocket", pocket(json!({"paths": square}))),
+        (
+            "outline pocket, ramped",
+            pocket(json!({"paths": square, "ramp": 3.0})),
+        ),
+        (
+            "adaptive pocket",
+            pocket(json!({"paths": square, "adaptive": true})),
+        ),
+    ];
+    for (what, second) in seconds {
+        let plan = |in_process: bool| {
+            let mut s = second.clone();
+            s["in_process"] = json!(in_process);
+            let js = jobs(&plate_with(json!([first.clone(), s])));
+            let tps = marcam::plan(&js[0].1).unwrap();
+            (js[0].1.clone(), tps)
+        };
+        let (job, on) = plan(true);
+        let (_, off) = plan(false);
+        let (air_on, air_off) = (
+            fed_inside(&on, [8.0, 8.0, 32.0, 32.0]),
+            fed_inside(&off, [8.0, 8.0, 32.0, 32.0]),
+        );
+        assert!(
+            air_off > 500.0,
+            "{what}: {air_off:.0} mm over the pocket before"
+        );
+        // (each pass's way into the material from the air beside it: a sample a stretch; the
+        // adaptive pocket links at depth across what is open, the cleared pocket too)
+        let most = if what.starts_with("adaptive") {
+            0.15
+        } else {
+            0.05
+        };
+        assert!(
+            air_on < most * air_off,
+            "{what}: {air_on:.0} mm fed over the cleared pocket ({air_off:.0} mm cutting all)"
+        );
+        // the same block left
+        let (a, b) = (block(&job, &on), block(&job, &off));
+        let worst =
+            a.z.iter()
+                .zip(&b.z)
+                .map(|(p, q)| (p - q).abs())
+                .fold(0.0, f64::max);
+        assert!(worst < 0.01, "{what}: the block differs by {worst} mm");
+    }
+}
+
+#[test]
+fn a_facing_or_pocket_alone_plans_as_before() {
+    // nothing cut before it: the same moves, in-process stock on or off
+    for op in [
+        face("f", 2.0),
+        json!({"id": "p", "type": "pocket", "tool": 1, "rect": [5.0, 5.0, 40.0, 30.0], "depth": 3.0, "step_down": 1.0, "stepover": 0.5, "feed": 300.0, "plunge_feed": 60.0}),
+    ] {
+        let mut off = op.clone();
+        off["in_process"] = json!(false);
+        let a = marcam::plan(&jobs(&plate_with(json!([op])))[0].1).unwrap();
+        let b = marcam::plan(&jobs(&plate_with(json!([off])))[0].1).unwrap();
+        assert_eq!(
+            serde_json::to_string(&a[0].moves).unwrap(),
+            serde_json::to_string(&b[0].moves).unwrap()
+        );
+    }
+}
