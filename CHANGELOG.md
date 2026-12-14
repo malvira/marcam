@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### e2e expects the drill's counterbore wording (2026-12-14)
+
+The e2e drill check expected "Pick a hole on the part"; since survey item 44 a drill takes a counterbore too and says "Pick a hole or counterbore on the part" (full-31). Tests only.
+
 ### usereye counts rotary deburr's plunges straight down only (2026-12-14)
 
 Rotary deburr's Order check counted every move down at one X as a plunge: in a tour a run cut the other way goes down the fin's edge as A turns, and 26 plunges read as 4,967 (full-31). A plunge is now straight down, X and A still. Tests only.
