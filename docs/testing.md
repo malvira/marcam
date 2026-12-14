@@ -578,6 +578,11 @@ person does, over the DevTools protocol, under the PC test lock; `recipes.mjs` s
 for each part; a field it types empty it clears, all selected and deleted). Not run by any suite: open a project to see an operation on a part made for it, or
 `marcam run` / `marcam simulate` one to see that every operation still plans clean.
 
+A drill's canned cycle after its own tool change: `crates/marcam-core/tests/canned_first.rs`
+on `op_block`'s two 3 mm holes, a drill first in its program with `canned` on LinuxCNC's post: two `G81` lines
+after the `M6`, and no feed down to the bottom written as well. The usereye section "a drill's canned
+cycle after its tool change" opens the same as a project on LinuxCNC and reads its program.
+
 ## User-eye checks
 
 `web/tests/usereye.mjs` drives the app only as a person does, and believes only what is on the
