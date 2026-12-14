@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A contour keeps a radius off corners tighter than the tool (2026-12-14)
+
+A contour's path was its outline's every edge moved over by the tool's radius and joined where they cross. Round a corner made of many short edges and rounder than the tool by less than that (a pocket's 1.1 mm corners for a 3.175 mm cutter), the moved edges crossed the wrong way and the path looped back out into the part: 0.35 mm into the corners of Mar's Gridfinity bin's pocket. Where the moved edges cross, the path is now the loop a radius from the outline, traced on a 0.02 mm grid: into such a corner only as far as the tool fits. Every other contour is as it was. `tests/contour_corners.rs`.
+
 ### Order: pieces cut in a short tour (2026-12-10, branch feature/survey-7-order)
 
 (The toolpath survey's item 7) Rotary deburr, adaptive finishing and rotary adaptive finishing have a new field, **Order**. `nearest` is as it was: rotary deburr cuts its edges in the order it finds them, and the adaptive finishes go to the nearest chain of levels on the steep walls next, one at a time. `tour` plans the order as a whole: nearest next first, then runs of one to three pieces moved to where they add least travel, for as long as that shortens the tour. Rotary deburr's edges are also cut from whichever end is nearer, and A starts from the turn nearest where it is. On a bar studded with 48 small bosses (`tests/fixtures/studded_bar`), deburring their edges took 9 min 05 s (5 min 55 s of rapids); in a tour, the same cuts take 4 min 14 s (1 min 04 s of rapids). On the finned hub, the fins' edges take 1 s less, and the adaptive finish of its fins about the same (its chains were already well ordered).

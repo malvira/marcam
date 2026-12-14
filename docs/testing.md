@@ -441,6 +441,9 @@ before it left, in a fraction of the time from the bar: `tests/rotary_pocket_res
 `rest` line set to each, whatever the project has). Outside thread milling round a boss comes down where
 the block, as the operations before it left it, is open: `tests/thread_boss_room.rs` (op_block's boss on its shoulder). A face is cut over its holes and keeps off what stands
 up in it: `tests/pickables.rs`'s `facing_cuts_over_holes_and_keeps_off_what_stands_up`.
+A contour round an outline whose corners are tighter than the tool keeps a radius off them all the way
+round (no loop back into the part): `tests/contour_corners.rs` (inside rounded squares, corners 0.5 to 1.5 mm round, a
+3.175 mm cutter).
 
 The caches that make planning faster must not change a bit of what is planned or checked:
 `tests/plan_cache.rs` (operations reused), `crates/marcam-wasm/tests/cache_tool_change.rs` (full-30's
