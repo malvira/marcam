@@ -10962,6 +10962,74 @@ try {
     await read("(() => { clearInterval(window.__stockWatch); return true; })()");
     await clean("stock live");
   }
+  // ---------------------------------------------------------------- stock snaps
+  // (Mar: "changing stock size with handles should have snaps, maybe 0.1mm and shift goes to fine
+  // adjust") the plate's Stock: its X handle dragged out with the mouse, the size field a 0.1 mm
+  // multiple at every step; then, the same drag going on, Shift pressed: the size moves in 0.01 mm
+  // (some value off the 0.1 grid seen) and far less for the same pointer travel, with no jump as
+  // Shift goes down; let go, one edit with the size shown
+  if (want("stock snaps")) {
+    await read("window.confirm = () => true; true");
+    await read("(() => { const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#loadExample");
+    await waitFor(() => read("(() => { try { return JSON.parse(document.getElementById('job').value).setups[0].stock?.shape === 'box' && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "the plate", 240000 * SLACK);
+    await settled();
+    await click("#tree [data-act=stock]");
+    await waitFor(() => read("!!document.querySelector('#stockPane #stX')"), "the Stock's pane", 30000);
+    await sleep(800);
+    const h = await read(`(() => { const sh = window.__marcam.stockHandles; const p = sh?.screenOf('stX'); if (!p) return null; const v = window.__marcam.state.three; const g = sh.state.handles[0]; const w = new v.THREE.Vector3(); g.getWorldPosition(w); const q = w.clone().add(new v.THREE.Vector3(10, 0, 0)).project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); const s = [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; const d = [s[0] - p[0], s[1] - p[1]]; const n = Math.hypot(...d) || 1; return { p, d: [d[0] / n, d[1] / n], pxPerMm: n / 10, top: document.elementFromPoint(p[0], p[1])?.tagName }; })()`);
+    check("stock snaps: the Stock selected, its X handle in the view", !!h && h.top === "CANVAS", JSON.stringify(h));
+    if (h) {
+      const field = () => read("+document.getElementById('stX').value");
+      const readout = () => read("document.getElementById('stockReadout')?.textContent || ''");
+      const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+      const hundredth = (x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6;
+      await read("(() => { const j = document.getElementById('job'); const seen = window.__snapSeen = []; const at = () => { try { return JSON.stringify(JSON.parse(j.value).setups[0].stock); } catch { return null; } }; let last = at(); clearInterval(window.__snapWatch); window.__snapWatch = setInterval(() => { const v = at(); if (v !== last) seen.push(v), (last = v); }, 10); return true; })()");
+      const v0 = await field();
+      const [px, py] = h.p;
+      // (moves of 1.7 px: a pointer's travel off any whole number of 0.1 mm)
+      const at = (i) => [px + h.d[0] * 1.7 * i, py + h.d[1] * 1.7 * i];
+      const move = (i, shift) => S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at(i)[0], y: at(i)[1], button: "left", buttons: 1, modifiers: shift ? 8 : 0 });
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", clickCount: 1 });
+      const coarse = [];
+      for (let i = 1; i <= 24; i++) {
+        await move(i, false);
+        coarse.push(await field());
+      }
+      await sleep(300);
+      const c = { field: await field(), readout: await readout() };
+      await shot("stock_snap_coarse");
+      check("stock snaps: the handle dragged, the size a 0.1 mm multiple at every step, the readout says it",
+        c.field > v0 && coarse.every(tenth) && c.readout.includes(`${c.field} mm`), JSON.stringify({ v0, ...c, coarse }));
+      // Shift pressed (as a person: the key down, then the pointer goes on with it held)
+      await S("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 8 });
+      await move(24, true);
+      const atPress = await field();
+      const fine = [];
+      for (let i = 25; i <= 48; i++) {
+        await move(i, true);
+        fine.push(await field());
+      }
+      await sleep(300);
+      const f = { field: await field(), readout: await readout() };
+      await shot("stock_snap_fine");
+      const coarseMoved = c.field - v0, fineMoved = f.field - atPress;
+      check("stock snaps: Shift pressed mid-drag, the size does not jump", Math.abs(atPress - c.field) < 1e-6, JSON.stringify({ before: c.field, atPress }));
+      check("stock snaps: Shift held, the size moves in 0.01 mm (off the 0.1 grid seen) and the readout says it",
+        fine.every(hundredth) && fine.some((x) => !tenth(x)) && f.readout.includes(`${f.field} mm`), JSON.stringify({ ...f, fine }));
+      check("stock snaps: Shift held, the same pointer travel moves the size far less (about a tenth)",
+        fineMoved > 0 && fineMoved < coarseMoved / 5, JSON.stringify({ coarseMoved: +coarseMoved.toFixed(2), fineMoved: +fineMoved.toFixed(2), pxPerMm: h.pxPerMm }));
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at(48)[0], y: at(48)[1], button: "left", clickCount: 1, modifiers: 8 });
+      await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 0 });
+      await sleep(1500);
+      await settled();
+      const after = await read("(() => { const st = JSON.parse(document.getElementById('job').value).setups[0].stock; return { edits: window.__snapSeen.length, proj: +(st.max[0] - st.min[0]).toFixed(3), field: +document.getElementById('stX').value }; })()");
+      check("stock snaps: let go, the stock takes the size shown, once", after.edits === 1 && Math.abs(after.proj - f.field) < 1e-6 && after.field === f.field, JSON.stringify(after));
+      await read("(() => { clearInterval(window.__snapWatch); return true; })()");
+    }
+    await clean("stock snaps");
+  }
   // (full-19, Ubuntu: "X, Y and Z -90° clicked at once", the Z press landed beside its button) the
   // part's size, longer after a turn, wrapped to two lines as it came in and moved the buttons under
   // it down a line while the person was clicking. The settings panel made as narrow as the new size

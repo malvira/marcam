@@ -6,6 +6,14 @@
 
 (The toolpath survey's item 8) Rotary flowline on blade sides has a new field, **Fillet pencil finds**. `foot` is as it was: at each X the pencil pass goes to the first point past the wall no steeper than 45 degrees, one of the profile's points, and with picked faces there is no pencil pass. `rolling_ball` takes, at each X, where the tip's line down the wall and its line over the floor meet (the ball touching both), between the profile's points, the one nearest the X before; a jump over a ball's radius lifts the tool. With picked faces it runs where the ball touches them. On a hub with twisted blades and a 1.5 mm fillet at their roots (`tests/fixtures/filleted_hub`), a 2 mm ball leaves over 0.05 mm on 4.0% of the fillets instead of 11.9% (worst 0.069 mm instead of 0.080); with the fillets alone picked, 4.2% instead of 38.3%.
 
+### The stock's size handles snap: 0.1 mm, Shift for fine (2026-12-14)
+
+- Dragging a stock size handle in the view (a block's sides and bottom, a bar's length and
+  section, a bar in a vise) snaps the size to 0.1 mm: the field and the readout show clean
+  values. Hold Shift for fine adjust: 0.01 mm steps, and the handle moves a tenth as far for the
+  same pointer travel. Pressing or letting go of Shift mid-drag doesn't make the size jump. As
+  before, the stock is planned once, on release.
+
 ### Picked faces by contact in rotary finishing (survey item 2, branch feature/survey-2-contact)
 
 - Rotary finishing and rotary parallel take On faces by (advanced; height: as before). By contact the tool counts as on the picked faces only where it rests on one of their triangles and on no other as high, so a ball no longer rolls on over a picked face's edge down a tangent fillet (as flowline and adaptive finishing already do, since v4.7.7-v4.7.10), and the moves between two points are tested along their length too. On the test pad (its flat top picked, 3 mm fillets round it) the finish stops at 13.40 degrees either side, the top's edge, not 13.86 (0.1 mm onto the fillet each side); 15:23 becomes 15:00.

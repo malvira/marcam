@@ -563,6 +563,12 @@ Rules:
   nothing applied or planned, then one edit after. It then drags the X handle in the view
   (`stockHandles.screenOf`) and checks that the field and the stock follow live, then one edit,
   with the camera still.
+- The stock handles' snaps: the user-eye section "stock snaps" drags the plate's X stock handle
+  with real mouse moves and checks that the size field is a 0.1 mm multiple at every step and the
+  readout says it. Then Shift goes down mid-drag (the key, then moves with it held): no jump, the
+  size moves in 0.01 mm (a value off the 0.1 grid seen) and less than a fifth as far for the same
+  travel, and release makes one edit with the size shown. Run it `--light` and `--dark`. The snap
+  maths (`stockDragSize`) is unit-tested in `web/tests/stockgizmo.test.mjs` (in the fast gate).
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
