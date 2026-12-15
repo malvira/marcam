@@ -7514,9 +7514,13 @@ try {
     await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 2 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
     await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
     await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await read(`document.querySelector('#tree .tree-op[data-op=after2]')?.scrollIntoView({ block: "center" }) ?? true`);
+    await sleep(200);
     await click("#tree .tree-op[data-op=after2] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
+    // (the contour's own form, not the pocket's: both have Slot feed; only the contour has Spiral)
+    await waitFor(() => read("!!document.querySelector('#tree form input[name=spiral]')"), "the after contour's form", 30000 * SLACK).catch(() => {});
     const res = await read(`(() => { const vis = ${VISIBLE}; const op = JSON.parse(document.getElementById('job').value).setups.flatMap((s) => s.operations).find((o) => o.id === 'after2'); const r = document.querySelector('#tree form input[name=spiral]') || document.querySelector('#opForm [name=spiral]'); const f = document.querySelector('#opForm [name=slot_feed]'); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', op: op ? [op.spiral, op.slot_feed] : null, form: [r ? r.checked : null, f ? f.value : null] }; })()`);
     await shot("slot_after");
     check("slot feed: the after contour planned, Spiral on and Slot feed 0.6 in its form", res.tabs.length >= 1 && !res.error && res.op && res.op[0] === true && res.op[1] === 0.6 && res.form[0] === true && Number(res.form[1]) === 0.6, JSON.stringify(res));
