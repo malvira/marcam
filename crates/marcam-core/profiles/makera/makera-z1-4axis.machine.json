@@ -36,12 +36,13 @@
   "tool_changer": { "kind": "manual", "max_tool_diameter": 8 },
   "post": {
     "name": "Makera Z1 with 4th axis",
-    "feed_mode": "degrees_as_length",
+    "feed_mode": "linear_or_arc",
     "decimals": 3,
     "origin_comment": "Zero: X0 front face, Y0/Z0 rotation axis, A rotates about X",
     "preamble": ["G21 G90 G94", "G17"],
     "reset_rotary": "G92 A0 (re-zero A here so the profile job's rotations don't unwind)",
     "tool_change": "T{tool} M6 (tool change + tool length measurement)",
+    "pause": "M600",
     "spindle_on": "M3 S{rpm}",
     "dwell": "G4 P3",
     "postamble": ["M5", "G0 Z{safe}", "M30"]

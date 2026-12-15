@@ -131,6 +131,75 @@ fn verbatim_posts_its_own_lines_and_is_still_simulated() {
     assert!((hm.at(15.0, 5.0) + 1.0).abs() < 0.05);
 }
 
+/// Each planned move of a verbatim program, and the line `post_lines` gives it (its text).
+fn verbatim_move_lines(job: &Job) -> Vec<(marcam::Move, String)> {
+    let tps = plan(job).unwrap();
+    let m = marcam::profiles::builtin_machine("makera-carvera-4axis")
+        .unwrap()
+        .post;
+    let (text, _, lines) = marcam::post::post_lines(&tps[0], &m);
+    let all: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), tps[0].moves.len());
+    tps[0]
+        .moves
+        .iter()
+        .zip(&lines)
+        .map(|(mv, l)| (mv.clone(), all[l - 1].trim().to_string()))
+        .collect()
+}
+
+// (until 2026-12-12 every move of a verbatim program was on the block's last line: a gouge, a
+// rapid through the stock or a feed cap named the program's last line, whatever move it was)
+#[test]
+fn verbatim_moves_are_each_on_the_line_they_were_planned_from() {
+    let job = project(vise_stock(), custom(VISE, true), "makera-carvera-4axis");
+    let at = verbatim_move_lines(&job);
+    let feeds: Vec<&(marcam::Move, String)> = at
+        .iter()
+        .filter(|(m, _)| matches!(m, marcam::Move::Line3 { .. }))
+        .collect();
+    assert!(feeds.len() > 4, "{at:?}");
+    for (m, line) in &feeds {
+        let marcam::Move::Line3 { x, y, z, .. } = m else {
+            unreachable!()
+        };
+        let want = if (*y - 5.0).abs() > 1e-6 {
+            "G2 X25 Y15 I0 J5"
+        } else if (*x - 5.0).abs() < 1e-6 && (*z + 1.0).abs() < 1e-6 {
+            "G1 Z-1 F150"
+        } else {
+            "G1 X25 F400"
+        };
+        assert_eq!(line, want, "{m:?} -> {line}; {at:?}");
+    }
+    // the rapid to the start on its own line, and the arc's moves (many) all on the G2's
+    assert!(
+        at.iter()
+            .any(|(m, l)| matches!(m, marcam::Move::Rapid3 { .. }) && l == "G0 X5 Y5 Z5"),
+        "{at:?}"
+    );
+    assert!(feeds.iter().filter(|(_, l)| l.starts_with("G2")).count() > 2);
+    // on the 4th axis too: the helix's moves on its line, the plunge on its own
+    let job = project(
+        json!({"shape": "cylinder", "length": 40.0, "radius": 12.0}),
+        custom(ROTARY, true),
+        "makera-carvera-4axis",
+    );
+    let at = verbatim_move_lines(&job);
+    let cuts: Vec<&String> = at
+        .iter()
+        .filter(|(m, _)| matches!(m, marcam::Move::Cut { .. } | marcam::Move::Plunge { .. }))
+        .map(|(_, l)| l)
+        .collect();
+    assert!(cuts.iter().any(|l| *l == "G1 Z11 F100"), "{at:?}");
+    assert!(cuts.iter().any(|l| *l == "G1 X-25 A720 F300"), "{at:?}");
+    assert!(
+        cuts.iter()
+            .all(|l| *l == "G1 Z11 F100" || *l == "G1 X-25 A720 F300"),
+        "{at:?}"
+    );
+}
+
 /// On the 4th axis: down to radius 11 at X-5, a helix two turns long to X-25, out.
 const ROTARY: &str = "G21 G90\nT1 M6\nG0 X-5 Z16 A0\nG1 Z11 F100\nG1 X-25 A720 F300\nG0 Z16\nM30\n";
 

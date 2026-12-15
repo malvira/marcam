@@ -39,7 +39,7 @@ fn measure(nc: &str) -> (usize, f64, f64) {
 }
 
 #[test]
-fn slot_feed_keeps_the_slot_load_quicker_and_ramps_the_contour() {
+fn slot_feed_keeps_the_slot_load_quicker_with_the_contour_in_a_spiral() {
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/slotfeed");
     let (text, _) = marcam::project_file::read_bundle(
         &std::fs::read(d.join("slot_before_after.marcam")).unwrap(),

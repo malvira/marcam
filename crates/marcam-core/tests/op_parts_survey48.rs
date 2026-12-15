@@ -43,7 +43,7 @@ fn measure(nc: &str) -> (usize, f64, f64) {
 }
 
 #[test]
-fn op_block_slot_feed_and_ramped_contour() {
+fn op_block_slot_feed_and_spiral_contour() {
     let p = op_parts::project("op_block");
     let ops = |feed: f64, after: bool| -> Vec<Value> {
         let mut pocket = op_parts::op(&p, "setup1", "op3");
@@ -57,7 +57,8 @@ fn op_block_slot_feed_and_ramped_contour() {
         if after {
             pocket["slot_feed"] = json!(0.6);
             contour["slot_feed"] = json!(0.6);
-            contour["ramp"] = json!(3.0);
+            // (down in a spiral: main's Spiral; 48's own contour ramp left out, Mar 12-15)
+            contour["spiral"] = json!(true);
         }
         vec![pocket, contour]
     };
