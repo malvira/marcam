@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye lets an opened project's first plan land before it clicks the tree (2026-12-15)
+
+usereye's sections that open a before/after project clicked a setup's name as soon as the page said Opened. Half a second later the first plan landed and each operation's line grew with its time, moving the setups below about 30 px, so a click aimed before that could land on what had moved there. The setup was never switched and the section waited out its 5-minute limit ("flip register" on the PC's full run, "feed guard" on GitHub's). They wait for that plan now. Tests only.
+
 ### usereye waits for File > New to finish (2026-12-15)
 
 usereye read a new project's "No setups yet" 1.2 s after File > New, before the page had always finished it: at a retry's start under the PC's full load it was not there yet. It waits for it now (it shows in 1.3 to 1.7 s under load). Tests only.
