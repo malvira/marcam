@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A stray copy of a test project gone from the repository's top (2026-12-15)
+
+A 1 KB copy of survey item 21's project (`steep_before_after.marcam`, its settings only, an older one, with no part) came in at the repository's top with v7.25.0. Nothing reads it: the tests open `tests/fixtures/steep/steep_before_after.marcam`. Removed.
+
 ### A project says Opened once its tree is laid out (2026-12-15)
 
 An opened project's setup showed its "Detected:" line (the holes and pockets found on the part) about 50 ms after the page said Opened, moving the setups below about 21 px under a click. Opening a project now waits for that line before it says Opened, so the tree no longer moves then (Mar: the tree steady). usereye's "the tree steady as times come in" measures from Opened again.
