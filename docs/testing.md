@@ -512,13 +512,16 @@ for each part; a field it types empty it clears, all selected and deleted). Not 
 
 Setup tabs (Kiri:Moto set, K8): `crates/marcam-core/tests/setup_tabs.rs` on `kiri_set`: an
 outline with the setup's 4 tabs rises onto them at 4 places, one on each side; with its own 2 it
-keeps those; stopped above the part's bottom it leaves none; one clicked beside the left wall is
+keeps those; stopped above the part's bottom it leaves none and says so (at the vise jaws' top on
+a block fitted tight, or higher up; nothing said with no tabs, its own, or cut free); one clicked beside the left wall is
 one tab there; an outside contour on the part's outline leaves the 4 (its own 3 win); 3D roughing's
 cut-out leaves none and says so; the setup's tabs are saved, and a zero width refused; a point
 clicked on the wall's top is moved onto the outline, one far off dropped. With the plan cache, the outline planned
 and then the setup's tabs set is planned again with them. Its usereye section
 "kiri tabs": the vise setup's Tabs line clicked, Count, Width and Height in its pane, 4 typed (and
-a height): the outline planned again over them; a click on the part's side places one, again
+a height) on the new outline, stopped at the jaws' top of the block fitted to the bin: none left
+and its note on the screen; its Bottom typed down to the part's bottom: the outline planned again
+over them, the note gone; a click on the part's side places one, again
 removes it.
 
 Outline (Kiri:Moto set, K1): `crates/marcam-core/tests/outline.rs` on the op test part

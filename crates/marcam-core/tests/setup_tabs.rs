@@ -223,3 +223,53 @@ fn the_setups_tabs_changed_plan_the_cut_outs_again() {
     assert_eq!(lifts(&a), 0);
     assert!(lifts(&b) > 0, "the cached plan came back without the tabs");
 }
+
+/// Notes of a run, every program.
+fn notes(r: &op_parts::Run) -> Vec<String> {
+    r.tps.iter().flat_map(|t| t.notes.iter().cloned()).collect()
+}
+
+#[test]
+fn an_outline_stopped_at_the_jaws_says_the_tabs_are_not_left() {
+    // (Mar: "yes", a note) a block fitted tight (2 mm under the part's foot): its jaws grip 3 mm,
+    // their top 1.5 mm above the foot; the new outline stops there (see ops.rs) and leaves no tab
+    let mut p = project(&[outline(json!({"bottom": -16.5}))], Some(tabs4()));
+    p["setups"][0]["stock"] =
+        json!({"shape": "box", "min": [0.0, 0.0, -19.5], "max": [72.0, 60.0, 0.0]});
+    let r = op_parts::run(&p);
+    assert!(rises(&r, -16.5 + 1.5).is_empty());
+    let n = notes(&r);
+    assert!(
+        n.iter()
+            .any(|n| n.contains("stops at the vise jaws' top (Z-16.500)")
+                && n.contains("the setup's tabs are not left")
+                && n.contains("set Bottom down to the part's bottom (Z-17.000)")),
+        "{n:?}"
+    );
+    // stopped higher up, not at the jaws: said too
+    let high = op_parts::run(&project(
+        &[outline(json!({"bottom": -10.0}))],
+        Some(tabs4()),
+    ));
+    let n = notes(&high);
+    assert!(
+        n.iter().any(
+            |n| n.contains("stops at Z-10.000, above the part's bottom (Z-17.000)")
+                && n.contains("the setup's tabs are not left")
+        ),
+        "{n:?}"
+    );
+    // no tabs asked for, or the outline's own, or one that cuts the part free: nothing said
+    for (ops, tabs) in [
+        (vec![outline(json!({"bottom": -10.0}))], None),
+        (
+            vec![outline(json!({"bottom": -10.0, "tabs": 2}))],
+            Some(tabs4()),
+        ),
+        (vec![outline(json!({}))], Some(tabs4())),
+    ] {
+        let r = op_parts::run(&project(&ops, tabs));
+        let n = notes(&r);
+        assert!(!n.iter().any(|n| n.contains("tabs are not left")), "{n:?}");
+    }
+}

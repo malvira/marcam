@@ -71,7 +71,9 @@ line (`tree.js` `tabsPane`, `setupTabAt`: a ray onto the drawn part, its X and Y
 of one placed, that one removed). The tabs are in `job_key`, the plan cache's key for the whole setup:
 changed, every operation is planned again. A cut-out with no tabs of its own gets them in its `tab_points` (not saved):
 `contour` when it is outside and reaches the part's bottom (`cuts_free`), `outline` when it is
-not inside only and its bottom reaches the part's; each makes a tab span where its path passes
+not inside only and its bottom reaches the part's (an outline that would take them but stops
+above the part's bottom says so in a note: at the vise jaws' top, where `ops.rs` stops a new
+outline on a block fitted tight, or at its Bottom); each makes a tab span where its path passes
 nearest a centre (`outline::tab_spans`, within the tool and the offset). 3D roughing's cut-out
 takes none: its raster clears beside the part to the floor, tabs and all, and the program says
 so; keeping the raster out of the tabs to the block's edge is not done.

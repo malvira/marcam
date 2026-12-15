@@ -3996,6 +3996,30 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 None => mesh.bounds(),
                             }
                             .ok_or_else(|| err("outline: the part's model is empty".to_string()))?;
+                            // (K8, Mar: "yes", a note) the setup's tabs asked for, on an outline
+                            // that would leave them but stops above the part's bottom (on a block
+                            // fitted tight, the jaws' top, see ops.rs): it does not cut the part
+                            // free, and leaves none of them; said, not left silently
+                            let low = o.bottom.unwrap_or(part.0[2]);
+                            if three
+                                && turned.is_none()
+                                && o.tabs == 0
+                                && o.side != "inside"
+                                && job.tabs.as_ref().is_some_and(|t| t.any())
+                                && !cuts_free(mesh, low)
+                            {
+                                let jaw_top = job.jaws.map(|g| sb.min[2] + g);
+                                let why = match jaw_top {
+                                    Some(j) if (low - j).abs() < 0.011 => format!(
+                                        "stops at the vise jaws' top (Z{low:.3}), the block being within a tool of the part"
+                                    ),
+                                    _ => format!("stops at Z{low:.3}, above the part's bottom (Z{:.3})", part.0[2]),
+                                };
+                                b.warnings.push(format!(
+                                    "{op_label}: {why}, so it does not cut the part free and the setup's tabs are not left: give the block more room round the part, or set Bottom down to the part's bottom (Z{:.3})",
+                                    part.0[2]
+                                ));
+                            }
                             // (K8) the setup's tabs, on an outline with none of its own that
                             // cuts the part free round its outside
                             let tabbed;

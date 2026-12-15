@@ -7,7 +7,10 @@
 - A setup can hold tabs for all its cut-outs: a number of them evenly round the part, and tabs
   at points beside it, each with a width and a height. An outline round the part, or an outside
   contour cut down to the part's bottom, leaves them unless it has tabs of its own. 3D roughing's
-  cut-out cannot (its passes clear beside the part), and its program says so. In the app: the
+  cut-out cannot (its passes clear beside the part), and its program says so. An outline that
+  stops above the part's bottom (on a block fitted tight, at the vise jaws' top) does not cut the
+  part free and leaves none: its program says so, and suggests a roomier block or its Bottom down
+  to the part's bottom. In the app: the
   setup's Tabs line in the tree (vise setups), its count, width and height; while it is open a
   click on the part's side places a tab there, a click on one removes it.
 
