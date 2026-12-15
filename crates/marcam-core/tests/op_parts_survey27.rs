@@ -79,8 +79,9 @@ fn op_block_links_stay_down() {
         t[0], t[1], u[0], u[1]
     );
     assert!(t[1] < t[0] && u[1] < 0.7 * u[0], "{t:?} {u:?}");
-    // (719 mm up on 12-12: a change of more than a fifth is looked at)
-    assert!((575.0..865.0).contains(&u[1]), "{u:?}");
+    // (719 mm up on 12-12; 521 on 12-14, main's rest-aware facing and V-carve taking rapids
+    // away with and without (1313 to 972 retracting): a change of more than a fifth is looked at)
+    assert!((417.0..625.0).contains(&u[1]), "{u:?}");
     let mut v = Vec::new();
     for link in ["retract", "stay_down"] {
         let all: Vec<Value> = OPS.iter().map(|id| linked(&p, id, link)).collect();

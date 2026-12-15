@@ -91,7 +91,7 @@ a shaped pocket round two islands, a rectangle, facing, facing to the stock's ed
 V-carved text, each with `link` retract and stay_down, and checks the NC is clean, no rapid goes
 through the stock, the simulated block is the same (the volume cut within 0.1%) and staying down is
 never slower. The usereye section "facing to the stock's edge" sets Links to stay_down: fewer lifts,
-no gouge, the NC clean. On the op test part (`tests/op_parts_survey27.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s facing, flat-floor pocket, engraving, V-carve and cut-out, each with `link = "stay_down"` and `retract`: all clean, none slower, rapids up 1313 to 719 mm, 2918 to 2867 s, the same block left (all five together, simulated).
+no gouge, the NC clean. On the op test part (`tests/op_parts_survey27.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s facing, flat-floor pocket, engraving, V-carve and cut-out, each with `link = "stay_down"` and `retract`: all clean, none slower, rapids up 972 to 521 mm, 2428 to 2386 s (1313 to 719 mm before main's rest-aware facing and V-carve changes), the same block left (all five together, simulated).
 
 Flat areas (survey item 29): `crates/marcam-core/tests/flats.rs` (not in `--fast`) roughs and
 waterlines `tests/fixtures/flats` (`flats.scad`: flats at -0.7, -3.4, -2.3 and -5.6 under 1 mm
