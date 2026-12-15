@@ -108,6 +108,7 @@
     ],
     "reset_rotary": "G92 A0 (re-zero A here so the profile job's rotations don't unwind)",
     "tool_change": "T{tool} M6 (tool change + tool length measurement)",
+    "pause": "M600",
     "spindle_on": "M3 S{rpm}",
     "dwell": "G4 P3",
     "postamble": [
