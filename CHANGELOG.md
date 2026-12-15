@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A project says Opened once its tree is laid out (2026-12-15)
+
+An opened project's setup showed its "Detected:" line (the holes and pockets found on the part) about 50 ms after the page said Opened, moving the setups below about 21 px under a click. Opening a project now waits for that line before it says Opened, so the tree no longer moves then (Mar: the tree steady). usereye's "the tree steady as times come in" measures from Opened again.
+
 ### 2D rest machining (survey item 43, branch feature/survey-43-rest2d)
 
 - A Pocket takes a Rest tool (advanced; 0, the default, clears the whole pocket as before): it

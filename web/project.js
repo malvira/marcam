@@ -1091,6 +1091,10 @@ export function setupProject(ctx) {
     // opened, not planned: Generate when ready (it can take a while)
     clearResults(`Opened ${name}. Generate to plan its toolpaths.`, ["generate"]);
     await refreshAll();
+    // (Mar, 2026-12-15: the tree steady) its setup's Detected: line in before it says Opened: it
+    // came in 50 ms after, and moved the setups below 21 px under a click
+    await window.__marcam.tree?.detecting?.();
+    if (epoch !== state.epoch) return;
     // (its plan begun meanwhile, the tree slow to fill: the page said "Opened", ready, while it
     // planned, and Generate stayed disabled under it)
     if (!state.planning) setStatus(`Opened ${name}`, "ready");

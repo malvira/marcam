@@ -421,7 +421,8 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     window.__marcam.tools?.host?.($("libHost"));
     for (const [e, y] of scrolls) e.scrollTop = y;
     if (listTop && $("treeList")) $("treeList").scrollTop = listTop;
-    detectFeatures();
+    // (kept: a project opened says Opened once its Detected: line is in, so the tree is laid out)
+    t.detecting = detectFeatures().catch(() => {});
     if (paneFocus) {
       const el = document.getElementById(paneFocus.id);
       if (el) {
@@ -3812,5 +3813,5 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   }
   // (a finish profile saved or removed: the app tells the tree here. It told an object without it,
   // and a slider whose profile was asked before the grades were saved kept the estimates)
-  return { profilesChanged: () => state.tree.profilesChanged(), scadState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
+  return { profilesChanged: () => state.tree.profilesChanged(), detecting: () => t.detecting, scadState, opInfo, rangeInfo, refresh, pickAt, tabAt, pickSimilar, reset, renderEyes, renderStates, changeType, moveOp, nudge, edit, state: t };
 }
