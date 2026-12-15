@@ -340,7 +340,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     for (const out of s.outputs) {
       const ft = fileTime(out.name);
       const allHidden = out.operations.length && out.operations.every((id) => isHidden(id));
-      html += `<div class="tree-out" data-out="${esc(out.name)}"><div class="tree-outname"><button type="button" class="eye ${allHidden ? "off" : ""}" data-out-eye="${esc(out.name)}" aria-label="Show the toolpaths of ${esc(out.name)}" title="Show or hide every toolpath of this file (view only)">${allHidden ? "◌" : "◉"}</button> ${esc(out.name)}.nc <span class="muted">${esc(out.title)}</span>${ft != null ? ` <span class="tree-time" title="estimated machining time">${fmt(ft)}</span>` : ""}</div>`;
+      html += `<div class="tree-out" data-out="${esc(out.name)}"><div class="tree-outname"><button type="button" class="eye ${allHidden ? "off" : ""}" data-out-eye="${esc(out.name)}" aria-label="Show the toolpaths of ${esc(out.name)}" title="Show or hide every toolpath of this file (view only)">${allHidden ? "◌" : "◉"}</button> ${esc(out.name)}.nc <span class="muted">${esc(out.title)}</span>${`<span class="tree-time-slot">${ft != null ? ` <span class="tree-time" title="estimated machining time">${fmt(ft)}</span>` : ""}</span>`}</div>`;
       out.operations.forEach((id, k) => {
         const op = opById(id);
         if (!op) return;
@@ -352,7 +352,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
           <input type="color" data-act="color" value="${colorOf(op, i)}" aria-label="Colour of ${esc(id)}">
           <button type="button" data-act="eye" class="eye ${isHidden(id) ? "off" : ""}" aria-pressed="${!isHidden(id)}" aria-label="Show the toolpath of ${esc(id)}" title="Show or hide this toolpath (view only; Alt-click: show only this)">${isHidden(id) ? "◌" : "◉"}</button>
           <span class="op-state" data-state-for="${esc(id)}" aria-live="polite"></span>
-          <span class="tree-label" data-act="select">${opProblem(op) ? `<span class="op-error" title="${esc(opProblem(op))}">⚠</span> ` : ""}${esc(op.name || typeOf(op.type)?.title || op.type)} <span class="muted">${esc(id)} · T${op.tool}${geo}${ot != null ? ` · <span class="tree-time">${fmt(ot)}</span>` : ""}</span></span>
+          <span class="tree-label" data-act="select">${opProblem(op) ? `<span class="op-error" title="${esc(opProblem(op))}">⚠</span> ` : ""}${esc(op.name || typeOf(op.type)?.title || op.type)} <span class="muted">${esc(id)} · T${op.tool}${geo}${`<span class="tree-time-slot">${ot != null ? ` · <span class="tree-time">${fmt(ot)}</span>` : ""}</span>`}</span></span>
           <button type="button" data-act="dup" class="op-dup" aria-label="Duplicate ${esc(id)}" title="Duplicate (Ctrl+D; Ctrl+drag onto another setup's operation: a copy there)">⧉</button>
           <button type="button" data-act="delete" aria-label="Delete ${esc(id)}">✕</button></div>`;
         n++;
