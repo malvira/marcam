@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye waits for File > New to finish (2026-12-15)
+
+usereye read a new project's "No setups yet" 1.2 s after File > New, before the page had always finished it: at a retry's start under the PC's full load it was not there yet. It waits for it now (it shows in 1.3 to 1.7 s under load). Tests only.
+
 ### Thin walls cut on both sides a level at a time (survey item 44, branch feature/survey-44-thin-walls)
 
 - A contour of several regions takes Order (advanced): Region, the default, cuts each to its full
@@ -24,7 +28,7 @@
 
 ### usereye's continuing setup gets a facing with work to play (2026-12-15)
 
-usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it met only a sliver above that, and as a facing skips what is already cut it sometimes planned no moves at all, nothing to play, and the playback check failed (the PC's last three full runs, under load). The check sets that facing 2 mm deep first. Tests only.
+usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it so with a facing skipping what is already cut (3-axis rest-aware facing, 2026-12-13) it planned no moves, every time, nothing to play, and the playback check failed on every full run since. (Corrected: first written as sometimes.) The check sets that facing 2 mm deep first. Tests only.
 
 ### No red error when a new project is made while the view is still starting (2026-12-15)
 

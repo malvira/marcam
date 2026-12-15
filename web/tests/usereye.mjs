@@ -517,6 +517,10 @@ try {
   await sleep(200);
   await click("#projectNew");
   await sleep(1200);
+  // (File > New is done once the engine has let the old project go: its empty state then. A fixed
+  // 1.2 s read it before that once, at a retry's start under the PC's full load; on the PC it
+  // shows in 1.3-1.7 s under load)
+  await waitFor(() => where("#emptyState button", "Add setup"), "the new project's empty state", 60000 * SLACK).catch(() => {});
   await clean("New project");
   // (Mar's left pane) no Machine and no Attach mesh at its top; "No setups yet" and its
   // button; Add setup makes one at once (a plate), its part then loaded on its Part line
