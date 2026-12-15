@@ -6871,8 +6871,9 @@ try {
     await appUp();
     await sleep(1000);
     await read("(() => { window.confirm = () => true; return true; })()");
-    // (each setup name's place on the screen, from the moment the page says the project is Opened)
-    await read("(() => { window.__tops = []; const t0 = performance.now(); const f = () => { const h = [...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')]; if (/^Opened/.test(document.getElementById('status')?.textContent || '')) window.__open = true; if (window.__open && h.length > 3) window.__tops.push(h.map((e) => Math.round(e.getBoundingClientRect().top))); if (performance.now() - t0 < 120000) setTimeout(f, 30); }; f(); return true; })()");
+    // (each setup name's place on the screen, from when its first plan begins: the tree drawn and
+    // its Detected: line in, which comes in just after Opened, until that plan's times are in)
+    await read("(() => { window.__tops = []; const t0 = performance.now(); const f = () => { const h = [...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')]; if (/^Opened/.test(document.getElementById('status')?.textContent || '')) window.__open = true; if (window.__open && document.body.dataset.state === 'busy') window.__plan = true; if (window.__plan && h.length > 3) window.__tops.push(h.map((e) => Math.round(e.getBoundingClientRect().top))); if (performance.now() - t0 < 120000) setTimeout(f, 30); }; f(); return true; })()");
     const doc = await S("DOM.getDocument");
     const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
     await S("DOM.setFileInputFiles", { files: [file], nodeId });
