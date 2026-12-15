@@ -6,7 +6,8 @@
 
 - A Pocket takes a Rest tool (advanced; 0, the default, clears the whole pocket as before): it
   then cuts only what that larger tool could not reach (corners, narrow slots). On the test
-  plate, a 2 mm cutter after a 6 mm one: 8:41 becomes 2:09 on the Z1, nothing more left.
+  plate, a 2 mm cutter after a 6 mm one: 2:17 becomes 2:09 on the Z1 (the whole pocket already
+  skips the stock the 6 mm cleared), nothing more left; on the op test block, 3:54 becomes 1:54.
 
 ### Contour walls (survey item 28)
 

@@ -80,7 +80,7 @@ fn op_block_pocket_rest_machined() {
     let (b, a) = (got[0], got[1]);
     assert!(b.1 < 0.02 && a.1 < 0.02, "{got:?}");
     assert!(a.0 < 0.5 * b.0, "{got:?}");
-    // (12-12: the whole pocket again 330 s, the rest 114 s; a change of more than a fifth is
+    // (12-12: the whole pocket again 330 s, 234 s on 12-15 with main skipping cleared stock; the rest 114 s; a change of more than a fifth is
     // looked at)
     assert!((91.0..137.0).contains(&a.0), "{got:?}");
 }

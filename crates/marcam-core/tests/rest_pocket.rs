@@ -66,7 +66,7 @@ fn run(job: &marcam::Job) -> (f64, f64) {
 }
 
 #[test]
-fn the_rest_pocket_leaves_the_same_in_far_less_time() {
+fn the_rest_pocket_leaves_the_same_in_no_more_time() {
     let jobs = jobs();
     let by = |id: &str| &jobs.iter().find(|(s, _)| s == id).unwrap().1;
     let (t0, w0) = run(by("before"));
@@ -74,7 +74,10 @@ fn the_rest_pocket_leaves_the_same_in_far_less_time() {
     eprintln!("2 mm pocket: all of it {t0:.0} s, most left {w0:.3} mm; rest {t1:.0} s, most left {w1:.3} mm");
     assert!(w0 < 0.02, "{w0}");
     assert!(w1 <= w0 + 0.01, "{w0} {w1}");
-    assert!(t1 < 0.5 * t0, "{t0} {t1}");
+    // (12-15: 137 s against 129 s. Main's pocket now skips the stock already cleared (in-process
+    // stock, v7.14.2), so the whole pocket after the 6 mm is quick too, where it took 521 s when
+    // 43 was written; the rest pocket's saving shows on the op test part, 234 to 114 s)
+    assert!(t1 <= t0 * 1.02, "{t0} {t1}");
 }
 
 #[test]

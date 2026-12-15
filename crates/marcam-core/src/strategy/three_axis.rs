@@ -1693,7 +1693,12 @@ pub fn rest_pocket(
         // (half a cell more: the cell's centre against the point)
         to_rest[j * g.nx + i] <= r + g.h
     };
-    let loops = pocket_loops_grown(&paths, r, (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d), 0.0)?;
+    let loops = pocket_loops_grown(
+        &paths,
+        r,
+        (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d),
+        0.0,
+    )?;
     // each loop resampled, cut into the stretches near the rest
     let sample = (0.5 * g.h).max(0.02);
     let mut pieces: Vec<Vec<[f64; 2]>> = Vec::new();
@@ -1712,7 +1717,8 @@ pub fn rest_pocket(
         }
         pts.push(*lp.last().unwrap());
         // (a closed loop: start where it is away from the rest, so a stretch is not split)
-        let closed = lp.len() > 2 && (lp[0][0] - lp[lp.len() - 1][0]).abs() < 1e-9
+        let closed = lp.len() > 2
+            && (lp[0][0] - lp[lp.len() - 1][0]).abs() < 1e-9
             && (lp[0][1] - lp[lp.len() - 1][1]).abs() < 1e-9;
         if closed {
             if let Some(s) = pts.iter().position(|&p| !near(p)) {
@@ -1743,7 +1749,15 @@ pub fn rest_pocket(
             break;
         }
         for pc in &pieces {
-            enter(b, safe, pc[0][0], pc[0][1], z + op.step_down.max(0.5), z, op.plunge_feed);
+            enter(
+                b,
+                safe,
+                pc[0][0],
+                pc[0][1],
+                z + op.step_down.max(0.5),
+                z,
+                op.plunge_feed,
+            );
             for q in &pc[1..] {
                 b.line3(q[0], q[1], z, UP, op.feed);
             }

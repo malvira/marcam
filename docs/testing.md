@@ -87,8 +87,8 @@ first failure.
 
 2D rest machining (survey item 43): `crates/marcam-core/tests/rest_pocket.rs` on
 `tests/fixtures/rest2d/rest2d_before_after.marcam` (a pocket with sharp corners and a 4 mm slot,
-6 mm then 2 mm): the rest pocket leaves no more than the whole one, in under half its time. The
-usereye section "rest pocket" opens the same project. On the op test part: `op_parts_survey43.rs` clears `op_block`'s flat-floor pocket (12 x 10, corners r 2) with a 6 mm flat added to the project, then the part's 3.175 mm all over again or with `rest_tool` = the 6 mm: both clean, nothing left in the pocket either way (the 6 mm alone leaves its corners), the 3.175 pass 330 to 114 s.
+6 mm then 2 mm): the rest pocket leaves no more than the whole one, in no more time (137 to 129 s: main's pocket already skips the stock the 6 mm cleared, v7.14.2). The
+usereye section "rest pocket" opens the same project. On the op test part: `op_parts_survey43.rs` clears `op_block`'s flat-floor pocket (12 x 10, corners r 2) with a 6 mm flat added to the project, then the part's 3.175 mm all over again or with `rest_tool` = the 6 mm: both clean, nothing left in the pocket either way (the 6 mm alone leaves its corners), the 3.175 pass 234 to 114 s.
 
 Contour walls (survey item 28): `crates/marcam-core/tests/contour_passes.rs` (not in `--fast`;
 `contour_walls.rs` is the picked walls') cuts a 40 x 20 outline on a vise as the contour was and
