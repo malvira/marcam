@@ -14,6 +14,14 @@
   the split wins: 0.085 mm left (across the surface) in 45:42, against 0.21 mm in 42:16 for
   the parallel finish and 0.091 mm in 59:39 for the parallel finish tightened to match.
 
+### The viewer monkey lets a carried setup close the playback (2026-12-15)
+
+A carried setup with nothing planned in it closes the setup before's playback when its plan lands, by design, and the view's toggles go back to planning's. Landing late under the next action (seed 4 #34, an apply), the viewer monkey took it for that action changing the toggles (full-31 and its rerun, under load). The carry may now change the toggles and the playback. Tests only.
+
+### usereye types rotary adaptive finishing's X range into the field itself (2026-12-15)
+
+The usereye check that an X range typed for rotary adaptive finishing sticks opened Advanced only when the field read as hidden; below the form's fold it read as shown, Advanced stayed folded and the typing went to its title (full-31's rerun). It now opens Advanced and brings the field into view first. Tests only.
+
 ### Rest levels in adaptive 3D roughing (survey item 26, branch feature/survey-26-rest-levels)
 
 - An adaptive 3D roughing takes Rest levels (advanced, 0: none, the default, as before): after
