@@ -10,6 +10,22 @@
   at 1000 take 5:46 against 6:10 for everything at 600, with no plunges. (The survey's contour
   Ramp was left out: Spiral is the contour's way down, Mar 2026-12-15.)
 
+### Workholding check and automatic tabs (survey item 31, branch feature/survey-31-holding)
+
+- The jaw check also says when a cut leaves the part loose (cut right through with no tabs), when
+  the vise grips only a thin band of the stock, and when a carried stock is gripped on a face the
+  setup before cut away. A contour's Tab placement (advanced) "auto" moves its tabs clear of the
+  corners and the start ("even", the default, as before): on the test L plate the tab that
+  landed 2.0 mm from a corner is 4.0 mm from it.
+
+### usereye lets an opened project's first plan land before it clicks the tree (2026-12-15)
+
+usereye's sections that open a before/after project clicked a setup's name as soon as the page said Opened. Half a second later the first plan landed and each operation's line grew with its time, moving the setups below about 30 px, so a click aimed before that could land on what had moved there. The setup was never switched and the section waited out its 5-minute limit ("flip register" on the PC's full run, "feed guard" on GitHub's). They wait for that plan now. Tests only.
+
+### usereye waits for File > New to finish (2026-12-15)
+
+usereye read a new project's "No setups yet" 1.2 s after File > New, before the page had always finished it: at a retry's start under the PC's full load it was not there yet. It waits for it now (it shows in 1.3 to 1.7 s under load). Tests only.
+
 ### Thin walls cut on both sides a level at a time (survey item 44, branch feature/survey-44-thin-walls)
 
 - A contour of several regions takes Order (advanced): Region, the default, cuts each to its full
@@ -32,7 +48,7 @@
 
 ### usereye's continuing setup gets a facing with work to play (2026-12-15)
 
-usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it met only a sliver above that, and as a facing skips what is already cut it sometimes planned no moves at all, nothing to play, and the playback check failed (the PC's last three full runs, under load). The check sets that facing 2 mm deep first. Tests only.
+usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it so with a facing skipping what is already cut (3-axis rest-aware facing, 2026-12-13) it planned no moves, every time, nothing to play, and the playback check failed on every full run since. (Corrected: first written as sometimes.) The check sets that facing 2 mm deep first. Tests only.
 
 ### No red error when a new project is made while the view is still starting (2026-12-15)
 

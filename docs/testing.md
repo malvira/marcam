@@ -85,6 +85,13 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+Workholding check and automatic tabs (survey item 31): `crates/marcam-core/tests/holding.rs`
+(not in `--fast`): an L-shaped plate cut out right through, with no tabs said to be loose, with
+tabs not; even tabs at its corners, `tab_place = "auto"` clear of them (the tabs found in the
+simulated block); `even_is_as_it_was`; a thin grip, and a block turned over with a step along a
+Y face gripped where it was cut away. The usereye section "workholding" opens
+`tests/fixtures/holding/holding_before_after.marcam`. On the op test part (`tests/op_parts_survey31.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out, its 4 tabs evenly (each on a corner's round, 2.8 mm from the corner) and `tab_place = "auto"` (8.1 mm): both clean and held; the cut stops short of the bottom, so with no tabs it is held too; cut right through with no tabs the jaw check says 1892 mm2 is loose, with tabs it does not.
+
 Links between cuts (survey item 27): `crates/marcam-core/tests/linking.rs` (not in `--fast`) plans
 a shaped pocket round two islands, a rectangle, facing, facing to the stock's edges round a boss
 (`tests/fixtures/link_plate`, its `.scad` beside it), contours with tabs and with leads, engraved and

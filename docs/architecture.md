@@ -271,6 +271,15 @@ on its operation's marker (`Move::Operation`'s `verbatim`), with the line each m
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Workholding check (survey item 31): `holding::holding_check` runs inside `jaw_check` (so its
+warnings reach the CLI and the app where the jaws' do): the grip's depth, a carried block's Y
+faces in the jaws' band (`Carried::bottoms`), cuts within `FACE_KEEP` of a gripped face below
+the jaws' top, and, when a program cuts down to the stock's bottom, the block simulated
+(`simulate3`, 0.25 mm cells) and flooded from its Y faces: material not reached is cut loose
+(`loose_area`). Automatic tabs: `three_axis::auto_tab_spans` (`tab_place = "auto"`): each
+even tab moved to the nearest place clear of the path's corners by half its span and the tool's
+radius (a sharp corner of the tool's path is that far past the part's).
+
 Thin walls (survey item 44): a contour of several regions with `order = "level"` (and no tabs)
 is planned in `lib.rs` as each region's levels (`three_axis::levels`, as the contour makes them)
 taken one at a time: for each level in turn, each region's contour of that one level (`top` the

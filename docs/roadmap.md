@@ -56,6 +56,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
+| Workholding check and automatic tabs (survey item 31) | on branch feature/survey-31-holding, for Mar to review (2026-12-10) |
+
 | Links that stay down in 2D operations: pocket, face, contour, engrave, V-carve (survey item 27, `link: stay_down`) | on branch feature/survey-27-linking, for Mar to review (2026-12-10) |
 
 | Flat areas: levels at the flats in the waterline, its flat finish (survey item 29; the roughing's left out, adaptive has them always) | done (2026-12-15) |
