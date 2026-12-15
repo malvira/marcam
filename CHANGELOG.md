@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The project tree no longer jumps as a plan's times come in (2026-12-15)
+
+When an opened project's first plan landed, each operation's line grew to fit its time and wrapped onto a second line, so the setups below moved about 30 px half a second after Opened. A click aimed at a setup's name then took whatever had moved under it. Each line now keeps room for its time from the start, so nothing below it moves when the time comes in (Mar). usereye's "the tree steady as times come in" checks it.
+
 ### Contour walls (survey item 28)
 
 (The toolpath survey's item 28) The 2D contour has new settings, each off by default (the contour as before): Ramp (down to each level along the contour itself, not plunged), XY passes side by side with their XY stepover, a Finishing pass (the levels leave that much on the wall, taken off in one pass at the full depth), a Spring pass, an Overlap past the start, a Tab ramp (tabs wider at the foot) and Open path (an open path traced on it). With them and no Ramp, Spiral takes each level down along the contour a lap from the level above; with both, the Ramp wins. On the survey's 40 x 20 block cut out on the Z1's vise: straight-down feeds into the stock 10 to none (the two left come down in the slot already cut), the wall finished by one 0.2 mm pass at the full depth, the tabs half as much again at the foot and as high, the groove on top traced as an open path; 2 min 16 s to 4 min 24 s for the extra passes.

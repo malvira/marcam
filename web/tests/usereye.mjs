@@ -6861,6 +6861,31 @@ try {
     check("flip register: the flipped setup with its register check planned", res.tabs.length >= 2 && !res.error, JSON.stringify(res));
     await clean("flip register");
   }
+  // ---------------------------------------------------------------- the tree steady as times come in
+  // (Mar, 2026-12-15: "keep line heights steady") a project opened: its setups' names stay where
+  // they are as its first plan lands and each operation's time comes in (they moved ~30 px half a
+  // second after Opened, and a click aimed at one took what moved under it)
+  if (want("the tree steady as times come in")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    // (each setup name's place on the screen, from the moment the page says the project is Opened)
+    await read("(() => { window.__tops = []; const t0 = performance.now(); const f = () => { const h = [...document.querySelectorAll('#tree .tree-setup[data-setup] > .tree-setuphead')]; if (/^Opened/.test(document.getElementById('status')?.textContent || '')) window.__open = true; if (window.__open && h.length > 3) window.__tops.push(h.map((e) => Math.round(e.getBoundingClientRect().top))); if (performance.now() - t0 < 120000) setTimeout(f, 30); }; f(); return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    await opened();
+    await waitFor(() => read("[...document.querySelectorAll('#tree .tree-op .tree-time')].some((e) => e.offsetWidth)"), "the operations' times", 120000 * SLACK).catch(() => {});
+    await sleep(500);
+    const r = JSON.parse(await read("JSON.stringify({ tops: window.__tops, times: [...document.querySelectorAll('#tree .tree-op .tree-time')].filter((e) => e.offsetWidth).map((e) => e.textContent) })"));
+    const first = r.tops[0] || [], last = r.tops.at(-1) || [];
+    const moved = Math.max(0, ...r.tops.flatMap((t) => t.map((y, i) => Math.abs(y - (first[i] ?? y)))));
+    check("the tree steady: a setup's name stays put as the opened project's operation times come in (0 px)", r.times.length > 0 && first.length > 3 && moved === 0, JSON.stringify({ first, last, moved, samples: r.tops.length, times: r.times }));
+    await clean("the tree steady as times come in");
+  }
   // ---------------------------------------------------------------- tool sequence
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean
