@@ -9,6 +9,10 @@
   plate, a 2 mm cutter after a 6 mm one: 2:17 becomes 2:09 on the Z1 (the whole pocket already
   skips the stock the 6 mm cleared), nothing more left; on the op test block, 3:54 becomes 1:54.
 
+### usereye's steady-tree check measures from the first plan (2026-12-15)
+
+"the tree steady as times come in" measured from the moment the page said Opened, and on :8000 it once caught the setup's Detected: line arriving 50 ms later (21 px), before any plan had begun. It measures from the first plan's start to its times, which is what it checks. Tests only.
+
 ### The project tree no longer jumps as a plan's times come in (2026-12-15)
 
 When an opened project's first plan landed, each operation's line grew to fit its time and wrapped onto a second line, so the setups below moved about 30 px half a second after Opened. A click aimed at a setup's name then took whatever had moved under it. Each line now keeps room for its time from the start, so nothing below it moves when the time comes in (Mar). usereye's "the tree steady as times come in" checks it.
