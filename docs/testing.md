@@ -589,6 +589,8 @@ Skip flats (survey item 29): `crates/marcam-core/tests/skip_flats.rs` on `tests/
 
 Coastline links (survey item 47): `crates/marcam-core/tests/coast.rs` on `tests/fixtures/coast/coast_before_after.marcam` (a horseshoe's domed top picked): the after clean, at least 5% quicker, fewer rapids. The usereye section "coastline links" opens it. On the op test part: `op_parts_survey47.rs` runs `op_block`'s dome finish on its picked faces (after its rough3d) with `links` lift and coast: both clean, rapids 186 to 5, 505 to 428 s.
 
+Slot feed (survey item 48): `crates/marcam-core/tests/slot_feed.rs` on `tests/fixtures/slotfeed/slot_before_after.marcam` (a peanut pocket, the plate cut out): the after's full-width passes at 600 and the rest at 1000, no straight plunges, quicker than the code as before at 600 everywhere. The usereye section "slot feed" opens it. On the op test part: `op_parts_survey48.rs` runs `op_block`'s flat-floor pocket (as offset loops) and its cut-out (without tabs) before (F300), matched (F180 everywhere) and after (F300, `slot_feed = 0.6`, the contour in a `spiral`): all clean; after, the full-width passes at 180, the rest at 300, no straight plunge (26 before), 1854 s against matched 1940 s.
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,

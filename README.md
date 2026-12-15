@@ -221,6 +221,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A shaped `pocket` and a `contour` take `slot_feed` (advanced; survey item 48): the feed's share on passes cut full width (a `spiral`'s laps too). A `pocket` is cleared to a flat floor, or
+
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"` (advanced; survey item 47), where that is quicker than lifting. A `pocket` is cleared to a flat floor, or
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or

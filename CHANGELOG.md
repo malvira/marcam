@@ -10,6 +10,14 @@
   ball) the rest finish takes 11:16 on the Z1 instead of 2 h 29 min and leaves 0.011 mm instead of
   0.022.
 
+### Slot feed (survey item 48)
+
+- Shaped pockets and contours take Slot feed (advanced): the feed's share on passes cut full
+  width (a pocket's first loops at each level, a contour's laps, a Spiral's too), 1 as before.
+  On the test plate, with the contour in a Spiral, full-width passes held at 600 with the rest
+  at 1000 take 5:46 against 6:10 for everything at 600, with no plunges. (The survey's contour
+  Ramp was left out: Spiral is the contour's way down, Mar 2026-12-15.)
+
 ### Workholding check and automatic tabs (survey item 31, branch feature/survey-31-holding)
 
 - The jaw check also says when a cut leaves the part loose (cut right through with no tabs), when

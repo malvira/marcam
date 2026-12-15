@@ -779,6 +779,8 @@ as it was left, and the material-left bar's extents are shared by both.
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
 
+Slot feed (survey item 48): `three_axis.rs` `slot_segments` marks the segments of a level's pocket loops cut full width (any point 0.75 D from every loop cut before), cut at `slot_feed` of the feed by `cut_loops`; a `contour`'s laps (its levels', a `spiral`'s) at `slot_feed` of the feed, its leads at the feed. (48's contour ramp was left out for `spiral`, Mar 2026-12-15.)
+
 Coastline links (survey item 47): `three_axis.rs` `coast_link`, from `masked_row` when a `raster3d` on picked faces has `links = "coast"`: from where a pass leaves the faces to where the next comes on, the shortest way that stays on them (Dijkstra on a grid of `inside`, pulled straight), at depth, taken when it takes at most half (`COAST_SHARE`) the guessed time of lifting.
 
 Skip flats (survey item 29, from Kiri:Moto): `raster3d_on` with `skip_flats` (finishing) runs its rows through `masked_row` with the flats left out (the surface the same height, within `FLAT_SAME`, a third of the tool's radius round), crossing a flat at depth or over it, whichever is quicker (`stay`).
