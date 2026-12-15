@@ -6,13 +6,45 @@
 
 (The toolpath survey's item 28) The 2D contour has new settings, each off by default (the contour as before): Ramp (down to each level along the contour itself, not plunged), XY passes side by side with their XY stepover, a Finishing pass (the levels leave that much on the wall, taken off in one pass at the full depth), a Spring pass, an Overlap past the start, a Tab ramp (tabs wider at the foot) and Open path (an open path traced on it). With them and no Ramp, Spiral takes each level down along the contour a lap from the level above; with both, the Ramp wins. On the survey's 40 x 20 block cut out on the Z1's vise: straight-down feeds into the stock 10 to none (the two left come down in the slot already cut), the wall finished by one 0.2 mm pass at the full depth, the tabs half as much again at the foot and as high, the groove on top traced as an open path; 2 min 16 s to 4 min 24 s for the extra passes.
 
+### Workholding check and automatic tabs (survey item 31, branch feature/survey-31-holding)
+
+- The jaw check also says when a cut leaves the part loose (cut right through with no tabs), when
+  the vise grips only a thin band of the stock, and when a carried stock is gripped on a face the
+  setup before cut away. A contour's Tab placement (advanced) "auto" moves its tabs clear of the
+  corners and the start ("even", the default, as before): on the test L plate the tab that
+  landed 2.0 mm from a corner is 4.0 mm from it.
+
+### usereye lets an opened project's first plan land before it clicks the tree (2026-12-15)
+
+usereye's sections that open a before/after project clicked a setup's name as soon as the page said Opened. Half a second later the first plan landed and each operation's line grew with its time, moving the setups below about 30 px, so a click aimed before that could land on what had moved there. The setup was never switched and the section waited out its 5-minute limit ("flip register" on the PC's full run, "feed guard" on GitHub's). They wait for that plan now. Tests only.
+
+### usereye waits for File > New to finish (2026-12-15)
+
+usereye read a new project's "No setups yet" 1.2 s after File > New, before the page had always finished it: at a retry's start under the PC's full load it was not there yet. It waits for it now (it shows in 1.3 to 1.7 s under load). Tests only.
+
+### Thin walls cut on both sides a level at a time (survey item 44, branch feature/survey-44-thin-walls)
+
+- A contour of several regions takes Order (advanced): Region, the default, cuts each to its full
+  depth in turn, as before; Level cuts every region's level before any goes deeper. A thin wall
+  between two regions (a tube's outside and its bore) is then never cut on one side more than a
+  level deeper than the other: on a tube with 2 mm walls 12 mm deep, 1.5 mm instead of 12, for
+  9 s more (4:31 to 4:40 on the Z1: each level comes in from above twice). With tabs, by region.
+
+### Contour corners as arcs (survey item 26, branch feature/survey-26-corner-arcs)
+
+- A contour takes Corners (advanced): Sharp, the default, as before, runs out to where the
+  offsets meet at each corner it goes round and back; Round goes round them on an arc at the
+  tool's radius, written as G2/G3: the same cut, a shorter path and no sharp turn there (no
+  stop to change direction on a light machine). On a star with an L-shaped hole: the contour
+  429 mm to 389 mm, 28 sharp turns to 16, 41 s to 38 s on the Z1.
+
 ### Links that stay down (2026-12-10, branch feature/survey-27-linking)
 
 (The toolpath survey's item 27) Pocket, facing, contour, engrave and V-carve have a new setting, Links (`link`): `retract`, the default, goes up to the safe height between every loop, level, span and path as before; `stay_down` goes along the floor where the way is already cleared, comes down from where the last level ended, cuts an open engraving back along its groove, and elsewhere hops just over the cleared stock (up and down in rapid Z, across at the air feed), up to the safe height only where neither is sure or quicker. The same cut, clean NC. On the survey's 60 x 40 plate on the Z1's vise (`tests/fixtures/link_plate`), the whole job 30 min 41 s to 22 min 39 s: facing to the stock's edges round a boss 14 min 38 s to 7 min 50 s, a pocket round two islands 4 min 14 s to 3 min 54 s, engraved text 2 min 03 s to 1 min 42 s, V-carved text 6 min 03 s to 5 min 36 s, the outline with tabs 3 min 43 s to 3 min 38 s.
 
 ### usereye's continuing setup gets a facing with work to play (2026-12-15)
 
-usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it met only a sliver above that, and as a facing skips what is already cut it sometimes planned no moves at all, nothing to play, and the playback check failed (the PC's last three full runs, under load). The check sets that facing 2 mm deep first. Tests only.
+usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it so with a facing skipping what is already cut (3-axis rest-aware facing, 2026-12-13) it planned no moves, every time, nothing to play, and the playback check failed on every full run since. (Corrected: first written as sometimes.) The check sets that facing 2 mm deep first. Tests only.
 
 ### No red error when a new project is made while the view is still starting (2026-12-15)
 

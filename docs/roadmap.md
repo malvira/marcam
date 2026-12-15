@@ -17,6 +17,10 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 4-axis simultaneous operation | Status |
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
+| Thin walls: a contour's regions a level at a time (survey item 44; its other parts not started) | on branch feature/survey-44-thin-walls, for Mar to review (2026-12-11) |
+
+| Contour corners as G2/G3 arcs (survey item 26, "G2 corner blending") | on branch feature/survey-26-corner-arcs, for Mar to review (2026-12-11) |
+
 | Rest levels in adaptive 3D roughing (survey item 26, the "Z-level step-up rest" part) | on branch feature/survey-26-rest-levels, for Mar to review (2026-12-11) |
 
 | Flank cutting of ruled walls (`rotary_wall` `flank`, survey item 26) | on branch feature/survey-26-flank, for Mar to review (2026-12-11) |
@@ -51,6 +55,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
 | Contour walls: ramps, passes side by side, finishing and spring pass, overlap, ramped tabs, open paths (survey item 28; the ramp wins over Spiral) | done (2026-12-15) |
+
+| Workholding check and automatic tabs (survey item 31) | on branch feature/survey-31-holding, for Mar to review (2026-12-10) |
 
 | Links that stay down in 2D operations: pocket, face, contour, engrave, V-carve (survey item 27, `link: stay_down`) | on branch feature/survey-27-linking, for Mar to review (2026-12-10) |
 

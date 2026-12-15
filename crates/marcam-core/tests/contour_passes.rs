@@ -164,6 +164,24 @@ fn ramp_wins_over_spiral() {
     assert_ne!(a[0].moves, c[0].moves);
 }
 
+/// Round corners (survey item 26) with the walls' settings: the passes go round them on arcs too.
+#[test]
+fn round_corners_with_the_walls_settings() {
+    let sharp = plan(&job(&with(json!({"xy_passes": 2, "xy_stepover": 1.2})))).unwrap();
+    let round = plan(&job(&with(
+        json!({"xy_passes": 2, "xy_stepover": 1.2, "corners": "round"}),
+    )))
+    .unwrap();
+    assert_ne!(sharp[0].moves, round[0].moves);
+    let r = run(&with(
+        json!({"xy_passes": 2, "xy_stepover": 1.2, "corners": "round"}),
+    ));
+    assert_eq!(
+        r.plunges,
+        run(&with(json!({"xy_passes": 2, "xy_stepover": 1.2}))).plunges
+    );
+}
+
 #[test]
 fn spiral_down_along_the_contour_never_plunges() {
     // (main's Spiral with the item's settings: down along the contour a lap a level; 28's own

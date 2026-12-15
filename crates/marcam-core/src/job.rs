@@ -1306,6 +1306,14 @@ pub struct Contour {
     /// is planned again, its direction changes or the model is replaced. With `tabs` both.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tab_at: Vec<f64>,
+    /// (survey item 31) Where `tabs` go: "even" (evenly round the outline from its start, as
+    /// before) or "auto" (as near those places as can be, but a tab's length and the tool clear
+    /// of every corner and of the start, where the cut comes down and the leads are).
+    #[serde(
+        default = "default_tab_place",
+        skip_serializing_if = "is_default_tab_place"
+    )]
+    pub tab_place: String,
     /// Each tab's length along the outline (mm, the material left).
     #[serde(default = "default_tab_width")]
     pub tab_width: f64,
@@ -1360,6 +1368,37 @@ pub struct Contour {
     /// last came.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
+    /// (survey item 26) The corners the tool goes round (an outline's corners, a hole's inside
+    /// ones): "sharp", the offsets' meeting point (as before: the tool runs out past the corner
+    /// and turns there); "round", an arc about the corner at the tool's radius (the same cut,
+    /// a shorter path with no sharp turn, written as G2/G3).
+    #[serde(default = "default_corners", skip_serializing_if = "is_sharp_corners")]
+    pub corners: String,
+    /// (survey item 44) Several regions: "region", each to its full depth in turn (as before);
+    /// "level", every region's level before any goes deeper, so a thin wall between two of them
+    /// (a tube's outside and its bore) is cut on both sides a level at a time and never stands
+    /// cut on one side only more than a step down. With tabs, by region.
+    #[serde(
+        default = "default_contour_order",
+        skip_serializing_if = "is_region_order"
+    )]
+    pub order: String,
+}
+
+fn default_corners() -> String {
+    "sharp".into()
+}
+
+fn is_sharp_corners(s: &String) -> bool {
+    s == "sharp"
+}
+
+fn default_contour_order() -> String {
+    "region".into()
+}
+
+fn is_region_order(s: &String) -> bool {
+    s == "region"
 }
 
 fn is_true(v: &bool) -> bool {
@@ -1381,6 +1420,14 @@ fn is_one_u32(v: &u32) -> bool {
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
+fn default_tab_place() -> String {
+    "even".into()
+}
+
+fn is_default_tab_place(v: &String) -> bool {
+    v == "even"
+}
+
 fn default_tab_width() -> f64 {
     4.0
 }

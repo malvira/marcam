@@ -14,7 +14,7 @@
 
 use super::three_axis::{
     contour_with_tabs, crosses_itself, descent_feed, enter, leave, leave_xy, levels,
-    offset_polygon, offset_traced, placed_spans, ramp_in, tab_spans,
+    offset_polygon_corners, offset_traced, placed_spans, ramp_in, tab_spans,
 };
 use crate::det::Det;
 use crate::job::{Contour, StockBox};
@@ -235,7 +235,7 @@ pub(super) fn contour_walls(
         } else {
             // (as `three_axis::contour`: an offset crossing itself round a tight corner, the
             // loop that far from the outline traced instead)
-            let p = offset_polygon(&src, out);
+            let p = offset_polygon_corners(&src, out, op.corners == "round");
             if crosses_itself(&p) {
                 offset_traced(&src, out).unwrap_or(p)
             } else {

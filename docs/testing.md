@@ -94,6 +94,13 @@ plans the same moves. The usereye section "contour walls" opens
 `tests/fixtures/contour_walls/contour_walls_before_after.marcam` (the part's `.scad` beside it):
 the fields as set, clean, no plunge into the stock. On the op test part (`tests/op_parts_survey28.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out with tabs as it was and with the wall settings (3 degree ramp, two passes, finishing and spring pass, overlap, 30 degree tab ramps): both clean, straight-down feeds into the stock 40 to 2 (in the slot), the tabs 41.6 to 50.0 mm3, 1144 to 2393 s.
 
+Workholding check and automatic tabs (survey item 31): `crates/marcam-core/tests/holding.rs`
+(not in `--fast`): an L-shaped plate cut out right through, with no tabs said to be loose, with
+tabs not; even tabs at its corners, `tab_place = "auto"` clear of them (the tabs found in the
+simulated block); `even_is_as_it_was`; a thin grip, and a block turned over with a step along a
+Y face gripped where it was cut away. The usereye section "workholding" opens
+`tests/fixtures/holding/holding_before_after.marcam`. On the op test part (`tests/op_parts_survey31.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out, its 4 tabs evenly (each on a corner's round, 2.8 mm from the corner) and `tab_place = "auto"` (8.1 mm): both clean and held; the cut stops short of the bottom, so with no tabs it is held too; cut right through with no tabs the jaw check says 1892 mm2 is loose, with tabs it does not.
+
 Links between cuts (survey item 27): `crates/marcam-core/tests/linking.rs` (not in `--fast`) plans
 a shaped pocket round two islands, a rectangle, facing, facing to the stock's edges round a boss
 (`tests/fixtures/link_plate`, its `.scad` beside it), contours with tabs and with leads, engraved and
@@ -476,6 +483,19 @@ Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.r
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Thin walls (survey item 44): `tests/thin_walls.rs` on
+`tests/fixtures/thin_walls/thin_walls_before_after.marcam` (a square tube, walls 2 mm, 12 deep,
+`tube.scad`), one contour of two regions: by region the wall stands 12 mm cut on one side only,
+by level (`order = "level"`) never more than its 1.5 mm level; the same cut length, the time
+within 5 %, no NC check issue. The usereye section "thin walls" opens the project and checks
+both setups plan. On the op test part (`tests/op_parts_survey44t.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's outline (outside, no tabs) and its 8 mm hole (inside), one contour: by region the 3 mm wall between them stands 10.7 mm cut on one side, by level 0.4 (a step down); the same cut length, the time within 5 %, both clean.
+
+Corners as arcs (survey item 26): `tests/corner_arcs.rs` on
+`tests/fixtures/corner_arcs/corner_arcs_before_after.marcam` (a star with an L-shaped hole,
+`star.scad`, roughed the same, then one contour): with `corners = "round"` 12 fewer turns over
+45 degrees, a shorter path, G2/G3 written, the walls simulated the same, no gouge, no NC check
+issue. The usereye section "corner arcs" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26c.rs`, through the shared helper `tests/op_parts/mod.rs`): a contour round `op_block`'s top above the shoulder (7 mm, 18 levels), whose two corners where the shoulder meets the outline the tool goes round: sharp turns 54 to 18, arcs 72 to 108, the path 25 mm shorter, both clean; the part's own cut-out (rounded corners) the same length with round corners.
+
 Rest levels (survey item 26): `tests/rest_levels.rs` on
 `tests/fixtures/rest_levels/rest_levels_before_after.marcam` (a low dome and a 1-in-4 ramp,
 `terraces.scad`), adaptive 3D roughing 3 mm a level: with `rest_step = 0.5` the cells left more

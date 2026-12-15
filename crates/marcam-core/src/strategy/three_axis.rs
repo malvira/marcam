@@ -1726,6 +1726,13 @@ pub(super) fn offset_traced(src: &[[f64; 2]], dist: f64) -> Option<Vec<[f64; 2]>
 /// Offset a closed polygon by `dist` (outward for a counter-clockwise polygon when positive),
 /// joining edges with miters.
 pub fn offset_polygon(path: &[[f64; 2]], dist: f64) -> Vec<[f64; 2]> {
+    offset_polygon_corners(path, dist, false)
+}
+
+/// [`offset_polygon`]; with `round`, (survey item 26) the corners it goes round (where the two
+/// offset edges part) as an arc about the corner at `dist`, points 0.002 mm of chord apart at
+/// most, instead of out to where the edges meet.
+pub fn offset_polygon_corners(path: &[[f64; 2]], dist: f64, round: bool) -> Vec<[f64; 2]> {
     let n = path.len();
     let area: f64 = (0..n)
         .map(|i| {
@@ -1744,19 +1751,42 @@ pub fn offset_polygon(path: &[[f64; 2]], dist: f64) -> Vec<[f64; 2]> {
             ([a[0] + nrm[0], a[1] + nrm[1]], [dx, dy])
         })
         .collect();
-    (0..n)
-        .map(|i| {
-            let (p1, d1) = lines[(i + n - 1) % n];
-            let (p2, d2) = lines[i];
-            let den = d1[0] * d2[1] - d1[1] * d2[0];
-            if den.abs() < 1e-12 {
-                p2
-            } else {
-                let t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den;
-                [p1[0] + t * d1[0], p1[1] + t * d1[1]]
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (p1, d1) = lines[(i + n - 1) % n];
+        let (p2, d2) = lines[i];
+        let den = d1[0] * d2[1] - d1[1] * d2[0];
+        // (the edges part where the corner turns towards the offset's side)
+        if round && den * s > 1e-12 {
+            let c = path[i];
+            let e1 = [p1[0] + d1[0], p1[1] + d1[1]];
+            let (a0, a1) = (
+                (e1[1] - c[1]).datan2(e1[0] - c[0]),
+                (p2[1] - c[1]).datan2(p2[0] - c[0]),
+            );
+            let mut sweep = a1 - a0;
+            // (the short way round, the way the polygon turns)
+            while sweep > std::f64::consts::PI {
+                sweep -= std::f64::consts::TAU;
             }
-        })
-        .collect()
+            while sweep < -std::f64::consts::PI {
+                sweep += std::f64::consts::TAU;
+            }
+            let rr = dist.abs();
+            let step = 2.0 * (1.0 - 0.002 / rr.max(0.002)).clamp(-1.0, 1.0).dacos();
+            let k = ((sweep.abs() / step.max(1e-3)).ceil() as usize).max(1);
+            for m in 0..=k {
+                let t = a0 + sweep * m as f64 / k as f64;
+                out.push([c[0] + rr * t.dcos(), c[1] + rr * t.dsin()]);
+            }
+        } else if den.abs() < 1e-12 {
+            out.push(p2);
+        } else {
+            let t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den;
+            out.push([p1[0] + t * d1[0], p1[1] + t * d1[1]]);
+        }
+    }
+    out
 }
 
 pub fn contour(
@@ -1794,6 +1824,7 @@ pub fn contour(
             "inside" => -lv,
             _ => 0.0,
         };
+    let round = op.corners == "round";
     let out = match op.side.as_str() {
         "outside" => r + g,
         "inside" => -r + g,
@@ -1802,7 +1833,7 @@ pub fn contour(
     let mut path = if out == 0.0 {
         src
     } else {
-        let p = offset_polygon(&src, out);
+        let p = offset_polygon_corners(&src, out, round);
         // (Mar's Gridfinity bin, 2026-12-14) round a corner of short edges tighter than the move,
         // the edges moved over cross the wrong way and the path loops back into the part: then
         // the loop that far from the outline, traced on a fine grid
@@ -1849,7 +1880,17 @@ pub fn contour(
     let bottom = top - op.depth;
     // tabs: the last levels go over them, at the tab's top, for the tab's length plus the tool
     let tab_top = bottom + op.tab_height;
-    let mut tabs = tab_spans(&path, op.tabs, op.tab_width + d);
+    let mut tabs = if op.tab_place == "auto" {
+        auto_tab_spans(
+            &path,
+            op.tabs,
+            op.tab_width + d,
+            d.max(op.lead_in.max(op.lead_out) * 2.0),
+            d / 2.0,
+        )
+    } else {
+        tab_spans(&path, op.tabs, op.tab_width + d)
+    };
     tabs.extend(placed_spans(&src0, &path, &op.tab_at, op.tab_width + d));
     let mut zs = levels(top, bottom, op.step_down);
     if !tabs.is_empty() && tab_top < top && !zs.iter().any(|z| (z - tab_top).abs() < 1e-6) {
@@ -2044,6 +2085,106 @@ pub(super) fn tab_spans(path: &[[f64; 2]], n: u32, len: f64) -> Vec<(f64, f64)> 
             let c = gap * (k as f64 + 0.5);
             (c - len / 2.0, c + len / 2.0)
         })
+        .collect()
+}
+
+/// (survey item 31) [`tab_spans`]' tabs each moved to the nearest place (to 0.1 mm of arc) where
+/// it is clear by `len / 2` of every corner (vertices turning, a millimetre apart at most,
+/// more than 20 degrees in all within `len` of arc: a sharp corner, or a tool's offset arc round
+/// one; not a long curve) by `len / 2 + pad` (the tool's radius: a sharp corner of the tool's
+/// path is that far past the part's corner), of the start (where the cut comes down and the
+/// leads are) by `len / 2 + start`, and of the tabs placed before it by `len`; where none is,
+/// as it was.
+pub(super) fn auto_tab_spans(
+    path: &[[f64; 2]],
+    n: u32,
+    len: f64,
+    start: f64,
+    pad: f64,
+) -> Vec<(f64, f64)> {
+    let even = tab_spans(path, n, len);
+    if even.is_empty() {
+        return even;
+    }
+    let m = path.len();
+    let seg = |i: usize| {
+        let (a, b) = (path[i], path[(i + 1) % m]);
+        (b[0] - a[0]).dhypot(b[1] - a[1])
+    };
+    let total: f64 = (0..m).map(seg).sum();
+    // each vertex's arc length and turn (degrees)
+    let mut at = Vec::with_capacity(m);
+    let mut s = 0.0;
+    for i in 0..m {
+        let (p, a, b) = (path[(i + m - 1) % m], path[i], path[(i + 1) % m]);
+        let (u, v) = ([a[0] - p[0], a[1] - p[1]], [b[0] - a[0], b[1] - a[1]]);
+        let (lu, lv) = (u[0].dhypot(u[1]), v[0].dhypot(v[1]));
+        let turn = if lu > 1e-9 && lv > 1e-9 {
+            ((u[0] * v[0] + u[1] * v[1]) / (lu * lv))
+                .clamp(-1.0, 1.0)
+                .dacos()
+                .to_degrees()
+        } else {
+            0.0
+        };
+        at.push((s, turn));
+        s += seg(i);
+    }
+    // the corners: runs of turning vertices (spans of arc)
+    let mut corners: Vec<(f64, f64)> = Vec::new();
+    let mut run: Option<(f64, f64, f64)> = None;
+    for &(sv, t) in &at {
+        if t < 2.0 {
+            continue;
+        }
+        run = match run {
+            Some((a, e, sum)) if sv - e <= 1.0 => Some((a, sv, sum + t)),
+            Some((a, e, sum)) => {
+                if sum > 20.0 && e - a <= len {
+                    corners.push((a, e));
+                }
+                Some((sv, sv, t))
+            }
+            None => Some((sv, sv, t)),
+        };
+    }
+    if let Some((a, e, sum)) = run {
+        if sum > 20.0 && e - a <= len {
+            corners.push((a, e));
+        }
+    }
+    let gap = |a: f64, b: f64| {
+        let d = (a - b).rem_euclid(total);
+        d.min(total - d)
+    };
+    let off = |c: f64, (a, e): (f64, f64)| {
+        if c >= a && c <= e {
+            0.0
+        } else {
+            gap(c, a).min(gap(c, e))
+        }
+    };
+    let mut placed: Vec<f64> = Vec::new();
+    for &(a, b) in &even {
+        let c0 = 0.5 * (a + b);
+        let ok = |c: f64| {
+            corners.iter().all(|&k| off(c, k) >= len / 2.0 + pad)
+                && gap(c, 0.0) >= len / 2.0 + start
+                && placed.iter().all(|&q| gap(c, q) >= len)
+        };
+        let steps = (0.5 * total / 0.1).ceil() as usize;
+        let found = (0..=steps).find_map(|k| {
+            let d = k as f64 * 0.1;
+            [c0 + d, c0 - d]
+                .into_iter()
+                .map(|c| c.rem_euclid(total))
+                .find(|&c| ok(c))
+        });
+        placed.push(found.unwrap_or(c0));
+    }
+    placed
+        .into_iter()
+        .map(|c| (c - len / 2.0, c + len / 2.0))
         .collect()
 }
 

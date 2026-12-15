@@ -224,6 +224,16 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"` (advanced; survey item 47), where that is quicker than lifting. A `pocket` is cleared to a flat floor, or
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` of several regions takes `order` (advanced; survey item 44): `region` (the
+  default) cuts each to its full depth in turn; `level` cuts every region's level before any goes
+  deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level
+  at a time (with tabs: by region). A `contour` is cut `climb` (the default, or the
+
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` takes `corners` (advanced; survey item 26):
+  `sharp`, the default, runs out to where the offsets meet at each corner it goes round (an
+  outline's corners, a hole's inside ones) and back; `round` goes round them on an arc at the
+  tool's radius (the same cut, a shorter path with no sharp turn, written as G2/G3). A `contour` is cut `climb` (the default, or the
+
   (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
   A `raster3d` given a `max_slope` (survey item 21) finishes only where the surface is at most
   that steep: with a `waterline` whose `min_slope` is a few degrees less, a steep/shallow split
@@ -266,6 +276,13 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `spiral` takes each level down along the contour a lap from the level above; with both, the
   ramp wins. Wall and floor stock are
   `leave_xy` and `leave_z`. A rapid that would come straight down into the stock (as the moves
+
+  and `tab_height` high; `tab_place` "auto" (survey item 31; "even" by default, as before) moves
+  each of the `tabs` to the nearest place clear of the outline's corners and of where the cut
+  comes down. A block in a vise is checked for its holding: a grip under 2 mm, jaws touching a
+  carried stock along less than half a Y face, a cut within 0.5 mm of a gripped face below the
+  jaws' top, and a cut right through that leaves the part free of what the jaws hold (no tabs):
+  each a warning beside the cuts into the jaws. A rapid that would come straight down into the stock (as the moves
 
   and `tab_height` high. A `contour` also takes a picked `wall` (a closed vertical wall of the part, outer or
   a pocket's): traced with the side of the mill from the stock's top down to the wall's foot; under an overhang (a

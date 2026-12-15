@@ -276,10 +276,30 @@ Contour walls (survey item 28): `strategy/contour_walls.rs` plans a contour when
 `three_axis::contour` as before, its `spiral` too). It walks the tool's path by arc length
 (`Ring`), so a ramp (or, with `spiral` and no `ramp`, a whole lap from the level above; with
 both, the ramp, Mar 2026-12-15) ends at the contour's start at depth, held up over the tabs,
-then a lap at depth; its offsets fall back to `offset_traced` where one crosses
+then a lap at depth; its offsets take `corners` (survey item 26) and fall back to `offset_traced` where one crosses
 itself, as `three_axis::contour`'s; and a tab's sides can be ramps; passes
 side by side are the outline offset further out on the waste side; the finishing and spring passes
 come down in the slot already cut beside the wall and feed across onto it.
+
+Workholding check (survey item 31): `holding::holding_check` runs inside `jaw_check` (so its
+warnings reach the CLI and the app where the jaws' do): the grip's depth, a carried block's Y
+faces in the jaws' band (`Carried::bottoms`), cuts within `FACE_KEEP` of a gripped face below
+the jaws' top, and, when a program cuts down to the stock's bottom, the block simulated
+(`simulate3`, 0.25 mm cells) and flooded from its Y faces: material not reached is cut loose
+(`loose_area`). Automatic tabs: `three_axis::auto_tab_spans` (`tab_place = "auto"`): each
+even tab moved to the nearest place clear of the path's corners by half its span and the tool's
+radius (a sharp corner of the tool's path is that far past the part's).
+
+Thin walls (survey item 44): a contour of several regions with `order = "level"` (and no tabs)
+is planned in `lib.rs` as each region's levels (`three_axis::levels`, as the contour makes them)
+taken one at a time: for each level in turn, each region's contour of that one level (`top` the
+level above, `depth` and `step_down` one level). The same cuts as by region, in another order.
+
+Corners as arcs (survey item 26): `three_axis::offset_polygon_corners` with `round` puts an arc
+about the source corner (radius the offset, points 0.002 mm of chord apart) where two offset
+edges part, instead of their meeting point; a contour with `corners = "round"` offsets with it.
+The post's arc fitting (on for vise operations with smoothing) writes the arcs as G2/G3; verify
+and the estimate already read them.
 
 Flat areas (survey item 29): `three_axis::flat_heights` finds the part's flats facing up in an
 operation's range (triangles within 0.5 degrees of level, by height to 1 um, 1 mm2 or more; each at
