@@ -6,6 +6,14 @@
 
 (The toolpath survey's item 27) Pocket, facing, contour, engrave and V-carve have a new setting, Links (`link`): `retract`, the default, goes up to the safe height between every loop, level, span and path as before; `stay_down` goes along the floor where the way is already cleared, comes down from where the last level ended, cuts an open engraving back along its groove, and elsewhere hops just over the cleared stock (up and down in rapid Z, across at the air feed), up to the safe height only where neither is sure or quicker. The same cut, clean NC. On the survey's 60 x 40 plate on the Z1's vise (`tests/fixtures/link_plate`), the whole job 30 min 41 s to 22 min 39 s: facing to the stock's edges round a boss 14 min 38 s to 7 min 50 s, a pocket round two islands 4 min 14 s to 3 min 54 s, engraved text 2 min 03 s to 1 min 42 s, V-carved text 6 min 03 s to 5 min 36 s, the outline with tabs 3 min 43 s to 3 min 38 s.
 
+### usereye's continuing setup gets a facing with work to play (2026-12-15)
+
+usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it met only a sliver above that, and as a facing skips what is already cut it sometimes planned no moves at all, nothing to play, and the playback check failed (the PC's last three full runs, under load). The check sets that facing 2 mm deep first. Tests only.
+
+### No red error when a new project is made while the view is still starting (2026-12-15)
+
+File > New on a page just opened, the 3D view still being set up and the first plan's playback being drawn, showed "Cannot read properties of null (reading 'path')": the playback was dropped with the old project while its drawing waited for the view, and the drawing went on without it. It stops now (a full run's retry, on a busy machine).
+
 ### Coastline links (survey item 47, branch feature/survey-47-coast)
 
 - 3D parallel finishing on picked faces takes Links (advanced): Lift (the default, as before) or
