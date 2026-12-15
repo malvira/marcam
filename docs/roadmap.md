@@ -17,6 +17,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 4-axis simultaneous operation | Status |
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
+| Contour corners as G2/G3 arcs (survey item 26, "G2 corner blending") | on branch feature/survey-26-corner-arcs, for Mar to review (2026-12-11) |
+
 | Rest levels in adaptive 3D roughing (survey item 26, the "Z-level step-up rest" part) | on branch feature/survey-26-rest-levels, for Mar to review (2026-12-11) |
 
 | Flank cutting of ruled walls (`rotary_wall` `flank`, survey item 26) | on branch feature/survey-26-flank, for Mar to review (2026-12-11) |

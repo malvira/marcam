@@ -10,6 +10,14 @@
   at 1000 take 5:46 against 6:10 for everything at 600, with no plunges. (The survey's contour
   Ramp was left out: Spiral is the contour's way down, Mar 2026-12-15.)
 
+### Contour corners as arcs (survey item 26, branch feature/survey-26-corner-arcs)
+
+- A contour takes Corners (advanced): Sharp, the default, as before, runs out to where the
+  offsets meet at each corner it goes round and back; Round goes round them on an arc at the
+  tool's radius, written as G2/G3: the same cut, a shorter path and no sharp turn there (no
+  stop to change direction on a light machine). On a star with an L-shaped hole: the contour
+  429 mm to 389 mm, 28 sharp turns to 16, 41 s to 38 s on the Z1.
+
 ### Links that stay down (2026-12-10, branch feature/survey-27-linking)
 
 (The toolpath survey's item 27) Pocket, facing, contour, engrave and V-carve have a new setting, Links (`link`): `retract`, the default, goes up to the safe height between every loop, level, span and path as before; `stay_down` goes along the floor where the way is already cleared, comes down from where the last level ended, cuts an open engraving back along its groove, and elsewhere hops just over the cleared stock (up and down in rapid Z, across at the air feed), up to the safe height only where neither is sure or quicker. The same cut, clean NC. On the survey's 60 x 40 plate on the Z1's vise (`tests/fixtures/link_plate`), the whole job 30 min 41 s to 22 min 39 s: facing to the stock's edges round a boss 14 min 38 s to 7 min 50 s, a pocket round two islands 4 min 14 s to 3 min 54 s, engraved text 2 min 03 s to 1 min 42 s, V-carved text 6 min 03 s to 5 min 36 s, the outline with tabs 3 min 43 s to 3 min 38 s.

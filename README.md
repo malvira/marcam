@@ -226,6 +226,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"` (advanced; survey item 47), where that is quicker than lifting. A `pocket` is cleared to a flat floor, or
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
+  (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own. A `contour` takes `corners` (advanced; survey item 26):
+  `sharp`, the default, runs out to where the offsets meet at each corner it goes round (an
+  outline's corners, a hole's inside ones) and back; `round` goes round them on an arc at the
+  tool's radius (the same cut, a shorter path with no sharp turn, written as G2/G3). A `contour` is cut `climb` (the default, or the
+
   (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
   A `raster3d` given a `max_slope` (survey item 21) finishes only where the surface is at most
   that steep: with a `waterline` whose `min_slope` is a few degrees less, a steep/shallow split

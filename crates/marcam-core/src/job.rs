@@ -1337,6 +1337,20 @@ pub struct Contour {
     /// default, as before) is the feed.
     #[serde(default = "one_f64", skip_serializing_if = "is_one_f64")]
     pub slot_feed: f64,
+    /// (survey item 26) The corners the tool goes round (an outline's corners, a hole's inside
+    /// ones): "sharp", the offsets' meeting point (as before: the tool runs out past the corner
+    /// and turns there); "round", an arc about the corner at the tool's radius (the same cut,
+    /// a shorter path with no sharp turn, written as G2/G3).
+    #[serde(default = "default_corners", skip_serializing_if = "is_sharp_corners")]
+    pub corners: String,
+}
+
+fn default_corners() -> String {
+    "sharp".into()
+}
+
+fn is_sharp_corners(s: &String) -> bool {
+    s == "sharp"
 }
 
 fn is_true(v: &bool) -> bool {

@@ -271,6 +271,12 @@ on its operation's marker (`Move::Operation`'s `verbatim`), with the line each m
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Corners as arcs (survey item 26): `three_axis::offset_polygon_corners` with `round` puts an arc
+about the source corner (radius the offset, points 0.002 mm of chord apart) where two offset
+edges part, instead of their meeting point; a contour with `corners = "round"` offsets with it.
+The post's arc fitting (on for vise operations with smoothing) writes the arcs as G2/G3; verify
+and the estimate already read them.
+
 Flat areas (survey item 29): `three_axis::flat_heights` finds the part's flats facing up in an
 operation's range (triangles within 0.5 degrees of level, by height to 1 um, 1 mm2 or more; each at
 its highest corner, the STL's single precision kept from leaving it uncut), and `with_flat_levels`
