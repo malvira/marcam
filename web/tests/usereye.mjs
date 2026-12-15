@@ -10825,11 +10825,10 @@ try {
     const openForm = async () => {
       if (!(await read("!!document.getElementById('opForm')"))) await click(`#tree .tree-op[data-op="${opId}"] .tree-label`);
       await waitFor(() => read("!!document.getElementById('opForm')"), "its form", 30000);
-      if (!(await where("#opForm [name=x_range]")) && (await where("#opAdvanced > summary"))) {
-        await click("#opAdvanced > summary");
-        await sleep(300);
-      }
-      await read("document.querySelector('#opForm [name=x_range]')?.scrollIntoView({ block: 'center' }), true");
+      // (full-31's rerun: the field under Advanced, still folded, below the form's fold, read as
+      // shown: the typing went to Advanced's title) Advanced open, the field brought into view
+      await read("(() => { const d = document.getElementById('opAdvanced'); if (d) d.open = true; document.querySelector('#opForm [name=x_range]')?.scrollIntoView({ block: 'center' }); return true; })()");
+      await sleep(300);
     };
     const state = () => read(`(() => { const o = JSON.parse(document.getElementById('job').value).setups[0].operations.find((o) => o.type === 'rotary_adaptive_finish'); return { x: o?.x_range || null, field: document.querySelector('#opForm [name=x_range]')?.value ?? null, badge: document.querySelector('#tree .tree-op .op-state[data-state-for="' + (o?.id || '') + '"]')?.dataset.state || document.querySelector('#tree .tree-op[data-op="' + (o?.id || '') + '"] .op-state')?.dataset.state || '' }; })()`);
     await openForm();

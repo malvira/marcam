@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye types rotary adaptive finishing's X range into the field itself (2026-12-15)
+
+The usereye check that an X range typed for rotary adaptive finishing sticks opened Advanced only when the field read as hidden; below the form's fold it read as shown, Advanced stayed folded and the typing went to its title (full-31's rerun). It now opens Advanced and brings the field into view first. Tests only.
+
 ### Rest levels in adaptive 3D roughing (survey item 26, branch feature/survey-26-rest-levels)
 
 - An adaptive 3D roughing takes Rest levels (advanced, 0: none, the default, as before): after
