@@ -92,6 +92,15 @@ every flat (0.20; main's level at each flat), the flat finish leaves none, the N
 no new rapid through the stock; `off_is_as_it_was` checks the default plans the same moves. The
 usereye section "flat areas" opens `tests/fixtures/flats/flats_before_after.marcam`. On the op test part (`tests/op_parts_survey29.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s round pocket round the dome, its flat floor between the levels: the adaptive 3D roughing leaves its 0.25 mm on it (a level at each flat); the waterline after it with Flat levels and Flat finish 0.023 instead of 0.20; the parallel finish with `skip_flats` 915 to 838 s, the floor the same; all clean.
 
+Waterline levels from a scallop (survey item 30): `crates/marcam-core/tests/cusp_levels.rs`
+(not in `--fast`) cuts `tests/fixtures/cusp_dome` (a dome of radius 12 and a round boss) with
+a 3.175 ball as before (levels 0.1 apart) and with `scallop` 0.004: the worst scallop on the
+dome (two balls on the sphere, worked out exactly) and on the boss's wall within the target,
+fewer levels, less time; `levels_as_fine_as_the_scallop_take_longer` runs the equal-quality
+before (levels 0.12 apart, about the same worst scallop): more levels, longer;
+`off_is_as_it_was` checks a 0 scallop keeps the step-down's levels.
+The usereye section "waterline scallop" opens `tests/fixtures/cusp_dome/cusp_levels_before_after.marcam`. On the op test part (`tests/op_parts_survey30.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s waterline round the dome and down the round pocket's wall, levels 0.1 mm apart against a 0.005 mm scallop: worst scallop (worked out exactly) 0.0038 and 0.0040 mm, 40 to 35 levels, 951 to 685 s, both clean.
+
 Steep/shallow split (survey item 21): `crates/marcam-core/tests/steep_shallow.rs` on
 `tests/fixtures/steep/steep_before_after.marcam` (a dome to 53 degrees, roughed the same in
 both): the parallel finish to 33 degrees with a waterline from 27 leaves under 0.6 of what the

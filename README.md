@@ -259,6 +259,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `rough3d` has one at each flat always); a `waterline`'s `flat_finish` finishes the flats as well, at
   their height, in passes across them `flat_stepover` apart (0: 0.4 of the tool); a `raster3d`'s `skip_flats` (advanced, off by default; Kiri:Moto's skip flats) then leaves them out of the parallel finish. An
 
+  A `waterline` with a `scallop` (survey item 30, 0 by default: levels `step_down` apart) sets
+  its levels from it: each as far below the last as the shallowest wall between them allows for
+  that scallop (a ball's arc, a flat end's stair), `step_down` apart at most. An
+
   An adaptive `rough3d` takes `rest_step` (advanced, Rest levels; survey item 26; 0, none, the
   default): after its levels, more this far apart between them, cutting only the terraces the
   levels left on shallow slopes. An

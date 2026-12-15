@@ -51,6 +51,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Flat areas: levels at the flats in the waterline, its flat finish (survey item 29; the roughing's left out, adaptive has them always) | done (2026-12-15) |
 | Skip flats in the parallel finish (survey item 29, from Kiri:Moto) | done (2026-12-15) |
 
+| Waterline levels from a scallop height (survey item 30) | on branch feature/survey-30-cusp, for Mar to review (2026-12-10) |
+
 | Steep/shallow split for the 3D finish (survey item 21; vise only: steepness against the radial direction on rotary not done) | on branch feature/survey-21-steep, for Mar to review (2026-12-10) |
 
 | Short links in 3D roughing on a vise (survey item 16; staying down at depth, helix/ramp entries and ordering by link time not done) | on branch feature/survey-16-links, for Mar to review (2026-12-10) |

@@ -7249,6 +7249,32 @@ try {
     check("steep shallow split: the project planned", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.error, JSON.stringify(res));
     await clean("steep shallow split");
   }
+  // ---------------------------------------------------------------- waterline scallop
+  // (survey item 30) its before/after project opened as a person opens it: the after setup's
+  // waterline shows its Scallop as set, both setups plan clean
+  if (want("waterline scallop")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "cusp_dome", "cusp_levels_before_after.marcam");
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    const doc = await S("DOM.getDocument");
+    const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+    await S("DOM.setFileInputFiles", { files: [file], nodeId });
+    await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 1 && document.body.dataset.state !== 'busy'"), "the project opened", 120000 * SLACK);
+    // (its setup may start folded: opened as a person does, a click on it)
+    await click(`#tree .tree-setup[data-setup="after"] [data-act=setup]`);
+    await waitFor(() => read("!!document.querySelector('#tree .tree-op[data-op=after2]')"), "the after setup's operation", 60000 * SLACK);
+    await click("#tree .tree-op[data-op=after2] .tree-label");
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => f.elements[n]?.value ?? null; return { scallop: v('scallop'), step_down: v('step_down') }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    await shot("cusp_levels_after");
+    check("waterline scallop: the after waterline's Scallop 0.004 and step-down 1 as set, the project planned clean",
+      !!form && +form.scallop === 0.004 && +form.step_down === 1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
+    await clean("waterline scallop");
+  }
   // ---------------------------------------------------------------- flat areas
   // (survey item 29) its before/after project opened as a person opens it: the after setup's
   // waterline shows Flat levels and Flat finish set, both setups plan clean

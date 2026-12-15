@@ -8,6 +8,17 @@
 
 (The toolpath survey's item 29) The waterline has Flat levels (off by default: as before): a level at the height of each flat area of the part too, so a flat between two levels is no longer left in a step. Its Flat finish finishes the flats too, at their height, in passes across them; the parallel finish can Skip flats, leaving them to it. (The adaptive 3D roughing already has a level at each flat, so the survey's roughing Flat levels was left out.) On the op test part's round pocket after the roughing: the waterline with both leaves 0.023 mm on its floor instead of 0.20; skipping the flats the parallel finish takes 815 s instead of 892 s, the floor the same.
 
+### Waterline levels from a scallop (survey item 30, branch feature/survey-30-cusp)
+
+- A waterline takes a Scallop (advanced; 0, the default, keeps its levels a step-down apart):
+  each level as far below the last as the shallowest wall between them allows for that scallop.
+  On the test dome and boss (3.175 ball, 0.004 mm) 63 levels in 22:46 on the Z1, against 86
+  levels in 26:39 for levels 0.12 apart (the same worst scallop) and 103 in 32:52 at 0.1.
+
+### Play pressed as the playback opens plays from its start (2026-12-15)
+
+The small play button with the stock on opens the playback with its stock and plays it. Pressed while that playback was still being made (on a busy machine), Play took its clock from where the playback before had been headed, the end of the job: the playhead jumped to the end and stopped at once. And after a play had run out at the end, Play again went straight back to the end, the playhead never moving. A new playback now starts headed for its own start, and Play takes its clock from the place it starts at (full-31's rerun, the playback checks under load).
+
 ### Steep/shallow split for the 3D finish (survey item 21, branch feature/survey-21-steep)
 
 - A 3D finish (`raster3d`) takes a Max slope (advanced; 0, the default, runs everywhere as

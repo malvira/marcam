@@ -497,6 +497,79 @@ pub fn with_flat_levels(
     zs
 }
 
+/// (survey item 30) How far apart two waterline levels may be on a wall `slope` degrees from
+/// the horizontal for `cutter` to leave a scallop `h` high between them: a ball's (a tapered
+/// ball's tip) arc between its two touches; a flat (or a cone) end's corner stair, `h` across.
+pub fn cusp_step(cutter: Cutter, slope: f64, h: f64) -> f64 {
+    let t = slope.clamp(0.5, 90.0).to_radians();
+    match cutter {
+        Cutter::Ball { radius: r } | Cutter::TaperedBall { tip_radius: r, .. } => {
+            let h = h.min(r);
+            t.dsin() * 2.0 * (2.0 * r * h - h * h).max(0.0).sqrt()
+        }
+        _ => {
+            let c = t.dcos();
+            if c < 1e-9 {
+                f64::INFINITY
+            } else {
+                h / c
+            }
+        }
+    }
+}
+
+/// (survey item 30) Waterline levels from `top` down to `bottom` for a scallop `h`: each as
+/// far below the last as [`cusp_step`] allows on the shallowest of `walls` (each a grid cell's
+/// lowest and highest height, and its slope) between them, at most `step` and at least 0.01
+/// apart, ending exactly at `bottom`; those wholly above the material left out as [`levels`].
+pub fn cusp_levels(
+    top: f64,
+    bottom: f64,
+    step: f64,
+    h: f64,
+    cutter: Cutter,
+    walls: &[(f64, f64, f64)],
+) -> Vec<f64> {
+    if bottom >= top - 1e-9 {
+        return vec![bottom];
+    }
+    // the shallowest wall in 0.02 mm bands
+    const BAND: f64 = 0.02;
+    let nb = ((top - bottom) / BAND).ceil() as usize + 1;
+    let mut least = vec![90.0f64; nb];
+    let band = |z: f64| (((z - bottom) / BAND).floor().max(0.0) as usize).min(nb - 1);
+    for &(lo, hi, s) in walls {
+        let (k0, k1) = (band(lo.max(bottom)), band(hi.min(top)));
+        for l in least.iter_mut().take(k1 + 1).skip(k0) {
+            *l = l.min(s);
+        }
+    }
+    let step = step.max(0.01);
+    let mut out = Vec::new();
+    let mut z = top;
+    while z > bottom + 1e-9 && out.len() < 100_000 {
+        let mut dz = step;
+        for _ in 0..4 {
+            let s = (band((z - dz).max(bottom))..=band(z))
+                .map(|k| least[k])
+                .fold(90.0f64, f64::min);
+            dz = cusp_step(cutter, s, h).clamp(0.01, step).min(dz);
+        }
+        z -= dz;
+        if z < bottom + 0.005 {
+            z = bottom;
+        }
+        out.push(z);
+    }
+    match MATERIAL.with(|m| m.get()) {
+        Some(m) => out
+            .into_iter()
+            .filter(|&q| q < m - 1e-6 || (q - bottom).abs() < 1e-9)
+            .collect(),
+        None => out,
+    }
+}
+
 /// (Mar: "a hard time getting the bottom of that pocket to final dimension ... 3d rough with
 /// floor 0") `zs` (a roughing's levels, highest first) with a level added at each flat of the
 /// part (up-facing triangles at one height, `area` mm2 of them or more) within `range` ([x0, x1,
@@ -3183,7 +3256,41 @@ pub fn waterline(
     } else {
         Vec::new()
     };
-    let mut zs = levels(top, floor, op.step_down.max(0.01));
+    // (survey item 30) a scallop target: each level as far below the last as the shallowest
+    // wall cut between them leaves that scallop, at most the step-down apart
+    let mut zs = if op.scallop > 0.0 {
+        let mut slopes: Vec<(f64, f64, f64)> = Vec::new();
+        for j in 0..ny - 1 {
+            for i in 0..nx - 1 {
+                let c = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                let lo = c.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = c.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if hi - lo < 1e-6 || hi <= floor + 1e-9 {
+                    continue;
+                }
+                let s = steep(i, j);
+                if s < op.min_slope.max(1.0) {
+                    continue;
+                }
+                let ij = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                if !ij.iter().any(|&(a, bb)| picked(a, bb)) {
+                    continue;
+                }
+                slopes.push((lo, hi, s));
+            }
+        }
+        cusp_levels(
+            top,
+            floor,
+            op.step_down.max(0.01),
+            op.scallop,
+            dc.cutter,
+            &slopes,
+        )
+    } else {
+        levels(top, floor, op.step_down.max(0.01))
+    };
+    // (survey item 29) and a level at each flat
     if op.flat_levels || op.flat_finish {
         zs = with_flat_levels(zs, &flats, op.leave_z + FLAT_LIFT, top, floor);
     }
