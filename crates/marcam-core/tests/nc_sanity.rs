@@ -114,3 +114,48 @@ fn the_replay_finds_a_file_that_differs_from_the_plan() {
         "{p:?}"
     );
 }
+
+/// (survey item 26, the Z1 check thread: the interpreter read rotary_finish's arcs, G2/G3 in
+/// G18 at one A, as X-Y arcs) the arcs project's programs, before and after, on every machine:
+/// each arc in X-Z, its moves on its circle there, the file where the plan is.
+#[test]
+fn rotary_arcs_in_g18_run_as_planned() {
+    let d = root().join("tests/fixtures/rotary_arcs");
+    let (text, _) = marcam::project_file::read_bundle(
+        &std::fs::read(d.join("arcs_before_after.marcam")).unwrap(),
+    )
+    .unwrap();
+    let libs = marcam::profiles::builtin_libraries();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &|s| s.load(&d).ok()).unwrap();
+    let mesh = marcam::Mesh::load(&d.join("beads.stl")).unwrap();
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").unwrap();
+    let mut arcs = 0;
+    for (id, job) in &jobs {
+        let tps = marcam::plan_with_mesh(job, Some(&mesh)).unwrap();
+        for tp in &tps {
+            let g = marcam::post(tp, &m.post);
+            arcs += g
+                .lines()
+                .filter(|l| l.contains("G18") || l.starts_with("G2 ") || l.starts_with("G3 "))
+                .count();
+        }
+        check_all(&format!("rotary arcs {id}"), &tps);
+    }
+    // (the after setup writes its arcs: the check above ran on them)
+    assert!(arcs > 50, "{arcs} arc lines");
+    // the plane: in G18 an arc's centre is X+I, Z+K; in G17 X+I, Y+J
+    let g = "G90 G21 G17 G94\nM3 S10000\nG0 X0 Y0 Z10 A0\nG1 X0 Y0 Z5 F100\nG18\nG2 X10 Z5 I5 K0\nG17\nG2 X20 Y0 I5 J0\nM5\nM30\n";
+    let r = nc_check::run(g, &m.post, 10.0);
+    let centres: Vec<_> = r
+        .arc_centre
+        .iter()
+        .zip(&r.arc_plane)
+        .filter_map(|(c, p)| c.map(|c| (c, *p)))
+        .collect();
+    assert_eq!(
+        centres,
+        vec![([5.0, 5.0], 18), ([15.0, 0.0], 17)],
+        "{:?}",
+        r.problems
+    );
+}

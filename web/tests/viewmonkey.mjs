@@ -266,7 +266,10 @@ function actions(r, app) {
     { name: "tool", w: 1, may: ["selected", "form"], run: async () => (await click("document.querySelector('#tree .tree-tool [data-act=tool]')")) || null },
     { name: "delsetup", w: 1, may: ["project", "selected", "form", "cam", "pos", "hidden"], run: async () => (await click("document.querySelector('#tree .tree-setup.active [data-act=delsetup]')")) || null },
     { name: "foldtree", w: 1, may: [], run: async () => (await click("document.querySelector('#tree .tree-setup.active [data-act=fold]')")) || null },
-    { name: "carry", w: 1, may: ["project", "selected", "form", "pos", "hidden", "cam"], run: async () => {
+    // (full-31 and its rerun, seed 4 #34: the new setup, nothing planned in it, closes the setup
+    // before's playback when its plan lands, by design (selectTab: its carried piece shown); the
+    // playback's toggles give way to planning's then. Landing late, under an action after it.)
+    { name: "carry", w: 1, may: ["project", "selected", "form", "pos", "hidden", "cam", "view", "expanded", "playing"], run: async () => {
       // (Mar) a setup taking what the last one left: a vise or the rotary, maybe stood on end
       // (Mar: no setup dialogs) + Add setup, continuing; its type beside it, turned in its Stock
       const kind = r.pick(["vise", "rotary"]), rot = r.pick([0, 0, 90]);

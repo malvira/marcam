@@ -136,3 +136,48 @@ fn the_gpus_flagged_rapids_are_confirmed_the_same_way_with_their_moves() {
         "back along the slot: clear"
     );
 }
+
+/// Several rapids the coarse 3D stock cannot tell from a graze, in one program with cuts
+/// between them, looked at on one fine stock cut on from one to the next (Mar's impeller: 16
+/// such rapids, each on a stock of its own cut from the start, 15 of 17 minutes): each is
+/// looked at on the stock as every move before it left it, not as the first left it.
+#[test]
+fn rapids_near_each_other_are_each_looked_at_on_the_stock_as_it_is_then() {
+    let job = knob();
+    // the slot, then back along it `dy` off its line and up
+    let pass = |b: &mut Builder, dy: f64| {
+        b.moves
+            .push(upright(-10.0, 8.0 + dy, 3.0, 0.0, Some(300.0)));
+        b.moves.push(upright(-19.0, 8.0 + dy, 3.0, 0.0, None));
+        b.moves.push(upright(-19.0, 8.0 + dy, 30.0, 0.0, None));
+    };
+    let mut b = Builder::new();
+    b.tool_change(1, 12000);
+    b.moves.push(upright(-20.0, 8.0, 30.0, 0.0, None));
+    b.moves.push(upright(-20.0, 8.0, 3.0, 0.0, Some(60.0)));
+    b.moves.push(upright(-10.0, 8.0, 3.0, 0.0, Some(300.0)));
+    // 0.03 mm into the slot's wall: a graze
+    pass(&mut b, 0.03);
+    // the wall cut back 0.03 mm all along: the same rapid again is clear
+    b.moves.push(upright(-20.0, 8.03, 30.0, 0.0, None));
+    b.moves.push(upright(-20.0, 8.03, 3.0, 0.0, Some(60.0)));
+    pass(&mut b, 0.03);
+    // over at the slot's end, then back along it 0.12 mm into the wall as it is now: through
+    // stock
+    b.moves.push(upright(-10.0, 8.03, 30.0, 0.0, None));
+    b.moves.push(upright(-10.0, 8.03, 3.0, 0.0, Some(60.0)));
+    pass(&mut b, 0.15);
+    let mut tp = program(-19.0, 0.0);
+    tp.moves = b.moves;
+    let s = marcam::simulate_job(&job, &[tp], None, 0.1, 240, 0.02).unwrap();
+    let st = &s.programs[0].1;
+    assert_eq!(
+        (st.rapid_hits.len(), st.rapid_grazes.len()),
+        (1, 1),
+        "one graze, one through stock, the one after the wall was cut back clear"
+    );
+    assert!(
+        st.rapid_grazes[0] < st.rapid_hits[0],
+        "the graze first, the one through stock last"
+    );
+}
