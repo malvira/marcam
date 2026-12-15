@@ -52,6 +52,10 @@ fn finish(angle: f64, pattern: &str, direction: &str, scallop: f64) -> Raster3d 
         plunge_feed: 60.0,
         ramp_angle: marcam::job::default_ramp_angle(),
         smoothing: Some(0.0),
+        mrr_cap: 0.0,
+        descents: "plunge".into(),
+        ra: 0.0,
+        short_links: false,
         rest_step: 0.0,
     }
 }
