@@ -1,9 +1,9 @@
 //! Survey item 28: a 2D contour's walls done better, each its own setting (none set: the
 //! contour as it was, `three_axis::contour`):
 //!
-//! - with `spiral` (main's, Mar's Gridfinity bin): down to each level along the contour itself,
-//!   one lap from the level above, arriving at its start at depth (held up over the tabs), not
-//!   plunged (the survey's own `ramp` was left out for it, Mar 2026-12-15);
+//! - `ramp`: down to each level along the contour itself, arriving at its start at depth
+//!   (held up over the tabs), not plunged; with `spiral` (main's) and no `ramp`, the same down a
+//!   whole lap from the level above; with both, the ramp wins (Mar, 2026-12-15);
 //! - `xy_passes` (`xy_stepover` apart): passes side by side at each level from the waste side in;
 //! - `finish_pass`: the levels leave that much on the wall, taken off by one pass at the full
 //!   depth, entered from the slot already cut beside it;
@@ -14,7 +14,7 @@
 
 use super::three_axis::{
     contour_with_tabs, crosses_itself, descent_feed, enter, leave, leave_xy, levels,
-    offset_polygon, offset_traced, placed_spans, tab_spans,
+    offset_polygon, offset_traced, placed_spans, ramp_in, tab_spans,
 };
 use crate::det::Det;
 use crate::job::{Contour, StockBox};
@@ -24,7 +24,8 @@ const UP: [f64; 3] = [0.0, 0.0, 1.0];
 
 /// Whether any of the item's settings is set.
 pub(super) fn wanted(op: &Contour) -> bool {
-    op.xy_passes > 1
+    op.ramp > 0.0
+        || op.xy_passes > 1
         || op.finish_pass > 0.0
         || op.spring_pass
         || op.lead_overlap > 0.0
@@ -354,11 +355,15 @@ pub(super) fn contour_walls(
                 for q in arc.iter().skip(1) {
                     b.line3(q[0], q[1], zf(0.0), UP, op.feed);
                 }
-            } else if op.spiral {
-                // down along the contour, one lap from the level above, arriving at its start
-                // at depth
-                let tan = (z_start - z) / ring.total.max(1e-9);
-                let len = ring.total;
+            } else if op.ramp > 0.0 || op.spiral {
+                // down along the contour, arriving at its start at depth: at the ramp's angle,
+                // or (Spiral without a ramp) a whole lap from the level above
+                let (tan, len) = if op.ramp > 0.0 {
+                    let tan = op.ramp.min(45.0).to_radians().dtan();
+                    (tan, (z_start - z) / tan)
+                } else {
+                    ((z_start - z) / ring.total.max(1e-9), ring.total)
+                };
                 let s1 = ring.total * (1.0 + (len / ring.total).ceil());
                 let s0 = s1 - len;
                 let ramp_z = |s: f64| (z + (s1 - s) * tan).max(zf(s));
@@ -471,7 +476,8 @@ fn finish_out(
     }
 }
 
-/// An open path traced on it, level by level, each back the way the last came.
+/// An open path traced on it, level by level, each back the way the last came (ramped in along
+/// its first segment with `ramp`).
 fn open_trace(
     b: &mut Builder,
     safe: f64,
@@ -499,7 +505,21 @@ fn open_trace(
             op.path.iter().rev().copied().collect()
         };
         let z_start = z + op.step_down.max(0.5);
-        enter(b, safe, pts[0][0], pts[0][1], z_start, z, op.plunge_feed);
+        if op.ramp > 0.0 && (pts[1][0] - pts[0][0]).dhypot(pts[1][1] - pts[0][1]) > 1e-6 {
+            ramp_in(
+                b,
+                safe,
+                pts[0],
+                pts[1],
+                z_start,
+                z,
+                op.ramp,
+                op.feed,
+                op.plunge_feed,
+            );
+        } else {
+            enter(b, safe, pts[0][0], pts[0][1], z_start, z, op.plunge_feed);
+        }
         for p in &pts[1..] {
             b.line3(p[0], p[1], z, UP, op.feed);
         }

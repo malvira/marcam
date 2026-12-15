@@ -7399,7 +7399,7 @@ try {
     await click("#tree .tree-op[data-op=after2] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => { const e = f.elements[n]; return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }; return { spiral: v('spiral'), xy_passes: v('xy_passes'), finish_pass: v('finish_pass'), spring_pass: v('spring_pass'), lead_overlap: v('lead_overlap'), tab_ramp: v('tab_ramp'), open: v('open') }; })()`);
+    const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => { const e = f.elements[n]; return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }; return { ramp: v('ramp'), xy_passes: v('xy_passes'), finish_pass: v('finish_pass'), spring_pass: v('spring_pass'), lead_overlap: v('lead_overlap'), tab_ramp: v('tab_ramp'), open: v('open') }; })()`);
     const tabAt = await read("(() => { const st = window.__marcam.state; return (st.result?.programs || []).findIndex((p) => (p.toolpath?.ops || []).some((o) => o.id === 'after2')); })()");
     if (tabAt >= 0) await click(`#tabs button:nth-child(${tabAt + 1})`);
     await settled();
@@ -7408,8 +7408,8 @@ try {
     const plunges = await read(`(() => { const p = (window.__marcam.state.result?.programs || [])[${tabAt}]; const g = (p?.gcode || '').split(String.fromCharCode(10)); let x = null, y = null, z = null, n = 0; for (const l of g) { const c = l.split('(')[0]; const m = /^G([0-3])\\b/.exec(c); const gx = c.match(/X(-?[0-9.]+)/), gy = c.match(/Y(-?[0-9.]+)/), gz = c.match(/Z(-?[0-9.]+)/); const nx = gx ? +gx[1] : x, ny = gy ? +gy[1] : y, nz = gz ? +gz[1] : z; if (m && m[1] === '1' && z !== null && nz < z - 1e-6 && nz < -0.01 && nx === x && ny === y) n++; if (m) { x = nx; y = ny; z = nz; } } return n; })()`);
     const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("contour_walls_after");
-    check("contour walls: the after contour's fields as set (Spiral on, 2 XY passes, finishing 0.2, spring pass, overlap 1, tab ramp 30), planned clean, at most the 2 descents in the cut slot",
-      !!form && form.spiral === true && +form.xy_passes === 2 && +form.finish_pass === 0.2 && form.spring_pass === true && +form.lead_overlap === 1 && +form.tab_ramp === 30 && form.open === false && plunges <= 2 && res.tabs.every((x) => /OK/.test(x)) && (!res.verifier || /0 issues/.test(res.verifier)) && !res.red.length && !res.error, JSON.stringify({ form, plunges, res }));
+    check("contour walls: the after contour's fields as set (ramp 3, 2 XY passes, finishing 0.2, spring pass, overlap 1, tab ramp 30), planned clean, at most the 2 descents in the cut slot",
+      !!form && +form.ramp === 3 && +form.xy_passes === 2 && +form.finish_pass === 0.2 && form.spring_pass === true && +form.lead_overlap === 1 && +form.tab_ramp === 30 && form.open === false && plunges <= 2 && res.tabs.every((x) => /OK/.test(x)) && (!res.verifier || /0 issues/.test(res.verifier)) && !res.red.length && !res.error, JSON.stringify({ form, plunges, res }));
     await clean("contour walls");
   }
   // ---------------------------------------------------------------- pockets of any floor

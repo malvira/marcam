@@ -1328,6 +1328,11 @@ pub struct Contour {
     /// down to their top so, then a level at a time over them. Off: a lap at each level.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spiral: bool,
+    /// (Survey item 28) down to each level along the contour itself at this angle below the
+    /// horizontal (degrees; 0: plunged as before). Not with a lead-in (that comes in at depth).
+    /// With `spiral` too, the ramp wins: each level down at this angle, then a lap at depth.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ramp: f64,
     /// (Survey item 28) passes side by side at each level, from the waste side in, `xy_stepover`
     /// apart (1: one, as before). Outside or inside only.
     #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]

@@ -87,12 +87,12 @@ first failure.
 
 Contour walls (survey item 28): `crates/marcam-core/tests/contour_passes.rs` (not in `--fast`;
 `contour_walls.rs` is the picked walls') cuts a 40 x 20 outline on a vise as the contour was and
-with each new setting (Spiral with them, passes side by side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside
-the outline the same, the wall reached, the NC clean, no rapid through the stock; with Spiral, no
+with each new setting (ramp, Spiral with them, the ramp winning over Spiral, passes side by side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside
+the outline the same, the wall reached, the NC clean, no rapid through the stock; ramped or with Spiral, no
 plunge; ramped tabs as high and with more at the foot; `none_set_is_as_it_was` checks the default
 plans the same moves. The usereye section "contour walls" opens
 `tests/fixtures/contour_walls/contour_walls_before_after.marcam` (the part's `.scad` beside it):
-the fields as set (Spiral on), clean, no plunge into the stock. On the op test part (`tests/op_parts_survey28.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out with tabs as it was and with the wall settings (Spiral, two passes, finishing and spring pass, overlap, 30 degree tab ramps): both clean, straight-down feeds into the stock 40 to 2 (in the slot), the tabs 41.6 to 50.0 mm3, 1144 to 4365 s (a whole lap down to each level; 2393 s with 28's own 3 degree ramp, left out).
+the fields as set, clean, no plunge into the stock. On the op test part (`tests/op_parts_survey28.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out with tabs as it was and with the wall settings (3 degree ramp, two passes, finishing and spring pass, overlap, 30 degree tab ramps): both clean, straight-down feeds into the stock 40 to 2 (in the slot), the tabs 41.6 to 50.0 mm3, 1144 to 2393 s.
 
 Links between cuts (survey item 27): `crates/marcam-core/tests/linking.rs` (not in `--fast`) plans
 a shaped pocket round two islands, a rectangle, facing, facing to the stock's edges round a boss

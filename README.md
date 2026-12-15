@@ -258,12 +258,13 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   app: a fraction of the way round the outline as written, so it stays put when the operation
   is planned again, its direction changes or the model is replaced), each `tab_width` long
   and `tab_height` high. Its walls (survey item 28, each off by default, the contour as before):
-  `xy_passes` side by
+  `ramp` (down to each level along the contour at that angle, not plunged), `xy_passes` side by
   side `xy_stepover` apart from the waste side in, `finish_pass` (wall stock the levels leave,
   taken off by one pass at the full depth), `spring_pass`, `lead_overlap` (on past the start before
   leaving), `tab_ramp` (up onto the tabs and down at an angle: tabs wider at the foot) and `open`
-  (an open path traced on it, each level back the way the last came). With any of them, `spiral`
-  takes each level down along the contour a lap from the level above, not plunged. Wall and floor stock are
+  (an open path traced on it, each level back the way the last came). With any of them and no `ramp`,
+  `spiral` takes each level down along the contour a lap from the level above; with both, the
+  ramp wins. Wall and floor stock are
   `leave_xy` and `leave_z`. A rapid that would come straight down into the stock (as the moves
 
   and `tab_height` high. A `contour` also takes a picked `wall` (a closed vertical wall of the part, outer or

@@ -271,12 +271,12 @@ on its operation's marker (`Move::Operation`'s `verbatim`), with the line each m
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
-Contour walls (survey item 28): `strategy/contour_walls.rs` plans a contour when any of
+Contour walls (survey item 28): `strategy/contour_walls.rs` plans a contour when any of `ramp`,
 `xy_passes`, `finish_pass`, `spring_pass`, `lead_overlap`, `tab_ramp` or `open` is set (none set:
 `three_axis::contour` as before, its `spiral` too). It walks the tool's path by arc length
-(`Ring`), so with `spiral` each level comes down along a whole lap from the level above and ends
-at the contour's start at depth, held up over the tabs, then a lap at depth (28's own `ramp` was
-left out for `spiral`, Mar 2026-12-15); its offsets fall back to `offset_traced` where one crosses
+(`Ring`), so a ramp (or, with `spiral` and no `ramp`, a whole lap from the level above; with
+both, the ramp, Mar 2026-12-15) ends at the contour's start at depth, held up over the tabs,
+then a lap at depth; its offsets fall back to `offset_traced` where one crosses
 itself, as `three_axis::contour`'s; and a tab's sides can be ramps; passes
 side by side are the outline offset further out on the waste side; the finishing and spring passes
 come down in the slot already cut beside the wall and feed across onto it.

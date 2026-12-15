@@ -50,7 +50,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Holder check by tool profile (survey item 24) | measured, parked (2026-12-10): the holder/shank contacts are 0.57 s of a 25 s impeller run |
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
-| Contour walls: passes side by side, finishing and spring pass, overlap, ramped tabs, open paths (survey item 28; its contour ramp left out for Spiral) | done (2026-12-15) |
+| Contour walls: ramps, passes side by side, finishing and spring pass, overlap, ramped tabs, open paths (survey item 28; the ramp wins over Spiral) | done (2026-12-15) |
 
 | Links that stay down in 2D operations: pocket, face, contour, engrave, V-carve (survey item 27, `link: stay_down`) | on branch feature/survey-27-linking, for Mar to review (2026-12-10) |
 

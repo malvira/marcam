@@ -1,5 +1,5 @@
-//! Contour walls (survey item 28; tests/contour_walls.rs is the picked walls'): with Spiral, down
-//! along the contour a lap a level, passes side by side, a
+//! Contour walls (survey item 28; tests/contour_walls.rs is the picked walls'): ramps down along
+//! the contour (or with Spiral, a lap a level; with both, the ramp), passes side by side, a
 //! finishing pass at the full depth, a spring pass, an overlap at the start, ramped tabs, an
 //! open path. Each against the contour as it was, on a vise: the part (inside the outline) left
 //! the same, the wall reached, the NC clean, no rapid through the stock.
@@ -139,6 +139,32 @@ fn wall_reached(new: &Heightmap3) {
 }
 
 #[test]
+fn ramped_down_along_the_contour_never_plunges() {
+    let old = run(&base());
+    let new = run(&with(json!({"ramp": 3.0})));
+    eprintln!(
+        "ramp: plunges {} -> {}, {:.0} s -> {:.0} s",
+        old.plunges, new.plunges, old.secs, new.secs
+    );
+    assert!(old.plunges >= 4);
+    assert_eq!(new.plunges, 0);
+    same_part(&old.hm, &new.hm);
+}
+
+/// Ramp and Spiral both set: the ramp wins (Mar, 2026-12-15), the same moves as the ramp alone.
+#[test]
+fn ramp_wins_over_spiral() {
+    let a = plan(&job(&with(json!({"ramp": 3.0, "lead_overlap": 1.0})))).unwrap();
+    let b = plan(&job(&with(
+        json!({"ramp": 3.0, "spiral": true, "lead_overlap": 1.0}),
+    )))
+    .unwrap();
+    assert_eq!(a[0].moves, b[0].moves);
+    let c = plan(&job(&with(json!({"spiral": true, "lead_overlap": 1.0})))).unwrap();
+    assert_ne!(a[0].moves, c[0].moves);
+}
+
+#[test]
 fn spiral_down_along_the_contour_never_plunges() {
     // (main's Spiral with the item's settings: down along the contour a lap a level; 28's own
     // Ramp was left out for it, Mar 2026-12-15)
@@ -226,20 +252,22 @@ fn ramped_tabs_are_wider_at_the_foot_and_as_high() {
 fn an_open_path_traced_back_and_forth() {
     let r = run(
         &json!({"type": "contour", "tool": 1, "path": [[10.0, 20.0], [30.0, 25.0], [50.0, 20.0]],
-                        "side": "on", "open": true, "depth": 2.0, "step_down": 0.5,
+                        "side": "on", "open": true, "depth": 2.0, "step_down": 0.5, "ramp": 5.0,
                         "feed": 800.0, "plunge_feed": 60.0}),
     );
     assert!(z_at(&r.hm, 20.0, 22.5) < -1.99 && z_at(&r.hm, 40.0, 22.5) < -1.99);
     // (not closed: nothing cut back from the end to the start)
     assert!(z_at(&r.hm, 30.0, 20.0) > -0.01);
-    // (plunged at each end: a level at a time, 4 levels)
-    assert_eq!(r.plunges, 4);
+    assert_eq!(r.plunges, 0);
 }
 
 /// None of the settings: the contour as it was.
 #[test]
 fn none_set_is_as_it_was() {
     let a = plan(&job(&base())).unwrap();
-    let b = plan(&job(&with(json!({"xy_passes": 1, "finish_pass": 0.0})))).unwrap();
+    let b = plan(&job(&with(
+        json!({"ramp": 0.0, "xy_passes": 1, "finish_pass": 0.0}),
+    )))
+    .unwrap();
     assert_eq!(a[0].moves, b[0].moves);
 }
