@@ -436,7 +436,7 @@ Rest levels (survey item 26): `tests/rest_levels.rs` on
 `terraces.scad`), adaptive 3D roughing 3 mm a level: with `rest_step = 0.5` the cells left more
 than 0.5 mm over the part (the block simulated at 0.1 mm) fall by more than a third and the mean
 left by half, no gouge, no NC check issue, under twice the time. The usereye section "rest
-levels" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26s.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, adaptive, 1.6 mm levels, with `rest_step = 0.5` and without: both clean; in the pocket the cells left over 1 mm 12,562 to 6, the mean left 1.28 to 0.56 mm, 223 to 705 s.
+levels" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26s.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, adaptive, 1.6 mm levels, with `rest_step = 0.5` and without: both clean; in the pocket the cells left over 1 mm 4,452 to 17, the mean left 0.67 to 0.41 mm, 387 to 747 s (12,562 to 6, 1.28 to 0.56 mm before main's roughing levels at each flat, which leave less without rest levels).
 
 Tool changer fit (survey item 44): `tests/changer_fit.rs` on
 `tests/fixtures/changer_fit/changer_fit_before_after.marcam` (a plate cut with eight tools,

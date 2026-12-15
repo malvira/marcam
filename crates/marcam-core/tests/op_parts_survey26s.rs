@@ -70,8 +70,11 @@ fn op_block_rest_levels() {
         got.push((r.secs, over, mean));
     }
     let (b, a) = (got[0], got[1]);
-    assert!(a.1 * 100 < b.1 && a.2 < 0.6 * b.2, "{got:?}");
-    // (0.561 mm mean left and 705 s on 12-12: a change of more than a fifth is looked at)
-    assert!((0.45..0.67).contains(&a.2), "{got:?}");
+    // (12-14, main's roughing levels at each flat: without rest levels already 4,452 cells and
+    // 0.670 mm mean left, not 12,562 and 1.28 mm: the rest levels' share of the gain is smaller)
+    assert!(a.1 * 100 < b.1 && a.2 < 0.7 * b.2, "{got:?}");
+    // (0.561 mm mean left and 705 s on 12-12; 0.413 mm and 747 s on 12-14: a change of more than
+    // a fifth is looked at)
+    assert!((0.33..0.5).contains(&a.2), "{got:?}");
     assert!((560.0..850.0).contains(&a.0), "{got:?}");
 }
