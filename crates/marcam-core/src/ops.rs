@@ -912,6 +912,7 @@ fn types() -> Vec<OperationType> {
                 p("boundary_offset", "number", "mm", "Move the contour this far out from the outline (negative: in), beyond the tool's radius: a hole cut bigger, an outline left bigger. The tabs move with it.").opt(json!(0.0)),
                 p("corners", "choice", "", "The corners the tool goes round (an outline's, a hole's inside ones): Sharp, out to where the offsets meet and back; Round, an arc about the corner (the same cut, shorter, no sharp turn, written as G2/G3).").choices(&["sharp", "round"]).opt(json!("sharp")).label("Corners").adv(),
                 p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
+                p("order", "choice", "", "Several regions: Region, each to its full depth in turn; Level, every region's level before any goes deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level at a time. With tabs: by region.").choices(&["region", "level"]).opt(json!("region")).label("Order").adv(),
                 p("slot_feed", "number", "", "The feed's share round the contour (cut full width): 1 is the feed.").opt(json!(1.0)).min(0.1).max(1.0).adv(),
                 feed(),
                 plunge(),

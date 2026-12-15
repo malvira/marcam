@@ -17,6 +17,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 4-axis simultaneous operation | Status |
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
+| Thin walls: a contour's regions a level at a time (survey item 44; its other parts not started) | on branch feature/survey-44-thin-walls, for Mar to review (2026-12-11) |
+
 | Contour corners as G2/G3 arcs (survey item 26, "G2 corner blending") | on branch feature/survey-26-corner-arcs, for Mar to review (2026-12-11) |
 
 | Rest levels in adaptive 3D roughing (survey item 26, the "Z-level step-up rest" part) | on branch feature/survey-26-rest-levels, for Mar to review (2026-12-11) |

@@ -1343,6 +1343,15 @@ pub struct Contour {
     /// a shorter path with no sharp turn, written as G2/G3).
     #[serde(default = "default_corners", skip_serializing_if = "is_sharp_corners")]
     pub corners: String,
+    /// (survey item 44) Several regions: "region", each to its full depth in turn (as before);
+    /// "level", every region's level before any goes deeper, so a thin wall between two of them
+    /// (a tube's outside and its bore) is cut on both sides a level at a time and never stands
+    /// cut on one side only more than a step down. With tabs, by region.
+    #[serde(
+        default = "default_contour_order",
+        skip_serializing_if = "is_region_order"
+    )]
+    pub order: String,
 }
 
 fn default_corners() -> String {
@@ -1351,6 +1360,14 @@ fn default_corners() -> String {
 
 fn is_sharp_corners(s: &String) -> bool {
     s == "sharp"
+}
+
+fn default_contour_order() -> String {
+    "region".into()
+}
+
+fn is_region_order(s: &String) -> bool {
+    s == "region"
 }
 
 fn is_true(v: &bool) -> bool {

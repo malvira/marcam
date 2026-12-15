@@ -10,6 +10,14 @@
   at 1000 take 5:46 against 6:10 for everything at 600, with no plunges. (The survey's contour
   Ramp was left out: Spiral is the contour's way down, Mar 2026-12-15.)
 
+### Thin walls cut on both sides a level at a time (survey item 44, branch feature/survey-44-thin-walls)
+
+- A contour of several regions takes Order (advanced): Region, the default, cuts each to its full
+  depth in turn, as before; Level cuts every region's level before any goes deeper. A thin wall
+  between two regions (a tube's outside and its bore) is then never cut on one side more than a
+  level deeper than the other: on a tube with 2 mm walls 12 mm deep, 1.5 mm instead of 12, for
+  9 s more (4:31 to 4:40 on the Z1: each level comes in from above twice). With tabs, by region.
+
 ### Contour corners as arcs (survey item 26, branch feature/survey-26-corner-arcs)
 
 - A contour takes Corners (advanced): Sharp, the default, as before, runs out to where the

@@ -271,6 +271,11 @@ on its operation's marker (`Move::Operation`'s `verbatim`), with the line each m
 marker was planned from (`verbatim_at`), which `post_lines` gives each move. Script generators and plugins are a
 proposal ([operation-plugins.md](operation-plugins.md)).
 
+Thin walls (survey item 44): a contour of several regions with `order = "level"` (and no tabs)
+is planned in `lib.rs` as each region's levels (`three_axis::levels`, as the contour makes them)
+taken one at a time: for each level in turn, each region's contour of that one level (`top` the
+level above, `depth` and `step_down` one level). The same cuts as by region, in another order.
+
 Corners as arcs (survey item 26): `three_axis::offset_polygon_corners` with `round` puts an arc
 about the source corner (radius the offset, points 0.002 mm of chord apart) where two offset
 edges part, instead of their meeting point; a contour with `corners = "round"` offsets with it.
