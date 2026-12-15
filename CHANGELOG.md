@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Play pressed as the playback opens plays from its start (2026-12-15)
+
+The small play button with the stock on opens the playback with its stock and plays it. Pressed while that playback was still being made (on a busy machine), Play took its clock from where the playback before had been headed, the end of the job: the playhead jumped to the end and stopped at once. And after a play had run out at the end, Play again went straight back to the end, the playhead never moving. A new playback now starts headed for its own start, and Play takes its clock from the place it starts at (full-31's rerun, the playback checks under load).
+
 ### Steep/shallow split for the 3D finish (survey item 21, branch feature/survey-21-steep)
 
 - A 3D finish (`raster3d`) takes a Max slope (advanced; 0, the default, runs everywhere as

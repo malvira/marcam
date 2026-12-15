@@ -1780,6 +1780,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
       // nothing to play was never placed again; the knob in a vise drawn turned)
       if (m.xyz) m.angle = 0;
       m.pos = 0;
+      // (2026-12-15, full-31's rerun: and the place it is headed for, the stock's start too, not the
+      // old playback's: Play pressed before the new one was run to its place took its clock from
+      // there, the end of the job, and stopped at once)
+      m.target = 0;
       m.clock = null;
       m.gpu?.destroy();
       m.gpu = null;
@@ -1790,6 +1794,7 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
         m.backend = "";
         renderLegend();
         m.pos = at;
+        m.target = at;
         await buildScene();
         m.swapping = false;
         // (the new one's toolpath drawn to its place, its tool there)
@@ -2049,6 +2054,9 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
     document.body.dataset.playing = m.playing ? "yes" : "";
     if (m.playing) {
       if (m.pos >= m.session.segments) seek(0);
+      // (2026-12-15, full-31's rerun: its clock from the place it starts at; left at the end by a
+      // play run out there, Play again went back to the end, the playhead never moving)
+      m.clock = null;
       m.last = 0;
       m.head = null;
       restride().then(() => m.playing && startLoop());
