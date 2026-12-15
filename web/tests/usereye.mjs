@@ -1180,6 +1180,16 @@ try {
   await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'face'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   await click("#treeAdd");
   await waitFor(() => read("(() => { try { const d = JSON.parse(document.getElementById('job').value); return d.setups[1]?.operations.length === 1 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "setup 2's facing", 120000).catch(() => {});
+  // (2026-12-15, the PC's full runs, 3 in a row under load: its default 0.5 mm on the piece carried
+  // from setup 1, already faced 0.5 mm there, met only what stands above that, a sliver;
+  // a facing skips what is already cut, and it planned no moves at all, nothing to
+  // play) 2 mm off the carried piece: a facing with work for certain
+  if (await where("#opForm [name=depth]")) {
+    await read("document.querySelector('#opForm [name=depth]').scrollIntoView({ block: 'center' }), true");
+    await typeInto("#opForm [name=depth]", "2");
+    await waitFor(() => read("(() => { try { const d = JSON.parse(document.getElementById('job').value); return d.setups[1]?.operations[0]?.depth === 2 && document.body.dataset.state !== 'busy'; } catch { return false; } })()"), "setup 2's facing 2 mm deep", 120000).catch(() => {});
+  }
+  await settled();
   await controls("setup 2 (continuing)");
   // (Windows CI: the example list gone here, the page itself gone or another: what it was,
   // for the log)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### usereye's continuing setup gets a facing with work to play (2026-12-15)
+
+usereye's setup 2, continuing from the plate's setup 1, had a facing at its default 0.5 mm, the same as setup 1 had already faced: it met only a sliver above that, and as a facing skips what is already cut it sometimes planned no moves at all, nothing to play, and the playback check failed (the PC's last three full runs, under load). The check sets that facing 2 mm deep first. Tests only.
+
 ### No red error when a new project is made while the view is still starting (2026-12-15)
 
 File > New on a page just opened, the 3D view still being set up and the first plan's playback being drawn, showed "Cannot read properties of null (reading 'path')": the playback was dropped with the old project while its drawing waited for the view, and the drawing went on without it. It stops now (a full run's retry, on a busy machine).
