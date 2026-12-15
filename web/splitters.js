@@ -3,6 +3,8 @@
 // (pointer events with capture), arrow keys when focused (Shift = bigger steps), double-click
 // to reset, sizes saved in localStorage. Off on narrow (stacked) layouts.
 
+import { current as uiScale } from "./uiscale.js";
+
 const KEY = "marcam.split";
 const WIDE = window.matchMedia("(min-width: 901px)");
 
@@ -22,12 +24,16 @@ function save(all) {
 /**
  * bar: the splitter element; target: the element whose size it sets; axis "x" (width) or "y"
  * (height); after: true if the target is after the bar (dragging toward it shrinks it);
- * min/max in px (max may be a function); id: storage key.
+ * min/max in px (max may be a function); id: storage key. scaled: the size grows with View > Text
+ * size (web/uiscale.js): kept in px at 100% and the min with it, so a pane set wide enough for
+ * its text stays so at any scale.
  */
-export function splitter({ bar, target, axis, after = false, min, max, id }) {
+export function splitter({ bar, target, axis, after = false, min: min0, max, id, scaled = false }) {
   const prop = axis === "x" ? "width" : "height";
   const flexProp = "flexBasis";
+  const k = () => (scaled ? uiScale() : 1);
   const maxPx = () => (typeof max === "function" ? max() : max);
+  let min = min0;
   const clamp = (v) => Math.round(Math.max(min, Math.min(maxPx(), v)));
   bar.setAttribute("role", "separator");
   bar.setAttribute("aria-orientation", axis === "x" ? "vertical" : "horizontal");
@@ -61,7 +67,7 @@ export function splitter({ bar, target, axis, after = false, min, max, id }) {
     if (persist) {
       const all = load();
       if (px == null) delete all[id];
-      else all[id] = clamp(px);
+      else all[id] = Math.round(clamp(px) / k());
       save(all);
     }
   }
@@ -103,12 +109,17 @@ export function splitter({ bar, target, axis, after = false, min, max, id }) {
     set(current() + (after ? -dir : dir) * step);
   });
 
-  const restore = () => apply(load()[id] ?? null);
+  const restore = () => {
+    min = Math.round(min0 * k());
+    const saved = load()[id];
+    apply(saved == null ? null : saved * k());
+  };
   WIDE.addEventListener("change", restore);
   window.addEventListener("resize", () => {
     const saved = load()[id];
-    if (saved != null) apply(saved);
+    if (saved != null) apply(saved * k());
   });
+  window.addEventListener("marcam:uiscale", restore);
   restore();
   return { set, current };
 }

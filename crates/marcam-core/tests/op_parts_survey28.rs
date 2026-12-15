@@ -1,9 +1,9 @@
 //! (survey item 28: contour walls) on the op test part `op_block`: its cut-out with tabs as it
-//! was, and with the new wall settings (down to each level on a 3 degree ramp instead of a lead-in
-//! and a plunge, two passes 1.2 mm apart, a 0.2 mm finishing pass at the full depth, a spring
+//! was, and with the new wall settings (with main's Spiral: down to each level along the contour, a
+//! lap from the level above, instead of a lead-in and a plunge, two passes 1.2 mm apart, a 0.2 mm finishing pass at the full depth, a spring
 //! pass, 1 mm overlap at the start, tabs ramped at 30 degrees). Both plan clean; no straight-down
-//! feed into the stock with the ramps, and more material at the tabs' feet, for about twice the
-//! time (the extra passes).
+//! feed into the stock coming down, and more material at the tabs' feet, for nearly four times
+//! the time (the extra passes, and a whole lap down to each level).
 
 mod op_parts;
 
@@ -77,7 +77,7 @@ fn walls(own: &Value) -> Value {
     o["id"] = json!("survey28");
     o["lead_in"] = json!(0.0);
     o["lead_out"] = json!(0.0);
-    o["ramp"] = json!(3.0);
+    o["spiral"] = json!(true);
     o["xy_passes"] = json!(2);
     o["xy_stepover"] = json!(1.2);
     o["finish_pass"] = json!(0.2);
@@ -111,7 +111,9 @@ fn op_block_contour_walls() {
     assert!(b.1 >= 20 && a.1 <= 2, "{got:?}");
     // the tabs still there, wider at their feet
     assert!(b.2 > 30.0 && a.2 > b.2 + 4.0, "{got:?}");
-    // (50.0 mm3 and 2,393 s on 12-12: a change of more than a fifth is looked at)
+    // (50.0 mm3 and 4,365 s on 12-15, with Spiral: each level down along a whole lap, where
+    // 28's own 3 degree ramp, left out, took 2,393 s on 12-12; a change of more than a fifth
+    // is looked at)
     assert!((40.0..60.0).contains(&a.2), "{got:?}");
-    assert!((1900.0..2900.0).contains(&a.0), "{got:?}");
+    assert!((3500.0..5250.0).contains(&a.0), "{got:?}");
 }

@@ -6,7 +6,7 @@
 //! most, for a finish.
 
 use super::three_axis::{
-    adaptive_cell, cut_loops, emit_adaptive, enter, leave, levels, material_top, offset_loops,
+    adaptive_cell, cut_loops, emit_adaptive, lap, levels, material_top, offset_loops, standing,
     DropCutter3, MAX_LOOP_SPACING, POCKET_FIELD_CELL, POCKET_LOOP_TOL,
 };
 use crate::dropcutter::Cutter;
@@ -269,6 +269,8 @@ pub fn pocket_on_floor(
             let material: Vec<bool> = (0..n)
                 .map(|k| field.d[k] > 0.0 && floor[k] <= z + AT)
                 .collect();
+            // (in-process stock: where the block still stands above this level)
+            let material = standing(&material, &|k| g.point(k), z);
             let cl = clear_level(g, &allowed, &material, &mut open, params, None);
             plunges += cl.plunges;
             // (each level inside the one before's area: in from just above that)
@@ -285,19 +287,7 @@ pub fn pocket_on_floor(
                 None,
             );
             for lp in &rims {
-                enter(
-                    b,
-                    safe,
-                    lp[0][0],
-                    lp[0][1],
-                    above.max(z) + 0.5,
-                    z,
-                    op.plunge_feed,
-                );
-                for q in lp.iter().skip(1) {
-                    b.line3(q[0], q[1], z, [0.0, 0.0, 1.0], op.feed);
-                }
-                leave(b, safe);
+                lap(b, safe, lp, above.max(z) + 0.5, z, op.plunge_feed, op.feed);
             }
         } else {
             let loops = match &last {
@@ -316,7 +306,7 @@ pub fn pocket_on_floor(
                     loops
                 }
             };
-            cut_loops(b, d, safe, op, &loops, z, &mut at, &mut plunged);
+            cut_loops(b, d, safe, op, &loops, z, &mut at, &mut plunged, None);
             last = Some((rims, loops));
         }
         above = z;

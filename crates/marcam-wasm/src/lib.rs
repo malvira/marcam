@@ -337,12 +337,37 @@ pub mod api {
         op_ids: &Option<Vec<String>>,
         machine: &marcam::machine::Machine,
     ) -> Vec<Value> {
+        let planned = op_ids.clone().unwrap_or_default();
+        let name = |n: u32| {
+            planned
+                .get(n as usize)
+                .cloned()
+                .unwrap_or_else(|| format!("#{n}"))
+        };
+        // (the operations of the exports before: run first, in order)
+        let mut before: Vec<u32> = Vec::new();
         exports
             .iter()
             .map(|e| {
-                let planned = op_ids.clone().unwrap_or_default();
                 let (nums, missing) = marcam::export::numbers_of(&planned, &e.operations);
-                let tp = marcam::export::splice(tps, &|k| nums.contains(&k), &e.name);
+                // (machine safety) an operation planned on the stock earlier ones left, posted
+                // without them: not written, and why
+                let left = marcam::export::left_out(tps, &|k| nums.contains(&k), &|k| before.contains(&k));
+                before.extend(&nums);
+                let refused = left.first().map(|(op, need)| {
+                    let need: Vec<String> = need.iter().map(|&n| name(n)).collect();
+                    let need = need.join(", ");
+                    format!(
+                        "Not written: {} skips what {need} cleared, and this export leaves {need} out (no export before it has {}). Tick {need} in this export or in one before it.",
+                        name(*op),
+                        if need.contains(", ") { "them" } else { "it" },
+                    )
+                });
+                let tp = if refused.is_some() {
+                    None
+                } else {
+                    marcam::export::splice(tps, &|k| nums.contains(&k), &e.name)
+                };
                 let gcode = tp
                     .as_ref()
                     .map(|tp| marcam::post::post_lines(tp, machine).0)
@@ -351,6 +376,7 @@ pub mod api {
                     "name": e.name,
                     "operations": nums.len(),
                     "missing": missing,
+                    "refused": refused,
                     "lines": gcode.lines().count(),
                     "fingerprint": tp.is_some().then(|| marcam::export::fingerprint(&gcode)),
                     "gcode": gcode,
@@ -1206,7 +1232,7 @@ pub mod api {
             .collect();
         // (where it turns about, for Center on axis: a part round, or the same every k-th of a
         // turn (an impeller's blades), its centroid; else none, its box's middle)
-        json!({ "triangles": tri, "total": m.triangles.len(), "thinned": thinned.is_some(), "bounds": m.bounds(), "axis": m.turning_axis() })
+        json!({ "triangles": tri, "total": m.triangles.len(), "thinned": thinned.is_some(), "bounds": m.bounds(), "axis": m.turning_axis().or_else(|| m.round_axis()) })
     }
 
     /// Where a display cell's vertices merge: the point nearest the mean `m` that the
@@ -2795,6 +2821,44 @@ pub mod api {
         json!({"count": round.len(), "paths": round})
     }
 
+    /// (survey item 44) Text in a TrueType/OpenType font (`font`: its bytes) as closed
+    /// outlines: `opts` {text, height (cap height, mm), at: [x, y], rotate (degrees),
+    /// tolerance}; returns {paths, count}, for a V-carve's or an engraving's `paths`.
+    pub fn font_paths(font: &[u8], opts: &str) -> Value {
+        let o: Value = serde_json::from_str(if opts.trim().is_empty() { "{}" } else { opts })
+            .unwrap_or(Value::Null);
+        let at = [
+            o["at"][0].as_f64().unwrap_or(0.0),
+            o["at"][1].as_f64().unwrap_or(0.0),
+        ];
+        match marcam::engrave::font_text(
+            font,
+            o["text"].as_str().unwrap_or(""),
+            o["height"].as_f64().unwrap_or(5.0),
+            at,
+            o["rotate"].as_f64().unwrap_or(0.0),
+            o["tolerance"].as_f64().unwrap_or(0.01),
+        ) {
+            Ok(paths) => {
+                let round: Vec<Vec<[f64; 2]>> = paths
+                    .iter()
+                    .map(|p| {
+                        p.iter()
+                            .map(|q| {
+                                [
+                                    (q[0] * 1000.0).round() / 1000.0,
+                                    (q[1] * 1000.0).round() / 1000.0,
+                                ]
+                            })
+                            .collect()
+                    })
+                    .collect();
+                json!({"count": round.len(), "paths": round})
+            }
+            Err(e) => err(e),
+        }
+    }
+
     /// Face regions of a model (`model` id; the mesh bytes for mesh models), plus each
     /// triangle's region index and the triangles themselves (f32 base64) for picking.
     /// (`model` may be `{"model": id, "setup": id}`: the part where that setup holds it, a
@@ -2963,6 +3027,7 @@ pub mod api {
                 pickables::Frame::Xyz {
                     index_a: o["index_a"].as_f64().unwrap_or(0.0),
                     sides: kind == "indexed",
+                    more: false,
                 }
             };
             let id = s.id.clone();
@@ -3635,6 +3700,7 @@ pub mod api {
             "gap_fine_keys" => gap_fine_keys(&s(a)),
             "carried_mesh" => carried_mesh(&d(a), &s(b), c),
             "svg_paths" => svg_paths(&s(a), &s(b)),
+            "font_paths" => font_paths(a, &s(b)),
             "estimate_gcode" => estimate_gcode(&s(a), &s(b)),
             "sim_grid" => sim_grid(&d(a), &s(b), c),
             "gpu_open" => gpu_open(&d(a), &s(b), c),

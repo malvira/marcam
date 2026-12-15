@@ -1,244 +1,483 @@
-//! Contour walls (survey item 28): ramps down along the contour, passes side by side, a
-//! finishing pass at the full depth, a spring pass, an overlap at the start, ramped tabs, an
-//! open path. Each against the contour as it was, on a vise: the part (inside the outline) left
-//! the same, the wall reached, the NC clean, no rapid through the stock.
+//! Contours round picked walls (Mar, 2026-12-14: "there is no way to mill these walls", the outer
+//! side walls of a Gridfinity bin between its chamfered foot and stepped lip; then the walls inside
+//! its pocket, "a simple contour like path that just traces the wall and cuts them with the side of
+//! the mill"). A contour took only flat faces' edge loops and the part's outline: a wall clicked
+//! picked nothing. Now a closed vertical wall, outer or inner, is a pick of its own: the contour
+//! traces it with the side of the mill, from above down to the wall's foot, and cuts nothing of
+//! the part.
+//!
+//! The bin of tests/fixtures/walls (marcam-fixtures `bin_walls`), and Mar's own two projects where
+//! they are (the `fixtures-local` folder beside the checkout, or MARCAM_FIXTURES_LOCAL).
 
-use marcam::job::Job;
-use marcam::sim3::{simulate3, Heightmap3};
-use marcam::toolpath::Move;
-use marcam::{cutter_for, limits_for, plan, post, verify_gcode};
+use marcam::pickables::{apply, pickables, setup_part, stock_top, ApplyContext, Frame, Pickable};
+use marcam::Mesh;
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
-const MACHINE: &str = "makera-z1-4axis";
-const OUTLINE: [[f64; 2]; 4] = [[10.0, 10.0], [50.0, 10.0], [50.0, 30.0], [10.0, 30.0]];
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
 
-fn job(op: &Value) -> Job {
-    let mut op = op.clone();
-    op["id"] = json!("op1");
-    let doc = json!({
-        "schema_version": "0.2", "name": "walls",
-        "models": [{"id": "bar", "kind": "profile", "points": [[-30.0, 12.0], [0.0, 12.0]]}],
-        "tools": [{"number": 1, "description": "flat 3.175", "kind": "flat", "diameter": 3.175, "flute_length": 12.0}],
-        "setups": [{"id": "s", "name": "s", "machine": MACHINE,
-                    "stock": {"shape": "box", "min": [0.0, 0.0, -10.0], "max": [60.0, 40.0, 0.0]},
-                    "clearance": 5.0, "part": ["bar"], "spindle_rpm": 12000, "operations": [op],
-                    "outputs": [{"name": "out", "title": "out", "operations": ["op1"]}]}]
-    });
+fn fixture() -> PathBuf {
+    root().join("tests/fixtures/walls")
+}
+
+fn walls(p: &[Pickable]) -> Vec<&Pickable> {
+    p.iter().filter(|x| x.kind == "wall").collect()
+}
+
+fn f(p: &Pickable, k: &str) -> f64 {
+    p.data[k].as_f64().unwrap()
+}
+
+fn path_of(v: &Value) -> Vec<[f64; 2]> {
+    serde_json::from_value(v.clone()).unwrap()
+}
+
+/// Distance from `q` to the closed polyline `l`.
+fn to_loop(l: &[[f64; 2]], q: [f64; 2]) -> f64 {
+    let n = l.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 {
+                (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (a[0] + dx * t - q[0]).hypot(a[1] + dy * t - q[1])
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// A project (JSON) with `ops` added to its setup `setup` (the others off), planned: its toolpaths,
+/// the gouge check's deepest cut into the part, its G-code.
+struct Planned {
+    tps: Vec<marcam::Toolpath>,
+    gouge: f64,
+    nc: Vec<String>,
+}
+
+fn plan(project: &Value, dir: &Path, setup: &str, ops: &[Value]) -> Planned {
+    let mut p = project.clone();
+    for s in p["setups"].as_array_mut().unwrap() {
+        let mine = s["id"] == setup;
+        let list = s["operations"].as_array_mut().unwrap();
+        if mine {
+            for o in list.iter_mut() {
+                o["enabled"] = json!(false);
+            }
+            list.extend(ops.iter().cloned());
+            s["outputs"] = json!([{ "name": "walls", "title": "walls",
+                "operations": ops.iter().map(|o| o["id"].clone()).collect::<Vec<_>>() }]);
+        }
+    }
+    let text = serde_json::to_string(&p).unwrap();
     let libs = marcam::profiles::builtin_libraries();
-    marcam::project::jobs_from_any_with(&doc.to_string(), &libs, &|_| None)
-        .unwrap()
-        .remove(0)
-        .1
+    let d = dir.to_path_buf();
+    let meshes = move |src: &marcam::job::MeshSource| src.load(&d).ok();
+    let jobs = marcam::project::jobs_from_any_with(&text, &libs, &meshes).expect("its jobs");
+    let job = &jobs.iter().find(|(n, _)| *n == setup).expect("the setup").1;
+    let mesh = marcam::load_mesh(job, dir).expect("its part");
+    let tps = marcam::plan_with_mesh(job, mesh.as_ref()).expect("planned");
+    let m = marcam::profiles::builtin_machine(job.machine.as_deref().unwrap_or("makera-z1-4axis"))
+        .expect("its machine");
+    let nc = tps.iter().map(|tp| marcam::post(tp, &m.post)).collect();
+    let gouge = marcam::gouge_check(job, &tps, mesh.as_ref())
+        .expect("the gouge check")
+        .iter()
+        .map(|g| g.max_depth)
+        .fold(0.0, f64::max);
+    Planned { tps, gouge, nc }
 }
 
-struct Run {
-    secs: f64,
-    /// Straight-down feed moves (plunges) below the top.
-    plunges: usize,
-    hm: Heightmap3,
+/// A contour of tool 1 from the picks `picks` (their signatures kept, as the app keeps them).
+fn contour(id: &str, picks: &[&Pickable], cx: &ApplyContext, tool: u32) -> Value {
+    let (v, notes) = apply("contour", picks, cx).expect("a contour takes walls");
+    let mut op = json!({ "id": id, "type": "contour", "tool": tool, "step_down": 1.0,
+        "feed": 600.0, "plunge_feed": 100.0, "direction": "climb", "index_a": 0.0 });
+    for (k, x) in v {
+        op[k] = x;
+    }
+    op["picks"] = json!(picks
+        .iter()
+        .map(|p| p.signature.clone())
+        .collect::<Vec<_>>());
+    eprintln!("{id}: notes {notes:?}");
+    op
 }
 
-fn run(op: &Value) -> Run {
-    let job = job(op);
-    let tps = plan(&job).unwrap();
-    let m = marcam::profiles::builtin_machine(MACHINE).unwrap();
-    let text = post(&tps[0], &m.post);
-    let issues = verify_gcode(&text, &limits_for(&tps[0], &m.post));
-    assert!(issues.is_empty(), "{:?}", &issues[..issues.len().min(3)]);
-    let t = marcam::estimate::estimate_toolpath(&tps[0], &m);
-    let mut hm = Heightmap3::new(job.stock_box.as_ref().unwrap(), 0.1);
-    let cutter = |n: u32| cutter_for(n, job.tool(n)?.shape).ok();
-    let st = simulate3(&mut hm, &tps[0], &cutter, 0.05);
-    assert!(st.rapid_hits.is_empty(), "a rapid through the stock");
-    let mut plunges = 0;
-    let mut at: Option<[f64; 3]> = None;
-    for mv in &tps[0].moves {
-        match mv {
-            Move::Line3 { x, y, z, .. } => {
-                if let Some(p) = at {
-                    if (p[0] - x).abs() < 1e-9
-                        && (p[1] - y).abs() < 1e-9
-                        && *z < p[2] - 1e-9
-                        && *z < -0.01
-                    {
-                        plunges += 1;
+/// The cutting moves' points (XY, Z) of every toolpath at or below `below`.
+fn cuts(tps: &[marcam::Toolpath], below: f64) -> Vec<[f64; 3]> {
+    tps.iter()
+        .flat_map(|tp| tp.moves.iter())
+        .filter_map(|m| match m {
+            marcam::toolpath::Move::Line3 { x, y, z, .. } => Some([*x, *y, *z]),
+            _ => None,
+        })
+        .filter(|p| p[2] <= below)
+        .collect()
+}
+
+#[test]
+fn the_bins_walls_are_picks_for_a_contour() {
+    let mesh = Mesh::load(&fixture().join("bin.stl")).unwrap();
+    let p = pickables(
+        &mesh,
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+            more: false,
+        },
+    );
+    let w = walls(&p);
+    let find = |side: &str, top: f64, bottom: f64| {
+        w.iter()
+            .find(|x| {
+                x.data["side"] == side
+                    && (f(x, "top") - top).abs() < 1e-3
+                    && (f(x, "bottom") - bottom).abs() < 1e-3
+            })
+            .copied()
+            .unwrap_or_else(|| panic!("no {side} wall {bottom}..{top}: {w:#?}"))
+    };
+    let outer = find("outside", 25.0, 4.75);
+    let inner = find("inside", 25.0, 6.5);
+    let band = find("outside", 2.6, 0.8);
+    assert_eq!(
+        w.len(),
+        3,
+        "{:?}",
+        w.iter().map(|x| &x.label).collect::<Vec<_>>()
+    );
+    // the outer wall: 41.5 square, corners radius 4; the pocket's: 1.2 in, radius 2.8
+    let len = |x: &Pickable| f(x, "length");
+    let round = |h: f64, r: f64| 8.0 * (h - r) + std::f64::consts::TAU * r;
+    assert!(
+        (len(outer) - round(20.75, 4.0)).abs() < 0.3,
+        "{}",
+        len(outer)
+    );
+    assert!(
+        (len(inner) - round(19.55, 2.8)).abs() < 0.3,
+        "{}",
+        len(inner)
+    );
+    // nothing of the part on the tool's side above the outer wall's or the pocket wall's foot; the
+    // chamfer over the band stands out past it
+    assert_eq!(f(outer, "overhang"), 0.0);
+    assert_eq!(f(inner, "overhang"), 0.0);
+    assert!(
+        (f(band, "overhang") - 2.15).abs() < 0.05,
+        "{}",
+        f(band, "overhang")
+    );
+    // a click on the wall picks it, not the part's outline (the wall comes first for a contour)
+    assert_eq!(marcam::pickables::accepts("contour")[0], "wall");
+}
+
+#[test]
+fn a_contour_round_the_bins_walls_traces_them_with_the_side_of_the_mill() {
+    let dir = fixture();
+    let project: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("bin.project.json")).unwrap())
+            .unwrap();
+    let mesh = Mesh::load(&dir.join("bin.stl")).unwrap();
+    let p = pickables(
+        &mesh,
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+            more: false,
+        },
+    );
+    let outer = *walls(&p)
+        .iter()
+        .find(|x| x.data["side"] == "outside" && f(x, "top") > 20.0)
+        .unwrap();
+    let inner = *walls(&p)
+        .iter()
+        .find(|x| x.data["side"] == "inside")
+        .unwrap();
+    let cx = ApplyContext {
+        stock_top: Some(26.0),
+        tool_diameter: Some(3.175),
+        model: "bin".into(),
+        op: None,
+    };
+    let r = 3.175 / 2.0;
+    for (wall, side, foot) in [(outer, "outside", 4.75), (inner, "inside", 6.5)] {
+        let op = contour("walls", &[wall], &cx, 1);
+        // from the stock's top down to the wall's foot, on the wall's side
+        assert_eq!(op["side"], side);
+        assert!((op["top"].as_f64().unwrap() - 26.0).abs() < 1e-9, "{op}");
+        assert!(
+            (op["depth"].as_f64().unwrap() - (26.0 - foot)).abs() < 1e-6,
+            "{op}"
+        );
+        let run = plan(&project, &dir, "vise", std::slice::from_ref(&op));
+        assert!(
+            run.gouge <= 0.01,
+            "{side}: {:.4} mm into the part",
+            run.gouge
+        );
+        let lp = path_of(&wall.data["path"]);
+        let low = cuts(&run.tps, 25.0);
+        assert!(!low.is_empty(), "{side}: no cuts");
+        // every cut on the wall: its centre a radius from the wall (leads off it, outward or into
+        // the pocket), down to the foot and not below
+        let zmin = low.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((zmin - foot).abs() < 1e-3, "{side}: lowest cut {zmin}");
+        let on = low
+            .iter()
+            .filter(|q| (to_loop(&lp, [q[0], q[1]]) - r).abs() < 0.01)
+            .count();
+        assert!(
+            on as f64 >= 0.8 * low.len() as f64,
+            "{side}: {on} of {} cuts a radius off the wall",
+            low.len()
+        );
+        assert!(
+            low.iter().all(|q| to_loop(&lp, [q[0], q[1]]) >= r - 0.01),
+            "{side}: a cut closer than a radius to the wall"
+        );
+        assert!(run.nc.iter().any(|g| g.contains("G1")));
+    }
+    // both picked: each worked in turn, to its own foot
+    let both = contour("both", &[outer, inner], &cx, 1);
+    assert_eq!(both["regions"].as_array().unwrap().len(), 2, "{both}");
+    let run = plan(&project, &dir, "vise", &[both]);
+    assert!(run.gouge <= 0.01, "both: {:.4} mm into the part", run.gouge);
+}
+
+/// Mar's own projects: `wood-gridfinity-bin-2.marcam` (the bin upside down in a vise, its outer
+/// walls) and `wood-gridfinity-bin-5.marcam` (setup 2, the bin turned over: its pocket's walls).
+fn local(name: &str) -> Option<(Value, PathBuf)> {
+    let base = std::env::var("MARCAM_FIXTURES_LOCAL")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root().join("../fixtures-local"));
+    let file = base.join("gridfinity").join(name);
+    let Ok(bytes) = std::fs::read(&file) else {
+        eprintln!("skipped: no {}", file.display());
+        return None;
+    };
+    let (text, files) = marcam::project_file::read_bundle(&bytes).expect("a bundle");
+    let dir = std::env::temp_dir().join(format!("marcam-walls-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, b) in files {
+        std::fs::write(dir.join(n), b).unwrap();
+    }
+    let json = marcam::project_file::to_json_text(&text).expect("its project");
+    Some((serde_json::from_str(&json).unwrap(), dir))
+}
+
+fn marss_wall(name: &str, setup: &str, side: &str) {
+    let Some((project, dir)) = local(name) else {
+        return;
+    };
+    let text = serde_json::to_string(&project).unwrap();
+    let (proj, _) = marcam::project::Project::from_json_any(&text).unwrap();
+    let (sid, part, frame) = setup_part(&proj, Some(setup), None, 0.0, &|src| {
+        src.load(&dir).map_err(|e| e.to_string())
+    })
+    .unwrap();
+    let p = pickables(&part, frame);
+    // the tallest wall on that side
+    let wall = *walls(&p)
+        .iter()
+        .filter(|x| x.data["side"] == side)
+        .max_by(|a, b| (f(a, "top") - f(a, "bottom")).total_cmp(&(f(b, "top") - f(b, "bottom"))))
+        .unwrap_or_else(|| panic!("{name}: no {side} wall"));
+    eprintln!("{name}: {}", wall.label);
+    assert!(f(wall, "top") - f(wall, "bottom") > 12.0, "{}", wall.label);
+    // (the pocket's walls: the stacking lip's ledge hangs over them; the contour keeps that far
+    // off, as close as a cutter from above gets)
+    eprintln!("{name}: overhang {}", f(wall, "overhang"));
+    let model = proj.setups.iter().find(|s| s.id == sid).unwrap().part[0].clone();
+    let cx = ApplyContext {
+        stock_top: stock_top(&proj, &sid),
+        tool_diameter: Some(3.175),
+        model,
+        op: None,
+    };
+    let op = contour("walls", &[wall], &cx, 1);
+    let run = plan(&project, &dir, &sid, &[op]);
+    assert!(
+        run.gouge <= 0.01,
+        "{name}: {:.4} mm into the part",
+        run.gouge
+    );
+    for tp in &run.tps {
+        assert!(
+            !tp.notes.iter().any(|n| n.contains("GOUGE")),
+            "{name}: {:?}",
+            tp.notes
+        );
+    }
+    let low = cuts(&run.tps, f(wall, "top"));
+    {
+        let mut worst = (f64::INFINITY, [0.0; 3], [0.0; 3]);
+        for q in low.iter().step_by(1) {
+            for t in &part.triangles {
+                for v in t {
+                    if v[2] > q[2] + 0.01 {
+                        let d = (v[0] - q[0]).hypot(v[1] - q[1]);
+                        if d < worst.0 {
+                            worst = (d, *q, *v);
+                        }
                     }
                 }
-                at = Some([*x, *y, *z]);
-            }
-            Move::Rapid3 { x, y, z } => {
-                let p = at.unwrap_or([0.0; 3]);
-                at = Some([x.unwrap_or(p[0]), y.unwrap_or(p[1]), z.unwrap_or(p[2])]);
-            }
-            _ => {}
-        }
-    }
-    Run {
-        secs: t.estimate.total_s,
-        plunges,
-        hm,
-    }
-}
-
-fn base() -> Value {
-    json!({"type": "contour", "tool": 1, "path": OUTLINE, "side": "outside", "depth": 4.0,
-           "step_down": 1.0, "feed": 800.0, "plunge_feed": 60.0})
-}
-
-fn with(extra: Value) -> Value {
-    let mut o = base();
-    for (k, v) in extra.as_object().unwrap() {
-        o[k] = v.clone();
-    }
-    o
-}
-
-fn z_at(hm: &Heightmap3, x: f64, y: f64) -> f64 {
-    let i = ((x - hm.x0) / hm.cell) as usize;
-    let j = ((y - hm.y0) / hm.cell) as usize;
-    hm.z[j * hm.nx + i]
-}
-
-/// The part inside the outline as it was (to 0.05 mm in from it) and the wall reached: cut to
-/// the bottom just outside it (0.05 mm), all round.
-fn same_part(old: &Heightmap3, new: &Heightmap3) {
-    same_inside(old, new);
-    wall_reached(new);
-}
-
-fn same_inside(old: &Heightmap3, new: &Heightmap3) {
-    for j in 0..new.ny {
-        for i in 0..new.nx {
-            let (x, y) = (
-                new.x0 + (i as f64 + 0.5) * new.cell,
-                new.y0 + (j as f64 + 0.5) * new.cell,
-            );
-            let inside = (x - 30.0).abs() < 20.0 - 0.05 && (y - 20.0).abs() < 10.0 - 0.05;
-            if inside {
-                assert!(
-                    (new.z[j * new.nx + i] - old.z[j * old.nx + i]).abs() < 1e-6,
-                    "into the part at {x} {y}"
-                );
             }
         }
+        // (no point of the part above a cut nearer the tool's axis than its radius: the
+        // pocket's corners under the lip's ledge, 1.1 mm round there, looped into the part)
+        assert!(
+            worst.0 >= 3.175 / 2.0 - 0.01,
+            "{name}: the part {worst:?} within the tool"
+        );
     }
-}
-
-fn wall_reached(new: &Heightmap3) {
-    let mut wall_low = 0usize;
-    for k in 0..40 {
-        let x = 10.5 + k as f64;
-        for y in [9.9, 30.1] {
-            if z_at(new, x, y) > -3.99 {
-                wall_low += 1;
-            }
-        }
-    }
-    assert_eq!(wall_low, 0, "the wall not reached");
-}
-
-#[test]
-fn ramped_down_along_the_contour_never_plunges() {
-    let old = run(&base());
-    let new = run(&with(json!({"ramp": 3.0})));
-    eprintln!(
-        "ramp: plunges {} -> {}, {:.0} s -> {:.0} s",
-        old.plunges, new.plunges, old.secs, new.secs
+    let zmin = low.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+    assert!(
+        (zmin - f(wall, "bottom")).abs() < 1e-3,
+        "{name}: lowest cut {zmin}"
     );
-    assert!(old.plunges >= 4);
-    assert_eq!(new.plunges, 0);
-    same_part(&old.hm, &new.hm);
 }
 
 #[test]
-fn passes_side_by_side_widen_the_slot_from_the_waste_side() {
-    let old = run(&base());
-    let new = run(&with(json!({"xy_passes": 3, "xy_stepover": 1.2})));
-    // (2.4 mm further out: cut at 3 mm off the outline; the single pass reaches 3.175)
-    eprintln!(
-        "xy passes: {:.0} s -> {:.0} s; at 4.5 mm out {} -> {}",
-        old.secs,
-        new.secs,
-        z_at(&old.hm, 30.0, 5.5),
-        z_at(&new.hm, 30.0, 5.5)
+fn mars_bin_outer_walls() {
+    marss_wall("wood-gridfinity-bin-2.marcam", "setup1", "outside");
+}
+
+#[test]
+fn mars_bin_pocket_walls() {
+    marss_wall("wood-gridfinity-bin-5.marcam", "setup2", "inside");
+}
+
+/// (Mar: "have the end mill circle around the wall in a spiral") a picked wall's contour goes
+/// down it in one continuous ramp, at most a step down a lap, then a flat lap at its foot: no
+/// level by level steps (as with spiral off).
+#[test]
+fn a_picked_walls_contour_spirals_down_it() {
+    let dir = fixture();
+    let project: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("bin.project.json")).unwrap())
+            .unwrap();
+    let mesh = Mesh::load(&dir.join("bin.stl")).unwrap();
+    let p = pickables(
+        &mesh,
+        Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+            more: false,
+        },
     );
-    assert!(z_at(&old.hm, 30.0, 5.5) > -0.01 && z_at(&new.hm, 30.0, 5.5) < -3.99);
-    same_part(&old.hm, &new.hm);
-}
-
-#[test]
-fn a_finishing_pass_at_the_full_depth_and_a_spring_pass() {
-    let old = run(&base());
-    let new = run(&with(json!({"finish_pass": 0.3, "spring_pass": true})));
-    eprintln!("finishing + spring: {:.0} s -> {:.0} s", old.secs, new.secs);
-    same_part(&old.hm, &new.hm);
-}
-
-#[test]
-fn overlap_and_leads() {
-    let old = run(&with(json!({"lead_in": 1.6, "lead_out": 1.6})));
-    let new = run(&with(
-        json!({"lead_in": 1.6, "lead_out": 1.6, "lead_overlap": 2.0}),
-    ));
-    same_part(&old.hm, &new.hm);
-}
-
-#[test]
-fn ramped_tabs_are_wider_at_the_foot_and_as_high() {
-    let old = run(&with(
-        json!({"tabs": 4, "tab_width": 3.0, "tab_height": 1.0}),
-    ));
-    let new = run(&with(
-        json!({"tabs": 4, "tab_width": 3.0, "tab_height": 1.0, "tab_ramp": 30.0}),
-    ));
-    // the material left outside the part (the tabs), and the tabs' top
-    let left = |hm: &Heightmap3| {
-        let mut v = 0.0;
-        let mut top = f64::NEG_INFINITY;
-        for j in 0..hm.ny {
-            for i in 0..hm.nx {
-                let (x, y) = (
-                    hm.x0 + (i as f64 + 0.5) * hm.cell,
-                    hm.y0 + (j as f64 + 0.5) * hm.cell,
-                );
-                let near = (x - 30.0).abs() < 20.0 + 3.0 && (y - 20.0).abs() < 10.0 + 3.0;
-                let inside = (x - 30.0).abs() < 20.0 + 0.1 && (y - 20.0).abs() < 10.0 + 0.1;
-                let z = hm.z[j * hm.nx + i];
-                if near && !inside && z > -3.99 && z < -0.01 {
-                    v += (z + 4.0) * hm.cell * hm.cell;
-                    top = top.max(z);
-                }
-            }
-        }
-        (v, top)
+    let outer = *walls(&p)
+        .iter()
+        .find(|x| x.data["side"] == "outside" && f(x, "top") > 20.0)
+        .unwrap();
+    let cx = ApplyContext {
+        stock_top: Some(26.0),
+        tool_diameter: Some(3.175),
+        model: "bin".into(),
+        op: None,
     };
-    let (vo, to) = left(&old.hm);
-    let (vn, tn) = left(&new.hm);
-    eprintln!("tabs: {vo:.1} mm3 (top {to:.2}) -> {vn:.1} mm3 (top {tn:.2})");
-    assert!(vn > 1.3 * vo && (tn - to).abs() < 0.05);
-    same_inside(&old.hm, &new.hm);
-}
-
-#[test]
-fn an_open_path_traced_back_and_forth() {
-    let r = run(
-        &json!({"type": "contour", "tool": 1, "path": [[10.0, 20.0], [30.0, 25.0], [50.0, 20.0]],
-                        "side": "on", "open": true, "depth": 2.0, "step_down": 0.5, "ramp": 5.0,
-                        "feed": 800.0, "plunge_feed": 60.0}),
+    let op = contour("spiral", &[outer], &cx, 1);
+    assert_eq!(op["spiral"], json!(true), "picking a wall turns spiral on");
+    let run = plan(&project, &dir, "vise", std::slice::from_ref(&op));
+    assert!(run.gouge <= 0.01, "{:.4} mm into the part", run.gouge);
+    // the cutting moves below the stock's top, in order
+    let low = cuts(&run.tps, 25.999);
+    assert!(!low.is_empty());
+    // never up while cutting, and down a little at every move until the foot
+    for w in low.windows(2) {
+        assert!(w[1][2] <= w[0][2] + 1e-6, "up while cutting: {w:?}");
+    }
+    let lap = f(outer, "length") + std::f64::consts::TAU * 3.175 / 2.0;
+    let foot = 4.75;
+    let ramp: Vec<&[f64; 3]> = low.iter().filter(|q| q[2] > foot + 1e-6).collect();
+    let mut s = 0.0;
+    for w in ramp.windows(2) {
+        s += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    }
+    let dz = ramp[0][2] - ramp[ramp.len() - 1][2];
+    assert!(
+        dz / s * lap <= 1.0 + 1e-3,
+        "{:.3} mm a lap, step down 1",
+        dz / s * lap
     );
-    assert!(z_at(&r.hm, 20.0, 22.5) < -1.99 && z_at(&r.hm, 40.0, 22.5) < -1.99);
-    // (not closed: nothing cut back from the end to the start)
-    assert!(z_at(&r.hm, 30.0, 20.0) > -0.01);
-    assert_eq!(r.plunges, 0);
+    // many heights, not a few levels; a whole lap at the foot
+    let mut zs: Vec<i64> = low.iter().map(|q| (q[2] * 1e4).round() as i64).collect();
+    zs.dedup();
+    assert!(zs.len() > 100, "{} heights", zs.len());
+    let flat: Vec<&[f64; 3]> = low.iter().filter(|q| (q[2] - foot).abs() < 1e-6).collect();
+    let mut at_foot = 0.0;
+    for w in flat.windows(2) {
+        at_foot += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    }
+    assert!(
+        at_foot >= lap * 0.95,
+        "{at_foot:.2} mm at the foot, a lap {lap:.2}"
+    );
+    // the G-code ramps: Z on the cutting moves round the wall
+    let g = run.nc.join("\n");
+    let ramping = g
+        .lines()
+        .filter(|l| l.starts_with("G1") || l.starts_with('X') || l.starts_with('Y'))
+        .filter(|l| l.contains('X') && l.contains('Z'))
+        .count();
+    assert!(ramping > 50, "{ramping} moves in XY and Z at once");
+    // off: a lap at each level, as before
+    let mut off = op.clone();
+    off["spiral"] = json!(false);
+    let run = plan(&project, &dir, "vise", &[off]);
+    let mut zs: Vec<i64> = cuts(&run.tps, 25.999)
+        .iter()
+        .map(|q| (q[2] * 1e4).round() as i64)
+        .collect();
+    zs.sort();
+    zs.dedup();
+    assert!(zs.len() <= 25, "{} heights with spiral off", zs.len());
 }
 
-/// None of the settings: the contour as it was.
+/// (2026-12-14, full-31's e2e: the oval grip block's side, clicked for its cut-out, was picked as a
+/// wall traced to its foot, and the part was not cut free) an outer wall that runs the part's whole
+/// height is the part's outline, cut out through: no wall pick of it. The bin's outer wall, under
+/// the band of its base, stays a wall; its pocket's wall too.
 #[test]
-fn none_set_is_as_it_was() {
-    let a = plan(&job(&base())).unwrap();
-    let b = plan(&job(&with(
-        json!({"ramp": 0.0, "xy_passes": 1, "finish_pass": 0.0}),
-    )))
-    .unwrap();
-    assert_eq!(a[0].moves, b[0].moves);
+fn a_full_height_outer_wall_is_the_outline_a_banded_one_a_wall() {
+    let frame = Frame::Xyz {
+        index_a: 0.0,
+        sides: false,
+        more: false,
+    };
+    let grip = Mesh::load(&root().join("tests/fixtures/picking/oval_grip.stl")).unwrap();
+    let p = pickables(&grip, frame);
+    let outer: Vec<_> = walls(&p)
+        .into_iter()
+        .filter(|x| x.data["side"] == "outside")
+        .collect();
+    assert!(
+        outer.is_empty(),
+        "{:?}",
+        outer.iter().map(|x| &x.label).collect::<Vec<_>>()
+    );
+    let outline = p
+        .iter()
+        .find(|x| x.kind == "outline")
+        .expect("the grip's outline");
+    assert!(outline.label.contains("cut it out"), "{}", outline.label);
+    // (the grip's two ovals' walls, inside: still walls)
+    assert!(walls(&p).iter().all(|x| x.data["side"] == "inside"));
+    // the bin: its outer wall stops under its base's band, below the part's top
+    let bin = Mesh::load(&fixture().join("bin.stl")).unwrap();
+    let (_, top) = bin.bounds().unwrap();
+    let w = pickables(&bin, frame);
+    let banded = walls(&w)
+        .into_iter()
+        .find(|x| x.data["side"] == "outside" && f(x, "top") - f(x, "bottom") > 12.0)
+        .expect("the bin's outer wall");
+    assert!(f(banded, "top") < top[2] - 0.05 || f(banded, "bottom") > 0.05);
+    assert!(walls(&w).iter().any(|x| x.data["side"] == "inside"));
 }

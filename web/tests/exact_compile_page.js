@@ -1,36 +1,56 @@
-// The page's half of exact_compile.mjs: the exact stock's ray cast compiled in a bare WebGL2
-// program, whole and with parts stubbed out, each timed (ms).
-export async function run() {
-  const { CAST } = await import("../gpu/exact.js");
-  const out = {};
-  const variants = {
-    full: (s) => s,
-    again: (s) => s,
-    straightOnly: (s) => s.replace("bool turning = T3.y > 0.5;", "bool turning = false; if (T3.y > 0.5) return false;"),
-    noExtent: (s) => s.replace("e.ok = false; e.t0 = 0.0; e.t1 = 0.0; e.s1 = 0.0; e.tag1 = 0;", "e.ok = false; e.t0 = 0.0; e.t1 = 0.0; e.s1 = 0.0; e.tag1 = 0; if (exLoop > 0) return e;"),
-    noSpanAt: (s) => s.replace("bool exSpanAt(int pi, vec3 o, vec3 d, float tq, float eps, out float exit, out vec3 nrm) {", "bool exSpanAt(int pi, vec3 o, vec3 d, float tq, float eps, out float exit, out vec3 nrm) { exit = 0.0; nrm = vec3(0.0); if (exLoop > 0) return false;"),
-    noMachine: (s) => s.replace("int mode = turning ? 0 : 10;", "int mode = turning ? 0 : 10; if (turning) return false;").replace("for (int it = 0; it < 512 * exLoop; it++) {", "for (int it = 0; it < 1; it++) {"),
-    noSd: (s) => s.replace("float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) {", "float exSdTool(vec4 tool, vec3 tip, vec3 a, float len, vec3 x) { if (exLoop > 0) return 0.0;"),
-  };
-  for (const [name, f] of Object.entries(variants)) {
-    const c = document.createElement("canvas");
-    const gl = c.getContext("webgl2");
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    gl.shaderSource(vs, "#version 300 es\nin vec3 p; void main(){ gl_Position = vec4(p,1.0); }");
-    gl.compileShader(vs);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    const src = "#version 300 es\nprecision highp float;\nprecision highp int;\n" + f(CAST) + "\nout vec4 col;\nvoid main(){ exactCast(); col = vec4(exColor * max(exNormalView.z, 0.0), 1.0); gl_FragDepth = exDepth; }";
-    gl.shaderSource(fs, src);
-    const t0 = performance.now();
-    gl.compileShader(fs);
-    const pr = gl.createProgram();
-    gl.attachShader(pr, vs);
-    gl.attachShader(pr, fs);
-    gl.linkProgram(pr);
-    const ok = gl.getProgramParameter(pr, gl.LINK_STATUS);
-    out[name] = { ms: Math.round(performance.now() - t0), ok, log: ok ? "" : (gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(pr)).slice(0, 400) };
-    const e = gl.getExtension("WEBGL_debug_renderer_info");
-    out.renderer = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : "";
+// How long the GPU's driver takes over the exact stock's programs, with parts of the cast shader
+// stubbed out (exact_compile.mjs): each variant's programs built and drawn once, as the stand-in
+// stock is at load, timed (the build, then each program's first draw: cast, moved samples, holes).
+import { ExactStock, CAST } from "../gpu/exact.js";
+
+/** CAST with the body of the function named `name` replaced by `body`. */
+function stub(src, name, body) {
+  const re = new RegExp("^[a-zA-Z0-9_ ]* " + name + "[(]", "m");
+  const m = re.exec(src);
+  if (!m) throw new Error(`no ${name}`);
+  let i = src.indexOf("{", src.indexOf(")", m.index)), depth = 0, j = i;
+  for (; j < src.length; j++) {
+    if (src[j] === "{") depth++;
+    else if (src[j] === "}" && --depth === 0) break;
   }
-  return JSON.stringify(out);
+  return src.slice(0, i) + "{ " + body + " }" + src.slice(j + 1);
+}
+
+export const VARIANTS = {
+  full: (s) => s,
+  holes: (s) => stub(s, "exHolds", "return 1.0;"),
+  stretch: (s) => stub(s, "exStretch", "t1 = 0.0; n1 = vec3(0.0); return false;"),
+  holdsStraight: (s) => stub(s, "exHoldsStraight", "return false;"),
+  sdTool: (s) => stub(s, "exSdTool", "return 1.0;"),
+  leftAt: (s) => stub(s, "exLeftAt", "return 1.0;"),
+  overPart: (s) => stub(s, "exOverPart", "return false;"),
+  take: (s) => stub(s, "exTake", ""),
+  ok: (s) => stub(s, "exOk", "return true;"),
+  through: (s) => stub(s, "exThrough", "return t;"),
+  all: (s) => ["exHolds:return 1.0;", "exStretch:t1 = 0.0; n1 = vec3(0.0); return false;", "exLeftAt:return 1.0;", "exOverPart:return false;", "exTake:", "exOk:return true;", "exThrough:return t;"].reduce((a, x) => stub(a, x.split(":")[0], x.slice(x.indexOf(":") + 1)), s),
+};
+
+export async function run(names) {
+  const v = window.__marcam.state.three;
+  await ExactStock.warm;
+  const out = {};
+  for (const name of names) {
+    const src = VARIANTS[name](CAST);
+    const one = new Float32Array(16);
+    const st = new ExactStock(v.THREE, { count: 0, pieces: one, nodes: new Float32Array(12), prims: new Float32Array(4), tools: [[1, 0, 0, 0]], stock: { lo: [-1, -1, -1], hi: [0, 1, 1], planes: [[-1, 0, 0, 1], [1, 0, 0, 0]], round: [[0, 0, 0], [1, 0, 0], 1], frames: [], base: 0 } }, () => [0, 0, 0]);
+    for (const m of [st.mesh.material, st.matReuse, st.matHoles]) {
+      const orig = m.onBeforeCompile, key = m.customProgramCacheKey();
+      m.onBeforeCompile = (sh) => {
+        orig(sh);
+        sh.fragmentShader = sh.fragmentShader.replace(CAST, src);
+      };
+      m.customProgramCacheKey = () => `${key}-probe-${name}`;
+    }
+    const b0 = (window.__marcam.exactBuildLog || []).length, w0 = (window.__marcam.exactWarmLog || []).length;
+    const t = performance.now();
+    await st.compile(v.renderer, v.camera, v.scene);
+    out[name] = { ms: Math.round(performance.now() - t), lines: src.split("\n").length, build: window.__marcam.exactBuildLog[b0]?.ms, draws: window.__marcam.exactWarmLog[w0]?.times };
+    console.log("exact_compile", name, JSON.stringify(out[name]));
+  }
+  return out;
 }
