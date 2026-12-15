@@ -116,8 +116,8 @@ export const RECIPES = {
     app.note({ stock: (await app.job()).setups[0].stock, models: (await app.job()).models.map((m) => ({ translate: m.translate, rotate: m.rotate, axis: m.axis })) });
     await app.shot("imported");
     await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"]);
-    // the other flat, at A180: turned to A180 first, its pick ("Flat face at Z5" too) is seen from
-    // no view, so the flat is picked at A0 and the op turned to A180 after (the same outline)
+    // the other flat, at A180 (picked from under the part it is "Flat face at Z5" too, turned up;
+    // picked at A0 here and the op turned after, the same outline)
     await op(app, "Facing (3-axis)", T.flat, ["^Flat face at Z5"], { index_a: 180, depth: 2 });
     // (the hole is seen from no view in the app, and picked it reads "blind, 2.40 deep": it goes
     // right through the flats, Z5 to Z-5, typed; from Z7, the bar's top, as a drill from the

@@ -147,3 +147,39 @@ fn a_new_contour_takes_the_machines_preferred_direction() {
     m.cut_direction = Some("conventional".into());
     assert_eq!(d(&m), serde_json::json!("conventional"));
 }
+
+/// Spiral with tabs: one ramp down to the tabs' top (a whole lap there), then the levels below
+/// it over the tabs as without spiral; the plate's outline just as deep.
+#[test]
+fn a_spiral_contour_ramps_down_to_the_tabs_then_steps_over_them() {
+    let (bottom, tab_top) = (-2.5, -1.5);
+    let m = cuts(&plate(|c| {
+        c.spiral = true;
+        c.tabs = 4;
+        c.tab_width = 5.0;
+        c.tab_height = 1.0;
+    }));
+    // ramping: heights between the top and the tabs' top that are no level
+    let mut zs: Vec<i64> = m
+        .iter()
+        .filter(|p| p[2] > tab_top + 1e-6)
+        .map(|p| (p[2] * 1e4).round() as i64)
+        .collect();
+    zs.sort();
+    zs.dedup();
+    // (the plate's outline: a rectangle, a corner a move, one lap down to the tabs' top)
+    assert!(zs.len() >= 3, "{} heights above the tabs' top", zs.len());
+    // a whole lap at the tabs' top, and the bottom cut but over the tabs
+    assert!(
+        area_at(&m, tab_top).abs() > 100.0,
+        "{}",
+        area_at(&m, tab_top)
+    );
+    assert!(m.iter().any(|p| (p[2] - bottom).abs() < 1e-6));
+    assert!(!tab_points(&m, tab_top).is_empty());
+    let zmin = m.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    assert!((zmin - bottom).abs() < 1e-6, "{zmin}");
+    // no tabs: the ramp goes on to the bottom, then a lap there
+    let m = cuts(&plate(|c| c.spiral = true));
+    assert!(area_at(&m, bottom).abs() > 100.0);
+}

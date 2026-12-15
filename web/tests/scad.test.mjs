@@ -1,6 +1,9 @@
 // Unit tests of web/scad.js's pure parts.   node web/tests/scad.test.mjs
 import assert from "node:assert/strict";
-import { changedValues, fromSidecar, hasPreview, previewText, isScad, parseField, readParams, renderArgs, saidOf, scadLiteral, sidecar } from "../scad.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { changedValues, fromSidecar, hasPreview, previewText, isScad, parseField, readParams, relisted, renderArgs, saidOf, scadLiteral, scadSource, sidecar } from "../scad.js";
+import { root } from "./harness.mjs";
 
 assert.ok(isScad("a.SCAD") && !isScad("a.stl"));
 assert.equal(scadLiteral([1, -2.5, true, 'a"b\\c\n']), '[1,-2.5,true,"a\\"b\\\\c\\n"]');
@@ -41,4 +44,19 @@ assert.deepEqual(files.map((f) => f.name), ["my-part.scad", "my-part.scad.json"]
 assert.deepEqual(fromSidecar("my-part.stl", files), { ...scad, values: { w: 12 }, log: [] });
 assert.equal(fromSidecar("other.stl", files), null);
 assert.equal(fromSidecar("my-part.stl", [files[0], { name: files[1].name, bytes: new TextEncoder().encode("{") }]), null);
+
+// (Mar, 2026-12-14) a .scad with Windows line ends: OpenSCAD given it with LF ones, as the desktop
+// OpenSCAD reads it (the WebAssembly one listed its variables wrong); the file kept as it is
+const crlf = readFileSync(join(root, "tests", "fixtures", "scad_crlf", "UltraLightGridfinityBins.scad"), "utf8");
+assert.ok(crlf.includes("\r\n"), "the fixture keeps its CRLF line ends (.gitattributes)");
+const lf = crlf.replace(/\r\n/g, "\n");
+assert.equal(scadSource(crlf), lf);
+assert.equal(scadSource(lf), lf);
+assert.equal(scadSource('s = "a\rb";\r\n'), 's = "a\rb";\n');
+const kept = sidecar("bin.stl", { file: "bin.scad", text: crlf, params: [], values: {} });
+assert.equal(new TextDecoder().decode(kept[0].bytes), crlf);
+// (an LF file read back from a project is not run again)
+const lfScad = { file: "a.scad", text: lf, params: [{ name: "x" }], values: { x: 1 } };
+assert.equal(await relisted(lfScad), lfScad);
+assert.equal(await relisted(null), null);
 console.log("scad.js: ok");

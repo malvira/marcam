@@ -14,7 +14,11 @@
 //!   them) and a textured grip between, for bounded facing and pockets (see `grip`)
 //! - tests/fixtures/picking/oval_grip_one_oval.stl: the same with only the left oval, for
 //!   replacing a model whose picked pocket is gone
+//! - tests/fixtures/walls/bin.stl: a storage bin like Mar's Gridfinity one, open side up, its
+//!   outer walls between a chamfered foot and the top, its pocket's walls inside, for contours
+//!   round picked walls (see `bin_walls`)
 
+mod bin_walls;
 mod grip;
 mod prism;
 #[cfg(test)]
@@ -113,6 +117,10 @@ fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         (
             root.join("tests/fixtures/picking/oval_grip_one_oval.stl"),
             grip::mesh_with(&grip::OVALS[..1]).to_stl(),
+        ),
+        (
+            root.join("tests/fixtures/walls/bin.stl"),
+            bin_walls::mesh().to_stl(),
         ),
     ]
 }
