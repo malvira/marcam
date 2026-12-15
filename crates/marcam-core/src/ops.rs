@@ -772,6 +772,7 @@ fn types() -> Vec<OperationType> {
                 p("step_down", "number", "mm", "Depth per level.").min(0.01),
                 p("stepover", "number", "", "Stepover as a fraction of the tool diameter (shaped pockets: at most 0.7, so the loops' corners leave nothing).").min(0.05).max(1.0),
                 p("ramp", "number", "deg", "A rectangle: down to each level back and forth along the first pass at this angle below the horizontal, instead of plunging (0: plunge).").opt(json!(0.0)).min(0.0).max(45.0),
+                p("slot_feed", "number", "", "A shaped pocket: the feed's share on a loop cut full width (each level's first, nothing beside it cut yet): 1 is the feed.").opt(json!(1.0)).min(0.1).max(1.0).adv(),
                 p("follow_floor", "picked", "", "The floor is the part's own, of any shape: each level cleared inside the outline only where the part is below it, down to the depth (set by picking a pocket whose floor is not flat).").opt(json!(false)),
                 p("adaptive", "boolean", "", "Adaptive clearing: down a helix (at the ramp's angle) and out to the walls at a steady load, the stepover's width (e.g. 0.1 to 0.2 of the tool, with a deeper step-down), then a lap of the walls.").opt(json!(false)),
                 p("link", "choice", "", "How it gets from one cut to the next: retract, up to the safe height every time (as before); stay_down, along the floor where the way is already cleared, or a hop just over the cleared stock, up to the safe height only where neither is sure.").choices(&["retract", "stay_down"]).opt(json!("retract")).label("Links").adv(),
@@ -921,6 +922,7 @@ fn types() -> Vec<OperationType> {
                 p("tab_ramp", "number", "deg", "Up onto each tab and down from it at this angle (0: straight up and down): tabs wider at the foot.").opt(json!(0.0)).min(0.0).max(80.0).label("Tab ramp").adv(),
                 p("open", "boolean", "", "The path is open: traced on it (side on), each level back the way the last came.").opt(json!(false)).label("Open path").adv(),
                 p("order", "choice", "", "Several regions: Region, each to its full depth in turn; Level, every region's level before any goes deeper, so a thin wall between two (a tube's outside and its bore) is cut on both sides a level at a time. With tabs: by region.").choices(&["region", "level"]).opt(json!("region")).label("Order").adv(),
+                p("slot_feed", "number", "", "The feed's share round the contour (cut full width): 1 is the feed.").opt(json!(1.0)).min(0.1).max(1.0).adv(),
                 feed(),
                 plunge(),
                 smoothing(),
@@ -942,6 +944,7 @@ fn types() -> Vec<OperationType> {
                 ps.insert(at, p("skip_flats", "boolean", "", "Leave out the flats (where the tool rests on a level face): a flat finish does them (waterline Flat finish, a face).").opt(json!(false)).adv());
                 ps.insert(at, p("lead_in", "number", "mm", "Lead-in: each pass comes onto the surface from this high above it, down along the pass at the ramp angle, instead of plunging onto it (0: plunge).").opt(json!(0.0)).min(0.0));
                 ps.insert(at, p("rest_tool", "integer", "", "Rest finishing: the number of the earlier finish's (larger) tool; the passes cut only where it could not reach (corners, fillets); 0: everywhere.").opt(json!(0)).min(0.0));
+                ps.insert(at + 1, p("rest_mode", "choice", "", "Rest finishing's passes: parallel rows, or along the corners (loops round where the larger tool could not reach, the last a pencil pass down their middle).").choices(&["parallel", "corner"]).opt(json!("parallel")).adv());
                 // (survey item 21) the shallow side of a steep/shallow split
                 ps.push(p("max_slope", "number", "deg", "Only where the surface is at most this steep (from the horizontal): the shallow side of a split with a waterline whose min_slope is a few degrees less; 0: everywhere.").opt(json!(0.0)).min(0.0).max(90.0).adv());
                 let after = ps.iter().position(|p| p.name == "scallop").map_or(ps.len(), |k| k + 1);

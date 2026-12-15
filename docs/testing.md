@@ -87,12 +87,19 @@ first failure.
 
 Contour walls (survey item 28): `crates/marcam-core/tests/contour_passes.rs` (not in `--fast`;
 `contour_walls.rs` is the picked walls') cuts a 40 x 20 outline on a vise as the contour was and
-with each new setting (ramp, Spiral with them, the ramp winning over Spiral, passes side by side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside
+with each new setting (ramp, Spiral with them, the ramp winning over Spiral, Round corners and Slot feed with them, passes side by side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside
 the outline the same, the wall reached, the NC clean, no rapid through the stock; ramped or with Spiral, no
 plunge; ramped tabs as high and with more at the foot; `none_set_is_as_it_was` checks the default
 plans the same moves. The usereye section "contour walls" opens
 `tests/fixtures/contour_walls/contour_walls_before_after.marcam` (the part's `.scad` beside it):
 the fields as set, clean, no plunge into the stock. On the op test part (`tests/op_parts_survey28.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out with tabs as it was and with the wall settings (3 degree ramp, two passes, finishing and spring pass, overlap, 30 degree tab ramps): both clean, straight-down feeds into the stock 40 to 2 (in the slot), the tabs 41.6 to 50.0 mm3, 1144 to 2393 s.
+
+Corner rest finishing (survey item 33): `crates/marcam-core/tests/corner_rest.rs` (not in
+`--fast`): a pocket filleted 0.6 mm finished by a 3.175 ball and rest-finished by a 1 mm ball in
+rows and along the corners, simulated at 0.05 mm against the part (0.3 mm in from the walls: a
+cell straddling a vertical wall reads its full height): no more left, less time;
+`parallel_is_as_it_was`. The usereye section "corner rest" opens
+`tests/fixtures/corner_rest/corner_rest_before_after.marcam`. On the op test part (`tests/op_parts_survey33.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s round pocket and dome, a 3.175 ball's parallel finish, then the 2 mm ball's rest finish in rows and along the corners: both clean, the most left in the pocket 1.181 to 0.464 mm, the mean 0.038 to 0.037, 945 to 3030 s.
 
 Workholding check and automatic tabs (survey item 31): `crates/marcam-core/tests/holding.rs`
 (not in `--fast`): an L-shaped plate cut out right through, with no tabs said to be loose, with
@@ -590,6 +597,8 @@ on item 3's blades are checked by the CLI run in the item's README, not here); `
 Skip flats (survey item 29): `crates/marcam-core/tests/skip_flats.rs` on `tests/fixtures/flats/skipflats_before_after.marcam` (a hump and flats; the waterline's flat finish, then a ball's parallel finish): with Skip flats at least a minute quicker, the block the same (mean left within a micron), no gouge. The usereye section "skip flats" opens it.
 
 Coastline links (survey item 47): `crates/marcam-core/tests/coast.rs` on `tests/fixtures/coast/coast_before_after.marcam` (a horseshoe's domed top picked): the after clean, at least 5% quicker, fewer rapids. The usereye section "coastline links" opens it. On the op test part: `op_parts_survey47.rs` runs `op_block`'s dome finish on its picked faces (after its rough3d) with `links` lift and coast: both clean, rapids 186 to 5, 505 to 428 s.
+
+Slot feed (survey item 48): `crates/marcam-core/tests/slot_feed.rs` on `tests/fixtures/slotfeed/slot_before_after.marcam` (a peanut pocket, the plate cut out): the after's full-width passes at 600 and the rest at 1000, no straight plunges, quicker than the code as before at 600 everywhere. The usereye section "slot feed" opens it. On the op test part: `op_parts_survey48.rs` runs `op_block`'s flat-floor pocket (as offset loops) and its cut-out (without tabs) before (F300), matched (F180 everywhere) and after (F300, `slot_feed = 0.6`, the contour in a `spiral`): all clean; after, the full-width passes at 180, the rest at 300, no straight plunge (26 before), 1854 s against matched 1940 s.
 
 ## Goldens
 

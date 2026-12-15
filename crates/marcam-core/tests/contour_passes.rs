@@ -164,6 +164,28 @@ fn ramp_wins_over_spiral() {
     assert_ne!(a[0].moves, c[0].moves);
 }
 
+/// Slot feed (survey item 48) with the walls' settings: the first pass at each level (cut full
+/// width) at its share of the feed, the pass inside it at the feed.
+#[test]
+fn slot_feed_on_the_first_pass_with_the_walls_settings() {
+    let tps = plan(&job(&with(
+        json!({"xy_passes": 2, "xy_stepover": 1.2, "slot_feed": 0.6}),
+    )))
+    .unwrap();
+    let mut feeds: Vec<f64> = tps[0]
+        .moves
+        .iter()
+        .filter_map(|m| match m {
+            Move::Line3 { feed, .. } => Some(*feed),
+            _ => None,
+        })
+        .filter(|f| *f > 100.0)
+        .collect();
+    feeds.sort_by(f64::total_cmp);
+    feeds.dedup();
+    assert_eq!(feeds, vec![480.0, 800.0], "{feeds:?}");
+}
+
 /// Round corners (survey item 26) with the walls' settings: the passes go round them on arcs too.
 #[test]
 fn round_corners_with_the_walls_settings() {

@@ -276,10 +276,18 @@ Contour walls (survey item 28): `strategy/contour_walls.rs` plans a contour when
 `three_axis::contour` as before, its `spiral` too). It walks the tool's path by arc length
 (`Ring`), so a ramp (or, with `spiral` and no `ramp`, a whole lap from the level above; with
 both, the ramp, Mar 2026-12-15) ends at the contour's start at depth, held up over the tabs,
-then a lap at depth; its offsets take `corners` (survey item 26) and fall back to `offset_traced` where one crosses
+then a lap at depth; its first pass at each level and an open path take `slot_feed` (survey item 48), the passes inside them, the finishing and spring passes and the leads the feed; its offsets take `corners` (survey item 26) and fall back to `offset_traced` where one crosses
 itself, as `three_axis::contour`'s; and a tab's sides can be ramps; passes
 side by side are the outline offset further out on the waste side; the finishing and spring passes
 come down in the slot already cut beside the wall and feed across onto it.
+
+Corner rest finishing (survey item 33): with `rest_mode = "corner"` `raster3d_on` hands a rest
+finish to `three_axis::corner_rest`: the `RestFinish` region's distance in from its edge (the
+adaptive grid's chamfer distance) as an `offset::DistanceField`, its loops half a `stepover`
+apart (the region is steep: a step across is longer along the surface) from a quarter of one in
+and one at its widest (the pencil pass), the innermost first, dropped onto the part and refined
+as the rows are (`line_refined`: a steep descent at the plunge feed); each loop comes down to
+1 mm over the highest the earlier tool left round its start (`RestFinish::left_near`).
 
 Workholding check (survey item 31): `holding::holding_check` runs inside `jaw_check` (so its
 warnings reach the CLI and the app where the jaws' do): the grip's depth, a carried block's Y
@@ -780,6 +788,8 @@ as it was left, and the material-left bar's extents are shared by both.
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Slot feed (survey item 48): `three_axis.rs` `slot_segments` marks the segments of a level's pocket loops cut full width (any point 0.75 D from every loop cut before), cut at `slot_feed` of the feed by `cut_loops`; a `contour`'s laps (its levels', a `spiral`'s) at `slot_feed` of the feed, its leads at the feed. (48's contour ramp was left out for `spiral`, Mar 2026-12-15.)
 
 Coastline links (survey item 47): `three_axis.rs` `coast_link`, from `masked_row` when a `raster3d` on picked faces has `links = "coast"`: from where a pass leaves the faces to where the next comes on, the shortest way that stays on them (Dijkstra on a grid of `inside`, pulled straight), at depth, taken when it takes at most half (`COAST_SHARE`) the guessed time of lifting.
 

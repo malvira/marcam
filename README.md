@@ -221,6 +221,8 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A shaped `pocket` and a `contour` take `slot_feed` (advanced; survey item 48): the feed's share on passes cut full width (a `spiral`'s laps too). A `pocket` is cleared to a flat floor, or
+
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"` (advanced; survey item 47), where that is quicker than lifting. A `pocket` is cleared to a flat floor, or
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
@@ -289,6 +291,10 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   lip's ledge over a pocket's wall) as close as a cutter from above gets. Picking for a contour, the app lists the walls it found on the part (Found:, outer first) to pick with a click. A contour with `spiral` on (picking a wall turns it on) goes down in one continuous ramp round the outline, at most `step_down` a lap, then a lap at the bottom (with tabs: down to their top so, then level by level over them). A rapid that would come straight down into the stock (as the moves
   before left it) stops above it and feeds the rest of the way, with a warning. A `rough3d` in a vise
   whose range ends at the part's outline (the default) clears on to the block's edges, above the jaws.
+  A `raster3d` rest finish (`rest_tool`) runs in rows (`rest_mode` "parallel", the default) or
+  along the corners ("corner", survey item 33: loops round where the larger tool could not reach,
+  `stepover` apart, the last a pencil pass down their middle). An
+
   `waterline` takes `flat_levels` (survey item 29, off by default): a level at the height of each
   flat area of the part too, so no step of up to a step-down is left on a flat (an adaptive
   `rough3d` has one at each flat always); a `waterline`'s `flat_finish` finishes the flats as well, at

@@ -43,6 +43,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
+| Slot feed on full-width passes (survey item 48, from Kiri:Moto; its contour ramp left out for Spiral) | done (2026-12-15) |
+
 | Coastline links on picked faces (survey item 47, from Kiri:Moto) | on branch feature/survey-47-coast, for Mar to review (2026-12-10) |
 
 | Rotary pocket seam on the part (survey item 17, one of its five fixes; the others: see the survey) | on branch feature/survey-17-rotary-rough, for Mar to review (2026-12-10) |
@@ -55,6 +57,8 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
 | Contour walls: ramps, passes side by side, finishing and spring pass, overlap, ramped tabs, open paths (survey item 28; the ramp wins over Spiral) | done (2026-12-15) |
+
+| Corner rest finishing along the corners with a pencil pass (survey item 33; across-on-steep and bitangency filtering not done) | on branch feature/survey-33-corner, for Mar to review (2026-12-10) |
 
 | Workholding check and automatic tabs (survey item 31) | on branch feature/survey-31-holding, for Mar to review (2026-12-10) |
 

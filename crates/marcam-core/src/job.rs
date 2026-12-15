@@ -1133,6 +1133,11 @@ pub struct Pocket {
     /// this angle (degrees below the horizontal) instead of plunging; 0: plunge.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub ramp: f64,
+    /// (survey item 48, Kiri:Moto) The feed's share on a pass cut full width (a shaped
+    /// pocket's first loop at each level, nothing beside it cut yet): 1 (the default, as
+    /// before) is the feed.
+    #[serde(default = "one_f64", skip_serializing_if = "is_one_f64")]
+    pub slot_feed: f64,
     /// Adaptive clearing: the tool cuts at a steady load (the stepover's width) from a helix
     /// out to the walls, instead of the offset loops or the zigzag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1368,6 +1373,10 @@ pub struct Contour {
     /// last came.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
+    /// (survey item 48) The feed's share round the contour (cut full width, a slot): 1 (the
+    /// default, as before) is the feed.
+    #[serde(default = "one_f64", skip_serializing_if = "is_one_f64")]
+    pub slot_feed: f64,
     /// (survey item 26) The corners the tool goes round (an outline's corners, a hole's inside
     /// ones): "sharp", the offsets' meeting point (as before: the tool runs out past the corner
     /// and turns there); "round", an arc about the corner at the tool's radius (the same cut,
@@ -1415,6 +1424,14 @@ fn default_one_u32() -> u32 {
 
 fn is_one_u32(v: &u32) -> bool {
     *v == 1
+}
+
+fn one_f64() -> f64 {
+    1.0
+}
+
+fn is_one_f64(v: &f64) -> bool {
+    *v == 1.0
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -1512,6 +1529,15 @@ pub struct Raster3d {
     /// fillets); 0: everywhere.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub rest_tool: u32,
+    /// (survey item 33) Rest finishing's passes: "parallel" (rows at `angle` over where the
+    /// earlier tool could not reach, as before) or "corner": along the corners, loops round that
+    /// region `stepover` apart from its edge in, the last its middle (a pencil pass), each
+    /// dropped onto the part.
+    #[serde(
+        default = "default_rest_mode",
+        skip_serializing_if = "is_default_rest_mode"
+    )]
+    pub rest_mode: String,
     /// Waterline: only where the surface is at least this steep (degrees from the
     /// horizontal); 0: everywhere.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -1776,6 +1802,14 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+}
+
+fn default_rest_mode() -> String {
+    "parallel".into()
+}
+
+fn is_default_rest_mode(v: &String) -> bool {
+    v == "parallel"
 }
 
 fn default_links() -> String {

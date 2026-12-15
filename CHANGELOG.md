@@ -6,6 +6,22 @@
 
 (The toolpath survey's item 28) The 2D contour has new settings, each off by default (the contour as before): Ramp (down to each level along the contour itself, not plunged), XY passes side by side with their XY stepover, a Finishing pass (the levels leave that much on the wall, taken off in one pass at the full depth), a Spring pass, an Overlap past the start, a Tab ramp (tabs wider at the foot) and Open path (an open path traced on it). With them and no Ramp, Spiral takes each level down along the contour a lap from the level above; with both, the Ramp wins. On the survey's 40 x 20 block cut out on the Z1's vise: straight-down feeds into the stock 10 to none (the two left come down in the slot already cut), the wall finished by one 0.2 mm pass at the full depth, the tabs half as much again at the foot and as high, the groove on top traced as an open path; 2 min 16 s to 4 min 24 s for the extra passes.
 
+### Corner rest finishing (survey item 33, branch feature/survey-33-corner)
+
+- A 3D finish with a rest tool takes a Rest pattern (advanced): "parallel", the default, rows as
+  before, or "corner": loops along the region the earlier tool could not reach, half a stepover
+  apart, the last a pencil pass. On the test pocket (fillets 0.6 mm, a 1 mm ball after a 3.175
+  ball) the rest finish takes 11:16 on the Z1 instead of 2 h 29 min and leaves 0.011 mm instead of
+  0.022.
+
+### Slot feed (survey item 48)
+
+- Shaped pockets and contours take Slot feed (advanced): the feed's share on passes cut full
+  width (a pocket's first loops at each level, a contour's laps, a Spiral's too), 1 as before.
+  On the test plate, with the contour in a Spiral, full-width passes held at 600 with the rest
+  at 1000 take 5:46 against 6:10 for everything at 600, with no plunges. (The survey's contour
+  Ramp was left out: Spiral is the contour's way down, Mar 2026-12-15.)
+
 ### Workholding check and automatic tabs (survey item 31, branch feature/survey-31-holding)
 
 - The jaw check also says when a cut leaves the part loose (cut right through with no tabs), when

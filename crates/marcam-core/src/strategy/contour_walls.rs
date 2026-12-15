@@ -313,8 +313,16 @@ pub(super) fn contour_walls(
             > 0.0;
         (op.side == "inside") == ccw
     };
+    // (survey item 48) the first pass at each level and an open path cut full width (a slot):
+    // at `slot_feed` of the feed; the passes inside them, the finishing and spring passes and
+    // the leads at the feed
+    let slot = Contour {
+        feed: op.feed * op.slot_feed.clamp(0.1, 1.0),
+        ..op.clone()
+    };
     for z in zs {
-        for path in &passes {
+        for (k, path) in passes.iter().enumerate() {
+            let lap = if k == 0 { &slot } else { op };
             if crate::budget::over() {
                 break;
             }
@@ -371,16 +379,16 @@ pub(super) fn contour_walls(
                 b.rapid3(None, None, Some(safe));
                 b.rapid3(Some(q[0]), Some(q[1]), None);
                 b.rapid3(None, None, Some(z_start.max(zf(s0))));
-                walk(b, &ring, s0, s1, &marks, &ramp_z, op, tan);
+                walk(b, &ring, s0, s1, &marks, &ramp_z, lap, tan);
             } else {
                 enter(b, safe, p0[0], p0[1], z_start, zf(0.0), op.plunge_feed);
             }
             if z >= tab_top - 1e-9 || spans.is_empty() || slope > 0.0 {
-                walk(b, &ring, 0.0, ring.total, &marks, &zf, op, 0.0);
+                walk(b, &ring, 0.0, ring.total, &marks, &zf, lap, 0.0);
             } else {
                 let mut closed = path.clone();
                 closed.push(path[0]);
-                contour_with_tabs(b, &closed[..closed.len() - 1], &spans, z, tab_top, op);
+                contour_with_tabs(b, &closed[..closed.len() - 1], &spans, z, tab_top, lap);
             }
             finish_out(b, &ring, &spans, &marks, z, tab_top, slope, op, &side);
             leave(b, safe);
@@ -521,7 +529,7 @@ fn open_trace(
             enter(b, safe, pts[0][0], pts[0][1], z_start, z, op.plunge_feed);
         }
         for p in &pts[1..] {
-            b.line3(p[0], p[1], z, UP, op.feed);
+            b.line3(p[0], p[1], z, UP, op.feed * op.slot_feed.clamp(0.1, 1.0));
         }
         leave(b, safe);
     }
