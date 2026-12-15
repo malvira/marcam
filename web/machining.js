@@ -903,7 +903,10 @@ export function setupMachining({ engine, engineOn, getThree, $, state, readJob, 
   /** Build the stock solid and the tool from the current arrays. */
   async function buildScene() {
     const v = await getThree();
-    if (!v || v.failed) return;
+    // (2026-12-15, a full run's retry on a fresh page: the playback made after the first plan, the
+    // project made new while the view was still being set up; its toolpath read from the session
+    // gone with it, "Cannot read properties of null (reading 'path')" in red) nothing to build
+    if (!v || v.failed || !m.session) return;
     const { THREE } = v;
     if (!v.groups.machining) {
       v.groups.machining = new THREE.Group();

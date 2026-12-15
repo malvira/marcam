@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### No red error when a new project is made while the view is still starting (2026-12-15)
+
+File > New on a page just opened, the 3D view still being set up and the first plan's playback being drawn, showed "Cannot read properties of null (reading 'path')": the playback was dropped with the old project while its drawing waited for the view, and the drawing went on without it. It stops now (a full run's retry, on a busy machine).
+
 ### Coastline links (survey item 47, branch feature/survey-47-coast)
 
 - 3D parallel finishing on picked faces takes Links (advanced): Lift (the default, as before) or
