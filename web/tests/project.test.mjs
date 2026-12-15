@@ -75,6 +75,38 @@ const rz = placePart(z, { holding: "rotary", axis: "z" });
 assert.deepEqual(rz.stock, r.stock);
 assert.equal(rz.axis, "z");
 
+// (op test parts: op_sculpt, a flat on one side, put on by its box's middle 0.25 mm off its axis) a
+// bar r7 along X with a flat at Y 6.5, its axis at Y 3, Z -2: on that axis
+{
+  const ring = [];
+  for (let k = 0; k < 128; k++) {
+    const t = (k / 128) * 2 * Math.PI;
+    let [y, z] = [7 * Math.cos(t), 7 * Math.sin(t)];
+    if (y > 6.5) [y, z] = [6.5, Math.sign(z) * Math.min(Math.abs(z), Math.sqrt(49 - 6.5 * 6.5))];
+    ring.push([3 + y, -2 + z]);
+  }
+  const t = [];
+  const tri = (...ps) => ps.forEach((p) => t.push(...p));
+  for (let k = 0; k < ring.length; k++) {
+    const [a, b] = [ring[k], ring[(k + 1) % ring.length]];
+    tri([-20, ...a], [0, ...a], [0, ...b]);
+    tri([-20, ...a], [0, ...b], [-20, ...b]);
+    tri([0, 3, -2], [0, ...a], [0, ...b]);
+    tri([-20, 3, -2], [-20, ...b], [-20, ...a]);
+  }
+  const f = placePart(new Float32Array(t), { holding: "rotary", axis: "x" });
+  assert.ok(Math.abs(f.translate[1] + 3) < 1e-3 && Math.abs(f.translate[2] - 2) < 1e-3, JSON.stringify(f.translate));
+  // a square bar: not round, by its box's middle as before
+  const sq = [];
+  const c = [[1, 1], [5, 1], [5, 9], [1, 9]];
+  for (let k = 0; k < 4; k++) {
+    const [a, b] = [c[k], c[(k + 1) % 4]];
+    sq.push(-20, ...a, 0, ...a, 0, ...b, -20, ...a, 0, ...b, -20, ...b);
+  }
+  const g = placePart(new Float32Array(sq), { holding: "rotary", axis: "x" });
+  assert.ok(Math.abs(g.translate[1] + 3) < 1e-9 && Math.abs(g.translate[2] + 5) < 1e-9, JSON.stringify(g.translate));
+}
+
 // vise: Z up, 2 mm in from the corner, top 0.5 mm under Z0, block 2 mm under the part
 const v = placePart(tris, { holding: "vise", up: "z" });
 assert.equal(v.axis, "x");

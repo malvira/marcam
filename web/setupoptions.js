@@ -22,7 +22,7 @@ export function setupOptions({ t, $, esc, setup, commit, readJob, showError }) {
     const tick = (id, text) => `<label><input type="checkbox" id="${id}" ${p[TICKS[id]] ? "checked" : ""}> ${text}</label>`;
     return `<div id="setupOptions" class="stock-pane" data-setup="${esc(s.id)}">
       <label title="The stock's material: picks the tools' cutting data for it (feeds, depths, stepovers); typed values stay">Material <input id="sdMaterial" list="sdMaterials" placeholder="not set" autocomplete="off" size="16" value="${esc(s.material || "")}"></label>
-      <details class="op-more" id="sdPostBox" ${open ? "open" : ""}><summary>G-code output</summary>
+      <details class="op-more op-group" id="sdPostBox" ${open ? "open" : ""}><summary>G-code output</summary>
         ${tick("sdLineNums", "number the lines (N10, N20...)")}
         ${tick("sdNoComments", "no comments")}
         ${area("sdHeader", "Start lines (after the machine's; {tool}, {rpm}, {safe} filled in)", "Lines written at the start")}

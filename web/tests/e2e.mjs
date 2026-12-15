@@ -794,7 +794,8 @@ try {
   await js("(() => { const d = document.getElementById('opAdvanced'); if (d?.open) d.querySelector('summary').click(); return true; })()");
   await sleep(200);
   const folded = await js("(() => { const e = document.getElementById('opForm').elements.points; return { hidden: !e.checkVisibility(), inAdvanced: !!e.closest('#opAdvanced'), open: !!document.getElementById('opAdvanced')?.open, none: document.getElementById('pickNone')?.textContent || '' }; })()");
-  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole on the part/.test(folded.none), JSON.stringify(folded));
+  // (a drill takes a counterbore too since survey item 44: "Pick a hole or counterbore on the part")
+  check("Advanced: the drill's typed points folded away under Advanced, the form saying what to pick", folded.hidden && folded.inAdvanced && !folded.open && /Pick a hole (or counterbore )?on the part/.test(folded.none), JSON.stringify(folded));
   await js("document.querySelector('#opAdvanced > summary').click(); true");
   await js("const f = document.getElementById('opForm'); f.elements.points.value = '30 20; 33 20'; f.elements.points.dispatchEvent(new Event('input', { bubbles: true })); f.requestSubmit(); true");
   await waitFor(() => js(`document.querySelectorAll('#tree .tree-op').length === ${plateOps + 1}`), "the drill to be added", 60000);
@@ -2627,10 +2628,15 @@ try {
     await settle();
     await clickGenerate();
     await waitDone("the knob for the playback", 120000);
-    await js("const s = document.getElementById('simStock'); s.checked = false; s.dispatchEvent(new Event('change')); true");
     // (the background simulation after the plan stopped first: on a slow machine it takes minutes)
     await stopBackground();
     await js("document.getElementById('simOpen').click(); true");
+    // (full-31: Stock switched off while the playback was still being opened, with the stock
+    // simulated along, as the simulation's toggles have it: that playback came up with its
+    // stock all the same. Opened first, then Stock off: made again without it.)
+    await waitFor(() => js("window.__marcam.state.machining.open && !!window.__marcam.state.machining.session"), "the playback open", 240000);
+    // (the simulation's own toggles: Stock off there, the playback made again without it)
+    await js("const s = document.getElementById('simStock'); s.checked = false; s.dispatchEvent(new Event('change')); true");
     await waitFor(() => js("window.__marcam.state.machining.open && window.__marcam.state.machining.session?.path_only === true"), "the playback without stock", 60000);
     const noStock = await js(`(() => { const m = window.__marcam.state.machining, v = window.__marcam.state.three; return { stockMesh: !!m.stockMesh, path: !!m.pathLine, part: v.groups.work.children.filter((c) => c.userData.shared).length, tool: v.groups.toolModel.visible, times: m.session.times?.length || 0, segs: m.session.segments, label: document.getElementById('simLabel').textContent }; })()`);
     // ×1000: a second of play is about a thousand seconds of machining
@@ -2658,7 +2664,7 @@ try {
     await waitFor(() => js("window.__marcam.state.machining.open && !window.__marcam.state.machining.session?.path_only && !!window.__marcam.state.machining.stockMesh"), "the playback with stock", 120000);
     await waitFor(() => js(`window.__marcam.state.machining.pos === ${mid}`), "the same place with the stock", 60000).catch(() => {});
     const withStock = await js("(() => { const m = window.__marcam.state.machining; return { pos: m.pos, cut: m.solid ? [...m.tiles.values()].some((t) => t.userData.ops?.some((o) => o > 0)) : [...m.op].some((t) => t > 0), path: !!m.pathLine, label: document.getElementById('simLabel').textContent }; })()");
-    const remembered = await js("({ speed: localStorage.getItem('marcam.playSpeed'), stock: JSON.parse(localStorage.getItem('marcam.view') || '{}').stock })");
+    const remembered = await js("({ speed: localStorage.getItem('marcam.playSpeed'), stock: JSON.parse(localStorage.getItem('marcam.view.sim') || '{}').stock })");
     await shot("23b_playback_stock");
     check("Stock on mid-way: the stock simulated to the same place, the path still drawn; speed and stock remembered",
       withStock.pos === mid && withStock.cut && withStock.path && !/no stock/.test(withStock.label) && remembered.speed === "3" && remembered.stock === true,
@@ -2816,7 +2822,7 @@ try {
     await waitDone("the knob for the toggles", 120000);
     await stopBackground();
     // the defaults (as a person first sees them)
-    await js("localStorage.removeItem('marcam.view'); true");
+    await js("localStorage.removeItem('marcam.view.plan'); localStorage.removeItem('marcam.view.sim'); true");
     await js("document.getElementById('simClose').click(); true");
     await js("(() => { const m = window.__marcam.state.machining; Object.assign(m.view, { part: true, stock: false, paths: 'all', rapids: false, tool: true, only: false }); window.__marcam.machining.renderToggles(); window.__marcam.machining.toggle('part'); window.__marcam.machining.toggle('part'); return true; })()");
     // (stopping the background simulation ended the playback too: open again, at rest)
@@ -2862,7 +2868,7 @@ try {
     const stockAtRest = await js("({ shown: window.__marcam.state.three.groups.simFinal.visible, part: window.__marcam.state.three.groups.work.children.filter((c) => c.userData.shared).some((c) => c.visible) })");
     await shot("29d_stock_at_rest");
     await key("s");
-    const saved = await js("localStorage.getItem('marcam.view')");
+    const saved = await js("localStorage.getItem('marcam.view.plan')");
     const plans = (await js("window.__marcam.calls.planAndPost || 0")) - plans0;
     check("the viewer's toggles: calm by default (part and toolpaths only, no rapids, no tool, still, the playback folded); each toggle shows and hides; Only and the selection; the play button; the stock at rest from the background simulation; remembered; nothing planned",
       calm.cut && calm.drawn === 2 * calm.segs && !calm.rapids && calm.part && !calm.tool && calm.turn === 0 && !calm.controls && calm.play &&

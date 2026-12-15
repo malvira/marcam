@@ -80,6 +80,11 @@ pub struct Machine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_rotary: Option<String>,
     pub tool_change: String,
+    /// The word that pauses the program for the operator (a tool swapped in by hand): `M0`
+    /// when unset. Carvera firmware ignores M0 (commented out in its source): its pause is
+    /// `M600` (the Makera profiles; not yet checked on a machine).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<String>,
     pub spindle_on: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dwell: Option<String>,

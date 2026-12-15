@@ -97,6 +97,15 @@ fn wall_feet(cl: &dyn Fn(f64, f64) -> f64, lo: f64, hi: f64) -> Vec<f64> {
     feet
 }
 
+/// The X step of the patterns that advance along the axis (around, spiral, circular): its
+/// `stepover_mm`, else its `stepover_deg` as that arc at the largest radius, as `along` reads a
+/// `stepover_mm` (op test parts: a flat tool's "around" kept the 3 degrees a new operation has,
+/// no `stepover_mm`, and the program failed).
+fn x_step(op: &RotaryFinish, r_max: f64) -> Option<f64> {
+    op.stepover_mm
+        .or_else(|| op.stepover_deg.map(|d| d.to_radians() * r_max))
+}
+
 /// Plan a finishing pass. `r_max` is the part's largest radius (for `stepover_mm` in `along`).
 /// Returns the lowest tip radius used.
 pub fn rotary_finish(
@@ -155,6 +164,22 @@ pub fn rotary_finish_on(
     safe_r: f64,
     op: &RotaryFinish,
 ) -> Result<f64, String> {
+    rotary_finish_picked(b, dc, sel, None, r_max, safe_r, op)
+}
+
+/// (survey item 2) [`rotary_finish_on`], with `picked` (each of the part's triangles, in the
+/// mesh's order: one of the picked faces'): with `on_faces_by = "contact"` the tool is on the faces
+/// where the triangle it rests on is picked, or the picked faces alone hold it within the
+/// tolerance, and the moves between two such points are tested along their length too.
+pub fn rotary_finish_picked(
+    b: &mut Builder,
+    dc: &DropCutter,
+    sel: Option<&DropCutter>,
+    picked: Option<&[bool]>,
+    r_max: f64,
+    safe_r: f64,
+    op: &RotaryFinish,
+) -> Result<f64, String> {
     let floor = op.min_radius.max(0.0);
     let cl = |x: f64, a: f64| dc.radius_at(x, a, floor) + op.leave_radial;
     let [x0, x1] = op.x_range;
@@ -177,8 +202,18 @@ pub fn rotary_finish_on(
         );
     };
     // face selection: cut only where the tool rests on the selected faces, lifting between
+    let contact = picked.filter(|_| op.on_faces_by == "contact");
     let inside = |x: f64, a: f64| {
-        sel.is_none_or(|s| on_faces(dc.radius_at(x, a, -1.0), s.radius_at(x, a, -1.0), -1.0))
+        sel.is_none_or(|s| match contact {
+            None => on_faces(dc.radius_at(x, a, -1.0), s.radius_at(x, a, -1.0), -1.0),
+            Some(on) => {
+                // (on them only: not where it rests on their edge as high as on the face
+                // beside, a ball rolling over the edge down a fillet; see on_faces_only)
+                let [mine, rest] = dc.drop_split(x, a, -1.0, on);
+                let _ = s;
+                mine > -1.0 && mine > rest + 1e-6
+            }
+        })
     };
     let lifted = std::cell::Cell::new(false);
     let last = std::cell::Cell::new(None::<(f64, f64)>);
@@ -198,7 +233,33 @@ pub fn rotary_finish_on(
         let prev = last.replace(Some((x, a)));
         let span = |p: (f64, f64)| (x - p.0).abs() + r_max * (a - p.1).to_radians().abs();
         match (lifted.get(), inside(x, a)) {
-            (false, true) => cut(b, x, a - off.get()),
+            (false, true) => {
+                // (contact: the move tested along its length, about every 0.2 mm: off the
+                // faces between, up over that stretch)
+                let gap = prev.filter(|_| contact.is_some()).and_then(|p| {
+                    let n = (span(p) / 0.2).ceil().min(200.0) as usize;
+                    let at = |k: usize| lerp(p, (x, a), k as f64 / n as f64);
+                    let out0 = (1..n).find(|&k| !in_p(at(k)))?;
+                    let out1 = (out0..n).rev().find(|&k| !in_p(at(k)))?;
+                    Some((at(out0 - 1), at(out0), at(out1), at(out1 + 1)))
+                });
+                match gap {
+                    None => cut(b, x, a - off.get()),
+                    Some((i0, o0, o1, i1)) => {
+                        let e = boundary(i0, o0, true, &lerp, &in_p, span(i0) + 0.2);
+                        cut(b, e.0, e.1 - off.get());
+                        b.rapid_r(safe_r);
+                        let f = boundary(o1, i1, false, &lerp, &in_p, 0.2);
+                        // (down at the turn of it nearest the tool, as back on the faces below)
+                        let turns = ((f.1 - off.get() - b.a) / 360.0).round();
+                        off.set(off.get() + 360.0 * turns);
+                        let fa = f.1 - off.get();
+                        b.rapid(Some(f.0), None, Some(fa));
+                        b.plunge(cl(f.0, fa), op.plunge_feed);
+                        cut(b, x, a - off.get());
+                    }
+                }
+            }
             (true, false) => {}
             (false, false) => {
                 // leaving the faces: cut to their edge, then up
@@ -294,11 +355,35 @@ pub fn rotary_finish_on(
                         break;
                     }
                     let forward = i % 2 == 0;
-                    let pass: Vec<f64> = if forward {
+                    let mut pass: Vec<f64> = if forward {
                         xs.clone()
                     } else {
                         xs.iter().rev().copied().collect()
                     };
+                    // (contact: a pass that starts or ends off the faces, the tool at the X
+                    // range's end resting on their edge as high as on the face beside, runs from
+                    // their edge to their edge, and the step to the next pass is made there,
+                    // on them: not a lift and a plunge at each end of every pass)
+                    if contact.is_some() {
+                        let on: Vec<bool> = pass.iter().map(|&x| inside(x, a)).collect();
+                        if let (Some(f), Some(l)) =
+                            (on.iter().position(|&v| v), on.iter().rposition(|&v| v))
+                        {
+                            let edge = |i: usize, o: usize| {
+                                let len = (pass[i] - pass[o]).abs();
+                                boundary((pass[i], a), (pass[o], a), true, &lerp, &in_p, len).0
+                            };
+                            let mut trimmed = Vec::with_capacity(l - f + 3);
+                            if f > 0 {
+                                trimmed.push(edge(f, f - 1));
+                            }
+                            trimmed.extend_from_slice(&pass[f..=l]);
+                            if l + 1 < pass.len() {
+                                trimmed.push(edge(l, l + 1));
+                            }
+                            pass = trimmed;
+                        }
+                    }
                     for &x in &pass {
                         if crate::budget::over() {
                             break;
@@ -316,9 +401,8 @@ pub fn rotary_finish_on(
                 b.rapid_r(safe_r);
             }
             FinishPattern::Around | FinishPattern::Spiral => {
-                let step = op
-                    .stepover_mm
-                    .ok_or("around needs stepover_mm (X advance per turn)")?;
+                let step =
+                    x_step(op, r_max).ok_or("around needs stepover_mm (X advance per turn)")?;
                 if step <= 0.0 {
                     return Err("stepover_mm must be > 0".into());
                 }
@@ -379,9 +463,8 @@ pub fn rotary_finish_on(
         // X: a full turn each, the A axis going on round; or across `a_range`, back and forth.
         // From ring to ring along X at the angle it ended at.
         if op.pattern == FinishPattern::Circular {
-            let step = op
-                .stepover_mm
-                .ok_or("circular needs stepover_mm (X between the rings)")?;
+            let step =
+                x_step(op, r_max).ok_or("circular needs stepover_mm (X between the rings)")?;
             if step <= 0.0 {
                 return Err("stepover_mm must be > 0".into());
             }
@@ -440,7 +523,7 @@ fn targets(op: &RotaryFinish, r_max: f64) -> Vec<(f64, f64)> {
     let mut pts = Vec::new();
     match op.pattern {
         FinishPattern::Circular => {
-            let Some(step) = op.stepover_mm.filter(|s| *s > 0.0) else {
+            let Some(step) = x_step(op, r_max).filter(|s| *s > 0.0) else {
                 return pts;
             };
             let n = ((x1 - x0).abs() / step).ceil().max(1.0) as usize;
@@ -518,7 +601,7 @@ fn targets(op: &RotaryFinish, r_max: f64) -> Vec<(f64, f64)> {
             }
         }
         FinishPattern::Around | FinishPattern::Spiral => {
-            let Some(step) = op.stepover_mm.filter(|s| *s > 0.0) else {
+            let Some(step) = x_step(op, r_max).filter(|s| *s > 0.0) else {
                 return pts;
             };
             let a0 = op.a_range[0];

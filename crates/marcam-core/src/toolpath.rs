@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 pub enum Move {
     /// Operator-visible comment.
     Comment { text: String },
+    /// (survey item 44) A program stop for the operator (`M0`), `text` said in a comment
+    /// before it: a tool to swap into the changer by hand.
+    Stop { text: String },
     /// Rapid in work XYZ (3-axis and later 5-axis); only the given axes move.
     Rapid3 {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -61,6 +64,11 @@ pub enum Move {
         /// is found on its own line of the file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verbatim_at: Option<Box<Vec<u32>>>,
+        /// Planned on the stock the operations before it left (a 3-axis facing or pocket that
+        /// skips what they cleared): the first of them (by number). Posted without any of the
+        /// operations from that one up to it, it would cut stock it took for air.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_stock_from: Option<u32>,
     },
     /// Load a tool and start the spindle.
     ToolChange { tool: u32, rpm: u32 },
@@ -94,7 +102,7 @@ impl Move {
         let f = |v: f64| v.is_finite();
         let o = |v: Option<f64>| v.is_none_or(f64::is_finite);
         match self {
-            Move::Comment { .. } | Move::ToolChange { .. } => true,
+            Move::Comment { .. } | Move::Stop { .. } | Move::ToolChange { .. } => true,
             Move::Operation { arcs, .. } => o(*arcs),
             Move::Rapid3 { x, y, z } => o(*x) && o(*y) && o(*z),
             Move::Line3 {
@@ -311,6 +319,7 @@ impl Builder {
             cycle: None,
             verbatim: None,
             verbatim_at: None,
+            on_stock_from: None,
         });
     }
 
