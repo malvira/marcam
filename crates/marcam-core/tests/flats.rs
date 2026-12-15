@@ -151,26 +151,22 @@ fn left(hm: &Heightmap3) -> Vec<(f64, f64)> {
 }
 
 #[test]
-fn roughing_with_flat_levels_leaves_only_its_stock_on_every_flat() {
-    let (old, t0, h0) = run(&job("", None));
-    let (new, t1, h1) = run(&job("flat_levels = true", None));
-    assert_eq!((h0, h1), (0, 0), "a rapid through the stock");
-    let (lo, ln) = (left(&old), left(&new));
-    eprintln!("roughing: {t0:.0} s -> {t1:.0} s; left on the flats {lo:.2?} -> {ln:.2?}");
-    // as it was: a flat between levels keeps up to a step-down more than its stock
-    assert!(lo.iter().any(|&(hi, _)| hi > 0.45));
-    for &(hi, low) in &ln {
-        assert!(hi < 0.2 + 0.03 && low > 0.2 - 0.03, "{ln:?}");
+fn roughing_leaves_only_its_stock_on_every_flat() {
+    // (main's adaptive roughing has a level at each flat always, since v7.15.1: what survey item
+    // 29's roughing Flat levels did; it was left out of 29 for that)
+    let (ad, t, h) = run(&job("", None));
+    assert_eq!(h, 0, "a rapid through the stock");
+    let la = left(&ad);
+    eprintln!("roughing: {t:.0} s; left on the flats {la:.2?}");
+    for &(hi, low) in &la {
+        assert!(hi < 0.2 + 0.03 && low > 0.2 - 0.03, "{la:?}");
     }
 }
 
 #[test]
 fn waterline_with_flat_finish_finishes_the_flats_to_their_height() {
-    let (old, t0, h0) = run(&job("flat_levels = true", Some("")));
-    let (new, t1, h1) = run(&job(
-        "flat_levels = true",
-        Some("flat_levels = true\nflat_finish = true"),
-    ));
+    let (old, t0, h0) = run(&job("", Some("")));
+    let (new, t1, h1) = run(&job("", Some("flat_levels = true\nflat_finish = true")));
     assert!(h1 <= h0, "rapids through the stock {h0} -> {h1}");
     let (lo, ln) = (left(&old), left(&new));
     eprintln!("finishing: {t0:.0} s -> {t1:.0} s; left on the flats {lo:.2?} -> {ln:.2?}");
@@ -186,7 +182,7 @@ fn off_is_as_it_was() {
     let mesh = load_mesh(&job("", Some("")), &dir()).unwrap();
     let a = plan_with_mesh(&job("", Some("")), mesh.as_ref()).unwrap();
     let b = plan_with_mesh(
-        &job("flat_levels = false", Some("flat_finish = false")),
+        &job("", Some("flat_levels = false\nflat_finish = false")),
         mesh.as_ref(),
     )
     .unwrap();

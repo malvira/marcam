@@ -76,19 +76,11 @@ fn op_block_flat_areas() {
         op_parts::op(&p, "setup1", "op10"),
         op_parts::op(&p, "setup1", "op11"),
     );
-    let adaptive = ("pattern", json!("adaptive"));
-    // the roughing: the floor left a step high, or at the stock it leaves (0.25)
-    let r0 = plan(&p, &[with(&op5, "rough", std::slice::from_ref(&adaptive))]);
-    let rough = with(
-        &op5,
-        "rough_flat_levels",
-        &[adaptive, ("flat_levels", json!(true))],
-    );
-    let r1 = plan(&p, std::slice::from_ref(&rough));
-    assert!(
-        r0.1 .1 > 1.0 && (r1.1 .1 - 0.25).abs() < 0.02,
-        "{r0:?} {r1:?}"
-    );
+    // the roughing: adaptive, a level at each flat always (main's since v7.15.1; survey item 29's
+    // own roughing Flat levels left out for it): the floor left at its stock (0.25)
+    let rough = with(&op5, "rough", &[("pattern", json!("adaptive"))]);
+    let r = plan(&p, std::slice::from_ref(&rough));
+    assert!((r.1 .1 - 0.25).abs() < 0.02, "{r:?}");
     // the waterline after it: the floor finished too
     let w0 = plan(&p, &[rough.clone(), with(&op11, "waterline", &[])]);
     let w1 = plan(

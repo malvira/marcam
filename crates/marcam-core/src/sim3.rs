@@ -150,6 +150,38 @@ impl Heightmap3 {
         (n, rows)
     }
 
+    /// (survey item 15) As [`Heightmap3::stamp`], untagged: the volume it removed (mm3).
+    pub fn stamp_volume(&mut self, c: &Cutter, x: f64, y: f64, z: f64) -> f64 {
+        let r = c.radius();
+        let lim = r * (1.0 - 1e-9);
+        let lo = |v: f64, o: f64| (((v - r - o) / self.cell).floor()).max(0.0) as usize;
+        let hi = |v: f64, o: f64, n: usize| {
+            ((((v + r - o) / self.cell).floor()) as isize).min(n as isize - 1)
+        };
+        let (i0, j0) = (lo(x, self.x0), lo(y, self.y0));
+        let (i1, j1) = (hi(x, self.x0, self.nx), hi(y, self.y0, self.ny));
+        if i1 < 0 || j1 < 0 {
+            return 0.0;
+        }
+        let mut v = 0.0;
+        for j in j0..=j1 as usize {
+            for i in i0..=i1 as usize {
+                let (cx, cy) = self.centre(i, j);
+                let d = ((cx - x).powi(2) + (cy - y).powi(2)).sqrt();
+                if d >= lim {
+                    continue;
+                }
+                let zt = (z + c.height(d)).max(self.bottom);
+                let k = j * self.nx + i;
+                if zt < self.z[k] - 1e-6 {
+                    v += self.z[k] - zt;
+                    self.z[k] = zt;
+                }
+            }
+        }
+        v * self.cell * self.cell
+    }
+
     /// Cut a 3-axis toolpath, sampling each move every `step` mm. Returns the indices (in
     /// `tp.moves`) of rapids that removed material (should be none).
     pub fn cut(

@@ -71,6 +71,8 @@ export function exportStatus(ex, res) {
   const at = when(ex.posted_at);
   const missing = res?.missing?.length ? ` ${res.missing.length} of its operations ${res.missing.length === 1 ? "is" : "are"} not planned (disabled, in error or deleted) and left out.` : "";
   if (!res) return ex.posted ? { kind: "unknown", text: "written", long: `Written ${at}.` } : { kind: "new", text: "not written", long: `Not written yet.` };
+  // (machine safety) an operation of it planned on what an operation it leaves out cleared
+  if (res.refused) return { kind: "empty", text: "⚠ not written", long: res.refused };
   if (!res.fingerprint) return { kind: "empty", text: "nothing to write", long: `Nothing to write: none of its operations is planned (tick some below, or enable them).` };
   if (!ex.posted) return { kind: "new", text: "not written", long: `Not written yet: ${res.lines.toLocaleString("en")} lines ready.${missing}` };
   if (ex.posted === res.fingerprint) return { kind: "ok", text: "✓ in sync", long: `In sync: ${file} was written ${at} and its operations' toolpaths have not changed since.${missing}` };
@@ -101,6 +103,7 @@ export async function writeExport({ name, key, pick = false, current, whenSettle
   }
   await whenSettled();
   const r = current();
+  if (r?.refused) throw new Error(r.refused);
   if (!r?.fingerprint) throw new Error(`Nothing to write in ${name}.nc: none of its operations is planned.`);
   if (handle) {
     const w = await handle.createWritable();

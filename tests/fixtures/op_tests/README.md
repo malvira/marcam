@@ -38,8 +38,14 @@ node tests/fixtures/op_tests/build.mjs --url http://127.0.0.1:8060/web/ --out <d
 each part. It writes `<part>.marcam`, a log of each step (what was picked, the form, each
 program's summary) and screenshots of the toolpaths and the simulated stock.
 
-What the projects show (2026-12-10, `marcam run` / `simulate` on each): every operation plans,
-the verifier finds no issue, and no gouge over 0.01 mm. Left on purpose as findings, not hidden:
-op_block's outside thread on the boss leads out over the shoulder's open side into the stock
-round the part, not cut yet (holder check: 3 moves); rotary deburr on op_turned and op_impeller
-leaves edges its holder would come too near (a warning).
+A field it types empty is cleared as a person clears it (all of it selected, then Delete); before
+2026-12-13 it typed nothing over the selection, so the field kept its value (the V-carve's
+rectangle, Parting's top). A pick is looked for from the slanted view, the top, front, back, both
+sides and under the part (before, only the first three were real).
+
+What the projects show (made again 2026-12-13, v6.2.4, `marcam run` / `simulate` on each): every
+operation plans, the verifier finds no issue, no rapid goes through the stock, the holder check
+finds no collision, and no gouge over 0.02 mm. Left on purpose as findings, not hidden: rotary
+deburr on op_turned and op_impeller leaves edges its holder would come too near (a warning).
+(op_block's outside thread on the boss, which came down into the uncut block, comes down where the
+block is cut since v6.2.3.)
