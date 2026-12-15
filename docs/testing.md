@@ -88,7 +88,7 @@ first failure.
 Short links (survey item 16): `crates/marcam-core/tests/short_links.rs` on
 `tests/fixtures/links/links_before_after.marcam` (a plate with 12 pins, zigzag roughing): fewer
 rapids up to the safe height, quicker, no rapid cuts, the same stock left. The usereye section
-"short links" opens the project. On the op test part (`tests/op_parts_survey16.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, after the facing, with `short_links` and without: both clean, rapids up to the safe height 184 to 90, a little quicker, the same block left.
+"short links" opens the project. On the op test part (`tests/op_parts_survey16.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, after the facing, with `short_links` and without: both clean, rapids up to the safe height 152 to 58 (184 to 90 before main's roughing levels at each flat: the same 94 links kept low), a little quicker, the same block left.
 
 Feed from engagement (survey item 15): `crates/marcam-core/tests/feed_schedule.rs` on
 `tests/fixtures/feedsched/feedsched_before_after.marcam` (a dome roughed out of a block): as

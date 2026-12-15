@@ -51,8 +51,9 @@ fn op_block_roughing_short_links() {
     op_parts::assert_clean(&before, "links to the safe height", 0.01);
     op_parts::assert_clean(&after, "short links", 0.01);
     assert!(u1 < u0, "{u0} {u1}");
-    // (184 and 90 on 12-12, the facing's own among them: a change of more than a fifth is looked at)
-    assert!((72..=108).contains(&u1), "{u1} rapids up high");
+    // (184 and 90 on 12-12, the facing's own among them: a change of more than a fifth is looked at;
+    // 12-14, main's roughing levels at each flat: 152 and 58, the same 94 links kept low)
+    assert!((46..=70).contains(&u1), "{u1} rapids up high");
     assert!(after.secs < before.secs, "{} {}", before.secs, after.secs);
     let (z0, z1) = (left(&before.tps), left(&after.tps));
     assert!(z0.iter().zip(&z1).all(|(a, b)| (a - b).abs() < 1e-9));
