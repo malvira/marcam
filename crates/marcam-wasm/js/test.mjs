@@ -275,7 +275,10 @@ assert.ok(zeros.faces.some((p) => /^hole axis/.test(p.label)) && zeros.points.so
 }
 const holes = pk.pickables.filter((x) => x.kind === "hole");
 assert.equal(holes.length, 5);
-assert.deepEqual(pk.accepts.drill, ["hole"]);
+// (survey item 44m) a drill takes counterbores too: their narrow hole, from their floor
+assert.deepEqual(pk.accepts.drill, ["hole", "counterbore"]);
+// (features unset, the default) no counterbore is offered: the picks are as before 44m
+assert.ok(!pk.pickables.some((x) => x.kind === "counterbore"), "a counterbore with features unset");
 const through = holes.filter((h) => h.data.through).map((h) => h.id);
 const filled = cam.applyPicks(bracket, { type: "drill", ids: through, tool: 1 }, bstl);
 assert.ok(!filled.error, filled.error);

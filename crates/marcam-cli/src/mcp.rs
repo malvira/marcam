@@ -676,7 +676,9 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
             }
         }
     }
-    let text = if a.get("operation").is_some_and(|v| !v.is_null()) || a["operations"].is_array() {
+    // (some operations alone: the stock the others would leave is not known, so no rapid check)
+    let partial = a.get("operation").is_some_and(|v| !v.is_null()) || a["operations"].is_array();
+    let text = if partial {
         doc.to_string()
     } else {
         p.text.clone()
@@ -712,6 +714,12 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
         drop(indexes);
         let collisions =
             marcam::collision_check(job, &tps, &profile.post).map_err(|e| e.to_string())?;
+        // (rapids through the stock, as `run` and the web app's simulation find them)
+        let rapids = if partial {
+            None
+        } else {
+            Some(crate::rapids_by_program(job, &tps, mesh.as_ref())?)
+        };
         let limits: Vec<Value> = marcam::profiles::check_limits(job, &tps, &profile)
             .into_iter()
             .map(|i| json!({"severity": i.severity, "program": i.program, "message": i.message}))
@@ -737,6 +745,12 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
                 .filter(|x| x.moves_checked > 0)
                 .map(|x| x.max_depth);
             let coll = collisions.iter().find(|c| c.program == tp.name);
+            let through: Option<Vec<Option<usize>>> = rapids.as_ref().map(|r| {
+                r.iter()
+                    .find(|(n, _)| *n == tp.name)
+                    .map(|(_, hits)| crate::rapid_lines(tp, &profile.post, hits))
+                    .unwrap_or_default()
+            });
             let mut file = Value::Null;
             if let Some(o) = out {
                 std::fs::create_dir_all(o).map_err(|e| format!("{}: {e}", o.display()))?;
@@ -761,6 +775,8 @@ fn plan(p: &Project, a: &Value, out: Option<&Path>) -> ToolResult {
                 "time": marcam::estimate::format_duration(time.estimate.total_s),
                 "operations": time.ops.iter().map(|(id, kind, s)| json!({"op": id + 1, "type": kind, "time_s": s})).collect::<Vec<_>>(),
                 "gouge_mm": gouge,
+                "rapids_through_stock": through.as_ref().map(Vec::len),
+                "rapid_lines": through,
                 "collisions": coll.map(|c| json!({"count": c.count, "max_depth": c.max_depth, "needs": c.needs})),
                 "file": file,
                 "gcode": gcode,
@@ -831,7 +847,7 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["type"], "properties": with(json!({"type": {"type": "string"}, "tool": {"type": "integer"}, "machine": {"type": "string"}}))["properties"]},
          "annotations": {"readOnlyHint": true}},
         {"name": "plan", "title": "Plan and post",
-         "description": "Plan a project (or one setup, some operations, or one new operation with its defaults) and post the G-code: per program the lines, the first lines of G-code (all with gcode: full), verifier issues, warnings, machining time, gouge depth, holder collisions and machine limits. With out, the .nc files are written there.",
+         "description": "Plan a project (or one setup, some operations, or one new operation with its defaults) and post the G-code: per program the lines, the first lines of G-code (all with gcode: full), verifier issues, warnings, machining time, gouge depth, holder collisions, rapids through the stock (with their G-code lines; not checked when some operations are planned alone) and machine limits. With out, the .nc files are written there.",
          "inputSchema": with(json!({
             "operations": {"type": "array", "items": {"type": "string"}, "description": "Only these operation ids"},
             "operation": {"type": "object", "description": "One new operation: {type, ...fields}; the rest from the defaults"},
