@@ -106,6 +106,7 @@ fn list(m: &Mesh) -> Vec<Pickable> {
         Frame::Xyz {
             index_a: 0.0,
             sides: false,
+            more: false,
         },
     )
 }
@@ -834,6 +835,7 @@ fn on_the_4th_axis_indexed_each_kind_is_the_same_pick_and_cut() {
             let frame = Frame::Xyz {
                 index_a: index,
                 sides: true,
+                more: false,
             };
             let here: Vec<Pickable> = pickables(&turned, frame)
                 .into_iter()
@@ -924,6 +926,7 @@ fn on_a_bar_faced_down_to_the_rim_a_rim_pocket_starts_there() {
         let frame = Frame::Xyz {
             index_a: index,
             sides: true,
+            more: false,
         };
         let p = pickables(&turned, frame)
             .into_iter()
