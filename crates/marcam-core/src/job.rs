@@ -690,6 +690,12 @@ pub struct Tool {
     /// Its number of flutes (from the tool library when the edge radius is set; 2 if not known).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flutes: Option<u32>,
+    /// (survey item 41) A flat tool's corner radius (mm): a bull nose. The 3D finishes and
+    /// roughing then drop it as one (the flat across its middle, the torus round it) and a
+    /// scallop sets its stepover as the flat's width plus its corner's cusp. None: a square
+    /// corner (as before). The simulation and checks cut with it too ([`crate::tool_cutter`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radius: Option<f64>,
 }
 
 impl Tool {
@@ -713,6 +719,7 @@ impl Tool {
             edge_radius: None,
             runout: None,
             flutes: None,
+            corner_radius: None,
         }
     }
 }
@@ -1138,6 +1145,11 @@ pub struct Pocket {
     /// before) is the feed.
     #[serde(default = "one_f64", skip_serializing_if = "is_one_f64")]
     pub slot_feed: f64,
+    /// (survey item 49, Kiri:Moto) Sharp inside corners the tool's radius leaves round: "none"
+    /// (the default, as before), "dogbone" (into each, along its bisector, until the tool reaches
+    /// the corner) or "tbone" (along one of its walls, as far): a part with square corners fits.
+    #[serde(default = "default_relief", skip_serializing_if = "is_no_relief")]
+    pub corner_relief: String,
     /// Adaptive clearing: the tool cuts at a steady load (the stepover's width) from a helix
     /// out to the walls, instead of the offset loops or the zigzag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1159,6 +1171,11 @@ pub struct Pocket {
     /// Several pockets, each cleared in turn (then `paths`/`rect`/`top`/`depth` are unused).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<Region>,
+    /// (survey item 18) Adaptive clearing, where it must slot (a narrow place with no way
+    /// round): "straight" (the default, as before: a full-width slot at a reduced feed) or
+    /// "trochoidal" (loops a stepover apart where there is room for them).
+    #[serde(default = "default_slots", skip_serializing_if = "is_straight_slots")]
+    pub slots: String,
 }
 
 /// 3-axis: holes at `points`, pecking `peck` at a time.
@@ -1408,6 +1425,11 @@ pub struct Contour {
         skip_serializing_if = "is_region_order"
     )]
     pub order: String,
+    /// (survey item 49, Kiri:Moto) Sharp inside corners the tool's radius leaves round: "none"
+    /// (the default, as before), "dogbone" (into each, along its bisector, until the tool reaches
+    /// the corner) or "tbone" (along one of its walls, as far): a part with square corners fits.
+    #[serde(default = "default_relief", skip_serializing_if = "is_no_relief")]
+    pub corner_relief: String,
 }
 
 fn default_corners() -> String {
@@ -1430,7 +1452,7 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
-fn is_zero_f64(v: &f64) -> bool {
+pub(crate) fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
 }
 
@@ -1448,6 +1470,14 @@ fn one_f64() -> f64 {
 
 fn is_one_f64(v: &f64) -> bool {
     *v == 1.0
+}
+
+fn default_relief() -> String {
+    "none".into()
+}
+
+fn is_no_relief(s: &String) -> bool {
+    s == "none"
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -1742,6 +1772,10 @@ pub struct Engrave {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 44) On a vise: onto the part, each point its depth below where the tool
+    /// rests on the part there (curved and sloped faces), not below the flat `top`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project: bool,
 }
 
 /// How a 2D operation (pocket, face, contour, engrave, V-carve) gets from one cut to the next:
@@ -1818,6 +1852,10 @@ pub struct Vcarve {
     /// [`crate::smoothing`]); None: the type's default; 0: off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smoothing: Option<f64>,
+    /// (survey item 44) On a vise: onto the part, each point its depth below where the tool
+    /// rests on the part there (curved and sloped faces), not below the flat `top`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project: bool,
     /// (survey item 32) "raster" (rows across, as before) or "offset": loops round the outline
     /// `stepover` apart, each at its depth, the outermost first: the walls and the corners cut
     /// along, the flat floor in loops.
@@ -1913,6 +1951,14 @@ fn default_seam() -> String {
 
 fn is_start_seam(s: &String) -> bool {
     s == "start"
+}
+
+fn default_slots() -> String {
+    "straight".into()
+}
+
+fn is_straight_slots(s: &String) -> bool {
+    s == "straight"
 }
 
 fn default_direction() -> String {

@@ -281,6 +281,44 @@ down the V; `plan_program` warns when the start depth and carve depth together a
 the bit's V, its diameter's half over the tangent of its half angle). The default rows are
 `vcarve` as before.
 
+Bull nose (survey item 41): `Cutter::Bull { radius, corner }` (dropcutter.rs: its profile, contact
+distance, scallop width `2 (R - r) + 2 sqrt(h (2r - h))` and growth), made from a flat tool with a
+`corner_radius` for the 3D finishes and roughing; `three_axis::bull_stepover` finds a raster's
+stepover for its scallop by dropping it along lines at 15 x 15 places and measuring the cusp
+that passes a stepover apart leave over what passes 0.02 mm apart leave (every pass in the tool's
+reach counts; a hollow its flat cannot reach at any stepover does not), square to the surface and
+only where the tool's path a tool's width round the cusp is no steeper than 45 degrees
+(`BULL_STEEP_TAN`) and, faces picked, the passes rest on them (walls, holes and the part's sides
+leave a step at any stepover). `tool_cutter(job, t)` is
+the tool's cutter as planned, a bull nose included, for the CPU simulation, the gouge and holder
+checks and the exact view (`cutter_for` is the shape's alone). The GPU simulation has no bull
+nose (it is simulated on the CPU).
+
+Round finishing patterns (survey item 37): `three_axis::round_finish`, called from
+`raster3d_on` for a finish whose `pattern` is "spiral", "radial" or "morph": the XY path round
+the range's middle, its links sampled, every point dropped onto the part and each move refined
+onto it as the rows' are (`line_refined`: no chord under a curve, a steep descent at the plunge
+feed), cut into pieces where it leaves the range or the picked faces, each coming down from the
+block's top (or just over the rest stock) as the rows do. The spiral stops at the largest circle in the range (a round part's
+silhouette); the morph covers the whole range. The morph here keeps the
+rectangle's shape by drawing its edge in each turn (item 6's field module, on its own branch,
+is not used: it is not on main).
+
+Machining features (survey item 44, STEP-NC-style): `Project::features` (`project::Feature`)
+and `ProjectOp::feature`, both optional and unwritten when unset. `features.rs` adopts
+(operations with the same picks in a setup share one feature), re-picks and lists them;
+`replace::resolve` finds each feature's signatures once on the new part, rewrites them, and
+derives each operation on it from what was found (`take`, as for its own picks, its `picks`
+rewritten as a copy the app reads), keeping the operation's own choices (`OWN_FIELDS`: depth,
+peck, step down, stepover, width, leaves: a spot drill's depth is not the hole's); `replace::moved` refreshes them from their operations.
+Planning does not read features: an operation's fields are already derived.
+
+Engraving projected onto the part (survey item 44): `strategy::engrave::Surface::Projected`
+carries the tool's drop-cutter height over the part (`three_axis::DropCutter3::z_at`, made in
+the engrave/vcarve arm of the planner from the tool's cutter and the setup's surface mesh);
+each point is placed that far below it, engraving segments split to `PROJECTED_STEP` (0.2 mm)
+and V-carve rows sampled no coarser, so the cut follows the part. Vise only.
+
 Hole order and chip breaking (survey item 34): `three_axis::shortest_order` (nearest first from
 where the tool is, then 2-opt, up to 3000 holes) orders a `drill`'s points with `order =
 "shortest"`; `chip_break` pecks back up only that much (the moves, not a canned G83).
@@ -807,6 +845,10 @@ as it was left, and the material-left bar's extents are shared by both.
 
 An operation: [CONTRIBUTING.md](../CONTRIBUTING.md#adding-or-changing-an-operation). A machine: a
 profile, no code. A host: use the JSON API, and put what only that host needs in its adapter.
+
+Corner reliefs (survey item 49): `three_axis.rs` `corner_reliefs` adds an excursion and back at the tool-centre point nearest each sharp waste-side corner of the outlines (on its bisector: a pocket's walls' lap, a contour's path), along the bisector (dogbone) or on along the wall (T-bone), until the tool reaches the corner. Each one (start, far end, tool radius) goes in `Builder::reliefs` and the program's `Toolpath::reliefs` (kept with a cached operation too): the plan's 2.5D gouge check (`lib.rs`) leaves the moves to them out, and the block simulation (`simulate_block_job`, `sim3::mark_reliefs`, `deviation3_reliefs`) counts the cells below the part within a relief's reach apart (`Deviation::relief_cells`, `max_relief`), not as gouges; a cut below the part anywhere else is still one.
+
+Trochoidal slots (survey item 18): `adaptive.rs` `Params::trochoidal` (a pocket's `slots`): a step that must slot (more than `SLOT_OVER` times the stepover's width at the least) goes round a trochoidal loop (`Level::loop_on`, the centre a loop's radius to either side, moving half a stepover on over the loop, `LOOP_ADVANCE`, at the full feed), its radius the most room there is from 0.75 to 0.2 of the tool's.
 
 Slot feed (survey item 48): `three_axis.rs` `slot_segments` marks the segments of a level's pocket loops cut full width (any point 0.75 D from every loop cut before), cut at `slot_feed` of the feed by `cut_loops`; a `contour`'s laps (its levels', a `spiral`'s) at `slot_feed` of the feed, its leads at the feed. (48's contour ramp was left out for `spiral`, Mar 2026-12-15.)
 

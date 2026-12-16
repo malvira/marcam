@@ -11,6 +11,53 @@
   outline, mirrored, to fit its pocket with a glue gap; a plug deeper than the bit's V is
   warned of when it is planned (its shank would rub the plug's walls).
 
+### Dogbones and T-bones (survey item 49, branch feature/survey-49-dogbones)
+
+- Shaped pockets and contours take Corner relief (advanced): None (the default, as before),
+  Dogbone or T-bone. The tool cuts into each sharp inside corner its radius would leave round,
+  so a square-cornered part fits: on the test plate with a 6 mm tool the corners left go from
+  1.27 mm to 0.03 mm. The gouge checks leave the reliefs out: the simulation reports them
+  apart ("corner relief, as requested: N cells"), and still calls any other cut into the part
+  a gouge.
+
+### Bull-nose cutters (survey item 41, branch feature/survey-41-bullnose)
+
+- A flat tool takes a corner radius in the project (`corner_radius`, mm): the 3D finishes and
+  roughing drop it as a bull nose, a scallop sets its stepover by dropping it on the part, and the
+  simulation and gouge checks cut with it. Without one, as before. On the test plate with a dish
+  (a 6 mm cutter, 1 mm corners, 0.01 scallop asked): as a square flat it leaves up to 0.38 mm in
+  3:12 on the Z1; as a bull nose 0.056 (0.05 of it the dish's hollow, which the 4 mm flat cannot
+  reach at any stepover) in 9:25. The stepover is measured only where the part is no steeper
+  than 45 degrees and, faces picked, on them: walls and a part's sides in the range once made it
+  about 0.02 mm (`op_block`'s dome finish over its whole range: 3.7 hours, now 15 minutes).
+
+### Spiral, radial and morphed-spiral finishing (survey item 37, branch feature/survey-37-spiral)
+
+- A 3D finish's Pattern takes "spiral", "radial" and "morph" besides the rows ("zigzag", the
+  default, and "one_way", as before). On the test dome (3.175 ball, 0.3 mm apart) on the Z1:
+  rows 11:39 (most left 0.018 mm), spiral 4:30 (0.020 mm; it stops at the largest circle in the
+  range), morph 9:28 (0.010 mm), radial 36:01 (0.004 mm; rows as fine, 0.15 apart, take 22:01).
+
+### Machining features (survey item 44, branch feature/survey-44-feature-layer)
+
+- Projects may name machining features (STEP-NC-style, `[[features]]`) that several operations
+  cut: when the model is replaced each feature is found again once, and picking it again
+  updates every operation on it. `marcam features adopt|list|repick`. Engine and CLI only;
+  projects without features are unchanged.
+
+### Trochoidal slots in adaptive pockets (survey item 18, branch feature/survey-18-adaptive)
+
+- An adaptive pocket takes Slots (advanced): Straight (the default, as before) or Trochoidal:
+  where it must slot, trochoidal loops where there is room, half a stepover on a loop, at the full
+  feed. On the test pockets full slots go from 123 to 5 mm and 41 to 5 mm, and cutting over twice
+  the stepover from 161 to 25 mm and 50 to 24 mm, for 44% and 11% more time.
+
+### Engraving onto curved faces (survey item 44, branch feature/survey-44-projected-engrave)
+
+- Engrave and V-carve take "Project onto the part" (advanced, off by default): on a vise, the
+  text or paths are cut their depth below the part's own face wherever it is (domes, arches,
+  slopes), not below a flat top.
+
 ### Hole order and chip breaking (survey item 34, branch feature/survey-34-holes)
 
 - A Drill takes an Order ("shortest": nearest first, then 2-opt; "as given", the default, as

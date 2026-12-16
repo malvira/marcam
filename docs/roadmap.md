@@ -17,6 +17,10 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 4-axis simultaneous operation | Status |
 | --- | --- |
 | Rotary parallel: line, circular, spiral, Y offset | done (2026-11-25) |
+| Machining features, STEP-NC-style (survey item 44; engine and CLI, no UI) | on branch feature/survey-44-feature-layer, for Mar to review (2026-12-11) |
+
+| Engraving projected onto curved faces (survey item 44) | on branch feature/survey-44-projected-engrave, for Mar to review (2026-12-11) |
+
 | Thin walls: a contour's regions a level at a time (survey item 44; its other parts not started) | on branch feature/survey-44-thin-walls, for Mar to review (2026-12-11) |
 
 | Contour corners as G2/G3 arcs (survey item 26, "G2 corner blending") | on branch feature/survey-26-corner-arcs, for Mar to review (2026-12-11) |
@@ -43,6 +47,10 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Wall finishing, with Y offset | done (2026-11-25) |
 | Wall finishing: Y along the passes, the tool turned to face the walls | done (2026-12-04, Mar asked) |
 | Rotary pocket roughing | done (2026-11-26) |
+| Dogbones and T-bones in sharp inside corners (survey item 49, from Kiri:Moto) | on branch feature/survey-49-dogbones, for Mar to review (2026-12-10) |
+
+| Adaptive hardening: trochoidal forced slots (survey item 18; a load win: full slots and heavy cuts cut 2 to 25 times, for 11-44% more time; the medial-axis pre-pass and minimum radius not done) | on branch feature/survey-18-adaptive, for Mar to review (2026-12-10) |
+
 | Slot feed on full-width passes (survey item 48, from Kiri:Moto; its contour ramp left out for Spiral) | done (2026-12-15) |
 
 | Coastline links on picked faces (survey item 47, from Kiri:Moto) | on branch feature/survey-47-coast, for Mar to review (2026-12-10) |
@@ -57,6 +65,10 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | 3D stock for rest after 3+1 (survey item 23) | already done: rotary pocket and rotary roughing replay a tri-dexel after indexed roughing |
 | Rotary deburr | done (2026-11-26) |
 | V-carve offset loops and male inlay plugs (survey item 32; corner sharpening along the bisectors done; full medial-axis paths and loop starts not done) | on branch feature/survey-32-vcarve, for Mar to review (2026-12-10) |
+
+| Bull-nose tools in the 3D finishes, scallop by drop-cutter sampling (survey item 41; the simulation, gouge and collision checks still see a square corner; library bull tools still load as flat unless the project gives corner_radius) | on branch feature/survey-41-bullnose, for Mar to review (2026-12-10) |
+
+| Spiral, radial and morphed-spiral 3D finishing (survey item 37; the range's middle only, no picked centre) | on branch feature/survey-37-spiral, for Mar to review (2026-12-10) |
 
 | Hole order (nearest + 2-opt) and chip breaking (survey item 34; choosing drill, bore or thread mill from a hole's size not done) | on branch feature/survey-34-holes, for Mar to review (2026-12-10) |
 

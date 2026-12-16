@@ -36,6 +36,12 @@ pub enum Cutter {
         half_angle: f64,
         radius: f64,
     },
+    /// (survey item 41) Bull nose: a flat end `radius - corner` across the middle, rounded to
+    /// `radius` by a torus of `corner`.
+    Bull {
+        radius: f64,
+        corner: f64,
+    },
 }
 
 impl Cutter {
@@ -52,6 +58,11 @@ impl Cutter {
             Cutter::Ball { radius } if radius + d > 0.0 => {
                 Some(Cutter::Ball { radius: radius + d })
             }
+            // (the torus's offset: a torus, its corner and radius grown alike)
+            Cutter::Bull { radius, corner } if corner + d > 0.0 => Some(Cutter::Bull {
+                radius: radius + d,
+                corner: corner + d,
+            }),
             _ => None,
         }
     }
@@ -61,7 +72,8 @@ impl Cutter {
             Cutter::Flat { radius }
             | Cutter::Ball { radius }
             | Cutter::Cone { radius, .. }
-            | Cutter::TaperedBall { radius, .. } => radius,
+            | Cutter::TaperedBall { radius, .. }
+            | Cutter::Bull { radius, .. } => radius,
         }
     }
 
@@ -83,6 +95,14 @@ impl Cutter {
                     rb - (rb * rb - d * d).max(0.0).sqrt()
                 } else {
                     rb * (1.0 - s) + (d - dt) * c / s
+                }
+            }
+            Cutter::Bull { radius, corner } => {
+                let e = d - (radius - corner);
+                if e <= 0.0 {
+                    0.0
+                } else {
+                    corner - (corner * corner - e * e).max(0.0).sqrt()
                 }
             }
         }
@@ -113,6 +133,8 @@ impl Cutter {
                     2.0 * (rb * c + (h - zt) * s / c)
                 })
             }
+            // (survey item 41) the flat between the corners, and the corner's own cusp
+            Cutter::Bull { radius, corner } => Some(2.0 * (radius - corner) + ball(corner)),
         }
     }
 
@@ -139,6 +161,9 @@ impl Cutter {
                 } else {
                     tip_radius * slope / (1.0 + slope * slope).sqrt()
                 }
+            }
+            Cutter::Bull { radius, corner } => {
+                (radius - corner) + corner * slope / (1.0 + slope * slope).sqrt()
             }
         }
     }

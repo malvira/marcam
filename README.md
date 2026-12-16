@@ -221,12 +221,25 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A shaped `pocket` and a `contour` take `corner_relief` (advanced; survey item 49): `dogbone` or `tbone` cuts into the sharp inside corners the tool's radius leaves round, so a square-cornered part fits. A `pocket` is cleared to a flat floor, or
+
+  drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). An adaptive `pocket` slots where it has no way round; `slots = "trochoidal"` (advanced; survey item 18) trochoidal loops there instead where there is room. A `pocket` is cleared to a flat floor, or
+
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A shaped `pocket` and a `contour` take `slot_feed` (advanced; survey item 48): the feed's share on passes cut full width (a `spiral`'s laps too). A `pocket` is cleared to a flat floor, or
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `raster3d` on picked faces links its passes along their edge at depth with `links = "coast"` (advanced; survey item 47), where that is quicker than lifting. A `pocket` is cleared to a flat floor, or
 
   drill's, a picked round boss outside at its own size, down to its foot less a pitch above a shoulder). A `pocket` is cleared to a flat floor, or
   (`follow_floor`, set by picking one whose floor is not flat) level by level to the part's own.
+  A flat tool given a `corner_radius` in the project (survey item 41) is a bull nose to the 3D
+  finishes and roughing: dropped as one, and a `raster3d`'s scallop sets its stepover (the
+  flat's width plus the corner's cusp on floors, less on slopes, found by dropping it on the
+  part). A `contour` is cut `climb` (the default, or the
+
+  A `raster3d` finish (survey item 37) runs in rows (`pattern` "zigzag", the default, or
+  "one_way"), or round its range's middle: "spiral" (out from it), "radial" (spokes, the
+  stepover apart at the range's edge) or "morph" (a spiral that keeps the range's shape). A `contour` is cut `climb` (the default, or the
+
   A `pocket` with `rest_tool` (survey item 43: the bigger tool an earlier pocket cleared it with)
   cuts only what that one could not reach, its corners and narrow slots. A `contour` is cut `climb` (the default, or the
 
@@ -321,7 +334,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   default): after its levels, more this far apart between them, cutting only the terraces the
   levels left on shallow slopes. An
   `adaptive_finish` uses its tool's finish profile in the material unless `no_profile` is set
-  (as the finish test's own operations have it).
+  (as the finish test's own operations have it). An `engrave` or a `vcarve` on a vise with
+  `project` set (survey item 44) is cut onto the part: each point its depth below where the
+  tool rests on the part there (a curved or sloped face), not below a flat top.
 - The rotary operations that otherwise cut all the way round (`rotary_turning`, `rotary_rough`,
   `rotary_flowline`, `rotary_wall`, `rotary_deburr`, `helical_knurl`, `flank_chamfer`,
   `rotary_thread`) take an `a_range` [from, to] (degrees, 0 to 360 by default): with less than a

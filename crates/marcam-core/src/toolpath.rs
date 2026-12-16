@@ -158,6 +158,10 @@ pub struct Toolpath {
     /// Safe radius (rotary) or safe Z (3-axis) for rapids.
     pub safe_r: f64,
     pub moves: Vec<Move>,
+    /// (survey item 49) Its corner reliefs (see [`Builder::reliefs`]): the block simulation
+    /// reports what they cut below the part apart from gouges.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reliefs: Vec<[f64; 5]>,
     /// Replaces the machine's origin comment (3-axis programs state their own zero).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_comment: Option<String>,
@@ -255,6 +259,10 @@ pub struct Builder {
     /// entry, below the safe height: the entry goes straight down from there, not by the safe
     /// height (taken by the entry).
     pub linked: bool,
+    /// (survey item 49) The corner reliefs planned so far: [x, y] where each leaves the walls'
+    /// lap, [x, y] where it reaches, the tool's radius. They cut past the part's walls into its
+    /// sharp corners as asked: the gouge checks report them apart.
+    pub reliefs: Vec<[f64; 5]>,
 }
 
 impl Default for Builder {
@@ -277,6 +285,7 @@ impl Builder {
             ticks: 0,
             hold: false,
             linked: false,
+            reliefs: Vec::new(),
         }
     }
 

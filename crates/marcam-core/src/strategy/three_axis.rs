@@ -997,7 +997,9 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             plunge_feed: op.plunge_feed,
             ramp: 0.0,
             slot_feed: 1.0,
+            corner_relief: "none".into(),
             adaptive: false,
+            slots: "straight".into(),
             smoothing: None,
             follow_floor: false,
             regions: Vec::new(),
@@ -1580,6 +1582,149 @@ fn slot_segments(loops: &[Vec<[f64; 2]>], d: f64) -> Vec<Vec<bool>> {
     out
 }
 
+/// Whether `p` is inside the closed polygon `poly` (even-odd).
+fn point_in_poly(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
+    let n = poly.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if x > p[0] {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// A corner sharper than this (its angle on the waste side, degrees) gets a relief; rounder
+/// ones (a polygon's arc) none.
+const RELIEF_MAX_ANGLE: f64 = 150.0;
+
+/// (survey item 49, Kiri:Moto) Into the sharp corners (on the waste side, `true`: inside the
+/// outline) of `outlines` from the tool-centre `loops` (`repeat`: each loop's last point its
+/// first): at each corner, the loop's point on its bisector nearest it (the walls' lap) gets an
+/// excursion and back (returned: each one's start, far end and `r`): along the bisector until the tool (radius `r`, as far off the walls as
+/// the lap is) reaches the corner (`dogbone`), or straight on along the wall it came along as far
+/// (`tbone`).
+fn corner_reliefs(
+    loops: &mut [Vec<[f64; 2]>],
+    repeat: bool,
+    outlines: &[(Vec<[f64; 2]>, bool)],
+    r: f64,
+    kind: &str,
+) -> Vec<[f64; 5]> {
+    let unit = |a: [f64; 2], b: [f64; 2]| -> Option<[f64; 2]> {
+        let l = (b[0] - a[0]).dhypot(b[1] - a[1]);
+        (l > 1e-9).then(|| [(b[0] - a[0]) / l, (b[1] - a[1]) / l])
+    };
+    // (loop, its point, the points inserted after it)
+    let mut add: Vec<(usize, usize, [[f64; 2]; 2])> = Vec::new();
+    for (poly, waste_inside) in outlines {
+        let mut poly = poly.clone();
+        while poly.len() > 3 && {
+            let (a, b) = (poly[0], poly[poly.len() - 1]);
+            (a[0] - b[0]).dhypot(a[1] - b[1]) < 1e-9
+        } {
+            poly.pop();
+        }
+        let n = poly.len();
+        if n < 3 {
+            continue;
+        }
+        let area: f64 = (0..n)
+            .map(|i| {
+                let (a, b) = (poly[i], poly[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        let ccw = area > 0.0;
+        for i in 0..n {
+            let (p, v, q) = (poly[(i + n - 1) % n], poly[i], poly[(i + 1) % n]);
+            let (Some(u1), Some(u2)) = (unit(v, p), unit(v, q)) else {
+                continue;
+            };
+            let phi = (u1[0] * u2[0] + u1[1] * u2[1]).clamp(-1.0, 1.0).acos();
+            if phi.to_degrees() > RELIEF_MAX_ANGLE || phi.to_degrees() < 5.0 {
+                continue;
+            }
+            // the smaller angle (between the edges) is on the waste side?
+            let turn = (v[0] - p[0]) * (q[1] - v[1]) - (v[1] - p[1]) * (q[0] - v[0]);
+            let convex = (turn > 0.0) == ccw;
+            if convex != *waste_inside {
+                continue;
+            }
+            let Some(s) = unit([0.0, 0.0], [u1[0] + u2[0], u1[1] + u2[1]]) else {
+                continue;
+            };
+            let half = (0.5 * phi).sin();
+            // the loops' points on the bisector, out to two radii's corner distance
+            let mut best: Option<(f64, usize, usize)> = None;
+            for (li, lp) in loops.iter().enumerate() {
+                let m = if repeat {
+                    lp.len().saturating_sub(1)
+                } else {
+                    lp.len()
+                };
+                for (k, c) in lp.iter().take(m).enumerate() {
+                    let w = [c[0] - v[0], c[1] - v[1]];
+                    let along = w[0] * s[0] + w[1] * s[1];
+                    let off = (w[0] * s[1] - w[1] * s[0]).abs();
+                    if along <= 0.0 || off > 0.1 || along * half > 2.0 * r {
+                        continue;
+                    }
+                    if best.is_none_or(|(a, _, _)| along < a) {
+                        best = Some((along, li, k));
+                    }
+                }
+            }
+            let Some((along, li, k)) = best else {
+                continue;
+            };
+            let c = loops[li][k];
+            // how far off the walls the lap is (the tool's radius, and what is left)
+            let o = along * half;
+            if o < 0.5 * r {
+                continue;
+            }
+            let to = if kind == "tbone" {
+                let lp = &loops[li];
+                let m = if repeat { lp.len() - 1 } else { lp.len() };
+                // (the way it came: from the last point back a fifth of the radius off, past the
+                // offset loops' small chamfer at a corner)
+                let Some(dir) = (1..m)
+                    .map(|j| lp[(k + m - j) % m])
+                    .find(|q| (q[0] - c[0]).dhypot(q[1] - c[1]) > 0.2 * r)
+                    .and_then(|q| unit(q, c))
+                else {
+                    continue;
+                };
+                let l = (v[0] - c[0]) * dir[0] + (v[1] - c[1]) * dir[1];
+                if l < 1e-3 {
+                    continue;
+                }
+                [c[0] + dir[0] * l, c[1] + dir[1] * l]
+            } else {
+                let l = along - o;
+                [c[0] - s[0] * l, c[1] - s[1] * l]
+            };
+            add.push((li, k, [to, c]));
+        }
+    }
+    add.sort_by_key(|a| std::cmp::Reverse((a.0, a.1)));
+    add.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    let tips = add
+        .iter()
+        .map(|(_, _, p)| [p[1][0], p[1][1], p[0][0], p[0][1], r])
+        .collect();
+    for (li, k, pts) in add {
+        let lp = &mut loops[li];
+        lp.splice(k + 1..k + 1, pts);
+    }
+    tips
+}
+
 /// A pocket of any shape: at each depth, the offset loops from the middle out, each entered
 /// from above at the plunge feed and left to the safe height.
 fn path_pocket(
@@ -1594,12 +1739,32 @@ fn path_pocket(
     let r = d / 2.0;
     // Offset loops keep their corners sharp, so along a corner's diagonal they are √2 times
     // the spacing apart: more than 0.7 diameters would leave material there.
-    let loops = pocket_loops_grown(
+    let mut loops = pocket_loops_grown(
         &op.paths,
         r,
         (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d),
         grow,
     )?;
+    // (survey item 49) the walls' laps into the outline's sharp corners (an island's notches)
+    if op.corner_relief != "none" {
+        let outlines: Vec<(Vec<[f64; 2]>, bool)> = op
+            .paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                // inside an even number of the others: an outline (the waste inside it)
+                let depth = op
+                    .paths
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, q)| j != i && !p.is_empty() && point_in_poly(p[0], q))
+                    .count();
+                (p.clone(), depth % 2 == 0)
+            })
+            .collect();
+        let tips = corner_reliefs(&mut loops, true, &outlines, r, &op.corner_relief);
+        b.reliefs.extend(tips);
+    }
     let top = op.top.unwrap_or(stock.max[2]);
     b.comment("--- pocket (outline) ---");
     let mut at = [f64::NAN; 2];
@@ -2100,6 +2265,20 @@ pub fn contour(
     let want_ccw = (op.side == "inside") == climb;
     if (area > 0.0) != want_ccw {
         path.reverse();
+    }
+    // (survey item 49) into the outline's sharp corners on the waste side
+    if op.corner_relief != "none" && op.side != "on" {
+        let mut one = [path];
+        let tips = corner_reliefs(
+            &mut one,
+            false,
+            &[(src0.clone(), op.side == "inside")],
+            r,
+            &op.corner_relief,
+        );
+        b.reliefs.extend(tips);
+        let [p] = one;
+        path = p;
     }
     // with leads: start in the middle of the longest edge, so the arcs lie along a straight
     // wall (from a corner, the lead-in's start would be past the next wall)
@@ -3313,6 +3492,367 @@ fn corner_rest(
     Ok(())
 }
 
+/// (survey item 37) A finish over the op's range round its middle: "spiral" (Archimedean, out
+/// from the middle, `step` apart, to the largest circle in the range), "radial" (spokes out and back in, `step` apart at the range's
+/// edge, linked along the edge and round the middle at depth) or "morph" (a spiral that keeps the
+/// range's own shape: each turn the edge drawn in towards the middle, at most `step` apart). Each
+/// point dropped onto the part (as the rows are), `sample` apart; with `sel`, only where the tool
+/// rests on the picked faces. "conventional" turns the other way (clockwise seen from above).
+#[allow(clippy::too_many_arguments)]
+fn round_finish(
+    b: &mut Builder,
+    dc: &DropCutter3,
+    sel: Option<&DropCutter3>,
+    rest: Option<&RestMap>,
+    top: f64,
+    safe: f64,
+    op: &Raster3d,
+    step: f64,
+) -> Result<(), String> {
+    let (xa, xb) = (
+        op.x_range[0].min(op.x_range[1]),
+        op.x_range[0].max(op.x_range[1]),
+    );
+    let (ya, yb) = (
+        op.y_range[0].min(op.y_range[1]),
+        op.y_range[0].max(op.y_range[1]),
+    );
+    let c = [(xa + xb) / 2.0, (ya + yb) / 2.0];
+    let step = step.max(0.01);
+    let sample = op.sample.max(0.01);
+    let turn = if op.direction == "conventional" {
+        -1.0
+    } else {
+        1.0
+    };
+    // the range's edge from the middle at angle t
+    let edge = |t: f64| -> f64 {
+        let (s, co) = t.dsin_cos();
+        let mut r = f64::INFINITY;
+        if co.abs() > 1e-12 {
+            r = r.min(((if co > 0.0 { xb } else { xa }) - c[0]) / co);
+        }
+        if s.abs() > 1e-12 {
+            r = r.min(((if s > 0.0 { yb } else { ya }) - c[1]) / s);
+        }
+        r.max(0.0)
+    };
+    let inside = |p: [f64; 2]| {
+        p[0] >= xa - 1e-9 && p[0] <= xb + 1e-9 && p[1] >= ya - 1e-9 && p[1] <= yb + 1e-9
+    };
+    let rmax = (xb - xa).dhypot(yb - ya) / 2.0;
+    let tau = std::f64::consts::TAU;
+    // the path's points in XY, in order
+    let mut pts: Vec<[f64; 2]> = Vec::new();
+    let at = |r: f64, t: f64| {
+        let (s, co) = (turn * t).dsin_cos();
+        [c[0] + r * co, c[1] + r * s]
+    };
+    match op.pattern.as_str() {
+        "spiral" => {
+            // r = step * t / 2 pi, out to the largest circle in the range (a round part's
+            // silhouette: turning out into the range's corners only lifted over them each turn;
+            // the morph covers the whole range); the angle step keeps the points `sample` apart
+            let rin = (xb - xa).min(yb - ya) / 2.0;
+            let mut t: f64 = 0.0;
+            loop {
+                let r = step * t / tau;
+                if r > rin {
+                    break;
+                }
+                pts.push(at(r, t));
+                t += (sample / r.max(sample)).min(0.5);
+            }
+        }
+        "morph" => {
+            // r = edge(t) * (turns so far / all turns): every turn the same shape, smaller
+            let far = (0..360)
+                .map(|k| edge(k as f64 * tau / 360.0))
+                .fold(0.0, f64::max);
+            let turns = (far / step).ceil().max(1.0);
+            let mut t: f64 = 0.0;
+            while t <= turns * tau + 1e-9 {
+                let tt = t.min(turns * tau);
+                let r = edge(turn * tt) * tt / (turns * tau);
+                pts.push(at(r, tt));
+                t += (sample / r.max(sample)).min(0.5);
+                if tt >= turns * tau {
+                    break;
+                }
+            }
+            // and once round the edge itself
+            let mut t2 = 0.0;
+            while t2 <= tau {
+                pts.push(at(edge(turn * (turns * tau + t2)), turns * tau + t2));
+                t2 += (sample / far.max(sample)).min(0.5);
+            }
+        }
+        _ => {
+            // radial: spokes `step` apart at the far corners, out and back in in turn, from
+            // a circle `step` round the middle
+            let n = ((tau * rmax / step).ceil() as usize).max(8);
+            let r0 = step.min(rmax);
+            for k in 0..=n {
+                let t = tau * k as f64 / n as f64;
+                let r1 = edge(turn * t);
+                if r1 <= r0 {
+                    continue;
+                }
+                let m = (((r1 - r0) / sample).ceil() as usize).max(1);
+                let spoke: Vec<[f64; 2]> = (0..=m)
+                    .map(|i| at(r0 + (r1 - r0) * i as f64 / m as f64, t))
+                    .collect();
+                if k % 2 == 0 {
+                    pts.extend(spoke);
+                } else {
+                    pts.extend(spoke.into_iter().rev());
+                }
+            }
+        }
+    }
+    // the links between points (spokes' ends, along the edge or round the middle) sampled
+    let mut path: Vec<[f64; 2]> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if let Some(&q) = path.last() {
+            let l = (p[0] - q[0]).dhypot(p[1] - q[1]);
+            let k = (l / sample).ceil() as usize;
+            for i in 1..k {
+                let f = i as f64 / k as f64;
+                path.push([q[0] + (p[0] - q[0]) * f, q[1] + (p[1] - q[1]) * f]);
+            }
+        }
+        path.push(p);
+    }
+    b.comment(format!("--- 3D finish ({}) ---", op.pattern));
+    let z = |p: [f64; 2]| dc.z_at(p[0], p[1], op.floor) + op.leave_z;
+    let z_of = |x: f64, y: f64| z([x, y]);
+    // where a descent starts: above the block (as the rows), or just above what is left there
+    let start = |p: [f64; 2], zp: f64| {
+        rest.map_or(top + 1.0, |r| {
+            (r.at(p[0], p[1]) + REST_CLEAR).min(top + 1.0)
+        })
+        .max(zp)
+    };
+    let mut cutting = false;
+    for p in path {
+        let ok = inside(p) && sel.is_none_or(|s| on_sel(dc, s, p[0], p[1]));
+        if !ok {
+            if cutting {
+                leave(b, safe);
+                cutting = false;
+            }
+            continue;
+        }
+        let zp = z(p);
+        if !cutting {
+            if crate::budget::over() {
+                break;
+            }
+            enter(b, safe, p[0], p[1], start(p, zp), zp, op.plunge_feed);
+            cutting = true;
+        } else {
+            // (refined onto the part as the rows are: no chord under a curve, a steep
+            // descent at the plunge feed)
+            let from = b.p3.expect("cutting");
+            line_refined(
+                b,
+                &z_of,
+                from,
+                [p[0], p[1], zp],
+                op.tolerance,
+                false,
+                0,
+                [op.feed, op.plunge_feed],
+            );
+        }
+    }
+    if cutting {
+        leave(b, safe);
+    }
+    Ok(())
+}
+
+/// (survey item 41) A bull nose's stepover search counts a cusp only where the tool's path under
+/// the passes beside it (a tool's width each side), across them and along them, is no steeper
+/// than this (tan 45 degrees). A scallop is a floor's and a slope's measure: at a wall, a hole or
+/// a part's side the passes leave a step whatever the stepover, and measured there (op_block's
+/// op10: its pocket's walls and the part's sides) the search fell to 0.02 mm, a 3.7 hour finish.
+pub const BULL_STEEP_TAN: f64 = 1.0;
+
+/// (survey item 41) The widest stepover (mm) at which a bull nose (`dc`'s cutter) leaves cusps
+/// no higher than `op.scallop` on the part in the op's range: on a floor the flat's width plus
+/// its corner's cusp ([`Cutter::scallop_width`]); on slopes less, found by dropping the tool at
+/// 15 x 15 places a stepover apart across the passes and measuring the cusp between them against
+/// what passes packed 0.02 mm apart leave (so a crease or an edge no stepover reaches does not
+/// count), halving the bracket 12 times. The cusp is measured square to the surface, and only
+/// where the part round it is no steeper than [`BULL_STEEP_TAN`] and (faces picked: `sel`, a
+/// drop-cutter on just them) the passes each side rest on the picked faces: walls and the part
+/// beside the picks do not set it.
+pub fn bull_stepover(dc: &DropCutter3, sel: Option<&DropCutter3>, op: &Raster3d) -> f64 {
+    let c = dc.cutter;
+    let h = op.scallop;
+    let Some(most) = c.scallop_width(h) else {
+        return op.stepover;
+    };
+    let r = c.radius();
+    let (sa, ca) = op.angle.to_radians().dsin_cos();
+    let w = [-sa, ca];
+    let (xa, xb) = (
+        op.x_range[0].min(op.x_range[1]),
+        op.x_range[0].max(op.x_range[1]),
+    );
+    let (ya, yb) = (
+        op.y_range[0].min(op.y_range[1]),
+        op.y_range[0].max(op.y_range[1]),
+    );
+    let n = 15;
+    let places: Vec<[f64; 2]> = (0..n)
+        .flat_map(|i| {
+            (0..n).map(move |j| {
+                [
+                    xa + (xb - xa) * (i as f64 + 0.5) / n as f64,
+                    ya + (yb - ya) * (j as f64 + 0.5) / n as f64,
+                ]
+            })
+        })
+        .collect();
+    let at = |p: [f64; 2], t: f64| [p[0] + w[0] * t, p[1] + w[1] * t];
+    let e = |d: f64| {
+        if d.abs() <= r {
+            c.height(d.abs())
+        } else {
+            f64::INFINITY
+        }
+    };
+    // what passes packed close would leave along each place's line (the tool dropped every
+    // 0.02 mm): the cusp is measured over it, not the part, so a crease or an edge the tool
+    // cannot reach at any stepover does not count
+    let fine = 0.02;
+    let lo_t = -r;
+    let nf = ((most + 2.0 * r) / fine).ceil() as usize + 1;
+    let dense: Vec<Vec<f64>> = places
+        .iter()
+        .map(|&p| {
+            (0..nf)
+                .map(|k| {
+                    let q = at(p, lo_t + k as f64 * fine);
+                    dc.z_at(q[0], q[1], op.floor)
+                })
+                .collect()
+        })
+        .collect();
+    // (faces picked) whether the tool there rests on them
+    let on: Option<Vec<Vec<bool>>> = sel.map(|s| {
+        places
+            .iter()
+            .map(|&p| {
+                (0..nf)
+                    .map(|k| {
+                        let q = at(p, lo_t + k as f64 * fine);
+                        super::rotary_finish::on_faces(
+                            dc.z_at(q[0], q[1], f64::NEG_INFINITY),
+                            s.z_at(q[0], q[1], f64::NEG_INFINITY),
+                            f64::NEG_INFINITY,
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    });
+    let reach = |pi: usize, t: f64| -> f64 {
+        let row = &dense[pi];
+        let k0 = (((t - r - lo_t) / fine).floor().max(0.0)) as usize;
+        let k1 = ((((t + r - lo_t) / fine).ceil()) as usize).min(nf - 1);
+        (k0..=k1)
+            .map(|k| row[k] + e(lo_t + k as f64 * fine - t))
+            .fold(f64::INFINITY, f64::min)
+    };
+    // the tool's tip height a distance t along a place's line (between the 0.02 mm drops)
+    let tip = |pi: usize, t: f64| -> f64 {
+        let u = ((t - lo_t) / fine).clamp(0.0, (nf - 1) as f64);
+        let k = (u.floor() as usize).min(nf - 2);
+        let f = u - k as f64;
+        dense[pi][k] * (1.0 - f) + dense[pi][k + 1] * f
+    };
+    // each place's steep drops: how many of its first k drops stand where the tool's path rises
+    // or falls more steeply than BULL_STEEP_TAN, across the passes (to the drop before) or along
+    // them (to a drop beside it, 0.02 mm along the pass), so a stretch's count is a difference
+    let steep: Vec<Vec<u32>> = places
+        .iter()
+        .zip(&dense)
+        .map(|(&p, row)| {
+            let mut acc = vec![0u32; nf];
+            for k in 1..nf {
+                let q = at(p, lo_t + k as f64 * fine);
+                let along = dc.z_at(q[0] + ca * fine, q[1] + sa * fine, op.floor);
+                let gx = (row[k] - row[k - 1]) / fine;
+                let gy = (along - row[k]) / fine;
+                let g2 = gx * gx + gy * gy;
+                acc[k] =
+                    acc[k - 1] + u32::from(g2.is_nan() || g2 > BULL_STEEP_TAN * BULL_STEEP_TAN);
+            }
+            acc
+        })
+        .collect();
+    // whether the cusp counts between the passes at a and b (a < b) along a place's line: the
+    // tool's path from a tool's width before one to a tool's width past the other no steeper
+    // than BULL_STEEP_TAN,
+    // and (faces picked) both on the faces; and 1 / the path's length per unit across, which a
+    // vertical cusp is multiplied by to be measured square to the surface
+    let counts = |pi: usize, a: f64, b: f64| -> Option<f64> {
+        let idx = |t: f64| (((t - lo_t) / fine).round().max(0.0) as usize).min(nf - 1);
+        let (ka, kb) = (idx(a - r).saturating_sub(1), (idx(b + r) + 1).min(nf - 1));
+        if let Some(on) = &on {
+            if !(on[pi][idx(a)] && on[pi][idx(b)]) {
+                return None;
+            }
+        }
+        if steep[pi][kb] != steep[pi][ka] {
+            return None;
+        }
+        let m = (tip(pi, b) - tip(pi, a)) / (b - a);
+        Some(1.0 / (1.0 + m * m).sqrt())
+    };
+    // the highest cusp over what close passes leave, with passes `s` apart through each place
+    // (every pass whose tool reaches the point counts, not only the two beside it: on a slope a
+    // pass further down can cut under its neighbours)
+    let worst = |s: f64| -> f64 {
+        let mut worst: f64 = 0.0;
+        let nj = (r / s).ceil() as i64 + 1;
+        for pi in 0..places.len() {
+            let Some(sq) = counts(pi, 0.0, s) else {
+                continue;
+            };
+            let k = 20;
+            for m in 1..k {
+                let t = s * m as f64 / k as f64;
+                let mut env = f64::INFINITY;
+                for jj in -nj..=nj {
+                    let tj = jj as f64 * s;
+                    if (tj - t).abs() <= r && tj >= lo_t && tj <= most + r {
+                        env = env.min(tip(pi, tj) + e(tj - t));
+                    }
+                }
+                worst = worst.max((env - reach(pi, t)) * sq);
+            }
+        }
+        worst
+    };
+    if worst(most) <= h {
+        return most;
+    }
+    let (mut lo, mut hi) = (0.0f64, most);
+    for _ in 0..12 {
+        let mid = 0.5 * (lo + hi);
+        if worst(mid) <= h {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo.max(0.01)
+}
+
 /// Material thinner than this (mm) over what a pass leaves is not cut by rest roughing: the
 /// finish takes it.
 pub const REST_MIN: f64 = 0.05;
@@ -3584,6 +4124,9 @@ pub fn raster3d_on(
     let floor = op.floor;
     let d = 2.0 * dc.cutter.radius();
     let step = raster_stepover(op, &dc.cutter);
+    if !rough && matches!(op.pattern.as_str(), "spiral" | "radial" | "morph") {
+        return round_finish(b, dc, sel, rest, stock.max[2], safe, op, step);
+    }
     let one_way = match op.pattern.as_str() {
         "zigzag" => false,
         "one_way" => true,
@@ -5223,6 +5766,7 @@ fn adaptive_pocket(
         ae: (op.stepover * d).clamp(0.02 * d, d),
         climb,
         helix: if op.ramp > 0.0 { 0.75 * r } else { 0.0 },
+        trochoidal: op.slots == "trochoidal",
     };
     // the walls' laps: climb counter-clockwise round the outline, clockwise round islands
     // (kept a tool's radius from the walls all along, round convex corners too: the grid's
@@ -5399,6 +5943,7 @@ pub fn adaptive_rough(
         ae: raster_stepover(op, &dc.cutter).clamp(0.02 * d, d),
         climb,
         helix: if op.ramp_angle > 0.0 { 0.75 * r } else { 0.0 },
+        trochoidal: false,
     };
     let mut open = vec![true; n];
     b.comment("--- 3D roughing (adaptive) ---");

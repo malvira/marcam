@@ -92,6 +92,19 @@ than the floor, the glue gap on the walls); `raster_and_none_are_as_they_were`. 
 section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`. `a_plug_deeper_than_the_v_is_warned_of`: a plug 2.2 mm deep with the 1.59 mm V is
 warned of, 1.5 mm not. On the op test part (`tests/op_parts_survey32.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's V-carve of the letters "OK" as rows and as offset loops, simulated on 0.02 mm cells against the V's depth: both clean, neither leaves a cell uncut (the loops had left the neck between the O and the K), nothing cut outside the letters, each within a fifth of its time (rows 391 s, loops 434 s). Its reference is the letters alone since op_block's op16 lost its paths (e1fb4f8f, 12-13: it carved the 20 x 8 mm rectangle round them before, rows 892 s, loops 934 s); with the rectangle still in the reference it counted 369,438 cells uncut and 0.97 mm cut outside.
 
+Bull nose (survey item 41): `crates/marcam-core/tests/bullnose.rs` on
+`tests/fixtures/bullnose/bullnose_before_after.marcam` (a plate with a shallow dish): cut with
+the real bull nose in the simulation, the bull-nose plan gouges nothing, leaves less than the
+flat-model plan, and no more than 0.02 over passes 0.1 apart (the dish's hollow, 0.05 deep under
+the 4 mm flat, no stepover reaches); the profile and floor scallop formula. The usereye section
+"bull nose" opens the same project. On the op test part: `op_parts_survey41.rs` runs `op_block`'s op10 (the dome's raster3d finish, its faces picked, over its own range, after the rough3d) with a 3.175 mm cutter with 0.5 mm corners, 0.02 scallop, as a square flat and with `corner_radius = 0.5`: both clean; cut by the real bull nose, most left on the dome 0.301 to 0.0164 mm, 589 to 927 s, and the bull nose never over twice the flat's time (the stepover search once counted the pocket's walls and the part's sides and fell to about 0.02 mm: 13,464 s).
+
+Round finishing (survey item 37): `crates/marcam-core/tests/round_finish.rs` on
+`tests/fixtures/round_finish` (a dome on a plate): rows against spiral, radial and morph, a 3.175
+ball 0.3 apart; none gouges or leaves more than the rows, radial leaves less on average. `rows_as_fine_as_radial` (ignored; run with
+`--ignored`) prints rows 0.2 to 0.1 apart, for the equal-quality comparison. The
+usereye section "round finishing" opens `tests/fixtures/round_finish/round_finish_before_after.marcam`. On the op test part: `op_parts_survey37.rs` finishes `op_block`'s dome (after its rough3d) over a 16 x 16 range in rows and with `pattern = "spiral"`: both clean, the spiral 447 to 171 s; on this steep-footed dome it leaves more than the rows (mean 0.0085 to 0.0130, most 0.067 to 0.101 mm), banded.
+
 Hole order and chip breaking (survey item 34): `crates/marcam-core/tests/hole_order.rs`: 30
 scattered holes drilled as given and in the shortest order (every hole once, under 60% of the
 travel, less time); chip breaking (less time, out of each hole once); `as_given_is_as_it_was`.
@@ -616,6 +629,29 @@ Skip flats (survey item 29): `crates/marcam-core/tests/skip_flats.rs` on `tests/
 Coastline links (survey item 47): `crates/marcam-core/tests/coast.rs` on `tests/fixtures/coast/coast_before_after.marcam` (a horseshoe's domed top picked): the after clean, at least 5% quicker, fewer rapids. The usereye section "coastline links" opens it. On the op test part: `op_parts_survey47.rs` runs `op_block`'s dome finish on its picked faces (after its rough3d) with `links` lift and coast: both clean, rapids 186 to 5, 505 to 428 s.
 
 Slot feed (survey item 48): `crates/marcam-core/tests/slot_feed.rs` on `tests/fixtures/slotfeed/slot_before_after.marcam` (a peanut pocket, the plate cut out): the after's full-width passes at 600 and the rest at 1000, no straight plunges, quicker than the code as before at 600 everywhere. The usereye section "slot feed" opens it. On the op test part: `op_parts_survey48.rs` runs `op_block`'s flat-floor pocket (as offset loops) and its cut-out (without tabs) before (F300), matched (F180 everywhere) and after (F300, `slot_feed = 0.6`, the contour in a `spiral`): all clean; after, the full-width passes at 180, the rest at 300, no straight plunge (26 before), 1854 s against matched 1940 s.
+
+Engraving projected onto a curved face (survey item 44): `tests/projected_engrave.rs` on
+`tests/fixtures/projected_engrave/projected_engrave_before_after.marcam` (an arch, top radius
+60; "MARCAM 44" 0.3 deep with a V-bit): before (below the flat top) under 30 % of the cutting
+points are 0.3 +- 0.05 below the arch and over half are in the air; with `project` over 99 %
+at 0.3 and none in the air; no NC issue. The usereye section "projected engrave" opens the
+project and checks the after setup plans. On the op test part: `op_parts_survey44e.rs` engraves "OK" into `op_block`'s spherical dish (after the facing and the dish's pocket) at the flat top and with `project = true`: both clean; at the top all 92 cutting points are in the air over the dish, projected all 78 are at their level (0.15, then 0.3: the op's step-down) below it.
+
+Trochoidal slots (survey item 18): `crates/marcam-core/tests/trochoidal.rs` on `tests/fixtures/narrow/narrow_before_after.marcam`: both plan clean, the after no slower. The usereye section "trochoidal slots" opens it. On the op test part (`tests/op_parts_survey18.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s flat-floor pocket, entering on its helix, never has to slot, and with `slots = "trochoidal"` its G-code is the same; the open shoulder round the boss, cleared adaptive without a helix at a 0.25 stepover, slots 707 mm full width, 52 mm in loops (over twice the stepover 822 to 132 mm), 2366 to 2862 s, both clean. After main's quicker straight slotting (12-16): 856 to 54 mm full width, 1226 to 167 mm over twice the stepover, 1694 to 3034 s, so the loops may take up to twice the straight time (was 1.5 times).
+
+Machining features (survey item 44): `tests/feature_layer.rs` on
+`tests/fixtures/feature_layer/feature_layer_before_after.marcam` (a plate, four holes spotted,
+drilled and chamfered; `plate.scad`). The model replaced by `plate_b.stl` (a pocket added
+elsewhere): all six operations found again, 12 signature lookups before against 4 after, the
+operations' fields the same either way (but their own: the spot drill on the feature stays 1
+mm deep). By `plate_c.stl` (a hole gone): three operations in
+error each way; after, the feature is re-picked once and all three are derived again, their
+depths, pecks and the chamfer's width as they were; the
+listing names the feature's three workingsteps. Every fixture project without features saves
+with no feature key, the same text twice. `make_fixture` (ignored) writes the project. The
+usereye section "feature layer" opens the project in the app and checks the after setup plans. On the op test part `op_block`: `tests/op_parts_survey44s.rs` adopts its 17 operations' picks into 12 features (14 signatures instead of 19; the top face shared by the facing and both engravings, the dome pocket by the three 3D ops, the 5 mm hole by its drill and thread), replaces the model by itself (all found again through their features), and checks the programs the same as the plain replace's, clean, the time in a band.
+
+Corner reliefs (survey item 49): `crates/marcam-core/tests/corner_relief.rs` on `tests/fixtures/corners/corner_before_after.marcam` (a square pocket, an outline with a square notch, a 6 mm flat): before, the tool's edge stays over 1.2 mm from each corner; with dogbones and with T-bones within 0.1 mm of all six; no GOUGE in the plan's notes; the block simulation counts the reliefs apart (no gouge cells), and the cut-out moved 1 mm into the part still gouges. The usereye section "corner reliefs" opens it. On the op test part: `op_parts_survey49.rs` cuts `op_block`'s corner shoulder (after the facing) with `corner_relief` none, dogbone and tbone: all clean (the plan's gouge check leaves the reliefs out); the square corner at (37, 22) keeps 6 mm of the tool's round as set and is cleared with either relief (6 reliefs each, 12 and 30 s more).
 
 ## Goldens
 

@@ -29,9 +29,35 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unindexed: Vec<u32>,
     pub setups: Vec<Setup>,
+    /// Machining features (survey item 44, STEP-NC-style): what operations cut, named once, so
+    /// several operations share it (see [`crate::features`]). Empty (the default): operations
+    /// keep their own picks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<Feature>,
     /// A finish test's layout and the grades read off it (see [`crate::finish_test`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish_test: Option<crate::finish_profile::FinishTest>,
+}
+
+/// A machining feature (survey item 44, STEP-NC-style; see [`crate::features`]): the features
+/// of a setup's part it is (holes alike, a pocket, a slot ...), by what each is (kind,
+/// position, size: the signatures [`crate::replace`] keeps), so it is found again on a
+/// changed model once for every operation that cuts it ([`ProjectOp::feature`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Feature {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The pickables' kind ("hole", "pocket" ...), or "mixed".
+    pub kind: String,
+    pub setup: String,
+    /// The index angle its part is turned to (indexed operations), degrees.
+    #[serde(default, skip_serializing_if = "crate::job::is_zero_f64")]
+    pub index_a: f64,
+    pub signatures: Vec<serde_json::Value>,
+    /// Why it is not on the model (a replaced model without it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Part geometry.
@@ -72,6 +98,9 @@ pub enum ToolEntry {
         edge_radius: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         runout: Option<f64>,
+        /// (survey item 41) The tool's corner radius (a bull nose).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corner_radius: Option<f64>,
     },
     Inline(Tool),
 }
@@ -365,6 +394,10 @@ pub struct ProjectOp {
     /// project from before they were kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picks: Option<Vec<serde_json::Value>>,
+    /// The feature it cuts (an id in [`Project::features`]): its picks are the feature's, found
+    /// again with it. None (the default): its own picks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
     /// Why it cannot be planned (a picked feature the model no longer has): left out of the
     /// G-code until it is picked again or changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -540,6 +573,7 @@ impl Project {
                     enabled: true,
                     geometry: Vec::new(),
                     picks: None,
+                    feature: None,
                     error: None,
                     op: op.clone(),
                 });
@@ -559,6 +593,7 @@ impl Project {
             tools: job.tools.iter().cloned().map(ToolEntry::Inline).collect(),
             unindexed: Vec::new(),
             finish_test: None,
+            features: Vec::new(),
             setups: vec![Setup {
                 id: "setup1".into(),
                 name: "Rotary setup".into(),
@@ -1973,7 +2008,7 @@ pub fn simulate_project(
         };
         let mesh = mesh_for(job);
         let tps = crate::plan_with_mesh(job, mesh.as_ref()).map_err(|e| e.to_string())?;
-        let cutters = |t: u32| job.tool(t).and_then(|d| crate::cutter_for(t, d.shape).ok());
+        let cutters = |t: u32| crate::tool_cutter(job, t);
         let mut s = start;
         let mut hits = 0;
         for tp in &tps {
@@ -2258,6 +2293,7 @@ mod tests {
             cutting: vec![],
             edge_radius: None,
             runout: None,
+            corner_radius: None,
         };
         let text = serde_json::to_string(&p).unwrap();
         let (p2, _) = Project::from_json_any(&text).unwrap();

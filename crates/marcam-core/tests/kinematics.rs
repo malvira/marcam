@@ -102,6 +102,7 @@ fn pose_program(moves: Vec<marcam::Move>) -> marcam::Toolpath {
         note_ops: Vec::new(),
         reset_a: false,
         safe_r: 20.0,
+        reliefs: Vec::new(),
         moves,
         origin_comment: None,
         plunge_limit: None,
