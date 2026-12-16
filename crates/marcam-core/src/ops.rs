@@ -1181,6 +1181,41 @@ fn tool_kind(s: &ToolShape) -> &'static str {
     }
 }
 
+/// An operation's JSON as the engine reads it (its [`crate::job::Operation`]) and writes it back.
+fn engine_round_trip(op: &Value) -> Option<Value> {
+    serde_json::from_value::<crate::job::Operation>(op.clone())
+        .ok()
+        .and_then(|o| serde_json::to_value(o).ok())
+}
+
+/// Whether the engine reads `key` of an operation the registry has no field for (its job
+/// struct's own field: picked `faces` on the 3D and rotary finishes, `flat_levels` on 3D
+/// roughing; the operations' own source, so the check cannot drift from it): set to a value
+/// unlike its default, it is still there once read and written back.
+fn engine_reads(op: &Value, key: &str) -> bool {
+    let Some(v) = op.get(key) else { return false };
+    let probe = match v {
+        Value::Bool(_) => Value::Bool(true),
+        Value::Number(n) => json!(n.as_f64().unwrap_or(0.0) + 0.5),
+        Value::Array(a) if a.is_empty() => return false,
+        _ => v.clone(),
+    };
+    let mut q = op.clone();
+    q[key] = probe;
+    engine_round_trip(&q).is_some_and(|r| r.get(key).is_some())
+}
+
+/// Whether the engine takes this value of a choice the registry does not list (an alias of one
+/// it does: rotary finishing's "line", rotary parallel's name for "along"): the operation is
+/// read with it, and is not with a value nobody takes.
+fn engine_accepts(op: &Value, key: &str) -> bool {
+    let mut q = op.clone();
+    q[key] = json!("\u{1}not a choice");
+    op.get(key).is_some_and(Value::is_string)
+        && engine_round_trip(op).is_some()
+        && engine_round_trip(&q).is_none()
+}
+
 /// The operation types whose picks become a `faces` list on the operation itself (see
 /// [`crate::pickables::apply`]), not a faces selection in its geometry.
 const PICKED_FACES: [&str; 3] = ["rotary_wall", "rotary_deburr", "rotary_pocket"];
@@ -1201,7 +1236,11 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
         // (their picks write the faces into the operation itself, not a faces selection: no
         // field in the form, but theirs; the page showed "unknown parameter" under every pick)
         let picked_faces = k == "faces" && PICKED_FACES.contains(&kind);
-        if !COMMON.contains(&k.as_str()) && !picked_faces && !t.params.iter().any(|p| p.name == k) {
+        if !COMMON.contains(&k.as_str())
+            && !picked_faces
+            && !t.params.iter().any(|p| p.name == k)
+            && !engine_reads(op, k)
+        {
             out.push(format!("{kind}: unknown parameter {k:?}"));
         }
     }
@@ -1276,7 +1315,7 @@ pub fn check(op: &Value, tools: Option<&[crate::job::Tool]>) -> Vec<String> {
                     .all(|r| r.get("depth").is_some_and(Value::is_number))
             }),
             _ => true,
-        };
+        } || p.kind == "choice" && engine_accepts(op, p.name);
         if !ok {
             out.push(format!(
                 "{kind}: {} should be {}",
@@ -2419,6 +2458,30 @@ G0 Z16
             assert_eq!(defaults(kind, &cx).unwrap()["tool"], json!(3), "{kind}");
         }
         assert_eq!(defaults("rotary_rough", &cx).unwrap()["tool"], json!(1));
+        // (ops check flagged what the engine reads: picked faces on the rotary finishes,
+        // rotary finishing's pattern "line"; read from the operations' own structs now) taken,
+        // and a key nothing reads, a choice nobody takes, still flagged
+        for kind in ["rotary_finish", "rotary_flowline"] {
+            let mut v = defaults(kind, &cx).unwrap();
+            v["faces"] = json!(["f1"]);
+            if kind == "rotary_finish" {
+                v["pattern"] = json!("line");
+            }
+            assert!(check(&v, None).is_empty(), "{kind}: {:?}", check(&v, None));
+            v["no_such_field"] = json!(true);
+            if kind == "rotary_finish" {
+                v["pattern"] = json!("nope");
+            }
+            let errs = check(&v, None).join("; ");
+            assert!(
+                errs.contains("unknown parameter \"no_such_field\""),
+                "{errs}"
+            );
+            assert!(
+                kind != "rotary_finish" || errs.contains("pattern should be one of"),
+                "{errs}"
+            );
+        }
         let turn = defaults("rotary_turning", &cx).unwrap();
         assert_eq!(
             (
@@ -2544,9 +2607,5 @@ G0 Z16
                 "{kind}: {errs:?}"
             );
         }
-        let v = json!({"type": "rotary_flowline", "faces": ["f1"]});
-        assert!(check(&v, None)
-            .iter()
-            .any(|e| e.contains("unknown parameter \"faces\"")));
     }
 }

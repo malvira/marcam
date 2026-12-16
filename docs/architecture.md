@@ -52,7 +52,11 @@ the setup's block or bar, its solid kept to be drawn.
 default, limits, help, whether folded under More), tool shapes, geometry kinds, machine needs, and whether
 it cuts below the part on purpose. `defaults()` fills a new operation, every field, from the tool,
 its cutting data, the machine and the part. Hosts draw forms and validate from this; the
-defaults live in the engine, not in the page.
+defaults live in the engine, not in the page. `check()` validates an operation against it; a key with no
+parameter there, or a choice it does not list, is still taken when the operation's own job struct
+(`job::Operation`) reads it: kept once read and written back (picked `faces` on the 3D and rotary
+finishes, `flat_levels` on 3D roughing), or read where a value nobody takes is not (rotary
+finishing's pattern `line`). So the check cannot drift from what the engine reads.
 
 | Group | Types |
 | --- | --- |

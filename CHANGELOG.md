@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### No false "unknown parameter" for what the engine reads (2026-12-16)
+
+The operation check (the red lines under the tree, `marcam ops check`) said "unknown parameter \"faces\"" for picked faces on 3D raster finishing, rotary finishing and rotary flowline, "unknown parameter \"flat_levels\"" on 3D roughing, and that rotary finishing's pattern "line" should be one of along or around, though the engine reads all of them. It now takes what the operation's own engine struct reads, so it cannot drift again; a key nothing reads is still flagged.
+
 ### The flip test part's pockets at a valid stepover (2026-12-16)
 
 The flip test projects (tests/fixtures/flip) gave their pockets a stepover of 1.2, which the pocket reads as a fraction of the tool's diameter (0.05 to 1): the app said so in red, and Material left showed three strips left 0.5 mm or more on the pocket's floor. Now 0.38 (about 1.2 mm with the 3.175 mm tool); usereye's "material left in the vise" checks the floor has no such strips. Test parts only.
