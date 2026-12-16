@@ -144,7 +144,7 @@ pub fn job(op: Value) -> Job {
     Job::from_json(&v.to_string()).unwrap()
 }
 
-fn tri_dist(p: [f64; 3], t: &[[f64; 3]; 3]) -> f64 {
+pub fn tri_dist(p: [f64; 3], t: &[[f64; 3]; 3]) -> f64 {
     let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let to = |q: [f64; 3]| {

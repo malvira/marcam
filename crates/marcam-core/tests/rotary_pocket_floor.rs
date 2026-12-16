@@ -147,3 +147,106 @@ fn a_faceted_floor_whole_steps_under_the_stock_is_cut() {
         "{left} mm left on the floor, levels {levels:?}"
     );
 }
+
+/// The groove of [`groove`] cleared with `leave` left: the tip's X extent at the floor (its
+/// cuts at radius 7 plus the leave), the most left at each wall (the simulated bar, beside
+/// it), and the deepest gouge.
+fn walls(leave: f64) -> ([f64; 2], [f64; 2], f64) {
+    let (job, _) = job(&format!(
+        r#"x_range = [-28.0, -12.0]
+a_range = [0.0, 360.0]
+step_down = 1.0
+stepover = 0.3
+leave_radial = {leave}"#
+    ));
+    let profile = marcam::job::Profile {
+        points: vec![
+            [-40.0, 10.0],
+            [-28.0, 10.0],
+            [-28.0, 7.0],
+            [-12.0, 7.0],
+            [-12.0, 10.0],
+            [0.0, 10.0],
+        ],
+        beyond_front: None,
+    };
+    let mesh = marcam::Mesh::revolve(&profile, 180);
+    let tps = marcam::plan_with_mesh(&job, Some(&mesh)).unwrap();
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for m in &tps[0].moves {
+        if let marcam::Move::Cut { x, r, .. } = *m {
+            if (r - 7.0 - leave).abs() < 1e-3 {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+        }
+    }
+    let sim = marcam::simulate_job(&job, &tps, Some(&mesh), 0.05, 360, 0.05).unwrap();
+    let g = sim.stock.grid;
+    // (the most left over the floor between `a` and `b`, in the groove: the bar's radius, up to
+    // the rim's, less the floor's; over the rim, with stock to leave, the levels step down as
+    // anywhere)
+    let left = |a: f64, b: f64| -> f64 {
+        let mut most: f64 = 0.0;
+        for i in 0..g.nx {
+            if (a..=b).contains(&g.x(i)) {
+                for j in 0..g.na {
+                    most = most.max((sim.stock.r[i * g.na + j] as f64).min(10.0) - 7.0);
+                }
+            }
+        }
+        most
+    };
+    let gouge = marcam::gouge_check(&job, &tps, Some(&mesh))
+        .unwrap()
+        .iter()
+        .map(|r| r.max_depth)
+        .fold(0.0, f64::max);
+    (
+        [lo, hi],
+        [left(-27.9 + leave, -26.0), left(-14.0, -12.1 - leave)],
+        gouge,
+    )
+}
+
+// (the survey's seam groove, until 2026-12-12: the clearing kept the tip within X -26.016 to
+// -14.109 at every level, the tool's side 0.40 and 0.52 mm off the walls, and that strip of
+// each wall was left the groove's whole depth)
+#[test]
+fn a_groove_is_cleared_out_to_its_walls() {
+    let r = 3.175 / 2.0;
+    let (x, left, gouge) = walls(0.0);
+    assert!(
+        (x[0] - (-28.0 + r)).abs() < 0.01,
+        "tip from X{} (the wall at -28)",
+        x[0]
+    );
+    assert!(
+        (x[1] - (-12.0 - r)).abs() < 0.01,
+        "tip to X{} (the wall at -12)",
+        x[1]
+    );
+    assert!(
+        left[0] < 0.02 && left[1] < 0.02,
+        "left beside the walls: {left:?}"
+    );
+    assert!(gouge < 0.01, "gouge {gouge}");
+    // with stock to leave: off the walls by it too (left on them), never into them
+    let (x, left, gouge) = walls(0.3);
+    // (and from 0.1 mm past what is left on the walls: no more than it on the floor)
+    assert!(
+        (x[0] - (-28.0 + r + 0.3)).abs() < 0.02,
+        "tip from X{} (0.3 off the wall)",
+        x[0]
+    );
+    assert!(
+        (x[1] - (-12.0 - r - 0.3)).abs() < 0.02,
+        "tip to X{} (0.3 off the wall)",
+        x[1]
+    );
+    assert!(
+        left[0] < 0.35 && left[1] < 0.35,
+        "left beside the walls: {left:?}"
+    );
+    assert!(gouge < 0.01, "gouge {gouge}");
+}
