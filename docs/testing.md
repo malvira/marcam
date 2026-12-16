@@ -90,7 +90,7 @@ V-carve upgrades (survey item 32): `crates/marcam-core/tests/vcarve_inlay.rs` (n
 V by the rows' ridges, true with loops); its male plug turned over in the pocket (no cell lower
 than the floor, the glue gap on the walls); `raster_and_none_are_as_they_were`. The usereye
 section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`. `a_plug_deeper_than_the_v_is_warned_of`: a plug 2.2 mm deep with the 1.59 mm V is
-warned of, 1.5 mm not. On the op test part (`tests/op_parts_survey32.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's V-carve round the raised "OK" as rows and as offset loops, simulated on 0.02 mm cells against the V's depth: both clean, neither leaves a cell uncut (the loops had left the neck between the O and the K).
+warned of, 1.5 mm not. On the op test part (`tests/op_parts_survey32.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's V-carve of the letters "OK" as rows and as offset loops, simulated on 0.02 mm cells against the V's depth: both clean, neither leaves a cell uncut (the loops had left the neck between the O and the K), nothing cut outside the letters, each within a fifth of its time (rows 391 s, loops 434 s). Its reference is the letters alone since op_block's op16 lost its paths (e1fb4f8f, 12-13: it carved the 20 x 8 mm rectangle round them before, rows 892 s, loops 934 s); with the rectangle still in the reference it counted 369,438 cells uncut and 0.97 mm cut outside.
 
 Hole order and chip breaking (survey item 34): `crates/marcam-core/tests/hole_order.rs`: 30
 scattered holes drilled as given and in the shortest order (every hole once, under 60% of the

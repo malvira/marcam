@@ -1,9 +1,10 @@
 //! (survey item 32: V-carve offset loops) on the op test part `op_block`: its V-carve (the
-//! 20 x 8 rectangle round the raised "OK", 30 degree V) as rows and as offset loops, simulated
-//! on 0.02 mm cells against the V's depth from the outlines. Both plan clean and leave no cell
-//! uncut. (It found the loops leaving the neck between the O and the K uncut, 507 cells up to
-//! 0.29 mm deep, where the region is narrower than the first loop's level: the necks are now
-//! cut along their ridge. On 12-12: rows 892 s, loops 934 s.)
+//! letters "OK", 30 degree V; no paths since e1fb4f8f, so not the 20 x 8 rectangle round them
+//! it had) as rows and as offset loops, simulated on 0.02 mm cells against the V's depth from
+//! the letters' outlines. Both plan clean and leave no cell uncut. (It found the loops leaving
+//! the neck between the O and the K uncut, 507 cells up to 0.29 mm deep, where the region is
+//! narrower than the first loop's level: the necks are now cut along their ridge. On 12-12,
+//! with the rectangle: rows 892 s, loops 934 s; the letters alone on 12-16: see docs/testing.md.)
 
 mod op_parts;
 
@@ -47,8 +48,7 @@ fn op_block_vcarve_offset_loops() {
             .take(600)
             .collect::<String>()
     );
-    let mut paths = marcam::engrave::outline_text("OK", 3.5, [28.0, 22.5], 0.0, 0.12).unwrap();
-    paths.push(vec![[20.0, 20.0], [40.0, 20.0], [40.0, 28.0], [20.0, 28.0]]);
+    let paths = marcam::engrave::outline_text("OK", 3.5, [28.0, 22.5], 0.0, 0.12).unwrap();
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     for q in paths.iter().flatten() {
         for k in 0..2 {
@@ -125,5 +125,13 @@ fn op_block_vcarve_offset_loops() {
         }
         eprintln!("{pat}: {} lines {:.0} s issues {} gouge {:.4}; worst {worst:.3?}; outside cut {over:.3}; rect/letters shallow, rect/letters deep {cls:?}; missed {} cells {:?}", r.lines, r.secs, r.issues.len(), r.gouge, miss.len(), miss.iter().step_by(miss.len() / 6 + 1).collect::<Vec<_>>());
         assert!(miss.len() < 10, "{pat}: {} cells left uncut", miss.len());
+        // (the letters alone on 12-16: rows 391 s, loops 434 s; a change of more than a fifth
+        // is looked at)
+        let band = if pat == "raster" { 391.0 } else { 434.0 };
+        assert!(
+            (0.8 * band..1.2 * band).contains(&r.secs),
+            "{pat}: {:.0} s",
+            r.secs
+        );
     }
 }
