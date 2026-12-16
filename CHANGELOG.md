@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A check of Material left on 3-axis vise setups (2026-12-16)
+
+Mar asked whether Material left works for 3-axis setups as well as the 4th axis: it does, and usereye's new "material left in the vise" now checks it (with the GPU) on the plate example's vise block and on a flipped setup whose stock is carried from the setup before: the colours on the machined faces, the uncut stock's colour elsewhere, no overcut, the earlier setup's cuts shown, and the view settling. Tests only.
+
 ### The roughing-to-the-block-edge tests leave the workholding check's warnings to it (2026-12-16)
 
 GitHub's full run full-33 went red in rough_edge.rs: since the workholding check (survey item 31) joined the jaw check, its warning that roughing a part only 2 mm smaller than its block leaves the gripped faces 0.2 to 0.41 mm thick below the jaws' top made the tests' "no cut into the jaws" fail. The plan is unchanged and the warning is right; the tests check cuts into the jaws alone. Tests only.

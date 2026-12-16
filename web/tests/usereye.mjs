@@ -354,6 +354,7 @@ const SECTION_S = {
   "the impeller's material left turned on": [0, 0],
   "the impeller's material left": [0, 0],
   "an overcut in fuchsia": [0, 0],
+  "material left in the vise": [0, 0],
 };
 let shardPlan = null;
 const shardOf = (heading) => {
@@ -6371,6 +6372,114 @@ try {
       await stop();
     }
     await clean("sharp in the vise");
+  }
+  // ---------------------------------------------------------------- material left in the vise
+  // (Mar: "does material left view work for all setup types? 4th axis and 3 axis" ... "yes." to a
+  // check of it) Material left turned on for 3-axis vise setups, as it is on the impeller and the
+  // knob: (1) the plate example's block, all its operations planned; (2) the flip test part's
+  // flipped setup, its stock carried from the setup before (its pocket, cut there, now underneath).
+  // Each: the sharp picture whole and staying so; its stock pixels read back (each one's distance
+  // to the part, which picks its colour): the ramp's on the machined faces, at the part on the
+  // finished ones, the uncut stock's colour on the rest, no overcut; on the screen the colours
+  // changed from the simulation's and no fuchsia
+  if (want("material left in the vise")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    const soft = await softDrawn();
+    if (soft) console.log(`      (skipped: ${soft}; MARCAM_E2E_GPU=1 for it)`);
+    else {
+      const press = async (title, on = true) => {
+        const b = await read(`(() => { const b = [...document.querySelectorAll('.view-toggles button')].find((b) => /${title}/.test(b.title)); if (!b) return null; const r = b.getBoundingClientRect(); return (b.getAttribute('aria-pressed') === 'true') === ${on} ? null : [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        if (b) await drag(b, b, 1);
+      };
+      const pathsOff = async () => {
+        for (let i = 0; i < 3 && (await read("window.__marcam.machining.state.view.paths")) !== "off"; i++) {
+          const pb = await where(".view-toggles button[data-v=paths]");
+          if (pb) await drag(pb, pb, 1);
+          await sleep(300);
+        }
+      };
+      const simmed = () => waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the stock simulated", 300000 * SLACK).catch(() => {});
+      const whole = (left) => waitFor(() => read(`(() => { const m = window.__marcam.machining.state; return m.exact?.uniforms.exLeftMode.value === ${left ? 1 : 0} && !!m.exact.complete && m.exact.quad.visible; })()`), "the sharp picture whole", 120000 * SLACK).catch(() => false);
+      // (whole, and still whole 2 s on: the view settled, not drawn again and again)
+      const stays = () => read("(async () => { const m = window.__marcam.machining.state; let off = 0; for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 50)); if (!m.exact?.complete) off++; } return off; })()");
+      // (the stock's pixels in the sharp picture: each one's distance to the part, as its colour is picked)
+      const pixels = () => read(`(() => { const v = window.__marcam.state.three, r = v.renderer, e = window.__marcam.machining.state.exact, gl = r.getContext(); const rt = e.prev.rt, W = rt.width, H = rt.height; const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(rt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); const px = new Float32Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
+        const o = { stock: 0, ramp: 0, atPart: 0, left: 0, uncut: 0, over: 0, capped: 0 }; for (let k = 3; k < px.length; k += 4) { const w = px[k]; if (w <= 0.5) continue; if (w > 2.75) { o.capped++; continue; } o.stock++; const base = w < 1.125 ? 1 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2; const d = (w - base) * 512; if (d >= 14.5) o.uncut++; else if (d >= 14.125) o.over++; else { o.ramp++; if (d < 0.05) o.atPart++; else o.left++; } } return o; })()`);
+      // (on the screen: the pixels that changed from the simulation's colours, and the fuchsia ones,
+      // the colour bar left out)
+      const screen = async (name, before) => {
+        const vr = await viewRect();
+        const img = await shot(name);
+        const bar = await read("(() => { const e = document.getElementById('leftBar'); const r = e && e.getBoundingClientRect(); return r && r.width ? [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2] : [0, 0, 0, 0]; })()");
+        let fuchsia = 0, changed = 0;
+        for (let y = vr[1]; y < vr[1] + vr[3]; y++)
+          for (let x = vr[0]; x < vr[0] + vr[2]; x++) {
+            if (x >= bar[0] && x < bar[2] && y >= bar[1] && y < bar[3]) continue;
+            const [r, g, b] = img.at(x, y);
+            if (r > 120 && b > 120 && g < 0.35 * Math.min(r, b)) fuchsia++;
+            const q = before?.at(x, y);
+            if (q && Math.abs(r - q[0]) + Math.abs(g - q[1]) + Math.abs(b - q[2]) > 40) changed++;
+          }
+        return { img, fuchsia, changed };
+      };
+      // ---- (1) the plate example's block, all its operations
+      await read("(() => { window.confirm = () => true; const s = document.getElementById('example'); s.value = 'plate'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await click("#loadExample");
+      await settled();
+      await press("Simulated stock");
+      await pathsOff();
+      await read("(() => { const o = window.__marcam.state.three.scene.getObjectByName('wcsTriad'); if (o) Object.defineProperty(o, 'visible', { get: () => false, set() {}, configurable: true }); return !!o; })()");
+      await simmed();
+      await whole(false);
+      await sleep(500);
+      const sim1 = await screen("vise_left_off");
+      await press("Material left");
+      const w1 = await whole(true);
+      const off1 = await stays();
+      const p1 = await pixels();
+      const s1 = await screen("vise_left_on", sim1.img);
+      const ops1 = await read("window.__marcam.machining.state.session?.ops?.length || 0");
+      check("the plate's vise block, all its operations, Material left on: its sharp picture whole and staying so",
+        !!w1 && off1 === 0, JSON.stringify({ whole: w1, offFor50msTimes: off1 }));
+      check("the plate's vise block, Material left on: its machined faces in the ramp's colours (some at the part), the rest of the block the uncut stock's, no overcut",
+        ops1 >= 2 && p1.ramp > 2000 && p1.atPart > 500 && p1.uncut > 2000 && p1.over === 0 && p1.capped < 0.03 * p1.stock, JSON.stringify({ ops: ops1, ...p1 }));
+      check("the plate's vise block, Material left on: on the screen, the stock's colours changed from the simulation's, no fuchsia",
+        s1.changed > 3000 && s1.fuchsia < 20, JSON.stringify({ changed: s1.changed, fuchsia: s1.fuchsia }));
+      // ---- (2) the flip test part's flipped setup, its stock carried from the setup before
+      await read("(() => { window.confirm = () => true; return true; })()");
+      {
+        const doc = await S("DOM.getDocument");
+        const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+        await S("DOM.setFileInputFiles", { files: [join(dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "fixtures", "flip", "flip_register_before_after.marcam")], nodeId });
+      }
+      await waitFor(() => read("document.querySelectorAll('#tree .tree-setup[data-setup]').length > 3 && document.body.dataset.state !== 'busy'"), "the flip project opened", 120000 * SLACK);
+      await opened();
+      await click('#tree .tree-setup[data-setup="before_flip"] [data-act=setup]');
+      await settled();
+      await press("Simulated stock");
+      await pathsOff();
+      await press("Material left");
+      await simmed();
+      const w2 = await whole(true);
+      const off2 = await stays();
+      const base = await read("window.__marcam.machining.state.exact?.base || 0");
+      const top = await pixels();
+      const s2 = await screen("vise_flipped_left_on");
+      // (from underneath: the old top, its pocket cut in the setup before)
+      await read("(() => { const v = window.__marcam.state.three, T = v.THREE; const b = new T.Box3().setFromObject(v.groups.part), c = b.getCenter(new T.Vector3()); v.controls.target.copy(c); v.camera.position.copy(c).add(new T.Vector3(25, -45, -70)); v.camera.updateMatrixWorld(); v.controls.update(); v.controls.dispatchEvent({ type: 'change' }); return true; })()");
+      await sleep(500);
+      const w3 = await whole(true);
+      const under = await pixels();
+      const s3 = await screen("vise_flipped_left_under");
+      check("the flipped vise setup (stock carried from the setup before), Material left on: its sharp picture whole and staying so, the setup before's cuts carried in",
+        !!w2 && off2 === 0 && !!w3 && base > 0, JSON.stringify({ whole: w2, offFor50msTimes: off2, under: w3, carriedPieces: base }));
+      check("the flipped vise setup, Material left on: from above its faced bottom in the ramp's colours; from underneath the setup before's pocket at the part; uncut stock beside; no overcut",
+        top.ramp > 2000 && under.atPart > 500 && under.uncut > 500 && top.over === 0 && under.over === 0, JSON.stringify({ top, under }));
+      check("the flipped vise setup, Material left on: no fuchsia on the screen, from above or underneath", s2.fuchsia < 20 && s3.fuchsia < 20, JSON.stringify({ above: s2.fuchsia, under: s3.fuchsia }));
+    }
+    await clean("material left in the vise");
   }
   // (Mar: "yes i want them") an operation selected, its faces to pick on: the stock drawn exact as
   // without it, at rest, turned and played, the picks over it and still picked by a click (through

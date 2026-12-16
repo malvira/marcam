@@ -872,6 +872,8 @@ fuchsia"). Every Material left check and
 screenshot is run with the GPU (`MARCAM_E2E_GPU=1`): in software GL (usereye's default) the sharp
 picture is never built and the stock shown is the simulation's own surface.
 
+Material left on 3-axis vise setups (Mar, 2026-12-16; usereye's "material left in the vise", with the GPU only: `MARCAM_E2E_GPU=1`, software GL never builds the sharp picture): the plate example's block with all its operations, and the flip test part's flipped setup (`tests/fixtures/flip/flip_register_before_after.marcam`, stock carried from the setup before), Material left turned on: the sharp picture whole and still whole 2 s on; the stock's pixels read back (each one's distance to the part, which picks its colour) in the ramp's colours on the machined faces, some at the part, the uncut stock's colour on the rest, none an overcut; on the screen the colours changed from the simulation's and no fuchsia; the flipped setup's carried cuts in its picture and, seen from underneath, the setup before's pocket at the part.
+
 Operations paused (an operation added: paused, its pause mark read in the pixels, its setting typed
 with no plan made, resumed with one plan of it alone; a planned one paused from its tick, the ones
 after it waiting): usereye's "operations paused", in the app as it is. The other browser tests open
