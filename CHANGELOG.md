@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The roughing-to-the-block-edge tests leave the workholding check's warnings to it (2026-12-16)
+
+GitHub's full run full-33 went red in rough_edge.rs: since the workholding check (survey item 31) joined the jaw check, its warning that roughing a part only 2 mm smaller than its block leaves the gripped faces 0.2 to 0.41 mm thick below the jaws' top made the tests' "no cut into the jaws" fail. The plan is unchanged and the warning is right; the tests check cuts into the jaws alone. Tests only.
+
 ### V-carve offset loops and male inlay plugs (survey item 32, branch feature/survey-32-vcarve)
 
 - A V-carve takes a Pattern (advanced): "raster", the default, rows across as before, or
