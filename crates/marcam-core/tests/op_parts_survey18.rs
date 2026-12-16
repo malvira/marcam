@@ -144,8 +144,11 @@ fn op_block_trochoidal_slots() {
     }
     let (b, a) = (got[0], got[1]);
     assert!(a.2 < b.2 / 5.0 && a.1 < b.1 / 3.0, "{got:?}");
-    assert!(a.0 < 1.5 * b.0, "{got:?}");
-    // (52 mm of full slot and 2,862 s on 12-12: a change of more than a fifth is looked at)
+    // (2.0: main's straight slotting got quicker, 2,366 s on 12-12 to 1,694 s on 12-16, the loops
+    // 2,862 to 3,034 s)
+    assert!(a.0 < 2.0 * b.0, "{got:?}");
+    // (52 mm of full slot and 2,862 s on 12-12, 54 mm and 3,034 s on 12-16: a change of more than
+    // a fifth is looked at)
     assert!((40.0..65.0).contains(&a.2), "{got:?}");
     assert!((2300.0..3450.0).contains(&a.0), "{got:?}");
 }
