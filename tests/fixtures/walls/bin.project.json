@@ -1,0 +1,25 @@
+{
+  "schema_version": "0.2",
+  "name": "bin walls",
+  "models": [
+    { "id": "bin", "name": "bin", "kind": "mesh", "file": "bin.stl" }
+  ],
+  "tools": [
+    { "number": 1, "description": "3.175 mm flat", "kind": "flat", "diameter": 3.175, "flute_length": 30 }
+  ],
+  "setups": [
+    {
+      "id": "vise",
+      "name": "Vise, open side up",
+      "machine": "makera-z1-4axis",
+      "kind": "vise",
+      "stock": { "shape": "box", "min": [-24.0, -24.0, 0.0], "max": [24.0, 24.0, 26.0] },
+      "clearance": 3.0,
+      "holding": { "kind": "vise", "tailstock": false },
+      "part": ["bin"],
+      "spindle_rpm": 12000,
+      "operations": [],
+      "outputs": []
+    }
+  ]
+}

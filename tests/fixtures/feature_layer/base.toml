@@ -1,0 +1,68 @@
+# Survey item 44 before/after: machining features (STEP-NC-style). plate.scad: a plate with four
+# 6 mm holes. Both setups spot, drill and chamfer the four holes (three operations, each with
+# the same four picks). "before": each operation keeps its own picks, as it was. "after": the
+# operations name one feature, f1 (the four holes), found again once when the model changes
+# (plate_b.stl: a pocket added elsewhere; plate_c.stl: one hole gone; see tests/feature_layer.rs).
+schema_version = "0.2"
+name = "feature_layer_before_after"
+
+[[models]]
+id = "plate"
+name = "plate.stl"
+kind = "mesh"
+file = "plate_a.stl"
+
+[[tools]]
+number = 1
+description = "3 spot (flat)"
+kind = "flat"
+diameter = 3.0
+flute_length = 12.0
+
+[[tools]]
+number = 2
+description = "3 drill (flat)"
+kind = "flat"
+diameter = 3.0
+flute_length = 20.0
+
+[[tools]]
+number = 3
+library = "makera-starter"
+tool = "chamfer-90-6"
+
+[[setups]]
+id = "before"
+name = "Before: each operation its own picks (as it was)"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["plate"]
+spindle_rpm = 12000
+operations = []
+outputs = []
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"
+
+[[setups]]
+id = "after"
+name = "After: the operations on one feature (new)"
+machine = "makera-z1-4axis"
+clearance = 5.0
+part = ["plate"]
+spindle_rpm = 12000
+operations = []
+outputs = []
+
+[setups.stock]
+shape = "box"
+min = [0.0, 0.0, -10.0]
+max = [60.0, 40.0, 0.0]
+
+[setups.holding]
+kind = "vise"

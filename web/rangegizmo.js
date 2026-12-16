@@ -15,6 +15,14 @@
 // to the stock's surface is emptied (the stock's). On the bar without a 3+1 frame (engrave,
 // V-carve wrapped round it) they are radii. A flank chamfer's corner ([x, r]): one X handle and
 // one out from the bar.
+// (Mar: "3axis facing should have handles to set full boundary as well as depth") a facing's X and
+// Y ranges are the area it faces (unset: the stock's, drawn as its box) and its depth's handle the
+// bottom of the cut. Lengths snap as the stock's handles do (dragsnap.js): 0.1 mm, Shift held
+// 0.01 mm and a tenth of the travel, no jump as Shift goes down or up. While a handle is held the
+// body has the class "handle-dragging": the form is not applied (nor drawn again) under it, so a
+// drag is one edit and one plan, on release.
+
+import { dragSnap } from "./dragsnap.js";
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -80,7 +88,8 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const has = new Set(info.keys);
     const rotary = !info.box;
     const R = rotary ? info.radius || Math.max(stock.max.y, -stock.min.y, stock.max.z, -stock.min.z) : 0;
-    const pb = part || stock;
+    // (a facing's area unset: the stock's, as it faces)
+    const pb = info.area === "stock" ? stock : part || stock;
     // (3+1 on the bar: its box in the frame turned to its A)
     const three = has.has("y_range") || has.has("floor") || (rotary && info.indexed);
     const c = { rotary, three, has, R, index: rotary && three ? info.index || 0 : 0, ends: part ? [r2(part.min.x), r2(part.max.x)] : [] };
@@ -232,12 +241,15 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
-    // (the press that dragged a handle is no click on the part)
+    // (the press that dragged a handle is no click on the part; nor one on a handle that did not
+    // move: the first click of a double-click to reset it deselected a facing, clicked through to
+    // the empty view behind it)
     $("view3d").addEventListener(
       "click",
       (ev) => {
-        if (!g.dragged) return;
+        if (!g.dragged && !g.onHandle) return;
         g.dragged = false;
+        g.onHandle = false;
         ev.stopImmediatePropagation();
       },
       true,
@@ -456,6 +468,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
   }
 
   function down(ev) {
+    g.onHandle = false;
     if (!g.root?.visible || ev.button !== 0) return;
     rayAt(ev);
     const picks = g.handles.filter((h) => h.visible && h.parent.visible).map((h) => h.userData.pick);
@@ -491,13 +504,18 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       dr.t0 = along(ev, p, local);
       if (dr.t0 == null) return;
       dr.from = key === "x_range" ? c.x[i] : key === "y_range" ? c.y[i] : key === "floor" ? c.floor : key === "top" ? c.zTop : key === "depth" ? c.zBot : c.minR;
+      // (the snaps, dragsnap.js: a depth is snapped itself, growing as its bottom goes down)
+      dr.s = key === "depth" ? { from: r2(c.zTop - c.zBot), k: -1 } : { from: dr.from, k: 1 };
+      Object.assign(dr.s, { t0: dr.t0, value: null, fine: ev.shiftKey, at: dr.t0 });
     }
+    document.body.classList.add("handle-dragging");
     ev.stopImmediatePropagation();
     ev.preventDefault();
     v.renderer.domElement.setPointerCapture?.(ev.pointerId);
     v.controls.enabled = false;
     g.drag = dr;
     g.dragged = false;
+    g.onHandle = true;
   }
 
   /** A handle double-clicked: its limit back to its full range (the whole turn for A; else the
@@ -595,10 +613,13 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     } else {
       const t = along(ev, dr.p, dr.d);
       if (t == null) return;
-      const raw = dr.from + t - dr.t0;
-      let v = r1(raw), at = "";
+      const fine = ev.shiftKey;
+      let v = dragSnap(dr.s, t, fine), at = "";
+      // (unsnapped; a depth's: the bottom's Z)
+      const raw = dr.key === "depth" ? c.zTop - dr.s.raw : dr.s.raw;
       if (dr.key === "x_range") {
-        const k = c.ends.findIndex((q) => Math.abs(q - raw) < SNAP);
+        // (held at the part's ends, not while Shift is: fine steps go past them)
+        const k = fine ? -1 : c.ends.findIndex((q) => Math.abs(q - raw) < SNAP);
         if (k >= 0) (v = c.ends[k]), (at = k === 0 ? " · the part's back" : " · the part's front");
         const both = [...c.x];
         both[dr.i] = v;
@@ -628,12 +649,15 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       } else if (dr.key === "depth") {
         // (the bottom of the cut dragged: the depth below the top)
         field = c.depthKey;
-        value = Math.max(0.01, r1(c.zTop - raw));
+        value = Math.max(0.01, v);
         text = `${c.depthKey === "max_depth" ? "deepest" : "depth"} ${fmt(value)} · bottom ${c.rotary && !c.three ? "r" : "Z"} ${fmt(c.zTop - value)}`;
       } else {
         value = Math.max(0, Math.min(v, r1(c.R)));
         text = `tip above r ${fmt(value)} (Ø${fmt(2 * value)})`;
       }
+      // (the value shown: where Shift going down or up starts again from)
+      dr.s.value = dr.key === "x_range" || dr.key === "y_range" ? v : typeof value === "number" ? value : v;
+      if (fine) text += " · fine (Shift)";
     }
     g.dragged = true;
     dr.value = value;
@@ -657,6 +681,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const dr = g.drag;
     if (!dr) return;
     g.drag = null;
+    document.body.classList.remove("handle-dragging");
     g.readout.classList.add("hidden");
     state.three.controls.enabled = true;
     if (dr.value != null) write(dr.field || dr.key, dr.value, true);
@@ -685,6 +710,7 @@ export function rangeHandles({ state, rangeInfo, $ }) {
   function drop() {
     if (!g.root) return;
     g.drag = null;
+    document.body.classList.remove("handle-dragging");
     g.root.visible = false;
     g.readout?.classList.add("hidden");
     state.three.scene.remove(g.root);
