@@ -7,6 +7,21 @@
 import { setupDialog } from "./setupdialog.js";
 import { applyDefault } from "./fixturepresets.js";
 import { revolveProfile } from "./meshes.js";
+import { encodeStl, isAsciiStl, parseAsciiStl } from "./stl.js";
+
+export { encodeStl };
+
+/** Bytes of base64 text `b64`. (Not Uint8Array.from with a function: a call a byte, seconds
+ *  for a big part file.) */
+export function fromBase64(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+/** Part files larger than this: how long reading one has taken said as it goes. */
+const BIG_PART = 8 << 20;
 
 /** The file format Save writes: the project, and the mesh bytes it names, in one file. */
 export const FILE_FORMAT = "marcam-project";
@@ -51,8 +66,6 @@ export const KINDS = {
   vise: "3-axis vise",
 };
 
-const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 // ------------------------------------------------------------------ STL
 
@@ -68,16 +81,34 @@ export function parseStl(bytes) {
       return { tris, ascii: false };
     }
   }
-  const head = dec.decode(b.subarray(0, Math.min(b.length, 512))).trimStart();
-  if (head.startsWith("solid")) {
-    const text = dec.decode(b);
-    const vals = [];
-    const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;
-    for (let m; (m = re.exec(text)); ) vals.push(+m[1], +m[2], +m[3]);
-    if (vals.length && vals.length % 9 === 0 && vals.every(Number.isFinite)) return { tris: new Float32Array(vals), ascii: true };
-    throw new Error("this ASCII STL has no complete triangles (facets of three vertices)");
-  }
+  if (isAsciiStl(b)) return { tris: parseAsciiStl(b), ascii: true };
   throw new Error("not an STL file: neither a binary STL (its size does not match its triangle count) nor an ASCII one (it does not start with \"solid\")");
+}
+
+/**
+ * ASCII STL `bytes` as a binary STL, read in a worker (stl-worker.js): a 140 MB file takes
+ * seconds there, and the page goes on meanwhile. `progress(f)`: the share read so far (0..1).
+ * Without workers (node), read here.
+ */
+export function asciiToBinary(bytes, name = "", progress) {
+  if (typeof Worker === "undefined") return Promise.resolve(encodeStl(parseAsciiStl(bytes, progress), `marcam: ${name || "part"}`));
+  const w = new Worker(new URL("./stl-worker.js", import.meta.url), { type: "module" });
+  return new Promise((resolve, reject) => {
+    w.onerror = (e) => reject(new Error(e.message || "the STL reader could not be started"));
+    w.onmessage = ({ data }) => {
+      if (data.progress !== undefined) return progress?.(data.progress);
+      if (data.error) reject(new Error(data.error));
+      else resolve(data.stl);
+    };
+    // (a copy: the caller keeps its bytes)
+    w.postMessage({ bytes, name });
+  }).finally(() => w.terminate());
+}
+
+/** `bytes` as the page keeps a part file: an ASCII STL as a binary one (asciiToBinary); anything
+ *  else as it is. */
+export async function binaryPartFile(bytes, name, progress) {
+  return bytes && isAsciiStl(bytes) ? asciiToBinary(bytes, name, progress) : bytes;
 }
 
 /**
@@ -85,8 +116,10 @@ export function parseStl(bytes) {
  * the first time one is opened). A STEP also gives `step`: its own bytes (kept: the project saves
  * the STEP), the STL with its faces numbered (what the engine reads), and what was in it.
  */
-export async function readPart(bytes, name = "") {
+export async function readPart(bytes, name = "", progress) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // (an ASCII STL: read in a worker, the page never held up by it)
+  if (!/\.(scad|step|stp)$/i.test(name) && isAsciiStl(b)) return { ...parseStl(await asciiToBinary(b, name, progress)), ascii: true };
   // (an OpenSCAD part: run, the STL it makes; `scad` keeps its text, variables and values)
   if (/\.scad$/i.test(name)) {
     const { openScad } = await import("./scad.js");
@@ -105,25 +138,6 @@ export function partSummary(parsed) {
   if (parsed.scad) return `OpenSCAD, ${parsed.scad.params.length} variables, ${n} triangles`;
   if (parsed.step) return `STEP, ${parsed.step.bodies} bod${parsed.step.bodies === 1 ? "y" : "ies"}, ${parsed.step.faces} faces, ${n} triangles`;
   return `${parsed.ascii ? "ASCII" : "binary"} STL, ${n} triangles`;
-}
-
-/** Binary STL bytes of triangles (9 floats each), with normals. */
-export function encodeStl(tris, header = "marcam") {
-  const n = tris.length / 9;
-  const out = new Uint8Array(84 + 50 * n);
-  out.set(enc.encode(header).subarray(0, 80));
-  const dv = new DataView(out.buffer);
-  dv.setUint32(80, n, true);
-  for (let t = 0; t < n; t++) {
-    const p = tris.subarray(9 * t, 9 * t + 9);
-    const u = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], v = [p[6] - p[0], p[7] - p[1], p[8] - p[2]];
-    const nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const len = Math.hypot(...nn) || 1;
-    const o = 84 + 50 * t;
-    for (let k = 0; k < 3; k++) dv.setFloat32(o + 4 * k, nn[k] / len, true);
-    for (let k = 0; k < 9; k++) dv.setFloat32(o + 12 + 4 * k, p[k], true);
-  }
-  return out;
 }
 
 /** The engine's rotation (MeshSource.rotate): degrees about X, then Y, then Z; quarter turns
@@ -255,6 +269,69 @@ function turning(tris, map) {
     if (mean <= 0.5 * tol && d[Math.floor(0.95 * BINS)] <= tol) return { k, at: [cy, cz] };
   }
   return none;
+}
+
+/** Where a part that does not turn about X (a flat on one side, a hole off the axis) is round
+ *  about: the centre of the circle its outline across X follows, where it reaches out (a flat
+ *  or a pocket in the side falls inside that circle, and is left out of it), or null where its
+ *  outline is not round enough for one (at most half of it within 0.2% of the circle). (op test
+ *  parts: op_sculpt, a flat on one side, was put on by its box's middle, 0.25 mm off its axis.)
+ *  `map` and the bounds `lo`, `hi` as `turning`'s. */
+function roundAbout(tris, map, lo, hi) {
+  const BINS = 360;
+  const [y0, z0] = [(lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const far = new Array(BINS).fill(null);
+  for (let i = 0; i < tris.length / 3; i++) {
+    const q = map([tris[3 * i], tris[3 * i + 1], tris[3 * i + 2]]);
+    const [y, z] = [q[1] - y0, q[2] - z0];
+    const r = Math.hypot(y, z);
+    const k = Math.min(BINS - 1, Math.floor((((Math.atan2(z, y) * 180) / Math.PI) + 360) % 360));
+    if (!far[k] || far[k][2] < r) far[k] = [y, z, r];
+  }
+  let pts = far.filter(Boolean);
+  if (pts.length < BINS / 4) return null;
+  // (Kasa's fit: the circle through them in the least squares; then again on those not inside it)
+  const fit = (ps) => {
+    let [sx, sy, sxx, syy, sxy, sxz, syz, sz] = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (const [x, y] of ps) {
+      const z = x * x + y * y;
+      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * z; syz += y * z; sz += z;
+    }
+    const n = ps.length;
+    // [sxx sxy sx; sxy syy sy; sx sy n] [a b c] = [sxz syz sz]: x^2 + y^2 = a x + b y + c
+    const m = [[sxx, sxy, sx, sxz], [sxy, syy, sy, syz], [sx, sy, n, sz]];
+    for (let c = 0; c < 3; c++) {
+      let piv = c;
+      for (let r = c + 1; r < 3; r++) if (Math.abs(m[r][c]) > Math.abs(m[piv][c])) piv = r;
+      [m[c], m[piv]] = [m[piv], m[c]];
+      if (Math.abs(m[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 3; r++) {
+        if (r === c) continue;
+        const f = m[r][c] / m[c][c];
+        for (let k = c; k < 4; k++) m[r][k] -= f * m[c][k];
+      }
+    }
+    const [a, b, c] = [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]];
+    const cx = a / 2, cy = b / 2;
+    return { cx, cy, r: Math.sqrt(Math.max(0, c + cx * cx + cy * cy)) };
+  };
+  let c = fit(pts);
+  const all = pts;
+  for (let it = 0; it < 12 && c; it++) {
+    const tol = 0.002 * c.r;
+    const keep = all.filter(([x, y]) => Math.hypot(x - c.cx, y - c.cy) >= c.r - tol);
+    if (keep.length < 3) return null;
+    const next = fit(keep);
+    if (!next) return null;
+    const moved = Math.hypot(next.cx - c.cx, next.cy - c.cy) + Math.abs(next.r - c.r);
+    (c = next), (pts = keep);
+    if (moved < 1e-9 * Math.max(1, c.r)) break;
+  }
+  if (!c) return null;
+  const tol = 0.002 * c.r;
+  const on = all.filter(([x, y]) => Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r) <= tol).length;
+  const out = all.some(([x, y]) => Math.hypot(x - c.cx, y - c.cy) > c.r + tol);
+  return on >= all.length / 2 && !out ? [y0 + c.cx, z0 + c.cy] : null;
 }
 
 /** The model axis to put along the bar on the 4th axis: X, unless the part clearly turns about
@@ -561,8 +638,9 @@ export function placePart(tris, opts = {}) {
     return { axis: ax, translate, stock, size };
   }
   // (Mar's impeller: put on by its box's middle, its hub 0.57 mm off the axis) on the axis where it
-  // turns about, round or the same every k-th of a turn; else by its box's middle
-  const turns = turning(tris, map).at;
+  // turns about, round or the same every k-th of a turn; else where its outline is round about
+  // (a flat on one side); else by its box's middle
+  const turns = turning(tris, map).at ?? roundAbout(tris, map, lo, hi);
   const [cy, cz] = turns ?? [(lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   const shift = opts.origin ?? 0;
   const translate = [-hi[0] + shift, -cy, -cz];
@@ -873,7 +951,7 @@ export function setupProject(ctx) {
   /** A bundle (.marcam): its project.toml, the part file it names, its view (view.json). */
   async function openBundle(bytes, fileName) {
     const { result } = await engine("bundleRead", bytes);
-    const un = (b64s) => Uint8Array.from(atob(b64s), (c) => c.charCodeAt(0));
+    const un = fromBase64;
     const wanted = meshFileOf(result.project);
     // (a stock's file is not the part)
     const stocks = new Set((result.project.setups || []).filter((s) => s.stock?.shape === "file").map((s) => s.stock.file));
@@ -896,15 +974,37 @@ export function setupProject(ctx) {
     const others = new Set((result.project.models || []).filter((m) => m.kind === "mesh" && m.file && m.file !== part?.name).map((m) => m.file));
     // (and the setups' stocks from files)
     for (const s of result.project.setups || []) if (s.stock?.shape === "file" && s.stock.file) others.add(s.stock.file);
+    // (an ASCII STL among them: read as a binary one, in a worker; how long so far said)
+    const ascii = [part, ...result.files.filter((f) => others.has(f.name))].filter(Boolean);
+    const conv = new Map();
+    for (const f of ascii) {
+      const b = un(f.bytes);
+      if (!isAsciiStl(b)) continue;
+      const t0 = performance.now();
+      const tell = () => {
+        const s = Math.round((performance.now() - t0) / 1000);
+        setStatus(`Reading ${f.name}...${s >= 2 ? ` ${s >= 60 ? `${Math.floor(s / 60)} min ` : ""}${s % 60} s` : ""}`, "busy");
+      };
+      tell();
+      const tick = setInterval(tell, 1000);
+      try {
+        conv.set(f.name, await asciiToBinary(b, f.name));
+      } finally {
+        clearInterval(tick);
+      }
+    }
+    const fileBytes = (f) => conv.get(f.name) ?? un(f.bytes);
     // (an OpenSCAD part: its .scad and values beside its STL)
-    const { fromSidecar } = await import("./scad.js");
+    const { fromSidecar, relisted } = await import("./scad.js");
     const beside = result.files.filter((f) => /\.scad(\.json)?$/i.test(f.name)).map((f) => ({ name: f.name, bytes: un(f.bytes) }));
-    const scadOf = (name) => fromSidecar(name, beside);
-    const extras = result.files.filter((f) => others.has(f.name)).map((f) => {
-      const scad = scadOf(f.name);
-      return [f.name, { bytes: un(f.bytes), name: f.name, ...(scad ? { scad } : {}) }];
-    });
-    await openParsed({ project: result.project, mesh: part ? un(part.bytes) : null, meshName: part?.name || "", view, extras, scad: part && scadOf(part.name), toolpaths }, fileName);
+    // (a CRLF .scad saved with the list the WebAssembly OpenSCAD gave it before scadSource: listed again)
+    const scadOf = (name) => relisted(fromSidecar(name, beside));
+    const extras = [];
+    for (const f of result.files.filter((f) => others.has(f.name))) {
+      const scad = await scadOf(f.name);
+      extras.push([f.name, { bytes: fileBytes(f), name: f.name, ...(scad ? { scad } : {}) }]);
+    }
+    await openParsed({ project: result.project, mesh: part ? fileBytes(part) : null, meshName: part?.name || "", view, extras, scad: part && (await scadOf(part.name)), toolpaths }, fileName);
   }
 
   async function openText(text, fileName) {
@@ -954,6 +1054,23 @@ export function setupProject(ctx) {
     clean(name);
     const sm = project.machine ?? project.setups?.[0]?.machine;
     if (sm) ctx.selectMachine(sm);
+    // (a project the engine cannot read, a tool entry it does not know, opened as if it were fine:
+    // the tree said why, the page "Opened", Generate offered) what is wrong said, as the CLI says
+    // it, and nothing offered to plan
+    let bad = null;
+    try {
+      await engine("checkProject", project);
+    } catch (e) {
+      bad = e.message;
+    }
+    if (epoch !== state.epoch) return;
+    if (bad) {
+      clearResults("");
+      await refreshAll();
+      setStatus("Open failed", "error");
+      showError(`${fileName || name}: ${bad}`);
+      return;
+    }
     if (wanted && !mesh) {
       clearResults("");
       await refreshAll();
@@ -974,6 +1091,10 @@ export function setupProject(ctx) {
     // opened, not planned: Generate when ready (it can take a while)
     clearResults(`Opened ${name}. Generate to plan its toolpaths.`, ["generate"]);
     await refreshAll();
+    // (Mar, 2026-12-15: the tree steady) its setup's Detected: line in before it says Opened: it
+    // came in 50 ms after, and moved the setups below 21 px under a click
+    await window.__marcam.tree?.detecting?.();
+    if (epoch !== state.epoch) return;
     // (its plan begun meanwhile, the tree slow to fill: the page said "Opened", ready, while it
     // planned, and Generate stayed disabled under it)
     if (!state.planning) setStatus(`Opened ${name}`, "ready");
@@ -1432,7 +1553,8 @@ export function setupProject(ctx) {
     };
     const tell = () => setStatus(said(), "busy");
     tell();
-    const tick = scad ? setInterval(() => mine === reading && gen === state.tree?.gen && (/^Rendering /.test($("status").textContent) || document.body.dataset.state !== "busy") && tell(), 1000) : 0;
+    // (and a big file: an ASCII STL of 140 MB takes seconds, read in a worker)
+    const tick = scad || file.size > BIG_PART ? setInterval(() => mine === reading && gen === state.tree?.gen && (/^(Rendering|Reading) /.test($("status").textContent) || document.body.dataset.state !== "busy") && tell(), 1000) : 0;
     try {
       const part = await readPart(new Uint8Array(await file.arrayBuffer()), file.name);
       return mine === reading && gen === state.tree?.gen ? part : null;

@@ -109,7 +109,42 @@ fn fit_arc(p0: [f64; 3], moves: &[Move], tol: f64) -> Option<Arc> {
             _ => break,
         }
     }
-    let feed = feed?;
+    fit_arc_pts(&pts, feed?, tol)
+}
+
+/// (survey item 26) The longest run of rotary `Cut` moves from `p0` (X, radius) at the same A
+/// and feed, none descending faster than `plunge` allows at that feed, that lies on one circle
+/// in the X-Z plane within `tol` (an arc in G18; the circle's first coordinate X, its second Z).
+fn fit_arc_xz(p0: [f64; 2], a: f64, moves: &[Move], tol: f64) -> Option<Arc> {
+    let mut pts = vec![[p0[0], p0[1], 0.0]];
+    let mut feed = None;
+    for m in moves {
+        match m {
+            Move::Cut {
+                x,
+                r,
+                a: ma,
+                feed: f,
+                plunge_cap,
+            } if (ma - a).abs() < 1e-9 && feed.is_none_or(|g| g == *f) && pts.len() < 2000 => {
+                let q = pts[pts.len() - 1];
+                let (dx, dz) = (x - q[0], r - q[1]);
+                // (a descent the plunge cap would slow: as its own move)
+                if dz < 0.0 && -dz / plunge_cap > dx.hypot(dz) / f {
+                    break;
+                }
+                feed = Some(*f);
+                pts.push([*x, *r, 0.0]);
+            }
+            _ => break,
+        }
+    }
+    fit_arc_pts(&pts, feed?, tol)
+}
+
+/// [`fit_arc`] on points (the circle in their first two coordinates, the third linear in the
+/// angle).
+fn fit_arc_pts(pts: &[[f64; 3]], feed: f64, tol: f64) -> Option<Arc> {
     let circle = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| -> Option<([f64; 2], f64)> {
         let d = 2.0 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
         if d.abs() < 1e-12 {
@@ -550,6 +585,12 @@ pub fn post_lines(
         y: None,
         known: [false; 4],
     };
+    // (survey item 44) the tool changes written as the changer's slots
+    let slots = opts
+        .changer_slots
+        .and_then(|k| crate::changer::fit(&crate::changer::changes(&tp.moves), k))
+        .map(|f| f.slot);
+    let mut change_n = 0usize;
     // a program that turns A (rotary moves, or a pose tilted off the vertical): its first
     // moves write A too
     let rotary = tp.reset_a
@@ -561,11 +602,29 @@ pub fn post_lines(
     let word_fn = |k: usize, v: f64| word(k, v);
     // inside an operation that asks for arcs: its tolerance; moves folded into an arc
     let mut arc_tol: Option<f64> = None;
+    // (survey item 26) rotary arcs at one A, and whether G18 is on
+    let mut xz_tol: Option<f64> = None;
+    let mut plane_xz = false;
     let mut skip = 0usize;
+    // a drilling cycle, written at its operation's first motion
+    let mut pending_cycle: Option<&crate::toolpath::DrillCycle> = None;
     // a custom toolpath posted verbatim: its lines, written at its first motion
     let mut verbatim_lines: Option<&Vec<String>> = None;
+    // (and each move's line among them, counted from its operation's marker)
+    let mut verbatim_at: Option<(&Vec<u32>, usize)> = None;
+    // a verbatim block written: its first move, and the line of each of its moves
+    let mut block: Option<(usize, Vec<usize>)> = None;
     for (mi, mv) in tp.moves.iter().enumerate() {
         before.push(out.len());
+        // (in a verbatim block, and the move after it: the line of the move before, its own)
+        if let Some((from, lines)) = &block {
+            if let Some(l) = mi.checked_sub(from + 1).and_then(|k| lines.get(k)) {
+                *before.last_mut().expect("pushed") = *l;
+            }
+            if mi >= from + lines.len() {
+                block = None;
+            }
+        }
         if skip > 0 {
             skip -= 1;
             continue;
@@ -581,7 +640,26 @@ pub fn post_lines(
                     .take_while(|m| !matches!(m, Move::Operation { .. }))
                     .count();
                 out.push("(custom toolpath: its own lines, as given)".into());
+                let first = out.len();
                 out.extend(lines.iter().cloned());
+                // each move on the line it was planned from (one with none, on the line before)
+                if let Some((at, marker)) = verbatim_at.take() {
+                    let mut last = first;
+                    let lines: Vec<usize> = (mi..mi + rest)
+                        .map(|m| {
+                            let k = m
+                                .checked_sub(marker + 1)
+                                .and_then(|k| at.get(k))
+                                .copied()
+                                .unwrap_or(0) as usize;
+                            if k > 0 && k <= lines.len() {
+                                last = first + k;
+                            }
+                            last
+                        })
+                        .collect();
+                    block = Some((mi, lines));
+                }
                 // (its modes back to the post's, if it changed them)
                 let changed = lines.iter().any(|l| {
                     let u = l.to_ascii_uppercase();
@@ -607,72 +685,95 @@ pub fn post_lines(
                 continue;
             }
         }
+        if !matches!(
+            mv,
+            Move::Operation { .. } | Move::ToolChange { .. } | Move::Comment { .. }
+        ) {
+            if let Some(c) = pending_cycle.take() {
+                // the holes as one drilling cycle, from the safe height and back to
+                // it (G98); the planned moves are what it does
+                if !s.known[2] || s.z.is_none_or(|z| (z - c.safe).abs() > 1e-9) {
+                    out.push(format!("G0 {}", word(2, c.safe)));
+                    s.z = Some(c.safe);
+                    s.known[2] = true;
+                }
+                settle(
+                    &mut out,
+                    &mut s,
+                    &word_fn,
+                    rotary,
+                    tp.safe_r,
+                    [true, true, true, false],
+                );
+                let inverse = machine.feed_mode == FeedMode::InverseTime;
+                if inverse {
+                    // (canned cycles take units per minute)
+                    out.push("G94".into());
+                }
+                let g = if c.peck.is_some() { "G83" } else { "G81" };
+                let q = c.peck.map(|q| format!(" Q{}", num(q))).unwrap_or_default();
+                for p in &c.points {
+                    out.push(format!(
+                        "G98 {g} {} {} {} R{}{q} F{:.0}",
+                        word(0, p[0]),
+                        word(1, p[1]),
+                        word(2, c.bottom),
+                        num(c.r),
+                        c.feed
+                    ));
+                }
+                out.push("G80".into());
+                if inverse {
+                    out.push("G93".into());
+                }
+                if let Some(p) = c.points.last() {
+                    s.x = Some(p[0]);
+                    s.y = Some(p[1]);
+                    s.known[0] = true;
+                    s.known[1] = true;
+                }
+                s.z = Some(c.safe);
+                // its moves: written by the cycle
+                skip = tp.moves[mi + 1..]
+                    .iter()
+                    .take_while(|m| !matches!(m, Move::Operation { .. } | Move::ToolChange { .. }))
+                    .count();
+                continue;
+            }
+        }
         match mv {
             // (written as the moves it turned into, see [`offset_poses`])
             Move::YOffset { .. } => {}
             Move::Comment { text } => out.push(comment(text)),
+            Move::Stop { text } => {
+                out.push(comment(text));
+                out.push(machine.pause.as_deref().unwrap_or("M0").into());
+                // (the operator may jog: where the machine is, unknown)
+                s.known = [false; 4];
+            }
             Move::Operation {
                 id,
                 kind,
                 arcs: fit,
                 cycle,
                 verbatim,
+                verbatim_at: at,
+                ..
             } => {
                 marks.push((*id, kind.clone(), out.len()));
                 verbatim_lines = verbatim.as_deref();
+                verbatim_at = at.as_deref().map(|at| (at, mi));
                 arc_tol = *fit;
+                // (rotary: the arcs are in X-Z, at one A; back to G17 for the next operation)
+                xz_tol = if rotary { *fit } else { None };
+                if plane_xz {
+                    out.push("G17".into());
+                    plane_xz = false;
+                }
                 if let Some(c) = cycle {
                     if machine.canned_cycles && machine.axes.is_identity() {
-                        // the holes as one drilling cycle, from the safe height and back to
-                        // it (G98); the planned moves are what it does
-                        if !s.known[2] || s.z.is_none_or(|z| (z - c.safe).abs() > 1e-9) {
-                            out.push(format!("G0 {}", word(2, c.safe)));
-                            s.z = Some(c.safe);
-                            s.known[2] = true;
-                        }
-                        settle(
-                            &mut out,
-                            &mut s,
-                            &word_fn,
-                            rotary,
-                            tp.safe_r,
-                            [true, true, true, false],
-                        );
-                        let inverse = machine.feed_mode == FeedMode::InverseTime;
-                        if inverse {
-                            // (canned cycles take units per minute)
-                            out.push("G94".into());
-                        }
-                        let g = if c.peck.is_some() { "G83" } else { "G81" };
-                        let q = c.peck.map(|q| format!(" Q{}", num(q))).unwrap_or_default();
-                        for p in &c.points {
-                            out.push(format!(
-                                "G98 {g} {} {} {} R{}{q} F{:.0}",
-                                word(0, p[0]),
-                                word(1, p[1]),
-                                word(2, c.bottom),
-                                num(c.r),
-                                c.feed
-                            ));
-                        }
-                        out.push("G80".into());
-                        if inverse {
-                            out.push("G93".into());
-                        }
-                        if let Some(p) = c.points.last() {
-                            s.x = Some(p[0]);
-                            s.y = Some(p[1]);
-                            s.known[0] = true;
-                            s.known[1] = true;
-                        }
-                        s.z = Some(c.safe);
-                        // its moves: written by the cycle
-                        skip = tp.moves[mi + 1..]
-                            .iter()
-                            .take_while(|m| {
-                                !matches!(m, Move::Operation { .. } | Move::ToolChange { .. })
-                            })
-                            .count();
+                        // (written at its first motion: after the tool change it may begin with)
+                        pending_cycle = Some(c);
                     } else {
                         out.push(
                             "(drilling: written as moves; this machine's post has no canned cycles)"
@@ -687,7 +788,7 @@ pub fn post_lines(
                     Err(e) => {
                         // planning checks this; a hand-made toolpath gets a visible stop
                         out.push(comment(&format!("marcam: {e}")));
-                        out.push("M0".into());
+                        out.push(machine.pause.as_deref().unwrap_or("M0").into());
                         continue;
                     }
                 };
@@ -744,10 +845,10 @@ pub fn post_lines(
                             FeedMode::LinearOnly => {
                                 fine_feed(if lin > 1e-9 { lin } else { da.abs() } / time)
                             }
-                            FeedMode::SurfaceSpeed => {
+                            mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
                                 let radius = (prev[1].dhypot(prev[2]) + m[1].dhypot(m[2])) / 2.0;
                                 let len = crate::machine::feed_length(
-                                    FeedMode::SurfaceSpeed,
+                                    mode,
                                     machine.surface_radius_pad,
                                     [dx, dy, dz, da],
                                     radius,
@@ -857,6 +958,11 @@ pub fn post_lines(
                 s.known[..3].fill(true);
             }
             Move::ToolChange { tool, rpm } => {
+                let tool = &slots
+                    .as_ref()
+                    .and_then(|v| v.get(change_n).copied())
+                    .unwrap_or(*tool);
+                change_n += 1;
                 out.push(fill(&machine.tool_change, *tool, *rpm, &safe));
                 out.push(fill(&machine.spindle_on, *tool, *rpm, &safe));
                 if let Some(dw) = &machine.dwell {
@@ -935,6 +1041,36 @@ pub fn post_lines(
                     [true, false, true, true],
                 );
                 let (x0, z0) = (s.x.unwrap_or(*x), s.z.unwrap_or(*r));
+                // (survey item 26) a run at one A on a circle in X-Z: one G2/G3 in G18
+                if let Some(tol) = xz_tol.filter(|_| s.x.is_some() && s.z.is_some()) {
+                    if let Some(arc) = (|| {
+                        ((a - s.a).abs() < 1e-9).then_some(())?;
+                        fit_arc_xz([x0, z0], *a, &tp.moves[mi..], tol)
+                    })() {
+                        let fw = match machine.feed_mode {
+                            FeedMode::InverseTime => format!("{:.3}", arc.feed / arc.length),
+                            FeedMode::LinearOnly => fine_feed(arc.feed),
+                            _ => format!("{:.0}", arc.feed),
+                        };
+                        // (in X-Z seen from the front, counter-clockwise is G2 in G18)
+                        out.push(format!(
+                            "{}{} {} {} I{} K{} F{fw}",
+                            if plane_xz { "" } else { "G18 " },
+                            if arc.ccw { "G2" } else { "G3" },
+                            word(0, arc.end[0]),
+                            word(2, arc.end[1]),
+                            num(arc.center[0] - x0),
+                            num(arc.center[1] - z0)
+                        ));
+                        plane_xz = true;
+                        s.x = Some(arc.end[0]);
+                        s.z = Some(arc.end[1]);
+                        s.known[0] = true;
+                        s.known[2] = true;
+                        skip = arc.moves - 1;
+                        continue;
+                    }
+                }
                 // G93 feeds are per move: time the move the controller will actually run,
                 // i.e. between the printed (rounded) coordinates
                 let q = |v: f64| {
@@ -967,9 +1103,9 @@ pub fn post_lines(
                         }
                     }
                     FeedMode::InverseTime => 1.0 / dt,
-                    FeedMode::SurfaceSpeed => {
+                    mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
                         crate::machine::feed_length(
-                            FeedMode::SurfaceSpeed,
+                            mode,
                             machine.surface_radius_pad,
                             [dx, 0.0, dz, da],
                             (q(z0) + q(*r)) / 2.0,
@@ -991,12 +1127,14 @@ pub fn post_lines(
                         FeedMode::DegreesAsLength => (px * px + pz * pz + pa * pa).sqrt(),
                         FeedMode::LinearOnly => px.dhypot(pz),
                         FeedMode::InverseTime => 1.0,
-                        FeedMode::SurfaceSpeed => crate::machine::feed_length(
-                            FeedMode::SurfaceSpeed,
-                            machine.surface_radius_pad,
-                            [px, 0.0, pz, pa],
-                            (p(z0) + p(*r)) / 2.0,
-                        ),
+                        mode @ (FeedMode::SurfaceSpeed | FeedMode::LinearOrArc) => {
+                            crate::machine::feed_length(
+                                mode,
+                                machine.surface_radius_pad,
+                                [px, 0.0, pz, pa],
+                                (p(z0) + p(*r)) / 2.0,
+                            )
+                        }
                     };
                     let fv: f64 = fw.parse().unwrap_or(f);
                     if fv > 0.0 && -pz * fv / span > plunge_cap * 1.02 {
@@ -1023,7 +1161,19 @@ pub fn post_lines(
             }
         }
     }
+    if plane_xz {
+        out.push("G17".into());
+    }
     before.push(out.len());
+    // (a verbatim block at the end: its last move on its own line)
+    if let Some((from, lines)) = &block {
+        if let Some(l) = (tp.moves.len())
+            .checked_sub(from + 1)
+            .and_then(|k| lines.get(k))
+        {
+            *before.last_mut().expect("pushed") = *l;
+        }
+    }
     let tool = tp.tool.as_ref().map_or(0, |t| t.0);
     for line in &opts.footer {
         out.push(fill(line, tool, 0, &safe));

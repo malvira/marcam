@@ -8,6 +8,7 @@
 import { fitBar, kindOf, lyingBar, parseStl, placePart, stockSpecOf, UP_AXIS } from "./project.js";
 import { applyPreset, matchingPreset, presetsOf } from "./fixturepresets.js";
 import { scaleOf } from "./handles.js";
+import { scrubWrap } from "./scrub.js";
 
 const TYPES = [
   ["block", "Plate"],
@@ -105,7 +106,7 @@ export function stockPane(doc, s, esc, opts = {}) {
   const cur = from ? `cut:${from.id}` : st.shape === "file" ? "file" : spec?.shape;
   const opts1 = TYPES.filter(([k]) => vise || k !== "block").map(([k, n]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${n}</option>`);
   for (const x of doc.setups.slice(0, at)) opts1.push(`<option value="cut:${esc(x.id)}" ${`cut:${x.id}` === cur ? "selected" : ""}>Cut result of ${esc(x.name || x.id)}</option>`);
-  const f = (id, label, v, title = "") => `<label ${title ? `title="${esc(title)}"` : ""}>${label} <input id="${id}" type="text" inputmode="decimal" value="${v == null ? "" : r3(v)}"> <span class="u">mm</span></label>`;
+  const f = (id, label, v, title = "") => `<label ${title ? `title="${esc(title)}"` : ""}>${label} ${scrubWrap(`<input id="${id}" type="text" inputmode="decimal" value="${v == null ? "" : r3(v)}" data-scrub data-unit="mm" data-min="0">`)} <span class="u">mm</span></label>`;
   let html = `<div id="stockPane" class="stock-pane" data-setup="${esc(s.id)}"><div class="tree-outname">Stock <span class="muted">${esc(s.name || s.id)}</span></div>
     <label>Stock <select id="stType" aria-label="The stock's type">${opts1.join("")}</select></label>`;
   if (from) {
@@ -120,7 +121,7 @@ export function stockPane(doc, s, esc, opts = {}) {
         <div class="row small" role="group" aria-label="Which axis of ${name} runs along A"><span class="muted">Along A:</span>${["x", "y", "z"].map((a) => `<button type="button" data-carry-axis="${a}" aria-pressed="${along === a}" class="${along === a ? "on" : ""}" title="${name}'s ${a.toUpperCase()} axis along the 4th axis (A)">${a.toUpperCase()} of ${name}</button>`).join("")}</div>
         <div class="row small"><button type="button" data-carry="flip" title="Turn it end for end: the other end in the chuck">Flip end for end</button>
         <button type="button" data-carry="quarter" title="Turn it a quarter turn about the 4th axis">Turn 90° about A</button></div>
-        <label title="How much of it stands out of the chuck (the rest is held)">Stick out <input id="stStickOut" type="text" inputmode="decimal" value="${opts.length ? r3(Math.max(0, opts.length - (s.holding?.chuck ?? 0))) : ""}" placeholder="${opts.length ? r3(opts.length) : ""}"> <span class="u">mm</span></label>
+        <label title="How much of it stands out of the chuck (the rest is held)">Stick out ${scrubWrap(`<input id="stStickOut" type="text" inputmode="decimal" value="${opts.length ? r3(Math.max(0, opts.length - (s.holding?.chuck ?? 0))) : ""}" placeholder="${opts.length ? r3(opts.length) : ""}" data-scrub data-unit="mm" data-min="0">`)} <span class="u">mm</span></label>
       </div>`;
     }
   } else if (st.shape === "file") {
@@ -128,10 +129,10 @@ export function stockPane(doc, s, esc, opts = {}) {
     // its size is the file's (no Fit to part, no margin)
     html += `<div class="row small stock-file"><span>File <b id="stFileName">${esc(st.file || "none yet")}</b></span> <button type="button" id="stFileImport" title="An STL, 3MF or OpenSCAD file for the stock">Import...</button> <span class="muted">(.stl / .3mf / .scad)</span></div>`;
     if (opts.scad && st.file) html += scadFields(st.file, opts.scad, esc);
-    html += `<label title="Where the stock goes: as in its file (a blank drawn with the part lines up with it), or by its box">Placed <select id="stPlace">${PLACES.map(([v, n]) => `<option value="${v}" ${(st.place || "as_in_file") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
+    html += `<label title="Where the stock goes: as in its file (a blank drawn with the part lines up with it), or by its box">Placed <select id="stPlace" data-seg>${PLACES.map(([v, n]) => `<option value="${v}" ${(st.place || "as_in_file") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
     const off = st.offset || [0, 0, 0];
     html += `<div class="row small stock-file-off"><span class="muted">Offset</span> ${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stFOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"></label>`).join("")} <span class="u">mm</span></div>`;
-    html += `<label title="Turned over about its middle">Turned <select id="stFTurn">${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
+    html += `<label title="Turned over about its middle">Turned <select id="stFTurn" data-seg>${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`;
     if (st.min && st.max && st.max.some((v, k) => v !== st.min[k])) html += `<div class="muted small" id="stFileSize">Size ${[0, 1, 2].map((k) => r3(st.max[k] - st.min[k])).join(" x ")} mm</div>`;
     html += `<div class="muted small">Simulation, roughing and material left start from this shape.</div>`;
   } else {
@@ -144,15 +145,15 @@ export function stockPane(doc, s, esc, opts = {}) {
       if (spec?.shape === "hex") html += f("stAf", "Across flats", d.across_flats);
       if (spec?.shape === "rect") html += f("stW", "Width", d.width) + f("stH", "Height", d.height);
       html += f("stLen", "Length", spec?.length);
-      if (spec?.shape !== "round") html += `<label title="Turned about its own axis (0: a flat on top)">Turned <input id="stAngle" type="text" inputmode="decimal" value="${r3(d.angle || 0)}"> <span class="u">°</span></label>`;
+      if (spec?.shape !== "round") html += `<label title="Turned about its own axis (0: a flat on top)">Turned ${scrubWrap(`<input id="stAngle" type="text" inputmode="decimal" value="${r3(d.angle || 0)}" data-scrub data-unit="deg" data-default="0">`)} <span class="u">°</span></label>`;
       if (vise) {
         const al = s.holding?.along || "x";
-        html += `<label title="Which way the bar lies in the vise (Z: standing up)">Axis <select id="stAlong">${["x", "y", "z"].map((a) => `<option value="${a}" ${a === al ? "selected" : ""}>${a.toUpperCase()}${a === "z" ? " (standing)" : ""}</option>`).join("")}</select></label>`;
+        html += `<label title="Which way the bar lies in the vise (Z: standing up)">Axis <select id="stAlong" data-seg>${["x", "y", "z"].map((a) => `<option value="${a}" ${a === al ? "selected" : ""}>${a.toUpperCase()}${a === "z" ? " (standing)" : ""}</option>`).join("")}</select></label>`;
       }
     }
     // (Mar: "Stock margin field must NOT be hidden under More; put it right alongside the Fit to part
     // button") the margin it leaves beside it
-    if (opts.canFit) html += `<div class="row small fit-row"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin beside it">Fit to part</button> <label title="Fit to part leaves this much round the part">Margin <input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}"> <span class="u">mm</span></label></div>`;
+    if (opts.canFit) html += `<div class="row small fit-row"><button type="button" id="stFit" title="The smallest stock of this type round the part, with the margin beside it">Fit to part</button> <label title="Fit to part leaves this much round the part">Margin ${scrubWrap(`<input id="stMargin" type="text" inputmode="decimal" value="${r3(opts.margin ?? (vise ? 2 : 0.5))}" data-scrub data-unit="mm" data-min="0" data-typical="1">`)} <span class="u">mm</span></label></div>`;
   }
 
   const typed = [];
@@ -160,10 +161,10 @@ export function stockPane(doc, s, esc, opts = {}) {
     const rot = st.rotate || [0, 0, 0], off = st.offset || [0, 0, 0];
     typed.push(`<div class="small muted">Turned (degrees about X, then Y, then Z), then moved:</div>`);
     typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stRot${a}" type="text" inputmode="decimal" value="${r3(rot[i])}"> <span class="u">°</span></label>`).join(""));
-    if (vise) typed.push(`<label>Turned over <select id="stTurn">${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`);
+    if (vise) typed.push(`<label>Turned over <select id="stTurn" data-seg>${TURNS.map(([v, n]) => `<option value="${v}" ${(st.turn || "none") === v ? "selected" : ""}>${n}</option>`).join("")}</select></label>`);
     typed.push(["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="stOff${a}" type="text" inputmode="decimal" value="${r3(off[i])}"> <span class="u">mm</span></label>`).join(""));
   }
-  if (typed.length) html += `<details class="op-more" id="stTyped"><summary>Advanced: coordinates typed by hand</summary>${typed.join("")}</details>`;
+  if (typed.length) html += `<details class="op-more op-group" id="stTyped"><summary>Advanced: coordinates typed by hand</summary>${typed.join("")}</details>`;
   return html + `</div>`;
 }
 
@@ -258,7 +259,7 @@ export function partPane(doc, s, esc, opts = {}) {
       <button type="button" id="ptSReset" title="As in the file, 100% along X, Y and Z" ${k.every((v) => v === 100) ? "disabled" : ""}>Reset to 100%</button></div>`;
   }
   html += `${presets}${rotary ? turns : ""}`;
-  html += `<details class="op-more" id="ptMore" ${opts.moreOpen ? "open" : ""}><summary>More</summary>
+  html += `<details class="op-more op-group" id="ptMore" ${opts.moreOpen ? "open" : ""}><summary>More</summary>
     <div class="small muted">Moved (mm):</div>${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="ptT${a}" type="text" inputmode="decimal" value="${r3(t[i])}"></label>`).join("")}
     <div class="small muted">Turned (degrees about X, then Y, then Z):</div>${["X", "Y", "Z"].map((a, i) => `<label>${a} <input id="ptR${a}" type="text" inputmode="decimal" value="${r3(r[i])}"></label>`).join("")}</details>`;
   return html + `</div>`;

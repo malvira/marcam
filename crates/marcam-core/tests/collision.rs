@@ -589,6 +589,8 @@ fn slot(depths: &[f64], plunge: bool) -> marcam::collision::CollisionReport {
             arcs: None,
             cycle: None,
             verbatim: None,
+            verbatim_at: None,
+            on_stock_from: None,
         },
         Move::ToolChange {
             tool: 1,

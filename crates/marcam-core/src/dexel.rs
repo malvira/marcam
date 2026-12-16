@@ -268,7 +268,8 @@ impl ToolSolid {
             tip: 0.0,
         };
         match *c {
-            Cutter::Flat { radius } => flat(radius),
+            // (survey item 41: a bull nose simulated square, as before)
+            Cutter::Flat { radius } | Cutter::Bull { radius, .. } => flat(radius),
             Cutter::Ball { radius } => ToolSolid {
                 ball: true,
                 ..flat(radius)
@@ -534,6 +535,70 @@ impl Dexel {
             dx.rays[d] = rays;
         }
         dx
+    }
+
+    /// Keep of the stock only what is inside the closed `solid` (its rays cut to where they
+    /// cross it, inside by even-odd): a stock from a file (a flat blank on a fixture), not the
+    /// round bar round it. Before any cut or tracking.
+    pub fn carve(&mut self, solid: &crate::Mesh) {
+        assert!(self.normals.is_none() && self.cut_op.is_none());
+        // (off the grid's lines by a hair: a ray through an edge or a corner of two triangles
+        // crosses one of them, not both or neither)
+        const JA: f64 = 1.234_567e-7;
+        const JB: f64 = 0.765_432_1e-7;
+        for d in 0..3 {
+            let (a, b) = ((d + 1) % 3, (d + 2) % 3);
+            let mut hits: Vec<Vec<f64>> = vec![Vec::new(); self.rays[d].len()];
+            for t in &solid.triangles {
+                let (pa, pb) = (t.map(|v| v[a]), t.map(|v| v[b]));
+                let den = (pa[1] - pa[0]) * (pb[2] - pb[0]) - (pa[2] - pa[0]) * (pb[1] - pb[0]);
+                if den.abs() < 1e-18 {
+                    continue;
+                }
+                let ra = self.range(
+                    a,
+                    pa.iter().fold(f64::INFINITY, |m, &v| m.min(v)) - JA,
+                    pa.iter().fold(f64::NEG_INFINITY, |m, &v| m.max(v)) - JA,
+                );
+                let rb = self.range(
+                    b,
+                    pb.iter().fold(f64::INFINITY, |m, &v| m.min(v)) - JB,
+                    pb.iter().fold(f64::NEG_INFINITY, |m, &v| m.max(v)) - JB,
+                );
+                for ia in ra {
+                    for ib in rb.clone() {
+                        let (ca, cb) = (self.coord(a, ia) + JA, self.coord(b, ib) + JB);
+                        // (barycentric, in the plane across the ray)
+                        let u =
+                            ((ca - pa[0]) * (pb[2] - pb[0]) - (pa[2] - pa[0]) * (cb - pb[0])) / den;
+                        let v =
+                            ((pa[1] - pa[0]) * (cb - pb[0]) - (ca - pa[0]) * (pb[1] - pb[0])) / den;
+                        if u < 0.0 || v < 0.0 || u + v > 1.0 {
+                            continue;
+                        }
+                        let s = t[0][d] + u * (t[1][d] - t[0][d]) + v * (t[2][d] - t[0][d]);
+                        hits[ia * self.n[b] + ib].push(s);
+                    }
+                }
+            }
+            for (ray, h) in self.rays[d].iter_mut().zip(hits.iter_mut()) {
+                if ray.is_empty() {
+                    continue;
+                }
+                h.sort_by(f64::total_cmp);
+                let mut out = Vec::new();
+                for w in h.as_chunks::<2>().0 {
+                    for &[s, t] in ray.iter() {
+                        let (lo, hi) = ((s as f64).max(w[0]), (t as f64).min(w[1]));
+                        if hi > lo {
+                            out.push([lo as f32, hi as f32]);
+                        }
+                    }
+                }
+                out.sort_by(|p, q| p[0].total_cmp(&q[0]));
+                *ray = out;
+            }
+        }
     }
 
     fn coord(&self, k: usize, i: usize) -> f64 {
@@ -1479,6 +1544,44 @@ pub fn seg_poses(seg: &crate::sim::Segment, step: f64) -> Vec<([f64; 3], [f64; 3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bar_carved_to_a_solid_keeps_only_the_solid() {
+        // (a flat blank above the axis on a block of a fixture, two closed boxes touching)
+        let cuboid = |lo: [f64; 3], hi: [f64; 3]| {
+            let p = |k: usize| [0, 1, 2].map(|c| if k >> c & 1 == 0 { lo[c] } else { hi[c] });
+            [
+                [0, 2, 3, 1],
+                [4, 5, 7, 6],
+                [0, 1, 5, 4],
+                [2, 6, 7, 3],
+                [0, 4, 6, 2],
+                [1, 3, 7, 5],
+            ]
+            .iter()
+            .flat_map(|f| [[p(f[0]), p(f[1]), p(f[2])], [p(f[0]), p(f[2]), p(f[3])]])
+            .collect::<Vec<_>>()
+        };
+        let mut t = cuboid([-60.0, -20.0, 6.0], [-10.0, 20.0, 15.0]);
+        t.extend(cuboid([-62.0, -12.0, -6.0], [-8.0, 12.0, 6.0]));
+        let solid = crate::Mesh {
+            triangles: t,
+            faces: vec![],
+        };
+        let r = solid.max_radius();
+        let mut dx = Dexel::bar(r, 62.0, 0.2);
+        let bar = dx.volume();
+        dx.carve(&solid);
+        let want = 50.0 * 40.0 * 9.0 + 54.0 * 24.0 * 12.0;
+        let got = dx.volume();
+        assert!(
+            (got - want).abs() < 0.01 * want,
+            "{got} vs {want} (the bar {bar})"
+        );
+        // (inside the blank and the block, not the air round them)
+        assert!(dx.solid_at([-35.0, 0.0, 10.0]) && dx.solid_at([-35.0, 0.0, 0.0]));
+        assert!(!dx.solid_at([-35.0, 0.0, -10.0]) && !dx.solid_at([-35.0, 15.0, 0.0]));
+    }
 
     #[test]
     fn a_v_bit_is_a_cone_to_its_radius() {

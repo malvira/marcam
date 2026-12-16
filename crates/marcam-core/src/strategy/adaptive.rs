@@ -50,6 +50,13 @@ impl Grid {
             return;
         }
         let j1 = (j1 as usize).min(self.ny.saturating_sub(1));
+        // (full-30, fuzz seed 19 on Windows over 240 s: a rotary pocket at a 0.05 mm step-down
+        // on a 48 mm bar cleared some 2,500 million cells, uncounted, before its moves passed the
+        // limit and it was refused as too fine; since v6.1.2 counts a pin between passes as uncut, four
+        // times the cells it took. They count now, a quarter of a unit each, about as long as a
+        // query's: the largest real ones, Mar's impeller roughings, some 90 million, 23 million
+        // units of the 300 million an operation may use)
+        let mut visited = 0u64;
         for j in j0..=j1 {
             let dy = self.y0 + j as f64 * h - p[1];
             let w2 = radius * radius - dy * dy;
@@ -63,10 +70,12 @@ impl Grid {
                 continue;
             }
             let i1 = (i1 as usize).min(self.nx.saturating_sub(1));
+            visited += (i1 + 1).saturating_sub(i0) as u64;
             for i in i0..=i1 {
                 f(j * self.nx + i);
             }
         }
+        crate::budget::spend(visited.div_ceil(4));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -123,7 +132,19 @@ pub struct Params {
     pub climb: bool,
     /// Helix radius at most this (mm); 0: no helix (plunge where nothing is open).
     pub helix: f64,
+    /// (survey item 18) Where it must slot (no way round, more than [`SLOT_OVER`] times the
+    /// stepover's width at the least), loops (trochoidal) where there is room for them, so the
+    /// tool takes no more than the stepover's width a loop; false: a straight slot at
+    /// [`SLOT_FEED`] (as before).
+    pub trochoidal: bool,
 }
+
+/// A step taking more than this many times the stepover's width is a slot.
+pub const SLOT_OVER: f64 = 2.0;
+/// (survey item 18) A trochoidal loop's feed share: the full feed (it takes no slot), and how
+/// far each loop moves on, in stepovers (half: its bite under 1.5 x the stepover's width).
+const LOOP_FEED: f64 = 1.0;
+const LOOP_ADVANCE: f64 = 0.5;
 
 /// Approximate Euclidean distance (mm) from each cell to the nearest cell where `src` holds
 /// (chamfer 3-4, two passes); infinite with none.
@@ -193,6 +214,9 @@ struct Level<'a> {
     /// nothing left above this level over the cell
     open: &'a [bool],
     cut: Vec<bool>,
+    /// the cells within the tool's radius of where it went (what [`Cleared::cut`] says: `cut`
+    /// keeps a cell the tool's edge only touched, [`Level::covers`])
+    swept: Vec<bool>,
     /// material cells cut so far
     removed: usize,
     /// the cells (columns i0..=i1, rows j0..=j1) where material has gone since the free cells
@@ -200,6 +224,13 @@ struct Level<'a> {
     gone: Option<[usize; 4]>,
     /// material cells left ([`Level::remaining`])
     left: usize,
+    /// How much less than the tool's radius from its centre a cell's point must be to count as
+    /// cut where the centre may stand ([`Level::covers`]): half a cell's diagonal, so a cell
+    /// is cut only when all of its square is. (Cells are
+    /// points: three passes whose discs only just met left a pin between them, 0.05 mm wide and
+    /// the level's height, that no point fell in, and the level read as cleared. Any place the
+    /// tool misses now keeps a cell, and a pass goes over it.)
+    inset: f64,
 }
 
 impl Level<'_> {
@@ -217,11 +248,25 @@ impl Level<'_> {
         });
     }
 
+    /// Whether the tool at `p` (of `radius`) counts as cutting cell `c`, a cell within its
+    /// radius: where the tool's centre may stand, all of the cell's square under it; beside a
+    /// wall (where it may not), its point. (Beside a wall no pass meets another there, and the
+    /// tool must be let count what it reaches along the wall.)
+    fn covers(&self, p: [f64; 2], c: usize, radius: f64) -> bool {
+        if !self.allowed[c] {
+            return true;
+        }
+        let q = self.g.point(c);
+        let r = radius - self.inset;
+        (q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) <= r * r
+    }
+
     /// Cells of material still there under the tool at `p`.
     fn engagement(&self, p: [f64; 2]) -> usize {
         let mut n = 0;
+        // (as [`Level::cut_at`] counts what it cuts)
         self.g.disc(p, self.p.r, |c| {
-            if self.remaining(c) {
+            if self.remaining(c) && self.covers(p, c, self.p.r) {
                 n += 1;
             }
         });
@@ -232,7 +277,16 @@ impl Level<'_> {
     /// cuts. The material cells it newly cuts.
     fn cut_at(&mut self, p: [f64; 2], radius: f64) -> usize {
         let mut cells = Vec::new();
-        self.g.disc(p, radius, |c| cells.push(c));
+        let mut swept = Vec::new();
+        self.g.disc(p, radius, |c| {
+            swept.push(c);
+            if self.covers(p, c, radius) {
+                cells.push(c)
+            }
+        });
+        for c in swept {
+            self.swept[c] = true;
+        }
         let mut n = 0;
         for c in cells {
             if !self.cut[c] {
@@ -362,8 +416,18 @@ impl Level<'_> {
                     // more than twice the target even at the least: a slot
                     let a = dir + side * t.to_radians();
                     let e = self.engagement([p[0] + s * a.dcos(), p[1] + s * a.dsin()]);
-                    if e as f64 > 2.0 * target && !forced {
+                    if e as f64 > SLOT_OVER * target && !forced {
                         return (pts, true, heavy);
+                    }
+                    // (survey item 18) a slot it must cut: in loops, where there is room
+                    if e as f64 > SLOT_OVER * target && self.p.trochoidal {
+                        let a = dir + side * t.to_radians();
+                        if let Some(n) = self.loop_on(&mut pts, &mut heavy, p, a, s) {
+                            dir = a;
+                            p = *pts.last().expect("a loop has points");
+                            *steps_left = steps_left.saturating_sub(n);
+                            continue;
+                        }
                     }
                     t
                 }
@@ -389,6 +453,57 @@ impl Level<'_> {
         (pts, false, heavy)
     }
 
+    /// (survey item 18) One loop of a trochoidal slot from `p` heading `a`: its centre a loop's
+    /// radius across, moving the stepover's width ahead as it goes round once to the start of the
+    /// next loop, every point where the tool may stand. The loop's radius the most room there
+    /// is, from three quarters of the tool's radius down to a fifth of it; None: no room (a
+    /// straight slot). The points and each one's feed share pushed; how many steps it took.
+    fn loop_on(
+        &mut self,
+        pts: &mut Vec<[f64; 2]>,
+        heavy: &mut Vec<f64>,
+        p: [f64; 2],
+        a: f64,
+        s: f64,
+    ) -> Option<usize> {
+        let (r, ae, h) = (self.p.r, LOOP_ADVANCE * self.p.ae, self.g.h);
+        let side = if self.p.climb { 1.0 } else { -1.0 };
+        const N: usize = 16;
+        let (u, v) = ([a.dcos(), a.dsin()], [-a.dsin(), a.dcos()]);
+        let mut rho = 0.75 * r;
+        while rho >= 0.2 * r {
+            // the loop's centre `rho` to the inside of the turn (so the loop starts where the
+            // tool is), moving `ae` ahead over the loop: a trochoid, the next loop `ae` on
+            // (either side of the tool, whichever has the room)
+            let ring = [side, -side].iter().find_map(|&w| {
+                let c = [p[0] + w * rho * v[0], p[1] + w * rho * v[1]];
+                let phi0 = (p[1] - c[1]).datan2(p[0] - c[0]);
+                let ring: Vec<[f64; 2]> = (1..=N)
+                    .map(|k| {
+                        let t = k as f64 / N as f64;
+                        let f = phi0 + side * std::f64::consts::TAU * t;
+                        [
+                            c[0] + ae * t * u[0] + rho * f.dcos(),
+                            c[1] + ae * t * u[1] + rho * f.dsin(),
+                        ]
+                    })
+                    .collect();
+                ring.iter().all(|&q| self.may(q)).then_some(ring)
+            });
+            if let Some(ring) = ring {
+                let step = std::f64::consts::TAU * rho / N as f64;
+                for q in ring {
+                    self.removed += self.cut_at(q, r);
+                    heavy.push(LOOP_FEED);
+                    pts.push(q);
+                }
+                return Some(((N as f64 * step / s).ceil() as usize).max(1));
+            }
+            rho -= h.max(0.05 * r);
+        }
+        None
+    }
+
     /// Cells where the tool may stand without cutting anything (nothing left within its
     /// radius) and, with `down`, may come down from above too.
     fn free(&self, down: bool) -> Vec<bool> {
@@ -396,7 +511,7 @@ impl Level<'_> {
         let block: Vec<bool> = (0..n)
             .map(|c| {
                 if down {
-                    !self.open[c] || (self.stock[c] && !self.cut[c])
+                    !self.open[c] || (self.stock[c] && !self.swept[c])
                 } else {
                     self.remaining(c)
                 }
@@ -732,9 +847,11 @@ pub fn clear_level(
         stock,
         open: &*open,
         cut: vec![false; n],
+        swept: vec![false; n],
         removed: 0,
         gone: None,
         left: 0,
+        inset: g.h * std::f64::consts::FRAC_1_SQRT_2,
     };
     lv.left = (0..n).filter(|&c| lv.remaining(c)).count();
     if !lv.material.iter().any(|&m| m) {
@@ -918,7 +1035,7 @@ pub fn clear_level(
     }
     out.left += (0..n).filter(|&c| lv.remaining(c)).count();
     // what is left at this height closes the cell for the levels below
-    let cut = std::mem::take(&mut lv.cut);
+    let cut = std::mem::take(&mut lv.swept);
     for c in 0..n {
         if stock[c] && !cut[c] {
             open[c] = false;
@@ -960,6 +1077,7 @@ mod tests {
             ae: 0.9,
             climb: true,
             helix: 0.75 * r,
+            trochoidal: false,
         };
         let out = clear_level(g, &allowed, &stock, &mut open, p, None);
         assert!(
