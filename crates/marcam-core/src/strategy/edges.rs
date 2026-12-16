@@ -197,18 +197,22 @@ pub fn thread_mill(
             // (thread milling: "external thread_mill always leads in from +X") round a boss: in
             // and out on the side with the most room; +X unless the part stands there
             let out = r + 2.0 * tool_r + 1.0;
-            let th = match part_z {
+            let (th, out) = match part_z {
                 Some(pz) if !op.internal => {
-                    let (th, room) = entry_angle(pz, [cx, cy], half + tool_r, out, z0.min(z1));
-                    if room < out {
+                    let from = half + tool_r;
+                    let (th, room) = entry_angle(pz, [cx, cy], from, out, z0.min(z1));
+                    // (op test parts, bug 1: on op_block's shoulder no side was open 10 mm
+                    // out, and the tool came down there anyway, in the block not yet cut)
+                    // no side open all the way out: it comes down as far out as that side is
+                    // open, the tool still clear of the boss
+                    if room < from + 1e-9 {
                         b.warnings.push(format!(
-                            "thread mill: round the boss at X{cx:.3} Y{cy:.3} no side is open {:.1} mm out: it goes in where it is most open ({room:.1} mm)",
-                            out - half - tool_r
+                            "thread mill: round the boss at X{cx:.3} Y{cy:.3} no side is open: it goes in where the part stands lowest"
                         ));
                     }
-                    th
+                    (th, room.clamp(from, out))
                 }
-                _ => 0.0,
+                _ => (0.0, out),
             };
             let at = |a: f64, z: f64| [cx + r * (th + a).dcos(), cy + r * (th + a).dsin(), z];
             let side = |d: f64| (cx + d * th.dcos(), cy + d * th.dsin());
@@ -276,12 +280,17 @@ pub fn entry_angle(
     for k in 0..SIDES {
         let th = 360.0 * k as f64 / SIDES as f64;
         let (dx, dy) = (th.dcos(), th.dsin());
-        // from the far end in: the tool comes down there, then goes in
+        // from the boss out: as far as the tool can come down and go in without meeting
+        // anything on the way (just clear of the boss blocked: no room, `from` less a little)
         let mut open = out;
         for i in 0..=steps {
-            let d = out - (out - from) * i as f64 / steps as f64;
+            let d = from + (out - from) * i as f64 / steps as f64;
             if part_z(c[0] + d * dx, c[1] + d * dy) > z + 1e-6 {
-                open = if i == 0 { from } else { d };
+                open = if i == 0 {
+                    from - 1e-6
+                } else {
+                    from + (out - from) * (i - 1) as f64 / steps as f64
+                };
                 break;
             }
         }
@@ -293,6 +302,85 @@ pub fn entry_angle(
         }
     }
     best
+}
+
+/// (survey item 42) A 3D chamfer on a vise: the part's sharp convex edges with a face looking up
+/// (within 35°), at any height, in the op's `x_range`/`y_range` when given (else everywhere),
+/// each followed with the V-bit's axis through it, its tip `width / tan(half)` below the edge:
+/// a 90° bit takes `width` off the top face and as much down the wall. A stretch where the cone
+/// over the edge first meets the part higher up (something in the way) is left.
+#[allow(clippy::too_many_arguments)]
+pub fn part_chamfer(
+    b: &mut Builder,
+    mesh: &crate::mesh::Mesh,
+    dc: &crate::strategy::three_axis::DropCutter3,
+    half: f64,
+    safe: f64,
+    op: &Chamfer,
+) -> Result<usize, String> {
+    if op.width <= 0.0 {
+        return Err("chamfer: the width must be more than 0".into());
+    }
+    let (xr, yr) = (op.x_range, op.y_range);
+    let inside = |p: [f64; 3]| {
+        xr.is_none_or(|r| p[0] >= r[0].min(r[1]) - 1e-9 && p[0] <= r[0].max(r[1]) + 1e-9)
+            && yr.is_none_or(|r| p[1] >= r[0].min(r[1]) - 1e-9 && p[1] <= r[0].max(r[1]) + 1e-9)
+    };
+    let chains = crate::strategy::rotary_deburr::sharp_edges(mesh, op.min_angle, &|mid| {
+        inside(mid).then_some([0.0, 0.0, 1.0])
+    });
+    if chains.is_empty() {
+        b.warnings.push(format!(
+            "chamfer: no sharp edge with a face looking up (faces turning by {:.0}° or more)",
+            op.min_angle
+        ));
+        return Ok(0);
+    }
+    let depth = op.width / half.dtan().max(1e-6);
+    b.comment("--- chamfer (the part's edges, in 3D) ---");
+    let step = 0.1;
+    let mut done = 0;
+    for chain in &chains {
+        let mut pts: Vec<[f64; 3]> = vec![chain[0]];
+        for w in chain.windows(2) {
+            let l = ((w[1][0] - w[0][0]).powi(2)
+                + (w[1][1] - w[0][1]).powi(2)
+                + (w[1][2] - w[0][2]).powi(2))
+            .sqrt();
+            let n = (l / step).ceil().max(1.0) as usize;
+            for k in 1..=n {
+                let f = k as f64 / n as f64;
+                pts.push([0, 1, 2].map(|i| w[0][i] + (w[1][i] - w[0][i]) * f));
+            }
+        }
+        let mut run: Vec<[f64; 3]> = Vec::new();
+        let mut flush = |b: &mut Builder, run: &mut Vec<[f64; 3]>| {
+            if run.len() >= 2 {
+                let p = run[0];
+                b.rapid3(None, None, Some(safe));
+                b.rapid3(Some(p[0]), Some(p[1]), None);
+                b.rapid3(None, None, Some(p[2] + depth + 1.0));
+                b.line3(p[0], p[1], p[2], UP, op.plunge_feed);
+                for q in run.iter().skip(1) {
+                    b.line3(q[0], q[1], q[2], UP, op.feed);
+                }
+                b.rapid3(None, None, Some(safe));
+                done += 1;
+            }
+            run.clear();
+        };
+        for p in &pts {
+            // (the cone over the edge meets the part above it: something in the way)
+            let first = dc.z_at(p[0], p[1], f64::NEG_INFINITY);
+            if first > p[2] + 0.05 {
+                flush(b, &mut run);
+                continue;
+            }
+            run.push([p[0], p[1], p[2] - depth]);
+        }
+        flush(b, &mut run);
+    }
+    Ok(done)
 }
 
 #[cfg(test)]
