@@ -66,6 +66,19 @@ fn go_to(b: &mut Builder, s: Surface, safe: f64, at: [f64; 3], plunge: f64) {
     }
 }
 
+/// Survey item 27: to `at` by a hop at `h` (over the stock's top) where that is quicker than by
+/// the safe height ([`super::three_axis::hop`]), down from just over the surface.
+fn hop_to(b: &mut Builder, s: Surface, safe: f64, h: f64, at: [f64; 3], feed: f64, plunge: f64) {
+    match s {
+        Surface::Flat { top } if super::three_axis::hop(b, safe, at[0], at[1], h, feed) => {
+            b.linked = false;
+            b.rapid3(None, None, Some(top + 1.0));
+            b.line3(at[0], at[1], at[2], UP, plunge);
+        }
+        _ => go_to(b, s, safe, at, plunge),
+    }
+}
+
 fn cut(b: &mut Builder, s: Surface, at: [f64; 3], feed: f64, plunge: f64) {
     match s {
         Surface::Flat { .. } => {
@@ -86,28 +99,60 @@ fn lift(b: &mut Builder, s: Surface, safe: f64) {
     }
 }
 
-/// Follow every path at each depth level down to `depth`.
-pub fn engrave(b: &mut Builder, s: Surface, safe: f64, op: &Engrave) -> Result<(), String> {
+/// Follow every path at each depth level down to `depth`. `hop` (survey item 27, links that
+/// stay down): from one level to the next straight down in the groove (an open path cut back
+/// the other way), from one path to the next a hop at this height (over the stock's top), not
+/// the safe height.
+pub fn engrave(
+    b: &mut Builder,
+    s: Surface,
+    safe: f64,
+    op: &Engrave,
+    hop: Option<f64>,
+) -> Result<(), String> {
     if op.depth <= 0.0 {
         return Err("engrave depth must be > 0".into());
     }
     let paths = engrave_paths(op)?;
     let levels = super::three_axis::levels(0.0, -op.depth, op.step_down.max(0.01));
     b.comment("--- engrave ---");
+    let mut first = true;
     for path in &paths {
-        for &l in &levels {
+        let closed = path.len() > 2 && path[0] == path[path.len() - 1];
+        for (i, &l) in levels.iter().enumerate() {
             if crate::budget::over() {
                 break;
             }
             let d = -l;
-            go_to(b, s, safe, place(s, path[0], d), op.plunge_feed);
-            for q in &path[1..] {
+            // (with hops: an open path every other level from its end back)
+            let back: Vec<[f64; 2]>;
+            let pts: &[[f64; 2]] = if hop.is_some() && !closed && i % 2 == 1 {
+                back = path.iter().rev().copied().collect();
+                &back
+            } else {
+                path
+            };
+            match hop {
+                // down in the groove, where the last level ended
+                Some(_) if i > 0 => cut(b, s, place(s, pts[0], d), op.feed, op.plunge_feed),
+                Some(h) if !first => {
+                    hop_to(b, s, safe, h, place(s, pts[0], d), op.feed, op.plunge_feed)
+                }
+                _ => go_to(b, s, safe, place(s, pts[0], d), op.plunge_feed),
+            }
+            first = false;
+            for q in &pts[1..] {
                 // long straight segments stay straight on the vise; wrapped they become
                 // helices on the surface, exactly the straight line in the unrolled view
                 cut(b, s, place(s, *q, d), op.feed, op.plunge_feed);
             }
-            lift(b, s, safe);
+            if hop.is_none() {
+                lift(b, s, safe);
+            }
         }
+    }
+    if hop.is_some() {
+        lift(b, s, safe);
     }
     Ok(())
 }
@@ -115,12 +160,15 @@ pub fn engrave(b: &mut Builder, s: Surface, safe: f64, op: &Engrave) -> Result<(
 /// V-carve the closed paths with a V-bit of `half_angle` (radians): rows `stepover` apart
 /// across the region, points `sample` apart along them, each at depth
 /// min(distance to the outline / tan(half angle), max_depth).
+/// `hop` (survey item 27): from one span to the next a hop at this height (over the stock's
+/// top), not the safe height.
 pub fn vcarve(
     b: &mut Builder,
     s: Surface,
     safe: f64,
     half_angle: f64,
     op: &Vcarve,
+    hop: Option<f64>,
 ) -> Result<(), String> {
     let tan = half_angle.dtan();
     if tan.is_nan() || tan <= 0.0 {
@@ -145,6 +193,7 @@ pub fn vcarve(
     let step = op.stepover.max(0.005);
     let n = (((region.hi[1] - region.lo[1]) / step).ceil() as usize).max(1);
     b.comment("--- V-carve ---");
+    let mut first = true;
     for k in 0..=n {
         if crate::budget::over() {
             break;
@@ -160,18 +209,22 @@ pub fn vcarve(
             let pts: Vec<[f64; 2]> = (0..=m)
                 .map(|i| [x0 + (x1 - x0) * i as f64 / m as f64, y])
                 .collect();
-            go_to(
-                b,
-                s,
-                safe,
-                place(s, pts[0], depth_at(pts[0])),
-                op.plunge_feed,
-            );
+            let to = place(s, pts[0], depth_at(pts[0]));
+            match hop {
+                Some(h) if !first => hop_to(b, s, safe, h, to, op.feed, op.plunge_feed),
+                _ => go_to(b, s, safe, to, op.plunge_feed),
+            }
+            first = false;
             for w in pts.windows(2) {
                 refined(b, s, &depth_at, w[0], w[1], 0, op);
             }
-            lift(b, s, safe);
+            if hop.is_none() {
+                lift(b, s, safe);
+            }
         }
+    }
+    if hop.is_some() {
+        lift(b, s, safe);
     }
     Ok(())
 }

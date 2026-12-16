@@ -2,7 +2,9 @@
 // (Top +Z, Bottom -Z, Front -Y, Back +Y, Right +X, Left -X; on a rotary setup X runs along
 // the axis). Clicking a face turns the camera to look from that side, an edge or a corner to
 // the views in between; the cube turns with the camera; the home button goes back to the
-// usual iso view. View only: it moves the camera, nothing else.
+// usual iso view. View only: it moves the camera, nothing else. The six face views are drawn
+// orthographic (no depth: a box seen from the top is a flat rectangle), the edges, corners and
+// home in perspective; an orbit away from a face view goes back to perspective (app.js).
 
 const SIZE = 96; // CSS pixels
 const MARGIN = 8;
@@ -40,7 +42,7 @@ function label(THREE, text) {
 
 /** Add the cube to the view `v` (from getThree); returns { render, goTo, screenOf, dispose }. */
 export function addViewCube(v, host) {
-  const { THREE, renderer, camera, controls } = v;
+  const { THREE, renderer, controls } = v;
   const scene = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   cam.up.set(0, 0, 1);
@@ -85,6 +87,9 @@ export function addViewCube(v, host) {
   let anim = null;
   /** Turn the camera to look from `dir` (machine directions), at the same distance. */
   function goTo(dir, ms = 350) {
+    // (turning, from a face view too: in perspective, at the distance showing the same)
+    v.toPerspective?.();
+    const camera = v.camera;
     const t = controls.target.clone();
     const from = camera.position.clone().sub(t);
     const dist = from.length();
@@ -93,7 +98,9 @@ export function addViewCube(v, host) {
     if (Math.abs(to.z) > 0.9999) to = new THREE.Vector3(0, -1e-4 * Math.sign(to.z || 1), Math.sign(to.z)).normalize();
     const a = from.clone().normalize();
     const t0 = performance.now();
-    anim = { a, b: to, dist, t, t0, ms };
+    // a face (one axis only): orthographic once there
+    const face = dir.filter((c) => c !== 0).length === 1;
+    anim = { a, b: to, dist, t, t0, ms, face };
   }
   function step() {
     if (!anim) return;
@@ -101,10 +108,15 @@ export function addViewCube(v, host) {
     const e = k * k * (3 - 2 * k);
     const d = anim.a.clone().lerp(anim.b, e);
     if (d.lengthSq() < 1e-8) d.copy(anim.b);
+    const camera = v.camera;
     camera.position.copy(anim.t).add(d.normalize().multiplyScalar(anim.dist));
     camera.lookAt(anim.t);
     controls.update();
-    if (k >= 1) anim = null;
+    if (k >= 1) {
+      const face = anim.face;
+      anim = null;
+      if (face) v.toOrtho?.();
+    }
   }
 
   // clicks on the cube: caught before the orbit controls see them
@@ -135,9 +147,9 @@ export function addViewCube(v, host) {
     step();
     const r = rect();
     const H = host.clientHeight;
-    const dir = camera.position.clone().sub(controls.target).normalize();
+    const dir = v.camera.position.clone().sub(controls.target).normalize();
     cam.position.copy(dir.multiplyScalar(3));
-    cam.up.copy(camera.up);
+    cam.up.copy(v.camera.up);
     cam.lookAt(0, 0, 0);
     const scale = 0.95;
     cam.left = cam.bottom = -scale;
