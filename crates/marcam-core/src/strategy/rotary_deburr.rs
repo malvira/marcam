@@ -50,7 +50,7 @@ const CORNER_JUMP: f64 = 0.02;
 /// polylines (part-frame points): where the faces turn by `min_angle` degrees or more and one
 /// of them looks out from the axis (within 35°).
 pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f64; 3]>> {
-    edges_and_walls(mesh, x0, x1, min_angle)
+    edges_and_walls(mesh, x0, x1, min_angle, None)
         .into_iter()
         .map(|(c, _)| c)
         .collect()
@@ -60,8 +60,49 @@ pub fn deburr_edges(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Vec<[f
 type Walled = (Vec<[f64; 3]>, Vec<[f64; 3]>);
 
 /// [`deburr_edges`], each chain with its wall's outward normal along each of its stretches (the
-/// face of the edge that runs down from the top).
-fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled> {
+/// face of the edge that runs down from the top). `picked` (a flag a triangle): only the edges of
+/// the picked faces, one of its two faces picked.
+fn edges_and_walls(
+    mesh: &Mesh,
+    x0: f64,
+    x1: f64,
+    min_angle: f64,
+    picked: Option<&[bool]>,
+) -> Vec<Walled> {
+    sharp_edges_walled(mesh, min_angle, picked, &|mid| {
+        if mid[0] < x0 - 1e-9 || mid[0] > x1 + 1e-9 {
+            return None;
+        }
+        let rho = mid[1].hypot(mid[2]);
+        if rho < 1e-6 {
+            return None;
+        }
+        Some([0.0, mid[1] / rho, mid[2] / rho])
+    })
+}
+
+/// The part's sharp convex edges (the faces turning by `min_angle` degrees or more), chained
+/// into polylines, kept where `out` at the edge's middle gives a direction one of its faces
+/// looks along (within 35°): the way the tool comes from (None: not kept).
+pub fn sharp_edges(
+    mesh: &Mesh,
+    min_angle: f64,
+    out: &dyn Fn([f64; 3]) -> Option<[f64; 3]>,
+) -> Vec<Vec<[f64; 3]>> {
+    sharp_edges_walled(mesh, min_angle, None, out)
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect()
+}
+
+/// [`sharp_edges`], each chain with its wall's outward normal along each of its stretches;
+/// `picked` (a flag a triangle): only the edges of the picked faces (None: every edge).
+fn sharp_edges_walled(
+    mesh: &Mesh,
+    min_angle: f64,
+    picked: Option<&[bool]>,
+    out: &dyn Fn([f64; 3]) -> Option<[f64; 3]>,
+) -> Vec<Walled> {
     let tris = &mesh.triangles;
     let normals: Vec<Option<[f64; 3]>> = tris.iter().map(unit_normal).collect();
     let mut at: HashMap<VKey, [f64; 3]> = HashMap::new();
@@ -86,6 +127,9 @@ fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled>
             continue;
         }
         let (ta, tb) = (list[0], list[1]);
+        if picked.is_some_and(|p| !p[ta] && !p[tb]) {
+            continue;
+        }
         let (Some(na), Some(nb)) = (normals[ta], normals[tb]) else {
             continue;
         };
@@ -98,14 +142,9 @@ fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled>
         }
         let (pa, pb) = (at[&a], at[&b]);
         let mid = [0, 1, 2].map(|k| 0.5 * (pa[k] + pb[k]));
-        if mid[0] < x0 - 1e-9 || mid[0] > x1 + 1e-9 {
+        let Some(out) = out(mid) else {
             continue;
-        }
-        let rho = mid[1].hypot(mid[2]);
-        if rho < 1e-6 {
-            continue;
-        }
-        let out = [0.0, mid[1] / rho, mid[2] / rho];
+        };
         // (a top: one face looking out from the axis)
         if dot(na, out).max(dot(nb, out)) < cos_out {
             continue;
@@ -160,10 +199,13 @@ fn edges_and_walls(mesh: &Mesh, x0: f64, x1: f64, min_angle: f64) -> Vec<Walled>
 /// Plan the deburring: each chain followed with the V-bit over the axis through it, `depth`
 /// below the edge. `dc` the V-bit's drop-cutter (where the cone over a point first meets the
 /// part: a stretch where that is above the edge is left); `clear(x, a, tip)`: the shank and
-/// holder over a tip there clear of the part (else the stretch is left too).
+/// holder over a tip there clear of the part (else the stretch is left too). `picked` (a flag a
+/// triangle, from the operation's faces): only the edges of those faces; None: every edge.
+#[allow(clippy::too_many_arguments)]
 pub fn rotary_deburr(
     b: &mut Builder,
     mesh: &Mesh,
+    picked: Option<&[bool]>,
     dc: &DropCutter,
     clear: &dyn Fn(f64, f64, f64) -> bool,
     safe_r: f64,
@@ -180,7 +222,14 @@ pub fn rotary_deburr(
     // of the stock until it is parted off; the holder went into the bar there)
     let back = mesh.bounds().map_or(f64::NEG_INFINITY, |(lo, _)| lo[0]);
     let back_clear = back + 0.25;
-    let chains = edges_and_walls(mesh, x0.max(back_clear), x1, op.min_angle);
+    let chains = edges_and_walls(mesh, x0.max(back_clear), x1, op.min_angle, picked);
+    if chains.is_empty() && picked.is_some() {
+        b.warnings.push(format!(
+            "rotary deburr: no sharp edge of the picked faces a tool over the axis reaches in X {x0:.1}..{x1:.1} (faces turning by {:.0}° or more, one of them looking out from the axis)",
+            op.min_angle
+        ));
+        return Ok(0);
+    }
     if chains.is_empty() {
         b.warnings.push(format!(
             "rotary deburr: no sharp edge a tool over the axis reaches in X {x0:.1}..{x1:.1} (faces turning by {:.0}° or more, one of them looking out from the axis)",
@@ -192,6 +241,8 @@ pub fn rotary_deburr(
     let step = op.sample_mm.max(0.02);
     let mut done = 0;
     let mut skipped = 0usize;
+    // the runs along the edges (X, tip radius, A), cut in the order found, or in a tour
+    let mut runs: Vec<Vec<(f64, f64, f64)>> = Vec::new();
     for (chain, walls) in &chains {
         // resampled along the edge, each point the bit's tip: `depth` below the edge, and as far
         // out over its wall as that wall slopes away from the bit's axis (Mar: "rotary deburr also
@@ -237,24 +288,15 @@ pub fn rotary_deburr(
         // each point: X, its radius and the A that puts it under the tool (continuous)
         let mut a_prev: Option<f64> = None;
         let mut run: Vec<(f64, f64, f64)> = Vec::new();
-        let flush = |b: &mut Builder, run: &mut Vec<(f64, f64, f64)>, done: &mut usize| {
+        let flush = |runs: &mut Vec<Vec<(f64, f64, f64)>>, run: &mut Vec<(f64, f64, f64)>| {
             if run.len() >= 2 {
-                let (x, r, a) = run[0];
-                b.rapid_r(safe_r);
-                b.rapid(Some(x), None, Some(a));
-                b.rapid_r(r + op.depth + 0.5);
-                b.plunge(r, op.plunge_feed);
-                for &(x, r, a) in run.iter().skip(1) {
-                    b.cut(x, r, a, op.feed, op.plunge_feed);
-                }
-                b.rapid_r(safe_r);
-                *done += 1;
+                runs.push(std::mem::take(run));
             }
             run.clear();
         };
         for (&(p, t), &turn) in pts.iter().zip(&corner) {
             if turn {
-                flush(b, &mut run, &mut done);
+                flush(&mut runs, &mut run);
             }
             let (t_rho, theta) = (t[1].hypot(t[2]), t[2].atan2(t[1]).to_degrees());
             let mut a = 90.0 - theta;
@@ -272,12 +314,60 @@ pub fn rotary_deburr(
                 skipped += 1;
             }
             if first > t_rho + op.depth + 0.05 || p[0] < back_clear || blocked {
-                flush(b, &mut run, &mut done);
+                flush(&mut runs, &mut run);
                 continue;
             }
             run.push((t[0], t_rho, a));
         }
-        flush(b, &mut run, &mut done);
+        flush(&mut runs, &mut run);
+    }
+    // (`order: tour`, survey item 7: the runs in a tour short as a whole, each from whichever
+    // end is nearer, A from the turn nearest where it is; the cost of going between two: the
+    // rapid along X and round together, A's degrees counted as mm as the controller counts them)
+    let tour = op.order == crate::job::ChainOrder::Tour;
+    if tour && runs.len() > 1 {
+        let gap = |p: (f64, f64), q: (f64, f64)| {
+            let da = (q.1 - p.1) - ((q.1 - p.1) / 360.0).round() * 360.0;
+            (q.0 - p.0).hypot(da)
+        };
+        let end = |r: &(f64, f64, f64)| (r.0, r.2);
+        let pieces: Vec<super::order::Piece<(f64, f64)>> = runs
+            .iter()
+            .map(|r| super::order::Piece {
+                start: end(&r[0]),
+                end: end(&r[r.len() - 1]),
+                turns: true,
+            })
+            .collect();
+        let order = super::order::tour((x1, b.a), &pieces, &gap);
+        runs = order
+            .into_iter()
+            .map(|(k, back)| {
+                let mut r = runs[k].clone();
+                if back {
+                    r.reverse();
+                }
+                r
+            })
+            .collect();
+    }
+    for mut run in runs {
+        if tour {
+            let shift = 360.0 * ((b.a - run[0].2) / 360.0).round();
+            for p in &mut run {
+                p.2 += shift;
+            }
+        }
+        let (x, r, a) = run[0];
+        b.rapid_r(safe_r);
+        b.rapid(Some(x), None, Some(a));
+        b.rapid_r(r + op.depth + 0.5);
+        b.plunge(r, op.plunge_feed);
+        for &(x, r, a) in run.iter().skip(1) {
+            b.cut(x, r, a, op.feed, op.plunge_feed);
+        }
+        b.rapid_r(safe_r);
+        done += 1;
     }
     if skipped > 0 {
         b.warnings.push(format!(
