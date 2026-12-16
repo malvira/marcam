@@ -6406,7 +6406,7 @@ try {
       const stays = () => read("(async () => { const m = window.__marcam.machining.state; let off = 0; for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 50)); if (!m.exact?.complete) off++; } return off; })()");
       // (the stock's pixels in the sharp picture: each one's distance to the part, as its colour is picked)
       const pixels = () => read(`(() => { const v = window.__marcam.state.three, r = v.renderer, e = window.__marcam.machining.state.exact, gl = r.getContext(); const rt = e.prev.rt, W = rt.width, H = rt.height; const pv = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r.properties.get(rt).__webglFramebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT1); const px = new Float32Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pv);
-        const o = { stock: 0, ramp: 0, atPart: 0, left: 0, uncut: 0, over: 0, capped: 0 }; for (let k = 3; k < px.length; k += 4) { const w = px[k]; if (w <= 0.5) continue; if (w > 2.75) { o.capped++; continue; } o.stock++; const base = w < 1.125 ? 1 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2; const d = (w - base) * 512; if (d >= 14.5) o.uncut++; else if (d >= 14.125) o.over++; else { o.ramp++; if (d < 0.05) o.atPart++; else o.left++; } } return o; })()`);
+        const o = { stock: 0, ramp: 0, atPart: 0, left: 0, red: 0, uncut: 0, over: 0, capped: 0 }; for (let k = 3; k < px.length; k += 4) { const w = px[k]; if (w <= 0.5) continue; if (w > 2.75) { o.capped++; continue; } o.stock++; const base = w < 1.125 ? 1 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2; const d = (w - base) * 512; if (d >= 14.5) o.uncut++; else if (d >= 14.125) o.over++; else { o.ramp++; if (d < 0.05) o.atPart++; else o.left++; if (d >= 0.45) o.red++; } } return o; })()`);
       // (on the screen: the pixels that changed from the simulation's colours, and the fuchsia ones,
       // the colour bar left out)
       const screen = async (name, before) => {
@@ -6475,8 +6475,8 @@ try {
       const s3 = await screen("vise_flipped_left_under");
       check("the flipped vise setup (stock carried from the setup before), Material left on: its sharp picture whole and staying so, the setup before's cuts carried in",
         !!w2 && off2 === 0 && !!w3 && base > 0, JSON.stringify({ whole: w2, offFor50msTimes: off2, under: w3, carriedPieces: base }));
-      check("the flipped vise setup, Material left on: from above its faced bottom in the ramp's colours; from underneath the setup before's pocket at the part; uncut stock beside; no overcut",
-        top.ramp > 2000 && under.atPart > 500 && under.uncut > 500 && top.over === 0 && under.over === 0, JSON.stringify({ top, under }));
+      check("the flipped vise setup, Material left on: from above its faced bottom in the ramp's colours; from underneath the setup before's pocket at the part, its floor with no strips 0.45 mm or more above it (were 3, at a stepover of 1.2 tool diameters); uncut stock beside; no overcut",
+        top.ramp > 2000 && under.atPart > 500 && under.red < 100 && under.uncut > 500 && top.over === 0 && under.over === 0, JSON.stringify({ top, under }));
       check("the flipped vise setup, Material left on: no fuchsia on the screen, from above or underneath", s2.fuchsia < 20 && s3.fuchsia < 20, JSON.stringify({ above: s2.fuchsia, under: s3.fuchsia }));
     }
     await clean("material left in the vise");

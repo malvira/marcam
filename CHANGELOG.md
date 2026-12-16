@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The flip test part's pockets at a valid stepover (2026-12-16)
+
+The flip test projects (tests/fixtures/flip) gave their pockets a stepover of 1.2, which the pocket reads as a fraction of the tool's diameter (0.05 to 1): the app said so in red, and Material left showed three strips left 0.5 mm or more on the pocket's floor. Now 0.38 (about 1.2 mm with the 3.175 mm tool); usereye's "material left in the vise" checks the floor has no such strips. Test parts only.
+
 ### A check of Material left on 3-axis vise setups (2026-12-16)
 
 Mar asked whether Material left works for 3-axis setups as well as the 4th axis: it does, and usereye's new "material left in the vise" now checks it (with the GPU) on the plate example's vise block and on a flipped setup whose stock is carried from the setup before: the colours on the machined faces, the uncut stock's colour elsewhere, no overcut, the earlier setup's cuts shown, and the view settling. Tests only.
