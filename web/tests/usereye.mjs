@@ -13420,6 +13420,90 @@ try {
       !!box && box.on && r.typed === 2 && r.n > 20 && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify({ box, r }));
     await clean("flowline facing the walls from a typed Y offset");
   }
+  // (Mar: "flowline finishing with both offsets looks pretty good but it leaves a gap in the
+  // middle") the finned hub, a rotary flowline on both blade sides, its Y offset typed 4: the two
+  // sides' passes meet in the middle of each channel's floor (from the G-code: the ball's centre
+  // round the axis, A and its turn off the A it is under, on the floor at the middle X: no gap
+  // wider than a stepover and a half, but across the fins); verified clean
+  if (want("flowline both blade sides meet in the middle")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("4");
+    await key("Tab");
+    await waitFor(() => read(`${jobOps}[0].y_offset === 4`), "Y offset 4", 20000).catch(() => {});
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const r = JSON.parse(await read(`JSON.stringify((() => {
+      const op = ${jobOps}[0], ball = 3.175 / 2, nl = String.fromCharCode(10);
+      const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(nl);
+      const st = { X: 0, Y: 0, Z: 0, A: 0 }; let feed = false; const pts = [];
+      for (const l of g.split(nl)) {
+        if (/^G0+(?![0-9])| G0 /.test(l)) feed = false;
+        if (/^G0*1(?![0-9])/.test(l)) feed = true;
+        let moved = false;
+        for (const k of 'XYZA') { const m = l.match(new RegExp(k + '(-?[0-9.]+)')); if (m) { st[k] = +m[1]; moved = true; } }
+        if (feed && moved) pts.push({ x: st.X.toFixed(3), q: ((st.A + Math.atan2(st.Y, st.Z + ball) * 180 / Math.PI) % 360 + 360) % 360, rad: Math.hypot(st.Y, st.Z + ball) });
+      }
+      if (!pts.length) return { n: 0 };
+      const rmin = Math.min(...pts.map((p) => p.rad));
+      const floor = pts.filter((p) => p.rad < rmin + 0.2);
+      const by = {}; for (const p of floor) (by[p.x] = by[p.x] || []).push(p.q);
+      const xs = Object.keys(by).sort((a, b) => a - b).filter((x) => by[x].length > 8);
+      const x = xs[Math.floor(xs.length / 2)];
+      const qs = (by[x] || []).sort((a, b) => a - b);
+      let widest = 0;
+      qs.forEach((q, i) => { const d = ((qs[(i + 1) % qs.length] - q) % 360 + 360) % 360; if (d < 30) widest = Math.max(widest, d); });
+      return { n: qs.length, x, widest: +widest.toFixed(2), step: +(op.stepover_mm / (rmin) * 180 / Math.PI).toFixed(2), typed: op.y_offset };
+    })())`));
+    r.lines = await fileLines();
+    // (the verifier's line and any cut into the part: in the warnings and errors bar under the views)
+    r.verifier = await read("[...document.querySelectorAll('#issuesList .issues')].map((e) => e.textContent.trim()).join(' | ')");
+    r.gouge = r.lines.some((l) => /GOUGE:/.test(l)) || (await read("!!document.getElementById('gougeErrors')"));
+    await shot("flowline_both_sides_meet");
+    check("rotary flowline on both blade sides, Y offset typed 4: the sides' passes meet in the middle of the floor; verified clean",
+      r.typed === 4 && r.n > 8 && r.widest > 0 && r.widest < 1.5 * r.step && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify(r));
+    await clean("flowline both blade sides meet in the middle");
+  }
   // (Mar's #16) the finned hub on the 4th axis, a rotary flowline on both blade sides: "Fillet pencil
   // pass" in its form, on; on, more feed moves (a pass along each blade's foot, A and Y together) than
   // off; verified clean both ways
