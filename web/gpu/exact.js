@@ -1346,6 +1346,102 @@ void exactCast() {
  *  frame. `data`: simExact's result. `opColor(tag)`: an operation's [r, g, b] (0: uncut). */
 /** A target the cast draws into: its colour, its hit points, their normals and colours before
  *  lighting (all float), and its depth. */
+/** (Mar, 2026-12-17: "a surface roughness estimate similar to material left") The surface finish
+ *  view's bins (mm, the scallop's upper ends; the finish test's grades 5, 4 and 3 are the first
+ *  three) and colours, smooth to rough; past the last, red; uncut (more than FINISH_UNCUT left all
+ *  round), dark grey. The engine's `surface_finish` measures the same. */
+export const FINISH_BINS = [0.005, 0.01, 0.02, 0.05, 0.1];
+export const FINISH_COLORS = ["#2b6cb0", "#14a3c7", "#4caf50", "#e5c22e", "#f08a24", "#d0312d"];
+export const FINISH_UNCUT_COLOR = "#5a5f68";
+export const FINISH_UNCUT = 0.1;
+/** How far round a point its scallop is looked for (mm): at least half a stepover. */
+export const FINISH_WINDOW = 1.0;
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+function finishUniforms(THREE) {
+  return {
+    uFinish: { value: 0 },
+    uFinR: { value: FINISH_WINDOW },
+    uFinN: { value: 12 },
+    uFinUncut: { value: FINISH_UNCUT },
+    uFinBins: { value: [...FINISH_BINS] },
+    uFinCols: { value: FINISH_COLORS.map((c) => new THREE.Vector3(...hexRgb(c))) },
+    uFinUncutCol: { value: new THREE.Vector3(...hexRgb(FINISH_UNCUT_COLOR)) },
+    uLeftLo: { value: 0 },
+    uLeftHi: { value: 0.5 },
+  };
+}
+// The surface finish of a shown pixel (the quad's): its material left (kept in its point's w)
+// goes from about 0 in a pass's valley to the cusp between two passes, so the most less the
+// least left round it, within uFinR mm on its own surface (normals within 60 degrees), is the
+// scallop (neighbours with more than 0.5 mm left are stock beside it, left out). Looked for along four lines through it 45 degrees apart on the screen, uFinN samples
+// each way, out to uFinR mm (64 pixels at most). Lit as the cast lit its material-left colour.
+const FINISH_GLSL = `uniform highp sampler2D tNrm;
+uniform int uFinish;
+uniform float uFinR;
+uniform int uFinN;
+uniform float uFinUncut;
+uniform float uFinBins[5];
+uniform vec3 uFinCols[6];
+uniform vec3 uFinUncutCol;
+uniform float uLeftLo;
+uniform float uLeftHi;
+float exFinLeft(float w) {
+  float base = w < 1.125 ? 1.0 : w < 1.3125 ? 1.25 : w < 1.5 ? 1.375 : 2.0;
+  return (w - base) * 512.0;
+}
+vec3 exFinRamp(float t) {
+  t = clamp(t, 0.0, 1.0);
+  vec3 s0 = vec3(40.0, 60.0, 200.0) / 255.0, s1 = vec3(30.0, 190.0, 210.0) / 255.0, s2 = vec3(240.0, 210.0, 40.0) / 255.0, s3 = vec3(210.0, 40.0, 40.0) / 255.0;
+  float f = t * 3.0;
+  if (f < 1.0) return mix(s0, s1, f);
+  if (f < 2.0) return mix(s1, s2, f - 1.0);
+  return mix(s2, s3, f - 2.0);
+}
+vec2 exFinScreen(vec3 x) {
+  vec4 c = uMVP * vec4(x, 1.0);
+  return (c.xy / c.w * 0.5 + 0.5) * vec2(textureSize(tPos, 0));
+}
+// (-1: not on the part, its own colour kept; else the scallop, mm; 1e3: uncut)
+float exFinishAt(ivec2 src, vec4 at) {
+  float d0 = exFinLeft(at.w);
+  if (d0 >= 14.125) return -1.0;
+  vec3 n0 = texelFetch(tNrm, src, 0).xyz;
+  vec2 s0 = exFinScreen(at.xyz);
+  float rpx = max(max(length(exFinScreen(at.xyz + vec3(uFinR, 0.0, 0.0)) - s0), length(exFinScreen(at.xyz + vec3(0.0, uFinR, 0.0)) - s0)), length(exFinScreen(at.xyz + vec3(0.0, 0.0, uFinR)) - s0));
+  rpx = clamp(rpx, 1.0, 64.0);
+  ivec2 lim = textureSize(tPos, 0) - 1;
+  float lo = d0, hi = d0;
+  for (int k = 0; k < 4; k++) {
+    vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(0.0, 1.0) : k == 2 ? vec2(0.70710678, 0.70710678) : vec2(0.70710678, -0.70710678);
+    // (bounds the compiler cannot know: not unrolled)
+    for (int j = -uFinN; j <= uFinN; j++) {
+      if (j == 0) continue;
+      ivec2 q = src + ivec2(round(dir * rpx * float(j) / float(uFinN)));
+      if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim))) continue;
+      vec4 pn = texelFetch(tPos, q, 0);
+      if (pn.w < 0.5 || pn.w > 2.5 || distance(pn.xyz, at.xyz) > uFinR) continue;
+      if (dot(texelFetch(tNrm, q, 0).xyz, n0) < 0.5) continue;
+      float dn = exFinLeft(pn.w);
+      // (more than half a millimetre left: stock beside the surface, not its scallop)
+      if (dn > 0.5) continue;
+      lo = min(lo, dn);
+      hi = max(hi, dn);
+    }
+  }
+  return lo > uFinUncut ? 1e3 : hi - lo;
+}
+vec3 exFinishColor(ivec2 src, vec4 at, vec3 lit) {
+  float h = exFinishAt(src, at);
+  if (h < 0.0) return lit;
+  vec3 c = uFinCols[5];
+  if (h >= 999.0) c = uFinUncutCol;
+  else for (int i = 4; i >= 0; i--) if (h <= uFinBins[i]) c = uFinCols[i];
+  // (lit as the cast lit the material-left colour it drew here)
+  vec3 L = vec3(0.2126, 0.7152, 0.0722);
+  float shade = clamp(dot(lit, L) / max(1e-3, dot(exFinRamp((exFinLeft(at.w) - uLeftLo) / max(1e-6, uLeftHi - uLeftLo)), L)), 0.1, 1.6);
+  return c * shade;
+}`;
+
 export function castTarget(THREE, w, h) {
   const rt = new THREE.WebGLMultipleRenderTargets(w, h, 3, { type: THREE.FloatType, depthTexture: new THREE.DepthTexture(w, h) });
   for (const t of rt.texture) t.type = THREE.FloatType;
@@ -1625,7 +1721,7 @@ void main() {
     // the exact view, once drawn whole, in the main scene: its colour and depth as drawn
     this.quadMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      uniforms: { tColor: { value: null }, tPos: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 } },
+      uniforms: { tColor: { value: null }, tPos: { value: null }, tNrm: { value: null }, uMVP: { value: new THREE.Matrix4() }, uScale: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) }, uFill: { value: 4 }, ...finishUniforms(THREE) },
       vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
       // (its depth where its points are in the view it was drawn for)
       fragmentShader: `uniform sampler2D tColor;
@@ -1634,6 +1730,7 @@ uniform mat4 uMVP;
 uniform vec2 uScale;
 uniform vec2 uSize;
 uniform int uFill;
+${FINISH_GLSL}
 layout(location = 0) out highp vec4 pcOut;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy * uScale);
@@ -1660,6 +1757,7 @@ void main() {
   vec4 clip = uMVP * vec4(at.xyz, 1.0);
   float z = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 0.999999);
   vec4 c = texelFetch(tColor, src, 0);
+  if (uFinish == 1) c.rgb = exFinishColor(src, at, c.rgb);
   pcOut = linearToOutputTexel(vec4(c.rgb, 1.0));
   gl_FragDepth = z;
 }`,
@@ -2938,6 +3036,7 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     this.prev = { rt, cut, pose, mvp: (this.prev?.mvp || new this.THREE.Matrix4()).copy(this.uniforms.exMVP.value) };
     u.tColor.value = colorOf(rt);
     u.tPos.value = rt.texture[1];
+    u.tNrm.value = rt.texture[2];
     u.uMVP.value.copy(this.prev.mvp);
     u.uScale.value.set(rt.width / size.x, rt.height / size.y);
     u.uSize.value.set(size.x, size.y);
@@ -2982,8 +3081,21 @@ void main() { ivec2 q = ivec2(gl_FragCoord.xy); ivec2 lim = textureSize(t, 0) - 
     }
   }
 
+  /** (Mar, 2026-12-17) Coloured by the surface finish (true): the scallop the toolpaths leave,
+   *  worked out as the picture is shown from the material left its pixels carry (see
+   *  FINISH_GLSL); the cast itself as for material left (setLeft(true) with it). */
+  setFinish(on) {
+    const u = this.quadMat.uniforms;
+    u.uFinish.value = on ? 1 : 0;
+    u.uLeftLo.value = this.uniforms.exLeftLo.value;
+    u.uLeftHi.value = this.uniforms.exLeftHi.value;
+  }
+
   /** The material-left ramp's extents (mm): blue at `lo`, red at `hi`. */
   setLeftRange(lo, hi) {
+    // (the surface finish lights its colours as the cast lit these)
+    this.quadMat.uniforms.uLeftLo.value = lo;
+    this.quadMat.uniforms.uLeftHi.value = hi;
     const u = this.uniforms;
     if (u.exOvercut.value !== overcut.mm) {
       u.exOvercut.value = overcut.mm;

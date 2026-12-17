@@ -61,6 +61,7 @@ pub mod solid_play;
 pub mod strategy;
 pub mod suggest;
 pub mod surface;
+pub mod surface_finish;
 pub mod toolpath;
 pub mod verify;
 pub mod wizards;
@@ -1634,7 +1635,7 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
 }
 
 /// Which triangles of `mesh` are in its face regions `ids` (see [`face_subset`]).
-fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String> {
+pub(crate) fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String> {
     // painted triangles, and whole faces
     let mut on = vec![false; mesh.triangles.len()];
     let mut named: Vec<&String> = Vec::new();

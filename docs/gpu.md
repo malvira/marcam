@@ -430,7 +430,22 @@ reference for it, on the CPU, is `crates/marcam-core/src/exact.rs`.
   rays' spacing (`left3d::stock_surface` keeps the sign too); the radial and block heightmaps, whose
   cells straddle walls, do not (the simulation's "deepest gouge" says it). The colour bar has an
   "Overcut" swatch under its ramp.
-- **A selected operation's picks** are drawn over the stock for the camera as it is. With Material left
+- **The surface finish** (Mar, 2026-12-17: "a surface roughness estimate similar to material left").
+  The Surface finish toggle casts as Material left does (`exLeftMode` 1: the same rays, the same
+  pictures, the mesh not used) and works the colour out as the picture is shown, in the quad's
+  program (`FINISH_GLSL`, `exFinishColor`): each pixel's material left (its point's w) goes from
+  about 0 in a pass's valley to the cusp between passes, so the most less the least left within
+  `FINISH_WINDOW` (1 mm) of its point on its own surface (normals within 60 degrees; neighbours more
+  than 0.5 mm left are stock beside it, left out) is the scallop, looked for along four lines through
+  the pixel 45 degrees apart on the screen, `uFinN` (12) samples each way, out to 1 mm (64 pixels at
+  most, the window's projection at the point). Binned in `FINISH_BINS` and coloured `FINISH_COLORS`,
+  lit as the cast lit the material-left colour there (the ratio of the two luminances); more than
+  `FINISH_UNCUT` (0.1 mm) all round: uncut, dark grey; overcut and off-the-part pixels keep their
+  colours. One full-screen draw of at most 97 texel reads a pixel each frame it is shown, no new
+  cast, no change to the cast's program (its compile time and its tiles are as they were); the
+  loops' bound is a uniform, so FXC does not unroll them. The engine's `surface_finish.rs` measures the
+  same on the CPU's exact scene (the reference: sites on the part, rays along the normal).
+ for the camera as it is. With Material left
   on they are not drawn at all (Mar, 2026-12-05; `syncFrame` in `web/machining.js`): they hid the 0
   to 0.3 mm colours, and while the view moved they stood over a picture still of where the view had
   been, the stock looking see-through.
