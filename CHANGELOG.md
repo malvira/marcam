@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Setup tabs (Kiri:Moto set K8, branch feature/kiri-k8-tabs)
+### Setup tabs (Kiri:Moto set K8, 2026-12-17)
 
 - A setup can hold tabs for all its cut-outs: a number of them evenly round the part, and tabs
   at points beside it, each with a width and a height. An outline round the part, or an outside
@@ -16,8 +16,6 @@
   the part as small magenta boxes (their width along the side, their height up from the part's
   bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
   open.
-
-### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 ### usereye's warnings bar: read off the fixture's own results (2026-12-17)
 
