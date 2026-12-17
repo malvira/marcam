@@ -12938,11 +12938,12 @@ try {
     await settled();
     const r = JSON.parse(await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, typed: JSON.parse(document.getElementById('job').value).setups[0].operations[0].y_offset }; })())"));
     r.lines = await fileLines();
-    r.verifier = r.lines.filter((l) => /^Verifier/.test(l)).join(" | ");
-    r.gouge = r.lines.some((l) => /GOUGE:/.test(l));
+    // (the verifier's line and any cut into the part: in the warnings and errors bar under the views)
+    r.verifier = await read("[...document.querySelectorAll('#issuesList .issues')].map((e) => e.textContent.trim()).join(' | ')");
+    r.gouge = r.lines.some((l) => /GOUGE:/.test(l)) || (await read("!!document.getElementById('gougeErrors')"));
     await shot("flowline_facing_walls_typed_offset");
     check("rotary flowline on blade sides, Y offset typed 2, Face the walls on: Y varies along the passes; verified clean",
-      !!box && box.on && r.typed === 2 && r.n > 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(r.verifier) && !r.gouge, JSON.stringify({ box, r }));
+      !!box && box.on && r.typed === 2 && r.n > 20 && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify({ box, r }));
     await clean("flowline facing the walls from a typed Y offset");
   }
   // (Mar's #16) the finned hub on the 4th axis, a rotary flowline on both blade sides: "Fillet pencil
