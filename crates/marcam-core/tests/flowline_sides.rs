@@ -855,3 +855,90 @@ fn no_wrap_past_the_part_or_the_x_range() {
     let (on, off) = (plan(on, &mesh), plan(off, &mesh));
     assert_eq!(on[0].moves.len(), off[0].moves.len());
 }
+
+/// The machine (X, Y, Z) of every pose of `tps` below `below` (machine Z), and whether it cuts.
+fn machine_poses(tps: &[Toolpath], below: f64) -> Vec<([f64; 3], bool)> {
+    let mut prev = 0.0;
+    let mut out = Vec::new();
+    for m in &tps[0].moves {
+        if let Move::Pose { tip, axis, feed } = m {
+            let a = marcam::kinematics::solve_a(*axis, prev).unwrap();
+            prev = a;
+            let p = marcam::kinematics::to_machine(*tip, a);
+            if p[2] < below {
+                out.push((p, feed.is_some()));
+            }
+        }
+    }
+    out
+}
+
+/// (Mar, 2026-12-17: "flowline should get definable Y extents") With a Y range, the tool's Y is in
+/// it at every pose below the safe radius, on both blade sides, facing the walls or not, the cut
+/// still checked for gouges (`plan`); and the range is what made the difference (unlimited, the
+/// passes go past it).
+#[test]
+fn the_y_range_keeps_every_move_inside() {
+    let mesh = bladed(12.0);
+    for extra in [
+        json!({"sides": "both"}),
+        json!({"sides": "both", "follow_walls": false, "y_offset": 3.0}),
+        json!({"sides": "both", "side_y": "per_x"}),
+    ] {
+        let free = plan(extra.clone(), &mesh);
+        let safe = free[0].safe_r - 1e-6;
+        let ys: Vec<f64> = machine_poses(&free, safe).iter().map(|p| p.0[1]).collect();
+        let (lo, hi) = ys
+            .iter()
+            .fold((0.0f64, 0.0f64), |m, &y| (m.0.min(y), m.1.max(y)));
+        // (a range inside what it used, on both sides)
+        let range = [0.5 * lo, 0.6 * hi];
+        let mut e = extra.clone();
+        e["y_range"] = json!(range);
+        let tps = plan(e, &mesh);
+        let poses = machine_poses(&tps, safe);
+        let cuts = poses.iter().filter(|p| p.1).count();
+        assert!(cuts > 300, "{extra}: {cuts} cuts");
+        for (p, _) in &poses {
+            assert!(
+                p[1] >= range[0] - 1e-6 && p[1] <= range[1] + 1e-6,
+                "{extra}: Y {} outside {range:?} at {p:?}",
+                p[1]
+            );
+        }
+        eprintln!("{extra}: free Y {lo:.2}..{hi:.2}, ranged {range:?}, {cuts} cuts");
+    }
+}
+
+/// A range wider than the tool goes plans the very same moves as none; with none it is not
+/// written in the project.
+#[test]
+fn a_y_range_wider_than_the_passes_changes_nothing() {
+    let mesh = bladed(12.0);
+    let free = plan(json!({"sides": "both"}), &mesh);
+    let wide = plan(json!({"sides": "both", "y_range": [-50.0, 50.0]}), &mesh);
+    assert_eq!(free[0].moves, wide[0].moves);
+    let over = plan(json!({}), &mesh);
+    let over_wide = plan(json!({"y_range": [-1.0, 1.0]}), &mesh);
+    assert_eq!(over[0].moves, over_wide[0].moves);
+    let t = serde_json::to_string(&job(json!({}), "ball")).unwrap();
+    assert!(!t.contains("y_range"), "{t}");
+}
+
+/// A side out of the range's reach (its Y would be of the other sign) is left out, said so; over
+/// the axis (Y 0) outside the range is refused.
+#[test]
+fn a_side_out_of_the_y_range_is_left_out() {
+    let mesh = bladed(12.0);
+    let tps = plan(json!({"sides": "both", "y_range": [0.5, 6.0]}), &mesh);
+    let poses = machine_poses(&tps, tps[0].safe_r - 1e-6);
+    assert!(poses.iter().filter(|p| p.1).count() > 300);
+    assert!(poses.iter().all(|p| p.0[1] >= 0.5 - 1e-6));
+    assert!(
+        tps[0].notes.iter().any(|n| n.contains("A- sides")),
+        "{:?}",
+        tps[0].notes
+    );
+    let e = marcam::plan_with_mesh(&job(json!({"y_range": [1.0, 2.0]}), "ball"), Some(&mesh));
+    assert!(e.unwrap_err().to_string().contains("Y range"));
+}

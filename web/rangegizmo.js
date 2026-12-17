@@ -21,6 +21,11 @@
 // 0.01 mm and a tenth of the travel, no jump as Shift goes down or up. While a handle is held the
 // body has the class "handle-dragging": the form is not applied (nor drawn again) under it, so a
 // drag is one edit and one plan, on release.
+// (Mar: "flowline should get definable Y extents using gizmo handles") an operation all round the
+// bar with a Y range (rotary flowline: the Y the tool's centre line may be at, off the axis) keeps
+// its shell round the bar and gets the range as two faint planes across the bar along X, at Y
+// from and to, with a handle each past the part's free end, level with the axis: off the part's
+// middle, where a drag turns the view. Unset: at the bar's radius either side (no limit).
 
 import { dragSnap } from "./dragsnap.js";
 
@@ -90,9 +95,11 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     const R = rotary ? info.radius || Math.max(stock.max.y, -stock.min.y, stock.max.z, -stock.min.z) : 0;
     // (a facing's area unset: the stock's, as it faces)
     const pb = info.area === "stock" ? stock : part || stock;
+    // (all round the bar with a Y range: the range's planes, not a 3+1 box)
+    const yPlanes = rotary && !info.indexed && has.has("y_range") && !has.has("floor");
     // (3+1 on the bar: its box in the frame turned to its A)
-    const three = has.has("y_range") || has.has("floor") || (rotary && info.indexed);
-    const c = { rotary, three, has, R, index: rotary && three ? info.index || 0 : 0, ends: part ? [r2(part.min.x), r2(part.max.x)] : [] };
+    const three = (has.has("y_range") && !yPlanes) || has.has("floor") || (rotary && info.indexed);
+    const c = { rotary, three, yPlanes, has, R, index: rotary && three ? info.index || 0 : 0, ends: part ? [r2(part.min.x), r2(part.max.x)] : [] };
     // X: a range, a thread's From and To, a knurl's body ends; else none to drag (the
     // operation's own outline, points or corners, else the part, for the region)
     c.xKind = has.has("x_range") ? "range" : has.has("x_start") && has.has("x_end") ? "thread" : has.has("body_back") && has.has("body_front") ? "knurl" : has.has("edge") ? "edge" : null;
@@ -201,6 +208,10 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     // (the X ends: in the box on a vise and 3+1, round the bar otherwise)
     g.hx = [add("x_range", 0, COLOR.x, both(X), false), add("x_range", 1, COLOR.x, both(X), false)];
     g.hy = [add("y_range", 0, COLOR.y, both(Y), true), add("y_range", 1, COLOR.y, both(Y), true)];
+    // (a Y range round the bar: its handles out of the box, its planes)
+    g.hyb = [add("y_range", 0, COLOR.y, both(Y), false), add("y_range", 1, COLOR.y, both(Y), false)];
+    g.yPlanes = new T.Mesh(none(), mat(COLOR.y, 0.1));
+    g.yEdges = new T.LineSegments(none(), lineMat(COLOR.y, 0.85));
     g.hf = add("floor", 0, COLOR.z, both(Z), true);
     // (an A end: its cones round the bar, set as it is placed)
     g.ha = [add("a_range", 0, COLOR.a, both(Y), false), add("a_range", 1, COLOR.a, both(Y), false)];
@@ -215,14 +226,14 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.topFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.12));
     g.botFace = new T.Mesh(new T.PlaneGeometry(1, 1), mat(COLOR.z, 0.16));
     g.box.add(g.topFace, g.botFace);
-    root.add(g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box);
+    root.add(g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box, g.yPlanes, g.yEdges);
     root.traverse((o) => {
       o.renderOrder = 890;
       o.userData.guide = true;
     });
     // (the range's shells, boxes and their edges drawn before the toolpaths, not over them: a
     // hole's line lies along the edge of its top and depth box; the handles stay on top)
-    for (const o of [g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box]) o.traverse((c) => (c.renderOrder = -1));
+    for (const o of [g.shell, g.shellEdges, g.minShell, g.minEdges, g.topShell, g.topEdges, g.botShell, g.botEdges, g.box, g.yPlanes, g.yEdges]) o.traverse((c) => (c.renderOrder = -1));
     for (const h of g.handles) h.traverse((c) => (c.renderOrder = 890));
     // (one of the view's groups, as every other thing drawn in it)
     v.groups.rangeHandles = root;
@@ -314,6 +325,25 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     edges.geometry = new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(seg, 3));
   }
 
+  /** The Y range's two planes across the bar, over [x0, x1] and Z from -r to r, and their edges. */
+  function planes(ys, x0, x1, r) {
+    const T = state.three.THREE;
+    const pos = [], idx = [], seg = [];
+    ys.forEach((y, k) => {
+      const q = [[x0, y, -r], [x1, y, -r], [x1, y, r], [x0, y, r]];
+      pos.push(...q.flat());
+      idx.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3);
+      for (let i = 0; i < 4; i++) seg.push(...q[i], ...q[(i + 1) % 4]);
+    });
+    g.yPlanes.geometry.dispose();
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    g.yPlanes.geometry = geo;
+    g.yEdges.geometry.dispose();
+    g.yEdges.geometry = new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(seg, 3));
+  }
+
   /** An A end's handle: on its line at radius r, its cones along the turn there. */
   function placeA(h, x, r, aDeg) {
     const T = state.three.THREE;
@@ -333,7 +363,9 @@ export function rangeHandles({ state, rangeInfo, $ }) {
     g.box.visible = box;
     g.minShell.visible = g.minEdges.visible = c.rotary && c.has.has("min_radius") && c.minR > 0.01;
     g.hx.forEach((h, i) => (h.visible = !!c.xKind && !(i === 1 && c.xKind === "edge")));
-    for (const h of g.hy) h.visible = c.has.has("y_range");
+    for (const h of g.hy) h.visible = c.has.has("y_range") && !c.yPlanes;
+    for (const h of g.hyb) h.visible = !!c.yPlanes;
+    g.yPlanes.visible = g.yEdges.visible = !!c.yPlanes;
     const zt = c.zTop != null, zb = c.zBot != null;
     g.ht.visible = c.has.has("top") || c.xKind === "edge";
     g.hd.visible = zb;
@@ -393,6 +425,13 @@ export function rangeHandles({ state, rangeInfo, $ }) {
       const xf0 = Math.max(xhi, c.ends[1] ?? xhi);
       const xf = xf0 + Math.max(3, 50 * mmPerPx(new T.Vector3(...onBar(xf0, c.R * 1.18, am))));
       if (c.has.has("a_range")) g.ha.forEach((h, i) => placeA(h, xf, c.R * 1.18, a[i]));
+      if (c.yPlanes) {
+        planes(c.y, xlo, xhi, c.R * 1.02);
+        g.hyb.forEach((h, i) => {
+          h.position.set(xf, c.y[i], 0);
+          h.quaternion.identity();
+        });
+      }
       if (c.has.has("min_radius")) {
         if (g.minShell.visible) shell(g.minShell, g.minEdges, xlo, xhi, a[0], a[1], c.minR);
         g.hr.position.set(...onBar(xf, Math.max(c.minR, 0.01), am));
@@ -695,8 +734,9 @@ export function rangeHandles({ state, rangeInfo, $ }) {
   /** (tests) Where a handle is on the screen: its key and end (0, 1). */
   function screenOf(key, i = 0) {
     if (!g.root?.visible) return null;
-    const h = g.handles.find((x) => x.userData.key === key && x.userData.i === i);
-    if (!h?.visible) return null;
+    // (a Y range's handles: in the box, or round the bar, whichever are shown)
+    const h = g.handles.find((x) => x.userData.key === key && x.userData.i === i && x.visible);
+    if (!h) return null;
     const v = state.three;
     const q = new v.THREE.Vector3();
     h.getWorldPosition(q);

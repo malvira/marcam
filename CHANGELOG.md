@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Rotary flowline: Y extents, with handles in the view (2026-12-17)
+
+- Mar: "flowline should get definable Y extents using gizmo handles". Rotary flowline has a new
+  field, Y range [from, to]: the Y the tool's centre line may be at, off the axis. Each blade
+  side's Y and the turns that face the walls stay inside it, a side it leaves out of reach is
+  left out (said in the warnings), and any stretch still outside is left out, the tool lifted
+  over it: nothing is cut with the tool outside the range. Empty (the default): no limit, the
+  toolpaths as before. Over the axis the tool is at Y 0, so a range without 0 is refused there.
+- While the operation is selected, the range is drawn as two faint planes across the bar, with a
+  green handle each past the part's free end: drag them (0.1 mm steps, Shift for 0.01 mm), one
+  plan on release; double-click a handle for no limit.
+
 ### Drilling: mark only and a dwell (Kiri:Moto set K7, 2026-12-17)
 
 - Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot

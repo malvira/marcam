@@ -14244,6 +14244,140 @@ try {
     await read("(() => { clearInterval(window.__faceWatch); return true; })()");
     await clean("facing handles");
   }
+  // (Mar: "flowline should get definable Y extents using gizmo handles") the finned hub on the 4th
+  // axis, a rotary flowline on both blade sides: selected, its Y range shown as two planes across
+  // the bar with a handle each past the part's free end; each handle dragged like a person would
+  // (real moves): the field follows live, nothing planned while held, one edit and one plan on
+  // release; every feed move's Y in the G-code then inside the range, still cutting; double-click
+  // a handle: that end back to no limit. In light and in dark.
+  if (want("flowline y extents")) {
+    const scheme0 = ["dark", "light"].find((x) => process.argv.includes(`--${x}`));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    const planned = async () => {
+      await sleep(800);
+      await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+      await settled();
+    };
+    await planned();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1500);
+    const look = () => read(`(() => {
+      const vis = ${VISIBLE};
+      const st = window.__marcam.state, rh = window.__marcam.rangeHandles, g = rh.state;
+      const f = document.getElementById('opForm');
+      const op = ${jobOps}[0];
+      const at = {};
+      for (let i = 0; i < 2; i++) { const p = rh.screenOf('y_range', i); if (p) at['y' + i] = p.map(Math.round); }
+      // every feed move's Y in the G-code (G1 to the next G0), and how many there are
+      const nl = String.fromCharCode(10), gc = (st.result?.programs || []).map((p) => p.gcode || '').join(nl);
+      let feed = false, y = 0, n = 0, lo = Infinity, hi = -Infinity;
+      for (const l0 of gc.split(nl)) { const l = l0.split('(')[0].split(';')[0]; if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m) y = +m[1]; if (feed && /[XYZA]-?[0-9.]/.test(l)) { n++; lo = Math.min(lo, y); hi = Math.max(hi, y); } }
+      const e = document.getElementById('error');
+      return { shown: !!g.root?.visible, planes: !!g.yPlanes?.visible, at, op: op?.y_range ?? null, field: f?.elements.y_range?.value ?? null, now: g.now?.y ?? null, R: g.now?.R ?? null, feeds: n, ylo: n ? +lo.toFixed(3) : null, yhi: n ? +hi.toFixed(3) : null, plans: window.__marcam.calls.planAndPost || 0, cam: st.three.camera.position.toArray().map((v) => +v.toFixed(3)), error: e && vis(e) ? e.textContent.trim() : '', red: [...document.querySelectorAll('#tree .op-error')].filter((x) => vis(x)).map((x) => x.title), readout: document.getElementById('rangeReadout')?.classList.contains('hidden') ? '' : document.getElementById('rangeReadout')?.textContent || '', dark: matchMedia('(prefers-color-scheme: dark)').matches };
+    })()`);
+    const ahead = (i, mm) => read(`(() => { const v = window.__marcam.state.three, g = window.__marcam.rangeHandles.state; const h = g.handles.find((x) => x.userData.key === 'y_range' && x.userData.i === ${i} && x.visible); const p = new v.THREE.Vector3(); h.getWorldPosition(p); p.y += ${mm}; p.project(v.camera); const r = v.renderer.domElement.getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; })()`);
+    const near = (a, b, tol) => a != null && b != null && Math.abs(+a - +b) <= tol;
+    const tenth = (x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+    const y0 = await look();
+    await shot("flowline_y_extents_selected");
+    check("flowline y extents: a rotary flowline on both blade sides selected: its Y range drawn as two planes with a handle each, no limit set (the bar's radius either side), the field empty, planned with Y either side of the axis, nothing in red",
+      y0.shown && y0.planes && !!y0.at.y0 && !!y0.at.y1 && y0.op == null && y0.field === "" && y0.feeds > 200 && y0.ylo < -0.5 && y0.yhi > 0.5 && !y0.error && !y0.red.length, JSON.stringify(y0));
+    // each end dragged in to half of how far the passes went that way
+    const want2 = [Math.round(y0.ylo * 5) / 10, Math.round(y0.yhi * 5) / 10];
+    let prev = y0;
+    for (const i of [1, 0]) {
+      const from = prev.at["y" + i], mm = want2[i] - prev.now[i];
+      const to = await ahead(i, mm);
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
+      await sleep(50);
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: from[0], y: from[1], button: "left", clickCount: 1 });
+      let mid = null;
+      const steps = 14;
+      for (let s = 1; s <= steps; s++) {
+        await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0] + ((to[0] - from[0]) * s) / steps, y: from[1] + ((to[1] - from[1]) * s) / steps, button: "left", buttons: 1 });
+        await sleep(30);
+        if (s === Math.round(steps * 0.6)) {
+          await sleep(1200);
+          mid = await look();
+          await shot(`flowline_y_extents_${i ? "max" : "min"}_mid_drag`);
+        }
+      }
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: to[0], y: to[1], button: "left", clickCount: 1 });
+      await planned();
+      const after = await look();
+      check(`flowline y extents: Y ${i ? "to" : "from"} dragged (real moves, a 1.2 s pause on the way): its handle, the planes and the field follow live, the readout says it, nothing planned while held`,
+        !!mid && near(mid.now?.[i], prev.now[i] + mm * 0.6, 0.6) && mid.field !== prev.field && /Y/.test(mid.readout) && mid.plans === prev.plans && JSON.stringify(mid.op) === JSON.stringify(prev.op),
+        JSON.stringify({ mid: mid && { now: mid.now, field: mid.field, readout: mid.readout, plans: mid.plans }, prev: { now: prev.now, plans: prev.plans } }));
+      const r = after.op;
+      check(`flowline y extents: Y ${i ? "to" : "from"} let go: one plan, the range set in 0.1 mm steps (the field says it), every feed move's Y in the G-code inside it, still cutting, the camera unmoved, nothing in red`,
+        Array.isArray(r) && near(r[i], want2[i], 0.3) && r.every(tenth) && after.field === r.join(", ") && after.plans - prev.plans === 1 && after.feeds > 100 && after.ylo >= Math.min(...r) - 0.001 && after.yhi <= Math.max(...r) + 0.001 && JSON.stringify(after.cam) === JSON.stringify(prev.cam) && !after.error && !after.red.length,
+        JSON.stringify({ op: r, field: after.field, want: want2, feeds: after.feeds, y: [after.ylo, after.yhi], plans: after.plans - prev.plans, error: after.error, red: after.red }));
+      prev = after;
+    }
+    await shot("flowline_y_extents_set");
+    // dark: the same, drawn in the dark scheme
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await sleep(1500);
+    const dk = await look();
+    await shot("flowline_y_extents_dark");
+    check("flowline y extents: in the dark scheme the planes and both handles are shown, where they were, the range unchanged",
+      dk.dark && dk.shown && dk.planes && !!dk.at.y0 && !!dk.at.y1 && JSON.stringify(dk.op) === JSON.stringify(prev.op), JSON.stringify(dk));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await sleep(800);
+    // double-clicked: Y to back to no limit
+    const z0 = await look();
+    const p = z0.at.y1;
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1] });
+    for (const c of [1, 2]) {
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: c });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: c });
+    }
+    await planned();
+    const z1 = await look();
+    await shot("flowline_y_extents_reset");
+    check("flowline y extents: a Y handle double-clicked: the range emptied (no limit), the passes go as far as before",
+      z1.op == null && z1.field === "" && z1.feeds > 200 && near(z1.yhi, y0.yhi, 0.01) && near(z1.ylo, y0.ylo, 0.01) && !z1.error, JSON.stringify({ op: z1.op, field: z1.field, y: [y0.ylo, y0.yhi, z1.ylo, z1.yhi] }));
+    await S("Emulation.setEmulatedMedia", { features: scheme0 ? [{ name: "prefers-color-scheme", value: scheme0 }] : [] });
+    await clean("flowline y extents");
+  }
   if (want("every operation's limit handles")) {
     // (Mar: "consider checking for each op that they have the range handles that are available
     // to them") every example's every operation selected in turn: a handle for each limit its

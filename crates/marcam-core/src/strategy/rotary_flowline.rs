@@ -1179,6 +1179,7 @@ pub fn rotary_flowline_sides(
         ),
         ball,
         most: most.max(op.y_offset),
+        y_lim: op.y_lim(),
         tip: &tipf,
         leave: op.leave_radial,
         floor,
@@ -1208,12 +1209,37 @@ pub fn rotary_flowline_sides(
             })
             .collect()
     };
+    // (Mar, 2026-12-17: the op's Y range) each side's Y kept within it; a side whose Y would have
+    // to be of the other sign (its wall out of the range's reach) left out
+    let lim = op.y_lim();
+    let (signs, ys): (Vec<f64>, Vec<f64>) = signs
+        .iter()
+        .zip(ys)
+        .filter_map(|(&s, y)| {
+            let c = y.clamp(lim[0], lim[1]);
+            if c * s < -1e-9 {
+                b.warnings.push(format!(
+                    "rotary flowline: the Y range [{}, {}] keeps the tool off the blades' A{} sides (they need Y {} 0); not finished",
+                    lim[0],
+                    lim[1],
+                    if s > 0.0 { "+" } else { "-" },
+                    if s > 0.0 { ">=" } else { "<=" },
+                ));
+                None
+            } else {
+                Some((s, c))
+            }
+        })
+        .unzip();
+    if signs.is_empty() {
+        return Ok(f64::INFINITY);
+    }
     // (survey item 4, `side_y` per_x: each side's Y worked out for each stretch of X, the whole
     // op's Y where a stretch has no wall of its own; that Y only the seed the turned poses start
     // from)
     let yprofs: Vec<Vec<(f64, f64)>> = if op.side_y == SideY::PerX && op.y_offset == 0.0 {
         ys.iter()
-            .zip(signs)
+            .zip(&signs)
             .map(|(&y, &s)| {
                 let src = sel.map(|s| s.0).unwrap_or(mesh);
                 per_x_offsets([x0, x1], y, |lo, hi| {
@@ -1223,6 +1249,9 @@ pub fn rotary_flowline_sides(
                     }
                     (!pts.is_empty()).then(|| best_offset(&dc, &pts, ball, s, most, floor).0)
                 })
+                .into_iter()
+                .map(|(x, y)| (x, y.clamp(lim[0], lim[1])))
+                .collect()
             })
             .collect()
     } else {
