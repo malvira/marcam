@@ -144,6 +144,7 @@ fn recognise(mesh: &Mesh, frame: Frame) -> Vec<Pickable> {
                 mesh
             };
             let mut out = xyz(m, infos.clone(), &of);
+            out.extend(edge_chains(m, &infos, &of));
             if sides {
                 out.extend(side_faces(mesh, &infos, &of, index_a));
             }
@@ -156,6 +157,132 @@ fn recognise(mesh: &Mesh, frame: Frame) -> Vec<Pickable> {
             out
         }
     }
+}
+
+/// Edges no longer than this are not offered as an edge chain (mm).
+const CHAIN_MIN_LENGTH: f64 = 1.0;
+/// At most this many edge chains, the longest (a sculpted part has hundreds).
+const CHAIN_MAX: usize = 400;
+
+/// (Kiri:Moto set, K2) The part's edges where two of its faces meet, open or closed, at any
+/// heights (a chamfer's sloped edge, a slot's open bottom edge), for Trace: each the run of
+/// edges between the same two faces, from an end to an end (or round). Their points in 3D.
+fn edge_chains(mesh: &Mesh, infos: &[FaceRegion], of: &[usize]) -> Vec<Pickable> {
+    // each edge's triangles' faces
+    let mut faces_of: HashMap<(Key, Key), Vec<usize>> = HashMap::new();
+    let mut pos: HashMap<Key, [f64; 3]> = HashMap::new();
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        for e in 0..3 {
+            let (a, b) = (key(&t[e]), key(&t[(e + 1) % 3]));
+            pos.insert(a, t[e]);
+            let k = if a < b { (a, b) } else { (b, a) };
+            faces_of.entry(k).or_default().push(of[i]);
+        }
+    }
+    // the edges between two faces, by the pair
+    let mut by_pair: std::collections::BTreeMap<(usize, usize), Vec<(Key, Key)>> =
+        std::collections::BTreeMap::new();
+    for (e, fs) in &faces_of {
+        if let [f, g] = fs[..] {
+            if f != g {
+                by_pair.entry((f.min(g), f.max(g))).or_default().push(*e);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for ((f, g), edges) in by_pair {
+        let mut next: HashMap<Key, Vec<Key>> = HashMap::new();
+        for &(a, b) in &edges {
+            next.entry(a).or_default().push(b);
+            next.entry(b).or_default().push(a);
+        }
+        let mut used: std::collections::HashSet<(Key, Key)> = std::collections::HashSet::new();
+        let take = |a: Key, b: Key, used: &mut std::collections::HashSet<(Key, Key)>| {
+            used.insert(if a < b { (a, b) } else { (b, a) })
+        };
+        // ends first (a vertex on one edge of the pair), then what is left goes round
+        let mut starts: Vec<Key> = next
+            .iter()
+            .filter(|(_, v)| v.len() != 2)
+            .map(|(k, _)| *k)
+            .collect();
+        starts.sort();
+        let mut rest: Vec<Key> = next.keys().copied().collect();
+        rest.sort();
+        starts.extend(rest);
+        let mut n = 0;
+        for s0 in starts {
+            while let Some(&b0) = next[&s0]
+                .iter()
+                .find(|&&b| !used.contains(&if s0 < b { (s0, b) } else { (b, s0) }))
+            {
+                take(s0, b0, &mut used);
+                let mut chain = vec![s0, b0];
+                let mut at = b0;
+                while at != s0 && next[&at].len() == 2 {
+                    let Some(&c) = next[&at]
+                        .iter()
+                        .find(|&&c| !used.contains(&if at < c { (at, c) } else { (c, at) }))
+                    else {
+                        break;
+                    };
+                    take(at, c, &mut used);
+                    chain.push(c);
+                    at = c;
+                }
+                let closed = chain.len() > 3 && chain.first() == chain.last();
+                let pts: Vec<[f64; 3]> = chain.iter().map(|k| pos[k]).collect();
+                let len: f64 = pts
+                    .windows(2)
+                    .map(|w| {
+                        ((w[1][0] - w[0][0]).powi(2)
+                            + (w[1][1] - w[0][1]).powi(2)
+                            + (w[1][2] - w[0][2]).powi(2))
+                        .sqrt()
+                    })
+                    .sum();
+                if len < CHAIN_MIN_LENGTH {
+                    continue;
+                }
+                let (zl, zh) = pts
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| {
+                        (l.min(p[2]), h.max(p[2]))
+                    });
+                let mut path: Vec<[f64; 3]> = pts
+                    .iter()
+                    .map(|p| [round_um(p[0]), round_um(p[1]), round_um(p[2])])
+                    .collect();
+                if closed {
+                    path.pop();
+                }
+                let at_z = if zh - zl < 1e-3 {
+                    format!("Z{zh:.2}")
+                } else {
+                    format!("Z{zl:.2} to {zh:.2}")
+                };
+                out.push(Pickable {
+                    id: format!("edge_chain:{}:{}:{n}", infos[f].id, infos[g].id),
+                    kind: "edge_chain".into(),
+                    label: format!(
+                        "Edge {len:.1} mm at {at_z} ({})",
+                        if closed { "closed" } else { "open" }
+                    ),
+                    faces: vec![infos[f].id.clone(), infos[g].id.clone()],
+                    similar: format!("edge_chain:{}:{}:{}", r2(len), r2(zl), r2(zh)),
+                    data: json!({"path3": path, "closed": closed, "length": len, "z": [round_um(zl), round_um(zh)]}),
+                    signature: Value::Null,
+                });
+                n += 1;
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        let l = |p: &Pickable| p.data["length"].as_f64().unwrap_or(0.0);
+        l(b).total_cmp(&l(a))
+    });
+    out.truncate(CHAIN_MAX);
+    out
 }
 
 /// The radius at each end of every band (X min, X max): a cone's two radii.
@@ -1480,6 +1607,7 @@ pub fn accepts(op_type: &str) -> &'static [&'static str] {
         "chamfer" => &["hole", "pocket", "outline", "edge_loop"],
         "pocket" => &["pocket", "slot", "flat_face", "step"],
         "contour" => &["wall", "edge_loop", "outline"],
+        "trace" => &["edge_chain", "edge_loop"],
         "face" => &["flat_face", "step", "side_face"],
         "raster3d" | "rough3d" | "waterline" | "adaptive_finish" => {
             &["surface", "flat_face", "pocket", "hole", "side_face"]
@@ -1880,6 +2008,47 @@ pub fn apply(
                 "depth".into(),
                 json!(round_um((top - f(p, "bottom")).max(0.01))),
             );
+        }
+        "trace" => {
+            // every edge picked, its own points; a level loop at its height; one that goes
+            // round ends where it starts
+            let mut paths = Vec::new();
+            let mut sloped = false;
+            for p in picks {
+                let mut pts: Vec<[f64; 3]> = if p.kind == "edge_chain" {
+                    serde_json::from_value(p.data["path3"].clone()).unwrap_or_default()
+                } else {
+                    let z = f(p, "z");
+                    let xy: Vec<[f64; 2]> =
+                        serde_json::from_value(p.data["path"].clone()).unwrap_or_default();
+                    let mut v: Vec<[f64; 3]> = xy.iter().map(|q| [q[0], q[1], z]).collect();
+                    // (a loop's path repeats its first point already)
+                    v.dedup();
+                    v
+                };
+                if p.kind == "edge_chain" && p.data["closed"] == true {
+                    if let Some(&a) = pts.first() {
+                        pts.push(a);
+                    }
+                }
+                let (lo, hi) = pts
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), q| {
+                        (l.min(q[2]), h.max(q[2]))
+                    });
+                sloped |= hi - lo > 1e-3;
+                // (a pick as its signature keeps it: no points, its heights in `z`)
+                if let [zl, zh] = p.data["z"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                    sloped |= zh.as_f64().unwrap_or(0.0) - zl.as_f64().unwrap_or(0.0) > 1e-3;
+                }
+                paths.push(json!(pts));
+            }
+            v.insert("paths".into(), Value::Array(paths));
+            // (a sloped edge: along it, not level from its top)
+            v.insert("follow".into(), json!(sloped));
+            if sloped {
+                notes.push("an edge not at one height: followed along its heights".into());
+            }
         }
         "contour" => {
             let p = picks[0];

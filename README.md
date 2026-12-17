@@ -225,7 +225,11 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   picked; at each level the tool keeps clear of everything of the part above it, so a draft or a
   foot fillet is followed level by level and never undercut; `side` outside, inside or both,
   `omit_through` and `omit_pockets`, a `wide` cut-out of more passes further out, a `ramp` in
-  along the wall, `tabs` at the bottom),
+  along the wall, `tabs` at the bottom), `trace` (Kiri:Moto's Trace: picked edges of the part
+  followed, open or closed, at any heights: `side` on, inside, outside, left, right or clear
+  (inside a closed edge), `follow` along the edge's own heights or level passes from its top,
+  `depth` by `step_down`, an `offset` from the edge instead of the tool's radius, `offset_z`, a
+  cut `through`),
   `raster3d`, `rough3d`, `waterline`, `adaptive_finish`, `engrave`, `vcarve`, `chamfer` (chamfer or deburr
   outlines and holes with a V-bit) and `thread_mill` (threads in holes or on bosses on a
   helix, right or left hand, as G2/G3 on a vise; a picked hole is threaded inside, the metric size its tap

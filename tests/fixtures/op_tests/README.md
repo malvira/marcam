@@ -12,7 +12,7 @@ part). Made to be cut on a Makera Z1 with its 4th axis, in aluminium, with tools
 | `op_turned.scad` | 4th axis, Ø14 x 48 bar | rotary_rough, rotary_finish (flat, around), helical_knurl, rotary_thread, flank_chamfer, rotary_deburr, parting |
 | `op_sculpt.scad` | 4th axis, Ø14 x 56 bar | setup 1 indexed (3+1): face, drill; setup 2 rotary, from setup 1's result: rotary_rough, rotary_finish (ball, along), rotary_parallel, rotary_adaptive_finish, parting |
 | `op_impeller.scad` | 4th axis, Ø16 x 34 bar | rotary_rough, rotary_pocket, rotary_flowline, rotary_wall, rotary_deburr, parting |
-| `kiri_set.scad` | vise, 72 x 60 x 22 block | the Kiri:Moto 3-axis set: outline (before: contour round the part outline, waterline); rough3d with its cut-out pass and through-holes skipped (before: rough3d as it was); drilling's mark and dwell (the two holes: pecked, then spotted and drilled with a dwell) |
+| `kiri_set.scad` | vise, 72 x 60 x 22 block | the Kiri:Moto 3-axis set: outline (before: contour round the part outline, waterline); rough3d with its cut-out pass and through-holes skipped (before: rough3d as it was); trace (the sloped chamfer edge followed, a through-hole's rim; before: no op could pick either); drilling's mark and dwell (the two holes: pecked, then spotted and drilled with a dwell) |
 
 `kiri_set` is a bin (a 3-degree draft, a fillet flaring its foot out, a pocket with a filleted
 floor and a low dome in it, two through-holes in that floor, a slot through one wall, a sloped
