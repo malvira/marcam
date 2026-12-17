@@ -1235,24 +1235,30 @@ pub fn rotary_flowline_sides(
     // 25 s) each side its share of the operation, a sixth of it the surface sampled, the rest its
     // channels' passes, told as they go
     let sides = ys.len().max(1);
-    for (i, (&y, &sign)) in ys.iter().zip(signs).enumerate() {
+    let side_of = |i: usize| Side {
+        dc: &dc,
+        op,
+        floor,
+        y: ys[i],
+        ys: &yprofs[i],
+        inward: -signs[i],
+        tol: op.tolerance.max(1e-4),
+        feeds: (
+            op.feed,
+            op.plunge_feed,
+            op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
+        ),
+    };
+    let na = (360.0 / SEARCH_DEG).round() as usize;
+    let dxs = (x1 - x0) / m as f64;
+    let ix_of = |x: f64| (((x - x0) / dxs.max(1e-12)).round().max(0.0) as usize).min(xs.len() - 1);
+    // each side's surface and channels first, then its passes: both sides' channels are needed to
+    // find where their passes meet
+    let mut scans: Vec<(Vec<Vec<f64>>, Vec<Channel>)> = Vec::with_capacity(sides);
+    for i in 0..ys.len() {
         let (share, base) = (1000 / sides, 1000 * i / sides);
-        let side = Side {
-            dc: &dc,
-            op,
-            floor,
-            y,
-            ys: &yprofs[i],
-            inward: -sign,
-            tol: op.tolerance.max(1e-4),
-            feeds: (
-                op.feed,
-                op.plunge_feed,
-                op.ramp_angle.clamp(0.0, 89.0).to_radians().tan(),
-            ),
-        };
+        let side = side_of(i);
         // (the search's drops, once; between two about as high, between them)
-        let na = (360.0 / SEARCH_DEG).round() as usize;
         crate::step_span(Some((base, base + share / 6)));
         let rows: Vec<Vec<f64>> = xs
             .iter()
@@ -1276,12 +1282,91 @@ pub fn rotary_flowline_sides(
                 row
             })
             .collect();
-        let dxs = (x1 - x0) / m as f64;
         let cached = |x: f64, a: f64| {
-            let i = (((x - x0) / dxs.max(1e-12)).round().max(0.0) as usize).min(rows.len() - 1);
-            rows[i][((a.rem_euclid(360.0) / SEARCH_DEG).round() as usize) % na]
+            rows[ix_of(x)][((a.rem_euclid(360.0) / SEARCH_DEG).round() as usize) % na]
         };
         let chans = channels(&cached, &xs, op.wall_height.max(0.0), true);
+        scans.push((rows, chans));
+    }
+    // (Mar: "flowline finishing with both offsets ... leaves a gap in the middle") where each
+    // side's passes end: halfway between its channel's edges in its own A, the two sides stopped
+    // about 10 degrees apart on Mar's impeller (a 2 mm ball 2 mm off): off the axis the ball's
+    // centre is `atan(y / (z + r))` round from the A it is under, more on the floor than at the
+    // walls' tops, and each side sees the walls a little differently. Both sides now aim at one
+    // middle, the mean of the two's, as the part's own angle, and half a stepover past it (the
+    // ball's angle is found from the surface sampled: the two last passes overlap, not just meet).
+    // Both over the axis (the offsets worked out to 0): halfway, the same middle for both.
+    let mids: Vec<Vec<Vec<f64>>> = (0..scans.len())
+        .map(|i| {
+            let side = side_of(i);
+            // (between the search's drops in proportion: the middle found moves smoothly)
+            let z_at = |j: usize, x: f64, a: f64| {
+                let row = &scans[j].0[ix_of(x)];
+                let u = a.rem_euclid(360.0) / SEARCH_DEG;
+                let k = u.floor() as usize % na;
+                row[k] + (row[(k + 1) % na] - row[k]) * u.fract()
+            };
+            // (the ball's centre round the axis, in A: A and its turn off the A it is under)
+            let seen = |j: usize, x: f64, a: f64| {
+                a + side_of(j).y_at(x).atan2(z_at(j, x, a) + ball).to_degrees()
+            };
+            scans[i]
+                .1
+                .iter()
+                .map(|c| {
+                    (0..c.xs.len())
+                        .map(|k| {
+                            let (x, lo, hi) = (c.xs[k], c.lo[k], c.hi[k]);
+                            let half = 0.5 * (lo + hi);
+                            // (both over the axis: the same middle already)
+                            if scans.len() < 2
+                                || (side.y_at(x) == 0.0 && side_of(1 - i).y_at(x) == 0.0)
+                            {
+                                return half;
+                            }
+                            let j = 1 - i;
+                            let own = seen(i, x, half);
+                            // (the other side's channel there, its middle nearest)
+                            let Some(other) = scans[j]
+                                .1
+                                .iter()
+                                .filter_map(|d| {
+                                    let kk = d.xs.iter().position(|&v| (v - x).abs() < 1e-9)?;
+                                    let q = seen(j, x, 0.5 * (d.lo[kk] + d.hi[kk]));
+                                    Some(q + ((own - q) / 360.0).round() * 360.0)
+                                })
+                                .min_by(|p, q| (p - own).abs().total_cmp(&(q - own).abs()))
+                                .filter(|q| (q - own).abs() < 0.5 * (hi - lo))
+                            else {
+                                return half;
+                            };
+                            let rho = side.y_at(x).hypot(z_at(i, x, half) + ball).max(1e-6);
+                            let want = 0.5 * (own + other)
+                                + side.inward * (0.5 * op.stepover_mm / rho).to_degrees();
+                            // (the ball's angle rises with A on the floor: halved where it is met)
+                            let g = |a: f64| seen(i, x, a) - want;
+                            let (mut a0, mut a1) = (lo, hi);
+                            if g(a0) > 0.0 || g(a1) < 0.0 {
+                                return half;
+                            }
+                            for _ in 0..30 {
+                                let mid = 0.5 * (a0 + a1);
+                                if g(mid) < 0.0 {
+                                    a0 = mid;
+                                } else {
+                                    a1 = mid;
+                                }
+                            }
+                            0.5 * (a0 + a1)
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect();
+    for (si, (&sign, (_, chans))) in signs.iter().zip(&scans).enumerate() {
+        let (share, base) = (1000 / sides, 1000 * si / sides);
+        let side = side_of(si);
         crate::step_span(Some((base + share / 6, base + share)));
         for (ci, c) in chans.iter().enumerate() {
             if crate::budget::over() {
@@ -1290,11 +1375,8 @@ pub fn rotary_flowline_sides(
             crate::phase_step("passes", ci, chans.len());
             let profs: Vec<Vec<(f64, f64, f64)>> = (0..c.xs.len())
                 .map(|i| {
-                    let (top, mid) = (
-                        if sign > 0.0 { c.hi[i] } else { c.lo[i] },
-                        0.5 * (c.lo[i] + c.hi[i]),
-                    );
-                    side.profile(c.xs[i], top, mid)
+                    let top = if sign > 0.0 { c.hi[i] } else { c.lo[i] };
+                    side.profile(c.xs[i], top, mids[si][ci][i])
                 })
                 .collect();
             let longest = profs.iter().fold(0.0f64, |m, p| m.max(p[p.len() - 1].2));
