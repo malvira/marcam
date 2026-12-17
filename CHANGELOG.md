@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Trace (Kiri:Moto set K2, branch feature/kiri-k2-trace)
+### Trace (Kiri:Moto set K2, 2026-12-17)
 
 - A new 3-axis operation, Trace: follow edges picked on the part, open or closed, at any
   heights. The tool runs on the edge, beside it (inside or outside a closed edge, left or right
@@ -11,8 +11,6 @@
   offset from the edge, an offset up or down, and a cut-through past the depth can be set.
 - Every edge between two faces of the part can now be picked, at any heights: a click near an
   edge picks the nearest one, and it lights up when picked.
-
-### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 ### Outline (Kiri:Moto set K1, v9.2.0)
 
