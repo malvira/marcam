@@ -656,6 +656,7 @@ impl LibTool {
             edge_radius: None,
             runout: None,
             flutes: None,
+            corner_radius: None,
         })
     }
 }
@@ -880,6 +881,8 @@ pub fn resolve_job_tools(job: &mut Value, libraries: &[ToolLibrary]) -> Result<(
         if jt.edge_radius.is_some() {
             jt.flutes = lt.flutes;
         }
+        // (survey item 41) the project's corner radius for it (a bull nose)
+        jt.corner_radius = t.get("corner_radius").and_then(Value::as_f64);
         *t = serde_json::to_value(jt).map_err(|e| e.to_string())?;
     }
     Ok(())

@@ -337,12 +337,37 @@ pub mod api {
         op_ids: &Option<Vec<String>>,
         machine: &marcam::machine::Machine,
     ) -> Vec<Value> {
+        let planned = op_ids.clone().unwrap_or_default();
+        let name = |n: u32| {
+            planned
+                .get(n as usize)
+                .cloned()
+                .unwrap_or_else(|| format!("#{n}"))
+        };
+        // (the operations of the exports before: run first, in order)
+        let mut before: Vec<u32> = Vec::new();
         exports
             .iter()
             .map(|e| {
-                let planned = op_ids.clone().unwrap_or_default();
                 let (nums, missing) = marcam::export::numbers_of(&planned, &e.operations);
-                let tp = marcam::export::splice(tps, &|k| nums.contains(&k), &e.name);
+                // (machine safety) an operation planned on the stock earlier ones left, posted
+                // without them: not written, and why
+                let left = marcam::export::left_out(tps, &|k| nums.contains(&k), &|k| before.contains(&k));
+                before.extend(&nums);
+                let refused = left.first().map(|(op, need)| {
+                    let need: Vec<String> = need.iter().map(|&n| name(n)).collect();
+                    let need = need.join(", ");
+                    format!(
+                        "Not written: {} skips what {need} cleared, and this export leaves {need} out (no export before it has {}). Tick {need} in this export or in one before it.",
+                        name(*op),
+                        if need.contains(", ") { "them" } else { "it" },
+                    )
+                });
+                let tp = if refused.is_some() {
+                    None
+                } else {
+                    marcam::export::splice(tps, &|k| nums.contains(&k), &e.name)
+                };
                 let gcode = tp
                     .as_ref()
                     .map(|tp| marcam::post::post_lines(tp, machine).0)
@@ -351,6 +376,7 @@ pub mod api {
                     "name": e.name,
                     "operations": nums.len(),
                     "missing": missing,
+                    "refused": refused,
                     "lines": gcode.lines().count(),
                     "fingerprint": tp.is_some().then(|| marcam::export::fingerprint(&gcode)),
                     "gcode": gcode,
@@ -595,6 +621,13 @@ pub mod api {
             let mut c = c.borrow_mut();
             c.export = export;
             c.take_used();
+            // (`cache_known`: the keys the host was told before and still keeps; one reused
+            // that it has not is told as well, see marcam::PlanCache::known)
+            c.known = opts_v["cache_known"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|k| k.as_str().and_then(|k| u64::from_str_radix(k, 16).ok()))
+                    .collect()
+            });
         });
         // (planning in step with the pool's workers: see marcam::prefetch::Pool; a helper, share
         // past 0, stops after the gouge check and says only that it helped)
@@ -616,6 +649,7 @@ pub mod api {
         PLAN_CACHE.with(|c| {
             let mut c = c.borrow_mut();
             c.export = false;
+            c.known = None;
             let used = c.take_used();
             match out {
                 Value::Object(mut o) if export && !o.contains_key("error") => {
@@ -1647,10 +1681,7 @@ pub mod api {
     }
 
     fn cutters_of(job: &Job) -> impl Fn(u32) -> Option<marcam::dropcutter::Cutter> + '_ {
-        move |t| {
-            job.tool(t)
-                .and_then(|d| marcam::cutter_for(t, d.shape).ok())
-        }
+        move |t| marcam::tool_cutter(job, t)
     }
 
     /// Batch simulation of a 3-axis (box stock) job: the block after each program.

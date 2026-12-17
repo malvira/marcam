@@ -72,7 +72,8 @@ impl Solid {
             tip: 0.0,
         };
         match *c {
-            Cutter::Flat { radius } => flat(radius),
+            // (survey item 41: a bull nose shown square, as before)
+            Cutter::Flat { radius } | Cutter::Bull { radius, .. } => flat(radius),
             Cutter::Ball { radius } => Solid {
                 ball: true,
                 ..flat(radius)
@@ -949,7 +950,7 @@ fn cut_of(job: &Job, tps: &[Toolpath]) -> Result<Cut, String> {
             &near,
             &crate::sim3::segments3(tps),
             &|t| {
-                let cutter = crate::cutter_for(t, job.tool(t)?.shape).ok()?;
+                let cutter = crate::tool_cutter(job, t)?;
                 Some(Solid::of_cutter(&cutter))
             },
             TOL,

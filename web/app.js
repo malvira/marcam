@@ -7,6 +7,7 @@ import { addViewCube } from "./viewcube.js";
 import { setupToolDialogs } from "./tooldialog.js";
 import { setupFinishTest } from "./finishtest.js";
 import { splitter } from "./splitters.js";
+import { startUiScale } from "./uiscale.js";
 import { cleared, setupTree } from "./tree.js";
 import { jawGrip, lyingBar, meshFileOf, setupProject } from "./project.js";
 import { CHUCK_D } from "./stockpane.js";
@@ -1032,8 +1033,11 @@ async function resetProject(msg, actions) {
 
 /** No results (a new or just opened project); `msg`, if given, says what to do. */
 function clearResults(msg, actions = ["add"]) {
-  // (results cleared because the project needs planning: live, it is planned now)
-  if (actions?.includes("generate") && autoOn()) setTimeout(liveLoaded, 0);
+  // (results cleared because the project needs planning: live, it is planned now, and no
+  // "Generate to plan" card with its Generate button over the view meanwhile: Mar, 2026-12-17,
+  // "this banner needs to go", shown for the 25 s an opened impeller took to show its saved
+  // toolpaths. Update automatically off: the card, as the way to plan)
+  if (actions?.includes("generate") && autoOn()) (setTimeout(liveLoaded, 0), (msg = ""));
   // the viewer's playback goes with them
   window.__marcam.machining?.reset?.();
   // (and the lines of a plan as it went)
@@ -1046,6 +1050,7 @@ function clearResults(msg, actions = ["add"]) {
   $("tabs").innerHTML = "";
   // (Mar: "No setups yet" and its button, nothing else; a setup's part is loaded on its Part line)
   const btn = { add: '<button type="button" data-empty="add" class="primary">+ Add setup</button>', import: '<button type="button" data-empty="import" class="primary">Import STL...</button>', open: '<button type="button" data-empty="open">Open project...</button>', generate: '<button type="button" data-empty="generate" class="primary" id="emptyGenerate">Generate</button>' };
+  showIssues("", "");
   $("summary").innerHTML = msg ? `<div class="empty-state" id="emptyState">${msg}<br>${actions.map((k) => btn[k]).join("")}</div>` : "";
   $("gcode").value = "";
   $("codeInfo").textContent = "";
@@ -1494,9 +1499,12 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
+    // (cache_known: the operations planKept has; one the engine reuses that it has not, as when
+    // a project is opened again and its worker still keeps them, is told as well: Mar's
+    // impeller-15 saved "with toolpaths" held none)
     // (cache_out: each operation planned told as it is kept, see planKept; planned in step with
     // the pool's helpers where there are any, see planInStep)
-    const call = planInStep(planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true });
+    const call = planInStep(planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true, cache_known: [...planKept.keys()] });
     // (its toolpaths drawn as they come, as this run's)
     for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
     const { result } = await call;
@@ -2019,6 +2027,13 @@ function moveOfLine(p, line) {
   return lo < a.length ? lo : null;
 }
 
+/** The holder check: its plain "clear" line (`ok`, in the summary) or its box (`box`, in the
+ * warnings and errors bar). */
+function collisionSplit(c, prog) {
+  const html = collisionHtml(c, prog);
+  return c && !c.error && !c.count && !c.near ? { ok: html, box: "" } : { ok: "", box: html };
+}
+
 function collisionHtml(c, prog) {
   const esc = (x) => String(x ?? "").replace(/[&<>]/g, (k) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[k]);
   if (!c) return "";
@@ -2034,6 +2049,23 @@ function collisionHtml(c, prog) {
   // (by operation, what clears it: the flute length, the stickout)
   for (const n of (c.needs || []).filter((x) => x.said).reverse()) rows.unshift(`<li class="holder-need">${esc(n.op)} ${esc(n.kind)}: ${n.count} move(s). ${esc(n.said)} to clear</li>`);
   return foldHtml(`${state.result?.programs?.[prog]?.name}|holder`, "issues bad", "holderCheck", `Holder/shank collision: ${c.count}${c.more ? "+" : ""} move(s), deepest ${c.max_depth.toFixed(3)} mm`, rows);
+}
+
+/** The warnings and errors bar under the views (#issues): its badges and, unfolded, its boxes;
+ * folded or unfolded as the person left it, and not redrawn when nothing changed. Empty: hidden. */
+function showIssues(html, badges) {
+  const bar = $("issues");
+  bar.classList.toggle("hidden", !html);
+  const list = $("issuesList"), b = $("issuesBadges");
+  if (b.__html !== badges) {
+    b.innerHTML = badges;
+    b.__html = badges;
+  }
+  if (list.__html !== html || list.innerHTML !== list.__set) {
+    list.innerHTML = html;
+    list.__html = html;
+    list.__set = list.innerHTML;
+  }
 }
 
 function renderTabs() {
@@ -2082,6 +2114,7 @@ function selectTab(i) {
   for (const b of $("tabs").children) b.setAttribute("aria-selected", String(+b.dataset.index === i));
   // (a setup with no operation yet: nothing planned for it)
   if (!p) {
+    showIssues("", "");
     $("summary").innerHTML = '<div class="muted">This setup has no operations yet: add one in the project tree.</div>';
     // (Mar's carry-through: the setup before's toolpaths and simulated stock stayed drawn
     // over this one's, hiding its carried piece) nothing of another setup's left on screen
@@ -2104,31 +2137,45 @@ function selectTab(i) {
   // click on one)
   // (the stock's numbers' line held for them, dashed, until they land: the view under it not
   // pushed down a line beneath the pointer, a press on its toolbar landing where it was aimed)
-  const summaryHtml = `
-    ${state.stale && document.body.classList.contains("stale") ? '<div class="stale-banner" id="staleBanner">Out of date: the project changed since these results were made. <button type="button" id="staleRegen">Generate again</button></div>' : ""}
-    <div><strong>${esc(p.title)}</strong> &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
-      &middot; ${state.result.machine}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
+  // (Mar, 2026-12-16: "all the warning boxes ... at the bottom under an accordion", the count of
+  // each in a badge on its bar) the verifier's, the machine limits', the gouge, warning, holder,
+  // overload and rapid boxes go to #issues under the views; the plain lines stay up here
+  const lim0 = limitsSplit(p.name, esc);
+  const col0 = collisionSplit(p.collisions, i);
+  const gougeWs = (p.warnings || []).filter((w) => /^GOUGE: /.test(w));
+  const toolWs = (p.warnings || []).filter((w) => !/^GOUGE: /.test(w));
+  const hold = p.collisions;
+  const nErr = p.issues.length + lim0.errors + gougeWs.length + (hold?.error || hold?.count ? 1 : 0) + (sim && sim.rapid_hits && sim.rapid_moves?.length ? 1 : 0);
+  const nWarn = lim0.warnings + toolWs.length + (hold && !hold.error && !hold.count && hold.near ? 1 : 0) + (sim && sim.heavy?.length ? sim.heavy.length : 0) + (sim && sim.rapid_grazes ? 1 : 0);
+  const issuesHtml = `
     ${
       p.issues.length
         ? foldHtml(`${p.name}|verifier`, "issues bad", "verifierIssues", `${p.issues.length} verifier issue(s)`, p.issues.slice(0, 200).map((s) => jumpLi(i, moveOfLine(p, +(/line (\d+)/.exec(s)?.[1] || 0)), esc(s))))
         : '<div class="issues ok">Verifier: 0 issues (no fast plunges, no low rapids)</div>'
     }
-    ${limitsHtml(p.name, esc)}
-    ${p.warnings?.some((w) => /^GOUGE: /.test(w)) ? `<div class="error" id="gougeErrors">${p.warnings.filter((w) => /^GOUGE: /.test(w)).map((w) => `<div>${esc(w.replace(/^GOUGE: /, "Cuts into the part: "))}</div>`).join("")}</div>` : ""}
+    ${lim0.box}
+    ${gougeWs.length ? `<div class="error" id="gougeErrors">${gougeWs.map((w) => `<div>${esc(w.replace(/^GOUGE: /, "Cuts into the part: "))}</div>`).join("")}</div>` : ""}
     ${(() => {
-      const ws = (p.warnings || []).filter((w) => !/^GOUGE: /.test(w));
+      const ws = toolWs;
       if (!ws.length) return "";
       if (ws.length === 1) return `<div class="limits" id="toolWarnings"><div>Warning: ${esc(ws[0])}</div></div>`;
       return foldHtml(`${p.name}|warnings`, "limits", "toolWarnings", `${ws.length} warnings: ${esc(ws[0].slice(0, 90))}${ws[0].length > 90 ? "..." : ""}`, ws.map((w) => `<li>Warning: ${esc(w)}</li>`));
     })()}
+    ${col0.box}
+    ${sim && sim.heavy?.length ? foldHtml(`${p.name}|heavy`, "limits", "heavyBites", `Overloaded: ${sim.heavy.map((h) => `${esc(opNameOf(p, h.op))} takes more than 2&times; T${h.tool}'s normal bite on ${h.moves.toLocaleString("en")} move(s) (worst ${h.worst.toFixed(1)}&times;)`).join("; ")}: add rest roughing before it, or rough deeper`, sim.heavy.map((h) => jumpLi(i, h.worst_move, `${esc(opNameOf(p, h.op))}: its worst, ${h.worst.toFixed(1)}&times; the normal bite`)).concat(sim.heavy.map((h) => jumpLi(i, h.first_move, `${esc(opNameOf(p, h.op))}: the first over 2&times;`)))) : ""}
+    ${sim && sim.rapid_grazes ? foldHtml(`${p.name}|grazes`, "limits small", "rapidGrazes", `Warning: ${sim.rapid_grazes} rapid(s) graze the stock (under 0.05 mm of it): look at where the rapids pass close to the stock`, (sim.graze_moves || []).map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}
+    ${sim && sim.rapid_hits && sim.rapid_moves?.length ? foldHtml(`${p.name}|rapids`, "issues bad small", "rapidHits", `${sim.rapid_hits} rapid(s) through the stock`, sim.rapid_moves.map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}`;
+  const badgesHtml = `${nErr ? `<span class="badge bad" id="issuesErrors">${nErr} error${nErr > 1 ? "s" : ""}</span>` : ""}${nWarn ? `<span class="badge warn" id="issuesWarnings">${nWarn} warning${nWarn > 1 ? "s" : ""}</span>` : ""}${nErr || nWarn ? "" : '<span class="badge ok" id="issuesNone">0 issues</span>'}`;
+  const summaryHtml = `
+    ${state.stale && document.body.classList.contains("stale") ? '<div class="stale-banner" id="staleBanner">Out of date: the project changed since these results were made. <button type="button" id="staleRegen">Generate again</button></div>' : ""}
+    <div><strong>${esc(p.title)}</strong> &middot; <span id="lineCount">${p.lines.toLocaleString("en")}</span> lines
+      &middot; ${state.result.machine}${p.tool ? ` &middot; T${p.tool[0]} ${esc(p.tool[1])}` : ""}</div>
+    ${lim0.ok}
     ${p.time ? `<div class="small" id="timeEst">Estimated time: <strong>${fmtTime(p.time.total_s)}</strong> (cutting ${fmtTime(p.time.feed_s)}, rapids ${fmtTime(p.time.rapid_s)}, tool changes/dwells ${fmtTime(p.time.other_s)})${state.result.programs.length > 1 ? ` &middot; all files ${fmtTime(state.result.time_total_s)}` : ""}</div>` : ""}
-    ${collisionHtml(p.collisions, i)}
+    ${col0.ok}
     ${g && g.moves_checked ? `<div class="small">Gouge check: ${g.moves_checked.toLocaleString("en")} cut moves, deepest ${g.max_depth.toFixed(4)} mm into the part</div>` : ""}
     ${sim && !sim.samples ? `<div class="small muted">Not simulated: its tool has no full shape (a V-bit needs a diameter). The stock shown is from the programs before it.</div>` : ""}
     ${sim && sim.hidden ? `<div class="small muted" id="simHidden">${sim.hidden} operation${sim.hidden === 1 ? "" : "s"} hidden: not simulated (their material is left)</div>` : ""}
-    ${sim && sim.heavy?.length ? foldHtml(`${p.name}|heavy`, "limits", "heavyBites", `Overloaded: ${sim.heavy.map((h) => `${esc(opNameOf(p, h.op))} takes more than 2&times; T${h.tool}'s normal bite on ${h.moves.toLocaleString("en")} move(s) (worst ${h.worst.toFixed(1)}&times;)`).join("; ")}: add rest roughing before it, or rough deeper`, sim.heavy.map((h) => jumpLi(i, h.worst_move, `${esc(opNameOf(p, h.op))}: its worst, ${h.worst.toFixed(1)}&times; the normal bite`)).concat(sim.heavy.map((h) => jumpLi(i, h.first_move, `${esc(opNameOf(p, h.op))}: the first over 2&times;`)))) : ""}
-    ${sim && sim.rapid_grazes ? foldHtml(`${p.name}|grazes`, "limits small", "rapidGrazes", `Warning: ${sim.rapid_grazes} rapid(s) graze the stock (under 0.05 mm of it): look at where the rapids pass close to the stock`, (sim.graze_moves || []).map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}
-    ${sim && sim.rapid_hits && sim.rapid_moves?.length ? foldHtml(`${p.name}|rapids`, "issues bad small", "rapidHits", `${sim.rapid_hits} rapid(s) through the stock`, sim.rapid_moves.map((mv) => jumpLi(i, mv, `rapid, move ${mv + 1}`))) : ""}
     ${!sim && p.lines ? `<div class="small muted" id="simPendingLine">Simulated stock (not simulated yet): material left max &ndash; mm, mean &ndash; mm; deepest gouge &ndash; mm; rapids through stock &ndash;</div>` : ""}
     ${sim && noPart() ? `<div class="small">Simulated stock: no model in this setup to compare it with; ${sim.rapid_hits} rapid(s) through stock</div>` : ""}
     ${sim && !noPart() ? `<div class="small">Simulated stock: material left max ${sim.max_left.toFixed(3)} mm, mean ${sim.mean_left.toFixed(3)} mm; deepest gouge ${sim.max_gouge.toFixed(3)} mm; ${sim.rapid_hits} rapid(s) through stock${sim.feature_cells ? `; ${sim.feature_cells.toLocaleString("en")} cells cut below the part on purpose (engraving, knurl, indexed features) not counted` : ""}</div>` : ""}`;
@@ -2138,6 +2185,7 @@ function selectTab(i) {
     sumEl.__html = summaryHtml;
     sumEl.__set = sumEl.innerHTML;
   }
+  showIssues(issuesHtml, badgesHtml);
   $("gcode").value = p.gcode;
   $("codeInfo").textContent = `${p.name}.nc, ${(p.gcode.length / 1024).toFixed(0)} KiB`;
   $("download").disabled = false;
@@ -2283,9 +2331,58 @@ async function makeThree() {
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     host.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
-    camera.up.set(0, 0, 1);
+    // Two cameras, one in use (v.camera): the perspective one, and (Mar: "the fixed views
+    // (such as top) need to use the projection that doesn't show depth") an orthographic one
+    // for the view cube's six face views. A face view switches to it framed as the
+    // perspective view showed the target (same middle, same height across there), so nothing
+    // jumps; pan and zoom stay orthographic; turning the view away (an orbit, the home button,
+    // another cube face on its way) goes back to perspective at the distance that shows the
+    // same height. Everything that draws or picks reads v.camera when it acts.
+    const persp = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
+    persp.up.set(0, 0, 1);
+    // (near and far a long way either side: the ortho camera sits where the perspective one
+    // was, and a part behind that point still shows, as orthographic drawings do)
+    const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000);
+    ortho.up.set(0, 0, 1);
+    let camera = persp, orthoDir = null;
     const controls = new OrbitControls(camera, renderer.domElement);
+    const halfFov = () => Math.tan((persp.fov * Math.PI) / 360);
+    const useCamera = (c) => {
+      camera = c;
+      controls.object = c;
+      // (the stock, part and range handles' TransformControls point at the camera too)
+      scene.traverse((o) => o.isTransformControls && (o.camera = c));
+      window.__marcam.kickView?.();
+    };
+    /** Into the orthographic view, looking as the camera looks now (a face view's end). */
+    const toOrtho = () => {
+      const d = persp.position.distanceTo(controls.target);
+      const h = d * halfFov(), a = persp.aspect;
+      ortho.position.copy(persp.position);
+      ortho.quaternion.copy(persp.quaternion);
+      ortho.up.copy(persp.up);
+      Object.assign(ortho, { top: h, bottom: -h, left: -h * a, right: h * a, zoom: 1, near: -4000 - d, far: 4000 + d });
+      ortho.updateProjectionMatrix();
+      orthoDir = persp.position.clone().sub(controls.target).normalize();
+      useCamera(ortho);
+    };
+    /** Back to perspective, showing the same height across at the target (no-op if in it). */
+    const toPerspective = () => {
+      if (camera === persp) return;
+      const h = (ortho.top - ortho.bottom) / 2 / ortho.zoom;
+      const dir = ortho.position.clone().sub(controls.target).normalize();
+      persp.position.copy(controls.target).addScaledVector(dir, h / halfFov());
+      persp.up.copy(ortho.up);
+      persp.lookAt(controls.target);
+      orthoDir = null;
+      useCamera(persp);
+    };
+    /** An orbit away from the face view (its direction turned): perspective again. */
+    const orbitedAway = () => {
+      if (camera !== ortho || !orthoDir) return;
+      const dir = ortho.position.clone().sub(controls.target).normalize();
+      if (dir.dot(orthoDir) < Math.cos(0.002)) toPerspective();
+    };
     scene.add(new THREE.AmbientLight(0xffffff, 0.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
     sun.position.set(20, -30, 40);
@@ -2297,13 +2394,17 @@ async function makeThree() {
     const resize = () => {
       const w = host.clientWidth, h = host.clientHeight;
       renderer.setSize(w, h);
-      camera.aspect = w / Math.max(h, 1);
-      camera.updateProjectionMatrix();
+      persp.aspect = w / Math.max(h, 1);
+      persp.updateProjectionMatrix();
+      const oh = (ortho.top - ortho.bottom) / 2;
+      ortho.left = -oh * persp.aspect;
+      ortho.right = oh * persp.aspect;
+      ortho.updateProjectionMatrix();
     };
     new ResizeObserver(resize).observe(host);
     resize();
     // the view cube (upper right): view only, it turns the camera
-    const cube = addViewCube({ THREE, renderer, camera, controls }, host);
+    const cube = addViewCube({ THREE, renderer, get camera() { return camera; }, controls, toOrtho, toPerspective }, host);
     // Drawn when something may have changed, not every frame regardless: at rest an idle
     // view took a CPU's worth of drawing (all of it with software WebGL), which the engine's
     // workers then lacked. At full rate a moment after any input, while the camera moves or
@@ -2313,6 +2414,7 @@ async function makeThree() {
     const kick = () => (activeUntil = performance.now() + 1500);
     for (const ev of ["pointerdown", "pointermove", "wheel", "keydown", "resize"]) window.addEventListener(ev, kick, { passive: true, capture: true });
     controls.addEventListener("change", kick);
+    controls.addEventListener("change", orbitedAway);
     window.__marcam.kickView = kick;
     kick();
     const signature = () => {
@@ -2322,11 +2424,12 @@ async function makeThree() {
         const g = v?.groups?.[k];
         parts.push(g ? `${g.visible ? g.children.length : -1}:${g.position.x},${g.position.y},${g.position.z}:${g.rotation.x}` : "");
       }
-      return [camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, partialGen, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
+      return [camera.type, camera.position.toArray().join(), camera.quaternion.toArray().join(), camera.zoom, camera.aspect, controls.target.toArray().join(), state.tree?.selected, $("simGhost")?.checked, m?.pos, m?.open, m?.expanded, m?.swapping, JSON.stringify(m?.view), m?.stockMesh?.id, m?.paths?.cut[0]?.id, m?.paths?.cut[0]?.geometry.drawRange.count, v?.key, v?.modelKey, v?.simKey, v?.cutLines?.geometry.drawRange.count, groups.draft.children[0]?.id, partialGen, groups.partial.visible, colorsGen, document.body.className, parts.join()].join("|");
     };
     const loop = (t) => {
       requestAnimationFrame(loop);
       controls.update();
+      orbitedAway();
       window.__marcam.machining?.syncFrame?.();
       // (the playback's exact stock drawn on while the view rests: see machining.js exactStep)
       const exactBusy = window.__marcam.machining?.exactStep?.() || false;
@@ -2345,7 +2448,7 @@ async function makeThree() {
       }
     };
     requestAnimationFrame(loop);
-    state.three = { THREE, renderer, scene, camera, controls, groups, axes, fitted: null, cube };
+    state.three = { THREE, renderer, scene, get camera() { return camera; }, controls, groups, axes, fitted: null, cube, toOrtho, toPerspective, persp, ortho };
     window.__marcam.viewCube = cube;
     $("viewNote").textContent = "Drag to orbit, scroll to zoom. Blue: cuts, red: rapids. The part turns, so the path is drawn around it (A rotates about X).";
   } catch (e) {
@@ -2812,10 +2915,11 @@ async function drawModel(opts) {
         if (v.modelKey !== key) return;
         v.carriedError = r?.triangles?.length ? null : "no triangles";
         if (r?.triangles?.length) {
-          // (Mar: "the carried over stock looks weird ... should be solid render") the cut
-          // piece as the setup before's simulation drew it: solid, smooth, no edge lines (a
-          // fine mesh's edges were hundreds of stripes through a see-through tint)
-          const o = carriedSolid(THREE, r.triangles);
+          // (Mar, 2026-12-13: "when doing a flipped setup, the stock outline is rendering as
+          // solid. it should just be an outline") the cut piece drawn as any stock a setup
+          // starts with: the see-through tint and its outline (stockObject), so the part shows
+          // through it. (It was an opaque solid since 2026-11-24, and hid the part.)
+          const o = carriedStock(THREE, r.triangles);
           o.userData.carried = true;
           clear(groups.stock);
           groups.stock.add(o);
@@ -2909,6 +3013,7 @@ async function drawModel(opts) {
   legacyLayers();
   // frame the view when the stock changes; keep the person's orbit otherwise
   if (fitKey && v.fitted !== fitKey && v.fitted !== "picking") {
+    v.toPerspective();
     if (sb) {
       // (a block standing tall, as a plate stood on its end: its height counts too)
       const c = [0, 1, 2].map((k) => (sb.min[k] + sb.max[k]) / 2), span = Math.max(sb.max[0] - sb.min[0], sb.max[1] - sb.min[1], sb.max[2] - sb.min[2]);
@@ -2985,7 +3090,11 @@ function carryGuide(THREE, [lo, hi]) {
   return g;
 }
 
-function carriedSolid(THREE, tris) {
+/** The cut piece a setup starts with, welded (shared corners, so its outline is drawn only where
+ *  its faces meet at an angle), drawn as the stock is: see meshes.js stockObject. Its outline is
+ *  the edges on its outside (on its box's sides: the block's edges, a pocket's rim on its top, a
+ *  bar's ends), not the cut's steps inside it (hundreds of stripes, Mar 2026-11-24). */
+function carriedStock(THREE, tris) {
   const at = new Map();
   const pos = [];
   const idx = new Uint32Array(tris.length / 3);
@@ -3003,8 +3112,19 @@ function carriedSolid(THREE, tris) {
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals();
-  const grp = new THREE.Group();
-  grp.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(...colorRgb("uncut")), roughness: 0.7 })));
+  const grp = stockObject(THREE, g);
+  const lines = grp.children.find((c) => c.isLineSegments);
+  g.computeBoundingBox();
+  const lo = g.boundingBox.min.toArray(), hi = g.boundingBox.max.toArray();
+  const eps = 1e-3 * Math.max(1, ...hi.map((h, k) => h - lo[k]));
+  const on = (a, b, k, v) => Math.abs(a[k] - v) <= eps && Math.abs(b[k] - v) <= eps;
+  const all = lines.geometry.getAttribute("position").array, kept = [];
+  for (let i = 0; i < all.length; i += 6) {
+    const a = [all[i], all[i + 1], all[i + 2]], b = [all[i + 3], all[i + 4], all[i + 5]];
+    if ([0, 1, 2].some((k) => on(a, b, k, lo[k]) || on(a, b, k, hi[k]))) kept.push(...a, ...b);
+  }
+  lines.geometry.dispose();
+  lines.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(kept, 3));
   return grp;
 }
 
@@ -3287,7 +3407,7 @@ $("loadExample").addEventListener("click", () => {
 });
 $("job").addEventListener("input", () => window.__marcam.project.changed({ typing: true }));
 // (a block folded or unfolded: kept so, through every update of the results)
-$("summary").addEventListener("toggle", (ev) => {
+for (const id of ["summary", "issues"]) $(id).addEventListener("toggle", (ev) => {
   const d = ev.target;
   if (d?.dataset?.fold) folds.set(d.dataset.fold, d.open);
 }, true);
@@ -3305,6 +3425,14 @@ document.addEventListener("keydown", (ev) => {
   if (document.querySelector("dialog[open]:not(.embedded)")) return;
   ev.preventDefault();
   window.__marcam.project[which]();
+});
+$("issuesList").addEventListener("click", (ev) => {
+  // (the same as in the summary) an entry with a place: the playback there
+  const j = ev.target.closest?.("a.jump");
+  if (!j) return;
+  ev.preventDefault();
+  if (j.dataset.move === "" || j.dataset.move == null) return;
+  window.__marcam.machining?.jumpTo?.(+j.dataset.prog, +j.dataset.move);
 });
 $("summary").addEventListener("click", (ev) => {
   // an entry with a place: the playback there (its line in the G-code)
@@ -3495,8 +3623,16 @@ function renderMachineInfo() {
   $("machineInfo").textContent = parts.join(" · ");
 }
 
-function limitsHtml(program, esc) {
+/** The machine limits of `program`: the plain OK line (`ok`, in the summary) or the box (`box`,
+ * in the warnings and errors bar), and how many of each it says. */
+function limitsSplit(program, esc) {
   const lim = (state.result.limits || []).filter((i) => !i.program || i.program === program);
+  const errors = lim.filter((i) => i.severity === "error").length;
+  const html = limitsHtml(lim, program, esc);
+  return lim.length ? { ok: "", box: html, errors, warnings: lim.length - errors } : { ok: html, box: "", errors: 0, warnings: 0 };
+}
+
+function limitsHtml(lim, program, esc) {
   if (!lim.length) return `<div class="small" id="limits">Machine limits: OK for ${esc(state.result.machine)}</div>`;
   const bad = lim.some((i) => i.severity === "error");
   const items = lim.map((i) => `<li>${i.severity}: ${esc(i.message)}</li>`);
@@ -3851,10 +3987,10 @@ $("job").addEventListener("change", renderTools);
 
 // ---------------------------------------------------------------- resizable panes
 window.__marcam.splitters = {
-  left: splitter({ bar: $("splitLeft"), target: $("left"), axis: "x", min: 300, max: () => window.innerWidth - 520, id: "left" }),
-  code: splitter({ bar: $("splitCode"), target: $("codeWrap"), axis: "x", after: true, min: 200, max: () => $("views").clientWidth - 288, id: "code" }),
+  left: splitter({ bar: $("splitLeft"), target: $("left"), axis: "x", min: 300, max: () => window.innerWidth - 520, id: "left", scaled: true }),
+  code: splitter({ bar: $("splitCode"), target: $("codeWrap"), axis: "x", after: true, min: 200, max: () => $("views").clientWidth - 288, id: "code", scaled: true }),
   side: splitter({ bar: $("split3d"), target: $("side"), axis: "y", after: true, min: 80, max: () => Math.max(80, $("viewWrap").clientHeight - 260), id: "side" }),
-  tools: splitter({ bar: $("splitTools"), target: $("toolTableWrap"), axis: "y", min: 80, max: 900, id: "tools" }),
+  tools: splitter({ bar: $("splitTools"), target: $("toolTableWrap"), axis: "y", min: 80, max: 900, id: "tools", scaled: true }),
 };
 // the 2D side view redraws at its new size (the 3D view has its own ResizeObserver)
 new ResizeObserver(() => drawSide()).observe($("side"));
@@ -3984,6 +4120,7 @@ window.__marcam.setView = async (name, show = {}) => {
   if (!v || v.failed || !v.bounds) return false;
   const { xmin, xmax, R } = v.bounds;
   const cx = (xmin + xmax) / 2, span = xmax - xmin;
+  v.toPerspective();
   if (name === "front") v.camera.position.set(xmax + 6 * R, 0, 0);
   else if (name === "back") v.camera.position.set(xmin - 6 * R, 0, 0);
   else v.camera.position.set(cx - span * 0.2, -span * 1.3, R * 2.2);
@@ -4055,9 +4192,12 @@ $("menuImport").addEventListener("click", () => $("importStlFile").click());
 $("menuReplace").addEventListener("click", () => $("replaceModelFile").click());
 $("menuDownload").addEventListener("click", () => $("download").click());
 $("menuColors").addEventListener("click", () => openColors());
+// View > Text size, and Ctrl+Shift+= / - / 0 (web/uiscale.js)
+startUiScale({ down: $("uiScaleDown"), up: $("uiScaleUp"), value: $("uiScaleValue") });
 for (const d of document.querySelectorAll("details.menu")) {
   d.addEventListener("click", (ev) => {
-    if (ev.target.closest("button")) d.open = false;
+    // (View > Text size stays open: the text is seen growing as it is clicked)
+    if (ev.target.closest("button") && !ev.target.closest(".menu-scale")) d.open = false;
   });
 }
 document.addEventListener("click", (ev) => {
