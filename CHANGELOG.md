@@ -2,19 +2,11 @@
 
 ## Unreleased
 
-### Fixed: a drill's canned cycle after its own tool change
-
-- A drill operation set to write a canned cycle (on a machine that has them) that changed the tool
-  first, as the first operation of a program does, wrote its holes as moves instead. It is now
-  written as the cycle, after the tool change.
-
-### Drilling: mark only and a dwell (Kiri:Moto set K7, branch feature/kiri-k7-drill)
+### Drilling: mark only and a dwell (Kiri:Moto set K7, 2026-12-17)
 
 - Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot
   or centre drill before the drill, or holes to drill by hand. Dwell holds the drill at the
   bottom of each hole for some seconds (G4, or G82 when written as a canned cycle).
-
-### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 ### Outline (Kiri:Moto set K1, v9.2.0)
 
