@@ -2,13 +2,11 @@
 
 ## Unreleased
 
-### Ring finishing (Kiri:Moto set K5, branch feature/kiri-k5-rings)
+### Ring finishing (Kiri:Moto set K5, 2026-12-17)
 
 - 3D parallel finishing has a new pattern, rings: passes stepping in from the edge of the area
   (the X and Y ranges, or the faces picked), each following the surface, the next reached
   without lifting. A pocket's floor or a round area is finished with no row ends at its walls.
-
-### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 
 ### Outline (Kiri:Moto set K1, v9.2.0)
 
