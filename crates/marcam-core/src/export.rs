@@ -189,6 +189,7 @@ pub fn splice(tps: &[Toolpath], picked: &dyn Fn(u32) -> bool, name: &str) -> Opt
         note_ops,
         reset_a: first.reset_a,
         safe_r: from.iter().map(|t| t.safe_r).fold(first.safe_r, f64::max),
+        reliefs: Vec::new(),
         moves,
         origin_comment: first.origin_comment.clone(),
         plunge_limit: from.iter().map(|t| t.plunge_limit).fold(None, min),
@@ -300,6 +301,50 @@ pub fn fingerprint(gcode: &str) -> String {
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{h:016x}")
+}
+
+/// (Machine safety) The operations `picked` that were planned on the stock earlier operations
+/// left (a 3-axis facing or pocket that skips what they cleared, `Move::Operation`'s
+/// `on_stock_from`), each with the earlier operations it needs that the export leaves out and
+/// that no export before it (`before`) holds. Posted without them, the operation would rapid
+/// or feed through stock it took for air: such an export is not written. Empty: safe.
+pub fn left_out(
+    tps: &[Toolpath],
+    picked: &dyn Fn(u32) -> bool,
+    before: &dyn Fn(u32) -> bool,
+) -> Vec<(u32, Vec<u32>)> {
+    let planned: Vec<u32> = tps
+        .iter()
+        .flat_map(|tp| &tp.moves)
+        .filter_map(|m| match m {
+            Move::Operation { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let mut out = Vec::new();
+    for tp in tps {
+        for m in &tp.moves {
+            if let Move::Operation {
+                id,
+                on_stock_from: Some(from),
+                ..
+            } = m
+            {
+                if !picked(*id) {
+                    continue;
+                }
+                let need: Vec<u32> = planned
+                    .iter()
+                    .copied()
+                    .filter(|&n| n >= *from && n < *id && !picked(n) && !before(n))
+                    .collect();
+                if !need.is_empty() {
+                    out.push((*id, need));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The planning numbers of `ids` (operation ids) in a setup planned in the order `planned`

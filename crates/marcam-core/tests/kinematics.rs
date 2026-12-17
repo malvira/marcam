@@ -102,6 +102,7 @@ fn pose_program(moves: Vec<marcam::Move>) -> marcam::Toolpath {
         note_ops: Vec::new(),
         reset_a: false,
         safe_r: 20.0,
+        reliefs: Vec::new(),
         moves,
         origin_comment: None,
         plunge_limit: None,
@@ -138,7 +139,9 @@ fn general_moves_are_solved_for_the_machine() {
     assert!(g.contains("G0 X0.000 Y-10.000 Z0.000 A90.000\n"), "{g}");
     assert!(g.contains("G1 X10.000 Y-10.000 Z0.000 F300\n"), "{g}");
     assert!(
-        g.contains("second rotary axis") && g.contains("\nM0\n"),
+        // (the machine's own pause: M600 on the Z1, whose firmware ignores M0)
+        g.contains("second rotary axis")
+            && g.contains(&format!("\n{}\n", z1.post.pause.as_deref().unwrap_or("M0"))),
         "{g}"
     );
     // a machine whose A turns the other way gets A-90 for the same pose

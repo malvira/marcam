@@ -11,8 +11,8 @@ use serde_json::json;
 fn a_canned_cycle_after_its_own_tool_change() {
     let p = json!({
         "schema_version": "0.2",
-        "name": "kiri_set",
-        "models": [{"id": "part", "kind": "mesh", "file": "kiri_set.stl", "name": "kiri_set.stl",
+        "name": "op_block",
+        "models": [{"id": "part", "kind": "mesh", "file": "op_block.stl", "name": "op_block.stl",
                      "axis": "x", "translate": [0.0, 0.0, 0.0]}],
         "tools": [{"number": 1, "library": "makera-starter", "tool": "drill-3"}],
         "setups": [{
@@ -20,9 +20,9 @@ fn a_canned_cycle_after_its_own_tool_change() {
             "holding": {"kind": "vise", "tailstock": false}, "part": ["part"],
             "post": {"zero": {"at": ["min", "min", "max"], "on": "stock"}},
             "spindle_rpm": 12000, "clearance": 3.0,
-            "stock": {"shape": "box", "min": [0.0, 0.0, -22.0], "max": [72.0, 60.0, 0.0]},
+            "stock": {"shape": "box", "min": [0.0, 0.0, -15.0], "max": [60.0, 48.0, 0.0]},
             "operations": [{"id": "op1", "type": "drill", "tool": 1, "canned": true,
-                "points": [[27.0, 21.0], [45.0, 21.0]], "top": 0.0, "depth": 18.0, "peck": 0.0,
+                "points": [[31.0, 9.5], [31.0, 18.5]], "top": 0.0, "depth": 12.0, "peck": 0.0,
                 "retract": 1.0, "feed": 120.0}],
             "outputs": [{"name": "test", "title": "test", "operations": ["op1"]}],
         }],
@@ -47,7 +47,7 @@ fn a_canned_cycle_after_its_own_tool_change() {
     assert!(
         !lines
             .iter()
-            .any(|l| l.starts_with("G1") && l.contains("Z-18")),
+            .any(|l| l.starts_with("G1") && l.contains("Z-12")),
         "{g}"
     );
 }

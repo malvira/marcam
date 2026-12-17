@@ -1,6 +1,7 @@
 //! (Mar, 2026-12-10: a rotary flowline over the blades' sides facing the walls refused as "too
 //! fine to plan" on his impeller at normal finish settings) facing the walls gets the finishing
-//! budget, as the adaptive finishes do; over the axis, or with a Y offset given, the usual one.
+//! budget, as the adaptive finishes do, the Y offset worked out or typed; over the axis, or with
+//! one Y for each side, the usual one.
 
 use marcam::job::Operation;
 use marcam::{budget, op_limit};
@@ -27,10 +28,16 @@ fn facing_the_walls_gets_the_finishing_budget() {
             budget::OP_LIMIT,
             "{sides}, one Y for each side"
         );
+        // (a Y offset given: Y varies from it, facing the walls as much work)
         assert_eq!(
             op_limit(&flowline(sides, true, 2.0)),
+            budget::FINISH_LIMIT,
+            "{sides}, a Y offset given, facing the walls"
+        );
+        assert_eq!(
+            op_limit(&flowline(sides, false, 2.0)),
             budget::OP_LIMIT,
-            "{sides}, a Y offset given"
+            "{sides}, a Y offset given, one Y for each side"
         );
     }
     assert_eq!(

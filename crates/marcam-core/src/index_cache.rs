@@ -143,6 +143,7 @@ fn cutter_bits(c: Cutter) -> [u64; 4] {
         Cutter::Flat { radius } => [0, radius.to_bits(), 0, 0],
         Cutter::Ball { radius } => [1, radius.to_bits(), 0, 0],
         Cutter::Cone { radius, half_angle } => [2, radius.to_bits(), half_angle.to_bits(), 0],
+        Cutter::Bull { radius, corner } => [4, radius.to_bits(), corner.to_bits(), 0],
         Cutter::TaperedBall {
             tip_radius,
             half_angle,

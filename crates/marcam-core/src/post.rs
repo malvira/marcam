@@ -767,6 +767,7 @@ pub fn post_lines(
                 cycle,
                 verbatim,
                 verbatim_at: at,
+                ..
             } => {
                 marks.push((*id, kind.clone(), out.len()));
                 verbatim_lines = verbatim.as_deref();
