@@ -4051,27 +4051,37 @@ try {
       const doc = await S("DOM.getDocument");
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
       await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", name)], nodeId });
-      await waitFor(() => read("!document.getElementById('issues').classList.contains('hidden') && !!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), `${name} planned`, 180000 * SLACK).catch(() => {});
+      // (its own results: the file opened, every program shown one of its outputs. The page's
+      // startup knob, 1 warning (its feeds over the controller's cap), was still being planned
+      // when the file was given; under load its results landed while the file was read, the page
+      // at rest, and the bar was read off them before the file's own plan came)
+      const own = `(() => { const st = window.__marcam.state; const outs = new Set((st.tree?.doc?.setups || []).flatMap((s) => (s.outputs || []).map((o) => o.name))); return window.__marcam.project?.state?.fileName === ${JSON.stringify(name)} && !!st.result?.programs?.length && st.result.programs.every((p) => outs.has(p.name)); })()`;
+      await waitFor(() => read(`${own} && !document.getElementById('issues').classList.contains('hidden') && !!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'`), `${name} planned`, 180000 * SLACK).catch(() => {});
       await settled();
     };
     // what a person sees of the bar: where it is against the views, its badges and their colours,
     // the boxes shown in it and in the summary above (shown: not in a folded <details>, whose content
     // keeps its boxes in Chrome, hidden by content-visibility)
     const bar = () => read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('issues'); const r = b.getBoundingClientRect(); const v = document.getElementById('views').getBoundingClientRect(); const probe = (c) => { const d = document.createElement('div'); d.style.background = c; document.body.appendChild(d); const x = getComputedStyle(d).backgroundColor; d.remove(); return x; }; const badge = (id) => { const e = document.getElementById(id); return e && vis(e) ? { text: e.textContent.trim(), bg: getComputedStyle(e).backgroundColor } : null; }; const seen = (e) => e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) && vis(e); const boxes = (root) => [...document.querySelectorAll(root + ' .issues, ' + root + ' .limits, ' + root + ' .error')].filter(seen).map((e) => (e.querySelector('summary') || e).textContent.trim().slice(0, 140)); return { shown: vis(b.querySelector('summary')), open: b.open, below: r.top >= v.bottom - 1, h: Math.round(r.height), title: b.querySelector('summary').textContent.trim(), errors: badge('issuesErrors'), warnings: badge('issuesWarnings'), none: badge('issuesNone'), badBg: probe('var(--bad-bg)'), warnBg: probe('var(--warn-bg)'), okBg: probe('var(--ok-bg)'), inBar: boxes('#issuesList'), inSummary: boxes('#summary'), time: vis(document.getElementById('timeEst')), view: Math.round(document.getElementById('view3d').getBoundingClientRect().height) }; })()`);
+    // (a check failed on its badges: what the bar holds, read folded as it is, and whose results
+    // they are; once "1 warning" on the clean pocket under load, its text not known)
+    const barSaid = () => read("(() => { const st = window.__marcam.state; const p = st.result?.programs?.[st.tab]; return { file: window.__marcam.project?.state?.fileName ?? null, program: p?.name ?? null, busy: document.body.dataset.state === 'busy', said: [...document.querySelectorAll('#issuesList > *')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 300)).filter(Boolean) }; })()");
     const bgs = {};
     for (const scheme of ["light", "dark"]) {
       await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       // a clean pocket: 0 issues, folded
       await openFixture("near_miss.marcam.toml");
       const ok = await bar();
+      const okPass = ok.shown && !ok.open && ok.below && ok.h < 40 && ok.none?.text === "0 issues" && ok.none.bg === ok.okBg && !ok.errors && !ok.warnings && !ok.inSummary.length && ok.time;
       check(`warnings bar (${scheme}): a clean pocket: one slim bar under the views, "0 issues" in green, no box in the summary`,
-        ok.shown && !ok.open && ok.below && ok.h < 40 && ok.none?.text === "0 issues" && ok.none.bg === ok.okBg && !ok.errors && !ok.warnings && !ok.inSummary.length && ok.time, JSON.stringify(ok));
+        okPass, JSON.stringify(okPass ? ok : { ...ok, ...(await barSaid()) }));
       // 1 error, 2 warnings
       await openFixture("warnings_bar.marcam.toml");
       const c = await bar();
       await shot(`warnings_bar_${scheme}_collapsed`);
+      const cPass = c.shown && !c.open && c.below && c.h < 40 && c.errors?.text === "1 error" && c.errors.bg === c.badBg && c.warnings?.text === "2 warnings" && c.warnings.bg === c.warnBg && c.badBg !== c.warnBg && !c.none && !c.inBar.length && !c.inSummary.length && c.time;
       check(`warnings bar (${scheme}): folded, "1 error" in red and "2 warnings" in amber, under the views, slim; no box shown in it or in the summary, the estimated time still up there`,
-        c.shown && !c.open && c.below && c.h < 40 && c.errors?.text === "1 error" && c.errors.bg === c.badBg && c.warnings?.text === "2 warnings" && c.warnings.bg === c.warnBg && c.badBg !== c.warnBg && !c.none && !c.inBar.length && !c.inSummary.length && c.time, JSON.stringify(c));
+        cPass, JSON.stringify(cPass ? c : { ...c, ...(await barSaid()) }));
       bgs[scheme] = c.errors?.bg;
       // unfolded with a click
       await click("#issues > summary");
@@ -7205,6 +7215,88 @@ try {
     check("kiri rough: \"Inside the part only\" ticked too: clean, fewer cuts than the whole block",
       c.op?.inside_only === true && ok(c) && c.moves < a.moves, JSON.stringify({ first: a.moves, now: c.moves, tabs: c.tabs, error: c.error }));
     await clean("kiri rough");
+  }
+  // ---------------------------------------------------------------- kiri trace
+  // (Kiri:Moto set, K2) Trace: the chamfer's sloped edge on kiri_set picked with a click on it,
+  // followed along its heights; then beside it (left)
+  if (want("kiri trace")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const offered = await read("[...document.getElementById('treeAddType').options].map((o) => o.textContent.trim())");
+    check("trace: offered in the vise setup's list as \"Trace (3-axis)\"", offered.includes("Trace (3-axis)"), JSON.stringify(offered));
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Trace (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=follow]')"), "the trace's form", 60000);
+    await settled();
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(side|follow the edge|depth|offset|cut through)/i.test(f)); })()`);
+    const prompt = await read("document.getElementById('pickNone')?.textContent || ''");
+    check("trace: its form (side, follow the edge's heights, depth, offset, cut through) and the prompt to pick an edge",
+      fields.length >= 5 && /edge/.test(prompt), JSON.stringify({ fields, prompt }));
+    // the chamfer's sloped edge: open, 3 mm or more high, the farthest out in X
+    const pred = "(x) => x.kind === 'edge_chain' && !x.data.closed && x.data.z[1] - x.data.z[0] > 3 && x === window.__marcam.state.tree.pick.list.filter((y) => y.kind === 'edge_chain' && !y.data.closed && y.data.z[1] - y.data.z[0] > 3).sort((a, b) => Math.max(...b.data.path3.map((q) => q[0])) - Math.max(...a.data.path3.map((q) => q[0])))[0]";
+    // a point beside the edge on one of its faces, where a click picks that edge (the nearest)
+    const edgeAt = `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const l = target.data.path3; for (let k = 0; k + 1 < l.length; k++) { const m = [0, 1, 2].map((d) => (l[k][d] + l[k + 1][d]) / 2); for (const o of [[0.4, 0, 0], [-0.4, 0, 0], [0, 0.4, 0], [0, -0.4, 0], [0, 0, 0.4], [0, 0, -0.4]]) { const c = t.pickMesh.localToWorld(new v.THREE.Vector3(m[0] + o[0], m[1] + o[1], m[2] + o[2])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; if (!h) continue; const region = t.regions.list[t.regions.of[h.faceIndex]]; if (!want.has(region.id)) continue; const q = t.pickMesh.worldToLocal(h.point.clone()); if (Math.hypot(q.x - m[0], q.y - m[1], q.z - m[2]) > 0.8) continue; return [Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]; } } return null; })()`;
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "trace: picking", 60000);
+    await still();
+    let at = await read(edgeAt);
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(edgeAt);
+    }
+    const pickedNow = () => read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const picked = await pickedNow();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'trace') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const zs = (op?.paths?.[0] || []).map((q) => q[2]); return { side: op?.side, follow: op?.follow, edges: op?.paths?.length || 0, rise: zs.length ? +(Math.max(...zs) - Math.min(...zs)).toFixed(2) : 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("trace_chamfer_edge");
+    check("trace: a click on the chamfer's sloped edge picks it, followed along its heights, planned clean",
+      /^Edge .* \(open\)/.test(picked) && a.edges === 1 && a.rise > 3 && a.follow === true && a.moves > 10 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
+    await read("(() => { const s = document.querySelector('#opForm [name=side]'); s.value = 'left'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned again", 240000 * SLACK).catch(() => {});
+    await settled();
+    const b = await look();
+    await shot("trace_left_of_edge");
+    check("trace: \"left\" of the edge: planned again beside it, clean",
+      b.side === "left" && b.moves > 10 && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify(b));
+    await clean("kiri trace");
   }
   // ---------------------------------------------------------------- kiri area
   // (Kiri:Moto set, K4) a pocket on a picked area: the bin's top rim picked on kiri_set, cleared,

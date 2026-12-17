@@ -260,6 +260,8 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
   - `faceRegions(doc, model, mesh)` returns the model's faces with stable ids;
   - `pickables(doc, {setup, model, index_a}, mesh)` returns the features of a setup's part
     an operation can be pointed at (`hole`, `boss` (a round boss or pin: its centre, diameter, top, bottom,
+    height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `edge_chain` (an edge between two faces at any heights, open or closed: `path3`, `closed`, `length`, `z`), `surface` (with the setup's
+
     height, `shoulder` and the `room` beside it), `pocket`, `flat_face`, `edge_loop`, `wall` (a closed vertical wall, outer or inner:
     its loop `path`, `side`, `top`, `bottom`, and `overhang` with the `reach` loop that far off it when the part
     hangs over it), `surface` (with the setup's
@@ -273,6 +275,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     the fields picked features set on an operation of that type (drill: points, top, depth,
     peck; pocket: paths, top, depth (several picks at one top and depth: one area, their outlines' union; an edge loop: down to its height), and `follow_floor` for one whose floor is not flat (its
     `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
+    its outline); contour: path, side, top, depth; trace: paths (X Y Z) and follow, for a
+    sloped edge; face: depth; finishing:
+
     its outline); contour: path, side, top, depth (a wall: spiral on too); face: depth; finishing:
     faces; rotary roughing: x_range), and notes such as "use Bore instead" for a hole the
     tool cannot drill. Python: `marcam.pickables(project, mesh, setup=...)` and

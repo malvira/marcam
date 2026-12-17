@@ -64,7 +64,10 @@ sh scripts/check.sh --fast
   warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
   `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
   click and folded again, its limits' entries and the near miss's link into the playback; in light and in
-  dark, about a minute). Other sections read the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
+  dark, about a minute; each fixture's bar read only once the file is the one opened and every program
+  shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
+  a badge check that fails prints the bar's entries and whose results they are). Other sections read
+  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
 
 Rules:
 
@@ -792,6 +795,16 @@ as the rounding puts it), walls only (one lap) and a finish cut (a lap 0.3 mm in
 The usereye section "kiri area" adds Pocket (3-axis) on `kiri_set`, sees the four new fields,
 clicks the bin's top rim, sees it cleared clean, ticks Walls only (fewer points, clean) and types
 Expand area -0.3 (clean).
+
+Trace (Kiri:Moto set, K2): `crates/marcam-core/tests/trace.rs` on `kiri_set`: its edges found as
+edge chains, open and closed (the sloped chamfer edge, the through-holes' rims); the chamfer edge
+picked and followed along its heights (every cut the depth under the edge where it is), then
+level from its top; left and right of it at the tool's radius and at an offset; a hole's rim
+traced inside (no gouge) and cleared; an open edge refused inside. Unit tests in
+`strategy/trace.rs` check the offsets. The usereye section "kiri trace" adds Trace (3-axis), sees
+its fields and the prompt to pick, clicks beside the chamfer's sloped edge in the view (where a
+click picks that edge, the nearest), sees it followed and planned clean, then sets it left of the
+edge. `build.mjs` aims at an edge the same way.
 
 3D roughing's Kiri options (K3): `crates/marcam-core/tests/rough_kiri.rs` on `kiri_set`: the
 through-holes roughed as before and left with `omit_through` (zigzag and adaptive); `inside_only`

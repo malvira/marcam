@@ -130,6 +130,10 @@ const shot = async (name) => {
 const job = () => read("JSON.parse(document.getElementById('job').value)");
 /** Where on the screen a click picks the pickable `pred` (on t.pick.list) finds, or null. */
 const faceAt = (pred) => `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const tri = t.regions.tri; const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (const w of [[1/3, 1/3, 1/3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) { const c = new v.THREE.Vector3(...[0, 1, 2].map((d) => w[0] * tri[9*k+d] + w[1] * tri[9*k+3+d] + w[2] * tri[9*k+6+d])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; const sx = ((p.x + 1) / 2) * rc.width, sy = ((1 - p.y) / 2) * rc.height; const on = (dx, dy) => { ray.setFromCamera(new v.THREE.Vector2(((sx + dx) / rc.width) * 2 - 1, -((sy + dy) / rc.height) * 2 + 1), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; return h && want.has(t.regions.list[t.regions.of[h.faceIndex]].id) ? h : null; }; const hit = on(0, 0); if (!hit || hit.point.distanceTo(c) > 0.05) continue; if (![[3, 0], [-3, 0], [0, 3], [0, -3]].every(([dx, dy]) => on(dx, dy))) continue; return [Math.round(rc.left + sx), Math.round(rc.top + sy)]; } } return null; })()`;
+// (an edge, Trace's: a point beside it on one of its faces, where a click picks that edge, the
+// nearest to it there)
+const edgeAt = (pred) => `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target?.data?.path3) return null; const want = new Set(target.faces); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const l = target.data.path3; for (let k = 0; k + 1 < l.length; k++) { const m = [0, 1, 2].map((d) => (l[k][d] + l[k + 1][d]) / 2); for (const o of [[0.4, 0, 0], [-0.4, 0, 0], [0, 0.4, 0], [0, -0.4, 0], [0, 0, 0.4], [0, 0, -0.4]]) { const c = t.pickMesh.localToWorld(new v.THREE.Vector3(m[0] + o[0], m[1] + o[1], m[2] + o[2])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; if (!h) continue; if (!want.has(t.regions.list[t.regions.of[h.faceIndex]].id)) continue; const q = t.pickMesh.worldToLocal(h.point.clone()); if (Math.hypot(q.x - m[0], q.y - m[1], q.z - m[2]) > 0.8) continue; return [Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]; } } return null; })()`;
+const aimAt = (pred) => `(${edgeAt(pred)}) || (${faceAt(pred)})`;
 const pickList = () => read("(window.__marcam.state.tree.pick?.list || []).map((x) => ({ id: x.id, kind: x.kind, label: x.label }))");
 const pickedNow = () => read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
 const VIEWS = ["iso", "top", "front", "back", "left", "right", "bottom"];
@@ -221,13 +225,13 @@ const app = {
       return null;
     }
     const before = await pickedNow();
-    let at = await read(faceAt(pred));
+    let at = await read(aimAt(pred));
     for (const v of VIEWS) {
       if (at) break;
       await read(turnTo(v));
       await sleep(400);
       await still();
-      at = await read(faceAt(pred));
+      at = await read(aimAt(pred));
     }
     if (!at) { note({ pick: what, error: "not seen from any view" }); return null; }
     await clickAt(at);
@@ -241,7 +245,7 @@ const app = {
     if (now === before) {
       await settled();
       await still();
-      at = await read(faceAt(pred));
+      at = await read(aimAt(pred));
       if (at) { await clickAt(at); await sleep(1200); }
       now = await pickedNow();
     }
