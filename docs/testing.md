@@ -796,7 +796,10 @@ pockets left out as asked; ramps in, a wide cut-out further out, tabs at the bot
 rapid down only where the operation has cut (each level a little further out than the one above
 it, down over a loop cut above and across), on the roughing rapid test's cells; and every level's
 loop whole (no chord into the wall, no GOUGE note) on three stock heights at step-down 0.4, where
-a level a hair from a grid row once broke a loop. The usereye
+a level a hair from a grid row once broke a loop; and on the knob's bar (`examples/knob`) with a
+3.175 mm flat given no lengths and no Bottom, `outline_stays_within_the_tools_reach_by_default`:
+no holder or shank collision, and a warning that it stopped at Z-3.525 (full-35's SolidCraft
+adapter test found 819 holder hits there). The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
 e2e lists Outline and Trace among a vise setup's 3-axis types, and leaves Outline out of "every

@@ -4280,6 +4280,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 None => mesh.bounds(),
                             }
                             .ok_or_else(|| err("outline: the part's model is empty".to_string()))?;
+                            // (full-35: on the knob's bar the default bottom, the part's lowest
+                            // point, took the holder 6 mm into the stock) no Bottom set: no lower
+                            // than the tool reaches from the top, said when the part goes lower
+                            let o = &outline_within_reach(job, o, sb, part, &mut b.warnings);
                             strategy::outline::outline(
                                 &mut b,
                                 &dc,
@@ -6031,6 +6035,45 @@ impl GougeReport {
                 )
             })
             .collect()
+    }
+}
+
+/// Outline with no Bottom set: down to the part's bottom, but no lower than its tool reaches below
+/// the top it starts from without its holder (or a shank wider than its flutes, below the neck)
+/// coming within [`collision::NEAR_MISS`] of the stock; where the part goes lower, a warning says
+/// where it stopped and why. A Bottom set: as set.
+fn outline_within_reach(
+    job: &Job,
+    o: &job::Outline,
+    sb: &job::StockBox,
+    part: ([f64; 3], [f64; 3]),
+    warnings: &mut Vec<String>,
+) -> job::Outline {
+    let (Some(tool), None) = (job.tool(o.tool), o.bottom) else {
+        return o.clone();
+    };
+    let body = collision::ToolBody::of(tool);
+    let shank = body.shank_radius > body.cut_radius + 1e-9;
+    let (reach, what) = if shank {
+        (body.neck_length, "shank")
+    } else {
+        (body.stickout, "holder")
+    };
+    let top = o.top.unwrap_or(sb.max[2]).min(sb.max[2]);
+    let lowest = top - (reach - collision::NEAR_MISS).max(0.0);
+    if part.0[2] + o.leave_z >= lowest - 1e-9 {
+        return o.clone();
+    }
+    warnings.push(format!(
+        "outline: stopped at Z{lowest:.3}, {:.1} mm below the top: lower, T{}'s {what} would reach the stock (the part goes down to Z{:.3}); set its Bottom, or the tool's {}, to go lower",
+        top - lowest,
+        tool.number,
+        part.0[2],
+        if shank { "flute length" } else { "stickout" }
+    ));
+    job::Outline {
+        bottom: Some(lowest - o.leave_z),
+        ..o.clone()
     }
 }
 

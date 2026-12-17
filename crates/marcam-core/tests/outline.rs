@@ -261,3 +261,45 @@ fn outline_loops_stay_whole_at_every_level() {
         assert!(gouges.is_empty(), "stock {lo:?}..{hi:?}: {gouges:?}");
     }
 }
+
+/// (full-35: SolidCraft's Outline on the knob, its default bottom the part's lowest point, took the
+/// holder of a 3.175 mm flat with no lengths given 6 mm into the bar, 819 moves) with no Bottom set
+/// it goes no lower than the tool reaches from the bar's top (its stickout, flutes + 5 mm, less the
+/// near-miss margin) and says where it stopped: the holder clears.
+#[test]
+fn outline_stays_within_the_tools_reach_by_default() {
+    let knob = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/knob");
+    let p = json!({
+        "schema_version": "0.2", "name": "knob_outline",
+        "models": [{"id": "body", "name": "Knob", "kind": "mesh", "file": "knob.stl", "axis": "x",
+                     "translate": [0.0, 0.0, 0.0]}],
+        "tools": [{"number": 1, "description": "3.175 mm flat end mill", "kind": "flat", "diameter": 3.175}],
+        "setups": [{
+            "id": "setup1", "name": "Rotary setup", "machine": "makera-z1-4axis", "clearance": 3.0,
+            "part": ["body"], "spindle_rpm": 12000,
+            "stock": {"shape": "cylinder", "radius": 10.5, "length": 37.0},
+            "holding": {"kind": "rotary_chuck", "tailstock": false},
+            "operations": [{"id": "op1", "type": "outline", "tool": 1, "index_a": 0.0, "side": "both",
+                "step_down": 0.4, "feed": 300.0, "plunge_feed": 60.0, "ramp": 3.0}],
+            "outputs": [{"name": "knob_outline", "title": "Outline", "operations": ["op1"]}],
+        }],
+    });
+    let libs = marcam::profiles::builtin_libraries();
+    let meshes = |src: &marcam::job::MeshSource| src.load(&knob).ok();
+    let jobs =
+        marcam::project::jobs_from_any_with(&p.to_string(), &libs, &meshes).expect("its jobs");
+    let job = &jobs[0].1;
+    let mesh = marcam::load_mesh(job, &knob).expect("the knob");
+    let tps = marcam::plan_with_mesh(job, mesh.as_ref()).expect("planned");
+    let m = marcam::profiles::builtin_machine("makera-z1-4axis").expect("the Z1");
+    let hits = marcam::collision_check(job, &tps, &m.post).expect("the holder check");
+    // (10.5 - (9.525 + 5 - 0.5) = -3.525: where it stopped)
+    assert!(hits.iter().all(|c| c.count == 0), "{hits:?}");
+    let notes: Vec<&String> = tps.iter().flat_map(|t| &t.notes).collect();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("outline: stopped at Z-3.525") && n.contains("stickout")),
+        "{notes:?}"
+    );
+}
