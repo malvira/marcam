@@ -194,7 +194,7 @@ const NOT_ON_PICKS: &str =
 pub fn rotary_flowline(
     b: &mut Builder,
     dc: &DropCutter,
-    sel: Option<(&DropCutter, &DropCutter)>,
+    sel: Option<(&DropCutter, &DropCutter, &crate::mesh::Mesh)>,
     rest: Option<&DropCutter>,
     safe_r: f64,
     op: &RotaryFlowline,
@@ -257,14 +257,21 @@ pub fn rotary_flowline(
     // more than what a rest finish leaves)
     // (Mar: "flowline ... still machines down off the picked face": on the picks alone, not on
     // their edge, which the face beside them shares: a ball rolling over it, down the blade's side)
+    // (Mar, 2026-12-17: "An operation should never overmachine into a region thats not
+    // picked") and not where an unpicked face stands beside the ball, against its side: a pass
+    // ended touching the wall at the picks' edge and its lift, its link and the next plunge
+    // ran down that wall (a hub picked: the end shoulder, a blade's end face)
+    let ball = dc.cutter().radius();
+    let walls = sel.map(|(_, _, m)| SideClear::new(m, ball));
     let on = |p: P| {
-        sel.is_none_or(|(s, by)| {
+        sel.is_none_or(|(s, by, _)| {
+            let full = dc.radius_at(p.0, p.1, -1.0);
             on_faces_only(
-                dc.radius_at(p.0, p.1, -1.0),
+                full,
                 s.radius_at(p.0, p.1, -1.0),
                 by.radius_at(p.0, p.1, -1.0),
                 -1.0,
-            )
+            ) && walls.as_ref().is_none_or(|w| w.clear(p.0, 0.0, full, p.1))
         }) && rest.is_none_or(|g| {
             dc.radius_at(p.0, p.1, -1.0)
                 < g.radius_at(p.0, p.1, -1.0) - super::three_axis::REST_FINISH_MIN
@@ -707,7 +714,49 @@ struct Picked<'a> {
     /// beyond as near (Mar: "still machines down off the picked face"), so it is on them only
     /// where those are further
     beside: Near<'a>,
+    /// the same, against the ball's side (see [`SideClear`])
+    walls: SideClear<'a>,
     ball: f64,
+}
+
+/// How far clear of an unpicked face beside the picks the ball's side stays (mm): further than
+/// the pick checker's touch ([`crate::pick_check::TOUCH_OTHER`]).
+const SIDE_CLEAR: f64 = 0.02;
+
+/// An unpicked face this far up the ball from its tip, at the least (in its radius), stands
+/// against its side (a wall), not under it (the face beside a picked edge, which the ball rests
+/// on the edge of).
+const SIDE_UP: f64 = 0.3;
+
+/// The unpicked faces beside the picks, for a ball standing on the picks: clear of its side?
+pub(crate) struct SideClear<'a> {
+    near: Near<'a>,
+    ball: f64,
+}
+
+impl<'a> SideClear<'a> {
+    pub(crate) fn new(beside: &'a crate::mesh::Mesh, ball: f64) -> SideClear<'a> {
+        SideClear {
+            near: Near::new(beside, (0.5 * ball).max(0.2), ball + 2.0 * SIDE_CLEAR),
+            ball,
+        }
+    }
+
+    /// Whether the ball with its tip at (`x`, `y`, `z`) (machine, the tool along +Z), the
+    /// part turned to `a`, is [`SIDE_CLEAR`] clear of every unpicked face against its side.
+    pub(crate) fn clear(&self, x: f64, y: f64, z: f64, a: f64) -> bool {
+        let (s, c) = a.to_radians().dsin_cos();
+        let zc = z + self.ball;
+        let centre = [x, c * y + s * zc, c * zc - s * y];
+        let axis = [0.0, s, c];
+        match self.near.nearest_within(centre, self.ball + SIDE_CLEAR) {
+            Some((d, q, _)) if d < self.ball + SIDE_CLEAR => {
+                let up = (0..3).map(|k| (q[k] - centre[k]) * axis[k]).sum::<f64>() + self.ball;
+                up <= SIDE_UP * self.ball
+            }
+            _ => true,
+        }
+    }
 }
 
 /// The picked faces as near the ball as the part's nearest, to this (mm): it touches them.
@@ -725,6 +774,7 @@ impl<'a> Picked<'a> {
             part: Near::new(part, cell, ball + 0.5),
             faces: Near::new(faces, cell, ball + 0.5),
             beside: Near::new(beside, cell, ball + 0.5),
+            walls: SideClear::new(beside, ball),
             ball,
         }
     }
@@ -737,7 +787,9 @@ impl<'a> Picked<'a> {
         let centre = [x, c * y + s * z, c * z - s * y];
         match (self.faces.nearest(centre), self.part.nearest(centre)) {
             (Some(f), Some(p)) => {
-                f.0 <= p.0 + AS_NEAR && self.beside.nearest(centre).is_none_or(|b| b.0 > f.0 + 1e-6)
+                f.0 <= p.0 + AS_NEAR
+                    && self.beside.nearest(centre).is_none_or(|b| b.0 > f.0 + 1e-6)
+                    && self.walls.clear(x, y, z - self.ball, a)
             }
             _ => false,
         }

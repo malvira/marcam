@@ -42,6 +42,7 @@ pub mod mesh;
 pub mod numeric;
 pub mod offset;
 pub mod ops;
+pub mod pick_check;
 pub mod pickables;
 pub mod post;
 pub mod prefetch;
@@ -1633,7 +1634,7 @@ pub fn face_subset(mesh: &Mesh, ids: &[String]) -> Result<Mesh, String> {
 }
 
 /// Which triangles of `mesh` are in its face regions `ids` (see [`face_subset`]).
-fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String> {
+pub(crate) fn face_mask(mesh: &Mesh, ids: &[String]) -> Result<Vec<bool>, String> {
     // painted triangles, and whole faces
     let mut on = vec![false; mesh.triangles.len()];
     let mut named: Vec<&String> = Vec::new();
@@ -3212,7 +3213,10 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                     strategy::rotary_flowline(
                         &mut b,
                         &dc,
-                        on.as_deref().zip(by.as_deref()),
+                        on.as_deref()
+                            .zip(by.as_deref())
+                            .zip(beside.as_ref())
+                            .map(|((s, b), m)| (s, b, m)),
                         big.as_deref(),
                         safe_r,
                         o,
