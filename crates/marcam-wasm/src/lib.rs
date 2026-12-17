@@ -621,6 +621,13 @@ pub mod api {
             let mut c = c.borrow_mut();
             c.export = export;
             c.take_used();
+            // (`cache_known`: the keys the host was told before and still keeps; one reused
+            // that it has not is told as well, see marcam::PlanCache::known)
+            c.known = opts_v["cache_known"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|k| k.as_str().and_then(|k| u64::from_str_radix(k, 16).ok()))
+                    .collect()
+            });
         });
         // (planning in step with the pool's workers: see marcam::prefetch::Pool; a helper, share
         // past 0, stops after the gouge check and says only that it helped)
@@ -642,6 +649,7 @@ pub mod api {
         PLAN_CACHE.with(|c| {
             let mut c = c.borrow_mut();
             c.export = false;
+            c.known = None;
             let used = c.take_used();
             match out {
                 Value::Object(mut o) if export && !o.contains_key("error") => {

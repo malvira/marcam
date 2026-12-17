@@ -900,7 +900,9 @@ again): usereye's "an eye with an operation paused".
 Saved with its toolpaths (Mar #29: the plate, op4 paused, File > Save as... with "Include
 toolpaths" ticked and again unticked; each opened in a fresh page: the first shows every operation
 as it was, planned 0 operations, op4 still paused and op5 held, the box ticked; op4 resumed then
-plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths".
+plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths"; then the plain one opened again in the same page (its operations reused by the
+planning worker, none planned) and saved with the box ticked: the file holds every planned operation's
+toolpaths (Mar's impeller-15 held none).
 
 The part scaled (Mar #30: the plate's dome, its typed pocket, holes and outline left where they are on the stock; Scale in the Part's Handles row: the arrows and rings
 gone, the cubes there, 100 % typed and Locked; its X cube dragged out half again, the percent said

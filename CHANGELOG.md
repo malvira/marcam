@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### "Include toolpaths" saves them after a project is opened again (2026-12-16)
+
+Mar saved a regenerated impeller-15 with Include toolpaths and it planned everything again when reopened: the file held no toolpaths. A project opened again in the same page has its operations reused by the planning worker, which told the page only the ones it planned, so the page had none to save. The engine now also tells the page each operation it reuses that the page does not already hold (usereye's "saved with its toolpaths": the plate opened again in the same page and saved, 6 of 6 operations kept; 0 before).
+
 ### No false "unknown parameter" for what the engine reads (2026-12-16)
 
 The operation check (the red lines under the tree, `marcam ops check`) said "unknown parameter \"faces\"" for picked faces on 3D raster finishing, rotary finishing and rotary flowline, "unknown parameter \"flat_levels\"" on 3D roughing, and that rotary finishing's pattern "line" should be one of along or around, though the engine reads all of them. It now takes what the operation's own engine struct reads, so it cannot drift again; a key nothing reads is still flagged.

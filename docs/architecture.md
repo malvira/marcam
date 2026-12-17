@@ -688,7 +688,9 @@ licences: [THIRD-PARTY.md](THIRD-PARTY.md).
   the impeller, the new plan and its progress waiting behind it), and the new worker is first given the
   operations planned so far (`dropPlan(.., true)`): each plan asks with `cache_out: true`, its engine
   tells every operation its `PlanCache` keeps as it keeps it (`marcam_cached`, `set_cache_hook`, the key
-  in hex and the operation as JSON), the page keeps them (`planKept`, pruned after each plan to the
+  in hex and the operation as JSON; and, the page's `cache_known` keys sent with the plan, each it
+  reuses that the page does not hold: a project opened again while the worker keeps its operations),
+  the page keeps them (`planKept`, pruned after each plan to the
   keys each setup's last plan used, `plan_cache_keys`, `planKeptBy`) and seeds the new engine with them (`seedPlanCache`,
   `PlanCache::seed`): the same moves, bit for bit. What else the old engine kept is gone: the checks
   (`CheckCache`) and a carried setup's stock are made again once. A pause or a disable that leaves

@@ -1493,9 +1493,12 @@ async function generate(opts = {}) {
     if (run !== state.genRun || !planned) return;
     const setupArg = job.schema_version === "0.2" ? setupId : undefined;
     const libs = libraries();
+    // (cache_known: the operations planKept has; one the engine reuses that it has not, as when
+    // a project is opened again and its worker still keeps them, is told as well: Mar's
+    // impeller-15 saved "with toolpaths" held none)
     // (cache_out: each operation planned told as it is kept, see planKept; planned in step with
     // the pool's helpers where there are any, see planInStep)
-    const call = planInStep(planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true });
+    const call = planInStep(planned, machineArg(), state.mesh, { max_points: 150000, libraries: libs, setup: setupArg, export_toolpaths: true, stream: STREAM, cache_out: true, cache_known: [...planKept.keys()] });
     // (its toolpaths drawn as they come, as this run's)
     for (const p of pending.values()) if (p.cmd === "planAndPost" && p.run == null) p.run = run;
     const { result } = await call;

@@ -1401,6 +1401,14 @@ pub struct PlanCache {
     pub export: bool,
     /// The keys of the operations the runs since [`PlanCache::take_used`] reused or planned.
     used: Vec<u64>,
+    /// (Mar: "I saved a regenerated impeller-15 and included toolpaths but when I reloaded it
+    /// it started regenerating the toolpaths again") The operations the host has already been
+    /// told (when exporting): one reused from the cache that it has not is told as well. The
+    /// page forgets what it was told when a project is opened (the next one's are not the
+    /// old one's) while its planning worker keeps its cache: the project opened again, every
+    /// operation was reused, none told, and the project was saved with no toolpaths.
+    /// None: all of them, as before.
+    pub known: Option<std::collections::HashSet<u64>>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -1482,18 +1490,40 @@ impl PlanCache {
             self.map.clear();
         }
         if self.export {
-            if let Some(f) = CACHED.get() {
-                if let Ok(text) = serde_json::to_string(&op) {
-                    f(&format!("{key:016x}"), &text);
-                }
+            tell_cached(key, &op);
+            if let Some(k) = &mut self.known {
+                k.insert(key);
             }
         }
         self.used.push(key);
         self.map.insert(key, op);
     }
 
+    /// Operation `key` reused: told to the cache hook when exporting and the host has not been
+    /// told it (see [`PlanCache::known`]).
+    fn reused(&mut self, key: u64) {
+        self.used.push(key);
+        if !self.export {
+            return;
+        }
+        if let (Some(k), Some(op)) = (&mut self.known, self.map.get(&key)) {
+            if k.insert(key) {
+                tell_cached(key, op);
+            }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
+    }
+}
+
+/// An operation kept under `key`, told to the cache hook ([`set_cache_hook`]).
+fn tell_cached(key: u64, op: &CachedOp) {
+    if let Some(f) = CACHED.get() {
+        if let Ok(text) = serde_json::to_string(op) {
+            f(&format!("{key:016x}"), &text);
+        }
     }
 }
 
@@ -2444,9 +2474,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
             ))
         });
         if let (Some(cache), Some(key)) = (ctx.cache.as_deref_mut(), key) {
+            if cache.map.contains_key(&key) {
+                cache.reused(key);
+            }
             if let Some(hit) = cache.map.get(&key) {
                 cache.hits += 1;
-                cache.used.push(key);
                 if let Some(why) = &hit.refused {
                     return Err(Error::Invalid(why.clone()));
                 }

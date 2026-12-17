@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crc32, inflateSync } from "node:zlib";
+import { crc32, inflateRawSync, inflateSync } from "node:zlib";
 import { capWait, findBrowser, freePort, httpGet, newOpsRun, sleep, startApp, waitFor } from "./harness.mjs";
 import { curvedPocketsStl, floorAt, roundedFloorAt, roundedRimTriangles } from "./curved_pockets.mjs";
 import { finishedPartStl } from "./finished_part.mjs";
@@ -14531,6 +14531,38 @@ try {
     const b = await reopen(without);
     check(`saved without the box ticked, opened again: planned as before (every operation planned, nothing paused), the box unticked`,
       Object.values(b.states).every((v) => /^(planned|off|empty)$/.test(v)) && !b.said.some((s) => /planned 0 operations/.test(s)) && b.box === false, JSON.stringify(b));
+    // (Mar: "I saved a regenerated impeller-15 and included toolpaths but when I reloaded it it
+    // started regenerating the toolpaths again": its file held no toolpaths) the same project
+    // opened again in this page, its planning worker still keeping its operations (each reused,
+    // none planned), saved with the box ticked: the file holds every operation's toolpaths
+    {
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [without], nodeId });
+      await sleep(1500);
+      await waitFor(atRest, "opened again and at rest", 240000 * SLACK);
+      await settled();
+      await B("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+      const again = await saveAs("plate-again", true);
+      await B("Browser.setDownloadBehavior", { behavior: "default" });
+      // (the zip's toolpaths.json, read from its local header: stored or deflated)
+      const entry = (file, name) => {
+        const z = readFileSync(file);
+        for (let i = 0; i + 30 < z.length; i++) {
+          if (z.readUInt32LE(i) !== 0x04034b50) continue;
+          const method = z.readUInt16LE(i + 8), size = z.readUInt32LE(i + 18), n = z.readUInt16LE(i + 26), x = z.readUInt16LE(i + 28);
+          if (z.toString("utf8", i + 30, i + 30 + n) !== name) continue;
+          const data = z.subarray(i + 30 + n + x, i + 30 + n + x + size);
+          return (method === 8 ? inflateRawSync(data) : data).toString("utf8");
+        }
+        return null;
+      };
+      const kept = JSON.parse(entry(again, "toolpaths.json") || "{}").ops || [];
+      const ops = Object.values(await states()).filter((v) => v === "planned").length;
+      check("the project opened again in the same page (its operations reused by the planning worker, none planned), saved with \"Include toolpaths\": the file holds every planned operation's toolpaths (it held none)",
+        ops > 0 && kept.length >= ops, JSON.stringify({ kept: kept.length, planned: ops }));
+    }
     rmSync(dl, { recursive: true, force: true });
     await clean("saved with its toolpaths");
     await S("Page.navigate", { url });

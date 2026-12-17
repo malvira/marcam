@@ -245,7 +245,9 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     polyline's, `meta` `{program, done, ops: [{id, start}]}`); in Rust, `set_moves_hook` is told
     each program's moves (`MovesSoFar`) as they are planned, and `render::Polyline` turns moves
     fed in pieces into the same points. With `cache_out: true` each operation the plan cache keeps
-    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and the
+    is told to `load(..., { onCached(key, op) })` as it is kept (`key` hex, `op` JSON text), and with
+    `cache_known: [key, ...]` (the keys the host already holds) each one it reuses that is not among them
+    is told as well; the
     result's `plan_cache_keys` lists the keys the plan used; `seedPlanCache(json)` (the text
     `[[key, op], ...]`) gives them to another engine, whose plan then reuses them (in Rust:
     `PlanCache::export`, `set_cache_hook`, `PlanCache::seed`, `PlanCache::take_used`).
