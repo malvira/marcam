@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### SolidCraft adapter test gives Trace an edge (2026-12-17)
+
+The adapter test plans every offered operation on the knob; the new Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test now gives it one edge, as the registry's own test does. Tests only.
+
 ### Outline keeps its holder out of the stock (2026-12-17)
 
 The nightly full run full-35 found Outline, with its Bottom left empty, cutting the knob on its bar down to the part's lowest point: 20 mm below the bar's top with a 3.175 mm flat whose holder starts 14.5 mm up, so the holder went up to 6 mm into the stock on 819 moves. With no Bottom set, Outline now goes no lower than its tool reaches before the holder (or a shank wider than the flutes) comes within 0.5 mm of the stock, and a warning says where it stopped and that a Bottom, or a longer stickout, takes it lower. A Bottom you set is kept as it is.
