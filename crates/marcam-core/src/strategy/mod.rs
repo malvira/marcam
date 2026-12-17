@@ -30,6 +30,7 @@ pub mod rotary_thread;
 mod rotary_turning;
 mod rotary_wall;
 pub mod three_axis;
+pub mod trace;
 
 pub use field_finish::field_finish;
 pub use flank_chamfer::flank_chamfer;

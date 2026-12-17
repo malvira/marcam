@@ -970,6 +970,33 @@ fn types() -> Vec<OperationType> {
             shapes_part: false,
         },
         OperationType {
+            kind: "trace",
+            title: "Trace (3-axis)",
+            description: "Follow edges of the part picked on it, open or closed, at any heights: on them, beside them (inside or outside, left or right) or clearing inside a closed one; level by level down from the edge, or along the edge's own heights (a sloped chamfer's edge).",
+            group: "finishing",
+            params: vec![
+                tool(),
+                p("index_a", "number", "deg", "Rotary setups: the A angle the part is turned to first (indexed 3+1); 0 on a vise.").opt(json!(0.0)),
+                p("paths", "paths3", "mm", "The edges, each [[x, y, z], ...] (one that goes round ends where it starts); set by picking edges on the part.").opt(json!([])),
+                p("side", "choice", "", "On the edge, beside it (inside or outside a closed edge, left or right of an open one, as it runs), or clearing inside a closed edge.").choices(&["on", "inside", "outside", "left", "right", "clear"]).opt(json!("on")),
+                p("follow", "boolean", "", "Along the edge's own heights (each pass lower by the depth so far); off: level passes down from the edge's highest point.").opt(json!(false)).label("Follow the edge's heights"),
+                p("depth", "number", "mm", "How deep below the edge.").min(0.0),
+                p("step_down", "number", "mm", "Depth per pass.").min(0.01),
+                p("offset", "number", "mm", "Beside the edge: this far from it instead of the tool's radius (empty: the tool's radius).").auto().min(0.0),
+                p("offset_z", "number", "mm", "Up (+) or down (-) from the edge's heights.").opt(json!(0.0)),
+                p("through", "number", "mm", "Cut through: this much past the depth.").opt(json!(0.0)).min(0.0).label("Cut through"),
+                p("stepover", "number", "mm", "Clearing: the passes this far apart (0: 40% of the tool).").opt(json!(0.0)).min(0.0).adv(),
+                p("direction", "choice", "", "Climb (the usual on a rigid machine) or conventional milling, spindle clockwise; new operations take the machine's preference.").choices(&["climb", "conventional"]).opt(json!("climb")),
+                feed(),
+                plunge(),
+                smoothing(),
+            ],
+            tool_shapes: &["flat", "ball", "vbit"],
+            geometry: &["curve"],
+            machine_needs: &["xyz"],
+            shapes_part: true,
+        },
+        OperationType {
             kind: "raster3d",
             title: "3D parallel finishing",
             description: "Drop-cutter passes over the part mesh (or an image relief) at an angle, zigzag or one-way, stepover from a scallop target; in step-down levels if the stock is above it.",
@@ -1414,6 +1441,7 @@ pub fn kind_of(op: &Operation) -> &'static str {
         Operation::ThreadMill(_) => "thread_mill",
         Operation::Contour(_) => "contour",
         Operation::Outline(_) => "outline",
+        Operation::Trace(_) => "trace",
         Operation::Raster3d(_) => "raster3d",
         Operation::Waterline(_) => "waterline",
         Operation::AdaptiveFinish(_) => "adaptive_finish",
@@ -1963,8 +1991,8 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
             v.insert("feed".into(), json!(feed));
             v.insert("plunge_feed".into(), json!(plunge));
         }
-        "face" | "pocket" | "drill" | "bore" | "contour" | "outline" | "raster3d" | "rough3d"
-        | "waterline" | "adaptive_finish" | "chamfer" | "thread_mill" => {
+        "face" | "pocket" | "drill" | "bore" | "contour" | "outline" | "trace" | "raster3d"
+        | "rough3d" | "waterline" | "adaptive_finish" | "chamfer" | "thread_mill" => {
             // the vise block, or around the bar over the part (indexed 3+1 on a rotary setup)
             let rad = job.stock.radius;
             let sb = job.stock_box.unwrap_or(crate::job::StockBox {
@@ -2073,6 +2101,17 @@ pub fn defaults(kind: &str, cx: &DefaultsContext) -> Result<Value, String> {
                     // in and out along arcs the tool's radius
                     v.insert("lead_in".into(), json!(nice(d / 2.0, 0.05)));
                     v.insert("lead_out".into(), json!(nice(d / 2.0, 0.05)));
+                }
+                "trace" => {
+                    // on the edges picked, a shallow pass (an engraving's), a level at a time
+                    v.insert("side".into(), json!("on"));
+                    v.insert("depth".into(), json!(nice((0.15 * d).max(0.1), 0.05)));
+                    v.insert("step_down".into(), json!(depth));
+                    let dir = cx
+                        .machine
+                        .and_then(|m| m.cut_direction.clone())
+                        .unwrap_or_else(|| "climb".into());
+                    v.insert("direction".into(), json!(dir));
                 }
                 "outline" => {
                     // the whole part, levels as a contour's, in down a gentle ramp
@@ -2459,6 +2498,10 @@ mod tests {
             // and it plans on the knob setup (a custom toolpath once given its program: a
             // helix on the bar, or a slot on the vise)
             let mut v = v.clone();
+            // (a trace once given an edge: picked on the part, none by default)
+            if t.kind == "trace" {
+                v["paths"] = json!([[[10.0, 10.0, -1.0], [40.0, 12.0, -3.0], [50.0, 30.0, -2.0]]]);
+            }
             if t.kind == "custom" {
                 v["gcode"] = json!(if three {
                     "G0 X10 Y10 Z5

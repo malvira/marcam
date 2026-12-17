@@ -22,7 +22,7 @@ import { scrubbing, scrubWrap } from "./scrub.js";
 
 /** The types whose geometry is a placeholder until something is picked (a contour round the whole
  *  bar, a pocket's rectangle): a new one is not planned before a pick. */
-export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore"]);
+export const NEEDS_PICK = new Set(["contour", "pocket", "drill", "chamfer", "thread_mill", "bore", "trace"]);
 /** Every pick of it removed (`picks: []` in the project): not planned until picked again (Mar), its
  *  old coordinates or not; as the engine has it (ProjectOp::cleared). */
 export const cleared = (op) => Array.isArray(op?.picks) && !op.picks.length && NEEDS_PICK.has(op.type);
@@ -1344,7 +1344,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
         html += `<label title="${esc(p.help)}">${label} <span class="muted">${n} line${n === 1 ? "" : "s"}</span><textarea name="${p.name}" rows="8" spellcheck="false" placeholder="Paste G-code here, or choose a file" class="gcode-text">${esc(text)}</textarea></label>
           <div class="row small"><label class="filebtn">Choose a G-code file<input type="file" accept=".nc,.gcode,.ngc,.tap,.cnc,.txt" data-gcode="${p.name}" hidden></label></div>
           <div id="gcodeLines" class="gcode-lines small">${gcodeLinesHtml(op)}</div>`;
-      } else if (p.kind === "moves") {
+      } else if (p.kind === "moves" || p.kind === "paths3") {
         html += `<label title="${esc(p.help)}">${label} <span class="muted">JSON</span><textarea name="${p.name}" rows="3" spellcheck="false">${esc(Array.isArray(v) && v.length ? JSON.stringify(v) : "")}</textarea></label>`;
       } else if (p.kind === "points") {
         html += `<label title="${esc(p.help)}">${label} <span class="muted">x y; x y; ...</span><input name="${p.name}" value="${esc(Array.isArray(v) ? pointsText(v) : "")}" placeholder="required"></label>`;
@@ -1605,7 +1605,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
       else if (p.name === "tool" || p.kind === "integer") out[p.name] = el.value === "" || el.value === "__add" ? (p.name === "tool" ? op.tool : undefined) : parseInt(el.value, 10);
       else if (p.kind === "choice") out[p.name] = el.value;
       else if (p.kind === "string" || p.kind === "gcode") out[p.name] = el.value;
-      else if (p.kind === "moves") {
+      else if (p.kind === "moves" || p.kind === "paths3") {
         const v = el.value.trim();
         if (v) {
           try {
@@ -1807,7 +1807,7 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
   /** An operation with nothing picked, in one line: what to pick on the part, and what it
    *  uses meanwhile (the coordinates typed under Advanced, the part's own defaults). */
   function nothingPicked(op, ty, mode) {
-    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", wall: "a wall", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
+    const names = { flat_face: "a flat face", side_face: "a side face", pocket: "a pocket", hole: "a hole", boss: "a round boss", outline: "an outline", edge_loop: "an edge loop", wall: "a wall", edge_chain: "an edge", surface: "a surface", cylindrical_band: "a turned diameter", revolved_band: "a turned profile", circular_edge: "a round edge" };
     const list = [...new Set(mode.kinds.map((k) => names[k] || k.replace(/_/g, " ")))];
     const what = list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}` : list[0];
     const typed = ty.params.some((p) => TYPED_GEOMETRY.has(p.name) && (Array.isArray(op[p.name]) ? op[p.name].length : op[p.name] != null));
@@ -2147,6 +2147,23 @@ export function setupTree({ engine, $, state, readJob, writeJob, showError, onCh
     const pk = t.pick;
     const cands = featuresAt(region);
     const best = cands.filter((c) => c.kind === cands[0]?.kind);
+    // (edges round a face, Trace's: the one nearest the click)
+    if (best.length > 1 && best.every((c) => Array.isArray(c.data.path3))) {
+      const q = region.point;
+      const far = (c) => {
+        const l = c.data.closed ? [...c.data.path3, c.data.path3[0]] : c.data.path3;
+        let d = Infinity;
+        for (let k = 0; k + 1 < l.length; k++) {
+          const [a, b] = [l[k], l[k + 1]];
+          const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+          const ee = e[0] * e[0] + e[1] * e[1] + e[2] * e[2] || 1e-12;
+          const s = Math.max(0, Math.min(1, ((q.x - a[0]) * e[0] + (q.y - a[1]) * e[1] + (q.z - a[2]) * e[2]) / ee));
+          d = Math.min(d, Math.hypot(q.x - a[0] - s * e[0], q.y - a[1] - s * e[1], q.z - a[2] - s * e[2]));
+        }
+        return d;
+      };
+      return best.reduce((a, c) => (far(c) < far(a) ? c : a));
+    }
     if (best.length > 1 && best.every((c) => typeof c.data.x === "number")) return best.reduce((a, c) => (Math.abs(c.data.x - region.point.x) < Math.abs(a.data.x - region.point.x) ? c : a));
     const rims = best.filter((c) => c.data.floor_kind);
     if (rims.length > 1) {

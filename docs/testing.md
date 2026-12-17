@@ -801,6 +801,16 @@ a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
 
+Trace (Kiri:Moto set, K2): `crates/marcam-core/tests/trace.rs` on `kiri_set`: its edges found as
+edge chains, open and closed (the sloped chamfer edge, the through-holes' rims); the chamfer edge
+picked and followed along its heights (every cut the depth under the edge where it is), then
+level from its top; left and right of it at the tool's radius and at an offset; a hole's rim
+traced inside (no gouge) and cleared; an open edge refused inside. Unit tests in
+`strategy/trace.rs` check the offsets. The usereye section "kiri trace" adds Trace (3-axis), sees
+its fields and the prompt to pick, clicks beside the chamfer's sloped edge in the view (where a
+click picks that edge, the nearest), sees it followed and planned clean, then sets it left of the
+edge. `build.mjs` aims at an edge the same way.
+
 3D roughing's Kiri options (K3): `crates/marcam-core/tests/rough_kiri.rs` on `kiri_set`: the
 through-holes roughed as before and left with `omit_through` (zigzag and adaptive); `inside_only`
 cuts nothing past the part's foot and takes under half the time; `cut_out` adds a pass round the

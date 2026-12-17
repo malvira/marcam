@@ -7351,6 +7351,88 @@ try {
       c.op?.inside_only === true && ok(c) && c.moves < a.moves, JSON.stringify({ first: a.moves, now: c.moves, tabs: c.tabs, error: c.error }));
     await clean("kiri rough");
   }
+  // ---------------------------------------------------------------- kiri trace
+  // (Kiri:Moto set, K2) Trace: the chamfer's sloped edge on kiri_set picked with a click on it,
+  // followed along its heights; then beside it (left)
+  if (want("kiri trace")) {
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const offered = await read("[...document.getElementById('treeAddType').options].map((o) => o.textContent.trim())");
+    check("trace: offered in the vise setup's list as \"Trace (3-axis)\"", offered.includes("Trace (3-axis)"), JSON.stringify(offered));
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Trace (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=follow]')"), "the trace's form", 60000);
+    await settled();
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(side|follow the edge|depth|offset|cut through)/i.test(f)); })()`);
+    const prompt = await read("document.getElementById('pickNone')?.textContent || ''");
+    check("trace: its form (side, follow the edge's heights, depth, offset, cut through) and the prompt to pick an edge",
+      fields.length >= 5 && /edge/.test(prompt), JSON.stringify({ fields, prompt }));
+    // the chamfer's sloped edge: open, 3 mm or more high, the farthest out in X
+    const pred = "(x) => x.kind === 'edge_chain' && !x.data.closed && x.data.z[1] - x.data.z[0] > 3 && x === window.__marcam.state.tree.pick.list.filter((y) => y.kind === 'edge_chain' && !y.data.closed && y.data.z[1] - y.data.z[0] > 3).sort((a, b) => Math.max(...b.data.path3.map((q) => q[0])) - Math.max(...a.data.path3.map((q) => q[0])))[0]";
+    // a point beside the edge on one of its faces, where a click picks that edge (the nearest)
+    const edgeAt = `(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick?.list.find(${pred}); if (!target) return null; const want = new Set(target.faces); const el = v.renderer.domElement, rc = el.getBoundingClientRect(); const ray = new v.THREE.Raycaster(); const l = target.data.path3; for (let k = 0; k + 1 < l.length; k++) { const m = [0, 1, 2].map((d) => (l[k][d] + l[k + 1][d]) / 2); for (const o of [[0.4, 0, 0], [-0.4, 0, 0], [0, 0.4, 0], [0, -0.4, 0], [0, 0, 0.4], [0, 0, -0.4]]) { const c = t.pickMesh.localToWorld(new v.THREE.Vector3(m[0] + o[0], m[1] + o[1], m[2] + o[2])); const p = c.clone().project(v.camera); if (Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.9) continue; ray.setFromCamera(new v.THREE.Vector2(p.x, p.y), v.camera); const h = ray.intersectObject(t.pickMesh)[0]; if (!h) continue; const region = t.regions.list[t.regions.of[h.faceIndex]]; if (!want.has(region.id)) continue; const q = t.pickMesh.worldToLocal(h.point.clone()); if (Math.hypot(q.x - m[0], q.y - m[1], q.z - m[2]) > 0.8) continue; return [Math.round(rc.left + ((p.x + 1) / 2) * rc.width), Math.round(rc.top + ((1 - p.y) / 2) * rc.height)]; } } return null; })()`;
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "trace: picking", 60000);
+    await still();
+    let at = await read(edgeAt);
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(edgeAt);
+    }
+    const pickedNow = () => read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const picked = await pickedNow();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'trace') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const zs = (op?.paths?.[0] || []).map((q) => q[2]); return { side: op?.side, follow: op?.follow, edges: op?.paths?.length || 0, rise: zs.length ? +(Math.max(...zs) - Math.min(...zs)).toFixed(2) : 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("trace_chamfer_edge");
+    check("trace: a click on the chamfer's sloped edge picks it, followed along its heights, planned clean",
+      /^Edge .* \(open\)/.test(picked) && a.edges === 1 && a.rise > 3 && a.follow === true && a.moves > 10 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
+    await read("(() => { const s = document.querySelector('#opForm [name=side]'); s.value = 'left'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned again", 240000 * SLACK).catch(() => {});
+    await settled();
+    const b = await look();
+    await shot("trace_left_of_edge");
+    check("trace: \"left\" of the edge: planned again beside it, clean",
+      b.side === "left" && b.moves > 10 && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify(b));
+    await clean("kiri trace");
+  }
   // ---------------------------------------------------------------- tool sequence
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean
