@@ -867,6 +867,13 @@ pub mod api {
             "jaws": job.jaws,
             "profile": job.part.profile,
             "mesh_bounds": mesh.as_ref().and_then(|m| m.bounds()),
+            // (Kiri:Moto set, K8) the setup's tabs, drawn on the part
+            "setup_tabs": mesh.as_ref().and_then(|m| marcam::setup_tab_marks(&job, m)).map(|(marks, width, height, bottom)| json!({
+                "width": width,
+                "height": height,
+                "bottom": bottom,
+                "marks": marks.iter().map(|(c, t, n)| json!({"at": c, "along": t, "out": n})).collect::<Vec<_>>(),
+            })),
             "programs": programs,
             "exports": exports,
             "time_total_s": total_s,

@@ -6821,6 +6821,15 @@ try {
     const pane = await read(`(() => { const vis = ${VISIBLE}; const p = document.getElementById('tabsPane'); return p ? [...p.querySelectorAll('label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')) : null; })()`);
     check("tabs: its pane shows Count, Width and Height", Array.isArray(pane) && ["Count", "Width", "Height"].every((n) => pane.some((l) => l.startsWith(n))), JSON.stringify(pane));
     await shot("tabs_pane");
+    // (Mar 2026-12-17: "are the setup tabs suppose to be visible some how?") the tab boxes'
+    // colour on the screen: magenta, none of it before any tab is set
+    const magenta = async () => {
+      const img = png(Buffer.from((await S("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      let n = 0;
+      for (let y = 0; y < img.h; y += 2) for (let x = 0; x < img.w; x += 2) { const [r, g, bl] = img.at(x, y); if (r > 150 && bl > 100 && g < 90 && r - g > 100) n++; }
+      return n;
+    };
+    const noTabsPx = await magenta();
     // a count and a height typed: the outline planned again with them
     await typeIn("#tbHeight", "1.5");
     await settled();
@@ -6851,6 +6860,19 @@ try {
     await read("window.__marcam.setView('iso', {})");
     await sleep(1500);
     await shot("tabs_four");
+    const openPx = await magenta();
+    const drawn = await read("window.__marcam.setupTabsDrawn ?? -1");
+    check("tabs: the 4 drawn on the part as boxes, bright while the Tabs pane is open (magenta on the screen, none before any was set)",
+      drawn === 4 && openPx > 40 && noTabsPx < 10, JSON.stringify({ drawn, openPx, noTabsPx }));
+    // the pane closed (the setup's own line clicked): still drawn, in their usual colour
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    await sleep(500);
+    const shutPx = await magenta();
+    await shot("tabs_drawn");
+    check("tabs: with the Tabs pane closed the boxes stay drawn on the part", (await read("window.__marcam.setupTabsDrawn ?? -1")) === 4 && shutPx > 10, JSON.stringify({ shutPx }));
+    await click("#tree .tree-setup.active [data-act=tabs]");
+    await settled();
     check("tabs: Bottom typed down to the part's bottom: the outline planned again leaving them (passes over them at their top), its line says so, the note gone, clean",
       b.tabs?.count === 4 && b.top > jaw.top + 50 && /4 round/.test(b.line) && !b.red.length && !b.error && !(await read(noteOf)), JSON.stringify({ before: { top: jaw.top, moves: jaw.moves }, after: b }));
     // a click on the part's side: a tab placed there; again: removed

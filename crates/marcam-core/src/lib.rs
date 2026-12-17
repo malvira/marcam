@@ -5211,6 +5211,23 @@ fn setup_tab_points(job: &Job, mesh: &Mesh) -> Option<(Vec<[f64; 2]>, f64, f64)>
     (!pts.is_empty()).then_some((pts, t.width, t.height))
 }
 
+/// (Kiri:Moto set, K8) The setup's tabs as the app draws them: each one's centre on the part's
+/// outline at its bottom, its way along the side and out from it (units), and the tabs' width,
+/// height and bottom (the part's). None without tabs or a part.
+#[allow(clippy::type_complexity)]
+pub fn setup_tab_marks(
+    job: &Job,
+    mesh: &Mesh,
+) -> Option<(Vec<([f64; 2], [f64; 2], [f64; 2])>, f64, f64, f64)> {
+    let t = job.tabs.as_ref().filter(|t| t.any())?;
+    let part = mesh.bounds()?;
+    let area = (part.1[0] - part.0[0] + 4.0) * (part.1[1] - part.0[1] + 4.0);
+    let h = (area / 1.0e6).sqrt().max(0.1);
+    let dc = index_cache::dc3(mesh, None, Cutter::Flat { radius: 0.05 });
+    let marks = strategy::outline::tab_frames(&dc, part, t.count, &t.at, h);
+    (!marks.is_empty()).then_some((marks, t.width, t.height, part.0[2]))
+}
+
 /// Whether a cut reaching down to `bottom` cuts the part free (to its bottom, within 0.05 mm).
 fn cuts_free(mesh: &Mesh, bottom: f64) -> bool {
     mesh.bounds().is_some_and(|b| bottom <= b.0[2] + 0.05)

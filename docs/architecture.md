@@ -77,6 +77,9 @@ outline on a block fitted tight, or at its Bottom); each makes a tab span where 
 nearest a centre (`outline::tab_spans`, within the tool and the offset). 3D roughing's cut-out
 takes none: its raster clears beside the part to the floor, tabs and all, and the program says
 so; keeping the raster out of the tabs to the block's edge is not done.
+The app draws them: the plan result's `setup_tabs` (`setup_tab_marks`: each centre with its way
+along the side and out from it, from `outline::tab_frames`) as boxes on the part
+(`web/setuptabs.js`), brighter and through the part while the setup's Tabs line is open.
 
 `outline` (`strategy/outline.rs`, Kiri:Moto's Outline, plan item K1) samples where the tool rests
 on the part (the drop-cutter, the walls' stock to leave in the tool's radius) over a grid round it,

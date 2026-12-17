@@ -12,7 +12,10 @@
   part free and leaves none: its program says so, and suggests a roomier block or its Bottom down
   to the part's bottom. In the app: the
   setup's Tabs line in the tree (vise setups), its count, width and height; while it is open a
-  click on the part's side places a tab there, a click on one removes it.
+  click on the part's side places a tab there, a click on one removes it. The tabs are drawn on
+  the part as small magenta boxes (their width along the side, their height up from the part's
+  bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
+  open.
 
 ### Outline (Kiri:Moto set K1, branch feature/kiri-k1-outline)
 

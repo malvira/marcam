@@ -22,6 +22,7 @@ import { startSegmented } from "./segmented.js";
 // (choices of 2 to 4 options shown as segmented controls: a <select data-seg>, see segmented.js)
 startSegmented();
 import { startScrub } from "./scrub.js";
+import { drawSetupTabs } from "./setuptabs.js";
 // (number fields dragged, typed and nudged as in Blender: <span class="scrub"><input data-scrub>, see scrub.js)
 startScrub();
 
@@ -1056,6 +1057,7 @@ function clearResults(msg, actions = ["add"]) {
   const v = state.three;
   if (v && !v.failed) {
     for (const k of RESULT_GROUPS) clear(v.groups[k]);
+    if (v.groups.setupTabs) clear(v.groups.setupTabs);
     v.key = null;
     v.modelKey = null;
     v.simKey = null;
@@ -1518,6 +1520,7 @@ async function generate(opts = {}) {
     // nothing in between; a paused operation's stay as far as they got)
     partialDropFor = result;
     state.result = result;
+    refreshSetupTabs();
     if (!result.programs.length) pathsDrawn(result);
     state.planned = planInputs(job, setupArg);
     state.sim = null;
@@ -2351,6 +2354,25 @@ async function makeThree() {
   }
   return state.three;
 }
+
+/** (Kiri:Moto set K8) The setup's tabs on the part, from the last plan (see setuptabs.js): drawn
+ *  again when a plan comes and when the tree is drawn (its Tabs pane opened or closed). */
+function refreshSetupTabs() {
+  const v = state.three;
+  if (!v || v.failed) return;
+  if (!v.groups.setupTabs) {
+    v.groups.setupTabs = new v.THREE.Group();
+    v.scene.add(v.groups.setupTabs);
+  }
+  const t = window.__marcam.tree?.state;
+  const open = !!t && t.focus === "tabs" && !t.selected && !t.draft;
+  const key = JSON.stringify([state.result?.setup_tabs ?? null, open]);
+  if (key === v.setupTabsKey) return;
+  v.setupTabsKey = key;
+  window.__marcam.setupTabsDrawn = drawSetupTabs(v.THREE, v.groups.setupTabs, state.result?.setup_tabs, open, clear);
+  window.__marcam.kickView?.();
+}
+window.__marcam.refreshSetupTabs = refreshSetupTabs;
 
 function clear(group) {
   for (const c of [...group.children]) {

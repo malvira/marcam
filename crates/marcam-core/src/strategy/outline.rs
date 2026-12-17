@@ -778,6 +778,86 @@ pub fn tab_places(
     out
 }
 
+/// (K8, drawn in the app) [`tab_places`] with each tab's way along the part's side (unit) and
+/// out from it (unit, away from the part): the outline's segment nearest the centre, and the
+/// side of it where the part is not.
+pub fn tab_frames(
+    dc: &DropCutter3,
+    part: ([f64; 3], [f64; 3]),
+    count: u32,
+    at: &[[f64; 2]],
+    h: f64,
+) -> Vec<([f64; 2], [f64; 2], [f64; 2])> {
+    let pts = tab_places(dc, part, count, at, h);
+    if pts.is_empty() {
+        return Vec::new();
+    }
+    let lo = part.0;
+    let pad = 3.0 * h + 1.0;
+    let (x0, y0) = (lo[0] - pad, lo[1] - pad);
+    let nx = ((part.1[0] + pad - x0) / h).ceil() as usize + 1;
+    let ny = ((part.1[1] + pad - y0) / h).ceil() as usize + 1;
+    let rest = |x: f64, y: f64| {
+        let z = dc.z_at(x, y, NO_PART);
+        if z <= NO_PART * 0.5 {
+            NO_PART
+        } else {
+            z
+        }
+    };
+    let mut v = vec![NO_PART; nx * ny];
+    for j in 0..ny {
+        for i in 0..nx {
+            v[j * nx + i] = rest(x0 + h * i as f64, y0 + h * j as f64);
+        }
+    }
+    let g = Grid {
+        x0,
+        y0,
+        h,
+        nx,
+        ny,
+        v,
+    };
+    let exact = |p: [f64; 2]| rest(p[0], p[1]);
+    let loops: Vec<Loop> = level_loops(&g, &g.v, lo[2], Some(&exact))
+        .into_iter()
+        .filter(|l| l.outside)
+        .collect();
+    pts.into_iter()
+        .map(|q| {
+            let mut best = (f64::INFINITY, [1.0, 0.0]);
+            for l in &loops {
+                let m = l.pts.len();
+                for i in 0..m {
+                    let (a, c) = (l.pts[i], l.pts[(i + 1) % m]);
+                    let (dx, dy) = (c[0] - a[0], c[1] - a[1]);
+                    let l2 = dx * dx + dy * dy;
+                    if l2 <= 0.0 {
+                        continue;
+                    }
+                    let u = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+                    let d = (a[0] + dx * u - q[0]).dhypot(a[1] + dy * u - q[1]);
+                    if d < best.0 {
+                        let n = l2.sqrt();
+                        best = (d, [dx / n, dy / n]);
+                    }
+                }
+            }
+            let t = best.1;
+            // (out: the side where the tool rests below the part's bottom, a little way off)
+            let mut n = [t[1], -t[0]];
+            let off = (2.0 * h).max(0.5);
+            if rest(q[0] + n[0] * off, q[1] + n[1] * off)
+                > rest(q[0] - n[0] * off, q[1] - n[1] * off)
+            {
+                n = [-n[0], -n[1]];
+            }
+            (q, t, n)
+        })
+        .collect()
+}
+
 /// The grid's rest heights grown by `dist` (each point the highest within it): the part as if
 /// that much wider, for a pass that far out.
 fn disk_grow(g: &Grid, dist: f64) -> Vec<f64> {
