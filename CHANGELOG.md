@@ -17,6 +17,22 @@
   bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
   open.
 
+### SolidCraft adapter test gives Trace an edge (2026-12-17)
+
+The adapter test plans every offered operation on the knob; the new Trace follows picked edges and has none by default, so it said "pick the edges to follow". The test now gives it one edge, as the registry's own test does. Tests only.
+
+### Outline keeps its holder out of the stock (2026-12-17)
+
+The nightly full run full-35 found Outline, with its Bottom left empty, cutting the knob on its bar down to the part's lowest point: 20 mm below the bar's top with a 3.175 mm flat whose holder starts 14.5 mm up, so the holder went up to 6 mm into the stock on 819 moves. With no Bottom set, Outline now goes no lower than its tool reaches before the holder (or a shank wider than the flutes) comes within 0.5 mm of the stock, and a warning says where it stopped and that a Bottom, or a longer stickout, takes it lower. A Bottom you set is kept as it is.
+
+### e2e knows Outline and Trace (2026-12-17)
+
+full-35's e2e went red twice on the new Kiri:Moto operations: a vise setup's 3-axis types now include Outline and Trace, and Outline takes no picks (the part's walls at every level, nothing picked), as the engine's own picking test already says. The checks say so now. Tests only.
+
+### The tests read the warnings and errors bar (2026-12-17)
+
+The nightly full run full-35 went red in usereye (six "... clean" checks: the pockets, the slot, the thread mill's boss, the finish test, a flowline on picked faces) and in e2e (the Carvera's rotary feed cap): since the warnings and errors moved to the bar under the views, the verifier's line, gouges, holder collisions and the machine limits are no longer in the summary those checks read. They now read the summary and the bar together, as a person sees them with the bar unfolded. The app is unchanged; the Carvera's warning reads as before ("A turns at up to 5209 deg/min; the axis tops out at 1800 deg/min"). Tests only.
+
 ### Drilling: mark only and a dwell (Kiri:Moto set K7, 2026-12-17)
 
 - Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot

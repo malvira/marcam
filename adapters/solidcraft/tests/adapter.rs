@@ -258,12 +258,15 @@ fn every_entry_matches_the_cli() {
     let tmp = std::env::temp_dir().join(format!("marcam-solidcraft-{}", std::process::id()));
     for t in offered() {
         let entry = entry_name(t.kind);
-        let out = run_entry(
-            "plan",
-            &json!({"bodies": ["Knob"], "operation": t.kind}),
-            &mesh,
-        )
-        .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        // (a trace once given an edge to follow: picked on the part, none by default, as the
+        // registry's own test gives it one (ops.rs); with none it says "pick the edges")
+        let call = if t.kind == "trace" {
+            json!({"bodies": ["Knob"], "operation": t.kind,
+                "params": {"paths": [[[10.0, 10.0, -1.0], [40.0, 12.0, -3.0], [50.0, 30.0, -2.0]]]}})
+        } else {
+            json!({"bodies": ["Knob"], "operation": t.kind})
+        };
+        let out = run_entry("plan", &call, &mesh).unwrap_or_else(|e| panic!("{entry}: {e}"));
         if let Some(kind) = entry_kind(&entry) {
             let own = run_entry(&entry, &json!({"bodies": ["Knob"]}), &mesh).unwrap();
             assert_eq!(own, out, "{entry}: its own entry and plan differ");

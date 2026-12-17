@@ -225,7 +225,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   picked; at each level the tool keeps clear of everything of the part above it, so a draft or a
   foot fillet is followed level by level and never undercut; `side` outside, inside or both,
   `omit_through` and `omit_pockets`, a `wide` cut-out of more passes further out, a `ramp` in
-  along the wall, `tabs` at the bottom), `trace` (Kiri:Moto's Trace: picked edges of the part
+  along the wall, `tabs` at the bottom; with no `bottom` set it goes down to the part's bottom
+  but no lower than the tool reaches from the top before its holder, or a shank wider than its
+  flutes, comes within 0.5 mm of the stock, and a warning says where it stopped), `trace` (Kiri:Moto's Trace: picked edges of the part
   followed, open or closed, at any heights: `side` on, inside, outside, left, right or clear
   (inside a closed edge), `follow` along the edge's own heights or level passes from its top,
   `depth` by `step_down`, an `offset` from the edge instead of the tool's radius, `offset_z`, a

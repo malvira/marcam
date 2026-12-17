@@ -67,7 +67,10 @@ sh scripts/check.sh --fast
   dark, about a minute; each fixture's bar read only once the file is the one opened and every program
   shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
   a badge check that fails prints the bar's entries and whose results they are). Other sections read
-  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
+  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`), and the summary's lines with the bar's as
+  one text (`RESULT_TEXT`: the verifier's line, gouges, holder collisions, limits, the vise jaws;
+  full-35 read the summary alone and its "... clean" checks found no verifier line). e2e reads the
+  Carvera's limits with the bar unfolded.
 
 Rules:
 
@@ -807,9 +810,14 @@ pockets left out as asked; ramps in, a wide cut-out further out, tabs at the bot
 rapid down only where the operation has cut (each level a little further out than the one above
 it, down over a loop cut above and across), on the roughing rapid test's cells; and every level's
 loop whole (no chord into the wall, no GOUGE note) on three stock heights at step-down 0.4, where
-a level a hair from a grid row once broke a loop. The usereye
+a level a hair from a grid row once broke a loop; and on the knob's bar (`examples/knob`) with a
+3.175 mm flat given no lengths and no Bottom, `outline_stays_within_the_tools_reach_by_default`:
+no holder or shank collision, and a warning that it stopped at Z-3.525 (full-35's SolidCraft
+adapter test found 819 holder hits there). The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
+e2e lists Outline and Trace among a vise setup's 3-axis types, and leaves Outline out of "every
+operation type takes picks" (nothing to pick, as `tests/pickables.rs` does).
 
 Ring finishing (Kiri:Moto set, K5): `crates/marcam-core/tests/rings.rs`: a rectangle's rings
 start at its edge and step in by the stepover, a disk's are round; on `kiri_set` with a 3.175 mm

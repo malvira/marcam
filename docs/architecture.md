@@ -120,7 +120,10 @@ comes down by rapid only over a loop already cut no higher than the level above,
 within a tool's width, then across to the new loop at that height (`ramp_down`): a level's loop is
 not where the one above it was (a draft), so straight down over it the tool would catch the
 sliver between. The registry's default bottom on a vise is the jaws' top when the tool round the
-part would pass the block's Y faces.
+part would pass the block's Y faces. With no bottom set, the plan (`outline_within_reach` in
+`lib.rs`) stops no lower than the tool reaches below the top (`collision::ToolBody`: the
+stickout, or the neck when the shank is wider than the flutes, less `NEAR_MISS`), with a warning
+where the part goes lower (full-35: on the knob's bar the holder went 6 mm into the stock).
 
 `trace` (`strategy/trace.rs`, Kiri:Moto's Trace, plan item K2) follows edges picked on the part:
 the pickable `edge_chain` (`pickables.rs`, `edge_chains`) is every run of mesh edges between two
