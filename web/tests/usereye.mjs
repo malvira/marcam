@@ -295,7 +295,7 @@ function bladesStl() {
 
 // the fast suite (scripts/check.sh --fast) runs the core path only: a new project, a part put in
 // the vise, an operation edited live, the playback, NC exports. The rest is the full suite's.
-//   --fast              the core path
+//   --fast              the core path, and the sections in IN_FAST (the warnings and errors bar)
 //   --only "<words>"    the core path and the sections whose heading has those words (a new
 //                       feature's own section, before it is merged)
 const ONLY = arg("--only")?.toLowerCase();
@@ -383,6 +383,9 @@ const shardOf = (heading) => {
   return h % SHARD[1];
 };
 // (AFTER: false until that heading has been passed; "at" while its own blocks come)
+// (the sections the fast suite runs too, after the core path: the warnings and errors bar holds
+// every warning and error, so a page that cannot show them is broken; Mar, 2026-12-16)
+const IN_FAST = ["the warnings and errors bar"];
 let passed = AFTER ? false : true;
 const want = (heading) => {
   if (passed !== true) {
@@ -393,7 +396,7 @@ const want = (heading) => {
     if (passed === false) return false;
     passed = true;
   }
-  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? shardOf(heading) === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY));
+  const on = SECTIONS ? SECTIONS.includes(heading) : SHARD ? shardOf(heading) === SHARD[0] - 1 : ALL || (!!ONLY && heading.toLowerCase().includes(ONLY)) || (process.argv.includes("--fast") && IN_FAST.includes(heading));
   if (on) wanted.push(heading);
   // (its checks' times by section: web/tests/timings.mjs; the section said, for scripts/retry.mjs)
   if (on) globalThis.__timingSection?.(heading);
@@ -443,6 +446,9 @@ const check = (name, ok, detail = "") => {
 
 // ---- visible things, by what a person sees
 const VISIBLE = `(e) => { if (!e) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) return false; const c = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2))); return !!c && (c === e || e.contains(c) || c.contains(e)); }`;
+// (the warnings and errors went to the bar under the views, Mar 2026-12-16) the summary's visible
+// lines and the bar's, read as a person reads them with the bar unfolded, then left as it was
+const SUMMARY_LINES = `(() => { const v = ${VISIBLE}; const d = document.getElementById('issues'); const was = d ? d.open : false; if (d) d.open = true; const box = (e) => { const r = e.getBoundingClientRect(); return r.width >= 2 && r.height >= 2; }; const t = [...document.querySelectorAll('#summary *')].filter((e) => v(e)).concat([...document.querySelectorAll('#issuesList *')].filter(box)).map((e) => e.textContent.trim()); if (d) d.open = was; return t; })()`;
 /** The centre of the visible element (`css` selector, its text matching `text`). */
 const where = (css, text) => read(`(() => { const vis = ${VISIBLE}; const re = ${text ? `new RegExp(${JSON.stringify(text)}, 'i')` : "null"}; for (const e of document.querySelectorAll(${JSON.stringify(css)})) { if (re && !re.test(e.textContent.trim() || e.value || e.title || '')) continue; if (e.getBoundingClientRect().width < 2) continue; e.scrollIntoView({ block: 'nearest' }); if (!vis(e)) continue; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; } return null; })()`);
 const click = async (css, text) => {
@@ -452,6 +458,11 @@ const click = async (css, text) => {
   await S("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "left", clickCount: 1 });
   await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: p[0], y: p[1], button: "left", clickCount: 1 });
   return p;
+};
+/** The warnings and errors bar under the views unfolded, by a click on it as a person does. */
+const openIssues = async () => {
+  await waitFor(() => read("!document.getElementById('issues').classList.contains('hidden')"), "the warnings and errors bar", 300000 * SLACK).catch(() => {});
+  if (!(await read("!!document.getElementById('issues')?.open"))) await click("#issues > summary");
 };
 const drag = async (from, to, steps = 12) => {
   await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from[0], y: from[1] });
@@ -1938,7 +1949,7 @@ try {
     // (the pocket's picked face is 0.5 mm under the bar's top, never faced: its rapids came
     // down 0.375 mm into the stock, a crash) said, and its stock simulated as a person turns it
     // on: no rapid through it
-    const descents = await read("[...document.querySelectorAll('#summary *')].some((e) => /rapid descent\\(s\\) would have come down into the stock/.test(e.textContent))");
+    const descents = await read("[...document.querySelectorAll('#summary *, #issuesList *')].some((e) => /rapid descent\\(s\\) would have come down into the stock/.test(e.textContent))");
     await click(".view-toggles button[title^='Simulated stock']");
     await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the plate's simulation", 180000 * SLACK).catch(() => {});
     const through = await read("(/(\\d+) rapid\\(s\\) through stock/.exec(document.getElementById('summary').textContent) || [])[1] ?? ''");
@@ -2352,7 +2363,7 @@ try {
     const onSlot = await blueNear(20, 8), inPocket = await blueNear(44, 24);
     check("a custom toolpath: its path on the screen (its cuts drawn at the slot and in the pocket)", onSlot > 3 && inPocket > 3, JSON.stringify({ onSlot, inPocket, view: vr }));
     // (its program's rows: the estimated time and the verifier's, for the program it is in)
-    const rows = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.find((x) => /^Verifier: /.test(x)) || '', tree: [...document.querySelectorAll('#tree .tree-op')].map((e) => e.textContent).find((x) => /Custom/.test(x))?.replace(/\\s+/g, ' ').slice(0, 80) || '' }; })()`);
+    const rows = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.find((x) => /^Verifier: /.test(x)) || '', tree: [...document.querySelectorAll('#tree .tree-op')].map((e) => e.textContent).find((x) => /Custom/.test(x))?.replace(/\\s+/g, ' ').slice(0, 80) || '' }; })()`);
     check("a custom toolpath: its estimated time and the verifier's line shown, its time in the tree", /Estimated time: .*\d/.test(rows.time) && /Verifier: /.test(rows.verifier) && /\d+ (s|min)/.test(rows.tree), JSON.stringify(rows));
     // simulated: the stock as the program leaves it, on the screen (the view's Simulated stock
     // toggle on, as a person does)
@@ -2426,7 +2437,7 @@ try {
     await click(`#tree .tree-op[data-op="${op?.id}"] [data-act=eye]`);
     await settled();
     const at = pts.map(([x, y]) => { let n = 0; for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) { const q = shown.at(Math.round(x + dx), Math.round(y + dy)), w = hidden.at(Math.round(x + dx), Math.round(y + dy)); if (q && w && Math.abs(q[0] - w[0]) + Math.abs(q[1] - w[1]) + Math.abs(q[2] - w[2]) > 60) n++; } return n; });
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     check("facing ticked \"clear to stock\" and \"outward only\" (clicks, no typing): its path out at all four corners of the block, round the dome, no gouge",
       op?.type === "face" && op.clear_to_stock === true && op.outward_only === true && at.every((n) => n >= 4) && (!res.gouge || /deepest 0\.0+ mm/.test(res.gouge)) && !res.red.length && !res.error, JSON.stringify({ op: op && { clear: op.clear_to_stock, outward: op.outward_only, depth: op.depth }, at, res }));
     // (survey item 27) Links in its form, retract at first; stay_down: planned again, fewer
@@ -2440,7 +2451,7 @@ try {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 120000 * SLACK).catch(() => {});
     await settled();
     const up1 = await read(lifts);
-    const res2 = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res2 = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("facing_clear_to_stock_stay_down");
     check("Links: in facing's form, retract or stay_down, retract at first; stay_down: fewer lifts to the safe height, no gouge, the NC clean",
       !!lk && lk.value === "retract" && lk.options.join() === "retract,stay_down" && up1 < up0 && (!res2.gouge || /deepest 0\.0+ mm/.test(res2.gouge)) && (!res2.verifier || /0 issues/.test(res2.verifier)) && !res2.red.length && !res2.error, JSON.stringify({ lk, up0, up1, res2 }));
@@ -2505,7 +2516,7 @@ try {
     await S("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await S("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await settled();
-    const rr = await read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rotary_rough'); const g = document.getElementById('gcode').value; const fs = [...g.matchAll(/F(\\d+(?:\\.\\d+)?)/g)].map((m) => +m[1]); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { feed: op?.feed, fast: fs.filter((f) => f > (op?.feed || 1e9) * 1.01 && f <= 2000).length, feeds: fs.length, time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const rr = await read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'rotary_rough'); const g = document.getElementById('gcode').value; const fs = [...g.matchAll(/F(\\d+(?:\\.\\d+)?)/g)].map((m) => +m[1]); const t = ${SUMMARY_LINES}; return { feed: op?.feed, fast: fs.filter((f) => f > (op?.feed || 1e9) * 1.01 && f <= 2000).length, feeds: fs.length, time: t.filter((x) => /^Estimated time: /.test(x)).sort((a, b) => a.length - b.length)[0] || '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rough_flat_piece");
     check("rotary roughing round a flat carried piece: planned clean, its time shown, the air round it crossed at a feed above its own (in its G-code)",
       rr.fast > 20 && rr.feeds > rr.fast && /Estimated time: .*\d/.test(rr.time) && rr.tabs.some((x) => /OK/.test(x)) && !rr.error, JSON.stringify(rr));
@@ -2620,7 +2631,7 @@ try {
     await drag(simB.at, simB.at, 1);
     await waitFor(() => read("/Simulated stock:/.test(document.getElementById('summary').textContent)"), "the simulation", 180000 * SLACK).catch(() => {});
     await settled();
-    const ov = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const sim = window.__marcam.state.sim?.stocks?.[0]; return { summary: t.filter((x) => /^Simulated stock:/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gc: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', cells: sim?.gouge_cells ?? null, red: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent) }; })()`);
+    const ov = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const sim = window.__marcam.state.sim?.stocks?.[0]; return { summary: t.filter((x) => /^Simulated stock:/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gc: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', cells: sim?.gouge_cells ?? null, red: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent) }; })()`);
     await shot("overhang_sim");
     check("under an overhang: a ball finish beside the ledges, simulated: no gouge said (0 cells, under 0.02 mm), none in red, the gouge check's too",
       +((ov.summary.match(/deepest gouge ([\d.]+) mm/) || [])[1] ?? 9) < 0.02 && ov.cells === 0 && !/gouge/i.test(ov.red) && /deepest 0\.0[0-1]\d* mm/.test(ov.gc) && ov.tabs.some((x) => /OK/.test(x)), JSON.stringify(ov));
@@ -2674,7 +2685,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const rr = await read(`(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_rough'); const all = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' '); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { rest: op?.rest === true, along: /rest roughing [([]along X[)\\]]/.test(all), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const rr = await read(`(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_rough'); const all = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(' '); const t = ${SUMMARY_LINES}; return { rest: op?.rest === true, along: /rest roughing [([]along X[)\\]]/.test(all), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rest_roughing");
     check("rotary rest roughing after indexed roughing (rest ticked by a click): planned along X where stock is left, clean (no verifier issue, no gouge)",
       rr.rest && rr.along && rr.tabs.length && rr.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(rr.verifier) && (!rr.gouge || /deepest 0\.0[0-1]\d* mm/.test(rr.gouge)) && !rr.error, JSON.stringify(rr));
@@ -2696,7 +2707,7 @@ try {
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const after = await read(restCode);
-    const rb = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const rb = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rest_roughing_max_bite");
     check("rest roughing: its Max bite empty, folded under More (nothing new in the form), the limit worked out (1.5 x the 3.175 tool's normal bite: a ball's 5.94, a flat's 7.56); typed in there (0.3 mm3/mm): passes in two where over it, clean",
       folded && before.maxBite === null && before.limit === (before.ball ? "5.94" : "7.56") && after.maxBite === 0.3 && after.limit === "0.30" && after.lines > before.lines && rb.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(rb.verifier) && (!rb.gouge || /deepest 0\.0[0-1]\d* mm/.test(rb.gouge)) && !rb.error, JSON.stringify({ folded, before, after, rb }));
@@ -2742,7 +2753,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const parallelState = `(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_parallel'); const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { pattern: op?.pattern, ...(() => { let x = null, a = null, xa = 0, aOnly = 0; for (const l of g) { if (!/^G1 /.test(l)) { const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); if (mx) x = +mx[1]; if (ma) a = +ma[1]; continue; } const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a; if (nx !== x && na !== a) xa++; else if (nx === x && na !== a) aOnly++; x = nx; a = na; } return { xa, aOnly }; })(), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
+    const parallelState = `(() => { const vis = ${VISIBLE}; const d = JSON.parse(document.getElementById('job').value); const op = d.setups[0].operations.find((o) => o.type === 'rotary_parallel'); const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); const t = ${SUMMARY_LINES}; return { pattern: op?.pattern, ...(() => { let x = null, a = null, xa = 0, aOnly = 0; for (const l of g) { if (!/^G1 /.test(l)) { const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); if (mx) x = +mx[1]; if (ma) a = +ma[1]; continue; } const mx = l.match(/X(-?[0-9.]+)/), ma = l.match(/A(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a; if (nx !== x && na !== a) xa++; else if (nx === x && na !== a) aOnly++; x = nx; a = na; } return { xa, aOnly }; })(), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
     const okPlan = (r) => r.tabs.length && r.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(r.verifier) && (!r.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(r.gouge)) && !r.error;
     const spiral = await read(parallelState);
     await shot("rotary_parallel_spiral");
@@ -2826,7 +2837,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const flowState = `(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
+    const flowState = `(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`;
     const flow = await read(flowState);
     await shot("rotary_flowline");
     check("rotary flowline, offered in the menu and picked with a ball on the finned hub: its channels followed round (A and X together), a plunge a channel, clean",
@@ -3244,7 +3255,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && na === a && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && na === a && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_wall");
     check("rotary wall finishing, offered in the menu and picked with a ball on the finned hub: waterlines on the fins' faces along their twist (A and X together), clean",
       offeredW && wallR.xa > 200 && wallR.plunges >= 8 && wallR.tabs.length && wallR.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallR.verifier) && (!wallR.gouge || /deepest 0[.]0[0-1][0-9]* mm/.test(wallR.gouge)) && !wallR.error, JSON.stringify({ offeredW, wallR }));
@@ -3298,7 +3309,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_deburr");
     check("rotary deburr, offered in the menu and picked with the 90° V-bit on the finned hub: the fins' top edges followed (X and A together), clean",
       offeredW && wallR.xa > 50 && wallR.plunges >= 4 && wallR.tabs.length && wallR.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallR.verifier) && !wallR.error, JSON.stringify({ offeredW, wallR }));
@@ -3318,7 +3329,7 @@ try {
     await settled();
     // (plunges: straight down, X and A still; full-31: a run cut the other way in the tour, down
     // the fin's edge as A turns, was counted as thousands of them)
-    const wallT = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && na === a && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallT = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (nx === x && na === a && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_deburr_tour");
     check("Order: in rotary deburr's form, nearest or tour, nearest at first; tour: the same edges followed, clean",
       ord.shown && ord.value === "nearest" && ord.options.join() === "nearest,tour" && wallT.plunges === wallR.plunges && wallT.xa > 50 && wallT.tabs.every((x) => /OK/.test(x)) && /0 issues/.test(wallT.verifier) && !wallT.error, JSON.stringify({ ord, wallT }));
@@ -3366,7 +3377,7 @@ try {
     await settled();
     await waitFor(() => read("document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const wallR = await read(`(() => { const vis = ${VISIBLE}; const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)).split(String.fromCharCode(10)); let x = null, a = null, z = null, xa = 0, plunges = 0; for (const l of g) { const c = l.split('(')[0]; const mx = c.match(/X(-?[0-9.]+)/), ma = c.match(/A(-?[0-9.]+)/), mz = c.match(/Z(-?[0-9.]+)/); const nx = mx ? +mx[1] : x, na = ma ? +ma[1] : a, nz = mz ? +mz[1] : z; if (/^G1 /.test(c)) { if (nx !== x && na !== a) xa++; if (!mx && !ma && mz && nz < z) plunges++; } x = nx; a = na; z = nz; } const t = ${SUMMARY_LINES}; return { xa, plunges, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rotary_pocket");
     // its stock simulated, as a person turns it on
     await click(".view-toggles button[title^='Simulated stock']");
@@ -3451,6 +3462,7 @@ try {
       await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
       await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
     }
+    await openIssues();
     const heavy = await waitFor(() => read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('heavyBites'); return e && vis(e) ? e.textContent : ''; })()`), "the overload warning", 300000 * SLACK).catch(() => "");
     await shot("overloaded");
     check("a ball finish straight into the bar, its stock simulated: said to be overloaded (more than 2x its tool's normal bite, with how many moves and the worst), on the screen",
@@ -3993,6 +4005,7 @@ try {
     await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "the near-miss project", 180000 * SLACK).catch(() => {});
     await settled();
     const holder = () => read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('holderCheck'); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const c = getComputedStyle(e); return { shown: vis(e), cls: e.className, text: e.textContent, bg: c.backgroundColor, fg: c.color }; })()`);
+    await openIssues();
     const before = await holder();
     await click("#tree .tree-op[data-op=op1] .tree-label");
     await settled();
@@ -4019,6 +4032,73 @@ try {
         after && /check: clear/.test(after.text),
       JSON.stringify({ before, near, after }));
     await clean("the holder check's near miss");
+  }
+  // ---------------------------------------------------------------- the warnings and errors bar
+  // (Mar, 2026-12-16: "all the warning boxes to go somewhere else ... at the bottom under an
+  // accordion. Collapsed would have number badges for the number of warnings or errors. When you
+  // expand the accordion, then you can get the list") in light and in dark: a clean pocket, its
+  // bar under the views saying 0 issues; a project with 1 error (its spindle over the machine's) and
+  // 2 warnings (its feed over the cap, the holder's near miss): the badges say so, folded, no box in
+  // the summary or the bar; a click on the bar: every box under it, the limits' entries a click
+  // more, the near miss's link to its place in the playback; a click again: folded
+  if (want("the warnings and errors bar")) {
+    const scheme0 = ["dark", "light"].find((s) => process.argv.includes(`--${s}`)) || "";
+    const openFixture = async (name) => {
+      await S("Page.navigate", { url });
+      await appUp();
+      await sleep(1000);
+      await read("(() => { window.confirm = () => true; return true; })()");
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", name)], nodeId });
+      await waitFor(() => read("!document.getElementById('issues').classList.contains('hidden') && !!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), `${name} planned`, 180000 * SLACK).catch(() => {});
+      await settled();
+    };
+    // what a person sees of the bar: where it is against the views, its badges and their colours,
+    // the boxes shown in it and in the summary above (shown: not in a folded <details>, whose content
+    // keeps its boxes in Chrome, hidden by content-visibility)
+    const bar = () => read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('issues'); const r = b.getBoundingClientRect(); const v = document.getElementById('views').getBoundingClientRect(); const probe = (c) => { const d = document.createElement('div'); d.style.background = c; document.body.appendChild(d); const x = getComputedStyle(d).backgroundColor; d.remove(); return x; }; const badge = (id) => { const e = document.getElementById(id); return e && vis(e) ? { text: e.textContent.trim(), bg: getComputedStyle(e).backgroundColor } : null; }; const seen = (e) => e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) && vis(e); const boxes = (root) => [...document.querySelectorAll(root + ' .issues, ' + root + ' .limits, ' + root + ' .error')].filter(seen).map((e) => (e.querySelector('summary') || e).textContent.trim().slice(0, 140)); return { shown: vis(b.querySelector('summary')), open: b.open, below: r.top >= v.bottom - 1, h: Math.round(r.height), title: b.querySelector('summary').textContent.trim(), errors: badge('issuesErrors'), warnings: badge('issuesWarnings'), none: badge('issuesNone'), badBg: probe('var(--bad-bg)'), warnBg: probe('var(--warn-bg)'), okBg: probe('var(--ok-bg)'), inBar: boxes('#issuesList'), inSummary: boxes('#summary'), time: vis(document.getElementById('timeEst')), view: Math.round(document.getElementById('view3d').getBoundingClientRect().height) }; })()`);
+    const bgs = {};
+    for (const scheme of ["light", "dark"]) {
+      await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      // a clean pocket: 0 issues, folded
+      await openFixture("near_miss.marcam.toml");
+      const ok = await bar();
+      check(`warnings bar (${scheme}): a clean pocket: one slim bar under the views, "0 issues" in green, no box in the summary`,
+        ok.shown && !ok.open && ok.below && ok.h < 40 && ok.none?.text === "0 issues" && ok.none.bg === ok.okBg && !ok.errors && !ok.warnings && !ok.inSummary.length && ok.time, JSON.stringify(ok));
+      // 1 error, 2 warnings
+      await openFixture("warnings_bar.marcam.toml");
+      const c = await bar();
+      await shot(`warnings_bar_${scheme}_collapsed`);
+      check(`warnings bar (${scheme}): folded, "1 error" in red and "2 warnings" in amber, under the views, slim; no box shown in it or in the summary, the estimated time still up there`,
+        c.shown && !c.open && c.below && c.h < 40 && c.errors?.text === "1 error" && c.errors.bg === c.badBg && c.warnings?.text === "2 warnings" && c.warnings.bg === c.warnBg && c.badBg !== c.warnBg && !c.none && !c.inBar.length && !c.inSummary.length && c.time, JSON.stringify(c));
+      bgs[scheme] = c.errors?.bg;
+      // unfolded with a click
+      await click("#issues > summary");
+      await sleep(400);
+      const e = await bar();
+      check(`warnings bar (${scheme}): a click unfolds it: the verifier's line, the machine limits (2 problems) and the holder's near miss in it, the badges still on its bar, the view shorter by no more than the list`,
+        e.open && e.below && e.inBar.some((t) => /^Verifier: 0 issues/.test(t)) && e.inBar.some((t) => /Machine limits .*: 2 problems/.test(t)) && e.inBar.some((t) => /Holder\/shank check: no collision, but .* within 0\.5 mm/.test(t)) && e.errors?.text === "1 error" && e.warnings?.text === "2 warnings" && !e.inSummary.length, JSON.stringify(e));
+      await click("#limits > summary");
+      await sleep(300);
+      const items = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#limits li')].filter((e) => { e.scrollIntoView({ block: 'nearest' }); return vis(e); }).map((e) => e.textContent.trim()); })()`);
+      await shot(`warnings_bar_${scheme}_expanded`);
+      check(`warnings bar (${scheme}): the limits unfolded: the spindle's error and the feed's warning, each its line`,
+        items.length === 2 && items.some((t) => /^error: spindle 40000 rpm/.test(t)) && items.some((t) => /^warning: .*F30000/.test(t)), JSON.stringify(items));
+      // the near miss's link: the playback at that move
+      const link = await read("(() => { const a = document.querySelector('#issuesList #holderCheck a.jump'); return a ? +a.dataset.move : null; })()");
+      if (link != null) await click("#issuesList #holderCheck a.jump");
+      const at = link == null ? null : await waitFor(() => read(`(() => { const m = window.__marcam.machining.state; const s = m.session; if (!s || !s.moves || m.busy || !m.expanded || !m.pos) return null; return s.moves[m.pos - 1] >= ${link} && (m.pos < 2 || s.moves[m.pos - 2] < ${link}) ? m.pos : null; })()`), "the playback at the near miss", 120000 * SLACK).catch(() => null);
+      check(`warnings bar (${scheme}): the near miss's line, a link in the bar: the playback at its first move`, link != null && !!at, JSON.stringify({ link, at }));
+      // folded again
+      await click("#issues > summary");
+      await sleep(400);
+      const f = await bar();
+      check(`warnings bar (${scheme}): a click again folds it: the badges alone, no box shown`, !f.open && f.h < 40 && f.errors?.text === "1 error" && f.warnings?.text === "2 warnings" && !f.inBar.length && !f.inSummary.length, JSON.stringify(f));
+    }
+    check("warnings bar: its badges in the dark scheme's colours there, not the light's", !!bgs.light && !!bgs.dark && bgs.light !== bgs.dark, JSON.stringify(bgs));
+    await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme0 }] });
+    await clean("the warnings and errors bar");
   }
   // ---------------------------------------------------------------- a tool's reach on the stock as cut
   // (Mar: "your checks on effective tool length are too aggressive": a ball's flutes against the
@@ -4074,6 +4154,7 @@ try {
     await settled();
     await waitFor(() => read("!!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
+    await openIssues();
     const short = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('holderCheck'); if (e?.tagName === 'DETAILS') e.open = true; const n = e?.querySelector('.holder-need'); n?.scrollIntoView({ block: 'center' }); const d = JSON.parse(document.getElementById('job').value); return { head: e?.querySelector('summary')?.textContent || e?.textContent || '', cls: e?.className || '', need: n?.textContent || '', shown: !!n && vis(n), tool: d.tools[d.tools.length - 1], error: document.getElementById('error')?.textContent || '' }; })()`);
     await shot("tool_reach");
     check("a new ball typed with its flutes, shank and stickout: planned all the same, what its flutes are short for in red by operation, with the flute length that clears it",
@@ -4539,6 +4620,7 @@ try {
     const q6 = await parts();
     check("its X typed: the line and the cuts there", Math.abs(q6.line - (q2.marks[0] + 4)) < 0.01 && Math.abs(q6.cuts[1] - (q6.line - 1.59)) < 0.05, JSON.stringify(q6));
     // (4 mm into the part, its fins: said in red, by name, the program's tab no longer OK)
+    await openIssues();
     const into = await read(`(() => { const vis = ${VISIBLE}; const e = document.getElementById('gougeErrors'); const t = [...document.querySelectorAll('#tabs button')].find((b) => vis(b)); return { said: e && vis(e) ? e.textContent.trim() : '', tab: t?.textContent || '' }; })()`);
     check("the parting 4 mm into the part: said in red which operation cuts how deep into it and where, the tab not OK", /Cuts into the part: op2 parting cuts [0-9.]+ mm into the part, at X -/.test(into.said) && /issue/.test(into.tab), JSON.stringify(into));
     await typeInto("#opForm [name=x]", String(q2.marks[0]));
@@ -6798,7 +6880,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { ra: f?.elements['ra']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("roughness_after");
     check("roughness target: the after finish's Ra 0.5 as set, the project planned clean",
       +form.ra === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -6845,7 +6927,7 @@ try {
       }
       return [...n].filter(([, c]) => c >= 20).map(([z]) => +z).sort((a, b) => b - a);
     })()`);
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rough_flat_floor");
     check("rough to a flat floor: the roughing cuts a level at the pocket's floor, Z-6.3 (none below it)",
       lv.some((z) => Math.abs(z + 6.3) < 1e-6) && Math.min(...lv) > -6.3 - 1e-6, JSON.stringify(lv));
@@ -6876,7 +6958,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("microfeed_after");
     check("feed guard: the project planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("feed guard");
@@ -6911,7 +6993,7 @@ try {
     if (!(await waitFor(() => read("!!document.getElementById('opForm')"), "the op's form", 20000 * SLACK).catch(() => false))) await click(opCss);
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("stock_suggestion_after");
     check("stock suggestion: the part as drawn and laid flat as suggested, the project planned clean",
       res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
@@ -7076,7 +7158,7 @@ try {
     await click("#tree .tree-op[data-op=arough_2] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("tool_sequence_after");
     check("tool sequence: the 6 mm then the 3.175 as rest planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("tool sequence");
@@ -7100,7 +7182,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("font_text_after");
     check("font text: the plaque in DejaVu Sans planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("font text");
@@ -7126,7 +7208,7 @@ try {
       await click(`#tree .tree-op[data-op=${op}] .tree-label`);
       await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
       await settled();
-      res.push(await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`));
+      res.push(await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`));
       await shot(`more_features_${setup}`);
     }
     check("more features: the after setups (block, shaft) planned clean", res.every((r) => r.tabs.length >= 1 && r.tabs.every((x) => /OK/.test(x)) && !r.red.length && !r.error), JSON.stringify(res));
@@ -7151,7 +7233,7 @@ try {
     await click("#tree .tree-op[data-op=after9] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), slots: /the tool changer has slots/.test(document.body.innerText), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), slots: /the tool changer has slots/.test(document.body.innerText), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("changer_fit_after");
     check("changer fit: the after setup planned clean, no slot error", !res.slots && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("changer fit");
@@ -7175,7 +7257,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=arc_fit]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.checked : null }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=arc_fit]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.checked : null }; })()`);
     await shot("arcs_after");
     check("arcs at one A: the after finish planned clean, Arc fit set", res.form === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("arcs at one A");
@@ -7225,7 +7307,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { seam: f?.elements['seam']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("seam_after");
     check("rotary seam: the after's rotary pocket with its seam on the part, the project planned clean",
       form.seam === "part" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7250,7 +7332,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=on_faces_by]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=on_faces_by]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
     await shot("picked_contact_after");
     check("picked by contact: the after finish planned clean, On faces by contact", res.form === "contact" && res.tabs.length >= 1 && !res.red.length && !res.error, JSON.stringify(res));
     await clean("picked by contact");
@@ -7367,7 +7449,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { d: f?.elements['descents']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("descents_pocket_after");
     check("descents by stock: the pocket's rest finish with descents by the stock, the project planned clean",
       form.d === "stock" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7392,7 +7474,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const f = document.querySelector('#opForm [name=flank]'); return { flank: f ? f.checked : null, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const f = document.querySelector('#opForm [name=flank]'); return { flank: f ? f.checked : null, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("flank_cut_after");
     check("flank cut: the blades flank-cut, planned clean", res.flank === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("flank cut");
@@ -7471,7 +7553,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=rest_step]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=rest_step]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
     await shot("rest_levels_after");
     check("rest levels: the after 3D roughing planned clean, Rest levels 0.5 mm", Number(res.form) === 0.5 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("rest levels");
@@ -7521,7 +7603,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
     const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => f.elements[n]?.value ?? null; return { scallop: v('scallop'), step_down: v('step_down') }; })()`);
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("cusp_levels_after");
     check("waterline scallop: the after waterline's Scallop 0.004 and step-down 1 as set, the project planned clean",
       !!form && +form.scallop === 0.004 && +form.step_down === 1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7552,7 +7634,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
     const form = await read(`(() => { const f = document.getElementById('opForm'); if (!f) return null; const v = (n) => { const e = f.elements[n]; return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }; return { flat_levels: v('flat_levels'), flat_finish: v('flat_finish') }; })()`);
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("flats_after");
     check("flat areas: the after waterline's Flat levels and Flat finish set, the project planned clean",
       !!form && form.flat_levels === true && form.flat_finish === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7577,7 +7659,7 @@ try {
     await click("#tree .tree-op[data-op=after3] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=skip_flats]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.checked : null }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=skip_flats]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.checked : null }; })()`);
     await shot("skipflats_after");
     check("skip flats: the after parallel finish planned clean, Skip flats set", res.form === true && res.tabs.length >= 1 && !res.red.length && !res.error, JSON.stringify(res));
     await clean("skip flats");
@@ -7625,7 +7707,7 @@ try {
     await click("#tree .tree-op[data-op=after2] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=corners]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=corners]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
     await shot("corner_arcs_after");
     check("corner arcs: the after contour planned clean, Corners set to Round", res.form === "round" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("corner arcs");
@@ -7648,7 +7730,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=order]'); const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const f = document.querySelector('#opForm [name=order]'); const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '', form: f ? f.value : null }; })()`);
     await shot("thin_walls_after");
     check("thin walls: the after contour planned clean, Order set to Level", res.form === "level" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("thin walls");
@@ -7746,7 +7828,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 600000 * SLACK).catch(() => {});
     await settled();
     const mode = await read("document.getElementById('opForm')?.elements['rest_mode']?.value ?? null");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("corner_rest_after");
     check("corner rest: the after rest finish's passes along the corners, the project planned clean",
       mode === "corner" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ mode, res }));
@@ -7782,7 +7864,7 @@ try {
     // straight-down feeds below the top in the after program's G-code (the two at the full
     // depth come down in the slot already cut)
     const plunges = await read(`(() => { const p = (window.__marcam.state.result?.programs || [])[${tabAt}]; const g = (p?.gcode || '').split(String.fromCharCode(10)); let x = null, y = null, z = null, n = 0; for (const l of g) { const c = l.split('(')[0]; const m = /^G([0-3])\\b/.exec(c); const gx = c.match(/X(-?[0-9.]+)/), gy = c.match(/Y(-?[0-9.]+)/), gz = c.match(/Z(-?[0-9.]+)/); const nx = gx ? +gx[1] : x, ny = gy ? +gy[1] : y, nz = gz ? +gz[1] : z; if (m && m[1] === '1' && z !== null && nz < z - 1e-6 && nz < -0.01 && nx === x && ny === y) n++; if (m) { x = nx; y = ny; z = nz; } } return n; })()`);
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), verifier: t.filter((x) => /^Verifier/.test(x)).sort((a, b) => a.length - b.length)[0] || '', gouge: t.filter((x) => /^Gouge check/.test(x)).sort((a, b) => a.length - b.length)[0] || '', red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("contour_walls_after");
     check("contour walls: the after contour's fields as set (ramp 3, 2 XY passes, finishing 0.2, spring pass, overlap 1, tab ramp 30), planned clean, at most the 2 descents in the cut slot",
       !!form && +form.ramp === 3 && +form.xy_passes === 2 && +form.finish_pass === 0.2 && form.spring_pass === true && +form.lead_overlap === 1 && +form.tab_ramp === 30 && form.open === false && plunges <= 2 && res.tabs.every((x) => /OK/.test(x)) && (!res.verifier || /0 issues/.test(res.verifier)) && !res.red.length && !res.error, JSON.stringify({ form, plunges, res }));
@@ -7818,7 +7900,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { rest: f?.elements['rest_tool']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rest2d_after");
     check("rest pocket: the after pocket's rest tool 1 as set, the project planned clean",
       +form.rest === 1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7854,7 +7936,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { order: f?.elements['order']?.value ?? null, chip: f?.elements['chip_break']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("holes_after");
     check("hole order: the after drill's shortest order and 0.3 chip break as set, the project planned clean",
       form.order === "shortest" && +form.chip === 0.3 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7878,7 +7960,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const f = document.querySelector('#opForm [name=project]'); return { project: f ? f.checked : null, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; const f = document.querySelector('#opForm [name=project]'); return { project: f ? f.checked : null, tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("projected_engrave_after");
     check("projected engrave: the text on the arch planned clean", res.project === true && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("projected engrave");
@@ -7906,7 +7988,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { slots: f?.elements['slots']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("narrow_after");
     check("trochoidal slots: the after's adaptive pocket with trochoidal slots, the project planned clean",
       form.slots === "trochoidal" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -7930,7 +8012,7 @@ try {
     await click("#tree .tree-op[data-op=after1] .tree-label");
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
     await settled();
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("feature_layer_after");
     check("feature layer: the operations on a feature planned clean", res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify(res));
     await clean("feature layer");
@@ -7965,7 +8047,7 @@ try {
     await waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
     await settled();
     const form = await read("(() => { const f = document.getElementById('opForm'); return { pattern: f?.elements['pattern']?.value ?? null }; })()");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("round_finish_radial");
     check("round finishing: the radial finish's pattern as set, the project planned clean",
       form.pattern === "radial" && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ form, res }));
@@ -8058,7 +8140,7 @@ try {
     await shot("vcarve_offset_after");
     const plug = await fields("plug1", "plug");
     await shot("vcarve_male_plug");
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     check("v-carve inlays: the offset pocket and the male plug's fields as set, the project planned clean",
       after.pattern === "offset" && plug.inlay === "male" && +plug.start === 0.3 && +plug.gap === 0.1 && res.tabs.length >= 1 && res.tabs.every((x) => /OK/.test(x)) && !res.red.length && !res.error, JSON.stringify({ after, plug, res }));
     await clean("v-carve inlays");
@@ -9118,6 +9200,7 @@ try {
     const toggleRough = async () => {
       await click("#tree .tree-op [data-act=enable]");
       await planned();
+      await openIssues();
       return read(`(() => { const vis = ${VISIBLE}; const w = document.getElementById('toolWarnings'); return w && vis(w) ? w.innerText : ''; })()`);
     };
     const without = await toggleRough();
@@ -11037,7 +11120,7 @@ try {
       // domes' file: the stock as the whole job leaves it (the first file's is the roughing's)
       await click("#tabs button", "finish_test_2");
       await sleep(800);
-      const verified = await read("document.querySelector('#summary .issues')?.textContent.trim() || ''");
+      const verified = await read("document.querySelector('#issuesList .issues')?.textContent.trim() || ''");
       if ((await read("document.querySelector('#viewToggles button[data-v=stock]')?.getAttribute('aria-pressed')")) !== "true") await click("#viewToggles button[data-v=stock]");
       let said = "";
       const t0 = Date.now();
@@ -12568,7 +12651,7 @@ try {
       }
       return { over: Math.round(over), all: Math.round(all) };
     })()`);
-    const res = await read(`(() => { const vis = ${VISIBLE}; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const res = await read(`(() => { const vis = ${VISIBLE}; const t = ${SUMMARY_LINES}; return { tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), red: t.filter((x) => /GOUGE|COLLISION/.test(x)).slice(0, 2), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
     await shot("rest_facing");
     // (each stretch's way in from the air beside the pocket: a sample's worth at most)
     check("facing after a deeper cut: the facing feeds round the cleared pocket, not over it",

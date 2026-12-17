@@ -60,7 +60,11 @@ sh scripts/check.sh --fast
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
   ways, File > Save and an operation's picking started while a plan holds its worker:
-  `?testPlanBusyMs=N` makes each plan hold it N ms longer).
+  `?testPlanBusyMs=N` makes each plan hold it N ms longer), and the sections in its `IN_FAST`: "the
+  warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
+  `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
+  click and folded again, its limits' entries and the near miss's link into the playback; in light and in
+  dark, about a minute). Other sections read the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
 
 Rules:
 
@@ -835,7 +839,7 @@ Rules:
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
-node web/tests/usereye.mjs --fast                 # the core path (the fast suite)
+node web/tests/usereye.mjs --fast                 # the core path and IN_FAST's sections (the fast suite)
 node web/tests/usereye.mjs --only "rotary wall"   # the core path and that section
 node web/tests/usereye.mjs --only "work zero (WCS)"   # a setup's work zero
 node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"   # after a deploy

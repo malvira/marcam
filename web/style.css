@@ -94,24 +94,32 @@ table.tools button { padding: 1px calc(6 * var(--u)); font-size: calc(11 * var(-
 .toolform .cut-table select { width: calc(110 * var(--u)); }
 .toolform input, .toolform select { width: calc(150 * var(--u)); font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: 6px; }
 #importUrl { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--field-line); border-radius: 6px; padding: calc(3 * var(--u)) calc(6 * var(--u)); }
-#summary .limits { margin: calc(4 * var(--u)) 0; padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: 4px; background: var(--warn-bg); color: var(--warn); }
-#summary .limits.bad { background: var(--bad-bg); color: var(--bad); }
-#summary details.fold > summary { cursor: pointer; }
-#summary details.fold ul { margin: calc(4 * var(--u)) 0 0; }
-#summary a.jump { color: inherit; text-decoration: underline dotted; cursor: pointer; }
+:is(#summary, #issuesList) .limits { margin: calc(4 * var(--u)) 0; padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: 4px; background: var(--warn-bg); color: var(--warn); }
+:is(#summary, #issuesList) .limits.bad { background: var(--bad-bg); color: var(--bad); }
+:is(#summary, #issuesList) details.fold > summary { cursor: pointer; }
+:is(#summary, #issuesList) details.fold ul { margin: calc(4 * var(--u)) 0 0; }
+:is(#summary, #issuesList) a.jump { color: inherit; text-decoration: underline dotted; cursor: pointer; }
 #tabs { display: flex; gap: calc(4 * var(--u)); flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 #tabs button { border-bottom: none; border-radius: 4px 4px 0 0; }
 #tabs button[aria-selected=true] { background: var(--sel-bg); color: var(--sel-ink); border-color: var(--accent); font-weight: 600; }
 #tabs .badge { display: inline-block; margin-left: calc(6 * var(--u)); padding: 0 calc(6 * var(--u)); border-radius: 8px; font-size: calc(11 * var(--u)); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
 #summary { padding: calc(6 * var(--u)) 0; }
-#summary .issues { margin: calc(4 * var(--u)) 0; padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: 4px; }
-#summary .issues.ok { background: var(--ok-bg); color: var(--ok); }
-#summary .issues.bad { background: var(--bad-bg); color: var(--bad); }
-#summary .issues.warn { background: var(--warn-bg); color: var(--warn); }
-#summary ul { margin: calc(4 * var(--u)) 0 0 calc(18 * var(--u)); padding: 0; max-height: calc(120 * var(--u)); overflow: auto; }
+:is(#summary, #issuesList) .issues { margin: calc(4 * var(--u)) 0; padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: 4px; }
+:is(#summary, #issuesList) .issues.ok { background: var(--ok-bg); color: var(--ok); }
+:is(#summary, #issuesList) .issues.bad { background: var(--bad-bg); color: var(--bad); }
+:is(#summary, #issuesList) .issues.warn { background: var(--warn-bg); color: var(--warn); }
+:is(#summary, #issuesList) ul { margin: calc(4 * var(--u)) 0 0 calc(18 * var(--u)); padding: 0; max-height: calc(120 * var(--u)); overflow: auto; }
 #views { flex: 1; display: flex; gap: 0; min-height: 0; }
+/* (Mar, 2026-12-16) the warnings and errors bar under the views: one slim line folded, its
+   badges the counts; unfolded, the boxes under it, scrolled past a third of the window */
+#issues { flex: none; margin-top: calc(6 * var(--u)); border: 1px solid var(--line); border-radius: 6px; }
+#issues > summary { cursor: pointer; padding: calc(3 * var(--u)) calc(8 * var(--u)); font-size: calc(12 * var(--u)); }
+#issues .issues-title { margin-right: calc(4 * var(--u)); }
+#issuesBadges .badge { display: inline-block; margin-left: calc(6 * var(--u)); padding: 0 calc(6 * var(--u)); border-radius: 8px; font-size: calc(11 * var(--u)); }
+#issuesList { max-height: 33vh; overflow: auto; padding: 0 calc(8 * var(--u)) calc(4 * var(--u)); }
 .splitter { flex: none; background: transparent; position: relative; touch-action: none; outline: none; }
 .splitter::after { content: ""; position: absolute; background: var(--line); border-radius: 2px; transition: background 0.1s; }
 .splitter.v { width: calc(8 * var(--u)); cursor: col-resize; }

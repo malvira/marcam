@@ -236,6 +236,12 @@
         <textarea id="gcode" class="code" readonly spellcheck="false" aria-label="G-code"></textarea>
       </div>
     </div>
+    <!-- (Mar, 2026-12-16) the warnings and errors, under the views in one bar: folded, their counts
+         in badges; unfolded, every box (app.js showIssues) -->
+    <details id="issues" class="hidden">
+      <summary><span class="issues-title">Warnings and errors</span><span id="issuesBadges"></span></summary>
+      <div id="issuesList"></div>
+    </details>
   </section>
 </main>
 <dialog id="setupDialog" aria-labelledby="sdTitle">

@@ -332,7 +332,7 @@ try {
     const name = i ? "knob_2_knurl" : "knob_1_profile";
     const text = await js("window.__marcam.state.result.programs[window.__marcam.state.tab].gcode");
     check(`${name}: G-code view matches the golden file byte for byte`, text === golden(name), `${text.length} chars`);
-    const issues = await js("document.querySelector('#summary .issues').textContent");
+    const issues = await js("document.querySelector('#issuesList .issues').textContent");
     check(`${name}: verifier reports 0 issues`, issues.includes("0 issues"), issues.slice(0, 60));
     const holder = await js("document.getElementById('holderCheck')?.textContent || ''");
     check(`${name}: holder/shank check clear`, holder.includes("clear"), holder);
@@ -475,7 +475,7 @@ try {
   await waitDone("generation with the library tool", 60000);
   await js("document.querySelectorAll('#tabs button')[0].click()");
   const head = await js("window.__marcam.state.result.programs[window.__marcam.state.tab].gcode.split('\\n').slice(0, 3).join(' | ')");
-  const issues0 = await js("document.querySelector('#summary .issues').textContent");
+  const issues0 = await js("document.querySelector('#issuesList .issues').textContent");
   check("generates with the edited tool", head.includes("(T1 Edited Flat 3.0)") && issues0.includes("0 issues"), head);
   // a tapered ball: edited in the form, then added to the job as a new tool number
   await js("document.querySelector('#toolTable button[data-edit=\"1\"]').click(); document.getElementById('tfKind').value = 'tapered_ball'; document.getElementById('tfDiameter').value = '3.175'; document.getElementById('tfTip').value = '1'; document.getElementById('tfTaper').value = '5'; document.getElementById('tfSave').click(); true");
