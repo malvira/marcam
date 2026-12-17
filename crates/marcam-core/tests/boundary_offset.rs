@@ -122,6 +122,82 @@ fn facing_a_picked_face_grows_by_the_offset_and_its_holes_shrink() {
     );
 }
 
+/// (Mar: "3axis facing should have handles to set full boundary as well as depth") X and Y
+/// ranges set the faced area in place of the stock's: its cuts move with them as they sit on
+/// the stock's edges (overhanging X, inside Y by the same amounts); none set: as before; old
+/// projects (no ranges) unchanged; a range written back to front is the same range.
+#[test]
+fn facing_x_and_y_ranges_set_the_faced_area() {
+    let whole = extents(&cuts(&plate_with(face(json!({}))), -0.25));
+    let stock = plate_with(face(json!({}))).stock_box.unwrap();
+    let (sx, sy) = ([stock.min[0], stock.max[0]], [stock.min[1], stock.max[1]]);
+    let xr = [sx[0] + 8.0, sx[1] - 12.5];
+    let yr = [sy[0] + 5.0, sy[1] - 7.0];
+    let set = extents(&cuts(
+        &plate_with(face(json!({"x_range": xr, "y_range": yr}))),
+        -0.25,
+    ));
+    let want = [
+        whole[0] + 8.0,
+        whole[1] - 12.5,
+        whole[2] + 5.0,
+        whole[3] - 7.0,
+    ];
+    for k in 0..4 {
+        assert!(
+            (set[k] - want[k]).abs() < 1e-9,
+            "{whole:?} {set:?} {want:?}"
+        );
+    }
+    // back to front: the same
+    let rev = extents(&cuts(
+        &plate_with(face(
+            json!({"x_range": [xr[1], xr[0]], "y_range": [yr[1], yr[0]]}),
+        )),
+        -0.25,
+    ));
+    assert_eq!(set, rev);
+    // only X: Y the stock's
+    let only_x = extents(&cuts(&plate_with(face(json!({"x_range": xr}))), -0.25));
+    assert!((only_x[0] - want[0]).abs() < 1e-9 && (only_x[1] - want[1]).abs() < 1e-9);
+    assert!((only_x[2] - whole[2]).abs() < 1e-9 && (only_x[3] - whole[3]).abs() < 1e-9);
+    // past the stock: the passes go there (the person's choice)
+    let wide = extents(&cuts(
+        &plate_with(face(json!({"x_range": [sx[0] - 5.0, sx[1] + 5.0]}))),
+        -0.25,
+    ));
+    assert!((wide[0] - whole[0] + 5.0).abs() < 1e-9 && (wide[1] - whole[1] - 5.0).abs() < 1e-9);
+    // with the boundary offset: grown past the area set
+    let grown = extents(&cuts(
+        &plate_with(face(
+            json!({"x_range": xr, "y_range": yr, "boundary_offset": 1.0}),
+        )),
+        -0.25,
+    ));
+    for k in 0..4 {
+        let s = if k % 2 == 0 { -1.0 } else { 1.0 };
+        assert!((grown[k] - set[k] - s).abs() < 1e-9, "{set:?} {grown:?}");
+    }
+    // narrower than the tool: said
+    let j = plate_with(face(json!({"y_range": [sy[0] + 1.0, sy[0] + 2.0]})));
+    let e = marcam::plan_with_mesh(&j, None).unwrap_err().to_string();
+    assert!(e.contains("narrower than the tool"), "{e}");
+}
+
+/// Ranges are left out of a saved project when unset (old files load and save the same).
+#[test]
+fn facing_ranges_unset_are_not_written() {
+    let j = plate_with(face(json!({})));
+    let t = serde_json::to_string(&j.programs).unwrap();
+    assert!(!t.contains("x_range") && !t.contains("y_range"), "{t}");
+    let j = plate_with(face(json!({"x_range": [1.0, 2.0]})));
+    let t = serde_json::to_string(&j.programs).unwrap();
+    assert!(
+        t.contains("\"x_range\":[1.0,2.0]") && !t.contains("y_range"),
+        "{t}"
+    );
+}
+
 fn contour(side: &str, extra: Value) -> Value {
     let mut o = json!({"id": "o1", "type": "contour", "tool": 1, "path": [[10.0, 10.0], [50.0, 10.0], [50.0, 30.0], [10.0, 30.0]],
         "side": side, "depth": 2.0, "step_down": 1.0, "feed": 600.0, "plunge_feed": 200.0});

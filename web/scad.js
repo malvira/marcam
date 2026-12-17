@@ -113,8 +113,15 @@ async function run(text, args, outFile, signal) {
   }
 }
 
+/** The text OpenSCAD is given: CRLF line ends read as LF, as the desktop OpenSCAD on Windows
+ *  reads a file. The WebAssembly build takes the bytes as they are, and a CRLF file's Customizer
+ *  list came out wrong there: captions and groups a line or more off from their variables, and
+ *  variables missing (UltraLightGridfinityBins.scad: 14 of its 22; Mar, 2026-12-14). */
+export const scadSource = (text) => text.replace(/\r\n/g, "\n");
+
 /** The variables of a .scad. */
 export async function scadParams(text, signal) {
+  text = scadSource(text);
   const { out } = await run(text, ["/part.scad", "-o", "/part.json", "--export-format=param"], "/part.json", signal);
   return readParams(dec.decode(out));
 }
@@ -122,6 +129,7 @@ export async function scadParams(text, signal) {
 /** A .scad with `values` as a binary STL: { stl, log, ms }. */
 export async function scadToStl(text, params, values = {}, { preview = false, signal } = {}) {
   const t0 = performance.now();
+  text = scadSource(text);
   const args = renderArgs(params, values);
   const kept = preview ? null : await keptKey(text, args);
   const had = kept && (await fromKept(kept));
@@ -181,6 +189,21 @@ export function sidecar(stl, scad) {
     { name: `${base}.scad`, bytes: enc.encode(scad.text) },
     { name: `${base}.scad.json`, bytes: enc.encode(JSON.stringify(info, null, 1)) },
   ];
+}
+
+/** A scad read back whose variables were listed before `scadSource` (a CRLF file's list was
+ *  wrong then): listed again, the values kept for the variables it has. Others as they are. */
+export async function relisted(scad) {
+  if (!scad || !/\r\n/.test(scad.text)) return scad;
+  let params;
+  try {
+    params = await scadParams(scad.text);
+  } catch {
+    // (OpenSCAD not here: the part opens as it was saved)
+    return scad;
+  }
+  const values = Object.fromEntries(Object.entries(scad.values || {}).filter(([k]) => params.some((p) => p.name === k)));
+  return { ...scad, params, values };
 }
 
 /** Read back: the scad of part `stl` from a bundle's files ([{ name, bytes }]), or null. */
