@@ -177,5 +177,46 @@ fn rings_on_a_picked_surface_follow_its_outline() {
             lines = Some(lifts);
         }
     }
-    assert!(lines.unwrap() <= 6, "{lines:?} lifts");
+    // (7 since the rings keep out of the floor's two through-holes: up and over where one crosses)
+    assert!(lines.unwrap() <= 8, "{lines:?} lifts");
+}
+
+/// The pocket's surface picked, its two through-holes in it, and the floor at the block's bottom
+/// (as the op test project has it): no ring, and no link between rings, goes down a hole. Each
+/// once crossed one at depth and the ball fell through it to the level, past the part's bottom
+/// (Z-20.6; the holder 9.5 mm into the stock), as rows, which test the faces along each row,
+/// never did.
+#[test]
+fn rings_on_a_picked_surface_keep_out_of_its_holes() {
+    let mesh = marcam::mesh::Mesh::load(&op_parts::dir().join("kiri_set.stl")).unwrap();
+    let list = marcam::pickables::pickables(
+        &mesh,
+        marcam::pickables::Frame::Xyz {
+            index_a: 0.0,
+            sides: false,
+            more: false,
+        },
+    );
+    let pocket = list
+        .iter()
+        .find(|p| p.kind == "surface" && p.label.starts_with("Surface Z-11.00..-1.00"))
+        .expect("the pocket's surface");
+    for pat in ["rings", "zigzag"] {
+        let mut o = finish(pat);
+        o["x_range"] = json!([0.0, 72.0]);
+        o["y_range"] = json!([0.0, 60.0]);
+        o["faces"] = json!(pocket.faces);
+        o["floor"] = json!(-22.0);
+        o["step_down"] = json!(1.6);
+        let r = op_parts::run(&project(&[o]));
+        let low = cuts(&r)
+            .into_iter()
+            .map(|p| p[2])
+            .fold(f64::INFINITY, f64::min);
+        // the pocket's floor is at -11 (the ball's tip on it)
+        // (the ball's tip rolls a little way over each hole's rim, rows as rings: -12.6, -12.4;
+        // down a hole it was at the floor, -22)
+        assert!(low > -13.0, "{pat}: down to {low:.3}");
+        op_parts::assert_clean(&r, pat, 0.02);
+    }
 }

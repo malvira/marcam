@@ -2900,13 +2900,17 @@ fn rings_on(
             }
             s.max(level)
         };
-        // (the rings are in the area by how they are found: not tested again along them, where a
-        // sample on the area's edge may fall either side of it and lift the tool for nothing)
+        // (on the faces picked, tested along each ring and its link as rows test theirs: a ring is
+        // in the area only to its grid, and a link from the last one is a straight line; across a
+        // through-hole in the faces either dropped the tool down the hole, to the level, past the
+        // part's bottom: kiri_set, Z-20.6 with the floor at the block's bottom)
         let inside = |p: [f64; 2]| {
-            rest.is_none_or(|r| {
-                r.at(p[0], p[1]) > z_of(p[0], p[1]) + REST_MIN
-                    && r.bottom_at(p[0], p[1]) < level + op.step_down
-            }) && bigger.is_none_or(|g| g.cuts(p[0], p[1]))
+            in_area(p)
+                && rest.is_none_or(|r| {
+                    r.at(p[0], p[1]) > z_of(p[0], p[1]) + REST_MIN
+                        && r.bottom_at(p[0], p[1]) < level + op.step_down
+                })
+                && bigger.is_none_or(|g| g.cuts(p[0], p[1]))
         };
         let mut lifted = true;
         let mut air: Option<[f64; 2]> = None;
