@@ -64,7 +64,10 @@ sh scripts/check.sh --fast
   warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
   `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
   click and folded again, its limits' entries and the near miss's link into the playback; in light and in
-  dark, about a minute). Other sections read the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
+  dark, about a minute; each fixture's bar read only once the file is the one opened and every program
+  shown is one of its outputs, not the page's startup knob, whose 1 warning it once read under load;
+  a badge check that fails prints the bar's entries and whose results they are). Other sections read
+  the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
 
 Rules:
 

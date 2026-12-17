@@ -4051,27 +4051,37 @@ try {
       const doc = await S("DOM.getDocument");
       const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#projectOpenFile" });
       await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", name)], nodeId });
-      await waitFor(() => read("!document.getElementById('issues').classList.contains('hidden') && !!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'"), `${name} planned`, 180000 * SLACK).catch(() => {});
+      // (its own results: the file opened, every program shown one of its outputs. The page's
+      // startup knob, 1 warning (its feeds over the controller's cap), was still being planned
+      // when the file was given; under load its results landed while the file was read, the page
+      // at rest, and the bar was read off them before the file's own plan came)
+      const own = `(() => { const st = window.__marcam.state; const outs = new Set((st.tree?.doc?.setups || []).flatMap((s) => (s.outputs || []).map((o) => o.name))); return window.__marcam.project?.state?.fileName === ${JSON.stringify(name)} && !!st.result?.programs?.length && st.result.programs.every((p) => outs.has(p.name)); })()`;
+      await waitFor(() => read(`${own} && !document.getElementById('issues').classList.contains('hidden') && !!document.getElementById('holderCheck') && document.body.dataset.state !== 'busy'`), `${name} planned`, 180000 * SLACK).catch(() => {});
       await settled();
     };
     // what a person sees of the bar: where it is against the views, its badges and their colours,
     // the boxes shown in it and in the summary above (shown: not in a folded <details>, whose content
     // keeps its boxes in Chrome, hidden by content-visibility)
     const bar = () => read(`(() => { const vis = ${VISIBLE}; const b = document.getElementById('issues'); const r = b.getBoundingClientRect(); const v = document.getElementById('views').getBoundingClientRect(); const probe = (c) => { const d = document.createElement('div'); d.style.background = c; document.body.appendChild(d); const x = getComputedStyle(d).backgroundColor; d.remove(); return x; }; const badge = (id) => { const e = document.getElementById(id); return e && vis(e) ? { text: e.textContent.trim(), bg: getComputedStyle(e).backgroundColor } : null; }; const seen = (e) => e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) && vis(e); const boxes = (root) => [...document.querySelectorAll(root + ' .issues, ' + root + ' .limits, ' + root + ' .error')].filter(seen).map((e) => (e.querySelector('summary') || e).textContent.trim().slice(0, 140)); return { shown: vis(b.querySelector('summary')), open: b.open, below: r.top >= v.bottom - 1, h: Math.round(r.height), title: b.querySelector('summary').textContent.trim(), errors: badge('issuesErrors'), warnings: badge('issuesWarnings'), none: badge('issuesNone'), badBg: probe('var(--bad-bg)'), warnBg: probe('var(--warn-bg)'), okBg: probe('var(--ok-bg)'), inBar: boxes('#issuesList'), inSummary: boxes('#summary'), time: vis(document.getElementById('timeEst')), view: Math.round(document.getElementById('view3d').getBoundingClientRect().height) }; })()`);
+    // (a check failed on its badges: what the bar holds, read folded as it is, and whose results
+    // they are; once "1 warning" on the clean pocket under load, its text not known)
+    const barSaid = () => read("(() => { const st = window.__marcam.state; const p = st.result?.programs?.[st.tab]; return { file: window.__marcam.project?.state?.fileName ?? null, program: p?.name ?? null, busy: document.body.dataset.state === 'busy', said: [...document.querySelectorAll('#issuesList > *')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim().slice(0, 300)).filter(Boolean) }; })()");
     const bgs = {};
     for (const scheme of ["light", "dark"]) {
       await S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       // a clean pocket: 0 issues, folded
       await openFixture("near_miss.marcam.toml");
       const ok = await bar();
+      const okPass = ok.shown && !ok.open && ok.below && ok.h < 40 && ok.none?.text === "0 issues" && ok.none.bg === ok.okBg && !ok.errors && !ok.warnings && !ok.inSummary.length && ok.time;
       check(`warnings bar (${scheme}): a clean pocket: one slim bar under the views, "0 issues" in green, no box in the summary`,
-        ok.shown && !ok.open && ok.below && ok.h < 40 && ok.none?.text === "0 issues" && ok.none.bg === ok.okBg && !ok.errors && !ok.warnings && !ok.inSummary.length && ok.time, JSON.stringify(ok));
+        okPass, JSON.stringify(okPass ? ok : { ...ok, ...(await barSaid()) }));
       // 1 error, 2 warnings
       await openFixture("warnings_bar.marcam.toml");
       const c = await bar();
       await shot(`warnings_bar_${scheme}_collapsed`);
+      const cPass = c.shown && !c.open && c.below && c.h < 40 && c.errors?.text === "1 error" && c.errors.bg === c.badBg && c.warnings?.text === "2 warnings" && c.warnings.bg === c.warnBg && c.badBg !== c.warnBg && !c.none && !c.inBar.length && !c.inSummary.length && c.time;
       check(`warnings bar (${scheme}): folded, "1 error" in red and "2 warnings" in amber, under the views, slim; no box shown in it or in the summary, the estimated time still up there`,
-        c.shown && !c.open && c.below && c.h < 40 && c.errors?.text === "1 error" && c.errors.bg === c.badBg && c.warnings?.text === "2 warnings" && c.warnings.bg === c.warnBg && c.badBg !== c.warnBg && !c.none && !c.inBar.length && !c.inSummary.length && c.time, JSON.stringify(c));
+        cPass, JSON.stringify(cPass ? c : { ...c, ...(await barSaid()) }));
       bgs[scheme] = c.errors?.bg;
       // unfolded with a click
       await click("#issues > summary");
