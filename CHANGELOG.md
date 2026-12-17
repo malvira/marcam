@@ -8,6 +8,20 @@
   (the X and Y ranges, or the faces picked), each following the surface, the next reached
   without lifting. A pocket's floor or a round area is finished with no row ends at its walls.
 
+### Trace (Kiri:Moto set K2, 2026-12-17)
+
+- A new 3-axis operation, Trace: follow edges picked on the part, open or closed, at any
+  heights. The tool runs on the edge, beside it (inside or outside a closed edge, left or right
+  of an open one) or clears inside a closed edge. It goes down level by level from the edge's
+  top, or along the edge's own heights (a sloped chamfer's edge engraved or deburred). The
+  offset from the edge, an offset up or down, and a cut-through past the depth can be set.
+- Every edge between two faces of the part can now be picked, at any heights: a click near an
+  edge picks the nearest one, and it lights up when picked.
+
+### usereye's warnings bar: read off the fixture's own results (2026-12-17)
+
+Under load (another thread's fast gate) "the warnings and errors bar" once saw "1 warning" on its clean pocket. It was not the pocket's: the fixture is given while the page's startup knob still plans, and the knob's results (1 warning: its feeds over the controller's 4000 mm/min cap) landed while the file was being read, the page at rest, so the test read them before the pocket's own plan came. Made certain by holding the project's parse 8 s: the old wait read the knob's warning, the new one the pocket's "0 issues". The section now waits for the file to be the one opened and every program shown to be one of its outputs, and a failed badge check prints the bar's entries and whose results they are. Test only; the app is unchanged.
+
 ### Outline (Kiri:Moto set K1, v9.2.0)
 
 - A new 3-axis operation, Outline: the part's walls cut with the side of the mill at every

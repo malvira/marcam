@@ -807,6 +807,7 @@ pub enum Operation {
     /// Outline (Kiri:Moto's): the part's walls profiled at every step-down with nothing picked,
     /// outside, inside or both, following walls that change with depth.
     Outline(Outline),
+    Trace(Trace),
     Raster3d(Raster3d),
     /// 3D roughing: the parallel raster with a flat (or ball) tool in step-down levels,
     /// leaving stock for the finish.
@@ -1451,6 +1452,55 @@ fn is_region_order(s: &String) -> bool {
     s == "region"
 }
 
+/// (Kiri:Moto set, K2) 3-axis: follow picked edges of the part, open or closed, at any heights:
+/// on them, beside them (inside or outside a closed one, left or right of an open one) or
+/// clearing inside a closed one; level by level down from the edge's highest point, or along
+/// the edge's own heights. See [`crate::strategy::trace`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Trace {
+    pub tool: u32,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub index_a: f64,
+    /// The edges, each its points (X, Y, Z: the part's, in the setup's frame); one that goes
+    /// round ends where it starts.
+    #[serde(default)]
+    pub paths: Vec<Vec<[f64; 3]>>,
+    /// "on", "inside" / "outside" (a closed edge), "left" / "right" (of an open edge, along
+    /// it), or "clear": the area inside a closed edge cleared.
+    #[serde(default = "default_trace_side")]
+    pub side: String,
+    /// Along the edge's own heights (each pass the edge's shape, lower by the depth so far);
+    /// off: level passes from the edge's highest point.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub follow: bool,
+    /// How deep below the edge (mm).
+    pub depth: f64,
+    pub step_down: f64,
+    /// Beside the edge: this far from it instead of the tool's radius (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<f64>,
+    /// Up (+) or down (-) from the edge's heights (mm).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub offset_z: f64,
+    /// Past the depth, to cut right through (mm).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub through: f64,
+    /// Clearing: the passes this far apart (mm; 0: 40% of the tool).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub stepover: f64,
+    /// "climb" or "conventional" (None: climb).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    pub feed: f64,
+    pub plunge_feed: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smoothing: Option<f64>,
+}
+
+fn default_trace_side() -> String {
+    "on".into()
+}
+
 /// Outline: the part's walls cut with the side of the mill at every step-down, nothing picked
 /// (Kiri:Moto's Outline, plan item K1). Each level's outline is where the tool may stand at it,
 /// clear of everything of the part above (seen from above, with the tool's shape), so a wall
@@ -2072,6 +2122,7 @@ impl Operation {
             Operation::Bore(o) => Some(o.index_a),
             Operation::Contour(o) => Some(o.index_a),
             Operation::Outline(o) => Some(o.index_a),
+            Operation::Trace(o) => Some(o.index_a),
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => {
                 Some(o.index_a)
             }
@@ -2156,6 +2207,7 @@ impl Operation {
             Operation::Vcarve(o) => (o.smoothing, true),
             Operation::Contour(o) => (o.smoothing, true),
             Operation::Outline(o) => (o.smoothing, true),
+            Operation::Trace(o) => (o.smoothing, true),
             Operation::Chamfer(o) => (o.smoothing, true),
             Operation::Pocket(o) => (o.smoothing, false),
             Operation::Parting(o) => (o.smoothing, false),
@@ -2179,6 +2231,7 @@ impl Operation {
             Operation::Bore(o) => o.tool,
             Operation::Contour(o) => o.tool,
             Operation::Outline(o) => o.tool,
+            Operation::Trace(o) => o.tool,
             Operation::Raster3d(o) | Operation::Rough3d(o) | Operation::Waterline(o) => o.tool,
             Operation::AdaptiveFinish(o) => o.tool,
             Operation::Engrave(o) => o.tool,

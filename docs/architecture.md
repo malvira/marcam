@@ -62,7 +62,7 @@ finishing's pattern `line`). So the check cannot drift from what the engine read
 | --- | --- |
 | Rotary, the part turning | `rotary_turning`, `rotary_rough`, `rotary_finish`, `helical_knurl`, `flank_chamfer`, `rotary_thread` (single-point threading, X and A together: `strategy/rotary_thread.rs`), `parting` |
 | 4-axis simultaneous | `rotary_parallel` (line, circular, spiral), `rotary_flowline`, `rotary_wall`, `rotary_adaptive_finish`, `rotary_pocket`, `rotary_deburr` |
-| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
+| 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `trace`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
 Ring finishing (Kiri:Moto set, plan item K5): `raster3d`'s pattern "rings" (`rings_on`,
@@ -91,6 +91,19 @@ within a tool's width, then across to the new loop at that height (`ramp_down`):
 not where the one above it was (a draft), so straight down over it the tool would catch the
 sliver between. The registry's default bottom on a vise is the jaws' top when the tool round the
 part would pass the block's Y faces.
+
+`trace` (`strategy/trace.rs`, Kiri:Moto's Trace, plan item K2) follows edges picked on the part:
+the pickable `edge_chain` (`pickables.rs`, `edge_chains`) is every run of mesh edges between two
+different face regions, chained end to end (open) or round (closed), at any heights, at least
+1 mm long, the 400 longest. Each edge is its own points (`paths`, X Y Z; a closed one ends where
+it starts). On it, or moved beside it in XY (left or right as it runs; inside or outside a
+closed one, by its winding) by the offset or the tool's radius: point by point with mitred bends
+(an open edge, or one followed), or as a region's offset on the distance field (a closed one in
+level passes). `follow` keeps each pass the edge's shape, lower by the depth so far; off, level
+passes from its highest point (`levels`). Clearing inside a closed edge is `pocket_loops`. A
+sloped pass is fed so Z never falls faster than the plunge feed (`descent_feed`). It is a
+part-shaping type (`shapes_part`): what it cuts is what was asked for. A click in the view on a
+face with several edges round it picks the edge nearest the click (`pickOf`, `web/tree.js`).
 
 3D roughing's Kiri options (K3): `three_axis::Keep` is a grid of the part seen from above
 (`part_top` at each point), its outside the cells reached from the border without crossing the
@@ -179,6 +192,8 @@ cut stock it took for air: `export::left_out` names them, and the app does not w
 says which operation to tick (`exports_json`'s `refused`).
 
 **Selecting geometry.** `geometry.rs` splits a model into face regions with stable ids; `pickables.rs`
+recognises features (holes, round bosses, pockets, faces, edge loops, edge chains at any heights, bands) and fills an operation's fields
+
 recognises features (holes, round bosses, pockets, faces, edge loops, closed vertical walls (`pickables/wall.rs`: a
 contour traces one, outer or inner, down to its foot; an outer one over the part's whole height is its outline instead,
 cut out through), bands) and fills an operation's fields

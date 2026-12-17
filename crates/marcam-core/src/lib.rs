@@ -145,6 +145,7 @@ fn op_name(op: &Operation) -> &'static str {
         Operation::ThreadMill(_) => "thread_mill",
         Operation::Contour(_) => "contour",
         Operation::Outline(_) => "outline",
+        Operation::Trace(_) => "trace",
         Operation::Raster3d(_) => "raster3d",
         Operation::Waterline(_) => "waterline",
         Operation::AdaptiveFinish(_) => "adaptive_finish",
@@ -1864,6 +1865,7 @@ fn is_three_axis(op: &Operation) -> bool {
             | Operation::Bore(_)
             | Operation::Contour(_)
             | Operation::Outline(_)
+            | Operation::Trace(_)
             | Operation::Raster3d(_)
             | Operation::Rough3d(_)
             | Operation::Waterline(_)
@@ -2375,6 +2377,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                 | Operation::Rough3d(_)
                 | Operation::Waterline(_)
                 | Operation::Outline(_)
+                | Operation::Trace(_)
                 | Operation::AdaptiveFinish(_),
                 shape,
             ) => Some(cutter_for(number, shape)?),
@@ -4237,6 +4240,11 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                                 );
                             }
                         }
+                        // (Kiri's Trace: picked edges followed, at any heights)
+                        Operation::Trace(o) => {
+                            let tool = cutter.expect("set above");
+                            strategy::trace::trace(&mut b, &tool, sb, safe_r, o).map_err(err)?
+                        }
                         // (Kiri's Outline: the part's walls at every level, nothing picked)
                         Operation::Outline(o) => {
                             let mesh: &Mesh = if three {
@@ -4849,6 +4857,7 @@ fn plan_program(ctx: &mut Ctx, prog: &Program, next_op: &mut u32) -> Result<Tool
                         Operation::Bore(o) => Some(o.plunge_feed),
                         Operation::Contour(o) => Some(o.plunge_feed),
                         Operation::Outline(o) => Some(o.plunge_feed),
+                        Operation::Trace(o) => Some(o.plunge_feed),
                         Operation::Chamfer(o) => Some(o.plunge_feed),
                         Operation::ThreadMill(o) => Some(o.plunge_feed),
                         Operation::Raster3d(o)
