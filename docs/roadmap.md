@@ -62,6 +62,7 @@ only when Mar asks in words; several have since (below). No UI changes are made 
 | Outline op: the part's walls at every step-down, nothing picked (Kiri:Moto set, K1) | done (2026-12-17, v9.2.0) |
 | 3D roughing's cut-out pass, inside the outline only, through-holes skipped (Kiri:Moto set, K3) | done (2026-12-17, v9.3.0) |
 | Trace op: picked edges, open or closed, at any heights (Kiri:Moto set, K2) | done (2026-12-17, v9.4.0) |
+| Pocket areas: picks as one area, edge loops, expand/smooth, walls only, finish cut (Kiri:Moto set, K4) | done (2026-12-17, v9.5.0); raster finishing inside picked edges not done (needs the mesh at pick time) |
 | Offset-ring surface finish: 3D parallel finishing pattern "rings" (Kiri:Moto set, K5; the survey's "scallop / offset rings" gap) | done (2026-12-17, v9.6.0) |
 
 | Material left by point vectors, `left3d --vectors` (survey item 22) | on branch feature/survey-22-pvec, for Mar to review (2026-12-10) |

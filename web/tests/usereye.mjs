@@ -7298,6 +7298,96 @@ try {
       b.side === "left" && b.moves > 10 && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify(b));
     await clean("kiri trace");
   }
+  // ---------------------------------------------------------------- kiri area
+  // (Kiri:Moto set, K4) a pocket on a picked area: the bin's top rim picked on kiri_set, cleared,
+  // then its walls only, then the area shrunk
+  if (want("kiri area")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Pocket (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Spiral O 3\\.175 x 25"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Spiral O 3\\.175 x 25");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=walls_only]')"), "the pocket's form", 60000);
+    await settled();
+    const fields = await read(`(() => { const vis = ${VISIBLE}; return [...document.querySelectorAll('#opForm label')].map((l) => l.textContent.trim().replace(/\\s+/g, ' ')).filter((f) => /^(Expand area|Smooth area|Walls only|Finish cut)/.test(f)); })()`);
+    check("area: the pocket's form has expand area, smooth area, walls only and finish cut", fields.length >= 4, JSON.stringify(fields));
+    // the bin's top rim: the flat face at Z-1
+    const pred = "(x) => x.kind === 'flat_face' && (Math.abs(x.data.z + 1) < 0.01 || Math.abs(x.data.z + 0.5) < 0.01)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "area: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const picked = await read("(() => { const t = window.__marcam.state.tree; return [...(t.pick?.sel || [])].map((id) => t.pick.list.find((x) => x.id === id)?.label).join(' | '); })()");
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 240000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'pocket') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { walls: op?.walls_only ?? false, offset: op?.area_offset ?? 0, paths: op?.paths?.length || 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1200);
+    await shot("area_rim_cleared");
+    check("area: a click on the bin's top rim picks it, cleared clean", /^Flat face at Z-(1\.00|0\.50),/.test(picked) && a.paths >= 1 && a.moves > 20 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify({ at, picked, ...a }));
+    // (under More, if the form folds it there: opened as a person does)
+    if (await read("!!document.querySelector('#opForm [name=walls_only]')?.closest('details:not([open])')")) await click("#treeDetails details.op-more > summary");
+    await read("document.querySelector('#opForm [name=walls_only]').scrollIntoView({ block: 'center' }), true");
+    await settled();
+    await click("#opForm [name=walls_only]");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    await shot("area_walls_only");
+    check("area: \"Walls only\" ticked: planned again, clean, fewer points (the walls' lap alone)",
+      b.walls === true && b.moves > 10 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, after: b.moves, ...b }));
+    if (await read("!!document.querySelector('#opForm [name=area_offset]')?.closest('details:not([open])')")) await click("#treeDetails details.op-more > summary");
+    await read("document.querySelector('#opForm [name=area_offset]').scrollIntoView({ block: 'center' }), true");
+    await typeInto("#opForm [name=area_offset]", "-0.3");
+    await settled();
+    await idle();
+    await settled();
+    const c = await look();
+    await shot("area_shrunk");
+    check("area: \"Expand area\" -0.3: planned again, clean", c.offset === -0.3 && c.moves > 10 && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
+    await clean("kiri area");
+  }
   // ---------------------------------------------------------------- kiri rings
   // (Kiri:Moto set, K5) 3D parallel finishing in rings: the pocket's surface on kiri_set picked,
   // finished in rows, then the pattern set to rings: fewer points, planned clean
