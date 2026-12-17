@@ -17,6 +17,22 @@
   bottom) whenever the setup has them, brighter and seen through the part while the Tabs line is
   open.
 
+### Drilling: mark only and a dwell (Kiri:Moto set K7, 2026-12-17)
+
+- Drilling has two new fields. Mark only spots each hole to a set depth in one pass, for a spot
+  or centre drill before the drill, or holes to drill by hand. Dwell holds the drill at the
+  bottom of each hole for some seconds (G4, or G82 when written as a canned cycle).
+
+### Rotary flowline on both blade sides: no gap down the middle of the floor (2026-12-17)
+
+Mar: "flowline finishing with both offsets looks pretty good but it leaves a gap in the middle". Each side's passes ran from its wall's top to halfway between its channel's edges in its own A; off the axis the ball's centre is well round from the A it is under (more on the floor than at the blades' tops), the other way for the other side, and each side sees the blades a little differently. On Mar's impeller-15 (both sides, a Y offset of 2, a 2 mm ball) that left 8 to 17 degrees of every channel's floor between the two sides' last passes, 0.8 to 1.1 mm. Both sides now aim at one middle, the mean of the two sides' own, as the ball's centre is round the axis, each half a stepover past it: the widest gap left between passes there is a pass's own spacing (1.6 to 2.9 degrees), no cut into the part, planned in about 35 s (about 55 s before: each side's surface is sampled before any passes). No new setting. `tests/rotary_flowline.rs` (`both_blade_sides_meet_in_the_middle_of_the_floor`: the finned hub 4 mm off, an 11 degree gap before) and usereye's "flowline both blade sides meet in the middle".
+
+### Ring finishing (Kiri:Moto set K5, 2026-12-17)
+
+- 3D parallel finishing has a new pattern, rings: passes stepping in from the edge of the area
+  (the X and Y ranges, or the faces picked), each following the surface, the next reached
+  without lifting. A pocket's floor or a round area is finished with no row ends at its walls.
+
 ### Pocket areas (Kiri:Moto set K4, 2026-12-17)
 
 - A pocket's picks at one top and depth are now one area, cleared as one, instead of each

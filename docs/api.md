@@ -60,7 +60,10 @@ below; JSON reads too). It holds:
   written as its slot, the tools to load listed at the top, and a stop (the machine's pause: `M600` on the Makera machines,
   `M0` elsewhere; its comment saying
   which tool goes in which slot) before each tool swapped in by hand; the toolpath keeps the
-  tools' own numbers. A drill operation with
+  tools' own numbers. A drill's `mark` (mm, 0 off) spots each hole that deep instead of its depth,
+  in one pass; its `dwell` (seconds, 0 off) holds at each hole's bottom: a `{"move": "dwell",
+  "s": ...}` in the toolpath, `G4 P<s>` in the program, or `G82 ... P<s>` in a canned cycle without
+  pecks (with pecks, the moves). A drill operation with
   `"canned": true` (a vise setup) is written as one drilling cycle (`G98 G83 ... R Q F`, or
   `G81` when it does not peck: `peck = 0`, one pass to the depth; a negative peck, or one that takes
   over 10 000 pecks, is refused; then `G80`) on a machine whose post has

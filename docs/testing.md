@@ -474,7 +474,9 @@ Rotary flowline on blade sides: `tests/flowline_sides.rs` (each plan's G-code ve
 typed offset; `the_passes_turn_to_face_the_walls`: Y along the passes, the tool's angle to the faces) and
 usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off) and "flowline facing
 the walls from a typed Y offset" (a Y offset of 2 typed: Y still varies; `rotary_flowline.rs`'s
-`facing_the_walls_varies_y_from_a_typed_offset`, `flowline_budget.rs` the budget); the pencil pass
+`facing_the_walls_varies_y_from_a_typed_offset`, `flowline_budget.rs` the budget) and "flowline both
+blade sides meet in the middle" (4 mm off: no gap down the floor's middle wider than a stepover and a
+half, from the G-code; `rotary_flowline.rs`'s `both_blade_sides_meet_in_the_middle_of_the_floor`); the pencil pass
 along the blades' feet: `the_fillet_pencil_pass_cleans_the_corners` (what is left in the corners, with and
 without) and usereye's "fillet pencil pass" (survey item 8: Fillet pencil finds set to rolling_ball,
 clean); the rolling ball (`fillet_find`, survey item 8): `tests/fillet_pencil.rs` (not in `--fast`) on
@@ -790,6 +792,14 @@ and its note on the screen; its Bottom typed down to the part's bottom: the outl
 over them, the note gone; a click on the part's side places one, again
 removes it.
 
+Drilling's extras (Kiri:Moto set, K7): `crates/marcam-core/tests/drill_extras.rs` on
+`kiri_set`'s two holes: mark only spots each in one feed (the peck set or not), quicker; a dwell is
+a `Move::Dwell` after each bottom, `G4 P1.5` twice, the estimate 3 s longer; in a canned cycle on
+LinuxCNC's post `G82 ... P1.5` (no G4), read by the verifier and the estimate; with pecks, the
+moves; a negative mark or dwell is refused. The usereye section "kiri drill" adds Drilling with
+the 3 mm drill, picks a hole, sees Mark only and Dwell, marks (fewer points) and dwells (a `G4 P1`
+per hole).
+
 Outline (Kiri:Moto set, K1): `crates/marcam-core/tests/outline.rs` on the op test part
 `kiri_set` (a project built in code): the outer wall and the pocket's wall in one operation with
 no gouge on the drafted wall or the foot fillet; outside only, inside only, through-holes and
@@ -800,6 +810,14 @@ loop whole (no chord into the wall, no GOUGE note) on three stock heights at ste
 a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
+
+Ring finishing (Kiri:Moto set, K5): `crates/marcam-core/tests/rings.rs`: a rectangle's rings
+start at its edge and step in by the stepover, a disk's are round; on `kiri_set` with a 3.175 mm
+ball, rings over a square round the dome stay in it, reach its edge and middle, sit on the dome's
+top and link at depth (at most 4 lifts); with the pocket's surface picked they stay in the pocket,
+clean, in at most 6 lifts (the rows: about 200). The usereye section "kiri rings" adds 3D parallel
+finishing with the ball, sees "rings" offered, picks the pocket's surface (rows, clean), sets
+rings and sees it planned clean with fewer points.
 
 Pocket areas (Kiri:Moto set, K4): `crates/marcam-core/tests/area.rs`: two flat faces side by side
 (each narrower than the tool, refused alone) picked as one area and cleared; at another depth,

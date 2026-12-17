@@ -12,6 +12,9 @@ pub enum Move {
     /// (survey item 44) A program stop for the operator (`M0`), `text` said in a comment
     /// before it: a tool to swap into the changer by hand.
     Stop { text: String },
+    /// (Kiri:Moto set, K7) The tool held where it is for `s` seconds (`G4`): a drill at the
+    /// bottom of a hole.
+    Dwell { s: f64 },
     /// Rapid in work XYZ (3-axis and later 5-axis); only the given axes move.
     Rapid3 {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -103,6 +106,7 @@ impl Move {
         let o = |v: Option<f64>| v.is_none_or(f64::is_finite);
         match self {
             Move::Comment { .. } | Move::Stop { .. } | Move::ToolChange { .. } => true,
+            Move::Dwell { s } => f(*s),
             Move::Operation { arcs, .. } => o(*arcs),
             Move::Rapid3 { x, y, z } => o(*x) && o(*y) && o(*z),
             Move::Line3 {
@@ -129,7 +133,7 @@ impl Move {
     }
 }
 
-/// Holes drilled as a canned cycle: G81 (no `peck`) or G83, from the R plane `r` to `bottom`
+/// Holes drilled as a canned cycle: G81 (no `peck`), G82 (a `dwell`) or G83, from the R plane `r` to `bottom`
 /// at `feed`, returning to the safe height between holes (G98).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrillCycle {
@@ -140,6 +144,9 @@ pub struct DrillCycle {
     pub peck: Option<f64>,
     pub feed: f64,
     pub safe: f64,
+    /// (K7) Seconds at the bottom: G82 (never with `peck`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dwell: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -319,6 +326,11 @@ impl Builder {
     /// Re-zero the A axis (the programs start with A = 0).
     pub fn reset_a(&mut self) {
         self.a = 0.0;
+    }
+
+    /// (K7) Hold the tool where it is for `s` seconds.
+    pub fn dwell(&mut self, s: f64) {
+        self.moves.push(Move::Dwell { s });
     }
 
     pub fn comment(&mut self, text: impl Into<String>) {

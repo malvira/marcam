@@ -710,8 +710,16 @@ pub fn post_lines(
                     // (canned cycles take units per minute)
                     out.push("G94".into());
                 }
-                let g = if c.peck.is_some() { "G83" } else { "G81" };
+                let g = match (c.peck, c.dwell) {
+                    (Some(_), _) => "G83",
+                    (None, Some(_)) => "G82",
+                    (None, None) => "G81",
+                };
                 let q = c.peck.map(|q| format!(" Q{}", num(q))).unwrap_or_default();
+                let q = match (c.peck, c.dwell) {
+                    (None, Some(p)) => format!(" P{}", num(p)),
+                    _ => q,
+                };
                 for p in &c.points {
                     out.push(format!(
                         "G98 {g} {} {} {} R{}{q} F{:.0}",
@@ -745,6 +753,7 @@ pub fn post_lines(
             // (written as the moves it turned into, see [`offset_poses`])
             Move::YOffset { .. } => {}
             Move::Comment { text } => out.push(comment(text)),
+            Move::Dwell { s: secs } => out.push(format!("G4 P{}", num(*secs))),
             Move::Stop { text } => {
                 out.push(comment(text));
                 out.push(machine.pause.as_deref().unwrap_or("M0").into());

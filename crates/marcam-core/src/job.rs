@@ -1272,6 +1272,15 @@ pub struct Drill {
     /// Clearance above the top for retracts between pecks.
     pub retract: f64,
     pub feed: f64,
+    /// (Kiri:Moto set, K7) Mark only: a spot this deep (mm) at each hole instead of `depth`, no
+    /// pecks (a spot drill or a centre drill before the drill, or the holes marked to drill by
+    /// hand); 0: the holes to their depth.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub mark: f64,
+    /// (K7) Seconds the drill stays at the bottom of each hole (a clean floor, a spot's cone
+    /// finished); written as G82 in a canned cycle without pecks, else as a G4 dwell. 0: none.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub dwell: f64,
 }
 
 /// 3-axis: bore round holes at `points` to `diameter` with an end mill smaller than them:
@@ -1752,7 +1761,8 @@ pub struct Raster3d {
     #[serde(default)]
     pub angle: f64,
     /// "zigzag" (back and forth, linked at depth) or "one_way" (every pass the same way,
-    /// re-entering from above the stock).
+    /// re-entering from above the stock); finishing also "rings" (Kiri:Moto set K5: offsets in
+    /// from the area's edge, see [`crate::strategy::three_axis::area_rings`]).
     #[serde(default = "default_pattern")]
     pub pattern: String,
     /// One-way passes: "climb" or "conventional" (M3 / clockwise spindle).

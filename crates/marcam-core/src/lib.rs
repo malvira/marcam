@@ -6557,7 +6557,7 @@ fn gouge_check_with(
                             on_purpose = text.contains("chamfer");
                         }
                     }
-                    Move::Stop { .. } => {}
+                    Move::Stop { .. } | Move::Dwell { .. } => {}
                     Move::Rapid {
                         x: nx,
                         r: nr,

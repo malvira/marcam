@@ -7523,6 +7523,170 @@ try {
     check("area: \"Expand area\" -0.3: planned again, clean", c.offset === -0.3 && c.moves > 10 && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
     await clean("kiri area");
   }
+  // ---------------------------------------------------------------- kiri rings
+  // (Kiri:Moto set, K5) 3D parallel finishing in rings: the pocket's surface on kiri_set picked,
+  // finished in rows, then the pattern set to rings: fewer points, planned clean
+  if (want("kiri rings")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === '3D parallel finishing')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose metal 3\\.175 x 10"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose metal 3\\.175 x 10");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=pattern]')"), "the finish's form", 60000);
+    await settled();
+    const choices = await read("[...document.querySelector('#opForm [name=pattern]').options].map((o) => o.value)");
+    check("rings: the 3D parallel finish's pattern offers rings", choices.includes("rings"), JSON.stringify(choices));
+    // the pocket's surface (its floor, the dome, the filleted walls)
+    const pred = "(x) => x.kind === 'surface' && /^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)/.test(x.label)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "rings: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'raster3d') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { pattern: op?.pattern, faces: (op?.geometry || []).find((g) => g.kind === 'faces')?.faces?.length || op?.picks?.length || 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("rings_rows");
+    check("rings: the pocket's surface picked, finished in rows, clean", a.faces >= 1 && a.moves > 100 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify(a));
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'rings'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1200);
+    await shot("rings_planned");
+    check("rings: set to rings, planned again clean, fewer points than the rows",
+      b.pattern === "rings" && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ rows: a.moves, rings: b.moves, ...b }));
+    await clean("kiri rings");
+  }
+  // ---------------------------------------------------------------- kiri drill
+  // (Kiri:Moto set, K7) drilling's extras on kiri_set: a hole picked, Mark only and Dwell in the
+  // form; marked: one feed down each hole, fewer points; a dwell: G4 at each hole's bottom
+  if (want("kiri drill")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === 'Drilling / pecking (3-axis)')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Drill 3 x 12"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Drill 3 x 12");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=mark]')"), "the drill's form", 60000);
+    await settled();
+    // a hole picked
+    const pred = "(x) => x.kind === 'hole' && /^Hole 4\\.00/.test(x.label)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "drill: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["top", "iso", "front"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    // (a 4 mm hole's wall is small in the whole part's view: the camera close to it, looking
+    // down into it at a slant)
+    for (const off of [[6, -6, 14], [6, 14, -6], [14, -6, 6], [-6, 6, 14], [-6, 14, 6], [6, 6, -14]]) {
+      if (at) break;
+      await read(`(() => { const t = window.__marcam.state.tree, v = window.__marcam.state.three; const target = t.pick.list.find(${pred}); if (!target) return false; const want = new Set(target.faces); const tri = t.regions.tri; const c = [0, 0, 0]; let n = 0; for (let k = 0; k < t.regions.of.length; k++) { if (!want.has(t.regions.list[t.regions.of[k]].id)) continue; for (let d = 0; d < 9; d++) c[d % 3] += tri[9 * k + d]; n += 3; } if (!n) return false; const w = t.pickMesh.localToWorld(new v.THREE.Vector3(c[0] / n, c[1] / n, c[2] / n)); v.controls.target.copy(w); v.camera.position.set(w.x + ${off[0]}, w.y + ${off[1]}, w.z + ${off[2]}); v.controls.update(); window.__marcam.kickView?.(); return true; })()`);
+      await sleep(800);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'drill') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const fields = [...document.querySelectorAll('#opForm label')].filter((l) => { l.scrollIntoView({ block: 'center' }); return vis(l); }).map((l) => l.textContent.trim().replace(/\\s+/g, ' ')); const progs = st.result?.programs || []; const moves = progs.reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); const g4 = progs.reduce((n, p) => n + ((p.gcode || '').match(/^G4 P1\\.000?$/gm) || []).length, 0); return { points: op?.points?.length || 0, mark: op?.mark, dwell: op?.dwell, fields: fields.filter((f) => /^(mark only|dwell)/i.test(f)), moves, g4, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("drill_holes");
+    check("drill: a hole picked, Mark only and Dwell in the form, planned clean", a.points >= 1 && a.fields.length === 2 && a.moves > 3 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify(a));
+    const setField = (name, v) => read(`(() => { const e = document.querySelector('#opForm [name=${name}]'); e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    await setField("mark", "0.5");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    check("drill: Mark only 0.5: planned again clean, fewer points (one feed down each hole)", b.mark === 0.5 && b.moves > 3 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ before: a.moves, ...b }));
+    await setField("mark", "0");
+    await setField("dwell", "1");
+    await settled();
+    await idle();
+    await settled();
+    const c = await look();
+    await shot("drill_dwell");
+    check("drill: Dwell 1 s: the program holds at each hole's bottom (G4 P1)", c.dwell === 1 && c.g4 === c.points && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
+    await clean("kiri drill");
+  }
   // ---------------------------------------------------------------- tool sequence
   // (survey item 26) its before/after project opened as a person opens it: the after setup
   // (the 6 mm, then the 3.175 as rest roughing, as the wizard chose) plans clean
@@ -13390,6 +13554,90 @@ try {
     check("rotary flowline on blade sides, Y offset typed 2, Face the walls on: Y varies along the passes; verified clean",
       !!box && box.on && r.typed === 2 && r.n > 20 && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify({ box, r }));
     await clean("flowline facing the walls from a typed Y offset");
+  }
+  // (Mar: "flowline finishing with both offsets looks pretty good but it leaves a gap in the
+  // middle") the finned hub, a rotary flowline on both blade sides, its Y offset typed 4: the two
+  // sides' passes meet in the middle of each channel's floor (from the G-code: the ball's centre
+  // round the axis, A and its turn off the A it is under, on the floor at the middle X: no gap
+  // wider than a stepover and a half, but across the fins); verified clean
+  if (want("flowline both blade sides meet in the middle")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("4");
+    await key("Tab");
+    await waitFor(() => read(`${jobOps}[0].y_offset === 4`), "Y offset 4", 20000).catch(() => {});
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const r = JSON.parse(await read(`JSON.stringify((() => {
+      const op = ${jobOps}[0], ball = 3.175 / 2, nl = String.fromCharCode(10);
+      const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(nl);
+      const st = { X: 0, Y: 0, Z: 0, A: 0 }; let feed = false; const pts = [];
+      for (const l of g.split(nl)) {
+        if (/^G0+(?![0-9])| G0 /.test(l)) feed = false;
+        if (/^G0*1(?![0-9])/.test(l)) feed = true;
+        let moved = false;
+        for (const k of 'XYZA') { const m = l.match(new RegExp(k + '(-?[0-9.]+)')); if (m) { st[k] = +m[1]; moved = true; } }
+        if (feed && moved) pts.push({ x: st.X.toFixed(3), q: ((st.A + Math.atan2(st.Y, st.Z + ball) * 180 / Math.PI) % 360 + 360) % 360, rad: Math.hypot(st.Y, st.Z + ball) });
+      }
+      if (!pts.length) return { n: 0 };
+      const rmin = Math.min(...pts.map((p) => p.rad));
+      const floor = pts.filter((p) => p.rad < rmin + 0.2);
+      const by = {}; for (const p of floor) (by[p.x] = by[p.x] || []).push(p.q);
+      const xs = Object.keys(by).sort((a, b) => a - b).filter((x) => by[x].length > 8);
+      const x = xs[Math.floor(xs.length / 2)];
+      const qs = (by[x] || []).sort((a, b) => a - b);
+      let widest = 0;
+      qs.forEach((q, i) => { const d = ((qs[(i + 1) % qs.length] - q) % 360 + 360) % 360; if (d < 30) widest = Math.max(widest, d); });
+      return { n: qs.length, x, widest: +widest.toFixed(2), step: +(op.stepover_mm / (rmin) * 180 / Math.PI).toFixed(2), typed: op.y_offset };
+    })())`));
+    r.lines = await fileLines();
+    // (the verifier's line and any cut into the part: in the warnings and errors bar under the views)
+    r.verifier = await read("[...document.querySelectorAll('#issuesList .issues')].map((e) => e.textContent.trim()).join(' | ')");
+    r.gouge = r.lines.some((l) => /GOUGE:/.test(l)) || (await read("!!document.getElementById('gougeErrors')"));
+    await shot("flowline_both_sides_meet");
+    check("rotary flowline on both blade sides, Y offset typed 4: the sides' passes meet in the middle of the floor; verified clean",
+      r.typed === 4 && r.n > 8 && r.widest > 0 && r.widest < 1.5 * r.step && /^Verifier: 0 issues/.test(r.verifier) && !r.gouge, JSON.stringify(r));
+    await clean("flowline both blade sides meet in the middle");
   }
   // (Mar's #16) the finned hub on the 4th axis, a rotary flowline on both blade sides: "Fillet pencil
   // pass" in its form, on; on, more feed moves (a pass along each blade's foot, A and Y together) than

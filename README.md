@@ -218,7 +218,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   faces picked (`faces`), `rotary_deburr` chamfers only their edges (one of an edge's two faces
   picked), and `rotary_pocket` clears only where the tool comes down on them (a channel's floor
   picked: that channel); no faces: every edge, the whole range.
-- 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill`, `bore`, `contour`, `outline`
+- 3-axis (vise, or indexed on the bar): `face`, `pocket`, `drill` (Kiri:Moto set K7: `mark`, a spot
+  that deep at each hole instead of the depth, in one pass; `dwell`, seconds at the bottom, `G4`,
+  or `G82` in a canned cycle without pecks), `bore`, `contour`, `outline`
   (Kiri:Moto's Outline: the part's walls cut with the side of the mill at every step-down, nothing
   picked; at each level the tool keeps clear of everything of the part above it, so a draft or a
   foot fillet is followed level by level and never undercut; `side` outside, inside or both,
@@ -289,6 +291,9 @@ blades' faces finished 4-axis simultaneous, then parted off), 449,000 moves, pla
   A tool given an `edge_radius` (and `runout`) in the project (survey item 39) has its cuts fed
   fast enough for a clean chip ([docs/profiles.md](docs/profiles.md)). A `contour` is cut `climb` (the default, or the
 
+  A `raster3d` finish may run in rings (`pattern` "rings", Kiri:Moto set K5): offsets stepping in
+  from the area's edge (its X and Y ranges, or the faces picked), each dropped onto the surface,
+  the next reached at depth, so a round or pocket-shaped area has no row ends at its walls.
   A `raster3d` finish may target a roughness (survey item 40): `ra` (microns) sets its scallop
   from it, less the feed marks at its feed and the spindle's speed; the program and `marcam run`
   say the estimate (Rz about scallop plus feed marks fz^2/8R, Ra about 0.257 Rz). A `contour` is cut `climb` (the default, or the

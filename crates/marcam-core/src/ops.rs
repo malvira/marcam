@@ -807,7 +807,9 @@ fn types() -> Vec<OperationType> {
                 p("chip_break", "number", "mm", "Chip breaking: after each peck back up only this much, out of the hole only at its bottom (0: out after every peck).").opt(json!(0.0)).min(0.0).adv(),
                 p("order", "choice", "", "The order the holes are drilled in: as given, or the shortest found (nearest first, then 2-opt).").choices(&["as_given", "shortest"]).opt(json!("as_given")).adv(),
                 p("retract", "number", "mm", "Clearance above the top between pecks.").min(0.0),
-                p("canned", "boolean", "", "Write the holes as a drilling canned cycle (G81, or G83 with pecks; R at the retract height) on a machine whose post has them, in a vise setup; else as the moves.").opt(json!(false)),
+                p("canned", "boolean", "", "Write the holes as a drilling canned cycle (G81, G82 with a dwell, or G83 with pecks; R at the retract height) on a machine whose post has them, in a vise setup; else as the moves.").opt(json!(false)),
+                p("mark", "number", "mm", "Mark only: a spot this deep at each hole instead of the depth, in one pass (a spot or centre drill before the drill, or holes marked to drill by hand); 0: the holes to their depth.").opt(json!(0.0)).min(0.0).label("Mark only"),
+                p("dwell", "number", "s", "Seconds at the bottom of each hole (a clean floor, a spot's cone finished); G82 in a canned cycle, else G4. 0: none.").opt(json!(0.0)).min(0.0).label("Dwell"),
                 feed(),
             ],
             tool_shapes: &["flat"],
@@ -1007,6 +1009,10 @@ fn types() -> Vec<OperationType> {
             group: "finishing",
             params: {
                 let mut ps = raster_params();
+                // (Kiri:Moto set, K5) rings in from the area's edge
+                if let Some(pp) = ps.iter_mut().find(|p| p.name == "pattern") {
+                    *pp = p("pattern", "choice", "", "Back and forth linked at depth, or every pass the same way; a finish also: spiral (out from the range's middle), radial (spokes from it), morph (a spiral keeping the range's shape) or rings (offsets stepping in from the area's edge: the X and Y ranges, or the faces picked, each dropped onto the surface).").choices(&["zigzag", "one_way", "spiral", "radial", "morph", "rings"]);
+                }
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("links", "choice", "", "Picked faces: from where a pass leaves them to where the next comes back, up to the safe height and down (lift) or along their edge at depth where that is quicker (coast).").choices(&["lift", "coast"]).opt(json!("lift")).adv());
                 ps.insert(at, p("skip_flats", "boolean", "", "Leave out the flats (where the tool rests on a level face): a flat finish does them (waterline Flat finish, a face).").opt(json!(false)).adv());
