@@ -65,6 +65,15 @@ finishing's pattern `line`). So the check cannot drift from what the engine read
 | 3-axis (a vise, or indexed on the bar) | `face`, `pocket`, `drill`, `bore`, `contour`, `outline`, `trace`, `chamfer`, `thread_mill`, `raster3d`, `waterline`, `rough3d`, `adaptive_finish` |
 | Either | `engrave`, `vcarve`, `custom` |
 
+Ring finishing (Kiri:Moto set, plan item K5): `raster3d`'s pattern "rings" (`rings_on`,
+`three_axis.rs`) samples the area (the X and Y ranges; with faces picked, where the tool rests on
+them, `on_sel`) on a grid a third of the stepover (`rings_cell`), takes its exact Euclidean
+distance transform (`edt`, by rows then columns) and traces rings at the stepover's multiples in
+from the edge (`area_rings`, a `DistanceField` built from it), outermost first, each started
+nearest where the last ended and cut by `masked_row` on the drop-cutter surface (the step-down
+levels as the rows have). The rings are not tested against the faces again along them. Roughing
+refuses it.
+
 Pocket areas (Kiri:Moto set, plan item K4): `pickables::apply` merges a pocket's picks at one
 top and depth (flat floors) into one region, the union of their outlines (`one_area`,
 `offset::area`: the largest of the regions' signed distances, taken a hair out over the seams

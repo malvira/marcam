@@ -1715,7 +1715,8 @@ pub struct Raster3d {
     #[serde(default)]
     pub angle: f64,
     /// "zigzag" (back and forth, linked at depth) or "one_way" (every pass the same way,
-    /// re-entering from above the stock).
+    /// re-entering from above the stock); finishing also "rings" (Kiri:Moto set K5: offsets in
+    /// from the area's edge, see [`crate::strategy::three_axis::area_rings`]).
     #[serde(default = "default_pattern")]
     pub pattern: String,
     /// One-way passes: "climb" or "conventional" (M3 / clockwise spindle).

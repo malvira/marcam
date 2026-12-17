@@ -7388,6 +7388,82 @@ try {
     check("area: \"Expand area\" -0.3: planned again, clean", c.offset === -0.3 && c.moves > 10 && !c.red.length && !c.error && c.tabs.every((x) => /OK/.test(x)), JSON.stringify(c));
     await clean("kiri area");
   }
+  // ---------------------------------------------------------------- kiri rings
+  // (Kiri:Moto set, K5) 3D parallel finishing in rings: the pocket's surface on kiri_set picked,
+  // finished in rows, then the pattern set to rings: fewer points, planned clean
+  if (want("kiri rings")) {
+    const still = () => waitFor(async () => { const a = await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()"); await sleep(250); return a === (await read("window.__marcam.state.three.camera.position.toArray().map((x) => x.toFixed(3)).join()")); }, "the view still", 20000).catch(() => {});
+    await S("Page.navigate", { url });
+    await appUp();
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "op_tests", "kiri_set.stl")], nodeId });
+    }
+    await waitFor(() => partDrawn(), "the bin drawn", 120000 * SLACK);
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=vise]")) {
+      await click("#treeDetails [data-setkind=vise]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = [...s.options].find((o) => o.textContent.trim() === '3D parallel finishing')?.value ?? ''; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose metal 3\\.175 x 10"), "the library", 15000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose metal 3\\.175 x 10");
+    await waitFor(() => read("!!document.querySelector('#opForm [name=pattern]')"), "the finish's form", 60000);
+    await settled();
+    const choices = await read("[...document.querySelector('#opForm [name=pattern]').options].map((o) => o.value)");
+    check("rings: the 3D parallel finish's pattern offers rings", choices.includes("rings"), JSON.stringify(choices));
+    // the pocket's surface (its floor, the dome, the filleted walls)
+    const pred = "(x) => x.kind === 'surface' && /^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)/.test(x.label)";
+    await waitFor(() => read("!!window.__marcam.state.tree.pickMesh && !!window.__marcam.state.tree.pick?.list?.length"), "rings: picking", 60000);
+    await still();
+    let at = await read(faceAt(pred));
+    for (const vw of ["iso", "front", "back"]) {
+      if (at) break;
+      await read(`window.__marcam.setView('${vw}', {})`);
+      await sleep(500);
+      await still();
+      at = await read(faceAt(pred));
+    }
+    if (at) {
+      await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] });
+      await S("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await S("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(1200);
+    }
+    const idle = () => waitFor(() => read("window.__marcam.planIdle() && document.body.dataset.state !== 'busy'"), "planned", 300000 * SLACK).catch(() => {});
+    await idle();
+    await settled();
+    const look = async () => read(`(() => { const vis = ${VISIBLE}; const st = window.__marcam.state; const s = st.tree.doc.setups.find((x) => x.id === st.tree.setup); const op = s.operations.find((o) => o.type === 'raster3d') || null; const t = [...document.querySelectorAll('#summary *')].filter((e) => vis(e)).map((e) => e.textContent.trim()); const moves = (st.result?.programs || []).reduce((n, p) => n + (p.toolpath?.points?.length || 0) / 4, 0); return { pattern: op?.pattern, faces: (op?.geometry || []).find((g) => g.kind === 'faces')?.faces?.length || op?.picks?.length || 0, moves, red: t.filter((x) => /GOUGE/.test(x)).slice(0, 2), tabs: [...document.querySelectorAll('#tabs button')].filter((b) => vis(b)).map((b) => b.textContent), error: vis(document.getElementById('error')) ? document.getElementById('error').textContent : '' }; })()`);
+    const a = await look();
+    await shot("rings_rows");
+    check("rings: the pocket's surface picked, finished in rows, clean", a.faces >= 1 && a.moves > 100 && !a.red.length && !a.error && a.tabs.length >= 1 && a.tabs.every((x) => /OK/.test(x)), JSON.stringify(a));
+    await read("(() => { const s = document.querySelector('#opForm [name=pattern]'); s.value = 'rings'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await settled();
+    await idle();
+    await settled();
+    const b = await look();
+    await read("window.__marcam.setView('iso', {})");
+    await sleep(1200);
+    await shot("rings_planned");
+    check("rings: set to rings, planned again clean, fewer points than the rows",
+      b.pattern === "rings" && b.moves > 100 && b.moves < a.moves && !b.red.length && !b.error && b.tabs.every((x) => /OK/.test(x)), JSON.stringify({ rows: a.moves, rings: b.moves, ...b }));
+    await clean("kiri rings");
+  }
   // ---------------------------------------------------------------- kiri drill
   // (Kiri:Moto set, K7) drilling's extras on kiri_set: a hole picked, Mark only and Dwell in the
   // form; marked: one feed down each hole, fewer points; a dwell: G4 at each hole's bottom

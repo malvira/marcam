@@ -8,6 +8,12 @@
   or centre drill before the drill, or holes to drill by hand. Dwell holds the drill at the
   bottom of each hole for some seconds (G4, or G82 when written as a canned cycle).
 
+### Ring finishing (Kiri:Moto set K5, 2026-12-17)
+
+- 3D parallel finishing has a new pattern, rings: passes stepping in from the edge of the area
+  (the X and Y ranges, or the faces picked), each following the surface, the next reached
+  without lifting. A pocket's floor or a round area is finished with no row ends at its walls.
+
 ### Pocket areas (Kiri:Moto set K4, 2026-12-17)
 
 - A pocket's picks at one top and depth are now one area, cleared as one, instead of each

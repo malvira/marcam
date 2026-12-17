@@ -120,6 +120,9 @@ export const RECIPES = {
     // with a 0.2 mm finish cut, and the area shrunk 0.3 mm off the walls
     await op(app, "Pocket (3-axis)", T.flat25, ["^Flat face at Z-(1\\.00|0\\.50),"], {});
     await op(app, "Pocket (3-axis)", T.flat25, ["^Flat face at Z-(1\\.00|0\\.50),"], { walls_only: true, area_offset: -0.3 });
+    // K5 before: the pocket's surface finished in rows; after: in rings from its edge in
+    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "zigzag" });
+    await op(app, "3D parallel finishing", "Ball nose metal 3\\.175 x 10", ["^Surface Z-1(1\\.00|0\\.50)\\.\\.-(1\\.00|0\\.50)"], { pattern: "rings" });
     // K7 before: the two through-holes pecked; after: spotted (mark only, a dwell), then drilled
     // with a dwell at the bottom
     await op(app, "Drilling / pecking (3-axis)", T.drill3, ["^Hole 4\\.00", "^Hole 4\\.00"]);

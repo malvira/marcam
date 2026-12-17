@@ -4340,10 +4340,21 @@ pub fn raster3d_on(
     if !rough && matches!(op.pattern.as_str(), "spiral" | "radial" | "morph") {
         return round_finish(b, dc, sel, rest, stock.max[2], safe, op, step);
     }
+    // (Kiri:Moto set, K5) rings stepping in from the area's edge instead of rows
+    if op.pattern == "rings" {
+        if rough {
+            return Err("pattern \"rings\" is a finishing pattern (3D parallel finishing)".into());
+        }
+        return rings_on(b, dc, sel, rest, bigger, stock, safe, op, step);
+    }
     let one_way = match op.pattern.as_str() {
         "zigzag" => false,
         "one_way" => true,
-        p => return Err(format!("pattern {p:?}: use \"zigzag\" or \"one_way\"")),
+        p => {
+            return Err(format!(
+                "pattern {p:?}: use \"zigzag\", \"one_way\" or \"rings\""
+            ))
+        }
     };
     // one-way climb (M3 spindle): the uncut side (+w, the next passes) on the tool's right,
     // so the passes run along -u
@@ -5107,6 +5118,268 @@ fn flat_pass(
 }
 
 /// Where the tool rests on the selected faces (see [`super::rotary_finish::on_faces`]).
+/// The grid a ring finish's area is sampled on: a third of the stepover, 0.05 to 0.5 mm.
+fn rings_cell(step: f64) -> f64 {
+    (step / 3.0).clamp(0.05, 0.5)
+}
+
+/// (Kiri:Moto set, K5) The tool-centre rings of an area, from its edge in, `step` apart: the
+/// area is where `inside` holds on a grid `h` mm apart over `x` x `y`; its distance in from the
+/// edge (a Euclidean distance transform of the grid) traced at each ring's distance. Outermost
+/// first; each closed (its first point again at the end), counter-clockwise round the outside.
+pub fn area_rings(
+    x: [f64; 2],
+    y: [f64; 2],
+    h: f64,
+    step: f64,
+    inside: &dyn Fn([f64; 2]) -> bool,
+) -> Vec<Vec<[f64; 2]>> {
+    let (x0, x1) = (x[0].min(x[1]), x[0].max(x[1]));
+    let (y0, y1) = (y[0].min(y[1]), y[0].max(y[1]));
+    // a cell of margin round it: outside
+    let (gx, gy) = (x0 - h, y0 - h);
+    let nx = (((x1 - x0) / h).ceil() as usize + 3).max(3);
+    let ny = (((y1 - y0) / h).ceil() as usize + 3).max(3);
+    let mut mask = vec![false; nx * ny];
+    for j in 1..ny - 1 {
+        for i in 1..nx - 1 {
+            let p = [gx + i as f64 * h, gy + j as f64 * h];
+            if p[0] <= x1 + 1e-9 && p[1] <= y1 + 1e-9 {
+                mask[j * nx + i] = inside(p);
+            }
+        }
+    }
+    let d2 = edt(&mask, nx, ny);
+    // inside: how far in (to the middle between this sample and the nearest outside one)
+    let d: Vec<f64> = mask
+        .iter()
+        .zip(&d2)
+        .map(|(&m, &q)| if m { (q.sqrt() - 0.5) * h } else { -0.5 * h })
+        .collect();
+    let field = crate::offset::DistanceField {
+        x0: gx,
+        y0: gy,
+        h,
+        nx,
+        ny,
+        d,
+    };
+    let deepest = field.max();
+    if deepest <= 0.0 {
+        return Vec::new();
+    }
+    let mut levels = Vec::new();
+    // (the first half a sample in: the area's edge, on its side)
+    let mut l = 0.5 * h;
+    while l < deepest {
+        levels.push(l);
+        l += step;
+    }
+    if let Some(&last) = levels.last() {
+        if deepest - last > 0.6 * step {
+            levels.push(0.5 * (deepest + last));
+        }
+    }
+    let mut out = Vec::new();
+    for level in levels {
+        for lp in field.loops(level) {
+            let mut lp = crate::offset::simplify(&lp, 0.25 * h);
+            // (the edge is found between samples: held to the ranges)
+            for q in &mut lp {
+                q[0] = q[0].clamp(x0, x1);
+                q[1] = q[1].clamp(y0, y1);
+            }
+            if lp.len() < 4 {
+                continue;
+            }
+            if lp.first() != lp.last() {
+                lp.push(lp[0]);
+            }
+            out.push(lp);
+        }
+    }
+    out
+}
+
+/// Squared distance (in cells) from each cell of `mask` to the nearest cell that is not in it
+/// (Felzenszwalb and Huttenlocher's transform, by rows then columns).
+fn edt(mask: &[bool], nx: usize, ny: usize) -> Vec<f64> {
+    const FAR: f64 = 1e20;
+    let mut g: Vec<f64> = mask.iter().map(|&m| if m { FAR } else { 0.0 }).collect();
+    let line = |f: &[f64]| -> Vec<f64> {
+        let n = f.len();
+        let mut out = vec![0.0; n];
+        let mut v = vec![0usize; n];
+        let mut z = vec![0.0f64; n + 1];
+        let mut k = 0usize;
+        z[0] = f64::NEG_INFINITY;
+        z[1] = f64::INFINITY;
+        for q in 1..n {
+            loop {
+                let p = v[k];
+                let s = ((f[q] + (q * q) as f64) - (f[p] + (p * p) as f64))
+                    / (2.0 * (q as f64 - p as f64));
+                if s <= z[k] && k > 0 {
+                    k -= 1;
+                    continue;
+                }
+                if s <= z[k] {
+                    // (k = 0: replaces the first)
+                    v[0] = q;
+                    z[1] = f64::INFINITY;
+                    break;
+                }
+                k += 1;
+                v[k] = q;
+                z[k] = s;
+                z[k + 1] = f64::INFINITY;
+                break;
+            }
+        }
+        k = 0;
+        for (q, o) in out.iter_mut().enumerate() {
+            while z[k + 1] < q as f64 {
+                k += 1;
+            }
+            let p = v[k];
+            *o = (q as f64 - p as f64).powi(2) + f[p];
+        }
+        out
+    };
+    for j in 0..ny {
+        let row = line(&g[j * nx..(j + 1) * nx]);
+        g[j * nx..(j + 1) * nx].copy_from_slice(&row);
+    }
+    for i in 0..nx {
+        let col: Vec<f64> = (0..ny).map(|j| g[j * nx + i]).collect();
+        let col = line(&col);
+        for j in 0..ny {
+            g[j * nx + i] = col[j];
+        }
+    }
+    g
+}
+
+/// (K5) A 3D parallel finish in rings: the area (the X and Y ranges; with faces picked, where the
+/// tool rests on them) cut ring by ring from its edge in, each dropped onto the surface, the next
+/// reached at depth when the way there stays in the area.
+#[allow(clippy::too_many_arguments)]
+fn rings_on(
+    b: &mut Builder,
+    dc: &DropCutter3,
+    sel: Option<&DropCutter3>,
+    rest: Option<&RestMap>,
+    bigger: Option<&RestFinish>,
+    stock: &StockBox,
+    safe: f64,
+    op: &Raster3d,
+    step: f64,
+) -> Result<(), String> {
+    let floor = op.floor;
+    let d = 2.0 * dc.cutter.radius();
+    let in_area = |p: [f64; 2]| sel.is_none_or(|s| on_sel(dc, s, p[0], p[1]));
+    let h = rings_cell(step);
+    let mut rings = area_rings(op.x_range, op.y_range, h, step, &in_area);
+    if rings.is_empty() {
+        return Err("rings: no area to finish (the ranges, or the faces picked, are empty)".into());
+    }
+    let climb = op.direction != "conventional";
+    for r in &mut rings {
+        // (anticlockwise round the outside: climb with a clockwise spindle; resampled at the
+        // sample spacing)
+        let mut area2 = 0.0;
+        for w in r.windows(2) {
+            area2 += w[0][0] * w[1][1] - w[1][0] * w[0][1];
+        }
+        if (area2 > 0.0) != climb {
+            r.reverse();
+        }
+        let mut q = vec![r[0]];
+        for w in r.windows(2) {
+            let len = (w[1][0] - w[0][0]).dhypot(w[1][1] - w[0][1]);
+            let m = ((len / op.sample.max(0.01)).ceil() as usize).max(1);
+            for k in 1..=m {
+                let t = k as f64 / m as f64;
+                q.push([
+                    w[0][0] + (w[1][0] - w[0][0]) * t,
+                    w[0][1] + (w[1][1] - w[0][1]) * t,
+                ]);
+            }
+        }
+        *r = q;
+    }
+    let surf = |x: f64, y: f64| dc.z_at(x, y, floor) + op.leave_z;
+    let top = stock.max[2];
+    b.comment("--- 3D finish: rings ---");
+    for level in levels(top, floor + op.leave_z, op.step_down.max(d * 0.05)) {
+        if crate::budget::over() {
+            break;
+        }
+        let held = std::cell::Cell::new(false);
+        let z_of = |x: f64, y: f64| {
+            let s = surf(x, y);
+            if level > s {
+                held.set(true);
+            }
+            s.max(level)
+        };
+        // (on the faces picked, tested along each ring and its link as rows test theirs: a ring is
+        // in the area only to its grid, and a link from the last one is a straight line; across a
+        // through-hole in the faces either dropped the tool down the hole, to the level, past the
+        // part's bottom: kiri_set, Z-20.6 with the floor at the block's bottom)
+        let inside = |p: [f64; 2]| {
+            in_area(p)
+                && rest.is_none_or(|r| {
+                    r.at(p[0], p[1]) > z_of(p[0], p[1]) + REST_MIN
+                        && r.bottom_at(p[0], p[1]) < level + op.step_down
+                })
+                && bigger.is_none_or(|g| g.cuts(p[0], p[1]))
+        };
+        let mut lifted = true;
+        let mut air: Option<[f64; 2]> = None;
+        let mut at: Option<[f64; 2]> = None;
+        for r in &rings {
+            if crate::budget::over() {
+                break;
+            }
+            // from where the last one ended: the nearest point of this one first, round it
+            let n = r.len() - 1;
+            let k = at.map_or(0, |a| {
+                (0..n)
+                    .min_by(|&i, &j| {
+                        let di = (r[i][0] - a[0]).dhypot(r[i][1] - a[1]);
+                        let dj = (r[j][0] - a[0]).dhypot(r[j][1] - a[1]);
+                        di.total_cmp(&dj)
+                    })
+                    .unwrap_or(0)
+            });
+            let ring: Vec<[f64; 2]> = (0..=n).map(|i| r[(k + i) % n]).collect();
+            masked_row(
+                b,
+                &inside,
+                &z_of,
+                &ring,
+                safe,
+                top,
+                op,
+                &mut lifted,
+                None,
+                &mut air,
+                false,
+                None,
+                // (rings link at depth themselves: no coasting, as before main's coast links)
+                false,
+            );
+            at = ring.last().copied();
+        }
+        leave(b, safe);
+        if !held.get() {
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn on_sel(dc: &DropCutter3, sel: &DropCutter3, x: f64, y: f64) -> bool {
     super::rotary_finish::on_faces(
         dc.z_at(x, y, f64::NEG_INFINITY),

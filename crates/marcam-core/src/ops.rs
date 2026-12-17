@@ -1009,6 +1009,10 @@ fn types() -> Vec<OperationType> {
             group: "finishing",
             params: {
                 let mut ps = raster_params();
+                // (Kiri:Moto set, K5) rings in from the area's edge
+                if let Some(pp) = ps.iter_mut().find(|p| p.name == "pattern") {
+                    *pp = p("pattern", "choice", "", "Back and forth linked at depth, or every pass the same way; a finish also: spiral (out from the range's middle), radial (spokes from it), morph (a spiral keeping the range's shape) or rings (offsets stepping in from the area's edge: the X and Y ranges, or the faces picked, each dropped onto the surface).").choices(&["zigzag", "one_way", "spiral", "radial", "morph", "rings"]);
+                }
                 let at = ps.iter().position(|p| p.name == "feed").unwrap_or(ps.len());
                 ps.insert(at, p("links", "choice", "", "Picked faces: from where a pass leaves them to where the next comes back, up to the safe height and down (lift) or along their edge at depth where that is quicker (coast).").choices(&["lift", "coast"]).opt(json!("lift")).adv());
                 ps.insert(at, p("skip_flats", "boolean", "", "Leave out the flats (where the tool rests on a level face): a flat finish does them (waterline Flat finish, a face).").opt(json!(false)).adv());
