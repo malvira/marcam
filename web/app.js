@@ -1032,8 +1032,11 @@ async function resetProject(msg, actions) {
 
 /** No results (a new or just opened project); `msg`, if given, says what to do. */
 function clearResults(msg, actions = ["add"]) {
-  // (results cleared because the project needs planning: live, it is planned now)
-  if (actions?.includes("generate") && autoOn()) setTimeout(liveLoaded, 0);
+  // (results cleared because the project needs planning: live, it is planned now, and no
+  // "Generate to plan" card with its Generate button over the view meanwhile: Mar, 2026-12-17,
+  // "this banner needs to go", shown for the 25 s an opened impeller took to show its saved
+  // toolpaths. Update automatically off: the card, as the way to plan)
+  if (actions?.includes("generate") && autoOn()) (setTimeout(liveLoaded, 0), (msg = ""));
   // the viewer's playback goes with them
   window.__marcam.machining?.reset?.();
   // (and the lines of a plan as it went)

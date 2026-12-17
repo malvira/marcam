@@ -906,7 +906,9 @@ toolpaths" ticked and again unticked; each opened in a fresh page: the first sho
 as it was, planned 0 operations, op4 still paused and op5 held, the box ticked; op4 resumed then
 plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths"; then the plain one opened again in the same page (its operations reused by the
 planning worker, none planned) and saved with the box ticked: the file holds every planned operation's
-toolpaths (Mar's impeller-15 held none).
+toolpaths (Mar's impeller-15 held none). While the first opens (Update automatically on) no
+"Opened ... Generate to plan its toolpaths." card nor Generate button shows over the view at any
+time (Mar, 2026-12-17: "this banner needs to go").
 
 The part scaled (Mar #30: the plate's dome, its typed pocket, holes and outline left where they are on the stock; Scale in the Part's Handles row: the arrows and rings
 gone, the cubes there, 100 % typed and Locked; its X cube dragged out half again, the percent said
