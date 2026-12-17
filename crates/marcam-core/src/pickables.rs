@@ -16,6 +16,7 @@
 
 mod open;
 mod rim;
+mod wall;
 
 use crate::det::Det;
 use crate::geometry::{face_regions, FaceRegion};
@@ -47,7 +48,7 @@ pub enum Frame {
 pub struct Pickable {
     /// Stable within a part: the kind and the face region(s) it comes from.
     pub id: String,
-    /// "hole", "boss", "pocket", "flat_face", "edge_loop", "surface", "cylindrical_band",
+    /// "hole", "boss", "pocket", "flat_face", "edge_loop", "wall", "surface", "cylindrical_band",
     /// "revolved_band".
     pub kind: String,
     /// What a person reads: "Hole 5.00 mm through, 12.00 deep".
@@ -1150,6 +1151,8 @@ fn xyz(mesh: &Mesh, infos: Vec<FaceRegion>, of: &[usize]) -> Vec<Pickable> {
             signature: Value::Null,
         });
     }
+    // closed vertical walls, inner and outer: what a contour traces (Mar's Gridfinity bin)
+    out.extend(wall::walls(mesh, &regions, of, &edge_tri));
     // (a pocket by its rim before one from a flat part of its floor: what a click on that
     // floor picks)
     // (one that goes through after them)
@@ -1311,12 +1314,13 @@ fn kind_order(k: &str) -> usize {
         "step",
         "flat_face",
         "edge_loop",
+        "wall",
         "outline",
         "surface",
     ]
     .iter()
     .position(|x| *x == k)
-    .unwrap_or(9)
+    .unwrap_or(10)
 }
 
 fn bbox(p: &[[f64; 2]]) -> ([f64; 2], [f64; 2]) {
@@ -1475,7 +1479,7 @@ pub fn accepts(op_type: &str) -> &'static [&'static str] {
         "thread_mill" => &["hole", "boss"],
         "chamfer" => &["hole", "pocket", "outline", "edge_loop"],
         "pocket" => &["pocket", "slot", "flat_face", "step"],
-        "contour" => &["edge_loop", "outline"],
+        "contour" => &["wall", "edge_loop", "outline"],
         "face" => &["flat_face", "step", "side_face"],
         "raster3d" | "rough3d" | "waterline" | "adaptive_finish" => {
             &["surface", "flat_face", "pocket", "hole", "side_face"]
@@ -1850,6 +1854,32 @@ pub fn apply(
                 json!(round_um(top - f(p, "bottom") + BREAKTHROUGH)),
             );
             notes.push(format!("cut out {BREAKTHROUGH} mm below the part's bottom to break through: hold the part (tabs, or the stock below it) so it does not come loose"));
+        }
+        "contour" if picks[0].kind == "wall" => {
+            // (Mar's Gridfinity bin) the wall traced with the side of the mill, from above (the
+            // stock's top: what is cut already is passed over in the air) down to its foot
+            let p = picks[0];
+            let top = cx.stock_top.unwrap_or(f(p, "top")).max(f(p, "top"));
+            let over = f(p, "overhang");
+            // under an overhang (a lip's ledge over a pocket's wall): as close as a cutter from
+            // above gets, that far off the wall
+            let path = if over > 0.0 && p.data["reach"].is_array() {
+                notes.push(format!(
+                    "the part hangs {over:.2} mm over this wall above its foot: a cutter from above cannot reach under it, so the contour keeps {over:.2} mm off the wall (as close as it gets without cutting the part)"
+                ));
+                p.data["reach"].clone()
+            } else {
+                p.data["path"].clone()
+            };
+            v.insert("path".into(), path);
+            // (Mar: "have the end mill circle around the wall in a spiral") down it in one ramp
+            v.insert("spiral".into(), json!(true));
+            v.insert("side".into(), p.data["side"].clone());
+            v.insert("top".into(), json!(round_um(top)));
+            v.insert(
+                "depth".into(),
+                json!(round_um((top - f(p, "bottom")).max(0.01))),
+            );
         }
         "contour" => {
             let p = picks[0];

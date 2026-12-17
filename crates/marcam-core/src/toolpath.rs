@@ -64,6 +64,11 @@ pub enum Move {
         /// is found on its own line of the file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verbatim_at: Option<Box<Vec<u32>>>,
+        /// Planned on the stock the operations before it left (a 3-axis facing or pocket that
+        /// skips what they cleared): the first of them (by number). Posted without any of the
+        /// operations from that one up to it, it would cut stock it took for air.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_stock_from: Option<u32>,
     },
     /// Load a tool and start the spindle.
     ToolChange { tool: u32, rpm: u32 },
@@ -153,6 +158,10 @@ pub struct Toolpath {
     /// Safe radius (rotary) or safe Z (3-axis) for rapids.
     pub safe_r: f64,
     pub moves: Vec<Move>,
+    /// (survey item 49) Its corner reliefs (see [`Builder::reliefs`]): the block simulation
+    /// reports what they cut below the part apart from gouges.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reliefs: Vec<[f64; 5]>,
     /// Replaces the machine's origin comment (3-axis programs state their own zero).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_comment: Option<String>,
@@ -246,6 +255,14 @@ pub struct Builder {
     /// Moves being planned in another frame, to be rewritten (an indexed angle's, in the
     /// machine frame at A = index, turned into general moves once done): not told until then.
     pub hold: bool,
+    /// A link (survey item 27, [`crate::job::Link::StayDown`]) has left the tool over the next
+    /// entry, below the safe height: the entry goes straight down from there, not by the safe
+    /// height (taken by the entry).
+    pub linked: bool,
+    /// (survey item 49) The corner reliefs planned so far: [x, y] where each leaves the walls'
+    /// lap, [x, y] where it reaches, the tool's radius. They cut past the part's walls into its
+    /// sharp corners as asked: the gouge checks report them apart.
+    pub reliefs: Vec<[f64; 5]>,
 }
 
 impl Default for Builder {
@@ -267,6 +284,8 @@ impl Builder {
             stream: None,
             ticks: 0,
             hold: false,
+            linked: false,
+            reliefs: Vec::new(),
         }
     }
 
@@ -314,6 +333,7 @@ impl Builder {
             cycle: None,
             verbatim: None,
             verbatim_at: None,
+            on_stock_from: None,
         });
     }
 

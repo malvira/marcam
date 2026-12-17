@@ -44,7 +44,10 @@ sh scripts/check.sh --fast
   `tests/fixtures/gouge_touch/`, each move there also measured exactly against the triangles;
   until 2026-12-12 the check read 1.57 and 0.50 mm into the part, the moves 0 mm), and
   the most left beside a wall along the ray (`left_walls.rs`, under a second: a fin 0.1 mm
-  thicker than the part's reads 0.1, not the 0.9 along the ray);
+  thicker than the part's reads 0.1, not the 0.9 along the ray), and in-process stock for 2D vise
+  operations (`in_process.rs`, about 6 s: until 2026-12-14 a facing or a pocket after a deeper cut
+  fed over it again at every level), and adaptive roughing's flats (`rough_flats.rs`, about 4 s: until
+  2026-12-14 a pocket's floor between two step-downs was left up to a step-down high);
 - the command line (its tests and its unit tests: `simulate` starting from a stock from a file, on
   the 4th axis and in a vise, since 2026-12-10: it said the file was "not given"; `convert --bundle`
   keeping that file; left3d's "left under an overhang" line; `run` failing a G0 descent whose 6 mm
@@ -57,7 +60,11 @@ sh scripts/check.sh --fast
 - `e2e.mjs` in its fast form (the app loads, plans, simulates, plays, saves G-code);
 - `usereye.mjs --fast` (the core path as a person drives it, and a tool added from the library both
   ways, File > Save and an operation's picking started while a plan holds its worker:
-  `?testPlanBusyMs=N` makes each plan hold it N ms longer).
+  `?testPlanBusyMs=N` makes each plan hold it N ms longer), and the sections in its `IN_FAST`: "the
+  warnings and errors bar" (`tests/fixtures/near_miss.marcam.toml` clean, "0 issues";
+  `tests/fixtures/warnings_bar.marcam.toml`: 1 error and 2 warnings in the badges, folded, opened with a
+  click and folded again, its limits' entries and the near miss's link into the playback; in light and in
+  dark, about a minute). Other sections read the bar's boxes opened (`SUMMARY_LINES`, `openIssues`).
 
 Rules:
 
@@ -82,13 +89,119 @@ adapter, the Python wheel, the whole `e2e` and `usereye`, `same_plan`, `exact_sa
 `MARCAM_SKIP_STEP=1` leaves it out). It runs every check whatever fails; `--stop` ends at the
 first failure.
 
+V-carve upgrades (survey item 32): `crates/marcam-core/tests/vcarve_inlay.rs` (not in
+`--fast`): an arrow V-carved in rows and in offset loops, simulated at 0.05 mm (the walls off the
+V by the rows' ridges, true with loops); its male plug turned over in the pocket (no cell lower
+than the floor, the glue gap on the walls); `raster_and_none_are_as_they_were`. The usereye
+section "v-carve inlays" opens `tests/fixtures/vcarve_inlay/vcarve_inlay_before_after.marcam`. `a_plug_deeper_than_the_v_is_warned_of`: a plug 2.2 mm deep with the 1.59 mm V is
+warned of, 1.5 mm not. On the op test part (`tests/op_parts_survey32.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's V-carve of the letters "OK" as rows and as offset loops, simulated on 0.02 mm cells against the V's depth: both clean, neither leaves a cell uncut (the loops had left the neck between the O and the K), nothing cut outside the letters, each within a fifth of its time (rows 391 s, loops 434 s). Its reference is the letters alone since op_block's op16 lost its paths (e1fb4f8f, 12-13: it carved the 20 x 8 mm rectangle round them before, rows 892 s, loops 934 s); with the rectangle still in the reference it counted 369,438 cells uncut and 0.97 mm cut outside.
+
+Bull nose (survey item 41): `crates/marcam-core/tests/bullnose.rs` on
+`tests/fixtures/bullnose/bullnose_before_after.marcam` (a plate with a shallow dish): cut with
+the real bull nose in the simulation, the bull-nose plan gouges nothing, leaves less than the
+flat-model plan, and no more than 0.02 over passes 0.1 apart (the dish's hollow, 0.05 deep under
+the 4 mm flat, no stepover reaches); the profile and floor scallop formula. The usereye section
+"bull nose" opens the same project. On the op test part: `op_parts_survey41.rs` runs `op_block`'s op10 (the dome's raster3d finish, its faces picked, over its own range, after the rough3d) with a 3.175 mm cutter with 0.5 mm corners, 0.02 scallop, as a square flat and with `corner_radius = 0.5`: both clean; cut by the real bull nose, most left on the dome 0.301 to 0.0164 mm, 589 to 927 s, and the bull nose never over twice the flat's time (the stepover search once counted the pocket's walls and the part's sides and fell to about 0.02 mm: 13,464 s).
+
+Round finishing (survey item 37): `crates/marcam-core/tests/round_finish.rs` on
+`tests/fixtures/round_finish` (a dome on a plate): rows against spiral, radial and morph, a 3.175
+ball 0.3 apart; none gouges or leaves more than the rows, radial leaves less on average. `rows_as_fine_as_radial` (ignored; run with
+`--ignored`) prints rows 0.2 to 0.1 apart, for the equal-quality comparison. The
+usereye section "round finishing" opens `tests/fixtures/round_finish/round_finish_before_after.marcam`. On the op test part: `op_parts_survey37.rs` finishes `op_block`'s dome (after its rough3d) over a 16 x 16 range in rows and with `pattern = "spiral"`: both clean, the spiral 447 to 171 s; on this steep-footed dome it leaves more than the rows (mean 0.0085 to 0.0130, most 0.067 to 0.101 mm), banded.
+
+Hole order and chip breaking (survey item 34): `crates/marcam-core/tests/hole_order.rs`: 30
+scattered holes drilled as given and in the shortest order (every hole once, under 60% of the
+travel, less time); chip breaking (less time, out of each hole once); `as_given_is_as_it_was`.
+The usereye section "hole order" opens `tests/fixtures/holes/holes_before_after.marcam`. On the op test part: `op_parts_survey34.rs` drills four of `op_block`'s hole centres (drill-3, 3 mm pecks) as given against `order = "shortest"` with `chip_break = 0.3`: both clean, the travel between holes 47.4 to 29.3 mm, out of each hole once, the drilling 107.2 to 104.8 s.
+
+2D rest machining (survey item 43): `crates/marcam-core/tests/rest_pocket.rs` on
+`tests/fixtures/rest2d/rest2d_before_after.marcam` (a pocket with sharp corners and a 4 mm slot,
+6 mm then 2 mm): the rest pocket leaves no more than the whole one, in no more time (137 to 129 s: main's pocket already skips the stock the 6 mm cleared, v7.14.2). The
+usereye section "rest pocket" opens the same project. On the op test part: `op_parts_survey43.rs` clears `op_block`'s flat-floor pocket (12 x 10, corners r 2) with a 6 mm flat added to the project, then the part's 3.175 mm all over again or with `rest_tool` = the 6 mm: both clean, nothing left in the pocket either way (the 6 mm alone leaves its corners), the 3.175 pass 234 to 114 s.
+
+Contour walls (survey item 28): `crates/marcam-core/tests/contour_passes.rs` (not in `--fast`;
+`contour_walls.rs` is the picked walls') cuts a 40 x 20 outline on a vise as the contour was and
+with each new setting (ramp, Spiral with them, the ramp winning over Spiral, Round corners and Slot feed with them, passes side by side, finishing and spring pass, overlap with leads, ramped tabs, an open path): the part inside
+the outline the same, the wall reached, the NC clean, no rapid through the stock; ramped or with Spiral, no
+plunge; ramped tabs as high and with more at the foot; `none_set_is_as_it_was` checks the default
+plans the same moves. The usereye section "contour walls" opens
+`tests/fixtures/contour_walls/contour_walls_before_after.marcam` (the part's `.scad` beside it):
+the fields as set, clean, no plunge into the stock. On the op test part (`tests/op_parts_survey28.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out with tabs as it was and with the wall settings (3 degree ramp, two passes, finishing and spring pass, overlap, 30 degree tab ramps): both clean, straight-down feeds into the stock 40 to 2 (in the slot), the tabs 41.6 to 50.0 mm3, 1144 to 2393 s.
+
+Corner rest finishing (survey item 33): `crates/marcam-core/tests/corner_rest.rs` (not in
+`--fast`): a pocket filleted 0.6 mm finished by a 3.175 ball and rest-finished by a 1 mm ball in
+rows and along the corners, simulated at 0.05 mm against the part (0.3 mm in from the walls: a
+cell straddling a vertical wall reads its full height): no more left, less time;
+`parallel_is_as_it_was`. The usereye section "corner rest" opens
+`tests/fixtures/corner_rest/corner_rest_before_after.marcam`. On the op test part (`tests/op_parts_survey33.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s round pocket and dome, a 3.175 ball's parallel finish, then the 2 mm ball's rest finish in rows and along the corners: both clean, the most left in the pocket 1.181 to 0.464 mm, the mean 0.038 to 0.037, 945 to 3030 s.
+
+Workholding check and automatic tabs (survey item 31): `crates/marcam-core/tests/holding.rs`
+(not in `--fast`): an L-shaped plate cut out right through, with no tabs said to be loose, with
+tabs not; even tabs at its corners, `tab_place = "auto"` clear of them (the tabs found in the
+simulated block); `even_is_as_it_was`; a thin grip, and a block turned over with a step along a
+Y face gripped where it was cut away. The usereye section "workholding" opens
+`tests/fixtures/holding/holding_before_after.marcam`. On the op test part (`tests/op_parts_survey31.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s cut-out, its 4 tabs evenly (each on a corner's round, 2.8 mm from the corner) and `tab_place = "auto"` (8.1 mm): both clean and held; the cut stops short of the bottom, so with no tabs it is held too; cut right through with no tabs the jaw check says 1892 mm2 is loose, with tabs it does not.
+
+Links between cuts (survey item 27): `crates/marcam-core/tests/linking.rs` (not in `--fast`) plans
+a shaped pocket round two islands, a rectangle, facing, facing to the stock's edges round a boss
+(`tests/fixtures/link_plate`, its `.scad` beside it), contours with tabs and with leads, engraved and
+V-carved text, each with `link` retract and stay_down, and checks the NC is clean, no rapid goes
+through the stock, the simulated block is the same (the volume cut within 0.1%) and staying down is
+never slower. The usereye section "facing to the stock's edge" sets Links to stay_down: fewer lifts,
+no gouge, the NC clean. On the op test part (`tests/op_parts_survey27.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s facing, flat-floor pocket, engraving, V-carve and cut-out, each with `link = "stay_down"` and `retract`: all clean, none slower, rapids up 972 to 521 mm, 2428 to 2386 s (1313 to 719 mm before main's rest-aware facing and V-carve changes), the same block left (all five together, simulated).
+
+Flat areas (survey item 29): `crates/marcam-core/tests/flats.rs` (not in `--fast`) roughs and
+waterlines `tests/fixtures/flats` (`flats.scad`: flats at -0.7, -3.4, -2.3 and -5.6 under 1 mm
+levels) as before and with `flat_levels` / `flat_finish`: the adaptive roughing leaves only its stock on
+every flat (0.20; main's level at each flat), the flat finish leaves none, the NC clean,
+no new rapid through the stock; `off_is_as_it_was` checks the default plans the same moves. The
+usereye section "flat areas" opens `tests/fixtures/flats/flats_before_after.marcam`. On the op test part (`tests/op_parts_survey29.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s round pocket round the dome, its flat floor between the levels: the adaptive 3D roughing leaves its 0.25 mm on it (a level at each flat); the waterline after it with Flat levels and Flat finish 0.023 instead of 0.20; the parallel finish with `skip_flats` 915 to 838 s, the floor the same; all clean.
+
+Waterline levels from a scallop (survey item 30): `crates/marcam-core/tests/cusp_levels.rs`
+(not in `--fast`) cuts `tests/fixtures/cusp_dome` (a dome of radius 12 and a round boss) with
+a 3.175 ball as before (levels 0.1 apart) and with `scallop` 0.004: the worst scallop on the
+dome (two balls on the sphere, worked out exactly) and on the boss's wall within the target,
+fewer levels, less time; `levels_as_fine_as_the_scallop_take_longer` runs the equal-quality
+before (levels 0.12 apart, about the same worst scallop): more levels, longer;
+`off_is_as_it_was` checks a 0 scallop keeps the step-down's levels.
+The usereye section "waterline scallop" opens `tests/fixtures/cusp_dome/cusp_levels_before_after.marcam`. On the op test part (`tests/op_parts_survey30.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s waterline round the dome and down the round pocket's wall, levels 0.1 mm apart against a 0.005 mm scallop: worst scallop (worked out exactly) 0.0038 and 0.0040 mm, 40 to 35 levels, 951 to 685 s, both clean.
+
+Steep/shallow split (survey item 21): `crates/marcam-core/tests/steep_shallow.rs` on
+`tests/fixtures/steep/steep_before_after.marcam` (a dome to 53 degrees, roughed the same in
+both): the parallel finish to 33 degrees with a waterline from 27 leaves under 0.6 of what the
+parallel finish everywhere leaves on the steep sides, and gouges nothing (under 0.01 mm, read in
+3D against the mesh, `sim3::deviation3_mesh`); its setup "tight" (the parallel finish everywhere at a 0.0045 mm scallop)
+reaches the same finish on the steep sides. `on_near_vertical_walls` runs the same three on
+`steep_core_before_after.marcam` (a mould core, walls drafted to 82 degrees, a shallow top),
+measured across the surface: the split leaves under 0.6 of the parallel finish's, and tight
+(a 0.0015 scallop) as much as the split only in longer. Each cuts under 0.01 mm into the core
+(0.0049 since main's fix to a straight move down a wall under the top's rounded corners), the split
+no deeper than tight. The usereye section "steep shallow split" opens it.
+
+Short links (survey item 16): `crates/marcam-core/tests/short_links.rs` on
+`tests/fixtures/links/links_before_after.marcam` (a plate with 12 pins, zigzag roughing): fewer
+rapids up to the safe height, quicker, no rapid cuts, the same stock left. The usereye section
+"short links" opens the project. On the op test part (`tests/op_parts_survey16.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, after the facing, with `short_links` and without: both clean, rapids up to the safe height 152 to 58 (184 to 90 before main's roughing levels at each flat: the same 94 links kept low), a little quicker, the same block left.
+
+Feed from engagement (survey item 15): `crates/marcam-core/tests/feed_schedule.rs` on
+`tests/fixtures/feedsched/feedsched_before_after.marcam` (a dome roughed out of a block): as
+given its heaviest cuts remove over 180 mm3/s; with `mrr_cap` 120 no sideways cut much over 120,
+and the same stock left. Its setup "slow" (the feed as given lowered to F850, the same peak
+load) is the equal-load before. The usereye section "feed from engagement" opens the project. On the op test part (`tests/op_parts_survey15.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's 3D roughing after the facing, with `mrr_cap` 12 and without: both clean, the peak removal 23.7 down to 12.0 mm3/s, no sideways cut under 100 mm/min (it found moves under 0.01 mm scheduled at 2 mm/min dragging their neighbours down: they now keep their feed), the block the same, the time within 3% (672 s as given, 671 s capped: the slotting cuts slowed, the light passes at each flat and the air sped up).
+
+3D chamfer (survey item 42): `crates/marcam-core/tests/deburr3d.rs` on
+`tests/fixtures/deburr3d/deburr3d_before_after.marcam` (a block with a sloped top): the tip 0.5
+under the sloped edge all along in 3D (each chamfer line sampled every 0.25 mm); at one height
+from 0.5 deep at the high end to 5 mm in the air at the low end. The usereye section
+"3D chamfer" opens the same project. On the op test part: `op_parts_survey42.rs` chamfers `op_block` after its facing and corner shoulder, as set (the top face's outline at one height) and with `edges = "part"` over the shoulder's corner: both clean; the shoulder's outer edges 6 mm down are not chamfered as set, and with the part's edges the tip runs 0.5 mm below them all along (124 points), the top's and the boss's edges 0.5 below too.
+
 The flip wizard (survey item 36): `crates/marcam-core/tests/flip_wizard.rs` on
 `tests/fixtures/flip` (a pocketed plate in a block, cut out through with 4 tabs): after the wizard
 the cut-out is 8 deep without tabs, the flipped setup faces 4 mm, both setups plan; a second run
 or an unknown setup is refused and changes nothing. The usereye section "flip wizard" opens
 `tests/fixtures/flip/flip_before_after.marcam` (the before and the wizard's after side by side). Register: `register_dowels_go_on_the_flip_axis_beside_the_part`
 on `flip_register_before_after.marcam` (before: the vise stop alone; after: dowels), every
-program verified clean; the usereye section "flip register" opens it. On the op test part `op_block`: `tests/op_parts_survey36.rs` runs it on the vise setup: its cut-out as made (under the part, not through the block) left alone and the turned-over setup facing 5 mm; with the cut-out right through the block, stopped at the part's bottom with no tabs; every program clean, the facing's time in a band.
+program verified clean; the usereye section "flip register" opens it, and "the tree steady as times come in" opens it to check that no setup's name moves (0 px) as the first plan's times come in. On the op test part `op_block`: `tests/op_parts_survey36.rs` runs it on the vise setup: its cut-out as made (under the part, not through the block) left alone and the turned-over setup facing 5 mm; with the cut-out right through the block, stopped at the part's bottom with no tabs; every program clean, the facing's time in a band.
 
 Stock and setup suggestions (survey item 35): `crates/marcam-core/tests/suggest.rs` on
 `tests/fixtures/suggest` (a block with a top pocket, a bottom recess and a hole along X, drawn on
@@ -289,7 +402,7 @@ While fixing, rerun only what failed. Each suite runs alone:
 | one Rust test file | `cargo test -p marcam-core --test <name>` |
 | command line | `cargo test --release -p marcam-cli --lib --test cli` |
 | engine in WebAssembly | `node crates/marcam-wasm/js/test.mjs` |
-| JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs` (a part with a flat on one side centred on its own axis on the 4th axis; with a 33 MB ASCII STL read a piece at a time: the same triangles, its share read said, at least 15 MB a second; in the page: usereye's "a big ASCII STL", 134 MB imported and in a project, the page answering all the while, and a broken one's line said), `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
+| JS unit tests | `node web/tests/meshes.test.mjs`, `shading.test.mjs` (the part's smooth shading with sharp edges; on Mar's impeller from `fixtures-local` when it is there), `project.test.mjs` (a part with a flat on one side centred on its own axis on the 4th axis; with a 33 MB ASCII STL read a piece at a time: the same triangles, its share read said, at least 15 MB a second; in the page: usereye's "a big ASCII STL", 134 MB imported and in a project, the page answering all the while, and a broken one's line said), `surfacepick.test.mjs`, `exact_fence.test.mjs`, `scad.test.mjs`, `libraries.test.mjs` (every engine command that reads the project's tools gets the person's libraries), `uiscale.test.mjs` (View > Text size: its steps, Ctrl+Shift+= / - / 0 and not plain Ctrl+=, what is remembered; in the page: usereye's "text size", run with `--light` and `--dark`) (all in `web/tests/`). The harness refuses to serve an engine (`web/pkg`) that is not the checkout's: `node scripts/pkg-check.mjs` says why; `MARCAM_STALE_PKG_OK=1` runs anyway |
 | web app | `node web/tests/e2e.mjs` |
 | the CLI and the browser plan the same G-code | `node web/tests/same_plan.mjs` (needs the release CLI) |
 | stateful UI | `node web/tests/stress.mjs --only scenarios --match "<words>"`; a failure prints `--seeds` to replay |
@@ -303,13 +416,31 @@ While fixing, rerun only what failed. Each suite runs alone:
 | STEP | `sh scripts/check-step.sh` |
 | C ABI, embedding, FreeCAD, Python | `sh scripts/test-capi.sh`, `scripts/test-embed.sh`, `scripts/test-freecad.sh`, `scripts/test-python.sh` |
 
+In-process stock for 2D vise operations: `crates/marcam-core/tests/in_process.rs` (each operation from the
+material left in its way; a facing, a rect pocket, an outline pocket, ramped or not, and an adaptive pocket
+after a deeper pocket feed under 5% (adaptive 15%) of what they did over it, the simulated block the same as
+cutting everything; a facing or a pocket alone byte for byte as with in-process stock off), and usereye's
+"facing after a deeper cut" (`tests/fixtures/rest_facing/rest_facing.marcam.toml` opened: the facing's
+G-code under 30 mm over the cleared pocket, the program clean). An NC export of the facing without the
+pocket it skips (and none before it with the pocket): `in_process.rs` (`export::left_out` names the
+pocket; with it in the export or one before, nothing) and usereye's "an export without the cut it
+skips" (`tests/fixtures/rest_export`: the facing's export first not written, its row saying to tick
+pocket1; the pocket's export, then the facing's again, written).
+Adaptive 3D roughing's flats: `crates/marcam-core/tests/rough_flats.rs` (a block with a pocket whose
+floor is between two step-downs: a level at the floor, with the floors' stock to leave 0 and 0.2, the
+simulated floor at that height, no gouge; a floor on a step-down adds no level; survey item 45's ridge
+on its base, the step-downs spread evenly down to the base's flat, planned, not refused as too fine),
+and usereye's "rough to a
+flat floor" (`tests/fixtures/rough_flats/rough_flats.marcam.toml` opened: the roughing's G-code cuts at
+Z-6.3, the program clean).
+
 Pockets of any floor: `crates/marcam-core/tests/pocket_floor.rs` (the simulated block against the part, on
 filleted, domed, sloped, bowl, island and flat pockets, as a STEP's faces and an STL's) and usereye's "pockets of
 any floor" (a block from `web/tests/curved_pockets.mjs`, picked with clicks). Flat ones on a bar: `tests/bar_pocket.rs`, usereye's "a flat pocket on a bar, indexed" and "a rim pocket on a faced bar, indexed". (Rotary finishing of picked faces as a helix linked the shortest way in A, no move over half a turn: `tests/faces_a_links.rs`. Levels a hair over whole step-downs, no sliver pass, and exactly whole steps that many levels, the last at the floor: `three_axis`, `rotary_pocket` and `rotary_rough` unit tests. A drill's peck of 0, negative, not a number or tiny: `tests/drill_peck.rs`. A cell on a wall: `tests/wall_cells.rs`; a flat grazing a wall 0.08 mm is that deep, not the wall's 4 mm height,
 `tests/ridge_gouge.rs` the survey's 45° ridge finished adaptively: no gouge on the block in 3D, 0.3+ mm along Z,
 while 0.3 mm into a wall or a floor is still said. Finishes beside steep walls: `tests/steep_finish.rs` (a parallel finish down 82-degree walls kept off the top's rounded corners: `tests/steep_core_corners.rs`, 0.0050 mm, the path's own tolerance; 0.013 before), on the 4th axis `tests/steep_rotary.rs`; usereye's "finishes beside steep walls" and "a wall on the simulation's cells".) Open ones: `tests/pocket_open.rs` and usereye's
 "pockets open at the side", "pockets open on drafted sides", "the pockets of a STEP part" (`tests/fixtures/step/pockets.step`, made by
-`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed". A pocket picked and its chip hovered must light on
+`cargo run -p marcam-step --example pockets_step`; `crates/marcam-step/tests/pockets.rs`), "pockets on the 4th axis, indexed", "a pocket over a step" and "pockets that go through" (`web/tests/open_pockets.mjs`). Picks removed with ×: usereye's "every pick removed". A pocket's floor picked alone by a second click on it (the bracket: the pocket, then its flat floor face, 5 mm deep, planned clean, then nothing): usereye's "a pocket's floor picked alone". A pocket picked and its chip hovered must light on
 the part: counted as the pixels that turn amber, or that turn warmer (redder, less blue) than the same view at rest,
 as the selected pocket's faint blue depth faces are drawn over it (since 2026-12-09; full-27 counted only amber and
 went red).
@@ -338,26 +469,83 @@ through the bar in the simulation, the G-code verified; a full turn plans the sa
 
 Rotary flowline on blade sides: `tests/flowline_sides.rs` (each plan's G-code verified for the Z1's 4th axis; both sides of leaning blades, picked sides, the
 typed offset; `the_passes_turn_to_face_the_walls`: Y along the passes, the tool's angle to the faces) and
-usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off); the pencil pass
+usereye's "flowline facing the walls" (the finned hub, "Face the walls" on and off) and "flowline facing
+the walls from a typed Y offset" (a Y offset of 2 typed: Y still varies; `rotary_flowline.rs`'s
+`facing_the_walls_varies_y_from_a_typed_offset`, `flowline_budget.rs` the budget); the pencil pass
 along the blades' feet: `the_fillet_pencil_pass_cleans_the_corners` (what is left in the corners, with and
-without) and usereye's "fillet pencil pass"; round the blades' ends: `the_blade_edges_are_wrapped` (what
+without) and usereye's "fillet pencil pass" (survey item 8: Fillet pencil finds set to rolling_ball,
+clean); the rolling ball (`fillet_find`, survey item 8): `tests/fillet_pencil.rs` (not in `--fast`) on
+`tests/fixtures/filleted_hub` (its `.scad` beside it; twisted blades, a 1.5 mm fillet at their roots),
+foot against rolling_ball: what is left on the fillets with a 2 mm ball, a 4 mm one (bigger than the
+fillet), the fillets alone picked, and `foot_is_as_it_was`; round the blades' ends: `the_blade_edges_are_wrapped` (what
 is left on the edges, with and without; how far the ball's centre comes nearer the faces than its
 radius, the drop checks seeing a blade's height beside its end face), `no_wrap_past_the_part_or_the_x_range`
 (a blade that ends with the hub, a range that cuts one off: the same moves) and usereye's "blade edges
 wrapped" (`tests/fixtures/short_fin_hub.py`: the finned hub's fins ending 6 mm short); wall finishing: `wall_finishing_turns_to_face_the_walls`, `tests/rotary_flowline.rs`'s `wall_finishing_facing_the_walls_in_channels_narrower_than_the_ball` (ten fins, a ball wider than their channels: planned, clean, A not swinging back and forth) and `wall_finishing_facing_the_walls_writes_the_moves_it_needs` (four and ten fins: no more than 3 and 8 times the upright tool's moves)
 and usereye's "wall finishing facing the walls" (its G-code no more than 3 times the upright tool's lines); rotary adaptive finishing's steep levels:
-`adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls".
+`adaptive_finish_turns_to_face_the_walls` and usereye's "adaptive finish facing the walls". The rolling ball on the op test part `op_impeller`: `tests/op_parts_survey8.rs` runs its flowline on both blade sides over X -8..-4 with the pencil at the foot and by the rolling ball, unpicked and with the sides near the roots picked (all clean; the rolling ball jumps no more and leaves no more on the sharp roots, less where picked, in bands).
+
+The smooth lean (`lean: smooth`, survey item 3): `strategy/lean.rs`'s unit tests (the shortest path over
+(point, lean): a steady wanted lean followed, a flipping one smoothed within the cap, a blocked lean
+gone round, a split where nothing smooth goes on, the lean measured off the radius) and
+`tests/lean.rs` on twisted blades with 0.5 mm root fillets (`twisted`, written in the test; the same
+part as an OpenSCAD file in `tests/fixtures/twisted_blades/`): `the_smooth_lean_swings_a_less`
+(flowline sides, wall finishing and adaptive finishing, each per point and smooth: clean, no more A
+reversals, less rocking of the tool about its ball) and `per_point_is_as_it_was` (the same moves as
+with no `lean`); usereye's "smooth lean on twisted blades" (Lean in rotary flowline's form, set to
+smooth: clean, A turning back less often in its G-code, fewer lines). Side Y per stretch of X (survey
+item 4): `tests/lean.rs`'s `a_y_for_each_stretch_reaches_more` (blades leaning 0 to 28 degrees along X,
+the tool upright: no more left on their sides, measured from the ball's centres, fewer moves, less A
+travel) and the same usereye section (Side Y set to per_x: planned clean). The check between poses
+(survey item 10): `tests/lean.rs`'s `the_check_between_poses_sees_a_cut_corner` (two clear poses on a
+square bar's flats, A turning 90 degrees between: 0 at the ends, 2 mm into the corner between) and
+`between_poses_on_twisted_blades` (never less found between than at the ends, the same moves counted);
+the same usereye section (Pose check set to between: still clean). On the op test part `op_impeller`: `tests/op_parts_survey3.rs` runs its flowline on both blade sides over X -8..-4 per point and smooth (both clean; smooth: fewer A reversals, under 0.6 of the lean travel, fewer lines, each in a band).
+
+Field passes on picked faces (`passes: morph | geodesic`, survey items 5 and 6): `field.rs`'s unit
+tests (welding and the boundary, refining a long strip down to the edge length with the area and
+the boundary kept, a harmonic field linear on a flat and its level curves on the faces they cross,
+the heat distance near the true one, a linear field's gradient) and `tests/field_finish.rs` on
+twisted, leaning blades with root fillets: `morph_passes_cover_a_picked_blade_side` (a blade's side
+picked: angle, morph, morph with the smooth lean, geodesic; each clean, no gouge, and morph leaving
+no more on the side than angle, measured from the ball centres over points 0.2 mm apart, with the
+smooth lean in fewer moves), `morph_passes_cover_a_picked_channel_floor` (a channel's hub floor,
+whole strips of the hub picked) and `angle_is_as_it_was` (the same moves as with no `passes`);
+usereye's "field passes on picked faces". On the op test part `op_impeller`: `tests/op_parts_survey5.rs` picks one blade's side (painted triangles) and runs its flowline on both sides by angle and as the morph with the smooth lean (both clean; the morph leaves less of the pick over 0.05 mm and no worse a worst, each in a band).
+
+A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing). `tests/rotary_picked_body.rs` picks the rest instead, every face but that tip (Mar's impeller, its body picked): rotary adaptive finishing at 0 keeps off the tip, its steep levels joined over the tip's edge (at most 3,000 ways in and out: 2,729; 5,353 unjoined, 3,370 as v4.8.4 joined them), and no gouge.
 
 A narrow strip picked round the bar (Mar's impeller, one blade's tip): `tests/rotary_picked_strip.rs` on a hub with thin twisted fins whose tips fall towards the hub near one end (`tests/picked_strip/mod.rs`), the first fin's tip picked. Rotary adaptive finishing touches the part only on the tip (never the rest, hardly ever on its edge), with no sideways feed move of 2 mm or more and few rapids, and no gouge. A rotary flowline on the same pick likewise keeps off the rest and off the tip's edges (before: three quarters of its cut on them); `flowline_sides.rs`'s strays count only a ball that touches the part (a link lifted off the picks touches nothing). `tests/rotary_picked_body.rs` picks the rest instead, every face but that tip (Mar's impeller, its body picked): rotary adaptive finishing at 0 keeps off the tip, its steep levels joined over the tip's edge (at most 2,500 ways in and out: 2,357; 5,353 unjoined, 3,370 as v4.8.4 joined them, 2,729 before a level's piece was linked along the surface to the next below it), and no gouge.
 Rotary deburring of the same fins (`rotary_deburr_chamfers_a_crease_without_a_groove`): the crease where each fin's tip turns down is chamfered, and every tip of the V-bit is on a fin's surface, none buried under its slope.
 Rotary deburring of picked faces (its picks were dropped as rotary wall finishing's were, the operation had no `faces`): `tests/rotary_deburr_picked.rs`, one fin's tip picked on `picked_strip/mod.rs`'s hub: only that fin's edges are chamfered (1,099 tip points), none of the other two fins' (before: 1,099 and 1,100).
 A rotary pocket on picked faces (dropped the same way): `tests/rotary_pocket_picked.rs`, one channel's hub floor painted and picked on the same hub: only that channel is cleared (5,013 cuts), none in the other two (before: 7,963, 6,791 and 7,348 cuts across all three); in the fast gate (under a second).
 Rotary wall finishing under a blade leaning over its channel (Mar's impeller, the upper wall): `tests/rotary_wall_leaning.rs`, a hub with twisted blades with a lip over one side; along both walls the tip stays within 0.045 mm of its level (before: up the lip and down again), and no gouge.
+
 Rotary wall finishing on a picked wall (Mar: "It doesn't look like wall stays on the picked surfaces"; the operation had no `faces`, so the picks were dropped): `tests/rotary_wall_picked.rs`, one side of one fin of `picked_strip/mod.rs`'s hub picked, over the axis and facing the walls: every cut point touches that side alone, none the other fins, the hub or the side's edges (before: 30,570 of 36,639 points over the axis on the rest), no gouge; in the fast gate (3 s).
 Rotary flowline and wall finishing with a tapered ball: `tests/rotary_flowline.rs` (clean on the four-fin hub
 every way; down channels 1.8 mm wide a ball of its shank cannot reach) and usereye's "tapered ball in narrow
 channels" (`tests/fixtures/finned_hub10.stl`, written by `python tests/fixtures/finned_hub.py <file> 10`; its wall with Face the walls off, the program
 short enough to simulate to its end).
+Thin walls (survey item 44): `tests/thin_walls.rs` on
+`tests/fixtures/thin_walls/thin_walls_before_after.marcam` (a square tube, walls 2 mm, 12 deep,
+`tube.scad`), one contour of two regions: by region the wall stands 12 mm cut on one side only,
+by level (`order = "level"`) never more than its 1.5 mm level; the same cut length, the time
+within 5 %, no NC check issue. The usereye section "thin walls" opens the project and checks
+both setups plan. On the op test part (`tests/op_parts_survey44t.rs`, the shared helper `tests/op_parts/mod.rs`): op_block's outline (outside, no tabs) and its 8 mm hole (inside), one contour: by region the 3 mm wall between them stands 10.7 mm cut on one side, by level 0.4 (a step down); the same cut length, the time within 5 %, both clean.
+
+Corners as arcs (survey item 26): `tests/corner_arcs.rs` on
+`tests/fixtures/corner_arcs/corner_arcs_before_after.marcam` (a star with an L-shaped hole,
+`star.scad`, roughed the same, then one contour): with `corners = "round"` 12 fewer turns over
+45 degrees, a shorter path, G2/G3 written, the walls simulated the same, no gouge, no NC check
+issue. The usereye section "corner arcs" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26c.rs`, through the shared helper `tests/op_parts/mod.rs`): a contour round `op_block`'s top above the shoulder (7 mm, 18 levels), whose two corners where the shoulder meets the outline the tool goes round: sharp turns 54 to 18, arcs 72 to 108, the path 25 mm shorter, both clean; the part's own cut-out (rounded corners) the same length with round corners.
+
+Rest levels (survey item 26): `tests/rest_levels.rs` on
+`tests/fixtures/rest_levels/rest_levels_before_after.marcam` (a low dome and a 1-in-4 ramp,
+`terraces.scad`), adaptive 3D roughing 3 mm a level: with `rest_step = 0.5` the cells left more
+than 0.5 mm over the part (the block simulated at 0.1 mm) fall by more than a third and the mean
+left by half, no gouge, no NC check issue, under twice the time. The usereye section "rest
+levels" opens the project and checks both setups plan. On the op test part (`tests/op_parts_survey26s.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s 3D roughing round the dome, adaptive, 1.6 mm levels, with `rest_step = 0.5` and without: both clean; in the pocket the cells left over 1 mm 4,452 to 17, the mean left 0.67 to 0.41 mm, 387 to 747 s (12,562 to 6, 1.28 to 0.56 mm before main's roughing levels at each flat, which leave less without rest levels).
+
 Tool changer fit (survey item 44): `tests/changer_fit.rs` on
 `tests/fixtures/changer_fit/changer_fit_before_after.marcam` (a plate cut with eight tools,
 `plate.scad`, a Carvera): with the tools' own numbers the machine check refuses T7 and T8; with
@@ -406,6 +594,71 @@ Rotary pocket seam (survey item 17): `crates/marcam-core/tests/rotary_seam.rs` o
 part is quicker with no more entries of the clearing. The usereye section "rotary seam" opens it. `seam_wide_before_after.marcam`
 (5 mm ribs, wider than the tool) is the same project on a wider-rib bar, for review. On the op test part (`tests/op_parts_survey17.rs`, the shared helper `tests/op_parts/mod.rs`): op_impeller's rotary pocket after the roughing, seam at the start and on the part, each clean (gouge check 0.01 mm) and the part no more than 10% slower.
 
+Picked faces by contact (survey item 2): `crates/marcam-core/tests/picked_contact.rs` on
+`tests/fixtures/picked_contact/contact_before_after.marcam` (a bar with a pad, its flat top painted,
+tangent 3 mm fillets round it; a ball's rotary finish round the bar): by height the cuts go
+0.2 degrees or more past the top's edge (13.40 degrees), by contact they stop within 0.05 of it.
+The usereye section "picked by contact" opens it. On the op test part (`tests/op_parts_survey2.rs`, the shared helper `tests/op_parts/mod.rs`): op_sculpt's rotary setup, the along finish on its picked cylinder and the spiral on its picked revolved surface, by height and by contact: all clean; by contact the along finish stays on the cylinder (X -9..0) and cuts nothing into the part (by height 0.0036 mm), each pass from its edge to its edge, stepping over there (249 s either way; it had lifted at both ends of every pass, 885 s); the spiral is the same program either way.
+
+The order pieces are cut in (survey item 7): `crates/marcam-core/tests/order.rs` (not in `--fast`)
+plans rotary deburr and rotary adaptive finishing with `order` nearest and tour and compares the
+programs' estimates: the same cuts, clean, the tour never slower; on the studded bar
+(`tests/fixtures/studded_bar`, its `.scad` beside it) deburring in a tour takes under two thirds of
+the time. `nearest_is_as_it_was` checks the default plans the same moves as before. The usereye
+section "rotary deburr (4-axis simultaneous)" sets Order to tour: the same edges, clean.
+`strategy/order.rs` has its own unit tests. On the op test part `op_impeller`: `tests/op_parts_survey7.rs` deburrs its blades (op5, after the roughing) in the order found and in a tour (both clean; the same cuts and feed length, the rapids under 0.6 of the found order's, in a band).
+
+Flank cutting of ruled walls (survey item 26): `tests/ruled_flank.rs` on
+`tests/fixtures/ruled_blades/ruled_blades_before_after.marcam` (a hub with four blades twisted
+10 degrees over 40 mm at X -40..0, on the bar's frame, the stock 0.3 over each face): the waterlines with a 3.175 ball against
+`flank` with a 6 mm flat. It measures each blade-face point's distance from the nearest place
+the tool's surface reached: the flank program under a tenth of the time, nothing over 0.03 mm
+left and nothing cut into; no NC issue for either. `no_rapid_through_the_stock` runs the
+app's simulation (`simulate_job`) on both: no rapid through the stock (the first flank build
+came down G0 beside each blade, 8 through the 0.3 left on it). The usereye section "flank cut" opens the
+project and checks the after setup plans clean. `tests/op_parts_survey26f.rs` runs it on the op test part
+`op_impeller` (op4, waterlines with the 2 mm ball against `flank` with the 3.175 flat; the shared
+helper `tests/op_parts/mod.rs`): both plan clean (gouge <= 0.01 mm, no NC issue; the first flank
+build ran the flat 3.03 mm into the back disc and fed its descents at the cutting feed), the flank
+program under a tenth of the lines and 0.3 of the time, warning that it cut 8 walls short at the
+disc and cannot follow the blades' twist (mean 0.14 mm left on the faces against 0.013).
+
+Descents fed by the stock (survey item 45): `crates/marcam-core/tests/descents.rs` on
+`tests/fixtures/descents/descents_before_after.marcam` (item 38's ridge, roughed, then up and
+down its flanks; item 33's pocket, 3.175 then 1 mm ball rows): the same moves, marked descents,
+clean NC, quicker (about 45 s; the ridge's roughing is most of it; the project's rotary setups
+on item 3's blades are checked by the CLI run in the item's README, not here); `verify.rs`'s
+`marked_descents_may_run_at_the_cutting_feed`. The usereye section "descents by stock" opens it. On the op test part `op_impeller`: `tests/op_parts_survey45.rs` runs its wall finishing after its roughing with descents at the plunge feed and fed by the stock (both clean; the same moves, the stock's descents marked, the time saved and the marked runs each in a band).
+
+Skip flats (survey item 29): `crates/marcam-core/tests/skip_flats.rs` on `tests/fixtures/flats/skipflats_before_after.marcam` (a hump and flats; the waterline's flat finish, then a ball's parallel finish): with Skip flats at least a minute quicker, the block the same (mean left within a micron), no gouge. The usereye section "skip flats" opens it.
+
+Coastline links (survey item 47): `crates/marcam-core/tests/coast.rs` on `tests/fixtures/coast/coast_before_after.marcam` (a horseshoe's domed top picked): the after clean, at least 5% quicker, fewer rapids. The usereye section "coastline links" opens it. On the op test part: `op_parts_survey47.rs` runs `op_block`'s dome finish on its picked faces (after its rough3d) with `links` lift and coast: both clean, rapids 186 to 5, 505 to 428 s.
+
+Slot feed (survey item 48): `crates/marcam-core/tests/slot_feed.rs` on `tests/fixtures/slotfeed/slot_before_after.marcam` (a peanut pocket, the plate cut out): the after's full-width passes at 600 and the rest at 1000, no straight plunges, quicker than the code as before at 600 everywhere. The usereye section "slot feed" opens it. On the op test part: `op_parts_survey48.rs` runs `op_block`'s flat-floor pocket (as offset loops) and its cut-out (without tabs) before (F300), matched (F180 everywhere) and after (F300, `slot_feed = 0.6`, the contour in a `spiral`): all clean; after, the full-width passes at 180, the rest at 300, no straight plunge (26 before), 1854 s against matched 1940 s.
+
+Engraving projected onto a curved face (survey item 44): `tests/projected_engrave.rs` on
+`tests/fixtures/projected_engrave/projected_engrave_before_after.marcam` (an arch, top radius
+60; "MARCAM 44" 0.3 deep with a V-bit): before (below the flat top) under 30 % of the cutting
+points are 0.3 +- 0.05 below the arch and over half are in the air; with `project` over 99 %
+at 0.3 and none in the air; no NC issue. The usereye section "projected engrave" opens the
+project and checks the after setup plans. On the op test part: `op_parts_survey44e.rs` engraves "OK" into `op_block`'s spherical dish (after the facing and the dish's pocket) at the flat top and with `project = true`: both clean; at the top all 92 cutting points are in the air over the dish, projected all 78 are at their level (0.15, then 0.3: the op's step-down) below it.
+
+Trochoidal slots (survey item 18): `crates/marcam-core/tests/trochoidal.rs` on `tests/fixtures/narrow/narrow_before_after.marcam`: both plan clean, the after no slower. The usereye section "trochoidal slots" opens it. On the op test part (`tests/op_parts_survey18.rs`, through the shared helper `tests/op_parts/mod.rs`): `op_block`'s flat-floor pocket, entering on its helix, never has to slot, and with `slots = "trochoidal"` its G-code is the same; the open shoulder round the boss, cleared adaptive without a helix at a 0.25 stepover, slots 707 mm full width, 52 mm in loops (over twice the stepover 822 to 132 mm), 2366 to 2862 s, both clean. After main's quicker straight slotting (12-16): 856 to 54 mm full width, 1226 to 167 mm over twice the stepover, 1694 to 3034 s, so the loops may take up to twice the straight time (was 1.5 times).
+
+Machining features (survey item 44): `tests/feature_layer.rs` on
+`tests/fixtures/feature_layer/feature_layer_before_after.marcam` (a plate, four holes spotted,
+drilled and chamfered; `plate.scad`). The model replaced by `plate_b.stl` (a pocket added
+elsewhere): all six operations found again, 12 signature lookups before against 4 after, the
+operations' fields the same either way (but their own: the spot drill on the feature stays 1
+mm deep). By `plate_c.stl` (a hole gone): three operations in
+error each way; after, the feature is re-picked once and all three are derived again, their
+depths, pecks and the chamfer's width as they were; the
+listing names the feature's three workingsteps. Every fixture project without features saves
+with no feature key, the same text twice. `make_fixture` (ignored) writes the project. The
+usereye section "feature layer" opens the project in the app and checks the after setup plans. On the op test part `op_block`: `tests/op_parts_survey44s.rs` adopts its 17 operations' picks into 12 features (14 signatures instead of 19; the top face shared by the facing and both engravings, the dome pocket by the three 3D ops, the 5 mm hole by its drill and thread), replaces the model by itself (all found again through their features), and checks the programs the same as the plain replace's, clean, the time in a band.
+
+Corner reliefs (survey item 49): `crates/marcam-core/tests/corner_relief.rs` on `tests/fixtures/corners/corner_before_after.marcam` (a square pocket, an outline with a square notch, a 6 mm flat): before, the tool's edge stays over 1.2 mm from each corner; with dogbones and with T-bones within 0.1 mm of all six; no GOUGE in the plan's notes; the block simulation counts the reliefs apart (no gouge cells), and the cut-out moved 1 mm into the part still gouges. The usereye section "corner reliefs" opens it. On the op test part: `op_parts_survey49.rs` cuts `op_block`'s corner shoulder (after the facing) with `corner_relief` none, dogbone and tbone: all clean (the plan's gouge check leaves the reliefs out); the square corner at (37, 22) keeps 6 mm of the tool's round as set and is cleared with either relief (6 reliefs each, 12 and 30 s more).
+
 ## Goldens
 
 `tests/golden/` holds G-code that must not change: the knurled-knob programs cut on a Makera Z1,
@@ -423,6 +676,16 @@ before it left, in a fraction of the time from the bar: `tests/rotary_pocket_res
 `rest` line set to each, whatever the project has). Outside thread milling round a boss comes down where
 the block, as the operations before it left it, is open: `tests/thread_boss_room.rs` (op_block's boss on its shoulder). A face is cut over its holes and keeps off what stands
 up in it: `tests/pickables.rs`'s `facing_cuts_over_holes_and_keeps_off_what_stands_up`.
+A contour round an outline whose corners are tighter than the tool keeps a radius off them all the way
+round (no loop back into the part): `tests/contour_corners.rs` (inside rounded squares, corners 0.5 to 1.5 mm round, a
+3.175 mm cutter).
+A contour traces a picked wall: `tests/contour_walls.rs` (the bin of `tests/fixtures/walls`, marcam-fixtures `bin_walls`:
+its outer wall, its pocket's wall and both, from the stock's top to each wall's foot a radius off it, no gouge; the band under
+its chamfered foot found hung over; an outer wall over the part's whole height, the oval grip block's, is no wall but its
+outline, cut out through, the bin's under its base's band a wall, `a_full_height_outer_wall_is_the_outline_a_banded_one_a_wall`; and Mar's Gridfinity bin projects `fixtures-local/gridfinity/wood-gridfinity-bin-2.marcam`,
+its outer walls, and `-5.marcam`, its pocket's walls under the stacking lip's ledge, skipped without them); a picked wall's contour spirals down it (`a_picked_walls_contour_spirals_down_it`: never up while cutting, at most a step down a lap, a whole lap at the foot, a ramp in the G-code; off, a lap a level) and `contour_tabs.rs` spirals down to the tabs' top, then steps over them, and usereye's
+"walls picked for a contour" (the bin's three walls listed as found before any click, outer first; its outer wall and its pocket's clicked for a contour, planned, no error, Spiral turned on; the one left picked from the found list; Mar's two bins too
+when they are there).
 
 The caches that make planning faster must not change a bit of what is planned or checked:
 `tests/plan_cache.rs` (operations reused), `crates/marcam-wasm/tests/cache_tool_change.rs` (full-30's
@@ -529,6 +792,11 @@ with the adaptive clean. The usereye section "kiri rough" adds 3D roughing on th
 sees the three boxes off and a clean plan, ticks Cut-out pass (more cuts) then Inside the part
 only (fewer than at first).
 
+A drill's canned cycle after its own tool change: `crates/marcam-core/tests/canned_first.rs`
+on `op_block`'s two 3 mm holes, a drill first in its program with `canned` on LinuxCNC's post: two `G81` lines
+after the `M6`, and no feed down to the bottom written as well. The usereye section "a drill's canned
+cycle after its tool change" opens the same as a project on LinuxCNC and reads its program.
+
 ## User-eye checks
 
 `web/tests/usereye.mjs` drives the app only as a person does, and believes only what is on the
@@ -572,23 +840,39 @@ Rules:
   nothing applied or planned, then one edit after. It then drags the X handle in the view
   (`stockHandles.screenOf`) and checks that the field and the stock follow live, then one edit,
   with the camera still.
+- The stock handles' snaps: the user-eye section "stock snaps" drags the plate's X stock handle
+  with real mouse moves and checks that the size field is a 0.1 mm multiple at every step and the
+  readout says it. Then Shift goes down mid-drag (the key, then moves with it held): no jump, the
+  size moves in 0.01 mm (a value off the 0.1 grid seen) and less than a fifth as far for the same
+  travel, and release makes one edit with the size shown. Run it `--light` and `--dark`. The snap
+  maths (`stockDragSize`) is unit-tested in `web/tests/stockgizmo.test.mjs` (in the fast gate).
 
 ```bash
 node web/tests/usereye.mjs                        # all of it (the full suite)
-node web/tests/usereye.mjs --fast                 # the core path (the fast suite)
+node web/tests/usereye.mjs --fast                 # the core path and IN_FAST's sections (the fast suite)
 node web/tests/usereye.mjs --only "rotary wall"   # the core path and that section
 node web/tests/usereye.mjs --only "work zero (WCS)"   # a setup's work zero
 node web/tests/usereye.mjs --url http://127.0.0.1:8000/web/ --only "rotary wall"   # after a deploy
 ```
 
 Screenshots go to `web/tests/screenshots/usereye/`. OpenSCAD parts have their own:
-`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it).
+`node web/tests/scad_eye.mjs` (skips without `web/pkg/openscad`; CI fetches it). It also imports a
+.scad with Windows line ends (`tests/fixtures/scad_crlf`, kept CRLF by `.gitattributes`) and an LF copy:
+the Variables pane lists every variable before `[Hidden]` in its group, with the comment above it
+as its caption and its value as in the file, the same for both (screenshots
+`web/tests/screenshots/scad_crlf_light.png`, `scad_crlf_dark.png`, and `_end` ones at its last group); `scad.test.mjs` checks the
+line ends OpenSCAD is given.
 
 Mar's impeller project (`fixtures-local/impeller-adaptive-finish.marcam`, skipped without it): its
 part centred with a picked and a painted operation (usereye's "an odd count centred"; the picks that
 follow a part moved: `tests/picks_moved.rs`), and its rotary adaptive finish dragged from Best finish to
 Fastest, planned at each place with the gouge check within 0.02 mm (usereye's "rotary adaptive finish
 across its slider at 0", "at 0.4", "at 0.6" and "at 1", a section each).
+Mar's wood bin (`fixtures-local/wood-gridfinity-bin.marcam`, skipped without it): setup 2 takes what
+setup 1 left turned over; in light and dark, its stock drawn as setup 1's (see-through, its outline)
+and the part seen through it, the Part toggle clicked off and on (usereye's "a flipped setup's stock
+see-through"). A carried piece is drawn see-through in "the cut piece carried on" and "the view's
+paths and setups" too.
 An X range typed on rotary adaptive finishing (the finned hub on the 4th axis) stays in the project
 and its form after it is planned again, saved and opened again (usereye's "a typed x range on rotary
 adaptive finishing sticks"; op test parts, bug 5, not seen again).
@@ -612,6 +896,8 @@ with the colour bar set to 0.3 to 1 mm, and the bar's Overcut swatch (usereye's 
 fuchsia"). Every Material left check and
 screenshot is run with the GPU (`MARCAM_E2E_GPU=1`): in software GL (usereye's default) the sharp
 picture is never built and the stock shown is the simulation's own surface.
+
+Material left on 3-axis vise setups (Mar, 2026-12-16; usereye's "material left in the vise", with the GPU only: `MARCAM_E2E_GPU=1`, software GL never builds the sharp picture): the plate example's block with all its operations, and the flip test part's flipped setup (`tests/fixtures/flip/flip_register_before_after.marcam`, stock carried from the setup before), Material left turned on: the sharp picture whole and still whole 2 s on; the stock's pixels read back (each one's distance to the part, which picks its colour) in the ramp's colours on the machined faces, some at the part, the uncut stock's colour on the rest, none an overcut; on the screen the colours changed from the simulation's and no fuchsia; the flipped setup's carried cuts in its picture and, seen from underneath, the setup before's pocket at the part, its floor with no strips left 0.45 mm or more above it.
 
 Operations paused (an operation added: paused, its pause mark read in the pixels, its setting typed
 with no plan made, resumed with one plan of it alone; a planned one paused from its tick, the ones
@@ -639,7 +925,11 @@ again): usereye's "an eye with an operation paused".
 Saved with its toolpaths (Mar #29: the plate, op4 paused, File > Save as... with "Include
 toolpaths" ticked and again unticked; each opened in a fresh page: the first shows every operation
 as it was, planned 0 operations, op4 still paused and op5 held, the box ticked; op4 resumed then
-plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths".
+plans it and op5; the second plans every operation as before): usereye's "saved with its toolpaths"; then the plain one opened again in the same page (its operations reused by the
+planning worker, none planned) and saved with the box ticked: the file holds every planned operation's
+toolpaths (Mar's impeller-15 held none). While the first opens (Update automatically on) no
+"Opened ... Generate to plan its toolpaths." card nor Generate button shows over the view at any
+time (Mar, 2026-12-17: "this banner needs to go").
 
 The part scaled (Mar #30: the plate's dome, its typed pocket, holes and outline left where they are on the stock; Scale in the Part's Handles row: the arrows and rings
 gone, the cubes there, 100 % typed and Locked; its X cube dragged out half again, the percent said
@@ -660,6 +950,16 @@ radius 4 mm out, each set in its field under Advanced and in the operation, the 
 typed, the handles follow; a drag from the middle of the view turns the view and moves no limit. The A and X handles double-clicked: the whole turn and the part's ends again. Then the plate's dome (X, Y and floor handles on its box): Y's end dragged
 4 mm in, the floor 1.5 mm up; the bore shows only its top's and depth's: usereye's "an operation's
 limits dragged in the view".
+
+A facing's handles (Mar: "3axis facing should have handles to set full boundary as well as
+depth"): the plate, a Facing (3-axis) added by the tree's Add, its area drawn as a box with X, Y
+and depth handles; each dragged with real mouse moves and a 1.2 s pause on the way: the box, the
+handle, the field and the readout follow live, nothing applied or planned while held; let go, one
+edit and one plan, the facing's passes moved with it in 0.1 mm steps, the camera unmoved. The X end
+dragged with Shift held: 0.01 mm steps, about a tenth of the travel. An X handle double-clicked:
+the stock's area again. Run `--light` and `--dark`: usereye's "facing handles". The snap rule
+(`web/dragsnap.js`) is unit-tested in `web/tests/dragsnap.test.mjs` (in the fast gate); the engine's
+area in `crates/marcam-core/tests/boundary_offset.rs` (`facing_x_and_y_ranges_set_the_faced_area`).
 
 Every operation's limit handles (Mar: each operation has the handles its limits allow): every
 example's every operation selected in turn shows a handle for each limit its type has (X: a range, a

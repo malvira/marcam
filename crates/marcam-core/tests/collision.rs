@@ -590,6 +590,7 @@ fn slot(depths: &[f64], plunge: bool) -> marcam::collision::CollisionReport {
             cycle: None,
             verbatim: None,
             verbatim_at: None,
+            on_stock_from: None,
         },
         Move::ToolChange {
             tool: 1,
@@ -638,6 +639,7 @@ fn slot(depths: &[f64], plunge: bool) -> marcam::collision::CollisionReport {
         note_ops: Vec::new(),
         reset_a: false,
         safe_r: 13.0,
+        reliefs: Vec::new(),
         moves,
         origin_comment: None,
         plunge_limit: None,

@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>marcam</title>
 <link rel="stylesheet" href="style.css">
+<!-- View > Text size, put on before the first paint (web/uiscale.js keeps it after); in a function,
+     so it leaves no global behind (a page's own `s` once clashed with it) -->
+<script>(() => { try { const s = +localStorage.getItem("marcam.uiScale"); if (s >= 0.5 && s <= 2 && s !== 1) { document.documentElement.style.setProperty("--ui-scale", String(s)); document.documentElement.setAttribute("data-ui-scaled", ""); } } catch {} })();</script>
 <script type="importmap">
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -43,6 +46,13 @@
   <details class="menu" id="menuView"><summary>View</summary><div class="menu-items">
     <label><input id="showSide" type="checkbox"> side view</label>
     <button id="menuColors" type="button" title="The 3D view's colours: toolpaths, part, stock, tool, background">Colours...</button>
+    <hr>
+    <div class="menu-scale" role="group" aria-label="Text size" title="The size of the text and controls (the 3D view keeps its own). Ctrl+Shift+= larger, Ctrl+Shift+- smaller, Ctrl+Shift+0 back to 100%">
+      <span>Text size</span>
+      <button id="uiScaleDown" type="button" aria-label="Smaller text" title="Smaller (Ctrl+Shift+-)">A&#8722;</button>
+      <output id="uiScaleValue" aria-live="polite">100%</output>
+      <button id="uiScaleUp" type="button" aria-label="Larger text" title="Larger (Ctrl+Shift+=)">A+</button>
+    </div>
   </div></details>
   <details class="menu" id="menuHelp"><summary>Help</summary><div class="menu-items">
     <div class="small"><strong>marcam</strong> <span id="version" class="muted"></span><br><span class="muted">4th-axis rotary CAM</span></div>
@@ -226,6 +236,12 @@
         <textarea id="gcode" class="code" readonly spellcheck="false" aria-label="G-code"></textarea>
       </div>
     </div>
+    <!-- (Mar, 2026-12-16) the warnings and errors, under the views in one bar: folded, their counts
+         in badges; unfolded, every box (app.js showIssues) -->
+    <details id="issues" class="hidden">
+      <summary><span class="issues-title">Warnings and errors</span><span id="issuesBadges"></span></summary>
+      <div id="issuesList"></div>
+    </details>
   </section>
 </main>
 <dialog id="setupDialog" aria-labelledby="sdTitle">

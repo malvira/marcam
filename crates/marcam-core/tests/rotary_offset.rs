@@ -225,6 +225,7 @@ fn the_holder_check_sees_the_offset_tool_upright_beside_the_axis() {
             note_ops: Vec::new(),
             reset_a: true,
             safe_r: 40.0,
+            reliefs: Vec::new(),
             moves: b.moves,
             origin_comment: None,
             plunge_limit: None,

@@ -208,7 +208,11 @@ fn both_sides_of_leaning_blades_are_finished() {
 #[test]
 fn the_offset_typed_is_the_one_used() {
     let mesh = bladed(12.0);
-    let tps = plan(json!({"sides": "both", "y_offset": 3.0}), &mesh);
+    // (Face the walls off: one Y for each side, the one typed; on, Y varies from it)
+    let tps = plan(
+        json!({"sides": "both", "y_offset": 3.0, "follow_walls": false}),
+        &mesh,
+    );
     let (mut plus, mut minus, mut prev) = (0, 0, 0.0);
     for m in &tps[0].moves {
         if let Move::Pose {
