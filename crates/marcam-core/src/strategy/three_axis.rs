@@ -1008,6 +1008,10 @@ pub fn face(b: &mut Builder, d: f64, stock: &StockBox, safe: f64, op: &Face) -> 
             leave_xy: 0.0,
             leave_z: 0.0,
             link: op.link,
+            area_offset: 0.0,
+            area_smooth: 0.0,
+            walls_only: false,
+            finish_cut: 0.0,
         };
         b.comment("--- facing (bounded by a face) ---");
         // (outward only: the outline grown, its openings as they are)
@@ -1115,6 +1119,18 @@ pub fn pocket(
     op: &Pocket,
     over: Option<f64>,
 ) -> Result<(), String> {
+    // (K4: the area's options are for a picked or drawn area, cleared by offset loops)
+    if (op.walls_only || op.finish_cut > 0.0) && (op.adaptive || op.paths.is_empty()) {
+        b.warnings.push(
+            "pocket: walls only and the finish cut are for a picked area cleared by offset loops (not adaptive, not a rectangle): left out".into(),
+        );
+    }
+    if (op.area_offset != 0.0 || op.area_smooth > 0.0) && op.paths.is_empty() {
+        b.warnings.push(
+            "pocket: expand and smooth area are for a picked area (not a rectangle): left out"
+                .into(),
+        );
+    }
     if op.adaptive {
         return adaptive_pocket(b, d, stock, safe, op, over);
     }
@@ -1368,6 +1384,51 @@ pub fn pocket_loops_grown(
         .into_iter()
         .map(|(_, l)| l)
         .collect())
+}
+
+/// (Kiri:Moto set, K4) [`pocket_loops_grown`] with the walls' lap alone (`walls_only`), or with a
+/// finish cut: the lap before the walls' `finish` mm in from it, the rest `step` apart in from
+/// there, the walls' lap last.
+pub fn area_loops(
+    paths: &[Vec<[f64; 2]>],
+    r: f64,
+    step: f64,
+    grow: f64,
+    walls_only: bool,
+    finish: f64,
+) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    let field = crate::offset::DistanceField::padded(
+        paths,
+        POCKET_FIELD_CELL,
+        f64::INFINITY,
+        grow.max(0.0) + if grow > 0.0 { r } else { 0.0 },
+    );
+    let first = r - grow;
+    if field.max() <= first + 1e-6 {
+        return Err(format!(
+            "the pocket is nowhere wide enough for the {} mm tool",
+            2.0 * r
+        ));
+    }
+    let walls: Vec<Vec<[f64; 2]>> = field
+        .loops(first)
+        .iter()
+        .map(|l| crate::offset::simplify(l, POCKET_LOOP_TOL))
+        .filter(|l| l.len() >= 4)
+        .collect();
+    if walls_only {
+        return Ok(walls);
+    }
+    let mut out: Vec<Vec<[f64; 2]>> = if field.max() > first + finish + 1e-6 {
+        offset_loops(&field, first + finish, r, step)
+            .into_iter()
+            .map(|(_, l)| l)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    out.extend(walls);
+    Ok(out)
 }
 
 /// The loops of `field` from `first` in, `step` apart, a tool of radius `r` covers its inside
@@ -1755,12 +1816,12 @@ fn path_pocket(
     let r = d / 2.0;
     // Offset loops keep their corners sharp, so along a corner's diagonal they are √2 times
     // the spacing apart: more than 0.7 diameters would leave material there.
-    let mut loops = pocket_loops_grown(
-        &op.paths,
-        r,
-        (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d),
-        grow,
-    )?;
+    let step = (op.stepover * d).clamp(0.01, MAX_LOOP_SPACING * d);
+    let mut loops = if op.walls_only || op.finish_cut > 0.0 {
+        area_loops(&op.paths, r, step, grow, op.walls_only, op.finish_cut)?
+    } else {
+        pocket_loops_grown(&op.paths, r, step, grow)?
+    };
     // (survey item 49) the walls' laps into the outline's sharp corners (an island's notches)
     if op.corner_relief != "none" {
         let outlines: Vec<(Vec<[f64; 2]>, bool)> = op

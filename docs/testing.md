@@ -795,6 +795,15 @@ a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
 
+Pocket areas (Kiri:Moto set, K4): `crates/marcam-core/tests/area.rs`: two flat faces side by side
+(each narrower than the tool, refused alone) picked as one area and cleared; at another depth,
+two areas in turn; an edge loop picked as an area down to its height; an L-shaped area shrunk and
+grown (the walls' lap moves by as much), smoothed (the tool's corner as far from the area's corner
+as the rounding puts it), walls only (one lap) and a finish cut (a lap 0.3 mm in from the walls').
+The usereye section "kiri area" adds Pocket (3-axis) on `kiri_set`, sees the four new fields,
+clicks the bin's top rim, sees it cleared clean, ticks Walls only (fewer points, clean) and types
+Expand area -0.3 (clean).
+
 Trace (Kiri:Moto set, K2): `crates/marcam-core/tests/trace.rs` on `kiri_set`: its edges found as
 edge chains, open and closed (the sloped chamfer edge, the through-holes' rims); the chamfer edge
 picked and followed along its heights (every cut the depth under the edge where it is), then

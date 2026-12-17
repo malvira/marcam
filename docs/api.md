@@ -276,7 +276,7 @@ the summary's deepest gouge, and the stock drawn fuchsia (an overcut) in Materia
     `accepts`: the kinds each operation type takes;
   - `applyPicks(doc, {type, ids, setup, tool, index_a}, mesh)` returns `{params, notes}`:
     the fields picked features set on an operation of that type (drill: points, top, depth,
-    peck; pocket: paths, top, depth, and `follow_floor` for one whose floor is not flat (its
+    peck; pocket: paths, top, depth (several picks at one top and depth: one area, their outlines' union; an edge loop: down to its height), and `follow_floor` for one whose floor is not flat (its
     `data` has a `floor_kind`: "curved", "sloped", "stepped", "drafted", "through", or "flat" when it is open at the side: `open`, for each edge of
     its outline); contour: path, side, top, depth; trace: paths (X Y Z) and follow, for a
     sloped edge; face: depth; finishing:
