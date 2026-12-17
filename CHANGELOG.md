@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Rotary flowline: Face the walls with a typed Y offset (2026-12-17)
+
+Mar: "'face the walls' doesn't seem to vary Y". On blade sides, Face the walls worked only with the Y offset worked out (0); with one typed it was silently off: Mar's impeller-15 flowline over both sides at a Y offset of 2 wrote only Y2.000 and Y-2.000. A typed offset is now each side's Y to start from, as rotary wall finishing takes it, and Y varies from there (that impeller: 11,416 different Y words, no cut into the part; it gets the larger planning budget facing the walls needs). Off, it is one Y for each side as before. `tests/rotary_flowline.rs` (`facing_the_walls_varies_y_from_a_typed_offset`) and usereye's "flowline facing the walls from a typed Y offset".
+
 ### No "Generate to plan" card while an opened project plans (2026-12-17)
 
 Opening a project showed a dashed card over the 3D view, "Opened <name>. Generate to plan its toolpaths." with a Generate button, until the background plan finished (25 s on Mar's impeller-17), though the plan had already started by itself. With Update automatically on the card no longer shows; with it off the card stays, as the way to plan (usereye's "saved with its toolpaths": no such card at any time while the plate opens).

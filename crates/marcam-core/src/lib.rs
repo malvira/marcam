@@ -2013,9 +2013,9 @@ pub fn op_limit(op: &Operation) -> u64 {
     }
 }
 
-/// Whether a rotary flowline turns the tool to face the walls (over the blades' sides, Y worked out).
+/// Whether a rotary flowline turns the tool to face the walls (over the blades' sides).
 fn faces_walls(f: &job::RotaryFlowline) -> bool {
-    f.sides != job::FlowSides::OverAxis && f.follow_walls && f.y_offset == 0.0
+    f.sides != job::FlowSides::OverAxis && f.follow_walls
 }
 
 /// A program's moves as it is planned, told to the moves hook ([`set_moves_hook`]).

@@ -12884,6 +12884,67 @@ try {
       follow.n > 20 && fixed.n <= 2 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(follow.verifier) && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(fixed.verifier) && !follow.gouge && !fixed.gouge, JSON.stringify({ follow, fixed }));
     await clean("flowline facing the walls");
   }
+  // (Mar: "'face the walls' doesn't seem to vary Y": with a Y offset typed it was silently off, only
+  // Y2.000 and Y-2.000 in the G-code) the finned hub, a rotary flowline on both blade sides, its Y
+  // offset typed 2, Face the walls on: Y varies along the passes from there; verified clean
+  if (want("flowline facing the walls from a typed Y offset")) {
+    await S("Page.navigate", { url });
+    await waitFor(() => read("!!document.getElementById('status') && !/Loading engine/i.test(document.getElementById('status').textContent) && document.body.dataset.state !== 'busy'"), "the app", 120000 * SLACK);
+    await sleep(1000);
+    await read("(() => { window.confirm = () => true; return true; })()");
+    await click("#menuFile");
+    await click("#menuFile button, #menuFile [role=menuitem], #menuFile li, #menuFile a", "^New");
+    await settled();
+    {
+      const doc = await S("DOM.getDocument");
+      const { nodeId } = await S("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#importStlFile" });
+      await S("DOM.setFileInputFiles", { files: [join(root, "tests", "fixtures", "finned_hub.stl")], nodeId });
+    }
+    await settled();
+    await click("#tree .tree-setup.active [data-act=setup]");
+    await settled();
+    if (await where("#treeDetails [data-setkind=rotary]")) {
+      await click("#treeDetails [data-setkind=rotary]");
+      await settled();
+    }
+    await click("#tree .tree-setup.active [data-act=stock]");
+    await settled();
+    if (await where("button", "^Fit to part$")) {
+      await click("button", "^Fit to part$");
+      await settled();
+    }
+    const jobOps = "JSON.parse(document.getElementById('job').value).setups[0].operations";
+    await read("(() => { const s = document.getElementById('treeAddType'); s.value = 'rotary_flowline'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await click("#treeAdd");
+    const lib = await waitFor(() => where("dialog[open] .tp-row", "Ball nose 3\.175 x 22"), "the library", 8000).catch(() => null);
+    if (lib) await click("dialog[open] .tp-row", "Ball nose 3\.175 x 22");
+    await waitFor(() => read(`${jobOps}.length > 0`), "rotary flowline added", 60000);
+    const id = await read(`${jobOps}[0].id`);
+    if (!(await where("#opForm [data-seg-for=sides]"))) await click(`#tree .tree-op[data-op="${id}"] .tree-label`);
+    await waitFor(() => where("#opForm [data-seg-for=sides]"), "Blade sides in its form", 20000);
+    await read("(() => { const s = document.querySelector('#opForm [name=sides]'); s.value = 'both'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await waitFor(() => read(`${jobOps}[0].sides === 'both'`), "both sides", 20000).catch(() => {});
+    await settled();
+    await read("document.querySelector('#opForm [name=y_offset]')?.scrollIntoView({ block: 'center' }), true");
+    await click("#opForm input[name=y_offset]");
+    await key("a", 2);
+    await type("2");
+    await key("Tab");
+    await waitFor(() => read(`${jobOps}[0].y_offset === 2`), "Y offset 2", 20000).catch(() => {});
+    const box = await read("(() => { const e = document.querySelector('#opForm [name=follow_walls]'); return e ? { on: e.checked } : null; })()");
+    if (await read(`document.querySelector('#tree .tree-op[data-op="${id}"] .op-state')?.dataset.state === 'paused'`)) await click(`#tree .tree-op[data-op="${id}"] .op-state`);
+    await settled();
+    await waitFor(() => read("document.body.dataset.state !== 'busy' && window.__marcam.planIdle()"), "planned", 600000 * SLACK).catch(() => {});
+    await settled();
+    const r = JSON.parse(await read("JSON.stringify((() => { const g = (window.__marcam.state.result?.programs || []).map((p) => p.gcode || '').join(String.fromCharCode(10)); const y = new Set(); let feed = false; for (const l of g.split(String.fromCharCode(10))) { if (/^G0+(?![0-9])| G0 /.test(l)) feed = false; if (/^G0*1(?![0-9])/.test(l)) feed = true; const m = l.match(/Y(-?[0-9.]+)/); if (m && feed) y.add(Math.abs(+m[1]).toFixed(2)); } return { n: y.size, typed: JSON.parse(document.getElementById('job').value).setups[0].operations[0].y_offset }; })())"));
+    r.lines = await fileLines();
+    r.verifier = r.lines.filter((l) => /^Verifier/.test(l)).join(" | ");
+    r.gouge = r.lines.some((l) => /GOUGE:/.test(l));
+    await shot("flowline_facing_walls_typed_offset");
+    check("rotary flowline on blade sides, Y offset typed 2, Face the walls on: Y varies along the passes; verified clean",
+      !!box && box.on && r.typed === 2 && r.n > 20 && /^Verifier[^|]*: 0 issues[^|]*( \| Verifier[^|]*: 0 issues[^|]*)*$/.test(r.verifier) && !r.gouge, JSON.stringify({ box, r }));
+    await clean("flowline facing the walls from a typed Y offset");
+  }
   // (Mar's #16) the finned hub on the 4th axis, a rotary flowline on both blade sides: "Fillet pencil
   // pass" in its form, on; on, more feed moves (a pass along each blade's foot, A and Y together) than
   // off; verified clean both ways
