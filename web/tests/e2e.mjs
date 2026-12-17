@@ -784,7 +784,7 @@ try {
   await settle();
   const plateMachine = await js("document.getElementById('machine').value");
   const plateTypes = (await addTypes()).join(",");
-  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,contour,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
+  check("vise setup: the setup's machine and only 3-axis operation types", plateMachine === "makera-carvera-4axis" && plateTypes === "face,pocket,drill,chamfer,thread_mill,bore,contour,outline,trace,raster3d,waterline,adaptive_finish,rough3d,engrave,vcarve,custom", `${plateMachine}; ${plateTypes}`);
   const plateOps = await js("document.querySelectorAll('#tree .tree-op').length");
   await js("document.getElementById('treeAddType').value = 'drill'; document.getElementById('treeAdd').click(); true");
   await waitFor(() => js(`${SEL}?.type === 'drill' && !!document.getElementById('opForm')`), "the drill form", 60000);
@@ -1765,9 +1765,10 @@ try {
     check("indexed: picking the underside sets the facing's A index (180) and its depth from the bar (40 - 12 = 28)",
       side === "side_face" && Math.abs(Math.abs(face.index_a) - 180) < 1e-6 && Math.abs(face.depth - 28) < 1e-6, `${side}; index_a ${face.index_a}; depth ${face.depth}`);
     await shot("17e_indexed_side_face");
-    // every operation type offers picking
-    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom').map((t) => t.kind)");
-    check("every operation type takes picks (but a custom toolpath)", types.length === 0, types.join(", "));
+    // every operation type offers picking (but Outline: the part's walls at every level, nothing
+    // picked, as Kiri:Moto's; the engine's pickables test leaves it out too)
+    const types = await js("window.__marcam.state.tree.types.filter((t) => !(t.picks || []).length && t.kind !== 'custom' && t.kind !== 'outline').map((t) => t.kind)");
+    check("every operation type takes picks (but a custom toolpath and Outline)", types.length === 0, types.join(", "));
   }
 
   // 8n. (Mar) removing every operation keeps the model: part and stock come from the project,

@@ -799,6 +799,8 @@ loop whole (no chord into the wall, no GOUGE note) on three stock heights at ste
 a level a hair from a grid row once broke a loop. The usereye
 section "kiri outline" imports `kiri_set.stl`, adds Outline (3-axis) with the 3.175 mm flat,
 sees its fields and that it plans clean, then ticks Skip through-holes and sees fewer points.
+e2e lists Outline and Trace among a vise setup's 3-axis types, and leaves Outline out of "every
+operation type takes picks" (nothing to pick, as `tests/pickables.rs` does).
 
 Ring finishing (Kiri:Moto set, K5): `crates/marcam-core/tests/rings.rs`: a rectangle's rings
 start at its edge and step in by the stepover, a disk's are round; on `kiri_set` with a 3.175 mm
