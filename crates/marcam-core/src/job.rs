@@ -2737,6 +2737,13 @@ pub struct RotaryFlowline {
     /// reaches all that can be.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub y_offset: f64,
+    /// (Mar, 2026-12-17) The Y the tool may be at, `[from, to]` (mm, machine Y, either order; the
+    /// tool's centre line, off the axis with `sides`): each side's Y and the turns that face the
+    /// walls kept within it, a side that would need the other sign of Y left out, and any move
+    /// still outside it cut out, the tool lifted to the safe radius and back down past it (see
+    /// [`crate::ywindow`]). Over the axis (Y 0) it must take 0 in. None: no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_range: Option<[f64; 2]>,
     /// For `sides`: Y varies along the passes, from each side's offset (`y_offset`, or worked
     /// out with it 0), the tool turned to face each point of a wall but for a lean of 15 degrees
     /// (off its tip), as far as the part lets it; false: one Y for each side.
@@ -2796,6 +2803,16 @@ pub struct RotaryFlowline {
         skip_serializing_if = "is_plunge_descents"
     )]
     pub descents: String,
+}
+
+impl RotaryFlowline {
+    /// Its `y_range` as `[lo, hi]` (in order); no limit: `[-inf, inf]`.
+    pub fn y_lim(&self) -> [f64; 2] {
+        match self.y_range {
+            Some([a, b]) => [a.min(b), a.max(b)],
+            None => [f64::NEG_INFINITY, f64::INFINITY],
+        }
+    }
 }
 
 /// Rotary wall finishing: finish the walls that radiate from the axis (an impeller's blade

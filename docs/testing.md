@@ -1009,6 +1009,19 @@ the stock's area again. Run `--light` and `--dark`: usereye's "facing handles". 
 (`web/dragsnap.js`) is unit-tested in `web/tests/dragsnap.test.mjs` (in the fast gate); the engine's
 area in `crates/marcam-core/tests/boundary_offset.rs` (`facing_x_and_y_ranges_set_the_faced_area`).
 
+Rotary flowline's Y extents (Mar, 2026-12-17: "flowline should get definable Y extents using gizmo
+handles"): the finned hub on the 4th axis, a rotary flowline on both blade sides selected, its Y
+range drawn as two planes across the bar with a handle each past the part's free end; each handle
+dragged with real mouse moves and a 1.2 s pause on the way (the handle, planes, field and readout
+follow live, nothing planned while held), let go: one plan, the range in 0.1 mm steps, every feed
+move's Y in the G-code inside it, still cutting, the camera unmoved; the planes and handles drawn in
+the dark scheme too; a handle double-clicked: no limit again, the passes as far as before. usereye's
+"flowline y extents". The engine: `crates/marcam-core/tests/flowline_sides.rs`
+(`the_y_range_keeps_every_move_inside`: every pose below the safe radius inside the range, with Face
+the walls, a typed offset and per-X Y, gouge-checked and simulated; `a_y_range_wider_than_the_passes_changes_nothing`:
+the very same moves, over the axis too, and nothing written without one;
+`a_side_out_of_the_y_range_is_left_out`) and `ywindow.rs`'s unit test.
+
 Every operation's limit handles (Mar: each operation has the handles its limits allow): every
 example's every operation selected in turn shows a handle for each limit its type has (X: a range, a
 thread's From and To, a knurl's body ends, a flank chamfer's corner; Y; A; the floor; the tip's
